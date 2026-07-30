@@ -12,3 +12,9 @@ endif()
 
 include(CTest)
 include(Catch)
+
+# test_paths — header-only, no extra libs
+add_executable(test_paths test_paths.cpp)
+target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_paths PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_paths)
