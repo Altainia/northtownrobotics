@@ -905,18 +905,9 @@ content_db::content_db(const std::string& db_path)
 	m_dbo.mapClass<page_record>("page");
 	m_dbo.mapClass<section_record>("section");
 
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		try
-		{
-			m_dbo.createTables();
-		}
-		catch(const std::exception&)
-		{
-			// Tables already exist; migrations below carry the schema forward.
-		}
-	}
-
+	// db::migrator::run calls session.createTables() itself on a brand-new
+	// database and stamps the baseline version. Calling createTables() here
+	// first would hide that, leaving the domain permanently at version 0.
 	// No post-baseline deltas yet. New columns are added here as numbered
 	// migrations rather than by editing the persist() structs alone.
 	db::migrator::run(m_dbo, "content", {});
@@ -2002,18 +1993,9 @@ media_db::media_db(const std::string& db_path)
 	m_dbo.mapClass<media_item_record>("media_item");
 	m_dbo.mapClass<alumni_record>("alumni");
 
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		try
-		{
-			m_dbo.createTables();
-		}
-		catch(const std::exception&)
-		{
-			// Tables already exist; migrations below carry the schema forward.
-		}
-	}
-
+	// db::migrator::run calls session.createTables() itself on a brand-new
+	// database and stamps the baseline version. Calling createTables() here
+	// first would hide that, leaving the domain permanently at version 0.
 	db::migrator::run(m_dbo, "media", {});
 }
 
@@ -5106,6 +5088,8 @@ for p in "" frc ftc-1 media resources sponsors upcoming-events members; do
 done
 ```
 
+**Never invent content.** Every word of prose in these fixtures must come from the live page you fetched. If you cannot extract something — the page structure defeated your parsing, a section's text is inside an image, a robot's specs are simply not published — write the literal string `NEEDS-INPUT: <what is missing>` in that field and move on. A fixture with twelve `NEEDS-INPUT` markers is a good outcome; plausible-sounding invented copy is not, and no reviewer reading a diff can tell the two apart. This task ends with a human read-through before anything is committed.
+
 Rules for the transcription:
 
 - `nav_order` follows the live navigation order: Home 1, FRC 2, FTC 3, Media 4, Resources 5, Sponsors 6, Upcoming Events 7, Members 8.
@@ -5182,7 +5166,15 @@ git diff --cached --name-only
 
 Expected: only files under `content/`, `scripts/`. No `media/`, no images.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 8: Report every gap, then stop for human review**
+
+```bash
+grep -rn "NEEDS-INPUT" content/ || echo "no gaps"
+```
+
+List every marker in your report. **Do not commit.** This task ends here with the fixtures written but uncommitted: a reviewer reading a diff cannot distinguish transcribed copy from invented copy, so a human reads the fixtures before they enter history. The controller handles the commit after that read-through.
+
+- [ ] **Step 9: Commit (controller, after human review)**
 
 ```bash
 git add content scripts
@@ -6515,18 +6507,9 @@ contact_db::contact_db(const std::string& db_path)
 	m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
 	m_dbo.mapClass<contact_submission_record>("contact_submission");
 
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		try
-		{
-			m_dbo.createTables();
-		}
-		catch(const std::exception&)
-		{
-			// Tables already exist; migrations below carry the schema forward.
-		}
-	}
-
+	// db::migrator::run calls session.createTables() itself on a brand-new
+	// database and stamps the baseline version. Calling createTables() here
+	// first would hide that, leaving the domain permanently at version 0.
 	db::migrator::run(m_dbo, "contact", {});
 }
 
@@ -6964,7 +6947,9 @@ Initialise `m_contact` in the constructor initialiser list and set `m_source_ip 
 
 Add `@use 'forms';` to `resources/scss/northtown.scss`.
 
-In `content/pages.json`, add `contact` with `nav_label: "Contact"`, `nav_order: 9`, **`published: false`**, and sections:
+In `content/pages.json`, add `contact` with `title: "Contact"`, `nav_label: "Contact"`, `nav_order: 9`, **`published: false`**, and sections:
+
+The title must be exactly `"Contact"` — Task 20's route table asserts on it.
 
 ```json
 "sections": [
@@ -6981,7 +6966,9 @@ rm -f /tmp/ntr-dev/northtown.db && cp -r content /tmp/ntr-dev/content
 cmake --build build -j && ctest --test-dir build --output-on-failure
 ```
 
-Then temporarily set `contact`'s `published` to `true`, restart the server, and check by hand in a browser:
+Task 20's `contact.spec.ts` covers all of the below automatically against a test content copy where `/contact` is published, so this manual pass is a one-time sanity check rather than the regression net.
+
+Temporarily set `contact`'s `published` to `true`, restart the server, and check by hand in a browser:
 
 1. Submit with an empty name — the summary appears, takes focus, and the name field says "This field is required."
 2. Submit with `nope` as the email — the summary appears and the email field is flagged.
@@ -7029,6 +7016,7 @@ e2e/node_modules/
 e2e/test-results/
 e2e/playwright-report/
 e2e/.media/
+e2e/.content/
 ```
 
 - [ ] **Step 2: Write `e2e/tsconfig.json`**
@@ -7065,6 +7053,10 @@ const WT_CONFIG = path.join(PROJECT_ROOT, 'wt_config.template.xml');
 // The real media store is gitignored and may be absent on CI, so the suite
 // provisions its own fixture media directory in global-setup.
 const MEDIA_DIR = path.join(__dirname, '.media');
+// global-setup writes a copy of content/ with /contact published, so the
+// contact specs actually run. What ships is unchanged: /contact stays
+// published:false in the committed fixtures.
+const CONTENT_DIR = path.join(__dirname, '.content');
 
 export default defineConfig({
   testDir: './specs',
@@ -7082,7 +7074,7 @@ export default defineConfig({
     command: [
       `rm -rf ${TEST_DIR} &&`,
       `mkdir -p ${TEST_DIR} &&`,
-      `cp -r ${PROJECT_ROOT}/content ${TEST_DIR}/content &&`,
+      `cp -r ${CONTENT_DIR} ${TEST_DIR}/content &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       `--docroot "${DOCROOT};/css,/js,/fonts"`,
@@ -7146,8 +7138,41 @@ export default function globalSetup() {
   );
 
   console.log(`e2e: provisioned ${assets.length} fixture assets`);
+
+  // Build a content copy in which /contact is published.
+  //
+  // /contact ships published:false, but a spec that skips itself is a spec
+  // that never runs — and the abuse controls and focus management are exactly
+  // the parts that break silently. The committed fixtures are untouched;
+  // only the test server sees this copy.
+  const contentSrc = join(__dirname, '..', 'content');
+  const contentDst = join(__dirname, '.content');
+  rmSync(contentDst, { recursive: true, force: true });
+  cpSync(contentSrc, contentDst, { recursive: true });
+
+  const pagesPath = join(contentDst, 'pages.json');
+  const pages = JSON.parse(readFileSync(pagesPath, 'utf8'));
+  const contact = pages.pages.find((p: { slug: string }) => p.slug === 'contact');
+  if (!contact) {
+    throw new Error('e2e: no /contact page in content/pages.json — contact specs cannot run');
+  }
+  contact.published = true;
+  writeFileSync(pagesPath, JSON.stringify(pages, null, 2));
+
+  // /schedule and /alumni stay dark, so routes.spec.ts still covers the
+  // published:false gate.
+  for (const slug of ['schedule', 'alumni']) {
+    const page = pages.pages.find((p: { slug: string }) => p.slug === slug);
+    if (page?.published) {
+      throw new Error(`e2e: /${slug} must ship unpublished for the gate test to mean anything`);
+    }
+  }
+
+  console.log('e2e: published /contact in the test content copy');
 }
 ```
+
+Add `cpSync` to the `node:fs` import at the top of the file.
 
 Note: gallery sections name an album in `asset_key`, so those keys become fixture assets with no album behind them. That is correct — a gallery with no `media_item` rows renders an empty grid, which is the real empty-state behavior.
 
@@ -7177,7 +7202,11 @@ export const routes: Route[] = [
   { path: '/members', heading: 'Members', published: true, inNav: true },
 
   // Ship dark until the team decides to use them.
-  { path: '/contact', heading: null, published: false, inNav: false },
+  // Ships published:false; global-setup publishes it in the test content copy
+  // so the contact specs run. published/inNav here describe what the TEST
+  // server renders, which is what every assertion in this suite reads. The
+  // page's title must be "Contact" for the heading assertion to hold.
+  { path: '/contact', heading: 'Contact', published: true, inNav: true },
   { path: '/schedule', heading: null, published: false, inNav: false },
   { path: '/alumni', heading: null, published: false, inNav: false },
 
@@ -7433,22 +7462,19 @@ The contact page ships unpublished, so this spec publishes it against its own se
 ```ts
 import { test, expect } from '@playwright/test';
 
-// The contact page ships with published:false. These tests run against a
-// database seeded from a fixture copy in which it is published, so the suite
-// exercises the form without changing what the site ships.
+// The contact page ships with published:false. global-setup publishes it in
+// e2e/.content/, which is what the test server reads — so these tests always
+// run, without changing what the site ships.
+//
+// There is deliberately no test.skip here. A spec that can skip itself is a
+// spec that stops running the day someone changes a fixture, and nobody
+// notices.
 test.describe('contact form', () => {
-  test.skip(
-    ({ baseURL }) => !baseURL,
-    'requires the e2e server',
-  );
-
   test.beforeEach(async ({ page }) => {
     const response = await page.goto('/contact');
-    test.skip(
-      (await page.locator('main h1').textContent())?.includes('Page not found') ?? false,
-      'contact page is unpublished; publish it in content/pages.json to run these tests',
-    );
     expect(response?.status()).toBeLessThan(400);
+    // Fail loudly if global-setup did not publish it, rather than skipping.
+    await expect(page.locator('main h1')).not.toContainText('Page not found');
   });
 
   test('every control has a real label', async ({ page }) => {
