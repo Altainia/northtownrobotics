@@ -955,10 +955,6 @@ public:
 	std::vector<section_entry> load_sections(long long page_id);
 	std::size_t                page_count();
 
-	// Exposed so sibling wrappers in the same process can share the connection
-	// during seeding; not used by page controllers.
-	Wt::Dbo::Session& session() { return m_dbo; }
-
 private:
 	Wt::Dbo::Session m_dbo;
 };
