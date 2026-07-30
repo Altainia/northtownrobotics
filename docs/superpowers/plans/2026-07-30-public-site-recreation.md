@@ -512,22 +512,51 @@ cp /home/altainia/code/altinf/src/db/migrator.cpp src/db/migrator.cpp
 ```cpp
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Dbo.h>
 #include <Wt/Dbo/Session.h>
 #include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/WtSqlTraits.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "db/migrator.hpp"
 
 namespace
 {
-	std::unique_ptr<Wt::Dbo::Session> in_memory_session()
+	// A mapped class is required to exercise the engine honestly: run() branches
+	// on whether session.createTables() succeeds, and on a session with no mapped
+	// classes createTables() trivially succeeds while creating nothing.
+	struct widget_record
+	{
+		std::string label;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, label, "label");
+		}
+	};
+
+	std::unique_ptr<Wt::Dbo::Session> in_memory_session(bool map_widget = true)
 	{
 		auto session = std::make_unique<Wt::Dbo::Session>();
 		session->setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+		if(map_widget)
+		{
+			session->mapClass<widget_record>("widget");
+		}
 		return session;
+	}
+
+	std::vector<db::migrator::migration> add_extra_column()
+	{
+		std::vector<db::migrator::migration> migrations;
+		migrations.push_back(
+		  db::migrator::sql_migration(2, "add extra", "ALTER TABLE widget ADD COLUMN extra TEXT"));
+		return migrations;
 	}
 } // namespace
 
@@ -537,31 +566,91 @@ TEST_CASE("current_version is 0 for an unstamped domain")
 	REQUIRE(db::migrator::current_version(*session, "content") == 0);
 }
 
-TEST_CASE("run applies migrations in order and stamps the version")
+TEST_CASE("a brand-new database gets its schema from createTables and SKIPS the deltas")
+{
+	// This is the engine's central design decision, and the one most likely to
+	// be misread: a fresh database already contains everything the deltas would
+	// add, because createTables() builds from the current persist() structs. So
+	// run() stamps straight to the latest version and applies nothing.
+	const auto session = in_memory_session();
+
+	db::migrator::run(*session, "content", add_extra_column());
+
+	REQUIRE(db::migrator::current_version(*session, "content") == 2);
+
+	Wt::Dbo::Transaction t{*session};
+	// Probe for column existence with a SELECT rather than an INSERT: Wt::Dbo
+	// adds its own NOT NULL `version` column to every mapped class for
+	// optimistic locking, so a raw INSERT that omits it fails for reasons that
+	// have nothing to do with what this test is asking.
+	//
+	// The mapped column exists...
+	REQUIRE_NOTHROW(session->query<int>("select count(label) from widget").resultValue());
+	// ...but the delta's column does NOT, because the delta was skipped.
+	// widget_record has no `extra` field, so createTables() never made one.
+	REQUIRE_THROWS(session->query<int>("select count(extra) from widget").resultValue());
+}
+
+TEST_CASE("an existing untracked database is assumed to be at baseline, then deltas apply")
+{
+	// The other branch: tables already exist but were never stamped (a
+	// pre-baseline development database). createTables() throws, the engine
+	// assumes baseline, and every delta above baseline runs.
+	const auto session = in_memory_session();
+
+	{
+		Wt::Dbo::Transaction t{*session};
+		session->createTables();
+	}
+
+	db::migrator::run(*session, "content", add_extra_column());
+
+	REQUIRE(db::migrator::current_version(*session, "content") == 2);
+
+	Wt::Dbo::Transaction t{*session};
+	// This time the delta DID run, so the column is there.
+	REQUIRE_NOTHROW(session->query<int>("select count(extra) from widget").resultValue());
+}
+
+TEST_CASE("deltas apply in version order, and only those above the current version")
 {
 	const auto session = in_memory_session();
 
-	std::vector<db::migrator::migration> migrations;
-	migrations.push_back(db::migrator::sql_migration(2, "create widget", "CREATE TABLE widget (id INTEGER)"));
-	migrations.push_back(db::migrator::sql_migration(3, "add label", "ALTER TABLE widget ADD COLUMN label TEXT"));
+	{
+		Wt::Dbo::Transaction t{*session};
+		session->createTables();
+	}
 
-	db::migrator::run(*session, "content", migrations);
+	// Stamps baseline, then applies v2.
+	db::migrator::run(*session, "content", add_extra_column());
+	REQUIRE(db::migrator::current_version(*session, "content") == 2);
+
+	// Now a v3 appears. Only v3 should run — re-running v2 would throw
+	// "duplicate column name: extra".
+	auto migrations = add_extra_column();
+	migrations.push_back(
+	  db::migrator::sql_migration(3, "add another", "ALTER TABLE widget ADD COLUMN another TEXT"));
+
+	REQUIRE_NOTHROW(db::migrator::run(*session, "content", migrations));
 	REQUIRE(db::migrator::current_version(*session, "content") == 3);
 
 	Wt::Dbo::Transaction t{*session};
-	REQUIRE_NOTHROW(session->execute("INSERT INTO widget (id, label) VALUES (1, 'ok')"));
+	REQUIRE_NOTHROW(session->query<int>("select count(extra) from widget").resultValue());
+	REQUIRE_NOTHROW(session->query<int>("select count(another) from widget").resultValue());
 }
 
 TEST_CASE("run is idempotent — re-running applies nothing")
 {
 	const auto session = in_memory_session();
 
-	std::vector<db::migrator::migration> migrations;
-	migrations.push_back(db::migrator::sql_migration(2, "create widget", "CREATE TABLE widget (id INTEGER)"));
+	{
+		Wt::Dbo::Transaction t{*session};
+		session->createTables();
+	}
 
-	db::migrator::run(*session, "content", migrations);
-	// A second run must not re-execute CREATE TABLE, which would throw.
-	REQUIRE_NOTHROW(db::migrator::run(*session, "content", migrations));
+	db::migrator::run(*session, "content", add_extra_column());
+	// A second run must not re-execute the ALTER, which would throw.
+	REQUIRE_NOTHROW(db::migrator::run(*session, "content", add_extra_column()));
 	REQUIRE(db::migrator::current_version(*session, "content") == 2);
 }
 
@@ -569,15 +658,30 @@ TEST_CASE("domains track versions independently")
 {
 	const auto session = in_memory_session();
 
-	std::vector<db::migrator::migration> content_migrations;
-	content_migrations.push_back(db::migrator::sql_migration(2, "content table", "CREATE TABLE c (id INTEGER)"));
-
-	db::migrator::run(*session, "content", content_migrations);
+	db::migrator::run(*session, "content", add_extra_column());
 
 	REQUIRE(db::migrator::current_version(*session, "content") == 2);
 	REQUIRE(db::migrator::current_version(*session, "media") == 0);
 }
+
+TEST_CASE("an empty migration list stamps the baseline")
+{
+	// Every *_db wrapper in this project starts with no deltas, so this is the
+	// path they all take on a fresh database.
+	const auto session = in_memory_session();
+
+	db::migrator::run(*session, "content", {});
+
+	REQUIRE(db::migrator::current_version(*session, "content") == db::migrator::baseline_version);
+}
 ```
+
+**Understand this contract before writing any `*_db` wrapper.** `run()` calls
+`session.createTables()` itself on a brand-new database and stamps to the latest version,
+skipping the deltas. A wrapper that calls `createTables()` before `run()` would make `run()`
+take the "tables exist but untracked" branch on a genuinely fresh database, stamping
+baseline instead of latest and then replaying every delta against a schema that already has
+them. No wrapper in this plan calls `createTables()`.
 
 - [ ] **Step 3: Add the test target**
 
@@ -595,7 +699,9 @@ catch_discover_tests(test_migrator)
 - [ ] **Step 4: Run the test**
 
 Run: `cmake -S . -B build && cmake --build build -j --target test_migrator && ./build/tests/test_migrator`
-Expected: PASS. The engine is ported working code; this test is the contract the rest of the plan relies on.
+Expected: PASS, all seven test cases. The engine is ported working code; these tests document the contract the rest of the plan relies on, so there is no red phase to observe here.
+
+If a test fails, the test is wrong, not the engine — `migrator.cpp` is in production use in the sibling project. Report the mismatch rather than editing `migrator.cpp`.
 
 - [ ] **Step 5: Commit**
 
