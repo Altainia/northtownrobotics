@@ -60,7 +60,7 @@ long long content_db::add_page(const page_entry& e)
 	r->meta_description    = e.meta_description;
 	r->nav_order           = e.nav_order;
 	r->published           = e.published;
-	auto                 p = m_dbo.add(std::move(r));
+	auto p                 = m_dbo.add(std::move(r));
 	// Session::flush() runs the pending INSERT so the auto-generated id is
 	// populated on p; without it, id() reads the still-unset sentinel
 	// because a flush otherwise only happens before a query or a commit.
@@ -78,7 +78,7 @@ long long content_db::add_section(const section_entry& e)
 	r->heading             = e.heading;
 	r->body                = e.body;
 	r->asset_key           = e.asset_key;
-	auto                 p = m_dbo.add(std::move(r));
+	auto p                 = m_dbo.add(std::move(r));
 	m_dbo.flush();
 	return p.id();
 }
