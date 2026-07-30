@@ -44,7 +44,8 @@ this project's seed loader follow.
 
 ## Goals
 
-Recreate all ~21 public pages of the current site as a Wt application, with:
+Recreate all 19 public pages of the current site as a Wt application, plus three new
+pages the current site lacks (contact, season schedule, alumni), with:
 
 - A documented style guide derived from the live site.
 - WCAG 2.0 AA conformance as a build- and test-enforced constraint, not a review step.
@@ -57,7 +58,10 @@ Recreate all ~21 public pages of the current site as a Wt application, with:
 Explicitly deferred, with the sub-project that owns them:
 
 - Member accounts, login, roles — sub-project 2. `/members` renders a placeholder.
-- Admin CMS and content editing UI — sub-project 3.
+- Outbound email, including contact form notification — sub-project 2, once there are
+  accounts to notify. Submissions are stored, not delivered, in this sub-project.
+- Admin CMS and content editing UI — sub-project 3. Contact submissions and alumni
+  entries are database-only until an authenticated admin view exists.
 - Attendance API, badge device integration, kanban/timeline — sub-project 4.
 - Inventory, scouting data, parts/tools checkout — not planned for any current
   sub-project.
@@ -98,6 +102,26 @@ There is no 2021 robot — the COVID season, consistent with the media page grou
 2020–2021 together. The `Robot` model must therefore not assume a contiguous year range.
 
 `/members` is backed by GoDaddy's `/m/account` and `/m/create-account`.
+
+### New pages (3)
+
+Three pages the current site lacks are in scope for this sub-project. Each ships with
+`published = false` by default, so building them costs nothing if the team decides not to
+use one — the `Page.published` flag already gates navigation and routing.
+
+| Path | Purpose | Notes |
+|---|---|---|
+| `/contact` | Public contact form | Needs a form section type and a submission path — see Contact Form |
+| `/schedule` | Season schedule | Likely supersedes `/upcoming-events` — see below |
+| `/alumni` | Team alumni | Person-identifying; tier 2 content — see Content Model |
+
+**Schedule vs. Upcoming Events.** `/schedule` is expected to supersede
+`/upcoming-events`. Both are views over the same `Event` table, differing in filter and
+presentation: `/upcoming-events` shows only future events as a list, `/schedule` shows a
+full season grouped by season with past events retained. They are not separate data.
+Ship both, publish `/upcoming-events` at cutover for continuity, and unpublish it once
+`/schedule` proves out — at which point `/upcoming-events` becomes a 301 to `/schedule`
+rather than a 404, since it is an existing indexed URL.
 
 **Typography:** Titillium Web (headings), Open Sans (body).
 
@@ -173,15 +197,21 @@ Contains no images and no student-identifying text.
 | `Section` | page_id, ordinal, type, heading, body (Markdown), asset_key |
 | `Robot` | year, name, slug, season, description, specs, awards, asset_keys |
 | `Sponsor` | name, tier, url, logo_asset_key |
-| `Event` | title, starts_at, ends_at, location, description |
+| `Event` | title, starts_at, ends_at, location, description, season, kind |
 
-`Section.type` is one of `hero`, `text`, `cards`, `gallery` — extended by adding a
-renderer, not by changing page controllers.
+`Section.type` is one of `hero`, `text`, `cards`, `gallery`, `contact_form`, `schedule`,
+`alumni` — extended by adding a renderer, not by changing page controllers. The last
+three are data-driven sections rather than authored copy: they render from `Event`,
+`Alumni`, and the form handler respectively, and carry no `body`.
+
+`Event.season` (e.g. `2026`) groups the schedule view; `Event.kind` distinguishes
+competitions, meetings, and outreach so the schedule can filter. `/upcoming-events`
+filters to `starts_at >= now`; `/schedule` groups by `season` and retains past events.
 
 The 11 robot pages are a single controller over `Robot`. Adding the 2026 robot is a
 fixture entry, not a code change.
 
-#### Tier 2 — media, never in git
+#### Tier 2 — media and person data, never in git
 
 Every image, plus its alt text and caption, lives in a media store at a configurable path
 (default `./media/`, gitignored). A manifest file resides *in the media directory*, not
@@ -191,10 +221,17 @@ This covers student photos and their captions (privacy), and the FRC/FTC/FLL mar
 sponsor logos (swappable without a commit or rebuild — FLL is expected to change its mark
 within the year).
 
+The same rule extends to text that identifies a person. **Alumni entries name real
+individuals, so they are tier 2, not tier 1** — they are provisioned alongside the media
+manifest and never enter version history. Contact form submissions are runtime data and
+likewise never leave the database.
+
 | Entity | Fields |
 |---|---|
 | `Asset` | key (unique), path, **alt_text NOT NULL**, width, height, credit |
 | `MediaItem` | year, album, caption, asset_key, ordinal |
+| `Alumni` | name, grad_year, team_role, note, asset_key (nullable), published |
+| `ContactSubmission` | name, email, subject, body, received_at, source_ip, handled |
 
 Fixtures reference images only by stable **asset key** — `logo.site`, `logo.frc`,
 `robot.sting-r.hero`. The `Asset` table maps key → file. Swapping a mark is dropping a
@@ -224,6 +261,39 @@ with a default of `./media`.
 
 In production, Caddy serves `/media/*` directly from disk and the request never reaches
 the application.
+
+### Contact form
+
+The only page in this sub-project that accepts input, which makes it the only one with a
+meaningful attack surface. It is otherwise a `Section` like any other, rendered by a
+`contact_form` renderer.
+
+**Submission path.** Submissions are written to `ContactSubmission` and are readable
+only through the database until sub-project 2 provides an authenticated admin view. This
+deliberately avoids adding outbound email to sub-project 1: SMTP configuration,
+deliverability, and credential handling are real work, and a form that silently fails to
+deliver is worse than one that visibly stores. Email notification is a sub-project 2
+follow-on, once there are accounts to notify.
+
+**Abuse controls**, because this is a public unauthenticated endpoint:
+
+- A honeypot field, hidden from sight and from assistive technology, rejected if filled.
+- A minimum time-to-submit, rejecting submissions faster than a human could type.
+- Per-IP rate limiting on submission.
+- Length caps on every field, enforced before the row is constructed.
+- Submitted text is stored raw and escaped at render. It is never rendered as Markdown or
+  HTML — the only untrusted content in the system, so it never touches the
+  Markdown → `XHTMLText` path that Tier 1 copy uses.
+
+**Accessibility**, since forms are where accessibility most often fails:
+
+- Every control has a real `<label>`, not a placeholder standing in for one.
+- Errors are reported in text next to the field, associated by `aria-describedby`, and
+  never signalled by color alone.
+- The error summary receives focus on failed submission so screen-reader users learn the
+  submission failed.
+- Successful submission produces a confirmation announced via an ARIA live region.
+- The form works without JavaScript, consistent with progressive bootstrap.
 
 ### Style guide
 
@@ -286,6 +356,8 @@ silently.
 | Fixture fails to parse | Migrator aborts naming the file and key; database left untouched |
 | Fixture references an unknown asset key | Logged at startup by the media scanner; startup proceeds |
 | Unresolved asset key at render | Accessible placeholder rendered, warning logged; the page still renders |
+| Contact form validation failure | Field-level messages, focus moved to the error summary; entered values preserved |
+| Contact form abuse control triggered | Generic failure message that does not reveal which control fired; logged with the reason |
 | Uncaught application error | Logged server-side; generic error page shown. Wt's default in-browser stack trace is disabled, since this faces the public |
 
 Assets are absent at build time by design, so there is no build-time asset check. The
@@ -296,12 +368,19 @@ hard gate moved to e2e (below).
 Three layers, mirroring altinf.
 
 **C++ unit tests** (CTest): the Dbo model, seed loading and its idempotency, slug
-routing, nav ordering and the published filter, the media scanner, and the
-Markdown → HTML path.
+routing, nav ordering and the published filter, the media scanner, the
+Markdown → HTML path, the `Event` filters behind `/upcoming-events` and `/schedule`, and
+every contact form abuse control — honeypot, minimum submit time, rate limit, and length
+caps each get a test asserting rejection.
 
-**Playwright e2e**: a route table drives a sweep of all 19 routes, so a new page is
-covered automatically without a new spec. Asserts correct `<h1>`, nav present, no 404s on
-referenced assets, and that the mobile nav opens and closes by keyboard.
+**Playwright e2e**: a route table drives a sweep of all routes, so a new page is covered
+automatically without a new spec. Asserts correct `<h1>`, nav present, no 404s on
+referenced assets, and that the mobile nav opens and closes by keyboard. The table marks
+each route published or unpublished; unpublished routes are asserted to 404 and to be
+absent from navigation, so the `published` flag is verified rather than assumed.
+
+The contact form gets its own spec: successful submission, validation failure with focus
+landing on the error summary, and submission with JavaScript disabled.
 
 **Accessibility gates, two independent ones**:
 
@@ -339,7 +418,12 @@ of everything it pulls for review.
 4. Shell: header, navigation, footer, skip link, mobile nav.
 5. Section renderers and the 7 core pages.
 6. `Robot` template and the 11 robot pages.
-7. Test suite and accessibility gates green across all routes.
+7. The three new pages: `/schedule`, `/alumni`, then `/contact` with its abuse controls.
+8. Test suite and accessibility gates green across all routes.
+
+Milestone 7 comes after 5 and 6 so the new pages are built on proven renderers rather
+than alongside them. `/contact` is last within it — it is the only page accepting input,
+so it carries the most that can go wrong.
 
 ## Migration Note
 
@@ -354,10 +438,13 @@ any GoDaddy service is cancelled.
   the natural time to do it, but breaks inbound links. Deferred to implementation, where
   the decision is one fixture field plus optional redirects. Recommendation: clean slugs
   with 301 redirects from the old paths.
-- **Goals for the site beyond parity.** This sub-project reproduces existing content. If
-  the team wants pages the current site lacks (a contact form, a season schedule, an
-  alumni page), those are cheap to add once the section renderers exist and should be
-  raised before milestone 5.
+- **Where contact submissions go.** Stored to the database in this sub-project, with no
+  outbound notification. Whether sub-project 2 adds email, an admin inbox view, or both
+  is that sub-project's decision.
+- **Alumni sourcing and consent.** The alumni list does not exist yet and has no source
+  on the current site; the team must supply it. Because entries name real people, each
+  needs the same consent consideration as a photograph. The page ships unpublished until
+  that list exists.
 
 ## Decisions Made
 
@@ -366,7 +453,10 @@ any GoDaddy service is cancelled.
 | Content storage | DB-backed from day one | Sub-project 3 adds an editing UI rather than migrating every page |
 | Visual fidelity | Same brand, cleaner rebuild | Recognizable to returning visitors; maintainable SCSS instead of reverse-engineered GoDaddy CSS |
 | Accessibility | WCAG 2.0 AA minimum, enforced | Stated top priority; enforced at schema, build, and test |
-| Page scope | All 19 pages | The 11 robot pages share one template and are cheap once the pattern exists |
+| Page scope | All 19 existing pages, plus `/contact`, `/schedule`, `/alumni` | The 11 robot pages share one template and are cheap once the pattern exists; new pages ship unpublished so building them costs nothing if unused |
+| Schedule vs. events | One `Event` table, two views | `/schedule` supersedes `/upcoming-events` by filter and presentation, not by duplicating data |
+| Contact submissions | Stored to DB, no email in this sub-project | A form that silently fails to deliver is worse than one that visibly stores; SMTP waits for accounts in sub-project 2 |
+| Alumni data | Tier 2, never in git | Entries name real people, so the same rule as student photographs applies |
 | Scaffolding | Copy altinf structure, port selectively | Familiar shape for the kanban port in sub-project 4; no unrelated code to delete |
 | Testing | C++ unit + Playwright e2e + a11y gates | Mirrors altinf; accessibility needs automated protection |
 | Assets | Self-host; images out of git | Privacy for student photos; logo swaps without a commit |
