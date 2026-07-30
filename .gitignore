@@ -1,0 +1,20 @@
+# Media store — NEVER commit.
+# Holds student photographs, their captions, sponsor logos, and the FIRST marks.
+# Privacy: images of students must not enter version history.
+# Practicality: logos swap by dropping a file, with no commit or rebuild.
+# See docs/superpowers/specs/2026-07-30-public-site-recreation-design.md
+media/
+
+# Build output
+build/
+resources/css/
+
+# Database
+*.db
+*.db-journal
+*.db-wal
+
+# Node / Playwright
+node_modules/
+test-results/
+playwright-report/
