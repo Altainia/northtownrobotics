@@ -1029,7 +1029,13 @@ long long content_db::add_page(const page_entry& e)
 	r->meta_description    = e.meta_description;
 	r->nav_order           = e.nav_order;
 	r->published           = e.published;
-	return m_dbo.add(std::move(r)).id();
+	const auto p = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
 }
 
 long long content_db::add_section(const section_entry& e)
@@ -1042,7 +1048,13 @@ long long content_db::add_section(const section_entry& e)
 	r->heading             = e.heading;
 	r->body                = e.body;
 	r->asset_key           = e.asset_key;
-	return m_dbo.add(std::move(r)).id();
+	const auto p = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
 }
 
 std::vector<page_entry> content_db::load_pages(bool published_only)
@@ -1543,7 +1555,13 @@ long long content_db::add_robot(const robot_entry& e)
 	r->specs               = e.specs;
 	r->awards              = e.awards;
 	r->hero_asset_key      = e.hero_asset_key;
-	return m_dbo.add(std::move(r)).id();
+	const auto p = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
 }
 
 long long content_db::add_sponsor(const sponsor_entry& e)
@@ -1555,7 +1573,13 @@ long long content_db::add_sponsor(const sponsor_entry& e)
 	r->url                 = e.url;
 	r->logo_asset_key      = e.logo_asset_key;
 	r->sort_order          = e.sort_order;
-	return m_dbo.add(std::move(r)).id();
+	const auto p = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
 }
 
 long long content_db::add_event(const event_entry& e)
@@ -1569,7 +1593,13 @@ long long content_db::add_event(const event_entry& e)
 	r->description         = e.description;
 	r->season              = e.season;
 	r->kind                = e.kind;
-	return m_dbo.add(std::move(r)).id();
+	const auto p = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
 }
 
 std::vector<robot_entry> content_db::load_robots()
@@ -2040,6 +2070,12 @@ private:
 ```
 
 - [ ] **Step 6: Write `src/media/media_db.cpp`**
+
+Note on the upsert pattern below: unlike `content_db::add_page`, these methods never read
+`.id()` off a freshly added object, so they do **not** need an explicit `m_dbo.flush()`.
+Calling `.modify()` on a just-added `Dbo::ptr` is safe — the object is already in the
+session and the values are written when the transaction commits. Do not add a flush here
+by analogy with `content_db`.
 
 ```cpp
 #include "media_db.hpp"
@@ -6630,7 +6666,13 @@ long long contact_db::record(const contact_submission_entry& entry)
 	r->received_at         = entry.received_at;
 	r->source_ip           = entry.source_ip;
 	r->handled             = false;
-	return m_dbo.add(std::move(r)).id();
+	const auto p = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
 }
 
 std::optional<contact_submission_entry> contact_db::find(long long id)
