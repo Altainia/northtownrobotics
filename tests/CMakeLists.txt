@@ -33,3 +33,11 @@ add_executable(test_content_db test_content_db.cpp
 target_include_directories(test_content_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_content_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_content_db)
+
+# test_content_entities — robots, sponsors, events
+add_executable(test_content_entities test_content_entities.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_content_entities PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_content_entities PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_content_entities)

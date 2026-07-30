@@ -34,6 +34,47 @@ namespace
 		e.asset_key = r->asset_key;
 		return e;
 	}
+
+	robot_entry to_entry(const Wt::Dbo::ptr<robot_record>& r)
+	{
+		robot_entry e;
+		e.id             = r.id();
+		e.year           = r->year;
+		e.name           = r->name;
+		e.slug           = r->slug;
+		e.season         = r->season;
+		e.description    = r->description;
+		e.specs          = r->specs;
+		e.awards         = r->awards;
+		e.hero_asset_key = r->hero_asset_key;
+		return e;
+	}
+
+	sponsor_entry to_entry(const Wt::Dbo::ptr<sponsor_record>& r)
+	{
+		sponsor_entry e;
+		e.id             = r.id();
+		e.name           = r->name;
+		e.tier           = r->tier;
+		e.url            = r->url;
+		e.logo_asset_key = r->logo_asset_key;
+		e.sort_order     = r->sort_order;
+		return e;
+	}
+
+	event_entry to_entry(const Wt::Dbo::ptr<event_record>& r)
+	{
+		event_entry e;
+		e.id          = r.id();
+		e.title       = r->title;
+		e.starts_at   = r->starts_at;
+		e.ends_at     = r->ends_at;
+		e.location    = r->location;
+		e.description = r->description;
+		e.season      = r->season;
+		e.kind        = r->kind;
+		return e;
+	}
 } // namespace
 
 content_db::content_db(const std::string& db_path)
@@ -41,6 +82,9 @@ content_db::content_db(const std::string& db_path)
 	m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
 	m_dbo.mapClass<page_record>("page");
 	m_dbo.mapClass<section_record>("section");
+	m_dbo.mapClass<robot_record>("robot");
+	m_dbo.mapClass<sponsor_record>("sponsor");
+	m_dbo.mapClass<event_record>("event");
 
 	// db::migrator::run calls session.createTables() itself on a brand-new
 	// database and stamps the baseline version. Calling createTables() here
@@ -130,4 +174,133 @@ std::size_t content_db::page_count()
 {
 	Wt::Dbo::Transaction t{m_dbo};
 	return static_cast<std::size_t>(m_dbo.find<page_record>().resultList().size());
+}
+
+long long content_db::add_robot(const robot_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 r = std::make_unique<robot_record>();
+	r->year                = e.year;
+	r->name                = e.name;
+	r->slug                = e.slug;
+	r->season              = e.season;
+	r->description         = e.description;
+	r->specs               = e.specs;
+	r->awards              = e.awards;
+	r->hero_asset_key      = e.hero_asset_key;
+	const auto p           = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
+}
+
+long long content_db::add_sponsor(const sponsor_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 r = std::make_unique<sponsor_record>();
+	r->name                = e.name;
+	r->tier                = e.tier;
+	r->url                 = e.url;
+	r->logo_asset_key      = e.logo_asset_key;
+	r->sort_order          = e.sort_order;
+	const auto p           = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
+}
+
+long long content_db::add_event(const event_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 r = std::make_unique<event_record>();
+	r->title               = e.title;
+	r->starts_at           = e.starts_at;
+	r->ends_at             = e.ends_at;
+	r->location            = e.location;
+	r->description         = e.description;
+	r->season              = e.season;
+	r->kind                = e.kind;
+	const auto p           = m_dbo.add(std::move(r));
+	// Session::flush() runs the pending INSERT so the auto-generated id is
+	// populated on p. Without it, id() returns the unset sentinel: Dbo only
+	// flushes automatically before a query or a commit, and neither has
+	// happened yet inside this transaction.
+	m_dbo.flush();
+	return p.id();
+}
+
+std::vector<robot_entry> content_db::load_robots()
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results = m_dbo.find<robot_record>().orderBy("year desc").resultList();
+
+	std::vector<robot_entry> out;
+	for(const auto& r: results)
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}
+
+std::optional<robot_entry> content_db::find_robot(const std::string& slug)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           r = m_dbo.find<robot_record>().where("slug = ?").bind(slug).resultValue();
+	if(!r)
+	{
+		return std::nullopt;
+	}
+	return to_entry(r);
+}
+
+std::vector<sponsor_entry> content_db::load_sponsors_by_tier(const std::string& tier)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results =
+	  m_dbo.find<sponsor_record>().where("tier = ?").bind(tier).orderBy("sort_order, name").resultList();
+
+	std::vector<sponsor_entry> out;
+	for(const auto& r: results)
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}
+
+std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& now)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results =
+	  m_dbo.find<event_record>().where("starts_at >= ?").bind(now).orderBy("starts_at").resultList();
+
+	std::vector<event_entry> out;
+	for(const auto& r: results)
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}
+
+std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by_season()
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results = m_dbo.find<event_record>().orderBy("season desc, starts_at").resultList();
+
+	std::vector<std::pair<int, std::vector<event_entry>>> out;
+	for(const auto& r: results)
+	{
+		const auto e = to_entry(r);
+		if(out.empty() || out.back().first != e.season)
+		{
+			out.emplace_back(e.season, std::vector<event_entry>{});
+		}
+		out.back().second.push_back(e);
+	}
+	return out;
 }
