@@ -25,3 +25,11 @@ add_executable(test_migrator test_migrator.cpp
 target_include_directories(test_migrator PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_migrator PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_migrator)
+
+# test_content_db — tier 1 entities and queries
+add_executable(test_content_db test_content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_content_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_content_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_content_db)
