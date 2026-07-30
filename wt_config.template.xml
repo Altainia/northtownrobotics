@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<server>
+  <application-settings location="*">
+    <session-management>
+      <shared-process>
+        <num-processes>1</num-processes>
+      </shared-process>
+      <reload-is-new-session>true</reload-is-new-session>
+      <tracking>Auto</tracking>
+    </session-management>
+    <!-- Render plain HTML on first request, then upgrade to the widget tree.
+         Required for crawlable markup and for the site to work without JS. -->
+    <progressive-bootstrap>true</progressive-bootstrap>
+    <trusted-proxy-networks>172.16.0.0/12</trusted-proxy-networks>
+    <max-request-size>1024</max-request-size>
+    <debug>false</debug>
+    <!-- This site faces the public: never show a stack trace in the browser. -->
+    <error-reporting>server-side-only</error-reporting>
+    <head-matter>
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
+    </head-matter>
+  </application-settings>
+</server>
