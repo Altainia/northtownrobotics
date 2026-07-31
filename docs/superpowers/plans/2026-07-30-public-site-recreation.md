@@ -3846,6 +3846,11 @@ git commit -m "feat: add site shell with landmarks, derived nav, self-hosted fon
 ```cpp
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WImage.h>
+
 #include <filesystem>
 #include <fstream>
 
@@ -3901,6 +3906,58 @@ TEST_CASE("an empty asset key resolves to an unresolved image")
 	const auto image = resolve_image(db, "");
 	REQUIRE_FALSE(image.resolved);
 }
+
+// The tests above cover resolve_image, which is pure data. The two below cover
+// make_asset_image, which builds the actual widget — and that is where the
+// accessibility contract lives. Without these, the placeholder could stop
+// announcing itself and nothing would notice.
+//
+// Wt widgets cannot be constructed outside an application context; doing so
+// segfaults. Wt::Test::WTestEnvironment provides that context, which is what
+// makes widget-level unit testing possible here at all.
+
+TEST_CASE("a resolved key produces an <img> carrying the manifest's alt text")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	media::scan(db, make_media_dir());
+
+	const auto  widget = make_asset_image(db, "logo.site");
+	auto* const img    = dynamic_cast<Wt::WImage*>(widget.get());
+
+	REQUIRE(img != nullptr);
+	REQUIRE(img->alternateText().toUTF8() == "Northtown Robotics logo");
+	// Explicit dimensions reserve layout space and prevent content shift.
+	REQUIRE(img->attributeValue("width") == "400");
+	REQUIRE(img->attributeValue("height") == "120");
+	REQUIRE(img->attributeValue("loading") == "lazy");
+}
+
+TEST_CASE("an unresolved key produces a placeholder that announces itself")
+{
+	// A missing image must never be a silently invisible gap: a sighted user
+	// sees a dashed box, and a screen reader user hears that an image is
+	// missing rather than encountering nothing at all.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	media::scan(db, make_media_dir());
+
+	const auto  widget = make_asset_image(db, "logo.absent");
+	auto* const box    = dynamic_cast<Wt::WContainerWidget*>(widget.get());
+
+	REQUIRE(box != nullptr);
+	// Not a bare <img> with a broken src.
+	REQUIRE(dynamic_cast<Wt::WImage*>(widget.get()) == nullptr);
+
+	REQUIRE(box->attributeValue("role") == "img");
+	REQUIRE_FALSE(box->attributeValue("aria-label").empty());
+	// And the same text is present as a child for assistive technology.
+	REQUIRE(box->count() == 1);
+}
 ```
 
 - [ ] **Step 2: Add the test target**
@@ -3915,7 +3972,9 @@ add_executable(test_asset_image test_asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_asset_image PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+# Wt::Test supplies WTestEnvironment, without which a widget cannot be
+# constructed outside a running application and the process segfaults.
+target_link_libraries(test_asset_image PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_asset_image)
 ```
 
