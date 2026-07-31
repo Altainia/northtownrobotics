@@ -115,6 +115,14 @@ target_include_directories(test_schedule_section PRIVATE ${CMAKE_SOURCE_DIR}/src
 target_link_libraries(test_schedule_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_schedule_section)
 
+# test_media_db — identity keys that protect the per-person opt-out
+add_executable(test_media_db test_media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_media_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_media_db)
+
 # test_alumni_section — tier 2 alumni roster, published-only filtering
 add_executable(test_alumni_section test_alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
