@@ -10,6 +10,7 @@
 # Build output
 build/
 resources/css/
+Testing/   # CTest run output
 
 # Database
 *.db

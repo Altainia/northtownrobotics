@@ -3124,11 +3124,26 @@ The document must contain, at minimum:
 
 1. **Palette table** — every color with its hex value, role, and measured contrast ratio against white, `$surface`, and `$ink`. The ratios are already measured in the spec; copy them.
 2. **The purple rule, stated plainly:** `#957acc` is a surface color. Body-size purple text is `#8565c4`. Text on a purple surface is `#161616`, never white. `#ac98d8` is never used for text at any size.
-3. **Type scale** — Titillium Web for headings, Open Sans for body, with the rem sizes `_base.scss` uses, and the note that 24px is the WCAG large-text threshold at regular weight.
-4. **Spacing scale** — the `$space-*` variables and when each applies.
-5. **Component patterns** — nav, buttons, cards, hero, gallery, form fields. For each: which pair variable it uses and what its focus state looks like.
-6. **Accessibility rules** — the full list from the spec: landmarks, one `h1`, ordered headings, skip link, 3:1 focus indicators, `prefers-reduced-motion`, keyboard-operable mobile nav, alt text via the schema.
-7. **How enforcement works** — `ensure-contrast()` at SCSS compile time, `tests/js/test_contrast.mjs` over the compiled CSS, axe-core in the e2e suite. State explicitly that a new text/background pair must be added to `emit-contrast-pairs` or it is not covered by the gate.
+
+   State the surface caveat explicitly, because it is counterintuitive and was missed once
+   already: `#8565c4` clears AA on **white** at 4.51:1, but on `$surface` (`#f7f7f7`) it is
+   only **4.21:1 and fails**. `ensure-contrast()` darkens it automatically for
+   `$pair-link-surface`, which is why the compiled CSS emits that one pair as `rgb()` with
+   fractional channels rather than hex. Anyone hand-picking a purple for text on the
+   off-white surface must not reach for `#8565c4`.
+
+3. **What the gates do and do not guarantee.** Be precise, because overstating this is how
+   the guarantee erodes. The two contrast gates prove that *every colour routed through
+   `emit-contrast-pairs` meets its WCAG ratio*. They do **not** prove the stylesheet is
+   compliant: a raw hex written directly into a component rule is invisible to them, as is
+   a compliant pair applied to the wrong text size in markup. Closing those two gaps is
+   axe-core's job in the end-to-end suite. Say so here, so nobody reads a green gate as a
+   broader promise than it makes.
+4. **Type scale** — Titillium Web for headings, Open Sans for body, with the rem sizes `_base.scss` uses, and the note that 24px is the WCAG large-text threshold at regular weight.
+5. **Spacing scale** — the `$space-*` variables and when each applies.
+6. **Component patterns** — nav, buttons, cards, hero, gallery, form fields. For each: which pair variable it uses and what its focus state looks like.
+7. **Accessibility rules** — the full list from the spec: landmarks, one `h1`, ordered headings, skip link, 3:1 focus indicators, `prefers-reduced-motion`, keyboard-operable mobile nav, alt text via the schema.
+8. **How enforcement works** — `ensure-contrast()` at SCSS compile time, `tests/js/test_contrast.mjs` over the compiled CSS, axe-core in the e2e suite. State explicitly that a new text/background pair must be added to `emit-contrast-pairs` or it is not covered by the gate.
 
 - [ ] **Step 3: Verify every ratio quoted in the guide**
 
