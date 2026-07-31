@@ -4799,6 +4799,77 @@ TEST_CASE("a malformed fixture is reported and leaves the database untouched")
 	REQUIRE(db.page_count() == 0);
 }
 
+TEST_CASE("one bad row seeds NOTHING, so a corrected fixture works on the next start")
+{
+	// The idempotence guard means a partially seeded database is permanent: the
+	// next start sees page_count() > 0 and skips seeding, so the operator's fix
+	// never lands and the only recovery is deleting the database file. Staging
+	// before writing is what prevents that.
+	const auto dir = make_content_dir("partial");
+	write_file(dir / "pages.json", R"({
+	  "pages": [
+	    {"slug":"home","title":"Home","nav_label":"Home","nav_order":1,"published":true},
+	    {"slug":"","title":"Broken","nav_order":2,"published":true},
+	    {"slug":"frc","title":"FRC","nav_label":"FRC","nav_order":3,"published":true}
+	  ]
+	})");
+
+	content_db db{":memory:"};
+	const auto first = content::seed_from_directory(db, dir);
+
+	REQUIRE_FALSE(first.errors.empty());
+	REQUIRE(first.pages == 0);
+	// Not 2. The valid rows either side of the bad one must not be committed.
+	REQUIRE(db.page_count() == 0);
+
+	// Operator fixes the fixture and restarts.
+	write_file(dir / "pages.json", R"({
+	  "pages": [
+	    {"slug":"home","title":"Home","nav_label":"Home","nav_order":1,"published":true},
+	    {"slug":"frc","title":"FRC","nav_label":"FRC","nav_order":3,"published":true}
+	  ]
+	})");
+
+	const auto second = content::seed_from_directory(db, dir);
+	REQUIRE(second.errors.empty());
+	REQUIRE(second.pages == 2);
+	REQUIRE(db.page_count() == 2);
+}
+
+TEST_CASE("a page with no title is rejected")
+{
+	// The title is the page's only <h1>. An empty one is an axe-core
+	// empty-heading violation, and Task 20 runs axe with zero tolerance.
+	const auto dir = make_content_dir("notitle");
+	write_file(dir / "pages.json", R"({
+	  "pages": [{"slug":"home","title":"","nav_label":"Home","nav_order":1,"published":true}]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE_FALSE(result.errors.empty());
+	REQUIRE(result.errors[0].find("home") != std::string::npos);
+	REQUIRE(db.page_count() == 0);
+}
+
+TEST_CASE("a section with no type is rejected")
+{
+	// render_section returns nullptr for an unknown type, so an untyped section
+	// would silently render nothing at all.
+	const auto dir = make_content_dir("notype");
+	write_file(dir / "pages.json", R"({
+	  "pages": [{"slug":"home","title":"Home","nav_order":1,"published":true,
+	             "sections":[{"heading":"Orphan"}]}]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE_FALSE(result.errors.empty());
+	REQUIRE(db.page_count() == 0);
+}
+
 TEST_CASE("a missing optional fixture is not an error")
 {
 	const auto dir = make_content_dir("partial");
@@ -4956,6 +5027,26 @@ namespace content
 			return result;
 		}
 
+		// Parse and validate EVERYTHING before writing anything.
+		//
+		// add_page and add_section each commit their own transaction, so
+		// inserting as we parse would leave earlier rows committed when a later
+		// entry turns out to be invalid. The guard above then makes that partial
+		// state permanent — the next start sees page_count() > 0 and skips
+		// seeding entirely, so the operator's fix never takes effect and the
+		// only recovery is deleting the database file. Staging first means a bad
+		// fixture leaves the database genuinely untouched, and a corrected
+		// fixture seeds cleanly on the next start.
+		struct staged_page
+		{
+			page_entry                 page;
+			std::vector<section_entry> sections;
+		};
+		std::vector<staged_page>   staged_pages;
+		std::vector<robot_entry>   staged_robots;
+		std::vector<sponsor_entry> staged_sponsors;
+		std::vector<event_entry>   staged_events;
+
 		if(const auto root = read_json(dir / "pages.json", result.errors, true); root.has_value())
 		{
 			if(root->contains("pages"))
@@ -4965,45 +5056,55 @@ namespace content
 				{
 					const Wt::Json::Object& obj = value;
 
-					page_entry page;
-					page.slug             = get_string(obj, "slug");
-					page.title            = get_string(obj, "title");
-					page.nav_label        = get_string(obj, "nav_label");
-					page.meta_description = get_string(obj, "meta_description");
-					page.nav_order        = get_int(obj, "nav_order");
-					page.published        = get_bool(obj, "published");
+					staged_page entry;
+					entry.page.slug             = get_string(obj, "slug");
+					entry.page.title            = get_string(obj, "title");
+					entry.page.nav_label        = get_string(obj, "nav_label");
+					entry.page.meta_description = get_string(obj, "meta_description");
+					entry.page.nav_order        = get_int(obj, "nav_order");
+					entry.page.published        = get_bool(obj, "published");
 
-					if(page.slug.empty())
+					if(entry.page.slug.empty())
 					{
 						result.errors.push_back("content: page with no slug in pages.json");
 						continue;
 					}
-
-					const auto page_id = db.add_page(page);
-					++result.pages;
-
-					if(!obj.contains("sections"))
+					// The title becomes the page's only <h1>. An empty one is an
+					// axe-core empty-heading violation, so it is rejected here
+					// rather than shipped to a page nobody looks at.
+					if(entry.page.title.empty())
 					{
+						result.errors.push_back("content: page '" + entry.page.slug + "' has no title");
 						continue;
 					}
 
-					const Wt::Json::Array& sections = obj.get("sections");
-					int                    ordinal  = 0;
-					for(const Wt::Json::Value& section_value: sections)
+					if(obj.contains("sections"))
 					{
-						const Wt::Json::Object& section_obj = section_value;
+						const Wt::Json::Array& sections = obj.get("sections");
+						int                    ordinal  = 0;
+						for(const Wt::Json::Value& section_value: sections)
+						{
+							const Wt::Json::Object& section_obj = section_value;
 
-						section_entry section;
-						section.page_id   = page_id;
-						section.ordinal   = ++ordinal;
-						section.type      = get_string(section_obj, "type");
-						section.heading   = get_string(section_obj, "heading");
-						section.body      = get_string(section_obj, "body");
-						section.asset_key = get_string(section_obj, "asset_key");
+							section_entry section;
+							section.ordinal   = ++ordinal;
+							section.type      = get_string(section_obj, "type");
+							section.heading   = get_string(section_obj, "heading");
+							section.body      = get_string(section_obj, "body");
+							section.asset_key = get_string(section_obj, "asset_key");
 
-						db.add_section(section);
-						++result.sections;
+							if(section.type.empty())
+							{
+								result.errors.push_back("content: page '" + entry.page.slug
+								                        + "' has a section with no type");
+								continue;
+							}
+
+							entry.sections.push_back(std::move(section));
+						}
 					}
+
+					staged_pages.push_back(std::move(entry));
 				}
 			}
 		}
@@ -5027,8 +5128,13 @@ namespace content
 					robot.awards         = get_string(obj, "awards");
 					robot.hero_asset_key = get_string(obj, "hero_asset_key");
 
-					db.add_robot(robot);
-					++result.robots;
+					if(robot.slug.empty() || robot.name.empty())
+					{
+						result.errors.push_back("content: robot with no slug or name in robots.json");
+						continue;
+					}
+
+					staged_robots.push_back(std::move(robot));
 				}
 			}
 		}
@@ -5049,8 +5155,13 @@ namespace content
 					sponsor.logo_asset_key = get_string(obj, "logo_asset_key");
 					sponsor.sort_order     = get_int(obj, "sort_order");
 
-					db.add_sponsor(sponsor);
-					++result.sponsors;
+					if(sponsor.name.empty())
+					{
+						result.errors.push_back("content: sponsor with no name in sponsors.json");
+						continue;
+					}
+
+					staged_sponsors.push_back(std::move(sponsor));
 				}
 			}
 		}
@@ -5073,10 +5184,49 @@ namespace content
 					event.season      = get_int(obj, "season");
 					event.kind        = get_string(obj, "kind");
 
-					db.add_event(event);
-					++result.events;
+					if(event.title.empty())
+					{
+						result.errors.push_back("content: event with no title in events.json");
+						continue;
+					}
+
+					staged_events.push_back(std::move(event));
 				}
 			}
+		}
+
+		// Nothing is written if anything at all was wrong.
+		if(!result.errors.empty())
+		{
+			return result;
+		}
+
+		for(const auto& entry: staged_pages)
+		{
+			const auto page_id = db.add_page(entry.page);
+			++result.pages;
+
+			for(auto section: entry.sections)
+			{
+				section.page_id = page_id;
+				db.add_section(section);
+				++result.sections;
+			}
+		}
+		for(const auto& robot: staged_robots)
+		{
+			db.add_robot(robot);
+			++result.robots;
+		}
+		for(const auto& sponsor: staged_sponsors)
+		{
+			db.add_sponsor(sponsor);
+			++result.sponsors;
+		}
+		for(const auto& event: staged_events)
+		{
+			db.add_event(event);
+			++result.events;
 		}
 
 		return result;
@@ -5235,7 +5385,12 @@ void northtown_app::handle_path(const std::string& path)
 	m_shell->content()->clear();
 
 	// "/" maps to the page whose slug is "home"; "/frc" to slug "frc".
-	const std::string slug = (path.empty() || path == "/") ? "home" : path.substr(1);
+	// A trailing slash is tolerated: "/frc/" is the same page, not a 404.
+	std::string slug = (path.empty() || path == "/") ? std::string{"home"} : path.substr(1);
+	while(slug.size() > 1 && slug.back() == '/')
+	{
+		slug.pop_back();
+	}
 
 	const auto page = m_content->find_page(slug);
 	// An unpublished page is not reachable by URL, not merely absent from the
@@ -5252,6 +5407,9 @@ void northtown_app::handle_path(const std::string& path)
 void northtown_app::show_page(const page_entry& page)
 {
 	setTitle(page.title + " | Northtown Robotics");
+	// A session reuses one WApplication across internal path changes, so this
+	// must be reset after any earlier 404 or the status would stick.
+	setInternalPathValid(true);
 	m_shell->set_active(page.slug);
 	m_shell->content()->addNew<content_page>(page, *m_content, *m_media);
 }
@@ -5259,6 +5417,12 @@ void northtown_app::show_page(const page_entry& page)
 void northtown_app::show_not_found()
 {
 	setTitle("Page not found | Northtown Robotics");
+	// Without this the response carries HTTP 200 and the "Page not found" body
+	// is a soft 404: crawlers index it as a real page, and the deliberately
+	// unpublished /contact, /schedule and /alumni look live to any status-aware
+	// tooling. Wt only emits a 404 status for the plain-HTML render when the
+	// internal path is marked invalid.
+	setInternalPathValid(false);
 	m_shell->set_active("");
 	m_shell->content()->addNew<not_found_page>();
 }
