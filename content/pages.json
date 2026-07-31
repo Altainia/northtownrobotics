@@ -138,9 +138,22 @@
       "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
       "sections": [
         {
-          "type": "text",
-          "heading": "",
-          "body": "STING-R's Upcoming Events  Coming Soon!"
+          "type": "upcoming",
+          "heading": "Upcoming Events"
+        }
+      ]
+    },
+    {
+      "slug": "schedule",
+      "title": "Season Schedule",
+      "nav_label": "Schedule",
+      "nav_order": 7,
+      "published": false,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "schedule",
+          "heading": "Season Schedule"
         }
       ]
     },

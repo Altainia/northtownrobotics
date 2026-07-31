@@ -7,6 +7,7 @@
 
 #include "asset_image.hpp"
 #include "content/markdown.hpp"
+#include "schedule_section.hpp"
 
 namespace
 {
@@ -118,7 +119,7 @@ namespace
 	}
 } // namespace
 
-std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, media_db& media)
+std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, content_db& content, media_db& media)
 {
 	if(section.type == "hero")
 	{
@@ -135,6 +136,10 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, media_
 	if(section.type == "gallery")
 	{
 		return render_gallery(section, media);
+	}
+	if(section.type == "schedule" || section.type == "upcoming")
+	{
+		return make_schedule_section(section, content);
 	}
 
 	std::cerr << "content: unknown section type '" << section.type << "' on page_id " << section.page_id << "\n";

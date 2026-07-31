@@ -14,7 +14,7 @@ content_page::content_page(const page_entry& page, content_db& content, media_db
 
 	for(const auto& section: content.load_sections(page.id))
 	{
-		if(auto widget = render_section(section, media); widget)
+		if(auto widget = render_section(section, content, media); widget)
 		{
 			addWidget(std::move(widget));
 		}

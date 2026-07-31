@@ -64,3 +64,29 @@
   border: 2px dashed v.$brand-purple;
   background: v.$surface;
 }
+
+.event-list {
+  list-style: none;
+  margin: 0 0 v.$space-lg;
+  padding: 0;
+}
+
+.event {
+  padding: v.$space-md 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.event-date {
+  display: block;
+  font-weight: 700;
+  color: v.$text-link;
+}
+
+.event-location {
+  color: v.$text-muted;
+}
+
+.empty-state {
+  color: v.$text-muted;
+  font-style: italic;
+}
