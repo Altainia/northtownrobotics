@@ -1,0 +1,188 @@
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "content/content_db.hpp"
+#include "media/media_scanner.hpp"
+
+namespace
+{
+	// Each test gets its own directory so parallel CTest runs cannot collide.
+	std::filesystem::path make_media_dir(const std::string& name)
+	{
+		const auto dir = std::filesystem::temp_directory_path() / ("ntr-media-" + name);
+		std::filesystem::remove_all(dir);
+		std::filesystem::create_directories(dir / "img");
+		return dir;
+	}
+
+	void write_file(const std::filesystem::path& path, const std::string& contents)
+	{
+		std::ofstream out{path};
+		out << contents;
+	}
+} // namespace
+
+TEST_CASE("scan loads assets, media items, and alumni from the manifest")
+{
+	const auto dir = make_media_dir("happy");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "img" / "team.jpg", "fake-jpg");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"logo.site","file":"img/logo.png","alt":"Northtown Robotics logo","width":400,"height":120},
+	    {"key":"media.2025.01","file":"img/team.jpg","alt":"The team at the 2025 regional"}
+	  ],
+	  "media_items": [
+	    {"album":"2025","year":2025,"caption":"Regional","asset_key":"media.2025.01","ordinal":1}
+	  ],
+	  "alumni": [
+	    {"name":"A. Graduate","grad_year":2020,"team_role":"Lead Programmer","published":true}
+	  ]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.errors.empty());
+	REQUIRE(result.assets_upserted == 2);
+	REQUIRE(result.media_items_upserted == 1);
+	REQUIRE(result.alumni_upserted == 1);
+
+	const auto logo = db.find_asset("logo.site");
+	REQUIRE(logo.has_value());
+	REQUIRE(logo->alt_text == "Northtown Robotics logo");
+	REQUIRE(logo->width == 400);
+
+	REQUIRE(db.load_album("2025").size() == 1);
+	REQUIRE(db.load_alumni(true).size() == 1);
+	REQUIRE(db.load_alumni(true)[0].name == "A. Graduate");
+}
+
+TEST_CASE("scan rejects an asset with empty alt text")
+{
+	const auto dir = make_media_dir("noalt");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":""}]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.assets_upserted == 0);
+	REQUIRE(result.errors.size() == 1);
+	REQUIRE(result.errors[0].find("logo.site") != std::string::npos);
+	REQUIRE_FALSE(db.find_asset("logo.site").has_value());
+}
+
+TEST_CASE("scan reports an asset whose file is missing from disk")
+{
+	const auto dir = make_media_dir("missing");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"img/absent.png","alt":"Logo"}]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.assets_upserted == 0);
+	REQUIRE(result.errors.size() == 1);
+	REQUIRE(result.errors[0].find("absent.png") != std::string::npos);
+}
+
+TEST_CASE("scan reports a missing manifest without throwing")
+{
+	const auto dir = make_media_dir("nomanifest");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.errors.size() == 1);
+	REQUIRE(result.errors[0].find("manifest.json") != std::string::npos);
+}
+
+TEST_CASE("scan is idempotent — re-running updates rather than duplicates")
+{
+	const auto dir = make_media_dir("idempotent");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":"First alt"}]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).assets_upserted == 1);
+
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":"Second alt"}]
+	})");
+	REQUIRE(media::scan(db, dir).assets_upserted == 1);
+
+	const auto logo = db.find_asset("logo.site");
+	REQUIRE(logo.has_value());
+	REQUIRE(logo->alt_text == "Second alt");
+}
+
+TEST_CASE("find_unresolved reports referenced keys the store does not have")
+{
+	const auto dir = make_media_dir("unresolved");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":"Logo"}]
+	})");
+
+	media_db db{":memory:"};
+	media::scan(db, dir);
+
+	const auto missing = media::find_unresolved(db, {"logo.site", "logo.frc", "robot.robbie.hero"});
+	REQUIRE(missing.size() == 2);
+	REQUIRE(missing[0] == "logo.frc");
+	REQUIRE(missing[1] == "robot.robbie.hero");
+
+	REQUIRE(media::find_unresolved(db, {"logo.site"}).empty());
+}
+
+TEST_CASE("referenced_asset_keys collects keys from sections, robots, and sponsors")
+{
+	content_db db{":memory:"};
+
+	page_entry page;
+	page.slug          = "home";
+	page.title         = "Home";
+	page.published     = true;
+	const auto page_id = db.add_page(page);
+
+	section_entry with_asset;
+	with_asset.page_id   = page_id;
+	with_asset.ordinal   = 1;
+	with_asset.type      = "hero";
+	with_asset.asset_key = "hero.home";
+	db.add_section(with_asset);
+
+	section_entry without_asset;
+	without_asset.page_id = page_id;
+	without_asset.ordinal = 2;
+	without_asset.type    = "text";
+	db.add_section(without_asset);
+
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Unnamed Robot";
+	robot.slug           = "unnamed-robot-2025";
+	robot.hero_asset_key = "robot.unnamed.hero";
+	db.add_robot(robot);
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Alpha Inc";
+	sponsor.tier           = "Business";
+	sponsor.logo_asset_key = "sponsor.alpha";
+	db.add_sponsor(sponsor);
+
+	const auto keys = db.referenced_asset_keys();
+	REQUIRE(keys.size() == 3);
+	// Sorted and de-duplicated, and the empty key is never included.
+	REQUIRE(keys[0] == "hero.home");
+	REQUIRE(keys[1] == "robot.unnamed.hero");
+	REQUIRE(keys[2] == "sponsor.alpha");
+}

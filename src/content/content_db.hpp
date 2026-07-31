@@ -41,6 +41,11 @@ public:
 	// season. Backs /schedule, which retains past events.
 	std::vector<std::pair<int, std::vector<event_entry>>> load_events_by_season();
 
+	// Every non-empty asset key mentioned by tier 1 content, sorted and
+	// de-duplicated. Paired with media::find_unresolved to detect fixtures
+	// pointing at images the media store does not provide.
+	std::vector<std::string> referenced_asset_keys();
+
 private:
 	Wt::Dbo::Session m_dbo;
 };

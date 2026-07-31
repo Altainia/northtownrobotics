@@ -1,0 +1,172 @@
+#include "media_db.hpp"
+
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <memory>
+
+#include "db/migrator.hpp"
+
+namespace
+{
+	asset_entry to_entry(const Wt::Dbo::ptr<asset_record>& r)
+	{
+		asset_entry e;
+		e.id       = r.id();
+		e.key      = r->key;
+		e.path     = r->path;
+		e.alt_text = r->alt_text;
+		e.credit   = r->credit;
+		e.width    = r->width;
+		e.height   = r->height;
+		return e;
+	}
+
+	media_item_entry to_entry(const Wt::Dbo::ptr<media_item_record>& r)
+	{
+		media_item_entry e;
+		e.id        = r.id();
+		e.year      = r->year;
+		e.album     = r->album;
+		e.caption   = r->caption;
+		e.asset_key = r->asset_key;
+		e.ordinal   = r->ordinal;
+		return e;
+	}
+
+	alumni_entry to_entry(const Wt::Dbo::ptr<alumni_record>& r)
+	{
+		alumni_entry e;
+		e.id        = r.id();
+		e.name      = r->name;
+		e.grad_year = r->grad_year;
+		e.team_role = r->team_role;
+		e.note      = r->note;
+		e.asset_key = r->asset_key;
+		e.published = r->published;
+		return e;
+	}
+} // namespace
+
+media_db::media_db(const std::string& db_path)
+{
+	m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+	m_dbo.mapClass<asset_record>("asset");
+	m_dbo.mapClass<media_item_record>("media_item");
+	m_dbo.mapClass<alumni_record>("alumni");
+
+	// db::migrator::run calls session.createTables() itself on a brand-new
+	// database and stamps the baseline version. Calling createTables() here
+	// first would hide that, leaving the domain permanently at version 0.
+	db::migrator::run(m_dbo, "media", {});
+}
+
+void media_db::upsert_asset(const asset_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 existing = m_dbo.find<asset_record>().where("key = ?").bind(e.key).resultValue();
+	if(!existing)
+	{
+		auto r   = std::make_unique<asset_record>();
+		r->key   = e.key;
+		existing = m_dbo.add(std::move(r));
+	}
+	existing.modify()->path     = e.path;
+	existing.modify()->alt_text = e.alt_text;
+	existing.modify()->credit   = e.credit;
+	existing.modify()->width    = e.width;
+	existing.modify()->height   = e.height;
+}
+
+void media_db::upsert_media_item(const media_item_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 existing = m_dbo.find<media_item_record>().where("asset_key = ?").bind(e.asset_key).resultValue();
+	if(!existing)
+	{
+		auto r       = std::make_unique<media_item_record>();
+		r->asset_key = e.asset_key;
+		existing     = m_dbo.add(std::move(r));
+	}
+	existing.modify()->year    = e.year;
+	existing.modify()->album   = e.album;
+	existing.modify()->caption = e.caption;
+	existing.modify()->ordinal = e.ordinal;
+}
+
+void media_db::upsert_alumni(const alumni_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 existing =
+	  m_dbo.find<alumni_record>().where("name = ? and grad_year = ?").bind(e.name).bind(e.grad_year).resultValue();
+	if(!existing)
+	{
+		auto r       = std::make_unique<alumni_record>();
+		r->name      = e.name;
+		r->grad_year = e.grad_year;
+		existing     = m_dbo.add(std::move(r));
+	}
+	existing.modify()->team_role = e.team_role;
+	existing.modify()->note      = e.note;
+	existing.modify()->asset_key = e.asset_key;
+	existing.modify()->published = e.published;
+}
+
+std::optional<asset_entry> media_db::find_asset(const std::string& key)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           r = m_dbo.find<asset_record>().where("key = ?").bind(key).resultValue();
+	if(!r)
+	{
+		return std::nullopt;
+	}
+	return to_entry(r);
+}
+
+std::vector<media_item_entry> media_db::load_album(const std::string& album)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results =
+	  m_dbo.find<media_item_record>().where("album = ?").bind(album).orderBy("ordinal").resultList();
+
+	std::vector<media_item_entry> out;
+	for(const auto& r: results)
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}
+
+std::vector<std::string> media_db::load_album_names()
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results = m_dbo.find<media_item_record>().orderBy("year desc, album").resultList();
+
+	std::vector<std::string> out;
+	for(const auto& r: results)
+	{
+		if(out.empty() || out.back() != r->album)
+		{
+			out.push_back(r->album);
+		}
+	}
+	return out;
+}
+
+std::vector<alumni_entry> media_db::load_alumni(bool published_only)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 query = m_dbo.find<alumni_record>();
+	if(published_only)
+	{
+		query.where("published = ?").bind(true);
+	}
+	query.orderBy("grad_year desc, name");
+
+	std::vector<alumni_entry> out;
+	for(const auto& r: query.resultList())
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}

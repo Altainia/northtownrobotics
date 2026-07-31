@@ -3,7 +3,9 @@
 # Privacy: images of students must not enter version history.
 # Practicality: logos swap by dropping a file, with no commit or rebuild.
 # See docs/superpowers/specs/2026-07-30-public-site-recreation-design.md
-media/
+# Anchored to the repo root: an unanchored "media/" also matches src/media/,
+# which holds real source code (MediaResource et al.), not runtime data.
+/media/
 
 # Build output
 build/

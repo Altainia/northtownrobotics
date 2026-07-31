@@ -3,6 +3,7 @@
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 
+#include <algorithm>
 #include <memory>
 
 #include "db/migrator.hpp"
@@ -303,4 +304,36 @@ std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by
 		out.back().second.push_back(e);
 	}
 	return out;
+}
+
+std::vector<std::string> content_db::referenced_asset_keys()
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	std::vector<std::string> keys;
+	for(const auto& r: m_dbo.find<section_record>().resultList())
+	{
+		if(!r->asset_key.empty())
+		{
+			keys.push_back(r->asset_key);
+		}
+	}
+	for(const auto& r: m_dbo.find<robot_record>().resultList())
+	{
+		if(!r->hero_asset_key.empty())
+		{
+			keys.push_back(r->hero_asset_key);
+		}
+	}
+	for(const auto& r: m_dbo.find<sponsor_record>().resultList())
+	{
+		if(!r->logo_asset_key.empty())
+		{
+			keys.push_back(r->logo_asset_key);
+		}
+	}
+
+	std::sort(keys.begin(), keys.end());
+	keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+	return keys;
 }

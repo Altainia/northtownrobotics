@@ -1,0 +1,30 @@
+#pragma once
+
+#include <Wt/Dbo/Session.h>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "asset.hpp"
+
+class media_db
+{
+public:
+	explicit media_db(const std::string& db_path);
+
+	// Insert, or update in place when the key already exists. Keys are stable
+	// identifiers referenced from tier 1 fixtures, so re-provisioning the media
+	// store must never duplicate a row.
+	void upsert_asset(const asset_entry& e);
+	void upsert_media_item(const media_item_entry& e);
+	void upsert_alumni(const alumni_entry& e);
+
+	std::optional<asset_entry>    find_asset(const std::string& key);
+	std::vector<media_item_entry> load_album(const std::string& album);
+	std::vector<std::string>      load_album_names(); // newest year first
+	std::vector<alumni_entry>     load_alumni(bool published_only);
+
+private:
+	Wt::Dbo::Session m_dbo;
+};

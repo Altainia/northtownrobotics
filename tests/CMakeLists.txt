@@ -41,3 +41,13 @@ add_executable(test_content_entities test_content_entities.cpp
 target_include_directories(test_content_entities PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_content_entities PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_content_entities)
+
+# test_media_scanner — tier 2 store, manifest scanning, unresolved-key detection
+add_executable(test_media_scanner test_media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_media_scanner PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_scanner PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_media_scanner)
