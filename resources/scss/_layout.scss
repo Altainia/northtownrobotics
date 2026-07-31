@@ -80,7 +80,12 @@
 // The nav is only collapsible once JavaScript marks it so; without JS the
 // menu stays visible and the toggle stays hidden.
 @media (max-width: 48rem) {
-  .nav-toggle {
+  // :not([hidden]) is load-bearing. An author rule setting display beats the UA
+  // stylesheet's implicit display:none for [hidden] regardless of specificity,
+  // so without this guard the toggle becomes visible and focusable on a narrow
+  // viewport even when JavaScript never ran to activate it — a dead control
+  // that does nothing when pressed.
+  .nav-toggle:not([hidden]) {
     display: block;
     margin-left: auto;
   }

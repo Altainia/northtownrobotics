@@ -21,7 +21,15 @@ site_shell::site_shell(std::vector<nav_item> items): m_items{std::move(items)}
 	setStyleClass("site");
 
 	// The skip link must be the first focusable element on the page.
-	auto* const skip = addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "#main-content"}, "Skip to content");
+	//
+	// A plain URL link, NOT LinkType::InternalPath. "#main-content" is a
+	// same-page fragment, not one of Wt's internal routes; routing it through
+	// appendInternalPath() makes the emitted href depend on whether pretty or
+	// ugly internal paths are active, and in the pretty case it strips the
+	// leading '#' and emits "/main-content" — a route, not an anchor. The site
+	// must work without JavaScript, so the served href has to be correct on its
+	// own rather than relying on nav.js to intercept the click.
+	auto* const skip = addNew<Wt::WAnchor>(Wt::WLink{"#main-content"}, "Skip to content");
 	skip->setStyleClass("skip-link");
 
 	auto* const header = add_landmark(this, "header", "site-header");
@@ -77,7 +85,11 @@ void site_shell::set_active(const std::string& slug)
 		}
 		else
 		{
-			link->setAttributeValue("aria-current", "");
+			// "false", not "": Wt's setAttributeValue writes the attribute
+			// verbatim rather than removing it on an empty value, and
+			// aria-current="" is not a member of that attribute's enumerated
+			// value space. axe-core's aria-valid-attr-value rule flags it.
+			link->setAttributeValue("aria-current", "false");
 			link->removeStyleClass("is-active");
 		}
 	}
