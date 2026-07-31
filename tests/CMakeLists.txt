@@ -58,3 +58,16 @@ add_executable(test_markdown test_markdown.cpp
 target_include_directories(test_markdown PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_markdown PRIVATE Catch2::Catch2WithMain PkgConfig::CMARK)
 catch_discover_tests(test_markdown)
+
+# contrast_css — verifies the compiled stylesheet's declared pairs meet WCAG AA.
+# Independent of the SCSS-time check: ensure-contrast() returns a best-effort
+# color when even black or white cannot reach the target, and this catches that.
+find_program(NODE_EXECUTABLE node)
+if(NODE_EXECUTABLE)
+  add_test(
+    NAME    contrast_css
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_contrast.mjs
+  )
+else()
+  message(STATUS "Node.js not found — skipping the CSS contrast gate")
+endif()

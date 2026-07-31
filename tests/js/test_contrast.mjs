@@ -1,0 +1,107 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import assert from 'node:assert/strict';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const cssPath = resolve(here, '../../resources/css/northtown.css');
+
+// Every pair the stylesheet is required to declare. Without this list a pair
+// that vanished from the CSS would simply not be checked, and the gate would
+// report success over a shrinking set — the exact failure this file exists to
+// prevent.
+const EXPECTED_PAIRS = [
+  'body',
+  'body-surface',
+  'muted',
+  'link',
+  'link-surface',
+  'on-purple',
+  'large-purple',
+  'footer',
+];
+
+// Sass emits an untouched colour as hex, but any colour ensure-contrast had to
+// adjust comes out as rgb() with fractional channels. Those adjusted colours are
+// precisely the ones that were failing and needed correcting, so a hex-only
+// parser is blind exactly where it matters most.
+function parseColor(text) {
+  const value = text.trim();
+
+  const hex = value.match(/^#([0-9a-fA-F]{6})$/);
+  if (hex) {
+    return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16));
+  }
+
+  const rgb = value.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+  if (rgb) {
+    return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  }
+
+  // Never skip what we cannot read — an unparseable colour is a gate failure.
+  throw new Error(`contrast gate cannot parse colour: ${JSON.stringify(value)}`);
+}
+
+function luminance(color) {
+  const [r, g, b] = parseColor(color)
+    .map((c) => c / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function ratio(fg, bg) {
+  const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const css = readFileSync(cssPath, 'utf8');
+
+// Pairs are emitted as --pair-<name>-fg / --pair-<name>-bg on :root.
+const declarations = new Map();
+for (const match of css.matchAll(/--pair-([a-z0-9-]+)-(fg|bg):\s*([^;]+);/g)) {
+  const [, name, role, color] = match;
+  if (!declarations.has(name)) declarations.set(name, {});
+  declarations.get(name)[role] = color.trim().toLowerCase();
+}
+
+for (const name of EXPECTED_PAIRS) {
+  assert.ok(
+    declarations.has(name),
+    `pair '${name}' is absent from the compiled CSS — either it was removed from ` +
+      `emit-contrast-pairs, or it is being emitted in a form this gate cannot see`,
+  );
+}
+assert.equal(
+  declarations.size,
+  EXPECTED_PAIRS.length,
+  `compiled CSS declares ${declarations.size} pairs but EXPECTED_PAIRS lists ` +
+    `${EXPECTED_PAIRS.length}; add new pairs to EXPECTED_PAIRS so they are covered`,
+);
+
+let checked = 0;
+for (const [name, pair] of declarations) {
+  assert.ok(pair.fg, `pair '${name}' is missing --pair-${name}-fg`);
+  assert.ok(pair.bg, `pair '${name}' is missing --pair-${name}-bg`);
+
+  // Names containing "large" are large text or UI components (3:1);
+  // everything else is body text (4.5:1).
+  const required = name.includes('large') ? 3 : 4.5;
+  const actual = ratio(pair.fg, pair.bg);
+
+  assert.ok(
+    actual >= required,
+    `pair '${name}': ${pair.fg} on ${pair.bg} is ${actual.toFixed(2)}:1, needs ${required}:1`,
+  );
+  checked += 1;
+}
+
+// Guard the specific finding that motivated this gate: white on the brand
+// purple is 3.54:1 and must never be used for body text.
+assert.ok(
+  ratio('#ffffff', '#957acc') < 4.5,
+  'brand purple assumption changed — re-derive the palette in docs/style-guide.md',
+);
+assert.ok(ratio('#161616', '#957acc') >= 4.5, 'ink on brand purple must pass AA');
+assert.ok(ratio('#8565c4', '#ffffff') >= 4.5, 'brand-ink on white must pass AA');
+
+console.log(`contrast gate: ${checked} pairs checked, all pass`);

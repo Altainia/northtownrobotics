@@ -1,4 +1,13 @@
-// Entry point. Partials are added as they are written.
+@use 'variables' as v;
+
+:root {
+  @include v.emit-contrast-pairs;
+}
+
 body {
   margin: 0;
+  font-family: v.$font-body;
+  font-size: v.$size-body;
+  color: v.$text-body;
+  background: v.$bg-body;
 }

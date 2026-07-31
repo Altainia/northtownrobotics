@@ -1,0 +1,86 @@
+@use 'sass:list';
+@use 'contrast';
+
+// ── Palette ───────────────────────────────────────────────────────────────
+// Measured against the live site. Ratios are stated because the brand color
+// does not pass AA for body text and the substitutions below depend on it.
+//
+//   #957acc on #ffffff  3.54:1  fails AA body, passes AA large / UI
+//   #ffffff on #957acc  3.54:1  fails AA body  -> never white text on purple
+//   #161616 on #957acc  5.11:1  passes         -> this is what we use
+//   #8565c4 on #ffffff  4.51:1  passes         -> body-size purple text on white
+//   #8565c4 on #f7f7f7  4.21:1  FAILS          -> ensure-contrast darkens it further
+//                                                 for $pair-link-surface; that is the
+//                                                 function earning its keep, not a bug
+//   #ac98d8 on #ffffff  2.55:1  fails at every size -> decorative only
+//   #161616 on #ffffff 18.10:1  passes
+
+$brand-purple: #957acc; // surfaces, fills, borders, large display type
+$brand-ink:    #8565c4; // body-size purple text on light backgrounds
+$purple-tint:  #ac98d8; // NON-TEXT decorative use only
+$purple-pale:  #ded7f0;
+$ink:          #161616; // body text, and all text on purple surfaces
+$surface:      #f7f7f7;
+$white:        #ffffff;
+$muted:        #5e5e5e; // secondary text
+
+// ── Type ──────────────────────────────────────────────────────────────────
+$font-heading: 'Titillium Web', system-ui, sans-serif;
+$font-body:    'Open Sans', system-ui, sans-serif;
+
+$size-body:  16px;
+$size-large: 24px; // WCAG large-text threshold at regular weight
+
+// ── Spacing ───────────────────────────────────────────────────────────────
+$space-xs: 0.25rem;
+$space-sm: 0.5rem;
+$space-md: 1rem;
+$space-lg: 2rem;
+$space-xl: 4rem;
+
+// ── Derived contrast-safe pairs ───────────────────────────────────────────
+// Each pair is pushed through ensure-contrast at compile time, so a palette
+// edit that breaks AA changes the emitted color rather than shipping a
+// failing one. The pairs are also emitted as custom properties, which
+// tests/js/test_contrast.mjs re-verifies against the compiled output.
+
+$pair-body:         contrast.ensure-contrast($size-body, false, $ink, $white);
+$pair-body-surface: contrast.ensure-contrast($size-body, false, $ink, $surface);
+$pair-muted:        contrast.ensure-contrast($size-body, false, $muted, $white);
+$pair-link:         contrast.ensure-contrast($size-body, false, $brand-ink, $white);
+$pair-link-surface: contrast.ensure-contrast($size-body, false, $brand-ink, $surface);
+$pair-on-purple:    contrast.ensure-contrast($size-body, false, $ink, $brand-purple);
+$pair-large-purple: contrast.ensure-contrast($size-large, false, $brand-purple, $white);
+$pair-footer:       contrast.ensure-contrast($size-body, false, $purple-pale, $ink);
+
+$text-body:         list.nth($pair-body, 1);
+$bg-body:           list.nth($pair-body, 2);
+$text-body-surface: list.nth($pair-body-surface, 1);
+$text-muted:        list.nth($pair-muted, 1);
+$text-link:         list.nth($pair-link, 1);
+$text-link-surface: list.nth($pair-link-surface, 1);
+$text-on-purple:    list.nth($pair-on-purple, 1);
+$bg-on-purple:      list.nth($pair-on-purple, 2);
+$text-footer:       list.nth($pair-footer, 1);
+
+// Machine-readable record of every declared pair. The naming convention is
+// load-bearing: tests/js/test_contrast.mjs requires 3:1 for names containing
+// "large" and 4.5:1 for all others.
+@mixin emit-contrast-pairs {
+  --pair-body-fg:         #{list.nth($pair-body, 1)};
+  --pair-body-bg:         #{list.nth($pair-body, 2)};
+  --pair-body-surface-fg: #{list.nth($pair-body-surface, 1)};
+  --pair-body-surface-bg: #{list.nth($pair-body-surface, 2)};
+  --pair-muted-fg:        #{list.nth($pair-muted, 1)};
+  --pair-muted-bg:        #{list.nth($pair-muted, 2)};
+  --pair-link-fg:         #{list.nth($pair-link, 1)};
+  --pair-link-bg:         #{list.nth($pair-link, 2)};
+  --pair-link-surface-fg: #{list.nth($pair-link-surface, 1)};
+  --pair-link-surface-bg: #{list.nth($pair-link-surface, 2)};
+  --pair-on-purple-fg:    #{list.nth($pair-on-purple, 1)};
+  --pair-on-purple-bg:    #{list.nth($pair-on-purple, 2)};
+  --pair-large-purple-fg: #{list.nth($pair-large-purple, 1)};
+  --pair-large-purple-bg: #{list.nth($pair-large-purple, 2)};
+  --pair-footer-fg:       #{list.nth($pair-footer, 1)};
+  --pair-footer-bg:       #{list.nth($pair-footer, 2)};
+}
