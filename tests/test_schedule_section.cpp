@@ -1,0 +1,114 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WDate.h>
+#include <Wt/WDateTime.h>
+#include <Wt/WText.h>
+#include <Wt/WTime.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <string>
+#include <vector>
+
+#include "widgets/schedule_section.hpp"
+
+namespace
+{
+	// Walk the widget tree and collect every heading in DOM order, as
+	// "<tag>=<text>". Heading ORDER is the property under test, so a flat
+	// ordered list is exactly the right shape to assert against.
+	void collect_headings(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(widget))
+		{
+			const auto tag = text->htmlTagName();
+			if(tag.size() == 2 && tag[0] == 'h')
+			{
+				out.push_back(tag + "=" + text->text().toUTF8());
+			}
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_headings(container->widget(i), out);
+			}
+		}
+	}
+
+	std::vector<std::string> headings_for(const std::string& type, content_db& db)
+	{
+		section_entry section;
+		section.type    = type;
+		section.heading = "Heading";
+
+		const auto               widget = make_schedule_section(section, db);
+		std::vector<std::string> out;
+		collect_headings(widget.get(), out);
+		return out;
+	}
+
+	void seed_events(content_db& db)
+	{
+		const auto add = [&db](const char* title, int year, int month, int day, int season) {
+			event_entry e;
+			e.title = title;
+			// Far future, so load_upcoming_events includes them no matter when
+			// this suite runs.
+			e.starts_at = Wt::WDateTime{Wt::WDate{year, month, day}, Wt::WTime{9, 0}};
+			e.ends_at   = e.starts_at.addSecs(3600);
+			e.season    = season;
+			e.kind      = "competition";
+			db.add_event(e);
+		};
+
+		add("Kickoff", 2099, 1, 10, 2099);
+		add("Regional", 2099, 3, 14, 2099);
+		add("Old Regional", 2098, 3, 14, 2098);
+	}
+} // namespace
+
+TEST_CASE("the upcoming view nests event titles directly under the section heading")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_events(db);
+
+	// h1 (page title) -> h2 (section) -> h3 (event). No level skipped, and no
+	// level used for two different things.
+	REQUIRE(headings_for("upcoming", db) == std::vector<std::string>{"h2=Heading", "h3=Old Regional", "h3=Kickoff", "h3=Regional"});
+}
+
+TEST_CASE("the schedule view nests event titles one level deeper, under the season")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_events(db);
+
+	// h1 -> h2 (section) -> h3 (season) -> h4 (event). Seasons newest first,
+	// events chronological within a season.
+	REQUIRE(headings_for("schedule", db) == std::vector<std::string>{"h2=Heading",
+	                                                                 "h3=2099 Season",
+	                                                                 "h4=Kickoff",
+	                                                                 "h4=Regional",
+	                                                                 "h3=2098 Season",
+	                                                                 "h4=Old Regional"});
+}
+
+TEST_CASE("both views render their empty state with the section heading intact")
+{
+	// The current fixtures have no events at all, so this is what the live site
+	// actually renders today. A section that emitted nothing would leave a page
+	// with a title and no content.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+
+	REQUIRE(headings_for("upcoming", db) == std::vector<std::string>{"h2=Heading"});
+	REQUIRE(headings_for("schedule", db) == std::vector<std::string>{"h2=Heading"});
+}

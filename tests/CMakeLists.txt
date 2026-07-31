@@ -106,6 +106,15 @@ target_include_directories(test_seed_loader PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_seed_loader PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_seed_loader)
 
+# test_schedule_section — heading levels in the two event views
+add_executable(test_schedule_section test_schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_schedule_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedule_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_schedule_section)
+
 # test_robot_routing — legacy slug redirects
 add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
