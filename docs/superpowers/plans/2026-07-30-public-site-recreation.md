@@ -7878,8 +7878,12 @@ namespace
 		if(required)
 		{
 			widget->setAttributeValue("required", "required");
-			auto* const marker = label->addNew<Wt::WText>(" (required)");
-			marker->setStyleClass("field-required");
+			// WLabel is a WInteractWidget, not a container — it has no addNew.
+			// The marker goes into the label's own text as inline XHTML.
+			// label_text is always one of this file's hard-coded strings, never
+			// user input, so this does not touch the untrusted-content path.
+			label->setText(
+			  Wt::WString::fromUTF8(label_text + " <span class=\"field-required\">(required)</span>"));
 		}
 
 		auto* const error = group->addNew<Wt::WText>("");
