@@ -12,7 +12,10 @@ find_program(SASS_EXECUTABLE sass REQUIRED)
 # Cache-busting query parameter for static assets; changes every rebuild.
 string(TIMESTAMP BUILD_TIMESTAMP "%Y%m%d%H%M%S" UTC)
 
-file(GLOB_RECURSE SOURCES src/*.cpp)
+# CONFIGURE_DEPENDS re-runs the glob at build time. Without it the file list is
+# frozen at configure time, so a source added by a later task is silently left
+# out until someone reruns cmake — and nothing warns you.
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
 add_executable(northtown ${SOURCES})
 target_include_directories(northtown PRIVATE src)
@@ -21,7 +24,10 @@ target_link_libraries(northtown PRIVATE
   Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK
 )
 
-file(GLOB_RECURSE SCSS_SOURCES ${CMAKE_SOURCE_DIR}/resources/scss/*.scss)
+# Same reasoning, and here the consequence is worse: a new partial would not
+# appear in the dependency graph, edits to it would not trigger a recompile, and
+# the contrast gate would keep validating stale CSS while reporting success.
+file(GLOB_RECURSE SCSS_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/scss/*.scss)
 
 add_custom_command(
   OUTPUT  ${CMAKE_SOURCE_DIR}/resources/css/northtown.css
