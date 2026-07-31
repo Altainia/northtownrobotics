@@ -5810,7 +5810,8 @@ git commit -m "feat: extract site content into fixtures and add media provisioni
 
 **Files:**
 - Create: `src/pages/robot_page.hpp`, `src/pages/robot_page.cpp`
-- Modify: `src/northtown_app.hpp`, `src/northtown_app.cpp`
+- Create: `src/pages/permanent_redirect.hpp`, `src/pages/permanent_redirect.cpp`
+- Modify: `src/northtown_app.hpp`, `src/northtown_app.cpp`, `src/main.cpp`
 - Create: `tests/test_robot_routing.cpp`
 - Modify: `tests/CMakeLists.txt`
 
@@ -5900,6 +5901,8 @@ Expected: FAIL — `pages/robot_page.hpp` does not exist.
 #include <Wt/WContainerWidget.h>
 
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "content/robot.hpp"
 #include "media/media_db.hpp"
@@ -5907,8 +5910,12 @@ Expected: FAIL — `pages/robot_page.hpp` does not exist.
 namespace robots
 {
 	// Map a retired GoDaddy path segment to its modern slug, or "" if there is
-	// no mapping. The old URLs are indexed, so they redirect rather than 404.
+	// no mapping.
 	std::string legacy_redirect(const std::string& legacy_slug);
+
+	// The whole table, so main() can mount a 301 at each retired path. Pairs are
+	// (retired path segment, modern slug).
+	const std::vector<std::pair<std::string, std::string>>& legacy_redirects();
 } // namespace robots
 
 // One template for all 11 robots. Adding the 2026 robot is a fixture entry.
@@ -5977,6 +5984,24 @@ namespace robots
 			}
 		}
 		return {};
+	}
+
+	const std::vector<std::pair<std::string, std::string>>& legacy_redirects()
+	{
+		static const std::vector<std::pair<std::string, std::string>> table{
+		  {"robbie-14", "robbie-2014"},
+		  {"guido-15", "guido-2015"},
+		  {"tim-16", "tim-2016"},
+		  {"dennis-copperbottom-17", "dennis-copperbottom-2017"},
+		  {"king-scott-18", "king-scott-2018"},
+		  {"tim-v2-19-1", "tim-v2-2019"},
+		  {"heckroot-copperbot-20", "heckroot-copperbot-2020"},
+		  {"ritter-critter-22", "ritter-critter-2022"},
+		  {"win-nguyen-23-1", "win-nguyen-2023"},
+		  {"louis-the-xvi-v-24-1", "louis-the-xvi-v-2024"},
+		  {"unnamed-robot-25-1", "unnamed-robot-2025"},
+		};
+		return table;
 	}
 } // namespace robots
 
@@ -6061,15 +6086,12 @@ and append:
 ```cpp
 bool northtown_app::try_robot_path(const std::string& path)
 {
-	// Retired GoDaddy paths were bare slugs (/robbie-14), not under a prefix.
-	if(path.size() > 1 && path.find('/', 1) == std::string::npos)
-	{
-		if(const auto modern = robots::legacy_redirect(path.substr(1)); !modern.empty())
-		{
-			setInternalPath(std::string{paths::robot_prefix} + modern, true);
-			return true;
-		}
-	}
+	// Retired GoDaddy paths are NOT handled here. setInternalPath() only rewrites
+	// the path inside the running session — it emits no Location header and no
+	// 3xx status, so the old URL would answer 200 with the new page's content.
+	// That is duplicate content, not a redirect, and it is worse for the indexed
+	// URLs than a 404 would be. main() mounts a real 301 resource at each retired
+	// path instead, so the redirect happens before a session is ever created.
 
 	if(!path.starts_with(paths::robot_prefix))
 	{
@@ -6095,6 +6117,93 @@ void northtown_app::show_robot(const robot_entry& robot)
 	m_shell->content()->addNew<robot_page>(robot, *m_media);
 }
 ```
+
+- [ ] **Step 7b: Write `src/pages/permanent_redirect.hpp` and `.cpp`**
+
+`permanent_redirect.hpp`:
+
+```cpp
+#pragma once
+
+#include <Wt/WResource.h>
+
+#include <string>
+
+// Emits a real HTTP 301 for a retired URL.
+//
+// This exists because WApplication::setInternalPath() does NOT redirect: it
+// rewrites the path inside an already-running session, emitting no Location
+// header and no 3xx status, so the old URL answers 200 with the new page's
+// content. Wt's own post-redirect-get path cannot help either — changeInternalPath
+// sets renderedInternalPath_ and newInternalPath_ equal in one statement, and the
+// redirect branch is gated on them differing.
+//
+// Mounted as a server resource, this runs before any session is created, so a
+// crawler following a retired URL sees the redirect rather than duplicate content.
+class permanent_redirect: public Wt::WResource
+{
+public:
+	explicit permanent_redirect(std::string target);
+	~permanent_redirect() override;
+
+protected:
+	void handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response) override;
+
+private:
+	std::string m_target;
+};
+```
+
+`permanent_redirect.cpp`:
+
+```cpp
+#include "permanent_redirect.hpp"
+
+#include <Wt/Http/Request.h>
+#include <Wt/Http/Response.h>
+
+#include <utility>
+
+permanent_redirect::permanent_redirect(std::string target)
+    : m_target{std::move(target)}
+{
+}
+
+permanent_redirect::~permanent_redirect()
+{
+	beingDeleted();
+}
+
+void permanent_redirect::handleRequest(const Wt::Http::Request& /*request*/, Wt::Http::Response& response)
+{
+	response.setStatus(301);
+	response.addHeader("Location", m_target);
+	// A permanent move is safe to cache, and caching it keeps the retired URLs
+	// from costing a round trip forever.
+	response.addHeader("Cache-Control", "public, max-age=86400");
+}
+```
+
+- [ ] **Step 7c: Mount one at each retired path in `src/main.cpp`**
+
+Add `#include "pages/permanent_redirect.hpp"` and `#include "pages/robot_page.hpp"`, then,
+alongside the existing `media_resource` mount:
+
+```cpp
+		// Retired GoDaddy URLs are indexed. Serving the new content under the old
+		// path would be duplicate content; these emit a real 301 instead, before
+		// any session exists.
+		std::vector<std::shared_ptr<permanent_redirect>> legacy_mounts;
+		for(const auto& [legacy, modern]: robots::legacy_redirects())
+		{
+			auto resource = std::make_shared<permanent_redirect>(std::string{paths::robot_prefix} + modern);
+			server.addResource(resource, "/" + legacy);
+			legacy_mounts.push_back(std::move(resource));
+		}
+```
+
+`legacy_mounts` must stay in scope for the lifetime of `server.run()`, exactly like
+`media_serving`.
 
 - [ ] **Step 8: Add a robots index section**
 
@@ -6124,11 +6233,20 @@ cmake --build build -j
   --config wt_config.template.xml &
 sleep 2
 curl -s http://127.0.0.1:9110/robots/robbie-2014 | grep -q "Robbie" && echo "ROBOT PAGE OK"
-curl -s http://127.0.0.1:9110/robots/no-such-robot | grep -q "Page not found" && echo "ROBOT 404 OK"
+curl -s -o /dev/null -w "ROBOT 404 STATUS: %{http_code}\n" http://127.0.0.1:9110/robots/no-such-robot
+
+# The retired URL must answer with a REAL 301, not 200-with-the-new-content.
+# Check the status line and the Location header, not the body — a body check
+# passes either way and is exactly how this defect survived its first review.
+curl -s -D - -o /dev/null http://127.0.0.1:9110/tim-v2-19-1 | grep -iE "^HTTP/|^Location:"
+
+# And a real page still 200s after a 404 in the same session.
+curl -s -o /dev/null -c /tmp/ntr-jar http://127.0.0.1:9110/nope
+curl -s -o /dev/null -b /tmp/ntr-jar -w "ROBOT AFTER 404: %{http_code}\n" http://127.0.0.1:9110/robots/tim-2016
 kill %1
 ```
 
-Expected: `ROBOT PAGE OK`, `ROBOT 404 OK`.
+Expected: `ROBOT PAGE OK`; `ROBOT 404 STATUS: 404`; `HTTP/1.1 301 Moved Permanently` with `Location: /robots/tim-v2-2019`; `ROBOT AFTER 404: 200`.
 
 - [ ] **Step 10: Commit**
 
