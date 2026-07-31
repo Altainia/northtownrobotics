@@ -184,7 +184,25 @@ add_subdirectory(tests)
     <!-- Render plain HTML on first request, then upgrade to the widget tree.
          Required for crawlable markup and for the site to work without JS. -->
     <progressive-bootstrap>true</progressive-bootstrap>
-    <trusted-proxy-networks>172.16.0.0/12</trusted-proxy-networks>
+    <!-- Wt has no <trusted-proxy-networks> element; a tag it does not recognise
+         is silently ignored, with no warning. Without a real trusted-proxy block
+         WebRequest::clientAddress() never consults X-Forwarded-For and returns
+         the TCP peer — i.e. the reverse proxy — for every request, collapsing
+         every visitor into one bucket in the contact form's per-IP rate limiter.
+         Five submissions from anyone would then lock out the whole site for an
+         hour, with nothing in the logs to explain it.
+
+         The <proxy> range below must match the network the reverse proxy
+         actually sits on. Trusting too broad a range is worse than trusting
+         none: any client inside it could spoof X-Forwarded-For and evade the
+         rate limit entirely. 172.16.0.0/12 is Docker's default bridge range and
+         matches the deployment stub in Task 21 — revisit it if that changes. -->
+    <trusted-proxy-config>
+      <original-ip-header>X-Forwarded-For</original-ip-header>
+      <trusted-proxies>
+        <proxy>172.16.0.0/12</proxy>
+      </trusted-proxies>
+    </trusted-proxy-config>
     <max-request-size>1024</max-request-size>
     <debug>false</debug>
     <!-- This site faces the public: never show a stack trace in the browser. -->
