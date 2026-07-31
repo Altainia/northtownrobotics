@@ -73,15 +73,12 @@ void northtown_app::show_not_found()
 
 bool northtown_app::try_robot_path(const std::string& path)
 {
-	// Retired GoDaddy paths were bare slugs (/robbie-14), not under a prefix.
-	if(path.size() > 1 && path.find('/', 1) == std::string::npos)
-	{
-		if(const auto modern = robots::legacy_redirect(path.substr(1)); !modern.empty())
-		{
-			setInternalPath(std::string{paths::robot_prefix} + modern, true);
-			return true;
-		}
-	}
+	// Retired GoDaddy paths are NOT handled here. setInternalPath() only rewrites
+	// the path inside the running session — it emits no Location header and no
+	// 3xx status, so the old URL would answer 200 with the new page's content.
+	// That is duplicate content, not a redirect, and it is worse for the indexed
+	// URLs than a 404 would be. main() mounts a real 301 resource at each retired
+	// path instead, so the redirect happens before a session is ever created.
 
 	if(!path.starts_with(paths::robot_prefix))
 	{

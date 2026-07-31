@@ -4,12 +4,17 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "content/seed_loader.hpp"
 #include "media/media_resource.hpp"
 #include "media/media_scanner.hpp"
 #include "northtown_app.hpp"
+#include "pages/permanent_redirect.hpp"
+#include "pages/robot_page.hpp"
+#include "paths.hpp"
 
 namespace
 {
@@ -72,6 +77,17 @@ int main(int argc, char** argv)
 
 		auto media_serving = std::make_shared<media_resource>(media_dir);
 		server.addResource(media_serving, "/media/");
+
+		// Retired GoDaddy URLs are indexed. Serving the new content under the old
+		// path would be duplicate content; these emit a real 301 instead, before
+		// any session exists.
+		std::vector<std::shared_ptr<permanent_redirect>> legacy_mounts;
+		for(const auto& [legacy, modern]: robots::legacy_redirects())
+		{
+			auto resource = std::make_shared<permanent_redirect>(std::string{paths::robot_prefix} + modern);
+			server.addResource(resource, "/" + legacy);
+			legacy_mounts.push_back(std::move(resource));
+		}
 
 		server.addEntryPoint(Wt::EntryPointType::Application,
 		                     [db_path](const Wt::WEnvironment& env) { return std::make_unique<northtown_app>(env, db_path); });

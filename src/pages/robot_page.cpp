@@ -54,6 +54,24 @@ namespace robots
 		}
 		return {};
 	}
+
+	const std::vector<std::pair<std::string, std::string>>& legacy_redirects()
+	{
+		static const std::vector<std::pair<std::string, std::string>> table{
+		  {"robbie-14", "robbie-2014"},
+		  {"guido-15", "guido-2015"},
+		  {"tim-16", "tim-2016"},
+		  {"dennis-copperbottom-17", "dennis-copperbottom-2017"},
+		  {"king-scott-18", "king-scott-2018"},
+		  {"tim-v2-19-1", "tim-v2-2019"},
+		  {"heckroot-copperbot-20", "heckroot-copperbot-2020"},
+		  {"ritter-critter-22", "ritter-critter-2022"},
+		  {"win-nguyen-23-1", "win-nguyen-2023"},
+		  {"louis-the-xvi-v-24-1", "louis-the-xvi-v-2024"},
+		  {"unnamed-robot-25-1", "unnamed-robot-2025"},
+		};
+		return table;
+	}
 } // namespace robots
 
 robot_page::robot_page(const robot_entry& robot, media_db& media)
