@@ -22,7 +22,12 @@ void northtown_app::handle_path(const std::string& path)
 	m_shell->content()->clear();
 
 	// "/" maps to the page whose slug is "home"; "/frc" to slug "frc".
-	const std::string slug = (path.empty() || path == "/") ? "home" : path.substr(1);
+	// A trailing slash is tolerated: "/frc/" is the same page, not a 404.
+	std::string slug = (path.empty() || path == "/") ? std::string{"home"} : path.substr(1);
+	while(slug.size() > 1 && slug.back() == '/')
+	{
+		slug.pop_back();
+	}
 
 	const auto page = m_content->find_page(slug);
 	// An unpublished page is not reachable by URL, not merely absent from the
@@ -39,6 +44,9 @@ void northtown_app::handle_path(const std::string& path)
 void northtown_app::show_page(const page_entry& page)
 {
 	setTitle(page.title + " | Northtown Robotics");
+	// A session reuses one WApplication across internal path changes, so this
+	// must be reset after any earlier 404 or the status would stick.
+	setInternalPathValid(true);
 	m_shell->set_active(page.slug);
 	m_shell->content()->addNew<content_page>(page, *m_content, *m_media);
 }
@@ -46,6 +54,12 @@ void northtown_app::show_page(const page_entry& page)
 void northtown_app::show_not_found()
 {
 	setTitle("Page not found | Northtown Robotics");
+	// Without this the response carries HTTP 200 and the "Page not found" body
+	// is a soft 404: crawlers index it as a real page, and the deliberately
+	// unpublished /contact, /schedule and /alumni look live to any status-aware
+	// tooling. Wt only emits a 404 status for the plain-HTML render when the
+	// internal path is marked invalid.
+	setInternalPathValid(false);
 	m_shell->set_active("");
 	m_shell->content()->addNew<not_found_page>();
 }

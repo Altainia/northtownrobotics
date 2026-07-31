@@ -121,6 +121,77 @@ TEST_CASE("a malformed fixture is reported and leaves the database untouched")
 	REQUIRE(db.page_count() == 0);
 }
 
+TEST_CASE("one bad row seeds NOTHING, so a corrected fixture works on the next start")
+{
+	// The idempotence guard means a partially seeded database is permanent: the
+	// next start sees page_count() > 0 and skips seeding, so the operator's fix
+	// never lands and the only recovery is deleting the database file. Staging
+	// before writing is what prevents that.
+	const auto dir = make_content_dir("partial");
+	write_file(dir / "pages.json", R"({
+	  "pages": [
+	    {"slug":"home","title":"Home","nav_label":"Home","nav_order":1,"published":true},
+	    {"slug":"","title":"Broken","nav_order":2,"published":true},
+	    {"slug":"frc","title":"FRC","nav_label":"FRC","nav_order":3,"published":true}
+	  ]
+	})");
+
+	content_db db{":memory:"};
+	const auto first = content::seed_from_directory(db, dir);
+
+	REQUIRE_FALSE(first.errors.empty());
+	REQUIRE(first.pages == 0);
+	// Not 2. The valid rows either side of the bad one must not be committed.
+	REQUIRE(db.page_count() == 0);
+
+	// Operator fixes the fixture and restarts.
+	write_file(dir / "pages.json", R"({
+	  "pages": [
+	    {"slug":"home","title":"Home","nav_label":"Home","nav_order":1,"published":true},
+	    {"slug":"frc","title":"FRC","nav_label":"FRC","nav_order":3,"published":true}
+	  ]
+	})");
+
+	const auto second = content::seed_from_directory(db, dir);
+	REQUIRE(second.errors.empty());
+	REQUIRE(second.pages == 2);
+	REQUIRE(db.page_count() == 2);
+}
+
+TEST_CASE("a page with no title is rejected")
+{
+	// The title is the page's only <h1>. An empty one is an axe-core
+	// empty-heading violation, and Task 20 runs axe with zero tolerance.
+	const auto dir = make_content_dir("notitle");
+	write_file(dir / "pages.json", R"({
+	  "pages": [{"slug":"home","title":"","nav_label":"Home","nav_order":1,"published":true}]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE_FALSE(result.errors.empty());
+	REQUIRE(result.errors[0].find("home") != std::string::npos);
+	REQUIRE(db.page_count() == 0);
+}
+
+TEST_CASE("a section with no type is rejected")
+{
+	// render_section returns nullptr for an unknown type, so an untyped section
+	// would silently render nothing at all.
+	const auto dir = make_content_dir("notype");
+	write_file(dir / "pages.json", R"({
+	  "pages": [{"slug":"home","title":"Home","nav_order":1,"published":true,
+	             "sections":[{"heading":"Orphan"}]}]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE_FALSE(result.errors.empty());
+	REQUIRE(db.page_count() == 0);
+}
+
 TEST_CASE("a missing optional fixture is not an error")
 {
 	const auto dir = make_content_dir("partial");
