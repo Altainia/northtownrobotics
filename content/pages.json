@@ -171,6 +171,20 @@
           "body": "Member accounts are coming soon."
         }
       ]
+    },
+    {
+      "slug": "alumni",
+      "title": "Alumni",
+      "nav_label": "Alumni",
+      "nav_order": 8,
+      "published": false,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "alumni",
+          "heading": "Team Alumni"
+        }
+      ]
     }
   ]
 }

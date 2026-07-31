@@ -207,6 +207,35 @@ namespace media
 			}
 		}
 
+		if(const Wt::Json::Array* const staff = array_field(root, "staff", result.errors); staff != nullptr)
+		{
+			for(const Wt::Json::Value& value: *staff)
+			{
+				const Wt::Json::Object* const entry = object_element(value, "staff", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const Wt::Json::Object& obj = *entry;
+
+				staff_entry e;
+				e.name      = get_string(obj, "name");
+				e.role      = get_string(obj, "role");
+				e.email     = get_string(obj, "email");
+				e.ordinal   = get_int(obj, "ordinal");
+				e.published = get_bool(obj, "published");
+
+				if(e.name.empty())
+				{
+					result.errors.push_back("media: staff entry with no name");
+					continue;
+				}
+
+				db.upsert_staff(e);
+				++result.staff_upserted;
+			}
+		}
+
 		return result;
 	}
 

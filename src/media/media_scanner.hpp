@@ -15,6 +15,7 @@ namespace media
 		int                      assets_upserted{0};
 		int                      media_items_upserted{0};
 		int                      alumni_upserted{0};
+		int                      staff_upserted{0};
 		std::vector<std::string> errors;
 	};
 

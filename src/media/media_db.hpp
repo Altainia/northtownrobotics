@@ -19,11 +19,13 @@ public:
 	void upsert_asset(const asset_entry& e);
 	void upsert_media_item(const media_item_entry& e);
 	void upsert_alumni(const alumni_entry& e);
+	void upsert_staff(const staff_entry& e);
 
 	std::optional<asset_entry>    find_asset(const std::string& key);
 	std::vector<media_item_entry> load_album(const std::string& album);
 	std::vector<std::string>      load_album_names(); // newest year first
 	std::vector<alumni_entry>     load_alumni(bool published_only);
+	std::vector<staff_entry>      load_staff(bool published_only); // ordered by ordinal, name
 
 private:
 	Wt::Dbo::Session m_dbo;

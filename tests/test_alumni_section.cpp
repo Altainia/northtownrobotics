@@ -1,0 +1,76 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <string>
+#include <vector>
+
+#include "media/media_scanner.hpp"
+#include "widgets/alumni_section.hpp"
+
+namespace
+{
+	// Walk the widget tree and collect every heading, as "<tag>=<text>", in DOM
+	// order. Mirrors test_schedule_section.cpp's collect_headings.
+	void collect_headings(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(widget))
+		{
+			const auto tag = text->htmlTagName();
+			if(tag.size() == 2 && tag[0] == 'h')
+			{
+				out.push_back(tag + "=" + text->text().toUTF8());
+			}
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_headings(container->widget(i), out);
+			}
+		}
+	}
+
+	section_entry heading_section()
+	{
+		section_entry section;
+		section.type    = "alumni";
+		section.heading = "Team Alumni";
+		return section;
+	}
+} // namespace
+
+TEST_CASE("an alumni entry with published:false is omitted")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_alumni({.name = "Shown Grad", .grad_year = 2020, .team_role = "Captain", .published = true});
+	db.upsert_alumni({.name = "Hidden Grad", .grad_year = 2021, .team_role = "Programmer", .published = false});
+
+	const auto widget = make_alumni_section(heading_section(), db);
+
+	std::vector<std::string> headings;
+	collect_headings(widget.get(), headings);
+	REQUIRE(headings == std::vector<std::string>{"h2=Team Alumni", "h3=Shown Grad"});
+}
+
+TEST_CASE("the alumni section renders its empty state with the heading intact")
+{
+	// content/pages.json ships the alumni page unpublished and with no roster
+	// yet provisioned, so this is what actually renders today: a heading with
+	// no cards, not an empty section.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+
+	const auto widget = make_alumni_section(heading_section(), db);
+
+	std::vector<std::string> headings;
+	collect_headings(widget.get(), headings);
+	REQUIRE(headings == std::vector<std::string>{"h2=Team Alumni"});
+}

@@ -90,3 +90,32 @@
   color: v.$text-muted;
   font-style: italic;
 }
+
+.alumni-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: v.$space-lg;
+}
+
+.alumni-card {
+  padding: v.$space-md;
+  background: v.$surface;
+  color: v.$text-body-surface;
+  border-top: 4px solid v.$brand-purple;
+}
+
+.alumni-card h3 {
+  margin-bottom: v.$space-xs;
+}
+
+.alumni-year,
+.alumni-role {
+  color: v.$text-muted;
+  font-size: 0.9375rem;
+}
+
+.staff-email {
+  display: block;
+  margin-top: v.$space-xs;
+  color: v.$text-link-surface;
+}

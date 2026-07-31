@@ -5,9 +5,11 @@
 
 #include <iostream>
 
+#include "alumni_section.hpp"
 #include "asset_image.hpp"
 #include "content/markdown.hpp"
 #include "schedule_section.hpp"
+#include "staff_section.hpp"
 
 namespace
 {
@@ -140,6 +142,14 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, conten
 	if(section.type == "schedule" || section.type == "upcoming")
 	{
 		return make_schedule_section(section, content);
+	}
+	if(section.type == "alumni")
+	{
+		return make_alumni_section(section, media);
+	}
+	if(section.type == "staff")
+	{
+		return make_staff_section(section, media);
 	}
 
 	std::cerr << "content: unknown section type '" << section.type << "' on page_id " << section.page_id << "\n";

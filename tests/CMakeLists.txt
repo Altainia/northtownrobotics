@@ -115,6 +115,27 @@ target_include_directories(test_schedule_section PRIVATE ${CMAKE_SOURCE_DIR}/src
 target_link_libraries(test_schedule_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_schedule_section)
 
+# test_alumni_section — tier 2 alumni roster, published-only filtering
+add_executable(test_alumni_section test_alumni_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_alumni_section)
+
+# test_staff_section — tier 2 staff roster, published-only filtering, mailto links
+add_executable(test_staff_section test_staff_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_staff_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_staff_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_staff_section)
+
 # test_robot_routing — legacy slug redirects
 add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp

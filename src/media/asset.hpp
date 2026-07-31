@@ -99,3 +99,36 @@ struct alumni_record
 		Wt::Dbo::field(a, published, "published");
 	}
 };
+
+// Staff arrived here the same way alumni did: Task 14 transcribed two coaches'
+// names and school email addresses straight into tier 1. That put two real
+// people's names and work addresses permanently into history, so staff get
+// exactly the alumni treatment instead.
+struct staff_entry
+{
+	long long   id{0};
+	std::string name;
+	std::string role;
+	std::string email;
+	int         ordinal{0};
+	bool        published{false};
+};
+
+struct staff_record
+{
+	std::string name;
+	std::string role;
+	std::string email;
+	int         ordinal{0};
+	bool        published{false};
+
+	template<class Action>
+	void persist(Action& a)
+	{
+		Wt::Dbo::field(a, name, "name");
+		Wt::Dbo::field(a, role, "role");
+		Wt::Dbo::field(a, email, "email");
+		Wt::Dbo::field(a, ordinal, "ordinal");
+		Wt::Dbo::field(a, published, "published");
+	}
+};

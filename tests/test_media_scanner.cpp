@@ -61,6 +61,44 @@ TEST_CASE("scan loads assets, media items, and alumni from the manifest")
 	REQUIRE(db.load_alumni(true)[0].name == "A. Graduate");
 }
 
+TEST_CASE("scan reads the staff array from the manifest")
+{
+	const auto dir = make_media_dir("staff-happy");
+	write_file(dir / "manifest.json", R"({
+	  "staff": [
+	    {"name":"A. Coach","role":"Head Coach","email":"coach@example.org","ordinal":1,"published":true}
+	  ]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.errors.empty());
+	REQUIRE(result.staff_upserted == 1);
+
+	const auto staff = db.load_staff(true);
+	REQUIRE(staff.size() == 1);
+	REQUIRE(staff[0].name == "A. Coach");
+	REQUIRE(staff[0].role == "Head Coach");
+	REQUIRE(staff[0].email == "coach@example.org");
+}
+
+TEST_CASE("scan rejects a staff entry with an empty name")
+{
+	const auto dir = make_media_dir("staff-noname");
+	write_file(dir / "manifest.json", R"({
+	  "staff": [{"name":"","role":"Head Coach","email":"coach@example.org"}]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.staff_upserted == 0);
+	REQUIRE(result.errors.size() == 1);
+	REQUIRE(result.errors[0].find("staff") != std::string::npos);
+	REQUIRE(db.load_staff(false).empty());
+}
+
 TEST_CASE("scan rejects an asset with empty alt text")
 {
 	const auto dir = make_media_dir("noalt");
@@ -106,6 +144,7 @@ TEST_CASE("scan never throws on a structurally malformed manifest")
 	                                 R"({"assets": [42]})",
 	                                 R"({"assets": ["not-an-object"]})",
 	                                 R"({"alumni": 7})",
+	                                 R"({"staff": 7})",
 	                                 R"({"media_items": {"album": "2025"}})"})
 	{
 		write_file(dir / "manifest.json", manifest);

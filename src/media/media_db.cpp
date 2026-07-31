@@ -47,6 +47,18 @@ namespace
 		e.published = r->published;
 		return e;
 	}
+
+	staff_entry to_entry(const Wt::Dbo::ptr<staff_record>& r)
+	{
+		staff_entry e;
+		e.id        = r.id();
+		e.name      = r->name;
+		e.role      = r->role;
+		e.email     = r->email;
+		e.ordinal   = r->ordinal;
+		e.published = r->published;
+		return e;
+	}
 } // namespace
 
 media_db::media_db(const std::string& db_path)
@@ -55,6 +67,7 @@ media_db::media_db(const std::string& db_path)
 	m_dbo.mapClass<asset_record>("asset");
 	m_dbo.mapClass<media_item_record>("media_item");
 	m_dbo.mapClass<alumni_record>("alumni");
+	m_dbo.mapClass<staff_record>("staff");
 
 	// db::migrator::run calls session.createTables() itself on a brand-new
 	// database and stamps the baseline version. Calling createTables() here
@@ -110,6 +123,22 @@ void media_db::upsert_alumni(const alumni_entry& e)
 	existing.modify()->team_role = e.team_role;
 	existing.modify()->note      = e.note;
 	existing.modify()->asset_key = e.asset_key;
+	existing.modify()->published = e.published;
+}
+
+void media_db::upsert_staff(const staff_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 existing = m_dbo.find<staff_record>().where("name = ?").bind(e.name).resultValue();
+	if(!existing)
+	{
+		auto r   = std::make_unique<staff_record>();
+		r->name  = e.name;
+		existing = m_dbo.add(std::move(r));
+	}
+	existing.modify()->role      = e.role;
+	existing.modify()->email     = e.email;
+	existing.modify()->ordinal   = e.ordinal;
 	existing.modify()->published = e.published;
 }
 
@@ -170,6 +199,24 @@ std::vector<alumni_entry> media_db::load_alumni(bool published_only)
 	query.orderBy("grad_year desc, name");
 
 	std::vector<alumni_entry> out;
+	for(const auto& r: query.resultList())
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}
+
+std::vector<staff_entry> media_db::load_staff(bool published_only)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	auto                 query = m_dbo.find<staff_record>();
+	if(published_only)
+	{
+		query.where("published = ?").bind(true);
+	}
+	query.orderBy("ordinal, name");
+
+	std::vector<staff_entry> out;
 	for(const auto& r: query.resultList())
 	{
 		out.push_back(to_entry(r));
