@@ -51,3 +51,10 @@ add_executable(test_media_scanner test_media_scanner.cpp
 target_include_directories(test_media_scanner PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_scanner PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_media_scanner)
+
+# test_markdown — cmark wrapper
+add_executable(test_markdown test_markdown.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp)
+target_include_directories(test_markdown PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_markdown PRIVATE Catch2::Catch2WithMain PkgConfig::CMARK)
+catch_discover_tests(test_markdown)
