@@ -8,7 +8,22 @@
 #include "paths.hpp"
 #include "widgets/nav_model.hpp"
 
-northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path): Wt::WApplication{env}, m_content{std::make_unique<content_db>(db_path)}, m_media{std::make_unique<media_db>(db_path)}
+namespace
+{
+	// Shared across sessions: a per-session limiter would reset every time an
+	// attacker opened a new connection.
+	contact::rate_limiter& shared_limiter()
+	{
+		static contact::rate_limiter limiter{contact::limits{}.max_per_ip_per_hour};
+		return limiter;
+	}
+} // namespace
+
+northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path): Wt::WApplication{env},
+                                                                                       m_content{std::make_unique<content_db>(db_path)},
+                                                                                       m_media{std::make_unique<media_db>(db_path)},
+                                                                                       m_contact{std::make_unique<contact_db>(db_path)},
+                                                                                       m_source_ip{env.clientAddress()}
 {
 	setTitle("Northtown Robotics");
 	useStyleSheet("/css/northtown.css?v=" BUILD_VERSION);
@@ -55,7 +70,7 @@ void northtown_app::show_page(const page_entry& page)
 	// must be reset after any earlier 404 or the status would stick.
 	setInternalPathValid(true);
 	m_shell->set_active(page.slug);
-	m_shell->content()->addNew<content_page>(page, *m_content, *m_media);
+	m_shell->content()->addNew<content_page>(page, *m_content, *m_media, *m_contact, shared_limiter(), m_source_ip);
 }
 
 void northtown_app::show_not_found()

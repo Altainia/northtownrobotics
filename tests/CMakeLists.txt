@@ -163,3 +163,21 @@ add_executable(test_contact_guard test_contact_guard.cpp
 target_include_directories(test_contact_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
 catch_discover_tests(test_contact_guard)
+
+# test_contact_db — submission persistence
+add_executable(test_contact_db test_contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_contact_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_contact_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_contact_db)
+
+# test_contact_form_section — widget-level accessibility properties
+add_executable(test_contact_form_section test_contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_contact_form_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_contact_form_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_contact_form_section)

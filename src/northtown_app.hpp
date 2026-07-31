@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "contact/contact_db.hpp"
 #include "content/content_db.hpp"
 #include "media/media_db.hpp"
 #include "widgets/site_shell.hpp"
@@ -17,6 +18,8 @@ public:
 private:
 	std::unique_ptr<content_db> m_content;
 	std::unique_ptr<media_db>   m_media;
+	std::unique_ptr<contact_db> m_contact;
+	std::string                 m_source_ip;
 	site_shell*                 m_shell{nullptr};
 
 	void handle_path(const std::string& path);

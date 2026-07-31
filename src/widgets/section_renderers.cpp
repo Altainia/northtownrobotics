@@ -7,6 +7,7 @@
 
 #include "alumni_section.hpp"
 #include "asset_image.hpp"
+#include "contact_form_section.hpp"
 #include "content/markdown.hpp"
 #include "schedule_section.hpp"
 #include "staff_section.hpp"
@@ -121,7 +122,12 @@ namespace
 	}
 } // namespace
 
-std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, content_db& content, media_db& media)
+std::unique_ptr<Wt::WWidget> render_section(const section_entry&   section,
+                                            content_db&            content,
+                                            media_db&              media,
+                                            contact_db&            contact_store,
+                                            contact::rate_limiter& limiter,
+                                            const std::string&     source_ip)
 {
 	if(section.type == "hero")
 	{
@@ -150,6 +156,10 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, conten
 	if(section.type == "staff")
 	{
 		return make_staff_section(section, media);
+	}
+	if(section.type == "contact_form")
+	{
+		return make_contact_form_section(section, contact_store, limiter, source_ip);
 	}
 
 	std::cerr << "content: unknown section type '" << section.type << "' on page_id " << section.page_id << "\n";

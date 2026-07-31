@@ -185,6 +185,25 @@
           "heading": "Team Alumni"
         }
       ]
+    },
+    {
+      "slug": "contact",
+      "title": "Contact",
+      "nav_label": "Contact",
+      "nav_order": 9,
+      "published": false,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "text",
+          "heading": "Get in touch",
+          "body": "Questions about joining, sponsoring, or hosting us? Send us a message."
+        },
+        {
+          "type": "contact_form",
+          "heading": "Contact us"
+        }
+      ]
     }
   ]
 }

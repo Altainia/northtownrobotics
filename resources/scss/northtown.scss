@@ -3,6 +3,7 @@
 @use 'base';
 @use 'layout';
 @use 'sections';
+@use 'forms';
 
 :root {
   @include v.emit-contrast-pairs;
