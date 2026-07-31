@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -90,6 +91,71 @@ TEST_CASE("scan reports an asset whose file is missing from disk")
 	REQUIRE(result.assets_upserted == 0);
 	REQUIRE(result.errors.size() == 1);
 	REQUIRE(result.errors[0].find("absent.png") != std::string::npos);
+}
+
+TEST_CASE("scan never throws on a structurally malformed manifest")
+{
+	// Wt::Json's Array/Object conversion operators throw TypeException on a
+	// type mismatch. scan() runs at server startup, so one typo'd manifest must
+	// produce errors, not a boot failure.
+	const auto dir = make_media_dir("malformed");
+
+	for(const auto* const manifest: {R"({"assets": {}})",
+	                                 R"({"assets": "oops"})",
+	                                 R"({"assets": null})",
+	                                 R"({"assets": [42]})",
+	                                 R"({"assets": ["not-an-object"]})",
+	                                 R"({"alumni": 7})",
+	                                 R"({"media_items": {"album": "2025"}})"})
+	{
+		write_file(dir / "manifest.json", manifest);
+
+		media_db db{":memory:"};
+		REQUIRE_NOTHROW(media::scan(db, dir));
+		// And it reports the problem rather than swallowing it.
+		REQUIRE_FALSE(media::scan(db, dir).errors.empty());
+	}
+}
+
+TEST_CASE("a wrong-typed scalar field degrades instead of throwing")
+{
+	const auto dir = make_media_dir("badscalar");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":"Logo","width":"not-a-number"}]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	// toNumber() coerces and falls back, so the asset still loads.
+	REQUIRE(result.assets_upserted == 1);
+	const auto logo = db.find_asset("logo.site");
+	REQUIRE(logo.has_value());
+	REQUIRE(logo->width == 0);
+}
+
+TEST_CASE("load_album_names deduplicates across non-adjacent rows")
+{
+	// album and year are independent, so one album spanning two years
+	// interleaves with other albums under "year desc, album".
+	media_db db{":memory:"};
+
+	const auto add = [&db](const std::string& album, int year, const std::string& key) {
+		media_item_entry e;
+		e.album     = album;
+		e.year      = year;
+		e.asset_key = key;
+		db.upsert_media_item(e);
+	};
+
+	add("Regionals", 2025, "m1");
+	add("Districts", 2024, "m2");
+	add("Regionals", 2024, "m3");
+
+	const auto names = db.load_album_names();
+	REQUIRE(names.size() == 2);
+	REQUIRE(std::count(names.begin(), names.end(), "Regionals") == 1);
 }
 
 TEST_CASE("scan reports a missing manifest without throwing")

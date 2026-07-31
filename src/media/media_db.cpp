@@ -4,6 +4,7 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <memory>
+#include <unordered_set>
 
 #include "db/migrator.hpp"
 
@@ -142,10 +143,15 @@ std::vector<std::string> media_db::load_album_names()
 	Wt::Dbo::Transaction t{m_dbo};
 	const auto           results = m_dbo.find<media_item_record>().orderBy("year desc, album").resultList();
 
-	std::vector<std::string> out;
+	// Deduplicate against everything seen, not just the previous row: album and
+	// year are independent fields, so one album spanning two years interleaves
+	// with other albums under "year desc, album" and would otherwise be emitted
+	// twice from non-adjacent positions.
+	std::vector<std::string>        out;
+	std::unordered_set<std::string> seen;
 	for(const auto& r: results)
 	{
-		if(out.empty() || out.back() != r->album)
+		if(seen.insert(r->album).second)
 		{
 			out.push_back(r->album);
 		}

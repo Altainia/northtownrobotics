@@ -37,6 +37,38 @@ namespace
 		}
 		return obj.get(name).toBool().orIfNull(false);
 	}
+
+	// Wt::Json's conversion operators throw TypeException on a type mismatch,
+	// and scan() must never throw: it runs at server startup, where one typo'd
+	// manifest must not stop the site from booting. Every structural conversion
+	// is therefore type-checked first, and a mismatch becomes an error entry.
+	//
+	// The scalar getters above need no such guard — toString()/toNumber()/
+	// toBool() coerce and fall back rather than throwing.
+	const Wt::Json::Array* array_field(const Wt::Json::Object& root, const char* name, std::vector<std::string>& errors)
+	{
+		if(!root.contains(name))
+		{
+			return nullptr; // absent is fine — every array in the manifest is optional
+		}
+		const Wt::Json::Value& value = root.get(name);
+		if(value.type() != Wt::Json::Type::Array)
+		{
+			errors.push_back(std::string{"media: manifest field '"} + name + "' is not an array");
+			return nullptr;
+		}
+		return &static_cast<const Wt::Json::Array&>(value);
+	}
+
+	const Wt::Json::Object* object_element(const Wt::Json::Value& value, const char* field, std::vector<std::string>& errors)
+	{
+		if(value.type() != Wt::Json::Type::Object)
+		{
+			errors.push_back(std::string{"media: '"} + field + "' contains an entry that is not an object");
+			return nullptr;
+		}
+		return &static_cast<const Wt::Json::Object&>(value);
+	}
 } // namespace
 
 namespace media
@@ -46,7 +78,10 @@ namespace media
 		scan_result result;
 
 		const auto manifest_path = media_dir / manifest_filename;
-		if(!std::filesystem::exists(manifest_path))
+		// The non-error_code overload of exists() can throw on an OS-level
+		// error such as a permission denial on a parent directory.
+		std::error_code ec;
+		if(!std::filesystem::exists(manifest_path, ec) || ec)
 		{
 			result.errors.push_back("media: no " + std::string{manifest_filename} + " in " + media_dir.string());
 			return result;
@@ -71,12 +106,16 @@ namespace media
 			return result;
 		}
 
-		if(root.contains("assets"))
+		if(const Wt::Json::Array* const assets = array_field(root, "assets", result.errors); assets != nullptr)
 		{
-			const Wt::Json::Array& assets = root.get("assets");
-			for(const Wt::Json::Value& value: assets)
+			for(const Wt::Json::Value& value: *assets)
 			{
-				const Wt::Json::Object& obj = value;
+				const Wt::Json::Object* const entry = object_element(value, "assets", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const Wt::Json::Object& obj = *entry;
 
 				asset_entry e;
 				e.key      = get_string(obj, "key");
@@ -109,12 +148,16 @@ namespace media
 			}
 		}
 
-		if(root.contains("media_items"))
+		if(const Wt::Json::Array* const items = array_field(root, "media_items", result.errors); items != nullptr)
 		{
-			const Wt::Json::Array& items = root.get("media_items");
-			for(const Wt::Json::Value& value: items)
+			for(const Wt::Json::Value& value: *items)
 			{
-				const Wt::Json::Object& obj = value;
+				const Wt::Json::Object* const entry = object_element(value, "media_items", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const Wt::Json::Object& obj = *entry;
 
 				media_item_entry e;
 				e.album     = get_string(obj, "album");
@@ -134,12 +177,16 @@ namespace media
 			}
 		}
 
-		if(root.contains("alumni"))
+		if(const Wt::Json::Array* const people = array_field(root, "alumni", result.errors); people != nullptr)
 		{
-			const Wt::Json::Array& people = root.get("alumni");
-			for(const Wt::Json::Value& value: people)
+			for(const Wt::Json::Value& value: *people)
 			{
-				const Wt::Json::Object& obj = value;
+				const Wt::Json::Object* const entry = object_element(value, "alumni", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const Wt::Json::Object& obj = *entry;
 
 				alumni_entry e;
 				e.name      = get_string(obj, "name");
