@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <deque>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -49,19 +50,29 @@ namespace contact
 	// say what to fix.
 	std::string_view message_for(reject_reason reason);
 
-	// Per-IP sliding window over the last hour. In-memory and per-process,
-	// which is sufficient for a single-process deployment; a shared store
-	// becomes necessary only if the site is ever run multi-process.
+	// Per-IP sliding window over the last hour. In-memory and per-process, which
+	// is sufficient for this single-process deployment; a shared store becomes
+	// necessary only if the site is ever run multi-process.
+	//
+	// Single-process is NOT single-threaded. Wt's built-in httpd serves
+	// concurrent sessions from a thread pool, and one shared limiter instance
+	// necessarily sees every visitor's submissions — so allow() is called from
+	// multiple request threads at once and MUST synchronise. Without the lock,
+	// two simultaneous submissions race on the map and deque, which is undefined
+	// behaviour and would silently corrupt the only volume cap on the site's one
+	// unauthenticated surface.
 	class rate_limiter
 	{
 	public:
 		explicit rate_limiter(int max_per_hour);
 
 		// Records the attempt and reports whether it is within the cap.
+		// Thread-safe.
 		bool allow(const std::string& ip, long long now_ms);
 
 	private:
 		int                                                    m_max_per_hour;
+		std::mutex                                             m_mutex;
 		std::unordered_map<std::string, std::deque<long long>> m_attempts;
 	};
 } // namespace contact

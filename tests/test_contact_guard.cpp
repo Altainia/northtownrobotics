@@ -1,5 +1,8 @@
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "contact/contact_guard.hpp"
 
@@ -130,6 +133,44 @@ TEST_CASE("the rate limiter forgets submissions older than an hour")
 	REQUIRE(limiter.allow("203.0.113.10", now));
 	REQUIRE_FALSE(limiter.allow("203.0.113.10", now + an_hour - 1));
 	REQUIRE(limiter.allow("203.0.113.10", now + an_hour + 1));
+}
+
+TEST_CASE("the rate limiter holds its cap under concurrent submissions")
+{
+	// Wt serves sessions from a thread pool, and one shared limiter sees every
+	// visitor. Without synchronisation this races on the map and deque — UB, and
+	// a silently wrong cap on the site's only unauthenticated surface.
+	//
+	// The assertion is exact, not approximate: whatever the interleaving, the
+	// number of accepted submissions for one IP must equal the cap precisely.
+	constexpr int         cap     = 5;
+	constexpr int         threads = 8;
+	constexpr int         each    = 25;
+	contact::rate_limiter limiter{cap};
+
+	std::atomic<int>         allowed{0};
+	std::vector<std::thread> workers;
+	workers.reserve(threads);
+
+	for(int t = 0; t < threads; ++t)
+	{
+		workers.emplace_back(
+		  [&limiter, &allowed] {
+			  for(int i = 0; i < each; ++i)
+			  {
+				  if(limiter.allow("203.0.113.10", 1'000'000))
+				  {
+					  allowed.fetch_add(1, std::memory_order_relaxed);
+				  }
+			  }
+		  });
+	}
+	for(auto& worker: workers)
+	{
+		worker.join();
+	}
+
+	REQUIRE(allowed.load() == cap);
 }
 
 TEST_CASE("rejection messages never reveal which control fired")

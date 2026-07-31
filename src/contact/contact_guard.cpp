@@ -84,6 +84,9 @@ namespace contact
 
 	bool rate_limiter::allow(const std::string& ip, long long now_ms)
 	{
+		// Called concurrently from Wt's request threads — see the header.
+		const std::scoped_lock guard{m_mutex};
+
 		auto& attempts = m_attempts[ip];
 
 		while(!attempts.empty() && now_ms - attempts.front() >= an_hour_ms)
