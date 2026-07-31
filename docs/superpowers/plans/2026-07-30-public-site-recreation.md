@@ -6830,6 +6830,170 @@ git commit -m "feat: add alumni section reading from the tier 2 store"
 
 ---
 
+- [ ] **Step 8: Key staff upserts on (name, role), and reject duplicates**
+
+`upsert_staff` keyed on `name` alone silently merges two entries that share a name —
+overwriting `role`, `email`, and, critically, `published`. Since `published: false` is a
+person's binding opt-out, a same-name collision is the one way an unrelated manifest entry
+could silently republish someone who asked not to appear. `alumni` already keys on
+`(name, grad_year)` for the same reason.
+
+In `src/media/media_db.cpp`, change the lookup to:
+
+```cpp
+	auto existing =
+	  m_dbo.find<staff_record>().where("name = ? and role = ?").bind(e.name).bind(e.role).resultValue();
+	if(!existing)
+	{
+		auto r   = std::make_unique<staff_record>();
+		r->name  = e.name;
+		r->role  = e.role;
+		existing = m_dbo.add(std::move(r));
+	}
+```
+
+Then in `media_scanner.cpp`'s staff loop, detect a duplicate within the manifest itself and
+report it rather than merging silently. Track the pairs already seen:
+
+```cpp
+			std::set<std::pair<std::string, std::string>> seen_staff;
+```
+
+and before the upsert:
+
+```cpp
+				if(!seen_staff.insert({e.name, e.role}).second)
+				{
+					result.errors.push_back("media: duplicate staff entry '" + e.name + "' / '" + e.role
+					                        + "' — the later entry would silently overwrite the earlier "
+					                          "one, including its published flag");
+					continue;
+				}
+```
+
+Add `#include <set>` and `#include <utility>`.
+
+- [ ] **Step 9: Pin role, ordering, and the mailto link, not just the headings**
+
+The existing widget tests walk only `<h*>` tags, so deleting the role block or reversing the
+sort order leaves every test green — both confirmed by mutation testing. Collect the full
+content in DOM order instead.
+
+In `tests/test_staff_section.cpp`, add:
+
+```cpp
+namespace
+{
+	// Every WText and every WAnchor href, in DOM order. Headings alone are not
+	// enough: role and ordering are plain text, so a heading-only walk cannot
+	// see them being dropped or reordered.
+	void collect_content(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(widget))
+		{
+			out.push_back("href=" + anchor->link().url());
+		}
+		else if(auto* const text = dynamic_cast<Wt::WText*>(widget))
+		{
+			out.push_back(text->htmlTagName() + ":" + text->text().toUTF8());
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_content(container->widget(i), out);
+			}
+		}
+	}
+} // namespace
+
+TEST_CASE("staff render in ordinal order, with role and a mailto link, honouring opt-out")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+
+	const auto add = [&db](const char* name, const char* role, const char* email, int ordinal, bool published)
+	{
+		staff_entry s;
+		s.name      = name;
+		s.role      = role;
+		s.email     = email;
+		s.ordinal   = ordinal;
+		s.published = published;
+		db.upsert_staff(s);
+	};
+
+	// Inserted out of order deliberately, so the assertion pins the SORT rather
+	// than insertion order.
+	add("Second Person", "Assistant Coach", "b@example.org", 2, true);
+	add("First Person", "Head Coach", "a@example.org", 1, true);
+	add("Hidden Person", "Volunteer", "c@example.org", 3, false);
+
+	section_entry section;
+	section.type    = "staff";
+	section.heading = "Coaches";
+
+	const auto               widget = make_staff_section(section, db);
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+
+	// This single assertion pins four things at once: the role text renders, the
+	// ordinal sort is applied, the email becomes a mailto link, and the
+	// unpublished person is absent.
+	REQUIRE(got
+	        == std::vector<std::string>{"h2:Coaches",
+	                                    "h3:First Person",
+	                                    "div:Head Coach",
+	                                    "href=mailto:a@example.org",
+	                                    "span:a@example.org",
+	                                    "h3:Second Person",
+	                                    "div:Assistant Coach",
+	                                    "href=mailto:b@example.org",
+	                                    "span:b@example.org"});
+}
+```
+
+Add `#include <Wt/WAnchor.h>`, `#include <string>` and `#include <vector>`.
+
+- [ ] **Step 10: Add the duplicate-staff and non-object-element scanner tests**
+
+In `tests/test_media_scanner.cpp`:
+
+```cpp
+TEST_CASE("a duplicate staff entry is reported rather than silently merged")
+{
+	// Silent merge would let a later entry overwrite an earlier one's published
+	// flag — republishing someone who opted out.
+	const auto dir = make_media_dir("dupstaff");
+	write_file(dir / "manifest.json", R"({
+	  "staff": [
+	    {"name":"A. Coach","role":"Head Coach","email":"a@example.org","ordinal":1,"published":false},
+	    {"name":"A. Coach","role":"Head Coach","email":"a@example.org","ordinal":1,"published":true}
+	  ]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.staff_upserted == 1);
+	REQUIRE_FALSE(result.errors.empty());
+	// The first entry wins, so the opt-out stands.
+	REQUIRE(db.load_staff(true).empty());
+}
+
+TEST_CASE("a non-object entry in the staff array is rejected without throwing")
+{
+	const auto dir = make_media_dir("staffelem");
+	write_file(dir / "manifest.json", R"({"staff": [42]})");
+
+	media_db db{":memory:"};
+	REQUIRE_NOTHROW(media::scan(db, dir));
+	REQUIRE_FALSE(media::scan(db, dir).errors.empty());
+}
+```
+
 ## Task 18: Contact form abuse controls
 
 Pure logic, no widgets and no database, so every control gets a test that proves it rejects. This is the only unauthenticated input surface in the whole sub-project.
