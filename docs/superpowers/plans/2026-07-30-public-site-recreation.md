@@ -1820,6 +1820,7 @@ struct alumni_record
 ```cpp
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -1911,6 +1912,72 @@ TEST_CASE("scan reports an asset whose file is missing from disk")
 	REQUIRE(result.assets_upserted == 0);
 	REQUIRE(result.errors.size() == 1);
 	REQUIRE(result.errors[0].find("absent.png") != std::string::npos);
+}
+
+TEST_CASE("scan never throws on a structurally malformed manifest")
+{
+	// Wt::Json's Array/Object conversion operators throw TypeException on a
+	// type mismatch. scan() runs at server startup, so one typo'd manifest must
+	// produce errors, not a boot failure.
+	const auto dir = make_media_dir("malformed");
+
+	for(const auto* const manifest: {R"({"assets": {}})",
+	                                 R"({"assets": "oops"})",
+	                                 R"({"assets": null})",
+	                                 R"({"assets": [42]})",
+	                                 R"({"assets": ["not-an-object"]})",
+	                                 R"({"alumni": 7})",
+	                                 R"({"media_items": {"album": "2025"}})"})
+	{
+		write_file(dir / "manifest.json", manifest);
+
+		media_db db{":memory:"};
+		REQUIRE_NOTHROW(media::scan(db, dir));
+		// And it reports the problem rather than swallowing it.
+		REQUIRE_FALSE(media::scan(db, dir).errors.empty());
+	}
+}
+
+TEST_CASE("a wrong-typed scalar field degrades instead of throwing")
+{
+	const auto dir = make_media_dir("badscalar");
+	write_file(dir / "img" / "logo.png", "fake-png");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"img/logo.png","alt":"Logo","width":"not-a-number"}]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	// toNumber() coerces and falls back, so the asset still loads.
+	REQUIRE(result.assets_upserted == 1);
+	const auto logo = db.find_asset("logo.site");
+	REQUIRE(logo.has_value());
+	REQUIRE(logo->width == 0);
+}
+
+TEST_CASE("load_album_names deduplicates across non-adjacent rows")
+{
+	// album and year are independent, so one album spanning two years
+	// interleaves with other albums under "year desc, album".
+	media_db db{":memory:"};
+
+	const auto add = [&db](const std::string& album, int year, const std::string& key)
+	{
+		media_item_entry e;
+		e.album     = album;
+		e.year      = year;
+		e.asset_key = key;
+		db.upsert_media_item(e);
+	};
+
+	add("Regionals", 2025, "m1");
+	add("Districts", 2024, "m2");
+	add("Regionals", 2024, "m3");
+
+	const auto names = db.load_album_names();
+	REQUIRE(names.size() == 2);
+	REQUIRE(std::count(names.begin(), names.end(), "Regionals") == 1);
 }
 
 TEST_CASE("scan reports a missing manifest without throwing")
@@ -2080,6 +2147,7 @@ by analogy with `content_db`.
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <memory>
+#include <unordered_set>
 
 #include "db/migrator.hpp"
 
@@ -2218,10 +2286,15 @@ std::vector<std::string> media_db::load_album_names()
 	Wt::Dbo::Transaction t{m_dbo};
 	const auto           results = m_dbo.find<media_item_record>().orderBy("year desc, album").resultList();
 
-	std::vector<std::string> out;
+	// Deduplicate against everything seen, not just the previous row: album and
+	// year are independent fields, so one album spanning two years interleaves
+	// with other albums under "year desc, album" and would otherwise be emitted
+	// twice from non-adjacent positions.
+	std::vector<std::string>        out;
+	std::unordered_set<std::string> seen;
 	for(const auto& r: results)
 	{
-		if(out.empty() || out.back() != r->album)
+		if(seen.insert(r->album).second)
 		{
 			out.push_back(r->album);
 		}
@@ -2325,6 +2398,42 @@ namespace
 		}
 		return obj.get(name).toBool().orIfNull(false);
 	}
+
+	// Wt::Json's conversion operators throw TypeException on a type mismatch,
+	// and scan() must never throw: it runs at server startup, where one typo'd
+	// manifest must not stop the site from booting. Every structural conversion
+	// is therefore type-checked first, and a mismatch becomes an error entry.
+	//
+	// The scalar getters above need no such guard — toString()/toNumber()/
+	// toBool() coerce and fall back rather than throwing.
+	const Wt::Json::Array* array_field(const Wt::Json::Object&   root,
+	                                   const char*               name,
+	                                   std::vector<std::string>& errors)
+	{
+		if(!root.contains(name))
+		{
+			return nullptr; // absent is fine — every array in the manifest is optional
+		}
+		const Wt::Json::Value& value = root.get(name);
+		if(value.type() != Wt::Json::Type::Array)
+		{
+			errors.push_back(std::string{"media: manifest field '"} + name + "' is not an array");
+			return nullptr;
+		}
+		return &static_cast<const Wt::Json::Array&>(value);
+	}
+
+	const Wt::Json::Object* object_element(const Wt::Json::Value&    value,
+	                                       const char*               field,
+	                                       std::vector<std::string>& errors)
+	{
+		if(value.type() != Wt::Json::Type::Object)
+		{
+			errors.push_back(std::string{"media: '"} + field + "' contains an entry that is not an object");
+			return nullptr;
+		}
+		return &static_cast<const Wt::Json::Object&>(value);
+	}
 } // namespace
 
 namespace media
@@ -2334,7 +2443,10 @@ namespace media
 		scan_result result;
 
 		const auto manifest_path = media_dir / manifest_filename;
-		if(!std::filesystem::exists(manifest_path))
+		// The non-error_code overload of exists() can throw on an OS-level
+		// error such as a permission denial on a parent directory.
+		std::error_code ec;
+		if(!std::filesystem::exists(manifest_path, ec) || ec)
 		{
 			result.errors.push_back("media: no " + std::string{manifest_filename} + " in " + media_dir.string());
 			return result;
@@ -2359,12 +2471,16 @@ namespace media
 			return result;
 		}
 
-		if(root.contains("assets"))
+		if(const Wt::Json::Array* const assets = array_field(root, "assets", result.errors); assets != nullptr)
 		{
-			const Wt::Json::Array& assets = root.get("assets");
-			for(const Wt::Json::Value& value: assets)
+			for(const Wt::Json::Value& value: *assets)
 			{
-				const Wt::Json::Object& obj = value;
+				const Wt::Json::Object* const entry = object_element(value, "assets", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const Wt::Json::Object& obj = *entry;
 
 				asset_entry e;
 				e.key      = get_string(obj, "key");
@@ -2397,12 +2513,16 @@ namespace media
 			}
 		}
 
-		if(root.contains("media_items"))
+		if(const Wt::Json::Array* const items = array_field(root, "media_items", result.errors); items != nullptr)
 		{
-			const Wt::Json::Array& items = root.get("media_items");
-			for(const Wt::Json::Value& value: items)
+			for(const Wt::Json::Value& value: *items)
 			{
-				const Wt::Json::Object& obj = value;
+				const Wt::Json::Object* const entry = object_element(value, "media_items", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const Wt::Json::Object& obj = *entry;
 
 				media_item_entry e;
 				e.album     = get_string(obj, "album");
@@ -2422,12 +2542,16 @@ namespace media
 			}
 		}
 
-		if(root.contains("alumni"))
+		if(const Wt::Json::Array* const people = array_field(root, "alumni", result.errors); people != nullptr)
 		{
-			const Wt::Json::Array& people = root.get("alumni");
-			for(const Wt::Json::Value& value: people)
+			for(const Wt::Json::Value& value: *people)
 			{
-				const Wt::Json::Object& obj = value;
+				const Wt::Json::Object* const entry = object_element(value, "alumni", result.errors);
+				if(entry == nullptr)
+				{
+					continue;
+				}
+				const Wt::Json::Object& obj = *entry;
 
 				alumni_entry e;
 				e.name      = get_string(obj, "name");
