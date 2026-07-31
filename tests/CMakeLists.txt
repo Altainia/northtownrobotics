@@ -59,6 +59,12 @@ target_include_directories(test_markdown PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_markdown PRIVATE Catch2::Catch2WithMain PkgConfig::CMARK)
 catch_discover_tests(test_markdown)
 
+# test_nav_model — header-only nav derivation
+add_executable(test_nav_model test_nav_model.cpp)
+target_include_directories(test_nav_model PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_nav_model PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_nav_model)
+
 # contrast_css — verifies the compiled stylesheet's declared pairs meet WCAG AA.
 # Independent of the SCSS-time check: ensure-contrast() returns a best-effort
 # color when even black or white cannot reach the target, and this catches that.

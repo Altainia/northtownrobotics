@@ -1,0 +1,84 @@
+#include "site_shell.hpp"
+
+#include <Wt/WApplication.h>
+#include <Wt/WLink.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+namespace
+{
+	Wt::WContainerWidget* add_landmark(Wt::WContainerWidget* parent, const std::string& tag, const std::string& css)
+	{
+		auto* const el = parent->addNew<Wt::WContainerWidget>();
+		el->setHtmlTagName(tag);
+		el->setStyleClass(css);
+		return el;
+	}
+} // namespace
+
+site_shell::site_shell(std::vector<nav_item> items): m_items{std::move(items)}
+{
+	setStyleClass("site");
+
+	// The skip link must be the first focusable element on the page.
+	auto* const skip = addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "#main-content"}, "Skip to content");
+	skip->setStyleClass("skip-link");
+
+	auto* const header = add_landmark(this, "header", "site-header");
+
+	auto* const brand = header->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/"}, "Northtown Robotics");
+	brand->setStyleClass("site-brand");
+
+	// The toggle is inert without JavaScript; resources/js/nav.js marks the nav
+	// collapsible on load, so the menu is visible by default when JS is absent.
+	auto* const toggle = header->addNew<Wt::WPushButton>("Menu");
+	toggle->setStyleClass("nav-toggle");
+	toggle->setAttributeValue("aria-expanded", "false");
+	toggle->setAttributeValue("aria-controls", "site-nav");
+	toggle->setAttributeValue("hidden", "hidden");
+
+	auto* const navigation = add_landmark(header, "nav", "site-nav");
+	navigation->setId("site-nav");
+	navigation->setAttributeValue("aria-label", "Main");
+
+	auto* const list = navigation->addNew<Wt::WContainerWidget>();
+	list->setHtmlTagName("ul");
+
+	for(const auto& item: m_items)
+	{
+		auto* const li = list->addNew<Wt::WContainerWidget>();
+		li->setHtmlTagName("li");
+
+		const std::string path = item.slug == "home" ? "/" : "/" + item.slug;
+		auto* const       link = li->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path}, item.label);
+		link->setAttributeValue("data-slug", item.slug);
+		m_links.push_back(link);
+	}
+
+	m_main = add_landmark(this, "main", "site-main");
+	m_main->setId("main-content");
+	// Focusable by script so the skip link moves focus, but not in tab order.
+	m_main->setAttributeValue("tabindex", "-1");
+
+	auto* const footer = add_landmark(this, "footer", "site-footer");
+	footer->addNew<Wt::WText>("Northtown Robotics &mdash; Team 5098 STING-R, North Kansas City High School");
+
+	Wt::WApplication::instance()->require("/js/nav.js?v=" BUILD_VERSION);
+}
+
+void site_shell::set_active(const std::string& slug)
+{
+	for(auto* const link: m_links)
+	{
+		if(link->attributeValue("data-slug") == slug)
+		{
+			link->setAttributeValue("aria-current", "page");
+			link->addStyleClass("is-active");
+		}
+		else
+		{
+			link->setAttributeValue("aria-current", "");
+			link->removeStyleClass("is-active");
+		}
+	}
+}

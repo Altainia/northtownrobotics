@@ -1,0 +1,100 @@
+@use 'variables' as v;
+
+.site {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-md;
+  padding: v.$space-md v.$space-lg;
+  background: v.$brand-purple;
+  color: v.$text-on-purple;
+}
+
+// Text on the brand purple is ink, never white: white is 3.54:1 and fails AA.
+.site-brand {
+  font-family: v.$font-heading;
+  font-size: v.$size-large;
+  font-weight: 700;
+  color: v.$text-on-purple;
+  text-decoration: none;
+}
+
+.site-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-md;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-nav a {
+  color: v.$text-on-purple;
+  text-decoration: none;
+  padding: v.$space-xs 0;
+  border-bottom: 2px solid transparent;
+}
+
+.site-nav a:hover,
+.site-nav a.is-active {
+  border-bottom-color: v.$text-on-purple;
+}
+
+.site-nav :focus-visible {
+  outline-color: v.$text-on-purple;
+}
+
+.nav-toggle {
+  display: none;
+  font: inherit;
+  padding: v.$space-xs v.$space-sm;
+  background: v.$white;
+  color: v.$text-link;
+  border: 2px solid v.$ink;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.site-main {
+  flex: 1;
+}
+
+// Focusing <main> via the skip link must not draw a distracting ring around
+// the whole page.
+.site-main:focus {
+  outline: none;
+}
+
+.site-footer {
+  padding: v.$space-lg;
+  background: v.$ink;
+  color: v.$text-footer;
+}
+
+// The nav is only collapsible once JavaScript marks it so; without JS the
+// menu stays visible and the toggle stays hidden.
+@media (max-width: 48rem) {
+  .nav-toggle {
+    display: block;
+    margin-left: auto;
+  }
+
+  .site-nav[data-collapsible='true'] {
+    display: none;
+    width: 100%;
+  }
+
+  .site-nav[data-collapsible='true'][data-open='true'] {
+    display: block;
+  }
+
+  .site-nav ul {
+    flex-direction: column;
+  }
+}
