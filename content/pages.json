@@ -1,0 +1,19 @@
+{
+  "pages": [
+    {
+      "slug": "home",
+      "title": "Northtown Robotics",
+      "nav_label": "Home",
+      "nav_order": 1,
+      "published": true,
+      "meta_description": "North Kansas City High School FIRST Robotics Team 5098 STING-R.",
+      "sections": [
+        {
+          "type": "text",
+          "heading": "Welcome",
+          "body": "We are **Team 5098 STING-R**, the FIRST Robotics team at North Kansas City High School."
+        }
+      ]
+    }
+  ]
+}

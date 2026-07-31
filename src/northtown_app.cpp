@@ -2,13 +2,16 @@
 
 #include <Wt/WText.h>
 
-northtown_app::northtown_app(const Wt::WEnvironment& env)
-    : Wt::WApplication{env}
+#include "pages/content_page.hpp"
+#include "pages/not_found_page.hpp"
+#include "widgets/nav_model.hpp"
+
+northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path): Wt::WApplication{env}, m_content{std::make_unique<content_db>(db_path)}, m_media{std::make_unique<media_db>(db_path)}
 {
 	setTitle("Northtown Robotics");
 	useStyleSheet("/css/northtown.css?v=" BUILD_VERSION);
 
-	m_content = root()->addNew<Wt::WContainerWidget>();
+	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)));
 
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
 	handle_path(internalPath());
@@ -16,6 +19,33 @@ northtown_app::northtown_app(const Wt::WEnvironment& env)
 
 void northtown_app::handle_path(const std::string& path)
 {
-	m_content->clear();
-	m_content->addNew<Wt::WText>("Northtown Robotics");
+	m_shell->content()->clear();
+
+	// "/" maps to the page whose slug is "home"; "/frc" to slug "frc".
+	const std::string slug = (path.empty() || path == "/") ? "home" : path.substr(1);
+
+	const auto page = m_content->find_page(slug);
+	// An unpublished page is not reachable by URL, not merely absent from the
+	// nav — that is what lets /contact, /schedule, and /alumni ship dark.
+	if(!page.has_value() || !page->published)
+	{
+		show_not_found();
+		return;
+	}
+
+	show_page(*page);
+}
+
+void northtown_app::show_page(const page_entry& page)
+{
+	setTitle(page.title + " | Northtown Robotics");
+	m_shell->set_active(page.slug);
+	m_shell->content()->addNew<content_page>(page, *m_content, *m_media);
+}
+
+void northtown_app::show_not_found()
+{
+	setTitle("Page not found | Northtown Robotics");
+	m_shell->set_active("");
+	m_shell->content()->addNew<not_found_page>();
 }

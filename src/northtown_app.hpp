@@ -1,17 +1,25 @@
 #pragma once
 
 #include <Wt/WApplication.h>
-#include <Wt/WContainerWidget.h>
 
+#include <memory>
 #include <string>
+
+#include "content/content_db.hpp"
+#include "media/media_db.hpp"
+#include "widgets/site_shell.hpp"
 
 class northtown_app: public Wt::WApplication
 {
 public:
-	explicit northtown_app(const Wt::WEnvironment& env);
+	northtown_app(const Wt::WEnvironment& env, const std::string& db_path);
 
 private:
-	Wt::WContainerWidget* m_content{nullptr};
+	std::unique_ptr<content_db> m_content;
+	std::unique_ptr<media_db>   m_media;
+	site_shell*                 m_shell{nullptr};
 
 	void handle_path(const std::string& path);
+	void show_page(const page_entry& page);
+	void show_not_found();
 };

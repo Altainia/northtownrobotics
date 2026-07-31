@@ -1,0 +1,135 @@
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+
+#include "content/seed_loader.hpp"
+
+namespace
+{
+	std::filesystem::path make_content_dir(const std::string& name)
+	{
+		const auto dir = std::filesystem::temp_directory_path() / ("ntr-content-" + name);
+		std::filesystem::remove_all(dir);
+		std::filesystem::create_directories(dir);
+		return dir;
+	}
+
+	void write_file(const std::filesystem::path& path, const std::string& contents)
+	{
+		std::ofstream out{path};
+		out << contents;
+	}
+} // namespace
+
+TEST_CASE("seeding loads pages with their sections")
+{
+	const auto dir = make_content_dir("pages");
+	write_file(dir / "pages.json", R"({
+	  "pages": [
+	    {
+	      "slug": "home", "title": "Northtown Robotics", "nav_label": "Home",
+	      "nav_order": 1, "published": true, "meta_description": "Team 5098",
+	      "sections": [
+	        {"type": "hero", "heading": "Northtown Robotics", "asset_key": "logo.site"},
+	        {"type": "text", "heading": "Welcome", "body": "We are **Team 5098**."}
+	      ]
+	    },
+	    {"slug": "members", "title": "Members", "nav_label": "Members", "nav_order": 9, "published": false}
+	  ]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE(result.errors.empty());
+	REQUIRE(result.pages == 2);
+	REQUIRE(result.sections == 2);
+
+	const auto home = db.find_page("home");
+	REQUIRE(home.has_value());
+	REQUIRE(home->title == "Northtown Robotics");
+	REQUIRE(home->published);
+
+	const auto sections = db.load_sections(home->id);
+	REQUIRE(sections.size() == 2);
+	REQUIRE(sections[0].type == "hero");
+	REQUIRE(sections[0].asset_key == "logo.site");
+	REQUIRE(sections[1].heading == "Welcome");
+
+	const auto members = db.find_page("members");
+	REQUIRE(members.has_value());
+	REQUIRE_FALSE(members->published);
+}
+
+TEST_CASE("seeding is idempotent — a populated database is left alone")
+{
+	const auto dir = make_content_dir("idempotent");
+	write_file(dir / "pages.json", R"({
+	  "pages": [{"slug":"home","title":"Home","nav_label":"Home","nav_order":1,"published":true}]
+	})");
+
+	content_db db{":memory:"};
+	REQUIRE(content::seed_from_directory(db, dir).pages == 1);
+
+	const auto second = content::seed_from_directory(db, dir);
+	REQUIRE(second.pages == 0);
+	REQUIRE(db.page_count() == 1);
+}
+
+TEST_CASE("seeding loads robots, sponsors, and events")
+{
+	const auto dir = make_content_dir("entities");
+	write_file(dir / "pages.json", R"({"pages":[]})");
+	write_file(dir / "robots.json", R"({
+	  "robots": [{"year":2025,"name":"Unnamed Robot","slug":"unnamed-robot-2025",
+	              "season":"Reefscape","description":"Our 2025 robot.","hero_asset_key":"robot.unnamed.hero"}]
+	})");
+	write_file(dir / "sponsors.json", R"({
+	  "sponsors": [{"name":"Alpha Inc","tier":"Business","url":"https://example.com","sort_order":1}]
+	})");
+	write_file(dir / "events.json", R"({
+	  "events": [{"title":"Kickoff","starts_at":"2026-01-10T09:00","ends_at":"2026-01-10T17:00",
+	              "location":"NKCHS","season":2026,"kind":"competition"}]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE(result.errors.empty());
+	REQUIRE(result.robots == 1);
+	REQUIRE(result.sponsors == 1);
+	REQUIRE(result.events == 1);
+
+	const auto robot = db.find_robot("unnamed-robot-2025");
+	REQUIRE(robot.has_value());
+	REQUIRE(robot->season == "Reefscape");
+
+	REQUIRE(db.load_sponsors_by_tier("Business").size() == 1);
+	REQUIRE(db.load_events_by_season().size() == 1);
+}
+
+TEST_CASE("a malformed fixture is reported and leaves the database untouched")
+{
+	const auto dir = make_content_dir("malformed");
+	write_file(dir / "pages.json", "{ this is not json");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE_FALSE(result.errors.empty());
+	REQUIRE(result.errors[0].find("pages.json") != std::string::npos);
+	REQUIRE(db.page_count() == 0);
+}
+
+TEST_CASE("a missing optional fixture is not an error")
+{
+	const auto dir = make_content_dir("partial");
+	write_file(dir / "pages.json", R"({"pages":[]})");
+	// No robots.json, sponsors.json, or events.json.
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE(result.errors.empty());
+	REQUIRE(result.robots == 0);
+}
