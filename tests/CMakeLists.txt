@@ -154,3 +154,10 @@ add_executable(test_robot_routing test_robot_routing.cpp
 target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 PkgConfig::CMARK)
 catch_discover_tests(test_robot_routing)
+
+# test_contact_guard — abuse controls, no widgets or database involved
+add_executable(test_contact_guard test_contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp)
+target_include_directories(test_contact_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_contact_guard PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_contact_guard)

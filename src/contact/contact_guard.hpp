@@ -1,0 +1,67 @@
+#pragma once
+
+#include <cstddef>
+#include <deque>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+
+namespace contact
+{
+	struct submission_input
+	{
+		std::string name;
+		std::string email;
+		std::string subject;
+		std::string body;
+		std::string honeypot; // must stay empty; hidden from sight and from AT
+		std::string source_ip;
+		long long   form_rendered_at_ms{0};
+		long long   submitted_at_ms{0};
+	};
+
+	struct limits
+	{
+		std::size_t max_name{100};
+		std::size_t max_email{254}; // RFC 5321 maximum path length
+		std::size_t max_subject{200};
+		std::size_t max_body{5000};
+		long long   min_submit_ms{3000}; // faster than a human could type
+		int         max_per_ip_per_hour{5};
+	};
+
+	enum class reject_reason
+	{
+		none,
+		honeypot,
+		too_fast,
+		field_too_long,
+		missing_required,
+		bad_email,
+		rate_limited
+	};
+
+	// Everything except the rate limit, which needs state.
+	reject_reason validate(const submission_input& in, const limits& lim);
+
+	// User-facing text. Abuse rejections share one generic message: naming the
+	// control that fired teaches a spammer how to avoid it. Genuine user errors
+	// say what to fix.
+	std::string_view message_for(reject_reason reason);
+
+	// Per-IP sliding window over the last hour. In-memory and per-process,
+	// which is sufficient for a single-process deployment; a shared store
+	// becomes necessary only if the site is ever run multi-process.
+	class rate_limiter
+	{
+	public:
+		explicit rate_limiter(int max_per_hour);
+
+		// Records the attempt and reports whether it is within the cap.
+		bool allow(const std::string& ip, long long now_ms);
+
+	private:
+		int                                                    m_max_per_hour;
+		std::unordered_map<std::string, std::deque<long long>> m_attempts;
+	};
+} // namespace contact

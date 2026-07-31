@@ -1,0 +1,102 @@
+#include "contact_guard.hpp"
+
+namespace
+{
+	constexpr long long an_hour_ms = 60LL * 60LL * 1000LL;
+
+	// Deliberately permissive: the goal is to catch obvious mistakes, not to
+	// adjudicate RFC 5322. A real address that this rejects is a bug.
+	bool plausible_email(const std::string& email)
+	{
+		const auto at = email.find('@');
+		if(at == std::string::npos || at == 0 || at + 1 >= email.size())
+		{
+			return false;
+		}
+		if(email.find('@', at + 1) != std::string::npos)
+		{
+			return false;
+		}
+
+		const auto domain = email.substr(at + 1);
+		const auto dot    = domain.find('.');
+		return dot != std::string::npos && dot != 0 && dot + 1 < domain.size();
+	}
+} // namespace
+
+namespace contact
+{
+	reject_reason validate(const submission_input& in, const limits& lim)
+	{
+		if(!in.honeypot.empty())
+		{
+			return reject_reason::honeypot;
+		}
+
+		if(in.submitted_at_ms - in.form_rendered_at_ms < lim.min_submit_ms)
+		{
+			return reject_reason::too_fast;
+		}
+
+		if(in.name.size() > lim.max_name || in.email.size() > lim.max_email || in.subject.size() > lim.max_subject || in.body.size() > lim.max_body)
+		{
+			return reject_reason::field_too_long;
+		}
+
+		if(in.name.empty() || in.email.empty() || in.body.empty())
+		{
+			return reject_reason::missing_required;
+		}
+
+		if(!plausible_email(in.email))
+		{
+			return reject_reason::bad_email;
+		}
+
+		return reject_reason::none;
+	}
+
+	std::string_view message_for(reject_reason reason)
+	{
+		switch(reason)
+		{
+		case reject_reason::none:
+			return "";
+		case reject_reason::missing_required:
+			return "Please fill in your name, your email address, and a message.";
+		case reject_reason::bad_email:
+			return "That email address does not look right. Please check it and try again.";
+		case reject_reason::field_too_long:
+			return "That message is longer than we can accept. Please shorten it and try again.";
+		case reject_reason::honeypot:
+		case reject_reason::too_fast:
+		case reject_reason::rate_limited:
+			break;
+		}
+		// One shared message for every abuse control, so a rejection never
+		// reveals which one fired.
+		return "We could not send that message. Please try again in a few minutes.";
+	}
+
+	rate_limiter::rate_limiter(int max_per_hour): m_max_per_hour{max_per_hour}
+	{
+	}
+
+	bool rate_limiter::allow(const std::string& ip, long long now_ms)
+	{
+		auto& attempts = m_attempts[ip];
+
+		while(!attempts.empty() && now_ms - attempts.front() >= an_hour_ms)
+		{
+			attempts.pop_front();
+		}
+
+		if(static_cast<int>(attempts.size()) >= m_max_per_hour)
+		{
+			return false;
+		}
+
+		attempts.push_back(now_ms);
+		return true;
+	}
+} // namespace contact

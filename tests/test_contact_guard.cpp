@@ -1,0 +1,148 @@
+#include <catch2/catch_test_macros.hpp>
+#include <string>
+
+#include "contact/contact_guard.hpp"
+
+namespace
+{
+	contact::submission_input valid_input()
+	{
+		contact::submission_input in;
+		in.name                = "A. Parent";
+		in.email               = "parent@example.com";
+		in.subject             = "Joining the team";
+		in.body                = "How does my student join?";
+		in.form_rendered_at_ms = 1'000'000;
+		in.submitted_at_ms     = 1'030'000; // 30 seconds later
+		in.source_ip           = "203.0.113.10";
+		return in;
+	}
+} // namespace
+
+TEST_CASE("a well-formed submission is accepted")
+{
+	REQUIRE(contact::validate(valid_input(), contact::limits{}) == contact::reject_reason::none);
+}
+
+TEST_CASE("a filled honeypot is rejected")
+{
+	auto in     = valid_input();
+	in.honeypot = "http://spam.example";
+	REQUIRE(contact::validate(in, contact::limits{}) == contact::reject_reason::honeypot);
+}
+
+TEST_CASE("a submission faster than a human could type is rejected")
+{
+	auto in            = valid_input();
+	in.submitted_at_ms = in.form_rendered_at_ms + 500;
+	REQUIRE(contact::validate(in, contact::limits{}) == contact::reject_reason::too_fast);
+}
+
+TEST_CASE("a submission at exactly the minimum time is accepted")
+{
+	contact::limits lim;
+	auto            in = valid_input();
+	in.submitted_at_ms = in.form_rendered_at_ms + lim.min_submit_ms;
+	REQUIRE(contact::validate(in, lim) == contact::reject_reason::none);
+}
+
+TEST_CASE("an oversized field is rejected")
+{
+	contact::limits lim;
+
+	auto long_body = valid_input();
+	long_body.body = std::string(lim.max_body + 1, 'x');
+	REQUIRE(contact::validate(long_body, lim) == contact::reject_reason::field_too_long);
+
+	auto long_name = valid_input();
+	long_name.name = std::string(lim.max_name + 1, 'x');
+	REQUIRE(contact::validate(long_name, lim) == contact::reject_reason::field_too_long);
+
+	auto long_subject    = valid_input();
+	long_subject.subject = std::string(lim.max_subject + 1, 'x');
+	REQUIRE(contact::validate(long_subject, lim) == contact::reject_reason::field_too_long);
+}
+
+TEST_CASE("a field at exactly the limit is accepted")
+{
+	contact::limits lim;
+	auto            in = valid_input();
+	in.body            = std::string(lim.max_body, 'x');
+	REQUIRE(contact::validate(in, lim) == contact::reject_reason::none);
+}
+
+TEST_CASE("missing required fields are rejected")
+{
+	for(const auto& mutate: {+[](contact::submission_input& in) { in.name.clear(); },
+	                         +[](contact::submission_input& in) { in.email.clear(); },
+	                         +[](contact::submission_input& in) { in.body.clear(); }})
+	{
+		auto in = valid_input();
+		mutate(in);
+		REQUIRE(contact::validate(in, contact::limits{}) == contact::reject_reason::missing_required);
+	}
+}
+
+TEST_CASE("an empty subject is allowed")
+{
+	auto in = valid_input();
+	in.subject.clear();
+	REQUIRE(contact::validate(in, contact::limits{}) == contact::reject_reason::none);
+}
+
+TEST_CASE("an implausible email address is rejected")
+{
+	for(const auto* const bad: {"nope", "no-at-sign.example.com", "@example.com", "user@", "user@host"})
+	{
+		auto in  = valid_input();
+		in.email = bad;
+		REQUIRE(contact::validate(in, contact::limits{}) == contact::reject_reason::bad_email);
+	}
+}
+
+TEST_CASE("the rate limiter allows up to the cap then refuses")
+{
+	contact::rate_limiter limiter{3};
+	const long long       now = 1'000'000;
+
+	REQUIRE(limiter.allow("203.0.113.10", now));
+	REQUIRE(limiter.allow("203.0.113.10", now + 1'000));
+	REQUIRE(limiter.allow("203.0.113.10", now + 2'000));
+	REQUIRE_FALSE(limiter.allow("203.0.113.10", now + 3'000));
+}
+
+TEST_CASE("the rate limiter tracks addresses independently")
+{
+	contact::rate_limiter limiter{1};
+	const long long       now = 1'000'000;
+
+	REQUIRE(limiter.allow("203.0.113.10", now));
+	REQUIRE_FALSE(limiter.allow("203.0.113.10", now));
+	REQUIRE(limiter.allow("198.51.100.7", now));
+}
+
+TEST_CASE("the rate limiter forgets submissions older than an hour")
+{
+	contact::rate_limiter limiter{1};
+	const long long       now     = 1'000'000;
+	const long long       an_hour = 60LL * 60LL * 1000LL;
+
+	REQUIRE(limiter.allow("203.0.113.10", now));
+	REQUIRE_FALSE(limiter.allow("203.0.113.10", now + an_hour - 1));
+	REQUIRE(limiter.allow("203.0.113.10", now + an_hour + 1));
+}
+
+TEST_CASE("rejection messages never reveal which control fired")
+{
+	// Telling a spammer they tripped the honeypot teaches them to avoid it.
+	const auto honeypot = contact::message_for(contact::reject_reason::honeypot);
+	const auto too_fast = contact::message_for(contact::reject_reason::too_fast);
+	const auto limited  = contact::message_for(contact::reject_reason::rate_limited);
+
+	REQUIRE(honeypot == too_fast);
+	REQUIRE(too_fast == limited);
+
+	// Genuine user errors do say what to fix.
+	REQUIRE(contact::message_for(contact::reject_reason::bad_email) != honeypot);
+	REQUIRE(contact::message_for(contact::reject_reason::missing_required) != honeypot);
+}
