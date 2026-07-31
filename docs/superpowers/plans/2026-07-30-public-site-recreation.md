@@ -6491,6 +6491,149 @@ kill %1
 
 Expected: `UPCOMING OK`, `SCHEDULE CORRECTLY DARK`. The second confirms `published: false` gates routing, not just navigation.
 
+- [ ] **Step 6b: Write `tests/test_schedule_section.cpp`**
+
+Without this the heading logic is verified by nothing. `content/events.json` holds an empty
+array, so at runtime both views only ever reach their empty state — `add_event_list` never
+executes, the season heading never renders, and the h3-vs-h4 distinction this task exists to
+get right is dead code. Swapping the two tags would compile, pass every test, pass the
+contrast gate, and serve HTTP 200. Task 20's axe run does not save it either: it crawls the
+same empty fixtures.
+
+```cpp
+#include <catch2/catch_test_macros.hpp>
+
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WDate.h>
+#include <Wt/WDateTime.h>
+#include <Wt/WText.h>
+#include <Wt/WTime.h>
+
+#include <string>
+#include <vector>
+
+#include "widgets/schedule_section.hpp"
+
+namespace
+{
+	// Walk the widget tree and collect every heading in DOM order, as
+	// "<tag>=<text>". Heading ORDER is the property under test, so a flat
+	// ordered list is exactly the right shape to assert against.
+	void collect_headings(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(widget))
+		{
+			const auto tag = text->htmlTagName();
+			if(tag.size() == 2 && tag[0] == 'h')
+			{
+				out.push_back(tag + "=" + text->text().toUTF8());
+			}
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_headings(container->widget(i), out);
+			}
+		}
+	}
+
+	std::vector<std::string> headings_for(const std::string& type, content_db& db)
+	{
+		section_entry section;
+		section.type    = type;
+		section.heading = "Heading";
+
+		const auto               widget = make_schedule_section(section, db);
+		std::vector<std::string> out;
+		collect_headings(widget.get(), out);
+		return out;
+	}
+
+	void seed_events(content_db& db)
+	{
+		const auto add = [&db](const char* title, int year, int month, int day, int season)
+		{
+			event_entry e;
+			e.title     = title;
+			// Far future, so load_upcoming_events includes them no matter when
+			// this suite runs.
+			e.starts_at = Wt::WDateTime{Wt::WDate{year, month, day}, Wt::WTime{9, 0}};
+			e.ends_at   = e.starts_at.addSecs(3600);
+			e.season    = season;
+			e.kind      = "competition";
+			db.add_event(e);
+		};
+
+		add("Kickoff", 2099, 1, 10, 2099);
+		add("Regional", 2099, 3, 14, 2099);
+		add("Old Regional", 2098, 3, 14, 2098);
+	}
+} // namespace
+
+TEST_CASE("the upcoming view nests event titles directly under the section heading")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_events(db);
+
+	// h1 (page title) -> h2 (section) -> h3 (event). No level skipped, and no
+	// level used for two different things.
+	REQUIRE(headings_for("upcoming", db)
+	        == std::vector<std::string>{"h2=Heading", "h3=Old Regional", "h3=Kickoff", "h3=Regional"});
+}
+
+TEST_CASE("the schedule view nests event titles one level deeper, under the season")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	seed_events(db);
+
+	// h1 -> h2 (section) -> h3 (season) -> h4 (event). Seasons newest first,
+	// events chronological within a season.
+	REQUIRE(headings_for("schedule", db)
+	        == std::vector<std::string>{"h2=Heading",
+	                                    "h3=2099 Season",
+	                                    "h4=Kickoff",
+	                                    "h4=Regional",
+	                                    "h3=2098 Season",
+	                                    "h4=Old Regional"});
+}
+
+TEST_CASE("both views render their empty state with the section heading intact")
+{
+	// The current fixtures have no events at all, so this is what the live site
+	// actually renders today. A section that emitted nothing would leave a page
+	// with a title and no content.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+
+	REQUIRE(headings_for("upcoming", db) == std::vector<std::string>{"h2=Heading"});
+	REQUIRE(headings_for("schedule", db) == std::vector<std::string>{"h2=Heading"});
+}
+```
+
+Add the target to `tests/CMakeLists.txt`:
+
+```cmake
+# test_schedule_section — heading levels in the two event views
+add_executable(test_schedule_section test_schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_schedule_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_schedule_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_schedule_section)
+```
+
 - [ ] **Step 7: Run the suite and commit**
 
 ```bash
