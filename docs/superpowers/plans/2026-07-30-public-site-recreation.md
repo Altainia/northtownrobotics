@@ -2833,12 +2833,46 @@ import assert from 'node:assert/strict';
 const here = dirname(fileURLToPath(import.meta.url));
 const cssPath = resolve(here, '../../resources/css/northtown.css');
 
-function luminance(hex) {
-  const h = hex.replace('#', '');
-  const channels = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-  const [r, g, b] = channels.map((c) =>
-    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4),
-  );
+// Every pair the stylesheet is required to declare. Without this list a pair
+// that vanished from the CSS would simply not be checked, and the gate would
+// report success over a shrinking set — the exact failure this file exists to
+// prevent.
+const EXPECTED_PAIRS = [
+  'body',
+  'body-surface',
+  'muted',
+  'link',
+  'link-surface',
+  'on-purple',
+  'large-purple',
+  'footer',
+];
+
+// Sass emits an untouched colour as hex, but any colour ensure-contrast had to
+// adjust comes out as rgb() with fractional channels. Those adjusted colours are
+// precisely the ones that were failing and needed correcting, so a hex-only
+// parser is blind exactly where it matters most.
+function parseColor(text) {
+  const value = text.trim();
+
+  const hex = value.match(/^#([0-9a-fA-F]{6})$/);
+  if (hex) {
+    return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16));
+  }
+
+  const rgb = value.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+  if (rgb) {
+    return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  }
+
+  // Never skip what we cannot read — an unparseable colour is a gate failure.
+  throw new Error(`contrast gate cannot parse colour: ${JSON.stringify(value)}`);
+}
+
+function luminance(color) {
+  const [r, g, b] = parseColor(color)
+    .map((c) => c / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
@@ -2851,13 +2885,25 @@ const css = readFileSync(cssPath, 'utf8');
 
 // Pairs are emitted as --pair-<name>-fg / --pair-<name>-bg on :root.
 const declarations = new Map();
-for (const match of css.matchAll(/--pair-([a-z0-9-]+)-(fg|bg):\s*(#[0-9a-fA-F]{6})/g)) {
+for (const match of css.matchAll(/--pair-([a-z0-9-]+)-(fg|bg):\s*([^;]+);/g)) {
   const [, name, role, color] = match;
   if (!declarations.has(name)) declarations.set(name, {});
-  declarations.get(name)[role] = color.toLowerCase();
+  declarations.get(name)[role] = color.trim().toLowerCase();
 }
 
-assert.ok(declarations.size > 0, 'no --pair-* custom properties found in compiled CSS');
+for (const name of EXPECTED_PAIRS) {
+  assert.ok(
+    declarations.has(name),
+    `pair '${name}' is absent from the compiled CSS — either it was removed from ` +
+      `emit-contrast-pairs, or it is being emitted in a form this gate cannot see`,
+  );
+}
+assert.equal(
+  declarations.size,
+  EXPECTED_PAIRS.length,
+  `compiled CSS declares ${declarations.size} pairs but EXPECTED_PAIRS lists ` +
+    `${EXPECTED_PAIRS.length}; add new pairs to EXPECTED_PAIRS so they are covered`,
+);
 
 let checked = 0;
 for (const [name, pair] of declarations) {
@@ -2925,7 +2971,10 @@ Expected: FAIL — `no --pair-* custom properties found in compiled CSS`.
 //   #957acc on #ffffff  3.54:1  fails AA body, passes AA large / UI
 //   #ffffff on #957acc  3.54:1  fails AA body  -> never white text on purple
 //   #161616 on #957acc  5.11:1  passes         -> this is what we use
-//   #8565c4 on #ffffff  4.51:1  passes         -> body-size purple text
+//   #8565c4 on #ffffff  4.51:1  passes         -> body-size purple text on white
+//   #8565c4 on #f7f7f7  4.21:1  FAILS          -> ensure-contrast darkens it further
+//                                                 for $pair-link-surface; that is the
+//                                                 function earning its keep, not a bug
 //   #ac98d8 on #ffffff  2.55:1  fails at every size -> decorative only
 //   #161616 on #ffffff 18.10:1  passes
 
