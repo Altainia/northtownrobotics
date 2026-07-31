@@ -40,3 +40,19 @@ TEST_CASE("every retired path maps to a distinct modern slug")
 	REQUIRE(std::unique(modern.begin(), modern.end()) == modern.end());
 	REQUIRE(modern.size() == 11);
 }
+
+TEST_CASE("the mounted redirect table and the lookup agree, because they are one table")
+{
+	// main() mounts a 301 for every entry in legacy_redirects(); the tests above
+	// exercise legacy_redirect(). If those were two separate literal tables they
+	// could drift — a slug fixed in one and missed in the other — and the drift
+	// would be invisible, because only the lookup is tested while only the
+	// mounted table is served. This pins them together.
+	const auto& table = robots::legacy_redirects();
+	REQUIRE(table.size() == 11);
+
+	for(const auto& [legacy, modern]: table)
+	{
+		REQUIRE(robots::legacy_redirect(legacy) == modern);
+	}
+}
