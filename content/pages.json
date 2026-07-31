@@ -6,12 +6,151 @@
       "nav_label": "Home",
       "nav_order": 1,
       "published": true,
-      "meta_description": "North Kansas City High School FIRST Robotics Team 5098 STING-R.",
+      "meta_description": "Welcome to the North Kansas City High Schools Robotics Team website here you will find out information about our team, learn important dates and find valuable resources for the year!",
       "sections": [
+        {
+          "type": "hero",
+          "heading": "North Kansas City High School",
+          "body": "",
+          "asset_key": "logo.site"
+        },
         {
           "type": "text",
           "heading": "Welcome",
-          "body": "We are **Team 5098 STING-R**, the FIRST Robotics team at North Kansas City High School."
+          "body": "To the North Kansas City High Schools Robotics Team website! Here you will find out information about our team, learn important dates, and find valuable resources for the year!\n\nClick the button below for more information about joining Team 5098.\n\n[Join the Team](/frc)"
+        },
+        {
+          "type": "gallery",
+          "heading": "Sting-R in action!",
+          "body": "",
+          "asset_key": "home.action"
+        },
+        {
+          "type": "cards",
+          "heading": "About Us",
+          "body": "- **Team 5098 STING-R**\n\n  Founded in the 2013-2014 season with five members and two mentors, STING-R has come a long way. We have competed in 13 Regionals, been to Worlds 4 times, and competed at the Missouri State Championships twice, of which we clinched the State title along with the winning Alliance in 2019. We are dedicated individuals from small beginnings, ready to take on the next challenge, big or small. We are Team STING-R! [Find out more](/frc)\n\n- **FIRST Robotics Competition**\n\n  The FIRST Robotics Competition is an international high school robotics competition. Each year, teams of high school students, coaches, and mentors work during an eight-week period to build game-playing robots that weigh up to 115 pounds. [Find out more](https://www.firstinspires.org/robotics/frc)\n\n- **FIRST Tech Challenge**\n\n  The FIRST Tech Challenge is designed for students in grades 7–12 to compete head to head, by designing, building, and programming a robot to compete in an alliance format against other teams. The robot kit is programmed using Java, the MIT App Inventor, or other Android programming systems. [Find out more](/ftc-1)"
+        },
+        {
+          "type": "text",
+          "heading": "FRC Game and Season",
+          "body": "**2025**\n\nIn REEFSCAPE℠ presented by Haas, a new challenge that launched January 4, 2025. FIRST Robotics Competition teams will use their engineering skills to strengthen one of the ocean’s most diverse habitats – making waves to build a better world.\n\n[Learn More](https://info.firstinspires.org/first-rise-2020?utm_source=first-inspires&utm_medium=cta&utm_campaign=fir-registration-020&utm_content=frc&hsCtaTracking=fe944aa6-0df0-44e5-8824-c4a918246e23%7C37205d0b-1ebe-4e13-963c-72fe65008769)"
+        }
+      ]
+    },
+    {
+      "slug": "frc",
+      "title": "FRC",
+      "nav_label": "FRC",
+      "nav_order": 2,
+      "published": true,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "text",
+          "heading": "Sting-R Team 5098",
+          "body": "Our team would describe FIRST as a means of showing off one’s talent in ways never thought imaginable. Let your creative side grab an idea and run wild with it. You don’t have to like building. You can enjoy art for promotion, strategy for scouting, drive for, well, drive, and so much more. FIRST allows you to enjoy a new kind of sport and be a part of it.\n\nTeam 5098 - North Kansas City High School’s STING-R - was established in the fall of 2013. We were small, unknowing of what lay ahead to run an exceptional robotics team or even a great one. Since then, FIRST’s many valuable lessons have shaped our team into what it is today. We’ve not only had members grow and mature, but we have also learned to value cooperation and service from one another. Rallying behind our mascot, the cybernetic hornet, we’ve grown from five students and two mentors to nearly forty members and eleven mentors, for which we are incredibly grateful.\n\nAs stated before, many of our team members have matured through the FIRST program into capable young adults, developing leadership, cooperation, and time-management skills. We’ve seen some members go from quiet, reserved individuals to leaders who are knowledgeable in their ˜sub-group” and often outside their sub-group. For our team, a sub-group is one of the many groups that our team has to offer. These groups include but are not limited to, Programming, Promotional, Design, and Build - members aren’t restricted to any individual discipline, either! Each member can be in any group that suits their needs to help with each aspect required for our robot and community. For example, many of our promotional members are prominent build team members, and most members are a part of scouting. Every member is involved with more than one group. Our experiences as a team are rewarding to the team and the individuals participating. Also, we are so thrilled to say that many of our members have come back to be mentors.",
+          "asset_key": "frc.about.photo"
+        },
+        {
+          "type": "staff",
+          "heading": "Coaches"
+        },
+        {
+          "type": "text",
+          "heading": "Contact",
+          "body": "**Team e-mail**\n\nE-mail: [northtownrobotics@gmail.com](mailto:northtownrobotics@gmail.com)"
+        }
+      ]
+    },
+    {
+      "slug": "ftc-1",
+      "title": "FTC",
+      "nav_label": "FTC",
+      "nav_order": 3,
+      "published": true,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "text",
+          "heading": "The Heavy Metal Honey Bee's Team 16135",
+          "body": "The Heavy Metal Honey Bees are a short-lived addition to the Sting-R family. This all-girl FTC Team, with the help of mentors from Team Sting-R, was excited to compete in the Skystone competition!\n\n**Currently, The Heavy Metal Honey Bees are on sabbatical leave. We will resume operation when mentor availability and youth interest allow us to fully operate.**",
+          "asset_key": "ftc.hmhb.logo"
+        }
+      ]
+    },
+    {
+      "slug": "media",
+      "title": "Media",
+      "nav_label": "Media",
+      "nav_order": 4,
+      "published": true,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {"type": "gallery", "heading": "2025 Under Construction!", "body": "", "asset_key": "2025"},
+        {"type": "gallery", "heading": "2024", "body": "", "asset_key": "2024"},
+        {"type": "gallery", "heading": "2023", "body": "", "asset_key": "2023"},
+        {"type": "gallery", "heading": "2022", "body": "", "asset_key": "2022"},
+        {"type": "gallery", "heading": "2020-2021", "body": "", "asset_key": "2020-2021"},
+        {"type": "gallery", "heading": "2019", "body": "", "asset_key": "2019"},
+        {"type": "gallery", "heading": "2018", "body": "", "asset_key": "2018"},
+        {"type": "gallery", "heading": "2017", "body": "", "asset_key": "2017"},
+        {"type": "gallery", "heading": "2016", "body": "", "asset_key": "2016"},
+        {"type": "gallery", "heading": "2015", "body": "", "asset_key": "2015"},
+        {"type": "gallery", "heading": "2014", "body": "", "asset_key": "2014"}
+      ]
+    },
+    {
+      "slug": "resources",
+      "title": "Resources",
+      "nav_label": "Resources",
+      "nav_order": 5,
+      "published": true,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "cards",
+          "heading": "Resources",
+          "body": "- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n\n- **Blue Alliance (FRC)**\n\n  [https://www.thebluealliance.com/](https://www.thebluealliance.com/)\n\n- **Orange Alliance (FTC)**\n\n  [https://theorangealliance.org/home](https://theorangealliance.org/home)",
+          "asset_key": "resources.hero"
+        }
+      ]
+    },
+    {
+      "slug": "sponsors",
+      "title": "Sponsors",
+      "nav_label": "Sponsors",
+      "nav_order": 6,
+      "published": true,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": []
+    },
+    {
+      "slug": "upcoming-events",
+      "title": "Upcoming Events",
+      "nav_label": "Upcoming Events",
+      "nav_order": 7,
+      "published": true,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "text",
+          "heading": "",
+          "body": "STING-R's Upcoming Events  Coming Soon!"
+        }
+      ]
+    },
+    {
+      "slug": "members",
+      "title": "Members",
+      "nav_label": "Members",
+      "nav_order": 8,
+      "published": true,
+      "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
+      "sections": [
+        {
+          "type": "text",
+          "heading": "",
+          "body": "Member accounts are coming soon."
         }
       ]
     }

@@ -1,0 +1,24 @@
+{
+  "sponsors": [
+    {"name": "Atlas Tube", "tier": "Business", "url": "https://www.atlastube.com/", "logo_asset_key": "sponsor.atlas-tube", "sort_order": 1},
+    {"name": "AT Industries", "tier": "Business", "url": "https://www.atindustrieskc.com/", "logo_asset_key": "sponsor.at-industries", "sort_order": 2},
+    {"name": "Orizon Aerostructures", "tier": "Business", "url": "https://www.orizonaero.com/", "logo_asset_key": "sponsor.orizon-aerostructures", "sort_order": 3},
+    {"name": "Convergence", "tier": "Business", "url": "https://convergerep.com/", "logo_asset_key": "sponsor.convergence", "sort_order": 4},
+    {"name": "Cyclone Portable Restrooms", "tier": "Business", "url": "https://www.facebook.com/CyclonePortableRestrooms/", "logo_asset_key": "sponsor.cyclone-portable-restrooms", "sort_order": 5},
+    {"name": "TreviPay", "tier": "Business", "url": "https://www.trevipay.com/", "logo_asset_key": "sponsor.trevipay", "sort_order": 6},
+    {"name": "The CO-OP at Shoal Creek", "tier": "Business", "url": "https://coopatshoalcreek.com/", "logo_asset_key": "sponsor.coop-at-shoal-creek", "sort_order": 7},
+    {"name": "North Kansas City Iron and Metal, LLC", "tier": "Business", "url": "https://www.facebook.com/people/North-Kansas-City-Iron-Metal/100057513306038/", "logo_asset_key": "sponsor.nkc-iron-and-metal", "sort_order": 8},
+    {"name": "Black Dog Creative Ventures", "tier": "Business", "url": "http://www.blackdog-creative.com", "logo_asset_key": "sponsor.black-dog-creative-ventures", "sort_order": 9},
+
+    {"name": "Gene Haas Foundation", "tier": "Foundations", "url": "https://ghaasfoundation.org/content/ghf/en/home.html", "logo_asset_key": "sponsor.gene-haas-foundation", "sort_order": 1},
+    {"name": "US Marines", "tier": "Foundations", "url": "https://www.marines.mil/", "logo_asset_key": "sponsor.us-marines", "sort_order": 2},
+    {"name": "NASA", "tier": "Foundations", "url": "https://www.nasa.gov/", "logo_asset_key": "sponsor.nasa", "sort_order": 3},
+    {"name": "US Navy", "tier": "Foundations", "url": "https://www.navy.com/contact/joining-the-navy?&activity=1228855&cid=ppc_gg_b_stan_core&gclid=CjwKCAjwqZPrBRBnEiwAmNJsNpdu0cvKMtxkPX7yJPFeXkpS3fXSQzWyfiZj3gpfHa2ASh5L7s6VbBoCHDEQAvD_BwE&gclsrc=aw.ds", "logo_asset_key": "sponsor.us-navy", "sort_order": 4},
+    {"name": "Harrah's Charitable Fund Foundation", "tier": "Foundations", "url": "NEEDS-INPUT: the live page's link for this sponsor points at the US Navy recruiting URL, not a Harrah's URL — likely a copy/paste error on the source site that should not be propagated", "logo_asset_key": "sponsor.harrahs-charitable-fund-foundation", "sort_order": 5},
+
+    {"name": "North Kansas City School District", "tier": "Education", "url": "https://www.nkcschools.org/", "logo_asset_key": "sponsor.nkc-school-district", "sort_order": 1},
+    {"name": "North Kansas City High School", "tier": "Education", "url": "https://www.nkcschools.org/NKC", "logo_asset_key": "sponsor.nkc-high-school", "sort_order": 2},
+    {"name": "Hornet Hive Booster Club", "tier": "Education", "url": "https://nkchornethive.com/", "logo_asset_key": "sponsor.hornet-hive-booster-club", "sort_order": 3},
+    {"name": "STING-R Robotics Booster Club", "tier": "Education", "url": "https://www.facebook.com/p/Sting-R-Robotics-Booster-Club-61551793618409/", "logo_asset_key": "sponsor.sting-r-robotics-booster-club", "sort_order": 4}
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "robots": [
+    {
+      "year": 2025,
+      "name": "Unnamed Robot",
+      "slug": "unnamed-robot-2025",
+      "season": "Reefscape",
+      "description": "In Reefscape presented by Haas, FIRST © Robotics Competition alliances of three teams compete to score points by harvesting algae, placing coral on their reef, and attaching to their barge before time runs out. This game rewards creativity, strategy, and cooperation with opponents, emphasizing the core value of Coopertition®.\n\n**Our Season**\n\nUnder Construction",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.unnamed-robot-2025.hero"
+    },
+    {
+      "year": 2024,
+      "name": "Louis The XVI.V",
+      "slug": "louis-the-xvi-v-2024",
+      "season": "Crescendo",
+      "description": "In CRESCENDO presented by Haas, *FIRST*© Robotics Competition teams will use their STEM skills and creative power to turn up the volume as they design, build, and program their robots for action-packed game play. Watch the game animation to inspire ideas.\n\n**Our Season**\n\nEquipped with the knowledge and experience gained in the last seasons, our Louis XVI.V inherited the chassis and swerve drive we used with Win-Nguyen. After the kickoff, our design members spent a little over a week prototyping different designs to be voted for to build Louis XVI.V. Building the robot proved challenging due to our continual lack of experience and having to train inexperienced new members. Our veteran members had one year of real competition experience during Rapid React season.\n\nOur Louis XVI.V did not perform as anticipated at Central Missouri Regional. First, we fought a screwy NavX module, then constant grounding-- even though the wiring looked perfect. Our drive system would randomly invert itself. Then, we lost two reducer bases (both shattered). After exhausting all options, we took our arms off and played defense. The robot still browned out, but not nearly as many times (over 200 times versus 6). We ended the day 20th, but we were not consistent and not picked during alliance selection-- which is fair. We were the second alternate, so we could not pack our pit until the finals. Taking advantage of the extended time, our electrical team and programming team looked over the robot. They found that our lower arm motor (a falcon) was not outputting the correct resistance... which would explain virtually every issue we encountered throughout the entire weekend. Due to the problems at this regional, we are now forced to examine our strategy for this next, upcoming regional. We have three days.\n\nDespite our challenges, we are proud of our students' perseverance. Never once did any of our crew give up.\n\nDuring week 3 of the competition, we competed in the Heartland Regional. We started with the arm and intake/launcher reattached to our robot. By noon on Friday, we determined that to be consistently strong at something, the arm has to come off. We played defense for the rest of our qualification matches. We successfully defended against all the top-ranked teams and were selected as second pick for the 4th seed alliance captained by [Team 5801 CTC Inspire](https://www.facebook.com/FRC5801) and [First Team 1764: Liberty Robotics](https://www.facebook.com/First1764). Our alliance fought hard through several hardware issues on our robots. We were eliminated by the 3rd alliance, who finished the tournament as Finalists. We are proud of the perseverance of this group of students and what they have accomplished thus far in this season. We have a little over two weeks to reconsider, redesign, and rebuild our Louis XVI.V for the last regional.\n\nMore to be added later.",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.louis-the-xvi-v-2024.hero"
+    },
+    {
+      "year": 2023,
+      "name": "Win-Nguyen",
+      "slug": "win-nguyen-2023",
+      "season": "Charged Up",
+      "description": "[CHARGED UP, presented by Haas](https://www.firstinspires.org/robotics/frc/game-and-season), is part of the [2023 FIRST ENERGIZESM presented by Qualcomm](https://www.firstinspires.org/about/press-room/first-announces-energize-presented-by-qualcomm) season. In CHARGED UP, teams are inspired to see the potential of energy storage in a new light as they compete to charge up their communities. Renewable energy can transform our communities, but only if it is effectively stored and delivered to those needing it. The power of engineering can help make a meaningful difference. This year’s challenge addresses global challenges related to United Nations Sustainable Development Goal #7, which focuses on ensuring access to affordable, reliable, sustainable, and modern energy.\n\n**Our Season**\n\nEquipped with the knowledge and experience gained at the World Championship in 2022, we invested in Westcoast Product's Swerve X drive (flipped belt configuration) for our competition robot this season. After the kickoff, designing and building the robot proved challenging with our continual lack of experience due to having to train inexperienced new members. Our veteran members had one year of real competition experience during Rapid React season.\n\nWe started the season with a good design for the arm and intake and launch design. However, after attending the scrimmage in Lee's Summit two weeks before our first regional competition started, we realized a significant flaw in our design. We worked tirelessly for the next two weeks to redesign, build, and implement our arm and claw. Our robot - Win-Nguyen, was finally ready for competition -- in time for the Heartland Regional. We competed and ranked 12th at Heartland and were the first pick on the 8th seed alliance - a rookie team from Iowa. We graciously joined the coalition and helped the team fix up their robot to get through our matches in the elimination rounds. Unfortunately, we were eliminated as semi-finalists.\n\nAt the Central Missouri Regional, we ranked 8th and ended as the 5th seed alliance captain - unfortunately, the winning alliance stopped us at the semi-final. At the Greater Kansas City Regional, we started well. Unfortunately, one of our alliance robots made a ninety-degree turn on the charge station and landed inside our perimeter, resting on our arm motors during the autonomous part of the first match. Unbeknown to us, this mishap caused the canned wires on our robot to slowly sever, which caused our robot to have grounding issues for every other match for the rest of our qualification matches. Another side effect of the mishap caused the gearbox for our robot's arm to suffer a crack that kept causing stiffness in the arm movement until our second to last match of the season when it completely shattered itself. With the help of our alliance team, we were able to fix the arm, and Win-Nguyen was able to finish the last match gloriously. One of our alliance robot's bumpers fell off during autonomous, which caused them to be shut down by field officials. With two robots against three, we led the match to the end with a three-point lead. However, with only two robots against three robots docked at the charge station at the end, we lost by the difference of having a third robot on the charge station. Despite being unable to go to the WorChampionshiphip, we ended the season strong and proud.",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.win-nguyen-2023.hero"
+    },
+    {
+      "year": 2022,
+      "name": "Ritter Critter",
+      "slug": "ritter-critter-2022",
+      "season": "Rapid React",
+      "description": "**Rapid React presented by The Boeing Company** for sponsorship reasons, is the FIRST Robotics Competition (FRC) game for the 2022 season. The game is themed around transportation as part of the FIRST-wide FIRST Forward theme for 2021-2022.\n\nRapid React is played by two alliances of three teams each, with each team controlling a robot and completing specific actions in order to score points. The game revolves around both alliances shooting inflatable balls known as Cargo into a central Hub and climbing within their Hangars at the end of the match. The overall objective of each match is to score more points than the opposing alliance before the match ends. More information found on [Wikipedia](https://en.wikipedia.org/wiki/Rapid_React).\n\n**Our Season**\n\nWe started last year with a lot of excitement and a considerable gap in knowledge and experience after two hiatus years of the COVID pandemic. After the kickoff, designing and building the robot proved to be more challenging than we expected. Our four veteran members only had one year of real competition experience during their first year before the pandemic.\n\nBy taking a step back, realizing our capabilities with the time we had, and realizing we’d only get through this by working together, we were able to make our robot ready for the Heartland Regional. With all of us new to the FRC competition and the few hiccups we endured during our build season, we started the Heartland regional with no experienced drive team. Our coaches gave those who wished to drive a chance to experience during our first qualification matches. As we progressed, our coaches identified and formed our primary drive team. We can proudly say we had an all-girl drive team at Heartland regional. They did one heck of a job learning on the job and getting us noticed by the number-one seed team at Heartland regional. Ratchet Rocker 1706 and Broncobot 1987 invited us to join the number one alliance during alliance selection. We graciously accepted the generous invitation. Along with our alliance teams, we pulled through the finals round victoriously, which earned our team a ticket to the FRC World Championship in Houston, Texas, in April of 2022.\n\nGetting to World proved to be quite another challenge for us. We had to overcome two significant challenges to get to Houston for World Championship. The first challenge is financial funding for the trip. We had to frantically raise funds to cover our trip as travel expenses for the whole is no small feat to the dwindling budget we had to operate our team. Fortunately, many sponsors stepped in to help us raise enough funds to afford the whole team the experience of the FIRST Robotics World Championship for the first time. The second challenge caused our coaches more headaches than they would admit. It is a miracle neither one ended up with an ulcer or PTSD. The pandemic has done more damage than we imagine. As we worked on arranging for a charter bus to take our team on the trip, we learned that many charter bus companies had closed their doors due to the pandemic. It was an arduous process that lasted until mid-afternoon, the day we set to leave for Houston to secure our transportation.\n\nWe could have finished better at World. Our lack of experience and funding shined through at World. We learn very quickly at the event that we still have a long way to go to match up with the stability and innovation of a number of the teams in the World. We met many teams from different parts of the World. We collaborated and competed against teams worldwide. We had a blast, and the experience will help shape our team into a better team.",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: no discrete awards list is published on the live page (the season narrative mentions reaching the FRC World Championship via the Heartland Regional's winning alliance, but no award name is stated)",
+      "hero_asset_key": "robot.ritter-critter-2022.hero"
+    },
+    {
+      "year": 2020,
+      "name": "Heckroot Copperbot",
+      "slug": "heckroot-copperbot-2020",
+      "season": "Infinite Recharge",
+      "description": "Infinite Recharge is the FIRST Robotics Competition (FRC) game for the 2020 season. The season is in partnership with Lucasfilm as part of its Star Wars: Force for Change initiative. The Infinite Recharge game involves two three-teams alliances, with each team controlling a robot and performing specific tasks on a field to score points. The game centers around a futuristic city theme involving two alliances consisting of three teams each competing to perform various tasks, including shooting foam balls known as Power Cells into high and low goals to activate a Shield Generator, manipulating a Control Panel to activate this shield, and returning to the Shield Generator to park or climb at the end of the match. The objective is to energize and activate the shield before the match ends and asteroids strike FIRST City, a futuristic city modeled after *Star Wars*. More information found on [Wikepedia](https://en.wikipedia.org/wiki/Infinite_Recharge).",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.heckroot-copperbot-2020.hero"
+    },
+    {
+      "year": 2019,
+      "name": "Tim V2",
+      "slug": "tim-v2-2019",
+      "season": "Destination: Deep Space",
+      "description": "Destination: Deep Space Presented By The Boeing Company, is the FIRST Robotics Competition game for the 2019 season. It involves two alliances of three teams each, with each team controlling a robot and performing specific tasks on a field to score points. The game centers around an outer space theme involving two alliances consisting of three teams each competing to place poly-carbonate hatch covers and orange rubber balls or \"cargo\" on rockets and cargo ships before returning to their HAB platform to climb at the end of the match. More information found on [Wikipedia](https://en.wikipedia.org/wiki/Destination:_Deep_Space).",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.tim-v2-2019.hero"
+    },
+    {
+      "year": 2018,
+      "name": "King Scott",
+      "slug": "king-scott-2018",
+      "season": "Power Up",
+      "description": "*FIRST* **POWER UP**, is the FIRST Robotics Competition game for the 2018 season. It involves two alliances of three teams each, with each team controlling a robot and performing specific tasks on a field to score points. The game has a retro 8-bit theme and teams are required to place milk crates, or \"power cubes\", on large balancing scales to tip the scale and gain ownership. Alliances can also trade power cubes for power ups, giving them a temporary advantage in a match. At the end of the match, robots can climb the tower attached to the centre balancing scale using a rung attached to the tower, giving them additional points. More information found on [Wikiedia](https://en.wikipedia.org/wiki/FIRST_Power_Up).",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.king-scott-2018.hero"
+    },
+    {
+      "year": 2017,
+      "name": "Dennis Copperbottom",
+      "slug": "dennis-copperbottom-2017",
+      "season": "Steamworks",
+      "description": "NEEDS-INPUT: the live page (/dennis-copperbottom-17) has no published content beyond its page title — the header, footer, and messaging widgets render, but no content section exists on the page",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.dennis-copperbottom-2017.hero"
+    },
+    {
+      "year": 2016,
+      "name": "Tim",
+      "slug": "tim-2016",
+      "season": "Stronghold",
+      "description": "*FIRST* **Stronghold** was the 2016 FIRST Robotics Competition game. The game was played by two alliances of up to three teams each, and involves breaching the opponents’ defenses, known as outer work as well as capturing their tower by first firing \"boulders\" (small foam balls) at it, and then surrounding or scaling the tower using a singular rung on the tower wall. Points were scored by crossing elements of the tower's outer works, shooting boulders into the opposing tower's five goals in order to lower the tower strength, and by surrounding and scaling the tower. More information found on [Wikipedia](https://en.wikipedia.org/wiki/FIRST_Stronghold).",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.tim-2016.hero"
+    },
+    {
+      "year": 2015,
+      "name": "Guido",
+      "slug": "guido-2015",
+      "season": "Recycle Rush",
+      "description": "Recycle Rush was the 2015 FIRST Robotics Competition game. It involves picking up and stacking totes on scoring platforms, putting pool noodles (\"litter\") inside recycling containers, and putting the containers on top of scoring stacks of totes. There is also a coopertition aspect of the game where both alliances of teams can pool their totes and stack them on a step dividing the field to each gain twenty points. Along with these robot actions, human players can attempt to throw the pool noodles across the field to gain four points for each noodle left in the opposing alliance's work zone. More information found on [Wikipedia](https://en.wikipedia.org/wiki/Recycle_Rush).",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.guido-2015.hero"
+    },
+    {
+      "year": 2014,
+      "name": "Robbie",
+      "slug": "robbie-2014",
+      "season": "Aerial Assist",
+      "description": "NEEDS-INPUT: the live page (/robbie-14) redirects to a members-only sign-in page (HTTP 302 to /m/login?r=%2Frobbie-14) and its content could not be retrieved",
+      "specs": "NEEDS-INPUT: robot specifications are not published on the live page",
+      "awards": "NEEDS-INPUT: awards are not published on the live page",
+      "hero_asset_key": "robot.robbie-2014.hero"
+    }
+  ]
+}
