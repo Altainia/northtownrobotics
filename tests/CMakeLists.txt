@@ -105,3 +105,14 @@ add_executable(test_seed_loader test_seed_loader.cpp
 target_include_directories(test_seed_loader PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_seed_loader PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_seed_loader)
+
+# test_robot_routing — legacy slug redirects
+add_executable(test_robot_routing test_robot_routing.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_robot_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_robot_routing PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 PkgConfig::CMARK)
+catch_discover_tests(test_robot_routing)

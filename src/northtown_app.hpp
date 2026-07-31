@@ -22,4 +22,6 @@ private:
 	void handle_path(const std::string& path);
 	void show_page(const page_entry& page);
 	void show_not_found();
+	void show_robot(const robot_entry& robot);
+	bool try_robot_path(const std::string& path);
 };

@@ -4,6 +4,8 @@
 
 #include "pages/content_page.hpp"
 #include "pages/not_found_page.hpp"
+#include "pages/robot_page.hpp"
+#include "paths.hpp"
 #include "widgets/nav_model.hpp"
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path): Wt::WApplication{env}, m_content{std::make_unique<content_db>(db_path)}, m_media{std::make_unique<media_db>(db_path)}
@@ -20,6 +22,11 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 void northtown_app::handle_path(const std::string& path)
 {
 	m_shell->content()->clear();
+
+	if(try_robot_path(path))
+	{
+		return;
+	}
 
 	// "/" maps to the page whose slug is "home"; "/frc" to slug "frc".
 	// A trailing slash is tolerated: "/frc/" is the same page, not a 404.
@@ -62,4 +69,44 @@ void northtown_app::show_not_found()
 	setInternalPathValid(false);
 	m_shell->set_active("");
 	m_shell->content()->addNew<not_found_page>();
+}
+
+bool northtown_app::try_robot_path(const std::string& path)
+{
+	// Retired GoDaddy paths were bare slugs (/robbie-14), not under a prefix.
+	if(path.size() > 1 && path.find('/', 1) == std::string::npos)
+	{
+		if(const auto modern = robots::legacy_redirect(path.substr(1)); !modern.empty())
+		{
+			setInternalPath(std::string{paths::robot_prefix} + modern, true);
+			return true;
+		}
+	}
+
+	if(!path.starts_with(paths::robot_prefix))
+	{
+		return false;
+	}
+
+	const auto slug  = path.substr(paths::robot_prefix.size());
+	const auto robot = m_content->find_robot(slug);
+	if(!robot.has_value())
+	{
+		show_not_found();
+		return true;
+	}
+
+	show_robot(*robot);
+	return true;
+}
+
+void northtown_app::show_robot(const robot_entry& robot)
+{
+	setTitle(robot.name + " | Northtown Robotics");
+	// A session reuses one WApplication across internal path changes, so this
+	// must be reset after any earlier 404 or the status would stick. show_robot
+	// does not go through show_page, so it has to do this itself.
+	setInternalPathValid(true);
+	m_shell->set_active("");
+	m_shell->content()->addNew<robot_page>(robot, *m_media);
 }
