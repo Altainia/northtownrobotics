@@ -85,5 +85,7 @@ add_executable(test_asset_image test_asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_asset_image PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+# Wt::Test supplies WTestEnvironment, without which a widget cannot be
+# constructed outside a running application and the process segfaults.
+target_link_libraries(test_asset_image PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_asset_image)
