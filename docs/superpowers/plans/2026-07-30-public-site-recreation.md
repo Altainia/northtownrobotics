@@ -6994,6 +6994,108 @@ TEST_CASE("a non-object entry in the staff array is rejected without throwing")
 }
 ```
 
+- [ ] **Step 11: Pin the SQL-level staff key directly**
+
+The duplicate-staff scanner test does not actually exercise `upsert_staff`'s key: the
+scanner's `seen_staff` set intercepts the duplicate before `upsert_staff` is called a second
+time. Mutation testing confirmed it — reverting the lookup to `name` alone leaves the whole
+suite green.
+
+That gap matters because `seen_staff` is per-scan. Across a server restart, or two manifest
+edits, the SQL key is the only thing keeping two same-named people apart — and merging them
+overwrites `published`, which is the opt-out.
+
+Create `tests/test_media_db.cpp`:
+
+```cpp
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+
+#include "media/media_db.hpp"
+
+namespace
+{
+	staff_entry make_staff(const std::string& name, const std::string& role, bool published)
+	{
+		staff_entry s;
+		s.name      = name;
+		s.role      = role;
+		s.email     = name + "@example.org";
+		s.ordinal   = 1;
+		s.published = published;
+		return s;
+	}
+} // namespace
+
+TEST_CASE("two staff sharing a name but not a role are distinct records")
+{
+	// The scanner's per-manifest duplicate check cannot cover this: it is a fresh
+	// set on every scan, so across a restart the SQL key is the only thing
+	// keeping these two people apart.
+	media_db db{":memory:"};
+
+	db.upsert_staff(make_staff("A. Person", "Head Coach", true));
+	db.upsert_staff(make_staff("A. Person", "Volunteer", false));
+
+	const auto all = db.load_staff(false);
+	REQUIRE(all.size() == 2);
+
+	// And the opt-out on the second is independent of the first.
+	const auto published = db.load_staff(true);
+	REQUIRE(published.size() == 1);
+	REQUIRE(published[0].role == "Head Coach");
+}
+
+TEST_CASE("re-upserting the same person updates rather than duplicating")
+{
+	media_db db{":memory:"};
+
+	db.upsert_staff(make_staff("A. Person", "Head Coach", true));
+	auto revised     = make_staff("A. Person", "Head Coach", false);
+	revised.email    = "new@example.org";
+	db.upsert_staff(revised);
+
+	const auto all = db.load_staff(false);
+	REQUIRE(all.size() == 1);
+	REQUIRE(all[0].email == "new@example.org");
+	// Withdrawing consent on a later scan must take effect.
+	REQUIRE(db.load_staff(true).empty());
+}
+
+TEST_CASE("alumni keep their own (name, grad_year) identity")
+{
+	media_db db{":memory:"};
+
+	alumni_entry first;
+	first.name      = "A. Graduate";
+	first.grad_year = 2020;
+	first.published = true;
+	db.upsert_alumni(first);
+
+	alumni_entry second;
+	second.name      = "A. Graduate";
+	second.grad_year = 2024;
+	second.published = false;
+	db.upsert_alumni(second);
+
+	REQUIRE(db.load_alumni(false).size() == 2);
+	REQUIRE(db.load_alumni(true).size() == 1);
+}
+```
+
+Add the target to `tests/CMakeLists.txt`:
+
+```cmake
+# test_media_db — identity keys that protect the per-person opt-out
+add_executable(test_media_db test_media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_media_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_media_db)
+```
+
 ## Task 18: Contact form abuse controls
 
 Pure logic, no widgets and no database, so every control gets a test that proves it rejects. This is the only unauthenticated input surface in the whole sub-project.
