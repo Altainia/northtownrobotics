@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <fstream>
+#include <set>
 #include <sstream>
+#include <utility>
 
 namespace
 {
@@ -209,6 +211,12 @@ namespace media
 
 		if(const Wt::Json::Array* const staff = array_field(root, "staff", result.errors); staff != nullptr)
 		{
+			// A same-(name, role) collision within one manifest would otherwise
+			// silently overwrite an earlier entry's published flag — the one way
+			// an unrelated edit could republish someone who opted out. Reported,
+			// not merged: the first entry wins.
+			std::set<std::pair<std::string, std::string>> seen_staff;
+
 			for(const Wt::Json::Value& value: *staff)
 			{
 				const Wt::Json::Object* const entry = object_element(value, "staff", result.errors);
@@ -228,6 +236,14 @@ namespace media
 				if(e.name.empty())
 				{
 					result.errors.push_back("media: staff entry with no name");
+					continue;
+				}
+
+				if(!seen_staff.insert({e.name, e.role}).second)
+				{
+					result.errors.push_back("media: duplicate staff entry '" + e.name + "' / '" + e.role +
+					                        "' — the later entry would silently overwrite the earlier "
+					                        "one, including its published flag");
 					continue;
 				}
 

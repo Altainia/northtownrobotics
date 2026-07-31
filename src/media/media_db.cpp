@@ -129,14 +129,15 @@ void media_db::upsert_alumni(const alumni_entry& e)
 void media_db::upsert_staff(const staff_entry& e)
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	auto                 existing = m_dbo.find<staff_record>().where("name = ?").bind(e.name).resultValue();
+	auto                 existing =
+	  m_dbo.find<staff_record>().where("name = ? and role = ?").bind(e.name).bind(e.role).resultValue();
 	if(!existing)
 	{
 		auto r   = std::make_unique<staff_record>();
 		r->name  = e.name;
+		r->role  = e.role;
 		existing = m_dbo.add(std::move(r));
 	}
-	existing.modify()->role      = e.role;
 	existing.modify()->email     = e.email;
 	existing.modify()->ordinal   = e.ordinal;
 	existing.modify()->published = e.published;

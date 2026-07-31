@@ -83,6 +83,37 @@ TEST_CASE("scan reads the staff array from the manifest")
 	REQUIRE(staff[0].email == "coach@example.org");
 }
 
+TEST_CASE("a duplicate staff entry is reported rather than silently merged")
+{
+	// Silent merge would let a later entry overwrite an earlier one's published
+	// flag — republishing someone who opted out.
+	const auto dir = make_media_dir("dupstaff");
+	write_file(dir / "manifest.json", R"({
+	  "staff": [
+	    {"name":"A. Coach","role":"Head Coach","email":"a@example.org","ordinal":1,"published":false},
+	    {"name":"A. Coach","role":"Head Coach","email":"a@example.org","ordinal":1,"published":true}
+	  ]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.staff_upserted == 1);
+	REQUIRE_FALSE(result.errors.empty());
+	// The first entry wins, so the opt-out stands.
+	REQUIRE(db.load_staff(true).empty());
+}
+
+TEST_CASE("a non-object entry in the staff array is rejected without throwing")
+{
+	const auto dir = make_media_dir("staffelem");
+	write_file(dir / "manifest.json", R"({"staff": [42]})");
+
+	media_db db{":memory:"};
+	REQUIRE_NOTHROW(media::scan(db, dir));
+	REQUIRE_FALSE(media::scan(db, dir).errors.empty());
+}
+
 TEST_CASE("scan rejects a staff entry with an empty name")
 {
 	const auto dir = make_media_dir("staff-noname");

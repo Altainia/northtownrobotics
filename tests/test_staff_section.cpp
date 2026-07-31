@@ -62,6 +62,28 @@ namespace
 		section.heading = "Coaches";
 		return section;
 	}
+
+	// Every WText and every WAnchor href, in DOM order. Headings alone are not
+	// enough: role and ordering are plain text, so a heading-only walk cannot
+	// see them being dropped or reordered.
+	void collect_content(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(widget))
+		{
+			out.push_back("href=" + anchor->link().url());
+		}
+		else if(auto* const text = dynamic_cast<Wt::WText*>(widget))
+		{
+			out.push_back(text->htmlTagName() + ":" + text->text().toUTF8());
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_content(container->widget(i), out);
+			}
+		}
+	}
 } // namespace
 
 TEST_CASE("a staff entry with published:false is omitted")
@@ -115,4 +137,49 @@ TEST_CASE("the staff section renders its empty state with the heading intact")
 	std::vector<std::string> headings;
 	collect_headings(widget.get(), headings);
 	REQUIRE(headings == std::vector<std::string>{"h2=Coaches"});
+}
+
+TEST_CASE("staff render in ordinal order, with role and a mailto link, honouring opt-out")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+
+	const auto add = [&db](const char* name, const char* role, const char* email, int ordinal, bool published) {
+		staff_entry s;
+		s.name      = name;
+		s.role      = role;
+		s.email     = email;
+		s.ordinal   = ordinal;
+		s.published = published;
+		db.upsert_staff(s);
+	};
+
+	// Inserted out of order deliberately, so the assertion pins the SORT rather
+	// than insertion order.
+	add("Second Person", "Assistant Coach", "b@example.org", 2, true);
+	add("First Person", "Head Coach", "a@example.org", 1, true);
+	add("Hidden Person", "Volunteer", "c@example.org", 3, false);
+
+	section_entry section;
+	section.type    = "staff";
+	section.heading = "Coaches";
+
+	const auto               widget = make_staff_section(section, db);
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+
+	// This single assertion pins four things at once: the role text renders, the
+	// ordinal sort is applied, the email becomes a mailto link, and the
+	// unpublished person is absent.
+	REQUIRE(got == std::vector<std::string>{"h2:Coaches",
+	                                        "h3:First Person",
+	                                        "div:Head Coach",
+	                                        "href=mailto:a@example.org",
+	                                        "span:a@example.org",
+	                                        "h3:Second Person",
+	                                        "div:Assistant Coach",
+	                                        "href=mailto:b@example.org",
+	                                        "span:b@example.org"});
 }
