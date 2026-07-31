@@ -89,3 +89,10 @@ target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # constructed outside a running application and the process segfaults.
 target_link_libraries(test_asset_image PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_asset_image)
+
+# test_media_resource — path traversal containment
+add_executable(test_media_resource test_media_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_resource.cpp)
+target_include_directories(test_media_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_resource PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_media_resource)
