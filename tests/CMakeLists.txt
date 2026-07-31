@@ -77,3 +77,13 @@ if(NODE_EXECUTABLE)
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
 endif()
+
+# test_asset_image — asset key resolution and placeholder behavior
+add_executable(test_asset_image test_asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_asset_image PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_asset_image)

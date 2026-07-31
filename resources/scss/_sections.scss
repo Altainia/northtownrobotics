@@ -1,0 +1,66 @@
+@use 'variables' as v;
+
+.section {
+  padding: v.$space-xl v.$space-lg;
+  max-width: 70rem;
+  margin: 0 auto;
+}
+
+.section + .section {
+  padding-top: 0;
+}
+
+.section-hero {
+  text-align: center;
+  background: v.$surface;
+  max-width: none;
+  color: v.$text-body-surface;
+}
+
+.section-hero a {
+  color: v.$text-link-surface;
+}
+
+.prose {
+  max-width: 42rem;
+}
+
+.section-hero .prose {
+  margin: 0 auto;
+}
+
+.card-grid ul,
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: v.$space-lg;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.card-grid li {
+  padding: v.$space-lg;
+  background: v.$surface;
+  color: v.$text-body-surface;
+  border-top: 4px solid v.$brand-purple;
+}
+
+.gallery-grid figure {
+  margin: 0;
+}
+
+.gallery-grid figcaption {
+  margin-top: v.$space-sm;
+  color: v.$text-muted;
+  font-size: 0.9375rem;
+}
+
+// Rendered when an asset key has no file in the media store. Visible and
+// announced, so a gap is obvious rather than silent.
+.asset-placeholder {
+  display: block;
+  min-height: 8rem;
+  border: 2px dashed v.$brand-purple;
+  background: v.$surface;
+}

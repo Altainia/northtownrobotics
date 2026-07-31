@@ -2,6 +2,7 @@
 @use 'fonts';
 @use 'base';
 @use 'layout';
+@use 'sections';
 
 :root {
   @include v.emit-contrast-pairs;
