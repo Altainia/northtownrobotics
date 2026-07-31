@@ -221,7 +221,7 @@ This covers student photos and their captions (privacy), and the FRC/FTC/FLL mar
 sponsor logos (swappable without a commit or rebuild — FLL is expected to change its mark
 within the year).
 
-The same rule extends to text that identifies a person. **Alumni entries name real
+The same rule extends to text that identifies a person. **Alumni entries and staff contacts name real
 individuals, so they are tier 2, not tier 1** — they are provisioned alongside the media
 manifest and never enter version history. Contact form submissions are runtime data and
 likewise never leave the database.
@@ -231,6 +231,7 @@ likewise never leave the database.
 | `Asset` | key (unique), path, **alt_text NOT NULL**, width, height, credit |
 | `MediaItem` | year, album, caption, asset_key, ordinal |
 | `Alumni` | name, grad_year, team_role, note, asset_key (nullable), published |
+| `Staff` | name, role, email, ordinal, published |
 | `ContactSubmission` | name, email, subject, body, received_at, source_ip, handled |
 
 Fixtures reference images only by stable **asset key** — `logo.site`, `logo.frc`,

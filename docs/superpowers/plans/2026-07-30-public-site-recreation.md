@@ -6377,19 +6377,40 @@ git commit -m "feat: add schedule and upcoming-events views over the event table
 
 ---
 
-## Task 17: Alumni section
+## Task 17: Alumni and staff sections
 
 **Files:**
 - Create: `src/widgets/alumni_section.hpp`, `src/widgets/alumni_section.cpp`
+- Create: `src/widgets/staff_section.hpp`, `src/widgets/staff_section.cpp`
+- Modify: `src/media/asset.hpp` (add `staff_entry` / `staff_record`)
+- Modify: `src/media/media_db.hpp`, `src/media/media_db.cpp` (add `upsert_staff`, `load_staff`)
+- Modify: `src/media/media_scanner.cpp` (read a `"staff"` array)
 - Modify: `src/widgets/section_renderers.cpp`
 - Modify: `resources/scss/_sections.scss`
 - Modify: `content/pages.json`
+- Modify: `tests/test_media_scanner.cpp`
 
 **Interfaces:**
 - Consumes: `media_db::load_alumni` (Task 6), `make_asset_image` (Task 11).
-- Produces: `std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry&, media_db&)` handling section type `"alumni"`.
+- Produces: `std::unique_ptr<Wt::WWidget> make_alumni_section(const section_entry&, media_db&)` handling section type `"alumni"`, and `std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry&, media_db&)` handling section type `"staff"`.
+- `struct staff_entry { long long id; std::string name, role, email; int ordinal; bool published; }`, mirroring `alumni_entry`. `media_db` gains `void upsert_staff(const staff_entry&)` (upsert keyed on `name`) and `std::vector<staff_entry> load_staff(bool published_only)` ordered by `ordinal, name`. `media::scan` reads a `"staff"` array using the same `array_field` / `object_element` type guards as the others, rejecting an entry with an empty name.
 
-Alumni are tier 2 because they name real people. The section reads from `media_db`, never from a fixture.
+Both sections name real people, so both read from `media_db` and never from a fixture.
+
+Staff contacts arrived here by a specific route worth recording: Task 14's extraction
+transcribed two coaches and their school email addresses out of the live FRC page straight
+into `content/pages.json`. That contradicts the rule this project already set — text
+identifying a person stays out of git, which is why alumni are tier 2 in the first place.
+Committing them would put two real people's names and work addresses permanently into
+history, and a coach leaving the program should be a manifest edit rather than a history
+rewrite.
+
+The team's role address (`northtownrobotics@gmail.com`) stays in tier 1: it identifies an
+organisation, not a person.
+
+The staff renderer emits each person as a name, a role, and a `mailto:` link inside the same
+card grid the alumni section uses. `published: false` omits an entry, giving per-person
+opt-out.
 
 - [ ] **Step 1: Write `src/widgets/alumni_section.hpp`**
 
