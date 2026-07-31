@@ -7123,7 +7123,10 @@ Pure logic, no widgets and no database, so every control gets a test that proves
 ```cpp
 #include <catch2/catch_test_macros.hpp>
 
+#include <atomic>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "contact/contact_guard.hpp"
 
@@ -7256,6 +7259,45 @@ TEST_CASE("the rate limiter forgets submissions older than an hour")
 	REQUIRE(limiter.allow("203.0.113.10", now + an_hour + 1));
 }
 
+TEST_CASE("the rate limiter holds its cap under concurrent submissions")
+{
+	// Wt serves sessions from a thread pool, and one shared limiter sees every
+	// visitor. Without synchronisation this races on the map and deque — UB, and
+	// a silently wrong cap on the site's only unauthenticated surface.
+	//
+	// The assertion is exact, not approximate: whatever the interleaving, the
+	// number of accepted submissions for one IP must equal the cap precisely.
+	constexpr int         cap     = 5;
+	constexpr int         threads = 8;
+	constexpr int         each    = 25;
+	contact::rate_limiter limiter{cap};
+
+	std::atomic<int>         allowed{0};
+	std::vector<std::thread> workers;
+	workers.reserve(threads);
+
+	for(int t = 0; t < threads; ++t)
+	{
+		workers.emplace_back(
+		  [&limiter, &allowed]
+		  {
+			  for(int i = 0; i < each; ++i)
+			  {
+				  if(limiter.allow("203.0.113.10", 1'000'000))
+				  {
+					  allowed.fetch_add(1, std::memory_order_relaxed);
+				  }
+			  }
+		  });
+	}
+	for(auto& worker: workers)
+	{
+		worker.join();
+	}
+
+	REQUIRE(allowed.load() == cap);
+}
+
 TEST_CASE("rejection messages never reveal which control fired")
 {
 	// Telling a spammer they tripped the honeypot teaches them to avoid it.
@@ -7277,11 +7319,13 @@ TEST_CASE("rejection messages never reveal which control fired")
 Append to `tests/CMakeLists.txt`:
 
 ```cmake
-# test_contact_guard — abuse controls, no widgets or database involved
+# test_contact_guard — abuse controls, no widgets or database involved.
+# Threads::Threads is needed for the rate limiter's concurrency test.
+find_package(Threads REQUIRED)
 add_executable(test_contact_guard test_contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp)
 target_include_directories(test_contact_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_contact_guard PRIVATE Catch2::Catch2WithMain)
+target_link_libraries(test_contact_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
 catch_discover_tests(test_contact_guard)
 ```
 
@@ -7347,6 +7391,7 @@ struct contact_submission_record
 
 #include <cstddef>
 #include <deque>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -7394,19 +7439,29 @@ namespace contact
 	// say what to fix.
 	std::string_view message_for(reject_reason reason);
 
-	// Per-IP sliding window over the last hour. In-memory and per-process,
-	// which is sufficient for a single-process deployment; a shared store
-	// becomes necessary only if the site is ever run multi-process.
+	// Per-IP sliding window over the last hour. In-memory and per-process, which
+	// is sufficient for this single-process deployment; a shared store becomes
+	// necessary only if the site is ever run multi-process.
+	//
+	// Single-process is NOT single-threaded. Wt's built-in httpd serves
+	// concurrent sessions from a thread pool, and one shared limiter instance
+	// necessarily sees every visitor's submissions — so allow() is called from
+	// multiple request threads at once and MUST synchronise. Without the lock,
+	// two simultaneous submissions race on the map and deque, which is undefined
+	// behaviour and would silently corrupt the only volume cap on the site's one
+	// unauthenticated surface.
 	class rate_limiter
 	{
 	public:
 		explicit rate_limiter(int max_per_hour);
 
 		// Records the attempt and reports whether it is within the cap.
+		// Thread-safe.
 		bool allow(const std::string& ip, long long now_ms);
 
 	private:
-		int                                                 m_max_per_hour;
+		int                                                    m_max_per_hour;
+		std::mutex                                             m_mutex;
 		std::unordered_map<std::string, std::deque<long long>> m_attempts;
 	};
 } // namespace contact
@@ -7503,6 +7558,9 @@ namespace contact
 
 	bool rate_limiter::allow(const std::string& ip, long long now_ms)
 	{
+		// Called concurrently from Wt's request threads — see the header.
+		const std::scoped_lock guard{m_mutex};
+
 		auto& attempts = m_attempts[ip];
 
 		while(!attempts.empty() && now_ms - attempts.front() >= an_hour_ms)
