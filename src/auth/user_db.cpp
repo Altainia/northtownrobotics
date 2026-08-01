@@ -49,11 +49,18 @@ namespace
 		return to_hex(bytes.data(), bytes.size());
 	}
 
+	// This function hashes tokens on both sides of the comparison — minting and
+	// verifying — so a failure that silently returned "" would make every
+	// presented token match a stored "" digest: an authentication bypass, not
+	// merely an unredeemable link. Throwing is the only safe response.
 	std::string sha256_hex(const std::string& input)
 	{
 		std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
 		unsigned int                               length = 0;
-		EVP_Digest(input.data(), input.size(), hash.data(), &length, EVP_sha256(), nullptr);
+		if(EVP_Digest(input.data(), input.size(), hash.data(), &length, EVP_sha256(), nullptr) != 1)
+		{
+			throw std::runtime_error{"auth: EVP_Digest failed; refusing to trust an unhashed token"};
+		}
 		return to_hex(hash.data(), length);
 	}
 } // namespace
@@ -89,6 +96,18 @@ namespace auth
 		// and stamps the baseline. Calling createTables() here first would hide
 		// that, leaving the domain permanently at version 0 — see contact_db.
 		db::migrator::run(m_dbo, "auth", {});
+
+		// create_user's check-then-insert is not atomic: northtown_app will hold
+		// one user_db per session (Task 9), so two concurrent creations of the
+		// same username can each see zero rows before either commits. The index
+		// is the real guarantee; the application-level check above it stays
+		// because it is what produces the typed create_error::username_taken
+		// that the tests and the admin UI depend on.
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_user_username ON auth_user (username)");
+			t.commit();
+		}
 	}
 
 	int user_db::schema_version()

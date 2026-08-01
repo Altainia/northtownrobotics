@@ -1,7 +1,16 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Exception.h>
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+#include <Wt/WDateTime.h>
+
+#include <filesystem>
+#include <memory>
 #include <string>
 
+#include "auth/user.hpp"
 #include "auth/user_db.hpp"
 
 TEST_CASE("a fresh database has no users")
@@ -122,4 +131,41 @@ TEST_CASE("the auth domain is stamped so migrations can follow")
 {
 	auth::user_db db{":memory:"};
 	CHECK(db.schema_version() >= 1);
+}
+
+TEST_CASE("username uniqueness is enforced at the database layer, not just by create_user's check")
+{
+	// A real file, not :memory: — a second, independent session needs to see
+	// the same schema and data user_db created, which an in-memory database
+	// (private to its own connection) cannot provide. This is the only way to
+	// prove the unique index exists, rather than that create_user's
+	// check-then-insert merely ran first: a test that only calls create_user
+	// twice would pass whether or not the index is there.
+	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-uniqueness.sqlite3";
+	std::filesystem::remove(db_path);
+
+	{
+		auth::user_db db{db_path.string()};
+		REQUIRE(db.create_user("alice", "Alice", auth::role::student, 0).has_value());
+	}
+
+	// A second session, independent of the one above, so create_user's
+	// application-level "is this username taken" check is never consulted —
+	// only the schema itself stands in the way.
+	Wt::Dbo::Session session;
+	session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+	session.mapClass<user_record>("auth_user");
+
+	Wt::Dbo::Transaction t{session};
+	auto dup           = std::make_unique<user_record>();
+	dup->username      = "alice";
+	dup->display_name  = "Alice Two";
+	dup->password_hash = "";
+	dup->role_name     = "admin";
+	dup->created_at    = Wt::WDateTime::currentDateTime();
+	session.add(std::move(dup));
+
+	CHECK_THROWS_AS(session.flush(), Wt::Dbo::Exception);
+
+	std::filesystem::remove(db_path);
 }
