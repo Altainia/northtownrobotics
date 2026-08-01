@@ -192,3 +192,9 @@ add_executable(test_contact_form_section test_contact_form_section.cpp
 target_include_directories(test_contact_form_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_form_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_form_section)
+
+# test_auth_role — the authority model: role/capability mapping, no I/O
+add_executable(test_auth_role test_auth_role.cpp)
+target_include_directories(test_auth_role PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_auth_role PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_auth_role)

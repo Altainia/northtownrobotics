@@ -1,0 +1,65 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+
+#include "auth/role.hpp"
+
+TEST_CASE("only coach and admin can manage users")
+{
+	CHECK(auth::can(auth::capabilities_for(auth::role::coach), auth::capability::manage_users));
+	CHECK(auth::can(auth::capabilities_for(auth::role::admin), auth::capability::manage_users));
+
+	// Mentors deliberately hold nothing. Being a mentor is not grounds for
+	// creating accounts, changing another member's role, or deleting one —
+	// the subset of mentors who should do that are given `coach` instead.
+	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::mentor), auth::capability::manage_users));
+	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::student), auth::capability::manage_users));
+	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::parent), auth::capability::manage_users));
+}
+
+TEST_CASE("student, parent and mentor hold no capabilities at all")
+{
+	for(const auto r: {auth::role::student, auth::role::parent, auth::role::mentor})
+	{
+		CHECK(auth::capabilities_for(r) == 0);
+	}
+}
+
+TEST_CASE("every role round-trips through its string form")
+{
+	for(const auto r: auth::all_roles)
+	{
+		const auto text = auth::to_string(r);
+		CHECK_FALSE(text.empty());
+
+		const auto parsed = auth::role_from_string(text);
+		REQUIRE(parsed.has_value());
+		CHECK(*parsed == r);
+	}
+}
+
+TEST_CASE("an unknown role string is rejected, not coerced to a default")
+{
+	// The database stores roles as text. A value that is not one of the five
+	// is a corrupt row, and silently reading it as `student` would grant a
+	// quiet demotion or — worse, if the default ever changed — a promotion.
+	CHECK_FALSE(auth::role_from_string("").has_value());
+	CHECK_FALSE(auth::role_from_string("superuser").has_value());
+	CHECK_FALSE(auth::role_from_string("Admin").has_value());
+	CHECK_FALSE(auth::role_from_string("admin ").has_value());
+}
+
+TEST_CASE("all_roles lists every enumerator exactly once")
+{
+	// Guards the table-driven tests above: if a sixth role is added to the
+	// enum but not to all_roles, those loops would silently stop covering it.
+	CHECK(auth::all_roles.size() == 5);
+
+	for(std::size_t i = 0; i < auth::all_roles.size(); ++i)
+	{
+		for(std::size_t j = i + 1; j < auth::all_roles.size(); ++j)
+		{
+			CHECK(auth::all_roles[i] != auth::all_roles[j]);
+		}
+	}
+}
