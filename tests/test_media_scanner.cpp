@@ -102,6 +102,9 @@ TEST_CASE("a duplicate staff entry is reported rather than silently merged")
 	REQUIRE_FALSE(result.errors.empty());
 	// The first entry wins, so the opt-out stands.
 	REQUIRE(db.load_staff(true).empty());
+	// The error reaches stderr and, from there, the container log — it must
+	// name an ordinal, not the person.
+	REQUIRE(result.errors[0].find("A. Coach") == std::string::npos);
 }
 
 TEST_CASE("a non-object entry in the staff array is rejected without throwing")
@@ -147,6 +150,26 @@ TEST_CASE("scan rejects an asset with empty alt text")
 	REQUIRE_FALSE(db.find_asset("logo.site").has_value());
 }
 
+TEST_CASE("scan rejects an asset whose file is not under img/")
+{
+	// The media resource only ever serves <media-dir>/img/*. A manifest entry
+	// pointing anywhere else must fail loudly at startup rather than 404
+	// silently at render time — or, worse, resolve to something it shouldn't.
+	const auto dir = make_media_dir("outside-img");
+	write_file(dir / "secret.txt", "shh");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.site","file":"secret.txt","alt":"Logo"}]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.assets_upserted == 0);
+	REQUIRE(result.errors.size() == 1);
+	REQUIRE(result.errors[0].find("logo.site") != std::string::npos);
+	REQUIRE_FALSE(db.find_asset("logo.site").has_value());
+}
+
 TEST_CASE("scan reports an asset whose file is missing from disk")
 {
 	const auto dir = make_media_dir("missing");
@@ -159,7 +182,10 @@ TEST_CASE("scan reports an asset whose file is missing from disk")
 
 	REQUIRE(result.assets_upserted == 0);
 	REQUIRE(result.errors.size() == 1);
-	REQUIRE(result.errors[0].find("absent.png") != std::string::npos);
+	REQUIRE(result.errors[0].find("logo.site") != std::string::npos);
+	// The key, not the operator-chosen filename: a name like
+	// "jane-smith-2024.jpg" has no business reaching the container log.
+	REQUIRE(result.errors[0].find("absent.png") == std::string::npos);
 }
 
 TEST_CASE("scan never throws on a structurally malformed manifest")
@@ -258,6 +284,119 @@ TEST_CASE("scan is idempotent — re-running updates rather than duplicates")
 	const auto logo = db.find_asset("logo.site");
 	REQUIRE(logo.has_value());
 	REQUIRE(logo->alt_text == "Second alt");
+}
+
+TEST_CASE("a staff entry removed from the manifest is gone after the next scan")
+{
+	// This is the takedown case: a mentor or alumnus asks to be removed, the
+	// operator deletes their manifest entry and restarts. If reconciliation is
+	// ever removed from media::scan, this test must fail — the person stays
+	// published forever with no error printed.
+	const auto dir = make_media_dir("staff-takedown");
+	write_file(dir / "manifest.json", R"({
+	  "staff": [
+	    {"name":"Kept Coach","role":"Head Coach","email":"kept@example.org","ordinal":1,"published":true},
+	    {"name":"Leaving Coach","role":"Assistant Coach","email":"leaving@example.org","ordinal":2,"published":true}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	REQUIRE(db.load_staff(false).size() == 2);
+
+	write_file(dir / "manifest.json", R"({
+	  "staff": [
+	    {"name":"Kept Coach","role":"Head Coach","email":"kept@example.org","ordinal":1,"published":true}
+	  ]
+	})");
+	const auto second = media::scan(db, dir);
+	REQUIRE(second.errors.empty());
+	REQUIRE(second.staff_removed == 1);
+
+	const auto remaining = db.load_staff(false);
+	REQUIRE(remaining.size() == 1);
+	REQUIRE(remaining[0].name == "Kept Coach");
+}
+
+TEST_CASE("an alumni entry removed from the manifest is gone after the next scan")
+{
+	const auto dir = make_media_dir("alumni-takedown");
+	write_file(dir / "manifest.json", R"({
+	  "alumni": [
+	    {"name":"Kept Graduate","grad_year":2020,"published":true},
+	    {"name":"Leaving Graduate","grad_year":2021,"published":true}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	REQUIRE(db.load_alumni(false).size() == 2);
+
+	write_file(dir / "manifest.json", R"({
+	  "alumni": [
+	    {"name":"Kept Graduate","grad_year":2020,"published":true}
+	  ]
+	})");
+	const auto second = media::scan(db, dir);
+	REQUIRE(second.errors.empty());
+	REQUIRE(second.alumni_removed == 1);
+
+	const auto remaining = db.load_alumni(false);
+	REQUIRE(remaining.size() == 1);
+	REQUIRE(remaining[0].name == "Kept Graduate");
+}
+
+TEST_CASE("an asset removed from the manifest is gone after the next scan")
+{
+	const auto dir = make_media_dir("asset-takedown");
+	write_file(dir / "img" / "kept.png", "fake-png");
+	write_file(dir / "img" / "leaving.png", "fake-png");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"logo.kept","file":"img/kept.png","alt":"Kept"},
+	    {"key":"logo.leaving","file":"img/leaving.png","alt":"Leaving"}
+	  ]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	REQUIRE(db.find_asset("logo.leaving").has_value());
+
+	write_file(dir / "manifest.json", R"({
+	  "assets": [{"key":"logo.kept","file":"img/kept.png","alt":"Kept"}]
+	})");
+	const auto second = media::scan(db, dir);
+	REQUIRE(second.errors.empty());
+	REQUIRE(second.assets_removed == 1);
+
+	REQUIRE_FALSE(db.find_asset("logo.leaving").has_value());
+	REQUIRE(db.find_asset("logo.kept").has_value());
+}
+
+TEST_CASE("a malformed manifest does not prune the existing store")
+{
+	// The guard that matters most: a scan that reports ANY error must leave
+	// the store untouched, or a typo would look identical to "everyone
+	// consented to be removed" and wipe the tier-2 store.
+	const auto dir = make_media_dir("no-prune-on-error");
+	write_file(dir / "manifest.json", R"({
+	  "staff": [{"name":"Still Here","role":"Head Coach","email":"here@example.org","ordinal":1,"published":true}]
+	})");
+
+	media_db db{":memory:"};
+	REQUIRE(media::scan(db, dir).errors.empty());
+	REQUIRE(db.load_staff(false).size() == 1);
+
+	// "staff" is now the wrong type entirely — a structurally malformed
+	// manifest, not merely a missing field.
+	write_file(dir / "manifest.json", R"({"staff": 7})");
+	const auto second = media::scan(db, dir);
+	REQUIRE_FALSE(second.errors.empty());
+	REQUIRE(second.staff_removed == 0);
+
+	const auto remaining = db.load_staff(false);
+	REQUIRE(remaining.size() == 1);
+	REQUIRE(remaining[0].name == "Still Here");
 }
 
 TEST_CASE("find_unresolved reports referenced keys the store does not have")

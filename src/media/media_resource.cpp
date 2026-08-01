@@ -3,41 +3,45 @@
 #include <Wt/Http/Request.h>
 #include <Wt/Http/Response.h>
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <utility>
 
-namespace
+std::string media_resource::mime_for(const std::filesystem::path& path)
 {
-	std::string mime_for(const std::filesystem::path& path)
+	// Phones commonly emit "IMG_1234.JPG" — the extension check below is a
+	// literal string match, so an uppercase extension would otherwise fall
+	// through to the octet-stream default and the browser would refuse to
+	// render it inline as an image.
+	auto ext = path.extension().string();
+	std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	if(ext == ".png")
 	{
-		const auto ext = path.extension().string();
-		if(ext == ".png")
-		{
-			return "image/png";
-		}
-		if(ext == ".jpg" || ext == ".jpeg")
-		{
-			return "image/jpeg";
-		}
-		if(ext == ".gif")
-		{
-			return "image/gif";
-		}
-		if(ext == ".webp")
-		{
-			return "image/webp";
-		}
-		if(ext == ".svg")
-		{
-			return "image/svg+xml";
-		}
-		if(ext == ".pdf")
-		{
-			return "application/pdf";
-		}
-		return "application/octet-stream";
+		return "image/png";
 	}
-} // namespace
+	if(ext == ".jpg" || ext == ".jpeg")
+	{
+		return "image/jpeg";
+	}
+	if(ext == ".gif")
+	{
+		return "image/gif";
+	}
+	if(ext == ".webp")
+	{
+		return "image/webp";
+	}
+	if(ext == ".svg")
+	{
+		return "image/svg+xml";
+	}
+	if(ext == ".pdf")
+	{
+		return "application/pdf";
+	}
+	return "application/octet-stream";
+}
 
 media_resource::media_resource(std::filesystem::path media_dir): m_media_dir{std::move(media_dir)}
 {
@@ -63,6 +67,18 @@ std::optional<std::filesystem::path> media_resource::safe_resolve(const std::fil
 		return std::nullopt;
 	}
 
+	// The served boundary is <root>/img, not <root> itself. A request path is
+	// still resolved against the media root (asset paths recorded in the
+	// manifest, and therefore the URLs built from them, already carry their
+	// own "img/" segment — see asset_entry::path), but containment below is
+	// checked against served_root, so nothing outside <root>/img — most
+	// importantly manifest.json — can ever satisfy it.
+	const auto served_root = std::filesystem::weakly_canonical(canonical_root / "img", ec);
+	if(ec)
+	{
+		return std::nullopt;
+	}
+
 	// An absolute request path would make operator/ discard the root entirely.
 	std::string relative = request_path;
 	while(!relative.empty() && relative.front() == '/')
@@ -80,8 +96,10 @@ std::optional<std::filesystem::path> media_resource::safe_resolve(const std::fil
 		return std::nullopt;
 	}
 
-	// Containment check after canonicalisation, so "img/../../x" is caught.
-	const auto root_str      = canonical_root.string();
+	// Containment check after canonicalisation, so "img/../../x" is caught,
+	// and against served_root (not canonical_root) so "img/../manifest.json"
+	// — which cancels back out to the media root — is caught too.
+	const auto root_str      = served_root.string();
 	const auto candidate_str = candidate.string();
 	if(candidate_str.size() <= root_str.size() || candidate_str.compare(0, root_str.size(), root_str) != 0 || candidate_str[root_str.size()] != std::filesystem::path::preferred_separator)
 	{
@@ -116,7 +134,7 @@ void media_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::R
 		return;
 	}
 
-	response.setMimeType(mime_for(*resolved));
+	response.setMimeType(media_resource::mime_for(*resolved));
 	response.addHeader("Cache-Control", "public, max-age=3600");
 	response.out() << file.rdbuf();
 }

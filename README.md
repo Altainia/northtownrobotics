@@ -48,6 +48,19 @@ serve it. That's the accessibility gate, not a warning to clean up later.
 Swapping a logo or photo later needs no rebuild: drop the file in `media/`, update the one
 manifest line pointing at it, done.
 
+**The manifest is authoritative.** `media::scan` reconciles the database against it on every
+start: removing a staff, alumni, asset, or media-item entry from `manifest.json` and
+restarting removes that entry from the site, not just from future scans. This is what makes a
+takedown request actionable — a mentor or alumnus asking to be removed is handled by deleting
+their entry and restarting. Reconciliation only runs when the scan reports zero errors, so a
+manifest with a typo in it is never mistaken for "everyone consented to be removed"; the store
+is left untouched and the error is printed instead.
+
+Setting `"published": false` instead of deleting the entry does the same thing for rendering
+(the person disappears from the site) while keeping the data on hand — preferable when the
+data may be wanted again later, since deleting the entry outright means re-adding it from
+scratch.
+
 ## Build
 
 ```bash
@@ -120,7 +133,18 @@ Full detail, the palette, and the derived contrast-safe pairs: [`docs/style-guid
 
 ## Adding content
 
-**A page:** add a row to `content/pages.json` and a row to `e2e/routes.ts`. No C++ changes.
+Tier 1 fixtures (`content/*.json`) seed the database only once, the first time it is empty —
+`content::seed_from_directory` checks `page_count() > 0` and no-ops otherwise, so a
+populated database is authoritative and re-provisioning never duplicates rows. **This means
+"add a row, no C++ changes" is only true against a fresh database.** Editing a fixture against
+an already-seeded one seeds nothing; the app prints
+`content: database already seeded; fixtures not re-read (delete <db> to re-seed)` at startup
+so this is visible rather than a silent no-op, but the fix is still yours to make: delete the
+database file (`northtown.db` under `--approot`) to pick the edit up, or write a migration if
+the data needs to survive.
+
+**A page:** add a row to `content/pages.json` and a row to `e2e/routes.ts`. No C++ changes,
+on a database that has not been seeded yet.
 
 **A robot:** add a row to `content/robots.json` and an entry to `e2e/routes.ts`.
 

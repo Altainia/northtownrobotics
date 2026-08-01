@@ -15,9 +15,9 @@
 // renderer here — page controllers never change.
 //
 // Known types: "hero", "text", "cards", "gallery", "schedule", "upcoming",
-// "alumni", "staff", "contact_form". An unknown type renders nothing and
-// logs, so a bad fixture value degrades to a missing section rather than a
-// broken page.
+// "alumni", "staff", "sponsors", "contact_form". An unknown type renders
+// nothing and logs, so a bad fixture value degrades to a missing section
+// rather than a broken page.
 std::unique_ptr<Wt::WWidget> render_section(const section_entry&   section,
                                             content_db&            content,
                                             media_db&              media,

@@ -127,7 +127,9 @@
       "nav_order": 6,
       "published": true,
       "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
-      "sections": []
+      "sections": [
+        {"type": "sponsors", "heading": "Our Sponsors"}
+      ]
     },
     {
       "slug": "upcoming-events",

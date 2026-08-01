@@ -144,6 +144,17 @@ target_include_directories(test_staff_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_staff_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_staff_section)
 
+# test_sponsors_section — tier grouping/order, logo/link rendering, empty tiers
+add_executable(test_sponsors_section test_sponsors_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_sponsors_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_sponsors_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_sponsors_section)
+
 # test_robot_routing — legacy slug redirects
 add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp

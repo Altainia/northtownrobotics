@@ -4,12 +4,39 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <memory>
+#include <set>
 #include <unordered_set>
 
 #include "db/migrator.hpp"
 
 namespace
 {
+	// Deletes every row of Record for which keep(row) is false. Loaded into a
+	// plain vector first and removed in a second pass, so the removal never
+	// runs against a still-open query result.
+	template<class Record, class Keep>
+	int prune(Wt::Dbo::Session& dbo, Keep&& keep)
+	{
+		Wt::Dbo::Transaction t{dbo};
+
+		std::vector<Wt::Dbo::ptr<Record>> all;
+		for(const auto& r: dbo.find<Record>().resultList())
+		{
+			all.push_back(r);
+		}
+
+		int removed = 0;
+		for(auto& r: all)
+		{
+			if(!keep(r))
+			{
+				r.remove();
+				++removed;
+			}
+		}
+		return removed;
+	}
+
 	asset_entry to_entry(const Wt::Dbo::ptr<asset_record>& r)
 	{
 		asset_entry e;
@@ -141,6 +168,33 @@ void media_db::upsert_staff(const staff_entry& e)
 	existing.modify()->email     = e.email;
 	existing.modify()->ordinal   = e.ordinal;
 	existing.modify()->published = e.published;
+}
+
+int media_db::prune_assets(const std::vector<std::string>& keep_keys)
+{
+	const std::unordered_set<std::string> keep{keep_keys.begin(), keep_keys.end()};
+	return prune<asset_record>(m_dbo, [&](const Wt::Dbo::ptr<asset_record>& r) { return keep.contains(r->key); });
+}
+
+int media_db::prune_staff(const std::vector<std::pair<std::string, std::string>>& keep_name_role)
+{
+	const std::set<std::pair<std::string, std::string>> keep{keep_name_role.begin(), keep_name_role.end()};
+	return prune<staff_record>(
+	  m_dbo, [&](const Wt::Dbo::ptr<staff_record>& r) { return keep.contains({r->name, r->role}); });
+}
+
+int media_db::prune_alumni(const std::vector<std::pair<std::string, int>>& keep_name_year)
+{
+	const std::set<std::pair<std::string, int>> keep{keep_name_year.begin(), keep_name_year.end()};
+	return prune<alumni_record>(
+	  m_dbo, [&](const Wt::Dbo::ptr<alumni_record>& r) { return keep.contains({r->name, r->grad_year}); });
+}
+
+int media_db::prune_media_items(const std::vector<std::string>& keep_asset_keys)
+{
+	const std::unordered_set<std::string> keep{keep_asset_keys.begin(), keep_asset_keys.end()};
+	return prune<media_item_record>(
+	  m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) { return keep.contains(r->asset_key); });
 }
 
 std::optional<asset_entry> media_db::find_asset(const std::string& key)

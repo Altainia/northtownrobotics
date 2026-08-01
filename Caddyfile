@@ -1,16 +1,27 @@
 # Deployment stub. Not wired to a host.
 #
-# Caddy serves /asset/* straight from disk, so image requests never reach the
-# application. "/asset/" is the app's internal media-resource mount
+# Caddy serves /asset/img/* straight from disk, so image requests never reach
+# the application. "/asset/" is the app's internal media-resource mount
 # (paths::media_prefix in src/paths.hpp) — NOT the public "/media" gallery
 # page, which is an ordinary app route rendered by the app itself. The media
 # directory is a bind mount holding student photographs — it is not in the
 # image and not in git.
 #
+# Invariant, enforced identically here and in src/media/media_resource.cpp:
+# assets are served from <media-dir>/img/ only. manifest.json sits in the
+# media root, deliberately outside /img/ — it holds tier-2 person data (staff
+# contacts, alumni entries, photo captions) that must never be reachable at a
+# URL. The matcher below is scoped to /asset/img/*, not /asset/*, precisely so
+# a request for /asset/manifest.json does NOT match this file-serving block.
+# It falls through to the `handle` block instead and reaches the app, where
+# media_resource::safe_resolve refuses it too — the same invariant enforced a
+# second, independent time, since this Caddy layer is the one that actually
+# matters in production (see below).
+#
 # This path is file-served, not reverse-proxied, so the app's own
 # media_resource (src/media/media_resource.hpp) never becomes the live
-# security boundary for these requests: it exists for local dev, where no
-# reverse proxy sits in front of it. If a future change makes this a proxy
+# security boundary for /asset/img/* requests: it exists for local dev, where
+# no reverse proxy sits in front of it. If a future change makes this a proxy
 # instead, the X-Content-Type-Options header below must stay set explicitly
 # on this block — the app's resource serves .svg as image/svg+xml with no
 # nosniff header and no CSP of its own, so an SVG becomes script-executable
@@ -18,8 +29,8 @@
 northtownrobotics.com {
 	encode gzip zstd
 
-	handle_path /asset/* {
-		root * /srv/northtown/media
+	handle_path /asset/img/* {
+		root * /srv/northtown/media/img
 		file_server
 		header Cache-Control "public, max-age=3600"
 		header X-Content-Type-Options nosniff
@@ -33,6 +44,10 @@ northtownrobotics.com {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		# The app serves its own JS and CSS and loads nothing third-party.
-		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+		# script-src allows Wt's own inline bootstrap script, which every page
+		# needs to upgrade from static markup to its live widget tree — without
+		# it the upgrade fails in production only, since dev never sits behind
+		# this CSP.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
 	}
 }

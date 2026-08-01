@@ -16,12 +16,23 @@ namespace media
 		int                      media_items_upserted{0};
 		int                      alumni_upserted{0};
 		int                      staff_upserted{0};
+		int                      assets_removed{0};
+		int                      media_items_removed{0};
+		int                      alumni_removed{0};
+		int                      staff_removed{0};
 		std::vector<std::string> errors;
 	};
 
 	// Read <media_dir>/manifest.json and upsert its contents into db. Never
 	// throws: a malformed manifest, a missing file, or missing alt text is
 	// reported through scan_result::errors so startup can log and continue.
+	//
+	// The manifest is the source of truth: on a CLEAN scan (errors.empty()),
+	// any tier-2 row whose identity is no longer present in the manifest is
+	// removed — this is how a takedown request (a mentor or alumnus asking to
+	// be removed) actually takes effect. A scan that reported ANY error skips
+	// reconciliation entirely, so a typo or partial parse failure can never be
+	// mistaken for "everything was removed" and wipe the store.
 	scan_result scan(media_db& db, const std::filesystem::path& media_dir);
 
 	// Referenced keys with no asset in the store, sorted. Backs the

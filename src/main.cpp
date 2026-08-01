@@ -48,6 +48,18 @@ int main(int argc, char** argv)
 		// loudly rather than surfacing on a user's first request.
 		{
 			content_db db{db_path};
+			// seed_from_directory silently no-ops on a non-empty database (see its
+			// own comment on why: staging semantics need that guard so a bad
+			// fixture's partial write is never made permanent). Silent is right
+			// for the code path; silent at this log is not — without it, an
+			// operator edits a fixture, restarts, sees nothing change, and the
+			// obvious next move is deleting the database, taking every contact
+			// submission with it.
+			if(db.page_count() > 0)
+			{
+				std::cout << "content: database already seeded; fixtures not re-read (delete " << db_path
+				          << " to re-seed)\n";
+			}
 			const auto seeded = content::seed_from_directory(db, content_dir);
 			for(const auto& error: seeded.errors)
 			{
@@ -65,6 +77,17 @@ int main(int argc, char** argv)
 			for(const auto& error: scanned.errors)
 			{
 				std::cerr << error << "\n";
+			}
+			// Reconciliation only ran when the scan was clean (see the guard in
+			// media::scan), so a nonzero count here means a takedown just took
+			// effect — the operator removed an entry and this is where they see
+			// that it worked.
+			if(scanned.assets_removed > 0 || scanned.media_items_removed > 0 || scanned.alumni_removed > 0 ||
+			   scanned.staff_removed > 0)
+			{
+				std::cout << "media: removed " << scanned.assets_removed << " assets, " << scanned.media_items_removed
+				          << " media items, " << scanned.alumni_removed << " alumni, " << scanned.staff_removed
+				          << " staff no longer present in the manifest\n";
 			}
 
 			// Assets are absent at build time by design, so this is where a

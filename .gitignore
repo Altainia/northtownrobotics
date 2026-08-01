@@ -10,7 +10,12 @@
 # Build output
 build/
 resources/css/
-Testing/   # CTest run output
+
+# CTest run output. .gitignore has no inline-comment syntax — a trailing
+# "# comment" after a pattern is part of the pattern, not a comment, so this
+# must stay on its own line or the "Testing/" pattern silently matches
+# nothing and every ctest run leaves the tree looking dirty.
+Testing/
 
 # Database
 *.db

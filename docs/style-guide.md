@@ -57,7 +57,9 @@ pairings" table in §8 are the parts that describe actual usage.
 
 WCAG 2.0 §1.4.3: normal text needs **4.5:1**; text that is at least 18pt (24px) regular
 weight, or 14pt (18.67px) bold, needs only **3:1** ("large text"). Non-text UI components
-(icon glyphs, control borders — not the text inside them) need 3:1 under §1.4.11.
+(icon glyphs, control borders — not the text inside them) need 3:1 under §1.4.11, a WCAG
+**2.1** success criterion — the ratio is the same 3:1 this guide uses elsewhere, but it was
+introduced a version after the 2.0 text-contrast criteria cited alongside it here.
 `_contrast.scss` encodes both thresholds exactly in px to avoid floating-point boundary
 misses (`_required-ratio()`).
 

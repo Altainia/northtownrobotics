@@ -10,6 +10,7 @@
 #include "contact_form_section.hpp"
 #include "content/markdown.hpp"
 #include "schedule_section.hpp"
+#include "sponsors_section.hpp"
 #include "staff_section.hpp"
 
 namespace
@@ -156,6 +157,10 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry&   section,
 	if(section.type == "staff")
 	{
 		return make_staff_section(section, media);
+	}
+	if(section.type == "sponsors")
+	{
+		return make_sponsors_section(section, content, media);
 	}
 	if(section.type == "contact_form")
 	{

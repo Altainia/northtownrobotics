@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "asset.hpp"
@@ -20,6 +21,14 @@ public:
 	void upsert_media_item(const media_item_entry& e);
 	void upsert_alumni(const alumni_entry& e);
 	void upsert_staff(const staff_entry& e);
+
+	// Remove tier-2 rows whose identity is absent from `keep`. Called only
+	// after a clean scan; see the guard in media::scan. Each returns the
+	// number of rows removed.
+	int prune_assets(const std::vector<std::string>& keep_keys);
+	int prune_staff(const std::vector<std::pair<std::string, std::string>>& keep_name_role);
+	int prune_alumni(const std::vector<std::pair<std::string, int>>& keep_name_year);
+	int prune_media_items(const std::vector<std::string>& keep_asset_keys);
 
 	std::optional<asset_entry>    find_asset(const std::string& key);
 	std::vector<media_item_entry> load_album(const std::string& album);

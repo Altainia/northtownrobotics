@@ -1,0 +1,127 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <string>
+#include <vector>
+
+#include "content/content_db.hpp"
+#include "media/media_db.hpp"
+#include "widgets/sponsors_section.hpp"
+
+namespace
+{
+	// Every WText and every WAnchor href, in DOM order. Mirrors
+	// tests/test_staff_section.cpp's collect_content: a single assertion
+	// against the full list pins grouping, ordering, heading levels, and link
+	// rendering together, rather than needing one narrow test per property.
+	void collect_content(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(widget))
+		{
+			out.push_back("href=" + anchor->link().url());
+		}
+		else if(auto* const text = dynamic_cast<Wt::WText*>(widget))
+		{
+			out.push_back(text->htmlTagName() + ":" + text->text().toUTF8());
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_content(container->widget(i), out);
+			}
+		}
+	}
+
+	section_entry heading_section()
+	{
+		section_entry section;
+		section.type    = "sponsors";
+		section.heading = "Our Sponsors";
+		return section;
+	}
+} // namespace
+
+TEST_CASE("sponsors render grouped by tier in order, logos resolved, links honouring NEEDS-INPUT, empty tier intact")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+
+	// Logos resolve to real <img> elements (not placeholders) so the ordered
+	// assertion below reflects only text/link content, not asset-resolution
+	// noise that belongs to asset_image's own tests.
+	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png", .alt_text = "Atlas Co logo"});
+	media.upsert_asset({.key = "sponsor.gene", .path = "img/gene.png", .alt_text = "Gene Foundation logo"});
+
+	const auto add_sponsor = [&db](const char* name, const char* tier, const char* url, const char* logo_key, int sort_order) {
+		sponsor_entry s;
+		s.name           = name;
+		s.tier           = tier;
+		s.url            = url;
+		s.logo_asset_key = logo_key;
+		s.sort_order     = sort_order;
+		db.add_sponsor(s);
+	};
+
+	// Inserted out of sort order deliberately, so the assertion pins the SORT
+	// applied by content_db::load_sponsors_by_tier, not insertion order.
+	add_sponsor("No Logo Co", "Business", "NEEDS-INPUT: no url published for this sponsor", "", 2);
+	add_sponsor("Atlas Co", "Business", "https://atlas.example.org", "sponsor.atlas", 1);
+	add_sponsor("Gene Foundation", "Foundations", "", "sponsor.gene", 1);
+	// Education tier deliberately has no sponsors — the empty-state case.
+
+	const auto widget = make_sponsors_section(heading_section(), db, media);
+
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+
+	REQUIRE(got == std::vector<std::string>{
+	                 "h2:Our Sponsors",
+	                 "h3:Business",
+	                 // Atlas Co sorts before No Logo Co (sort_order 1 then 2); its
+	                 // real url becomes a link, and the anchor's own text child is
+	                 // the sponsor's name.
+	                 "href=https://atlas.example.org",
+	                 "span:Atlas Co",
+	                 // A NEEDS-INPUT url is a content gap, not a real link: the
+	                 // name renders as plain text instead of an anchor.
+	                 "div:No Logo Co",
+	                 "h3:Foundations",
+	                 // An empty url is likewise not a link.
+	                 "div:Gene Foundation",
+	                 // Education has no sponsors, but its heading still renders.
+	                 "h3:Education",
+	                 "div:No sponsors listed yet.",
+	               });
+}
+
+TEST_CASE("the sponsors section renders every tier heading even with no sponsors at all")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+
+	const auto widget = make_sponsors_section(heading_section(), db, media);
+
+	std::vector<std::string> got;
+	collect_content(widget.get(), got);
+
+	REQUIRE(got == std::vector<std::string>{
+	                 "h2:Our Sponsors",
+	                 "h3:Business",
+	                 "div:No sponsors listed yet.",
+	                 "h3:Foundations",
+	                 "div:No sponsors listed yet.",
+	                 "h3:Education",
+	                 "div:No sponsors listed yet.",
+	               });
+}

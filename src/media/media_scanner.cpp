@@ -79,6 +79,14 @@ namespace media
 	{
 		scan_result result;
 
+		// Identities actually upserted by a clean pass. Reconciliation below
+		// prunes anything in the store whose identity is not in these lists —
+		// but only when the whole scan came back with zero errors.
+		std::vector<std::string>                      seen_asset_keys;
+		std::vector<std::string>                      seen_media_item_keys;
+		std::vector<std::pair<std::string, int>>      seen_alumni;
+		std::set<std::pair<std::string, std::string>> seen_staff;
+
 		const auto manifest_path = media_dir / manifest_filename;
 		// The non-error_code overload of exists() can throw on an OS-level
 		// error such as a permission denial on a parent directory.
@@ -132,6 +140,15 @@ namespace media
 					result.errors.push_back("media: asset with no key in " + manifest_path.string());
 					continue;
 				}
+				// Assets are served from <media-dir>/img/ only (see
+				// media_resource::safe_resolve). A "file" pointing outside that
+				// tree would either 404 at render time or, worse, name something
+				// that happens to resolve — so it fails loudly here instead.
+				if(e.path.rfind("img/", 0) != 0)
+				{
+					result.errors.push_back("media: asset '" + e.key + "' file must be under img/: " + e.path);
+					continue;
+				}
 				// Alt text is the accessibility gate. An asset without it never
 				// enters the database, so a page can never render it bare.
 				if(e.alt_text.empty())
@@ -141,12 +158,16 @@ namespace media
 				}
 				if(!std::filesystem::exists(media_dir / e.path))
 				{
-					result.errors.push_back("media: asset '" + e.key + "' file not found: " + e.path);
+					// The key, not the path: an operator-chosen filename like
+					// "jane-smith-2024.jpg" would otherwise land in this log line,
+					// same problem as the duplicate-staff message below.
+					result.errors.push_back("media: asset '" + e.key + "' file not found on disk");
 					continue;
 				}
 
 				db.upsert_asset(e);
 				++result.assets_upserted;
+				seen_asset_keys.push_back(e.key);
 			}
 		}
 
@@ -176,6 +197,7 @@ namespace media
 
 				db.upsert_media_item(e);
 				++result.media_items_upserted;
+				seen_media_item_keys.push_back(e.asset_key);
 			}
 		}
 
@@ -206,6 +228,7 @@ namespace media
 
 				db.upsert_alumni(e);
 				++result.alumni_upserted;
+				seen_alumni.emplace_back(e.name, e.grad_year);
 			}
 		}
 
@@ -214,9 +237,8 @@ namespace media
 			// A same-(name, role) collision within one manifest would otherwise
 			// silently overwrite an earlier entry's published flag — the one way
 			// an unrelated edit could republish someone who opted out. Reported,
-			// not merged: the first entry wins.
-			std::set<std::pair<std::string, std::string>> seen_staff;
-
+			// not merged: the first entry wins. Declared at function scope (not
+			// here) because reconciliation below reuses it as the keep-list.
 			for(const Wt::Json::Value& value: *staff)
 			{
 				const Wt::Json::Object* const entry = object_element(value, "staff", result.errors);
@@ -241,8 +263,12 @@ namespace media
 
 				if(!seen_staff.insert({e.name, e.role}).second)
 				{
-					result.errors.push_back("media: duplicate staff entry '" + e.name + "' / '" + e.role +
-					                        "' — the later entry would silently overwrite the earlier "
+					// The ordinal, not the name: this line reaches stderr and, from
+					// there, the container log. A real person's name and role
+					// belong in the manifest, not in server logs an operator did
+					// not choose to expose.
+					result.errors.push_back("media: duplicate staff entry at ordinal " + std::to_string(e.ordinal) +
+					                        " — the later entry would silently overwrite the earlier "
 					                        "one, including its published flag");
 					continue;
 				}
@@ -250,6 +276,23 @@ namespace media
 				db.upsert_staff(e);
 				++result.staff_upserted;
 			}
+		}
+
+		// Reconcile: the manifest is the source of truth, so an entry removed
+		// from it must disappear from the site. This is how a takedown request
+		// is honoured.
+		//
+		// ONLY when the scan was clean. A manifest that failed to parse, or one
+		// file among several that did, would otherwise look like "everything
+		// was removed" and wipe the store — turning a typo into a data-loss
+		// event.
+		if(result.errors.empty())
+		{
+			result.assets_removed = db.prune_assets(seen_asset_keys);
+			result.staff_removed =
+			  db.prune_staff({seen_staff.begin(), seen_staff.end()});
+			result.alumni_removed      = db.prune_alumni(seen_alumni);
+			result.media_items_removed = db.prune_media_items(seen_media_item_keys);
 		}
 
 		return result;

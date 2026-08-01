@@ -71,3 +71,67 @@ TEST_CASE("alumni keep their own (name, grad_year) identity")
 	REQUIRE(db.load_alumni(false).size() == 2);
 	REQUIRE(db.load_alumni(true).size() == 1);
 }
+
+TEST_CASE("prune_staff removes rows whose identity is not in the keep list")
+{
+	media_db db{":memory:"};
+	db.upsert_staff(make_staff("Kept", "Head Coach", true));
+	db.upsert_staff(make_staff("Dropped", "Assistant Coach", true));
+
+	const auto removed = db.prune_staff({{"Kept", "Head Coach"}});
+	REQUIRE(removed == 1);
+
+	const auto all = db.load_staff(false);
+	REQUIRE(all.size() == 1);
+	REQUIRE(all[0].name == "Kept");
+}
+
+TEST_CASE("prune_alumni removes rows whose (name, grad_year) is not in the keep list")
+{
+	media_db db{":memory:"};
+
+	alumni_entry kept;
+	kept.name      = "Kept";
+	kept.grad_year = 2020;
+	db.upsert_alumni(kept);
+
+	alumni_entry dropped;
+	dropped.name      = "Dropped";
+	dropped.grad_year = 2021;
+	db.upsert_alumni(dropped);
+
+	const auto removed = db.prune_alumni({{"Kept", 2020}});
+	REQUIRE(removed == 1);
+
+	const auto all = db.load_alumni(false);
+	REQUIRE(all.size() == 1);
+	REQUIRE(all[0].name == "Kept");
+}
+
+TEST_CASE("prune_assets removes rows whose key is not in the keep list")
+{
+	media_db db{":memory:"};
+
+	asset_entry kept;
+	kept.key = "logo.kept";
+	db.upsert_asset(kept);
+
+	asset_entry dropped;
+	dropped.key = "logo.dropped";
+	db.upsert_asset(dropped);
+
+	const auto removed = db.prune_assets({"logo.kept"});
+	REQUIRE(removed == 1);
+
+	REQUIRE(db.find_asset("logo.kept").has_value());
+	REQUIRE_FALSE(db.find_asset("logo.dropped").has_value());
+}
+
+TEST_CASE("pruning an empty keep list removes everything")
+{
+	media_db db{":memory:"};
+	db.upsert_staff(make_staff("Someone", "Head Coach", true));
+
+	REQUIRE(db.prune_staff({}) == 1);
+	REQUIRE(db.load_staff(false).empty());
+}

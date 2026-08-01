@@ -184,23 +184,25 @@ TEST_CASE("a page slug reserved for static/media routing is rejected")
 	// mounted at paths::media_prefix ("/asset/") specifically so that "media"
 	// stays free for the real page at that slug — one of the 19 real,
 	// indexed URLs on the live site this project recreates. "robots", "css",
-	// "js", and "fonts" are reserved the same way, by the robot-page prefix
-	// and the docroot mounts respectively.
+	// "js", "fonts", and "wt-resources" are reserved the same way, by the
+	// robot-page prefix and the docroot mounts respectively.
 	const auto dir = make_content_dir("reservedslug");
 	write_file(dir / "pages.json", R"({
 	  "pages": [
 	    {"slug":"asset","title":"Asset","nav_label":"Asset","nav_order":1,"published":true},
 	    {"slug":"robots","title":"Robots","nav_label":"Robots","nav_order":2,"published":true},
-	    {"slug":"media","title":"Media","nav_label":"Media","nav_order":3,"published":true}
+	    {"slug":"wt-resources","title":"Wt Resources","nav_label":"Wt Resources","nav_order":3,"published":true},
+	    {"slug":"media","title":"Media","nav_label":"Media","nav_order":4,"published":true}
 	  ]
 	})");
 
 	content_db db{":memory:"};
 	const auto result = content::seed_from_directory(db, dir);
 
-	REQUIRE(result.errors.size() == 2);
+	REQUIRE(result.errors.size() == 3);
 	REQUIRE(result.errors[0].find("asset") != std::string::npos);
 	REQUIRE(result.errors[1].find("robots") != std::string::npos);
+	REQUIRE(result.errors[2].find("wt-resources") != std::string::npos);
 	// Staging semantics: nothing is written if anything at all was wrong, so
 	// the one valid "media" row does not get committed either.
 	REQUIRE(result.pages == 0);

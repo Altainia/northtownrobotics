@@ -97,3 +97,30 @@ TEST_CASE("an absolute path inside the root still resolves")
 	REQUIRE(media_resource::safe_resolve(root, "/img/logo.png").has_value());
 	REQUIRE(media_resource::safe_resolve(root, "img//logo.png").has_value());
 }
+
+TEST_CASE("the manifest is unreachable through the media resource")
+{
+	// The manifest holds tier-2 person data — staff contacts, alumni entries,
+	// photo captions — and must never be servable at a URL. Assets are served
+	// from <root>/img/ only; the manifest deliberately sits in root itself,
+	// outside that boundary.
+	const auto root = make_root();
+	std::ofstream{root / "manifest.json"} << R"({"staff":[{"name":"Jane Mentor","email":"jane@example.org"}]})";
+
+	REQUIRE_FALSE(media_resource::safe_resolve(root, "manifest.json").has_value());
+	REQUIRE_FALSE(media_resource::safe_resolve(root, "../manifest.json").has_value());
+	// Cancels back out to root/manifest.json — the escape this guards against.
+	REQUIRE_FALSE(media_resource::safe_resolve(root, "img/../manifest.json").has_value());
+}
+
+TEST_CASE("mime_for is case-insensitive on the extension")
+{
+	// Phones commonly emit "IMG_1234.JPG"; without this the browser gets
+	// application/octet-stream and refuses to render the image inline.
+	REQUIRE(media_resource::mime_for("photo.JPG") == "image/jpeg");
+	REQUIRE(media_resource::mime_for("photo.jpg") == "image/jpeg");
+	REQUIRE(media_resource::mime_for("photo.PNG") == "image/png");
+	REQUIRE(media_resource::mime_for("photo.WeBp") == "image/webp");
+	REQUIRE(media_resource::mime_for("photo.svg") == "image/svg+xml");
+	REQUIRE(media_resource::mime_for("photo.unknown") == "application/octet-stream");
+}
