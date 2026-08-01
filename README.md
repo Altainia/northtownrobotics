@@ -170,6 +170,10 @@ records archive) and replacing the marker with real content — not guessing.
 
 ## Where this is going
 
-This is sub-project 1 of a larger plan; sub-projects 2–4 (deployment/cutover, content
-completion, and further features) are specified but not started. See
-[`docs/superpowers/specs/2026-07-30-public-site-recreation-design.md`](docs/superpowers/specs/2026-07-30-public-site-recreation-design.md).
+This is sub-project 1 of four. The remaining three are accounts and roles (2), a self-serve
+admin CMS (3), and team ops — badge-in attendance and task tracking (4). Each gets its own
+spec, plan, and implementation cycle; deployment and cutover happen when the team is ready
+to take the domain, not as a numbered stage.
+
+- [`specs/2026-07-30-public-site-recreation-design.md`](docs/superpowers/specs/2026-07-30-public-site-recreation-design.md) — sub-project 1, and why this is four projects rather than one
+- [`specs/2026-08-01-accounts-and-roles-design.md`](docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md) — sub-project 2
