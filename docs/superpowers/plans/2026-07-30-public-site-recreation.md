@@ -442,7 +442,13 @@ namespace paths
 
 	// ── Prefixes (include trailing slash) ─────────────────────────────────────
 	inline constexpr std::string_view robot_prefix = "/robots/";
-	inline constexpr std::string_view media_prefix = "/media/";
+	// Deliberately NOT "/media/". Wt's httpd routes by longest matching prefix, so
+	// a resource mounted at "/media/" swallows the site's own /media page before
+	// the application ever sees the request. This prefix is internal — it appears
+	// only here, at the mount in main(), and in the src attribute resolve_image
+	// generates — whereas /media is one of the live site's real indexed URLs. Move
+	// the internal one; never the public one.
+	inline constexpr std::string_view media_prefix = "/asset/";
 
 	// Consume the next slash-delimited segment from sv. Strips a leading '/'
 	// first if present. Updates sv to the remainder (no leading slash).
@@ -4061,7 +4067,7 @@ resolved_image resolve_image(media_db& media, const std::string& asset_key)
 	}
 
 	out.resolved = true;
-	out.src      = "/media/" + asset->path;
+	out.src      = std::string{paths::media_prefix} + asset->path;
 	out.alt      = asset->alt_text;
 	out.width    = asset->width;
 	out.height   = asset->height;
@@ -5522,7 +5528,7 @@ int main(int argc, char** argv)
 		}
 
 		auto media_serving = std::make_shared<media_resource>(media_dir);
-		server.addResource(media_serving, "/media/");
+		server.addResource(media_serving, std::string{paths::media_prefix});
 
 		server.addEntryPoint(Wt::EntryPointType::Application,
 		                     [db_path](const Wt::WEnvironment& env)
