@@ -6,6 +6,7 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WDateTime.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -299,4 +300,125 @@ TEST_CASE("minting a claim token for a missing user fails")
 {
 	auth::user_db db{":memory:"};
 	CHECK_FALSE(db.mint_claim_token(4242).has_value());
+}
+
+namespace
+{
+	// Create a user and finish their claim, so they can actually sign in.
+	long long make_signed_up_user(auth::user_db&     db,
+	                              const std::string& username,
+	                              const std::string& display_name,
+	                              auth::role         user_role,
+	                              const std::string& password)
+	{
+		const auto created = db.create_user(username, display_name, user_role, 0);
+		REQUIRE(created.has_value());
+		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
+		return created->user_id;
+	}
+} // namespace
+
+TEST_CASE("a correct password signs the user in and fills the session")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice Example", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+
+	CHECK(session.logged_in);
+	CHECK(session.user_id == id);
+	CHECK(session.username == "alice");
+	CHECK(session.display_name == "Alice Example");
+	CHECK(session.user_role == auth::role::coach);
+
+	// Capabilities are derived at load time, never stored, so a role change
+	// cannot leave a stale capability set behind in the database.
+	CHECK(auth::can(session.capabilities, auth::capability::manage_users));
+}
+
+TEST_CASE("a wrong password is refused and leaves the session untouched")
+{
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	CHECK_FALSE(db.authenticate("alice", "not-the-password", session));
+	CHECK_FALSE(session.logged_in);
+	CHECK(session.user_id == 0);
+}
+
+TEST_CASE("an unclaimed account cannot sign in with an empty password")
+{
+	auth::user_db db{":memory:"};
+
+	// Between creation and claim the stored hash is empty. If the verify path
+	// treated an empty hash as "matches empty input", a brand-new account
+	// would be signable-into by anyone who knew the username.
+	const auto created = db.create_user("alice", "Alice", auth::role::admin, 0);
+	REQUIRE(created.has_value());
+
+	auth::session_data session;
+	CHECK_FALSE(db.authenticate("alice", "", session));
+	CHECK_FALSE(db.authenticate("alice", "anything", session));
+	CHECK_FALSE(session.logged_in);
+}
+
+TEST_CASE("an unknown username is refused")
+{
+	auth::user_db db{":memory:"};
+
+	auth::session_data session;
+	CHECK_FALSE(db.authenticate("nobody", "a-fine-passphrase", session));
+	CHECK_FALSE(session.logged_in);
+}
+
+TEST_CASE("an unknown username still pays the hashing cost")
+{
+	// The timing oracle this guards against: returning early for a username
+	// that does not exist makes "no such user" measurably faster than "wrong
+	// password", which discloses which usernames are real. altinf returns
+	// early here; this is a deliberate departure from it.
+	//
+	// The bound is loose on purpose. bcrypt at cost 12 takes hundreds of
+	// milliseconds and an early return takes microseconds, so the gap this
+	// detects is orders of magnitude — a 50% floor is nowhere near the noise.
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+
+	const auto start_known = std::chrono::steady_clock::now();
+	db.authenticate("alice", "wrong-password-here", session);
+	const auto known_elapsed = std::chrono::steady_clock::now() - start_known;
+
+	const auto start_unknown = std::chrono::steady_clock::now();
+	db.authenticate("no-such-user", "wrong-password-here", session);
+	const auto unknown_elapsed = std::chrono::steady_clock::now() - start_unknown;
+
+	CHECK(unknown_elapsed * 2 >= known_elapsed);
+}
+
+TEST_CASE("load_session fills a session without checking a password")
+{
+	// The path a restored cookie takes: the token was already verified, so
+	// there is no password to check.
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::mentor, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.load_session(id, session));
+	CHECK(session.logged_in);
+	CHECK(session.username == "alice");
+	CHECK(session.user_role == auth::role::mentor);
+	CHECK_FALSE(auth::can(session.capabilities, auth::capability::manage_users));
+}
+
+TEST_CASE("load_session fails for a user that no longer exists")
+{
+	auth::user_db db{":memory:"};
+
+	auth::session_data session;
+	CHECK_FALSE(db.load_session(4242, session));
+	CHECK_FALSE(session.logged_in);
 }

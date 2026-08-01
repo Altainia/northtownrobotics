@@ -98,6 +98,16 @@ namespace auth
 		// unset_password, not hunting for a suppressed condition in a widget.
 		bool can_remove_credential(long long user_id);
 
+		// ── Sign-in ───────────────────────────────────────────────────────────
+		// Fills `out` and returns true on success. On failure `out` is left
+		// untouched. A wrong password and an unknown username are
+		// indistinguishable to the caller AND take comparable time.
+		bool authenticate(const std::string& username, const std::string& password, session_data& out);
+
+		// Fill a session for an already-authenticated user — the path a restored
+		// cookie takes. False if the user is gone.
+		bool load_session(long long user_id, session_data& out);
+
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
 		std::optional<user_entry> find_user_by_id(long long user_id);
@@ -117,6 +127,8 @@ namespace auth
 		// The unexpired claim row for a raw token, or an unset ptr. Assumes the
 		// caller holds a transaction.
 		Wt::Dbo::ptr<claim_token_record> claim_row_locked(const std::string& raw_token);
+		// Populate `out` from a user id. Assumes the caller holds a transaction.
+		bool fill_session_locked(long long user_id, session_data& out);
 
 		Wt::Dbo::Session m_dbo;
 	};

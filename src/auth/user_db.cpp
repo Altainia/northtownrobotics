@@ -65,6 +65,18 @@ namespace
 		}
 		return to_hex(hash.data(), length);
 	}
+
+	// A real bcrypt hash of a value nobody can supply, verified against when the
+	// username does not exist so the failure path costs the same as a genuine
+	// wrong password. Computed once, lazily: bcrypt at cost 12 is expensive
+	// enough that doing it per-request would itself be a denial-of-service
+	// lever.
+	const std::string& dummy_password_hash()
+	{
+		static const std::string hash = Wt::Auth::BCryptHashFunction{12}.compute(
+		  "there is no account with this username", "");
+		return hash;
+	}
 } // namespace
 
 namespace auth
@@ -371,5 +383,56 @@ namespace auth
 		// this becomes "more than one credential is present" — and
 		// unset_password gets written behind it.
 		return false;
+	}
+
+	bool user_db::fill_session_locked(long long user_id, session_data& out)
+	{
+		const auto entry = entry_from_id_locked(user_id);
+		if(!entry.has_value())
+		{
+			return false;
+		}
+
+		out.logged_in    = true;
+		out.user_id      = entry->id;
+		out.username     = entry->username;
+		out.display_name = entry->display_name;
+		out.user_role    = entry->user_role;
+		// Derived, never stored: a role change takes effect on the next load
+		// rather than leaving a stale capability set in the database.
+		out.capabilities = capabilities_for(entry->user_role);
+		return true;
+	}
+
+	bool user_db::authenticate(const std::string& username, const std::string& password, session_data& out)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto                        user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+
+		if(!user || user->password_hash.empty())
+		{
+			// Verify against a dummy hash rather than returning here. An early
+			// return would make "no such user" and "no password set yet"
+			// measurably faster than "wrong password", which tells an attacker
+			// which usernames are real and which accounts are unclaimed.
+			// The result is discarded — it can never be true.
+			(void)bcrypt.verify(password, "", dummy_password_hash());
+			return false;
+		}
+
+		if(!bcrypt.verify(password, "", user->password_hash))
+		{
+			return false;
+		}
+
+		return fill_session_locked(user.id(), out);
+	}
+
+	bool user_db::load_session(long long user_id, session_data& out)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return fill_session_locked(user_id, out);
 	}
 } // namespace auth
