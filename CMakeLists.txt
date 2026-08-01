@@ -64,23 +64,58 @@ add_dependencies(copy_resources northtown)
 # follow the rename. The fix used everywhere Wt is documented to expect it is
 # the docroot-subfolder approach instead: give the renamed prefix a real
 # subfolder in the docroot, populated from the Wt install itself.
-get_filename_component(WT_INSTALL_PREFIX "${Wt_DIR}/../../.." ABSOLUTE)
-set(WT_RESOURCES_SRC "${WT_INSTALL_PREFIX}/share/Wt/resources")
+#
+# Silent failure here is worse than useless: a build that can't find Wt's
+# resources still succeeds, ships a binary that 404s the transitions
+# stylesheet on EVERY page, and only the (not-ctest) e2e suite would ever
+# catch it — so a unit-tests-only CI pipeline would report green on a
+# visibly broken site. This must fail the configure step, not warn.
+set(WT_RESOURCES_SRC "" CACHE PATH
+  "Path to Wt's installed resources/ directory (theme CSS, the CSS3-transitions \
+stylesheet WApplication requests on every page). Auto-detected from Wt_DIR and \
+common install locations if not set.")
 
-if(EXISTS "${WT_RESOURCES_SRC}")
-  add_custom_target(copy_wt_resources ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${WT_RESOURCES_SRC}" $<TARGET_FILE_DIR:northtown>/resources/wt-resources
-    COMMENT "Copying Wt's own resources (themes, transition CSS) into the docroot"
-  )
-  add_dependencies(copy_wt_resources northtown)
-else()
-  message(WARNING
-    "Wt resources folder not found at ${WT_RESOURCES_SRC} — "
-    "every page will 404 on its transitions stylesheet at runtime. "
-    "Set Wt_DIR correctly or copy Wt's resources/ into "
-    "build/resources/wt-resources/ by hand.")
+get_filename_component(WT_PREFIX_3UP "${Wt_DIR}/../../.." ABSOLUTE)
+get_filename_component(WT_PREFIX_4UP "${Wt_DIR}/../../../.." ABSOLUTE)
+# Two prefix depths, because Wt_DIR sits at <prefix>/lib/cmake/wt on a plain
+# install but at <prefix>/lib/<triple>/cmake/wt on a multiarch/distro one —
+# one directory further up.
+set(WT_RESOURCES_CANDIDATES
+  "${WT_PREFIX_3UP}/share/Wt/resources"
+  "${WT_PREFIX_4UP}/share/Wt/resources"
+  "/usr/local/share/Wt/resources"
+  "/usr/share/Wt/resources"
+)
+list(REMOVE_DUPLICATES WT_RESOURCES_CANDIDATES)
+
+if(NOT WT_RESOURCES_SRC)
+  foreach(candidate IN LISTS WT_RESOURCES_CANDIDATES)
+    if(EXISTS "${candidate}")
+      set(WT_RESOURCES_SRC "${candidate}" CACHE PATH "" FORCE)
+      break()
+    endif()
+  endforeach()
 endif()
+
+if(NOT WT_RESOURCES_SRC OR NOT EXISTS "${WT_RESOURCES_SRC}")
+  string(REPLACE ";" "\n  " WT_RESOURCES_TRIED "${WT_RESOURCES_CANDIDATES}")
+  message(FATAL_ERROR
+    "Could not find Wt's own resources/ directory (theme CSS, plus the "
+    "CSS3-transitions stylesheet WApplication requests on every page load). "
+    "Without it, the build would succeed but every page 404s its "
+    "transitions stylesheet at runtime.\n"
+    "WT_RESOURCES_SRC is currently: '${WT_RESOURCES_SRC}'\n"
+    "Candidates tried:\n"
+    "  ${WT_RESOURCES_TRIED}\n"
+    "Pass -DWT_RESOURCES_SRC=/path/to/Wt/resources to override.")
+endif()
+
+add_custom_target(copy_wt_resources ALL
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${WT_RESOURCES_SRC}" $<TARGET_FILE_DIR:northtown>/resources/wt-resources
+  COMMENT "Copying Wt's own resources (themes, transition CSS) into the docroot"
+)
+add_dependencies(copy_wt_resources northtown)
 
 enable_testing()
 add_subdirectory(tests)
