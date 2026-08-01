@@ -8,6 +8,7 @@
 
 #include <fstream>
 #include <optional>
+#include <set>
 #include <sstream>
 
 namespace
@@ -71,6 +72,21 @@ namespace
 		}
 		return root;
 	}
+
+	// Path segments Wt's own httpd (and, per the deployment doc, the Caddy
+	// front end) claims for something other than a content page: the media
+	// resource is mounted at "/media/", robot pages live under "/robots/",
+	// and the docroot serves "/css", "/js", "/fonts" directly. A page whose
+	// slug matches one of these is not merely a bad idea — Task 20's e2e
+	// suite found that Wt's built-in httpd answers a bare "/media" request
+	// with its own generic 404 before the request ever reaches the
+	// application, so a page seeded with that slug is unreachable by URL no
+	// matter what published says.
+	bool is_reserved_slug(const std::string& slug)
+	{
+		static const std::set<std::string> reserved{"media", "robots", "css", "js", "fonts"};
+		return reserved.contains(slug);
+	}
 } // namespace
 
 namespace content
@@ -125,6 +141,13 @@ namespace content
 					if(entry.page.slug.empty())
 					{
 						result.errors.push_back("content: page with no slug in pages.json");
+						continue;
+					}
+					if(is_reserved_slug(entry.page.slug))
+					{
+						result.errors.push_back("content: page '" + entry.page.slug +
+						                        "' uses a slug reserved for static/media routing and would be "
+						                        "unreachable by URL");
 						continue;
 					}
 					// The title becomes the page's only <h1>. An empty one is an

@@ -80,7 +80,18 @@ std::unique_ptr<Wt::WWidget> make_contact_form_section(const section_entry&   se
 	}
 
 	auto* const form = container->addNew<Wt::WContainerWidget>();
-	form->setHtmlTagName("form");
+	// Deliberately NOT an actual <form> element. Wt's own progressive-bootstrap
+	// fallback already wraps the whole page body in one auto-generated
+	// <form id="Wt-form"> (used for the non-JS POST-based signal path), so a
+	// nested <form> here would be a second, illegally-nested <form> — HTML5
+	// forbids form elements inside form elements, and browsers silently drop
+	// the inner start tag while parsing. That desyncs the DOM the browser
+	// actually builds from the one Wt's ajax bootstrap script assumes it
+	// built, and the mismatch crashes window.WtLoadWidgetTree() partway
+	// through with "Cannot set properties of null (setting 'onfocus')" —
+	// which aborts the rest of that script, including the submit button's
+	// click wiring. The class name carries the "form" styling; the element
+	// itself must stay a <div>.
 	form->setStyleClass("contact-form");
 
 	// Focus lands here when submission fails, so a screen reader user learns

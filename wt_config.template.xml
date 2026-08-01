@@ -23,6 +23,21 @@
       </trusted-proxies>
     </trusted-proxy-config>
     <max-request-size>1024</max-request-size>
+    <!-- Wt serves its own bundled CSS/JS (theme stylesheets, the
+         CSS3-transitions detection stylesheet WApplication always requests)
+         at a fixed URL prefix, "resources/" by default. This site has a
+         real, published content page at that same path — /resources, the
+         "Resources" links page — so the default would make that page
+         unreachable: Wt's own httpd claims any path under a mounted
+         resource's prefix before the request ever reaches the application,
+         the same way it would have for a page slugged "media" against the
+         media resource mounted at /media/ (content/seed_loader.cpp now
+         rejects that slug outright). Renaming Wt's OWN prefix, instead of
+         the content page, avoids reserving an ordinary English word that a
+         future page might legitimately want to use. -->
+    <properties>
+      <property name="resourcesURL">wt-resources/</property>
+    </properties>
     <debug>false</debug>
     <!-- This site faces the public: never show a stack trace in the browser. -->
     <error-reporting>server-side-only</error-reporting>

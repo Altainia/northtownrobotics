@@ -46,6 +46,14 @@
   border-top: 4px solid v.$brand-purple;
 }
 
+// The default `a` color (v.$text-link) is only contrast-safe on white; on
+// this card's $surface background it measures 4.21:1, below the 4.5:1 AA
+// floor for body-size text (see the ratio table in _variables.scss). Axe's
+// color-contrast rule caught this on the FRC and home page card links.
+.card-grid li a {
+  color: v.$text-link-surface;
+}
+
 .gallery-grid figure {
   margin: 0;
 }

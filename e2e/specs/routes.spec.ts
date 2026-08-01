@@ -1,0 +1,134 @@
+import { test, expect } from '@playwright/test';
+import { routes, publishedRoutes, legacyRedirects } from '../routes';
+
+for (const route of publishedRoutes) {
+  test(`${route.path} renders its heading`, async ({ page }) => {
+    const response = await page.goto(route.path);
+    expect(response?.status(), `${route.path} should answer 200`).toBe(200);
+    const h1 = page.locator('main h1');
+    await expect(h1).toHaveCount(1);
+    await expect(h1).toContainText(route.heading!);
+  });
+}
+
+for (const route of routes.filter((r) => !r.published)) {
+  test(`${route.path} is not reachable while unpublished`, async ({ page }) => {
+    const response = await page.goto(route.path);
+    // published:false gates routing at the HTTP layer, not just the nav or the
+    // body text. A soft 404 (200 with a "Page not found" body) is invisible to
+    // this assertion unless we check the real status code.
+    expect(response?.status(), `${route.path} should answer 404, not a soft 404`).toBe(404);
+    await expect(page.locator('main h1')).toContainText('Page not found');
+    await expect(page.locator('nav a[href$="' + route.path + '"]')).toHaveCount(0);
+  });
+}
+
+test('the landmark structure is present on every published page', async ({ page }) => {
+  for (const route of publishedRoutes) {
+    await page.goto(route.path);
+    await expect(page.locator('header')).toHaveCount(1);
+    await expect(page.locator('nav[aria-label="Main"]')).toHaveCount(1);
+    await expect(page.locator('main#main-content')).toHaveCount(1);
+    await expect(page.locator('footer')).toHaveCount(1);
+  }
+});
+
+test('heading levels never skip', async ({ page }) => {
+  for (const route of publishedRoutes) {
+    await page.goto(route.path);
+    const levels = await page
+      .locator('main h1, main h2, main h3, main h4, main h5, main h6')
+      .evaluateAll((nodes) => nodes.map((n) => Number(n.tagName.slice(1))));
+
+    let previous = 0;
+    for (const level of levels) {
+      if (previous !== 0) {
+        expect(level, `${route.path}: jumped from h${previous} to h${level}`).toBeLessThanOrEqual(previous + 1);
+      }
+      previous = level;
+    }
+  }
+});
+
+test('the nav contains exactly the pages marked inNav', async ({ page }) => {
+  await page.goto('/');
+  const hrefs = await page.locator('nav[aria-label="Main"] a').evaluateAll((links) =>
+    links.map((a) => new URL((a as HTMLAnchorElement).href).pathname),
+  );
+
+  for (const route of routes.filter((r) => r.inNav)) {
+    expect(hrefs, `${route.path} should be in the nav`).toContain(route.path);
+  }
+  for (const route of routes.filter((r) => !r.inNav)) {
+    expect(hrefs, `${route.path} should not be in the nav`).not.toContain(route.path);
+  }
+});
+
+for (const redirect of legacyRedirects) {
+  test(`${redirect.from} answers a real 301 to ${redirect.to}`, async ({ request, baseURL }) => {
+    // A previous round shipped an in-session setInternalPath() rewrite that
+    // answered 200 at the old URL — duplicate content, not a redirect. Only a
+    // response.status() + Location header check catches that; following the
+    // redirect through a browser and landing on the right page passes for
+    // both behaviours, so it proves nothing on its own.
+    const response = await request.get(`${baseURL}${redirect.from}`, { maxRedirects: 0 });
+    expect(response.status(), `${redirect.from} should answer 301`).toBe(301);
+    const location = response.headers()['location'];
+    expect(location, `${redirect.from} Location header`).toBe(redirect.to);
+  });
+
+  test(`${redirect.from} lands on ${redirect.to} in a browser`, async ({ page }) => {
+    await page.goto(redirect.from);
+    await expect(page).toHaveURL(new RegExp(`${redirect.to}$`));
+  });
+}
+
+test('an unknown path renders the 404 inside the shell', async ({ page }) => {
+  const response = await page.goto('/no-such-page');
+  expect(response?.status(), 'an unknown path should answer 404').toBe(404);
+  await expect(page.locator('main h1')).toContainText('Page not found');
+  // The 404 is a real page, not a bare error: chrome is still present.
+  await expect(page.locator('nav[aria-label="Main"]')).toHaveCount(1);
+  await expect(page.locator('footer')).toHaveCount(1);
+});
+
+test('pages render without JavaScript', async ({ browser }) => {
+  // Progressive bootstrap is the reason this site is crawlable. If this test
+  // fails, the config regressed and search engines see an empty page.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+
+  await page.goto('/');
+  await expect(page.locator('main h1')).toContainText('Northtown Robotics');
+  await expect(page.locator('nav[aria-label="Main"] a')).not.toHaveCount(0);
+
+  await context.close();
+});
+
+test('the mobile nav opens and closes by keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+
+  const toggle = page.locator('.nav-toggle');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('nav[aria-label="Main"]')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the skip link is the first focusable element and moves focus to main', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('Tab');
+
+  const focused = page.locator(':focus');
+  await expect(focused).toHaveClass(/skip-link/);
+
+  await page.keyboard.press('Enter');
+  await expect(page.locator(':focus')).toHaveAttribute('id', 'main-content');
+});

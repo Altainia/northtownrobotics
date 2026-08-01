@@ -175,6 +175,35 @@ TEST_CASE("a page with no title is rejected")
 	REQUIRE(db.page_count() == 0);
 }
 
+TEST_CASE("a page slug reserved for static/media routing is rejected")
+{
+	// Task 20's e2e suite found that a page seeded with slug "media" is
+	// unreachable: Wt's built-in httpd answers a bare "/media" request with
+	// its own generic 404 before the request reaches the application,
+	// because "/media/" is also where main.cpp mounts the media resource.
+	// "robots", "css", "js", and "fonts" are reserved the same way, by the
+	// robot-page prefix and the docroot mounts respectively.
+	const auto dir = make_content_dir("reservedslug");
+	write_file(dir / "pages.json", R"({
+	  "pages": [
+	    {"slug":"media","title":"Media","nav_label":"Media","nav_order":1,"published":true},
+	    {"slug":"robots","title":"Robots","nav_label":"Robots","nav_order":2,"published":true},
+	    {"slug":"gallery","title":"Media","nav_label":"Media","nav_order":3,"published":true}
+	  ]
+	})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	REQUIRE(result.errors.size() == 2);
+	REQUIRE(result.errors[0].find("media") != std::string::npos);
+	REQUIRE(result.errors[1].find("robots") != std::string::npos);
+	// Staging semantics: nothing is written if anything at all was wrong, so
+	// the one valid "gallery" row does not get committed either.
+	REQUIRE(result.pages == 0);
+	REQUIRE(db.page_count() == 0);
+}
+
 TEST_CASE("a section with no type is rejected")
 {
 	// render_section returns nullptr for an unknown type, so an untyped section
