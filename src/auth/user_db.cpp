@@ -3,6 +3,7 @@
 #include <Wt/Auth/HashFunction.h>
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
+#include <Wt/WException.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
@@ -418,12 +419,39 @@ namespace auth
 			// measurably faster than "wrong password", which tells an attacker
 			// which usernames are real and which accounts are unclaimed.
 			// The result is discarded — it can never be true.
+			//
+			// This guard is not only a timing fix. The hash argument to
+			// BCryptHashFunction::verify() is a bcrypt setting string, not an
+			// opaque blob, and an empty one does not parse — verify() throws
+			// rather than returning false. Skipping the real verify() call for
+			// an empty password_hash keeps that throw from happening at all,
+			// rather than relying on the catch below to paper over it after
+			// the fact.
 			(void)bcrypt.verify(password, "", dummy_password_hash());
 			return false;
 		}
 
-		if(!bcrypt.verify(password, "", user->password_hash))
+		// A non-empty but malformed password_hash is not hypothetical: this
+		// project's database is inspected and hand-edited directly in lieu of
+		// an admin UI (docs/known-issues.md), so a truncated or corrupted hash
+		// can exist on a real row. verify() throws on a hash it cannot parse,
+		// and letting that escape here would turn a single bad row into an
+		// uncaught Wt::WException in a widget click handler — an application
+		// error page instead of "we could not sign you in". authenticate()
+		// promises callers a bool and an untouched `out` on failure; this is
+		// what keeps that promise for every stored hash, not only well-formed
+		// ones.
+		try
 		{
+			if(!bcrypt.verify(password, "", user->password_hash))
+			{
+				return false;
+			}
+		}
+		catch(const Wt::WException& e)
+		{
+			std::cerr << "auth: bcrypt verify threw for user '" << username
+			          << "' (password_hash is likely corrupted): " << e.what() << '\n';
 			return false;
 		}
 

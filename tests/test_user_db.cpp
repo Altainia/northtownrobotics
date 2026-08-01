@@ -422,3 +422,55 @@ TEST_CASE("load_session fails for a user that no longer exists")
 	CHECK_FALSE(db.load_session(4242, session));
 	CHECK_FALSE(session.logged_in);
 }
+
+TEST_CASE("a corrupted stored password hash fails closed instead of throwing")
+{
+	// This project's database is inspected and hand-edited directly in lieu
+	// of an admin UI (docs/known-issues.md), so a truncated or otherwise
+	// malformed password_hash is a real possibility on a real row, not a
+	// hypothetical. authenticate() must keep its promise of a bool and an
+	// untouched `out` even then, rather than letting bcrypt's internal
+	// exception escape into a Wt widget click handler.
+	//
+	// A real file, not :memory: — a second, independent session needs to see
+	// the same row user_db wrote, which an in-memory database (private to its
+	// own connection) cannot provide. Same pattern as the uniqueness test
+	// above.
+	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-corrupt-hash.sqlite3";
+	std::filesystem::remove(db_path);
+
+	long long id = 0;
+	{
+		auth::user_db db{db_path.string()};
+		id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	}
+
+	// A second, independent session, so authenticate() below never goes
+	// through user_db's own write paths — the corruption is written directly
+	// against the table, the way a hand-edit would be.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		session.mapClass<user_record>("auth_user");
+
+		Wt::Dbo::Transaction t{session};
+		auto row = session.find<user_record>().where("id = ?").bind(id).resultValue();
+		REQUIRE(row);
+		row.modify()->password_hash = "not-a-real-bcrypt-hash";
+		t.commit();
+	}
+
+	auth::user_db      db{db_path.string()};
+	auth::session_data out_session;
+
+	// Sentinel so a thrown exception could not be mistaken for a pass: if
+	// authenticate() throws, CHECK_NOTHROW fails and `authenticated` is never
+	// reassigned away from this sentinel value.
+	bool authenticated = true;
+	CHECK_NOTHROW(authenticated = db.authenticate("alice", "a-fine-passphrase", out_session));
+	CHECK_FALSE(authenticated);
+	CHECK_FALSE(out_session.logged_in);
+	CHECK(out_session.user_id == 0);
+
+	std::filesystem::remove(db_path);
+}
