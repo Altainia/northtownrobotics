@@ -22,8 +22,6 @@
 
 namespace
 {
-	constexpr int claim_token_days = 7;
-
 	std::string to_hex(const unsigned char* bytes, std::size_t length)
 	{
 		static constexpr std::array<char, 16> digits{
@@ -201,7 +199,7 @@ namespace auth
 		auto       token   = std::make_unique<claim_token_record>();
 		token->token_hash  = sha256_hex(raw);
 		token->user_id     = ptr.id();
-		token->expires_at  = Wt::WDateTime::currentDateTime().addDays(claim_token_days);
+		token->expires_at  = Wt::WDateTime::currentDateTime().addDays(claim_lifetime_days);
 		m_dbo.add(std::move(token));
 
 		record_event_locked(actor_id, ptr.id(), "created");
@@ -285,7 +283,7 @@ namespace auth
 		return row;
 	}
 
-	std::optional<std::string> user_db::mint_claim_token(long long user_id)
+	std::optional<std::string> user_db::mint_claim_token(long long user_id, int lifetime_days)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
@@ -306,7 +304,7 @@ namespace auth
 		auto       token  = std::make_unique<claim_token_record>();
 		token->token_hash = sha256_hex(raw);
 		token->user_id    = user_id;
-		token->expires_at = Wt::WDateTime::currentDateTime().addDays(claim_token_days);
+		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
 		m_dbo.add(std::move(token));
 
 		t.commit();
@@ -462,5 +460,56 @@ namespace auth
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		return fill_session_locked(user_id, out);
+	}
+
+	std::string user_db::create_session_token(long long user_id, int lifetime_days)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto raw    = random_token_hex();
+		auto       token  = std::make_unique<session_token_record>();
+		token->token_hash = sha256_hex(raw);
+		token->user_id    = user_id;
+		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
+		m_dbo.add(std::move(token));
+
+		t.commit();
+		return raw;
+	}
+
+	bool user_db::verify_session_token(const std::string& raw_token, session_data& out)
+	{
+		if(raw_token.empty())
+		{
+			return false;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto row =
+		  m_dbo.find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		if(!row || row->expires_at < Wt::WDateTime::currentDateTime())
+		{
+			return false;
+		}
+
+		return fill_session_locked(row->user_id, out);
+	}
+
+	void user_db::delete_session_token(const std::string& raw_token)
+	{
+		if(raw_token.empty())
+		{
+			return;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		if(row)
+		{
+			row.remove();
+		}
+		t.commit();
 	}
 } // namespace auth

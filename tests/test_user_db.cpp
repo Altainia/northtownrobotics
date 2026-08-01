@@ -474,3 +474,100 @@ TEST_CASE("a corrupted stored password hash fails closed instead of throwing")
 
 	std::filesystem::remove(db_path);
 }
+
+TEST_CASE("a session token round-trips into a filled session")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::admin, "a-fine-passphrase");
+
+	const auto raw = db.create_session_token(id);
+	CHECK(raw.size() == 64);
+	CHECK(raw.find_first_not_of("0123456789abcdef") == std::string::npos);
+
+	auth::session_data session;
+	REQUIRE(db.verify_session_token(raw, session));
+	CHECK(session.logged_in);
+	CHECK(session.user_id == id);
+	CHECK(session.username == "alice");
+	CHECK(auth::can(session.capabilities, auth::capability::manage_users));
+}
+
+TEST_CASE("two sign-ins get different session tokens")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	// Signing in on a phone must not invalidate the session on a laptop, and
+	// the two must not share a token.
+	const auto first  = db.create_session_token(id);
+	const auto second = db.create_session_token(id);
+	CHECK(first != second);
+
+	auth::session_data session;
+	CHECK(db.verify_session_token(first, session));
+	CHECK(db.verify_session_token(second, session));
+}
+
+TEST_CASE("an expired session token is refused")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	// The lifetime is a parameter purely so this can be tested without waiting
+	// fourteen days. Production always uses the default.
+	const auto raw = db.create_session_token(id, -1);
+
+	auth::session_data session;
+	CHECK_FALSE(db.verify_session_token(raw, session));
+	CHECK_FALSE(session.logged_in);
+}
+
+TEST_CASE("signing out deletes the row, not just the cookie")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	const auto raw = db.create_session_token(id);
+	auth::session_data session;
+	REQUIRE(db.verify_session_token(raw, session));
+
+	db.delete_session_token(raw);
+
+	// A copied cookie stops working at sign-out rather than at expiry. If
+	// sign-out only cleared the browser's copy, a stolen value would stay
+	// valid for the rest of the fourteen days.
+	auth::session_data after;
+	CHECK_FALSE(db.verify_session_token(raw, after));
+	CHECK_FALSE(after.logged_in);
+}
+
+TEST_CASE("deleting an unknown session token is harmless")
+{
+	auth::user_db db{":memory:"};
+	CHECK_NOTHROW(db.delete_session_token(std::string(64, 'b')));
+	CHECK_NOTHROW(db.delete_session_token(""));
+}
+
+TEST_CASE("an unknown or malformed session token is refused")
+{
+	auth::user_db db{":memory:"};
+
+	auth::session_data session;
+	CHECK_FALSE(db.verify_session_token(std::string(64, 'c'), session));
+	CHECK_FALSE(db.verify_session_token("", session));
+	CHECK_FALSE(db.verify_session_token("nonsense", session));
+}
+
+TEST_CASE("an expired claim token is refused")
+{
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	const auto expired = db.mint_claim_token(created->user_id, -1);
+	REQUIRE(expired.has_value());
+
+	CHECK_FALSE(db.claim_token_user(*expired).has_value());
+	CHECK(db.redeem_claim(*expired, "a-fine-passphrase").error == auth::claim_error::invalid_token);
+}

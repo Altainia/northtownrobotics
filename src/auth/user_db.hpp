@@ -15,6 +15,15 @@
 
 namespace auth
 {
+	// Absolute, with no sliding renewal. Deliberately shorter than the 30 days
+	// altinf uses: these are high-school students, frequently on shared school
+	// computers.
+	inline constexpr int session_lifetime_days = 14;
+
+	// Long enough for a member to get to a computer, short enough that a link
+	// handed over and forgotten does not stay live for a season.
+	inline constexpr int claim_lifetime_days = 7;
+
 	enum class claim_error
 	{
 		none,
@@ -72,7 +81,9 @@ namespace auth
 
 		// Replaces any existing claim token for this user, so a re-issued link
 		// invalidates the previous one. nullopt if there is no such user.
-		std::optional<std::string> mint_claim_token(long long user_id);
+		// `lifetime_days` exists so expiry is testable without waiting a week;
+		// every production caller takes the default.
+		std::optional<std::string> mint_claim_token(long long user_id, int lifetime_days = claim_lifetime_days);
 
 		// The user a valid, unexpired token belongs to. Does NOT consume it:
 		// the claim page calls this to decide whether to render its form, and
@@ -107,6 +118,17 @@ namespace auth
 		// Fill a session for an already-authenticated user — the path a restored
 		// cookie takes. False if the user is gone.
 		bool load_session(long long user_id, session_data& out);
+
+		// ── Sessions ──────────────────────────────────────────────────────────
+		// Returns the raw token to put in the cookie; stores only its SHA-256.
+		// `lifetime_days` exists for the same testing reason as above.
+		std::string create_session_token(long long user_id, int lifetime_days = session_lifetime_days);
+
+		bool verify_session_token(const std::string& raw_token, session_data& out);
+
+		// Sign-out. Deletes the stored row, so a copied cookie dies here rather
+		// than at expiry. Silently does nothing for an unknown token.
+		void delete_session_token(const std::string& raw_token);
 
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
