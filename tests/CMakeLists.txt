@@ -205,3 +205,13 @@ add_executable(test_password_rules test_password_rules.cpp
 target_include_directories(test_password_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_password_rules PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_password_rules)
+
+# test_user_db — accounts, credentials, tokens, and the guards on removal.
+# OpenSSL::Crypto supplies RAND_bytes and EVP_sha256 for token handling.
+add_executable(test_user_db test_user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_user_db)

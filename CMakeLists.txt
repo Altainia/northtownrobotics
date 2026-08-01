@@ -6,6 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Wt REQUIRED)
 find_package(PkgConfig REQUIRED)
+# Random token generation (RAND_bytes) and token hashing (EVP_sha256) for
+# src/auth. Password hashing is Wt::Auth::BCryptHashFunction, not this.
+find_package(OpenSSL REQUIRED)
 pkg_check_modules(CMARK REQUIRED IMPORTED_TARGET libcmark)
 find_program(SASS_EXECUTABLE sass REQUIRED)
 
@@ -21,7 +24,7 @@ add_executable(northtown ${SOURCES})
 target_include_directories(northtown PRIVATE src)
 target_compile_definitions(northtown PRIVATE BUILD_VERSION="${BUILD_TIMESTAMP}")
 target_link_libraries(northtown PRIVATE
-  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK
+  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto
 )
 
 # Same reasoning, and here the consequence is worse: a new partial would not

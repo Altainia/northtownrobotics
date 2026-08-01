@@ -1,0 +1,233 @@
+#include "user_db.hpp"
+
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+
+#include <array>
+#include <cctype>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+
+#include "auth_event.hpp"
+#include "claim_token.hpp"
+#include "db/migrator.hpp"
+#include "session_token.hpp"
+#include "user.hpp"
+
+namespace
+{
+	constexpr int claim_token_days = 7;
+
+	std::string to_hex(const unsigned char* bytes, std::size_t length)
+	{
+		static constexpr std::array<char, 16> digits{
+		  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
+
+		std::string out;
+		out.reserve(length * 2);
+		for(std::size_t i = 0; i < length; ++i)
+		{
+			out.push_back(digits[bytes[i] >> 4]);
+			out.push_back(digits[bytes[i] & 0x0F]);
+		}
+		return out;
+	}
+
+	// 32 bytes of CSPRNG output, hex-encoded to 64 characters. Throwing on
+	// failure is correct: a token generated from a failed RNG call would be
+	// predictable, and returning one silently is worse than not serving.
+	std::string random_token_hex()
+	{
+		std::array<unsigned char, 32> bytes{};
+		if(RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1)
+		{
+			throw std::runtime_error{"auth: RAND_bytes failed; refusing to mint a predictable token"};
+		}
+		return to_hex(bytes.data(), bytes.size());
+	}
+
+	std::string sha256_hex(const std::string& input)
+	{
+		std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
+		unsigned int                               length = 0;
+		EVP_Digest(input.data(), input.size(), hash.data(), &length, EVP_sha256(), nullptr);
+		return to_hex(hash.data(), length);
+	}
+} // namespace
+
+namespace auth
+{
+	bool valid_username(const std::string& username)
+	{
+		if(username.empty() || username.size() > 64)
+		{
+			return false;
+		}
+		for(const unsigned char c: username)
+		{
+			const bool allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
+			if(!allowed)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	user_db::user_db(const std::string& db_path)
+	{
+		m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		m_dbo.mapClass<user_record>("auth_user");
+		m_dbo.mapClass<session_token_record>("auth_session_token");
+		m_dbo.mapClass<claim_token_record>("auth_claim_token");
+		m_dbo.mapClass<auth_event_record>("auth_event");
+
+		// db::migrator::run calls createTables() itself on a brand-new database
+		// and stamps the baseline. Calling createTables() here first would hide
+		// that, leaving the domain permanently at version 0 — see contact_db.
+		db::migrator::run(m_dbo, "auth", {});
+	}
+
+	int user_db::schema_version()
+	{
+		return db::migrator::current_version(m_dbo, "auth");
+	}
+
+	std::optional<user_entry> user_db::entry_from_id_locked(long long user_id)
+	{
+		const auto r = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!r)
+		{
+			return std::nullopt;
+		}
+
+		const auto parsed = role_from_string(r->role_name);
+		if(!parsed.has_value())
+		{
+			// A role this build does not know about. Refusing to guess is the
+			// point: coercing it to a default would silently change what this
+			// person can do.
+			std::cerr << "auth: user id " << user_id << " has unknown role '" << r->role_name
+			          << "'; treating the account as unreadable\n";
+			return std::nullopt;
+		}
+
+		user_entry entry;
+		entry.id           = r.id();
+		entry.username     = r->username;
+		entry.display_name = r->display_name;
+		entry.user_role    = *parsed;
+		entry.has_password = !r->password_hash.empty();
+		return entry;
+	}
+
+	void user_db::record_event_locked(long long actor_id, long long subject_id, const std::string& event_type)
+	{
+		auto e         = std::make_unique<auth_event_record>();
+		e->actor_id    = actor_id;
+		e->subject_id  = subject_id;
+		e->event_type  = event_type;
+		e->occurred_at = Wt::WDateTime::currentDateTime();
+		m_dbo.add(std::move(e));
+	}
+
+	std::expected<created_account, create_error> user_db::create_user(const std::string& username,
+	                                                                 const std::string& display_name,
+	                                                                 role               user_role,
+	                                                                 long long          actor_id)
+	{
+		if(!valid_username(username))
+		{
+			return std::unexpected{create_error::invalid_username};
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		if(m_dbo.find<user_record>().where("username = ?").bind(username).resultValue())
+		{
+			return std::unexpected{create_error::username_taken};
+		}
+
+		auto u           = std::make_unique<user_record>();
+		u->username      = username;
+		u->display_name  = display_name;
+		u->password_hash = ""; // set on claim, not here
+		u->role_name     = std::string{to_string(user_role)};
+		u->created_at    = Wt::WDateTime::currentDateTime();
+
+		const auto ptr = m_dbo.add(std::move(u));
+		// Flush so the auto-generated id is populated before the claim token
+		// references it — Dbo only flushes before a query or a commit.
+		m_dbo.flush();
+
+		const auto raw     = random_token_hex();
+		auto       token   = std::make_unique<claim_token_record>();
+		token->token_hash  = sha256_hex(raw);
+		token->user_id     = ptr.id();
+		token->expires_at  = Wt::WDateTime::currentDateTime().addDays(claim_token_days);
+		m_dbo.add(std::move(token));
+
+		record_event_locked(actor_id, ptr.id(), "created");
+
+		t.commit();
+
+		return created_account{ptr.id(), raw};
+	}
+
+	std::optional<user_entry> user_db::find_user(const std::string& username)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           r = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		if(!r)
+		{
+			return std::nullopt;
+		}
+		return entry_from_id_locked(r.id());
+	}
+
+	std::optional<user_entry> user_db::find_user_by_id(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return entry_from_id_locked(user_id);
+	}
+
+	std::vector<user_entry> user_db::list_users()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		std::vector<user_entry> out;
+		for(const auto& r: m_dbo.find<user_record>().orderBy("username").resultList())
+		{
+			if(auto entry = entry_from_id_locked(r.id()); entry.has_value())
+			{
+				out.push_back(std::move(*entry));
+			}
+		}
+		return out;
+	}
+
+	std::size_t user_db::user_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(m_dbo.find<user_record>().resultList().size());
+	}
+
+	std::size_t user_db::manager_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		std::size_t count = 0;
+		for(const auto& r: m_dbo.find<user_record>().resultList())
+		{
+			const auto parsed = role_from_string(r->role_name);
+			if(parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users))
+			{
+				++count;
+			}
+		}
+		return count;
+	}
+} // namespace auth
