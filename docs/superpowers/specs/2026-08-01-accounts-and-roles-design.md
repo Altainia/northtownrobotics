@@ -8,7 +8,7 @@
 
 Sub-project 1 recreated the public site. `/members` ships as a published page whose entire
 body reads "Member accounts are coming soon." This sub-project makes it real: members sign
-in, mentors administer accounts, and the four roles the platform needs come into existence.
+in, coaches administer accounts, and the roles the platform needs come into existence.
 
 Nothing downstream can start without it. Sub-project 3 (admin CMS) has no one to authorize
 and sub-project 4 (team ops) has no one to attribute attendance to until accounts exist.
@@ -20,9 +20,13 @@ and sub-project 4 (team ops) has no one to attribute attendance to until account
 outbound email for the contact form, and an authenticated admin view of contact
 submissions.
 
-Both departures are deliberate and are argued below: this project uses two pieces of
-Wt::Auth rather than its widget and session stack (see **Approach**), and the contact-form
-follow-ons move out of scope (see **Non-Goals**).
+Three departures, each deliberate and argued below:
+
+- This project uses two pieces of Wt::Auth rather than its widget and session stack — see
+  **Approach**.
+- The contact-form follow-ons move out of scope — see **Non-Goals**.
+- A fifth role, `coach`, is added, and it rather than `mentor` is the one that can
+  administer accounts — see **Authority model**.
 
 ### Relationship to `altinf`
 
@@ -52,8 +56,8 @@ originally joining on `username` and needing migration to `user_id`.
 ## Goals
 
 - Members sign in and out; sessions survive a page refresh and a new browser tab.
-- Four roles exist and are assignable: student, mentor, parent, admin.
-- Mentors with `manage_users` provision accounts without ever handling a member's password.
+- Five roles exist and are assignable: student, parent, mentor, coach, admin.
+- Coaches provision accounts without ever handling a member's password.
 - `/members` becomes a real gate rather than a placeholder.
 - Account removal is complete, so a takedown request is honoured the same way the media
   manifest already honours one for staff and alumni.
@@ -142,27 +146,36 @@ site.
 |---|---|
 | `student` | none |
 | `parent` | none |
-| `mentor` | `manage_users` |
+| `mentor` | none |
+| `coach` | `manage_users` |
 | `admin` | `manage_users` |
 
-**The capability set is honestly thin.** There is exactly one capability, and mentor and
+**`coach` is a fifth role beyond the four the sub-project 1 spec named**, and it exists
+because provisioning is a real responsibility that should not be conflated with either
+mentoring or site administration. FIRST already treats head coach as a role distinct from
+mentor, so this matches how the team describes itself rather than inventing a category.
+
+**Mentors hold nothing.** Being a mentor is not by itself grounds for creating accounts,
+changing another member's role, or deleting one. Eleven mentors all able to administer forty
+students' accounts is more authority distributed more widely than the job needs, and the
+subset who should hold it are exactly the people who would be given `coach`.
+
+**The capability set is honestly thin.** There is exactly one capability, and coach and
 admin both hold it, so today the table has more rows than distinctions. That is recorded
 rather than papered over: inventing sub-project 3's `edit_content` now to make the model
 look busier would be guessing at requirements that sub-project has not established. Being
 signed in at all is a session check, not a capability.
 
-Mentors hold `manage_users` because the provisioning flow depends on it: eleven mentors
-sharing the work of onboarding forty students is the point, and routing every account
-through a single administrator makes the slowest part of adoption slower still. Whether
-that is the right default is recorded under **Open Questions**.
+`coach` and `admin` are nonetheless distinct from the start, and the distinction is the one
+that will matter in sub-project 3: **a coach administers people, an admin administers the
+site.** Editing published content is site authority, and it is not something a role should
+acquire merely by being responsible for the roster. `mentor` likewise gains meaning in
+sub-project 3, where editing the pages a mentor owns is a plausible capability that has
+nothing to do with `manage_users`.
 
-`admin` and `mentor` are nonetheless distinct roles from the start, because they will
-diverge in sub-project 3 — a mentor editing the pages they own is not the same authority as
-an administrator managing the site.
-
-All four roles ship even though `student` and `parent` gate nothing. Provisioning fifty
-people is the slow part of adoption; doing it once with correct roles beats a re-tagging
-pass when sub-project 3 gives those roles meaning.
+All five roles ship even though `student`, `parent` and `mentor` gate nothing yet.
+Provisioning fifty people is the slow part of adoption; doing it once with correct roles
+beats a re-tagging pass when sub-project 3 gives those roles meaning.
 
 ### Routing
 
@@ -253,12 +266,13 @@ There is no public registration surface. A public school site does not need an
 unauthenticated account-creation endpoint, and the contact form is already the only
 untrusted input path in the system.
 
-An account is created by a mentor with `manage_users`, or by `--create-admin` for the first
-one. Creation stores a username, display name and role, and **no password**. It mints a
-`claim_token`: 32 random bytes, SHA-256-hashed at rest, **7-day expiry, single use**.
+An account is created by a `manage_users` holder — a coach or an admin — or by
+`--create-admin` for the first one. Creation stores a username, display name and role, and
+**no password**. It mints a `claim_token`: 32 random bytes, SHA-256-hashed at rest, **7-day
+expiry, single use**.
 
 The claim URL is handed over out-of-band — in person, or over whatever channel the team
-already uses. No password ever passes through a mentor's hands, and nothing needs SMTP.
+already uses. No password ever passes through a coach's hands, and nothing needs SMTP.
 
 `--create-admin <username>` runs in `main()`, creates the account if absent, prints the
 claim URL to stdout, and exits. It refuses with a non-zero status if the username exists,
@@ -341,8 +355,8 @@ the removal.
 **Two acts the system refuses**, because both can leave the site with no way back in:
 
 - **A user deleting their own account.** Removal is always performed by a `manage_users`
-  holder, which also makes the path identical to the mentor-mediated one a member already
-  uses to request removal of their photo or alumni entry.
+  holder, which also makes the path identical to the one a member already uses to request
+  removal of their photo or alumni entry.
 - **Demoting or deleting the last account holding `manage_users`.**
 
 ### Accessibility
@@ -376,7 +390,8 @@ with the contact form.
 
 **C++ unit tests** (Catch2, `:memory:` databases, following `tests/test_contact_db.cpp`):
 
-- `capabilities_for()` as a table over all four roles.
+- `capabilities_for()` as a table over all five roles, asserting that `mentor`, `student`
+  and `parent` hold nothing.
 - Password hash round-trip; wrong password rejected.
 - Unknown username takes the dummy-hash path rather than returning early.
 - Session token create, verify, expire, delete.
@@ -444,15 +459,15 @@ where a bug escalates one user's authority over another's.
 - **Who runs `--create-admin`, and where.** It has to run on the host, which means rollout
   depends on the deployment that sub-project 1 deliberately stubbed. The Dockerfile is also
   recorded as never having been successfully built.
-- **Password reset for a locked-out member** requires a mentor to mint a fresh claim link.
+- **Password reset for a locked-out member** requires a coach to mint a fresh claim link.
   Workable at fifty people, and the clearest argument for prioritising outbound email as
   the next piece of work.
 - **Whether parents need accounts at all.** The role ships; whether it is ever assigned may
   resolve itself once sub-project 3 gives it something to see.
-- **Whether mentors should hold `manage_users` by default**, or whether provisioning should
-  be an admin-only act with mentors holding only sub-project 3's editing capabilities. The
-  answer depends on how the team actually distributes responsibility, which is a question
-  for the team rather than for this document.
+- **How many coaches there are.** The role is deliberately narrow, so if it turns out that
+  most mentors need to provision accounts in practice, the design is wrong about where the
+  boundary sits rather than wrong about having one. That is visible from usage, not from
+  this document.
 
 ## Decisions Made
 
@@ -463,8 +478,10 @@ where a bug escalates one user's authority over another's.
 | Not the Wt::Auth widget stack | Rejected | `AuthWidget` markup has been through neither accessibility gate, and `UserDatabase` has no role column |
 | Behind the gate | The member's own account, nothing more | Honest about what exists; content behind the gate is sub-project 3 |
 | Authority | Stored role, derived capabilities | Incoherent authority states are unrepresentable; later capabilities are one function edit |
-| Roles shipped | All four | Provisioning fifty people is the slow part; correct roles now beat re-tagging later |
-| Provisioning | Admin-created plus a single-use claim link | No password passes through a mentor's hands; no public registration surface; no SMTP needed |
+| Roles shipped | All five: student, parent, mentor, coach, admin | Provisioning fifty people is the slow part; correct roles now beat re-tagging later |
+| `coach` added beyond the spec's four | Provisioning is its own responsibility | FIRST already treats head coach as distinct from mentor; conflating it with mentoring or with site administration gets the authority boundary wrong in both directions |
+| Mentors hold no capabilities | Deliberate | Being a mentor is not grounds for administering forty students' accounts; the subset who should are exactly who gets `coach` |
+| Provisioning | Created by a `manage_users` holder, plus a single-use claim link | No password passes through a coach's hands; no public registration surface; no SMTP needed |
 | Identity | Username and password | No external dependency; nothing breaks when a member leaves their school Google account |
 | Second sign-in method | Designed for, not built | The invariant and the schema tolerance are cheap now; the guards are dead code until there is a second method |
 | Removal | Hard delete, audit by id only | Matches the takedown guarantee the manifest path already makes for staff and alumni |
