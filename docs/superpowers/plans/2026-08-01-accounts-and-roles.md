@@ -1368,6 +1368,24 @@ TEST_CASE("has_usable_credential is false before claim and true after")
 	CHECK(db.find_user("alice")->has_password);
 }
 
+TEST_CASE("removing a credential is refused while a password is the only one")
+{
+	// The guard is a real function, not a suppressed branch at the call site.
+	// That is what makes the second sign-in method additive: enabling removal
+	// means editing this body, not hunting for a disabled condition.
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	CHECK_FALSE(db.can_remove_credential(created->user_id));
+
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+	CHECK(db.has_usable_credential(created->user_id));
+	// Still false with a password set: it is the ONLY credential.
+	CHECK_FALSE(db.can_remove_credential(created->user_id));
+}
+
 TEST_CASE("a claim token is single use")
 {
 	auth::user_db db{":memory:"};
@@ -1512,6 +1530,16 @@ And inside the class's public section, after the provisioning block:
 		// instead of testing password_hash directly. Today it has one term.
 		// A second sign-in method adds a term here and nowhere else.
 		bool has_usable_credential(long long user_id);
+
+		// True when removing the password would still leave the account a way
+		// to sign in. With one credential type that is never true, so this
+		// returns false unconditionally and the UI offers no removal control.
+		//
+		// It is a real function rather than a disabled branch at the call site
+		// because that is what makes the second sign-in method additive:
+		// enabling removal means editing this body and implementing
+		// unset_password, not hunting for a suppressed condition in a widget.
+		bool can_remove_credential(long long user_id);
 ```
 
 And in the private section:
@@ -1639,6 +1667,15 @@ Add `#include "password_rules.hpp"` and `#include <Wt/Auth/HashFunction.h>` to t
 		// here — and every "can this person sign in?" caller picks it up
 		// without changing.
 		return !user->password_hash.empty();
+	}
+
+	bool user_db::can_remove_credential(long long /*user_id*/)
+	{
+		// A password is the only credential that exists, so removing it would
+		// always leave the account unreachable. When a second method lands,
+		// this becomes "more than one credential is present" — and
+		// unset_password gets written behind it.
+		return false;
 	}
 ```
 
@@ -3483,9 +3520,9 @@ TEST_CASE("the account panel lists sign-in methods")
 
 TEST_CASE("removing a password is never offered while it is the only credential")
 {
-	// The guard is written; the button is not. With one credential type,
-	// removal could only ever be refused, so offering it would be a control
-	// that always fails.
+	// The panel asks user_db::can_remove_credential() rather than deciding
+	// for itself, so the day a second sign-in method makes removal legal, the
+	// button appears without this widget changing.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
@@ -3892,10 +3929,10 @@ void members_section::build_account_panel()
 	password_row->setHtmlTagName("li");
 	password_row->addNew<Wt::WText>("Password — set");
 
-	// Removal is offered only when it would leave a credential behind. With
-	// one credential type that is never, so the guard renders no button —
-	// the guard is written, the button is not.
-	if(m_users.has_usable_credential(m_session.user_id) && false /* second method pending */)
+	// Removal is offered only when it would leave the account another way to
+	// sign in. can_remove_credential() answers that, and today it always says
+	// no — so no button renders, and the call site does not have to know why.
+	if(m_users.can_remove_credential(m_session.user_id))
 	{
 		auto* const remove = password_row->addNew<Wt::WPushButton>("Remove password");
 		remove->setStyleClass("button remove-credential");
@@ -3933,7 +3970,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 }
 ```
 
-The `&& false` is deliberate and commented: it keeps the guard compiled and reviewable while rendering nothing, which is what "write the guard, not the button" means in practice. Task 16 records it in `known-issues.md` so it is found when the second method lands.
+`can_remove_credential()` (Task 4) is what "write the guard, not the button" means here: a real, tested function that today always answers no, rather than a suppressed condition at the call site. Task 18 records it in `known-issues.md` so it is found when the second method lands.
 
 - [ ] **Step 6: Register the renderer**
 
@@ -5686,13 +5723,13 @@ Retire two entries and add what this sub-project defers:
 Add, under "Deferred technical debt":
 
 ```markdown
-- **The "Remove password" control is written as a guard with no button.**
-  `members_section::build_account_panel` has `&& false /* second method pending */`
-  on the credential-removal branch. With one credential type, removal could only
-  ever be refused, so offering it would be a control that always fails — but the
-  guard is compiled and reviewable so the shape is right when a second sign-in
-  method lands. Delete the `&& false` then, and implement
-  `user_db::unset_password` behind `has_usable_credential()`.
+- **`user_db::can_remove_credential()` always returns false.** With a password
+  as the only credential type, removing it would always leave the account
+  unreachable, so the account panel never renders a "Remove password" control.
+  It is a real, tested function rather than a disabled branch in the widget
+  precisely so the second sign-in method is additive: change that one body to
+  "more than one credential is present", implement `unset_password` behind it,
+  and the button appears without `members_section` changing.
 - **Sign-in rate limiting is per-process and in-memory**, like the contact
   form's. Sufficient for this single-process deployment; a shared store becomes
   necessary only if the site is ever run multi-process.
