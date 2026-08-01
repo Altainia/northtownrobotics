@@ -73,18 +73,19 @@ namespace
 		return root;
 	}
 
-	// Path segments Wt's own httpd (and, per the deployment doc, the Caddy
-	// front end) claims for something other than a content page: the media
-	// resource is mounted at "/media/", robot pages live under "/robots/",
-	// and the docroot serves "/css", "/js", "/fonts" directly. A page whose
-	// slug matches one of these is not merely a bad idea — Task 20's e2e
-	// suite found that Wt's built-in httpd answers a bare "/media" request
-	// with its own generic 404 before the request ever reaches the
-	// application, so a page seeded with that slug is unreachable by URL no
-	// matter what published says.
+	// Path segments Wt's own httpd claims for something other than a content
+	// page: the media resource is mounted at paths::media_prefix ("/asset/"
+	// — deliberately not "/media/", which is a real page on the live site
+	// this project recreates), robot pages live under "/robots/", and the
+	// docroot serves "/css", "/js", "/fonts" directly. A page whose slug
+	// matches one of these is not merely a bad idea — Task 20's e2e suite
+	// found that Wt's built-in httpd answers a bare request under a mounted
+	// resource's prefix with its own generic 404 before the request ever
+	// reaches the application, so a page seeded with that slug is
+	// unreachable by URL no matter what published says.
 	bool is_reserved_slug(const std::string& slug)
 	{
-		static const std::set<std::string> reserved{"media", "robots", "css", "js", "fonts"};
+		static const std::set<std::string> reserved{"asset", "robots", "css", "js", "fonts"};
 		return reserved.contains(slug);
 	}
 } // namespace

@@ -7,6 +7,8 @@
 
 #include <iostream>
 
+#include "paths.hpp"
+
 resolved_image resolve_image(media_db& media, const std::string& asset_key)
 {
 	resolved_image out;
@@ -24,7 +26,7 @@ resolved_image resolve_image(media_db& media, const std::string& asset_key)
 	}
 
 	out.resolved = true;
-	out.src      = "/media/" + asset->path;
+	out.src      = std::string{paths::media_prefix} + asset->path;
 	out.alt      = asset->alt_text;
 	out.width    = asset->width;
 	out.height   = asset->height;

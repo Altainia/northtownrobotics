@@ -76,7 +76,7 @@ int main(int argc, char** argv)
 		}
 
 		auto media_serving = std::make_shared<media_resource>(media_dir);
-		server.addResource(media_serving, "/media/");
+		server.addResource(media_serving, std::string{paths::media_prefix});
 
 		// Retired GoDaddy URLs are indexed. Serving the new content under the old
 		// path would be duplicate content; these emit a real 301 instead, before

@@ -12,14 +12,7 @@ export const routes: Route[] = [
   { path: '/', heading: 'Northtown Robotics', published: true, inNav: true },
   { path: '/frc', heading: 'FRC', published: true, inNav: true },
   { path: '/ftc-1', heading: 'FTC', published: true, inNav: true },
-  // The page's title/nav label is "Media", but its slug is "gallery": "media"
-  // is reserved by the Wt media resource (mounted at "/media/") and, per the
-  // deployment doc, by Caddy's static file handler in production. Wt's own
-  // httpd answers a bare "/media" request with its own generic 404 before
-  // the request ever reaches the application — content/seed_loader.cpp now
-  // rejects that slug outright (see the "reserved slug" test in
-  // test_seed_loader.cpp), and this route reflects the renamed fixture.
-  { path: '/gallery', heading: 'Media', published: true, inNav: true },
+  { path: '/media', heading: 'Media', published: true, inNav: true },
   { path: '/resources', heading: 'Resources', published: true, inNav: true },
   { path: '/sponsors', heading: 'Sponsors', published: true, inNav: true },
   { path: '/upcoming-events', heading: 'Upcoming Events', published: true, inNav: true },

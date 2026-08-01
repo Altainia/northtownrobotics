@@ -15,7 +15,15 @@ namespace paths
 
 	// ── Prefixes (include trailing slash) ─────────────────────────────────────
 	inline constexpr std::string_view robot_prefix = "/robots/";
-	inline constexpr std::string_view media_prefix = "/media/";
+	// Must never be "/media/": that is one of the 19 real, indexed URLs from
+	// the live site being recreated here (the "Media" gallery page), and
+	// Wt's httpd claims whatever path prefix a resource is mounted at before
+	// a request ever reaches the application — so a resource mounted at
+	// "/media/" makes a page at that same path permanently unreachable,
+	// silently, with no redirect. That is worse than the retired-URL 404s
+	// this project 301s away from. "/asset/" is not a page slug anywhere in
+	// content/pages.json and is reserved as such in seed_loader.cpp.
+	inline constexpr std::string_view media_prefix = "/asset/";
 
 	// Consume the next slash-delimited segment from sv. Strips a leading '/'
 	// first if present. Updates sv to the remainder (no leading slash).

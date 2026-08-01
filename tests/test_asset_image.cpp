@@ -33,7 +33,7 @@ TEST_CASE("a known asset key resolves to a media URL with its alt text")
 
 	const auto image = resolve_image(db, "logo.site");
 	REQUIRE(image.resolved);
-	REQUIRE(image.src == "/media/img/logo.png");
+	REQUIRE(image.src == "/asset/img/logo.png");
 	REQUIRE(image.alt == "Northtown Robotics logo");
 	REQUIRE(image.width == 400);
 	REQUIRE(image.height == 120);
