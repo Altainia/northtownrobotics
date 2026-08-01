@@ -78,6 +78,16 @@ int main(int argc, char** argv)
 			{
 				std::cerr << error << "\n";
 			}
+			if(scanned.reconciliation_skipped)
+			{
+				// The line that tells someone their takedown did not happen: the
+				// errors above are easy to mistake for noise about one broken
+				// image, but the real consequence is that nothing was removed —
+				// for anyone — this boot.
+				std::cerr << "media: reconciliation SKIPPED because of the " << scanned.errors.size()
+				          << " error(s) above — entries removed from the manifest have NOT been removed "
+				             "from the site. Fix the errors and restart.\n";
+			}
 			// Reconciliation only ran when the scan was clean (see the guard in
 			// media::scan), so a nonzero count here means a takedown just took
 			// effect — the operator removed an entry and this is where they see

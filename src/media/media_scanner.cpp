@@ -294,6 +294,10 @@ namespace media
 			result.alumni_removed      = db.prune_alumni(seen_alumni);
 			result.media_items_removed = db.prune_media_items(seen_media_item_keys);
 		}
+		else
+		{
+			result.reconciliation_skipped = true;
+		}
 
 		return result;
 	}

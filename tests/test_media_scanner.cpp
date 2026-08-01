@@ -399,6 +399,46 @@ TEST_CASE("a malformed manifest does not prune the existing store")
 	REQUIRE(remaining[0].name == "Still Here");
 }
 
+TEST_CASE("reconciliation_skipped reflects whether pruning ran")
+{
+	// This is the visibility half of the guard above: an operator who honours a
+	// takedown request but leaves one unrelated error (a missing image) in the
+	// manifest must be able to tell, from scan_result alone, that the removal
+	// they just made did NOT take effect.
+	const auto dir = make_media_dir("reconciliation-skipped");
+	write_file(dir / "manifest.json", R"({
+	  "staff": [{"name":"Leaving Coach","role":"Head Coach","email":"leaving@example.org","ordinal":1,"published":true}]
+	})");
+
+	media_db   db{":memory:"};
+	const auto seeded = media::scan(db, dir);
+	REQUIRE(seeded.errors.empty());
+	REQUIRE_FALSE(seeded.reconciliation_skipped);
+	REQUIRE(db.load_staff(false).size() == 1);
+
+	// The takedown: "Leaving Coach" is dropped from the manifest entirely, a
+	// different, valid staff entry replaces them, and one unrelated asset
+	// points at a file that does not exist on disk.
+	write_file(dir / "manifest.json", R"({
+	  "staff": [{"name":"New Coach","role":"Assistant Coach","email":"new@example.org","ordinal":1,"published":true}],
+	  "assets": [{"key":"logo.site","file":"img/absent.png","alt":"Logo"}]
+	})");
+	const auto second = media::scan(db, dir);
+
+	REQUIRE_FALSE(second.errors.empty());
+	REQUIRE(second.reconciliation_skipped);
+	REQUIRE(second.staff_upserted == 1);
+	REQUIRE(second.staff_removed == 0);
+
+	// The existing behaviour this depends on: pruning did not run, so
+	// "Leaving Coach" — absent from this manifest — is still in the store
+	// alongside the newly upserted "New Coach". The takedown silently did not
+	// apply, exactly as it must not.
+	const auto remaining = db.load_staff(false);
+	REQUIRE(remaining.size() == 2);
+	REQUIRE(std::any_of(remaining.begin(), remaining.end(), [](const auto& s) { return s.name == "Leaving Coach"; }));
+}
+
 TEST_CASE("find_unresolved reports referenced keys the store does not have")
 {
 	const auto dir = make_media_dir("unresolved");

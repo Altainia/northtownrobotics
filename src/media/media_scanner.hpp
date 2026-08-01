@@ -21,6 +21,13 @@ namespace media
 		int                      alumni_removed{0};
 		int                      staff_removed{0};
 		std::vector<std::string> errors;
+
+		// True when errors prevented reconciliation from running. Pruning is
+		// deliberately all-or-nothing: any error disables it for every category, so
+		// a malformed manifest cannot be mistaken for "everything was removed".
+		// The caller must say so out loud — a takedown that silently did not apply
+		// is the worst failure this store has.
+		bool reconciliation_skipped{false};
 	};
 
 	// Read <media_dir>/manifest.json and upsert its contents into db. Never
