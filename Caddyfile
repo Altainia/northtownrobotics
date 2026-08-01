@@ -1,0 +1,38 @@
+# Deployment stub. Not wired to a host.
+#
+# Caddy serves /asset/* straight from disk, so image requests never reach the
+# application. "/asset/" is the app's internal media-resource mount
+# (paths::media_prefix in src/paths.hpp) — NOT the public "/media" gallery
+# page, which is an ordinary app route rendered by the app itself. The media
+# directory is a bind mount holding student photographs — it is not in the
+# image and not in git.
+#
+# This path is file-served, not reverse-proxied, so the app's own
+# media_resource (src/media/media_resource.hpp) never becomes the live
+# security boundary for these requests: it exists for local dev, where no
+# reverse proxy sits in front of it. If a future change makes this a proxy
+# instead, the X-Content-Type-Options header below must stay set explicitly
+# on this block — the app's resource serves .svg as image/svg+xml with no
+# nosniff header and no CSP of its own, so an SVG becomes script-executable
+# in a browser that trusts the declared content type.
+northtownrobotics.com {
+	encode gzip zstd
+
+	handle_path /asset/* {
+		root * /srv/northtown/media
+		file_server
+		header Cache-Control "public, max-age=3600"
+		header X-Content-Type-Options nosniff
+	}
+
+	handle {
+		reverse_proxy northtown:8080
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		# The app serves its own JS and CSS and loads nothing third-party.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+	}
+}

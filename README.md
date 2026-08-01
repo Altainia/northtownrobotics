@@ -1,0 +1,151 @@
+# Northtown Robotics
+
+A C++/Wt recreation of [northtownrobotics.com](https://northtownrobotics.com), the public
+website of FIRST Team 5098 STING-R (North Kansas City High School), replacing the team's
+current GoDaddy Website Builder site.
+
+The site is server-rendered with progressive bootstrap: every route returns real markup on
+the first request (crawlable, works with JS disabled), then Wt upgrades the page to its
+widget tree in the browser.
+
+## Status
+
+Committed but not deployed. `Dockerfile` and `Caddyfile` are deployment stubs, deliberately
+unwired to any host — the cutover happens when the team is ready to take the domain over
+from GoDaddy, not before. See [Where this is going](#where-this-is-going).
+
+## Prerequisites
+
+- Wt 4.13.1
+- CMake >= 3.16
+- A C++23 compiler
+- [Dart Sass](https://sass-lang.com/dart-sass/) (`sass` on `PATH`)
+- libcmark
+- Node 22 (for the Playwright e2e suite)
+
+## Media is not in this repository
+
+`media/` is gitignored on purpose. It holds student photographs, and person-identifying
+text — staff contacts, alumni names — lives there too, in `media/manifest.json`, rather
+than in git. Nothing about that is accidental: it is the whole reason the media store is a
+separate, uncommitted directory instead of living under `content/`.
+
+After cloning:
+
+```bash
+./scripts/provision-media.sh media
+```
+
+This pulls the current site's assets into `media/img/` and writes
+`media/manifest.partial.json`. Turn that into `media/manifest.json` (shape:
+`{"assets": [...], "media_items": [...], "alumni": [...]}`) and write **real alt text** for
+every entry.
+
+**Nothing renders images until you do this.** And it isn't optional once you do: an asset
+with empty alt text is **refused at startup** — `media::scan` logs it and the app will not
+serve it. That's the accessibility gate, not a warning to clean up later.
+
+Swapping a logo or photo later needs no rebuild: drop the file in `media/`, update the one
+manifest line pointing at it, done.
+
+## Build
+
+```bash
+cmake -S . -B build
+cmake --build build -j
+```
+
+A clean checkout with no `media/` directory present builds and passes its test suite —
+if a unit test needed media to pass, it would be testing the wrong thing.
+
+## Run
+
+`--approot` is where the SQLite database lives and where the app looks for `content/`
+(`<approot>/content/pages.json`, etc.) — it is not the repo checkout, so a fresh scratch
+directory needs the fixtures copied in once:
+
+```bash
+mkdir -p /tmp/ntr-dev
+cp -r content /tmp/ntr-dev/content
+./build/northtown --approot /tmp/ntr-dev \
+  --docroot "build/resources;/css,/js,/fonts,/wt-resources" \
+  --media-dir media \
+  --http-address 0.0.0.0 --http-port 9110 \
+  --config wt_config.template.xml
+```
+
+(`--media-dir media` points at the real media store from [above](#media-is-not-in-this-repository);
+run from the repo root, or use an absolute path.)
+
+The `--docroot` allow-list has four entries, all directories under `build/resources/`:
+
+- `/css`, `/js`, `/fonts` — this site's own compiled assets.
+- `/wt-resources` — Wt's own bundled resources (theme stylesheets, the CSS3-transitions
+  stylesheet `WApplication` requests on every page load). Wt's default prefix for these is
+  `resources/`, which collides with this site's own published `/resources` page, so
+  `wt_config.template.xml` moves Wt's prefix to `wt-resources/` and CMake populates it from
+  the Wt install at build time (the `copy_wt_resources` target in `CMakeLists.txt`). Leave
+  this entry out and every page 404s on its transitions stylesheet.
+
+Photos and other media are served separately, from outside the docroot entirely, at the
+`/asset/` prefix (`paths::media_prefix` in `src/paths.hpp` — not `/media/`, which is the
+site's own published Media gallery page).
+
+## Test
+
+```bash
+ctest --test-dir build --output-on-failure
+cd e2e && npm ci && npm test
+```
+
+`ctest` runs every Catch2 suite plus the CSS contrast gate (`tests/js/test_contrast.mjs`).
+The e2e suite (`npm test`, Playwright) drives every route, checks the 11 legacy robot-URL
+redirects, and runs axe-core accessibility scans across the whole site.
+
+## Accessibility is enforced, not reviewed
+
+Three independent gates, each closing a gap the others can't see:
+
+1. **`ensure-contrast()`** (`resources/scss/_contrast.scss`) — runs at SCSS compile time.
+   Every color pair produced through `emit-contrast-pairs` is checked against WCAG contrast
+   ratios before the CSS even exists; a failing pair breaks the build.
+2. **`tests/js/test_contrast.mjs`** — re-verifies the *compiled* CSS as a ctest step, so a
+   pair that passed at compile time but got clobbered downstream still gets caught.
+3. **axe-core**, run across every route in the e2e suite — catches everything the first two
+   structurally cannot: a raw hex value written directly into a component rule, bypassing
+   `emit-contrast-pairs` entirely, is invisible to gates 1 and 2 because neither ever sees
+   that rule. Axe inspects rendered, computed color, so it closes that gap.
+
+Full detail, the palette, and the derived contrast-safe pairs: [`docs/style-guide.md`](docs/style-guide.md).
+
+## Adding content
+
+**A page:** add a row to `content/pages.json` and a row to `e2e/routes.ts`. No C++ changes.
+
+**A robot:** add a row to `content/robots.json` and an entry to `e2e/routes.ts`.
+
+**Reserved slugs:** `asset`, `robots`, `css`, `js`, `fonts`. The seed loader
+(`src/content/seed_loader.cpp`) rejects a page using one of these as its slug at startup,
+because Wt's httpd claims a whole path prefix for the matching mounted resource or static
+directory before a request ever reaches the app — a page slugged e.g. `asset` would be
+permanently, silently unreachable behind the media resource.
+
+**A logo:** drop the file in `media/`, update the matching manifest line. No rebuild.
+
+## Content gaps: `NEEDS-INPUT`
+
+`content/` currently carries 35 `NEEDS-INPUT` markers (`grep -rn NEEDS-INPUT content/` to
+find them all — mostly in `robots.json`, plus a few in `pages.json` and one in
+`sponsors.json`). These are not placeholders left by accident; they record specific things
+the *live* site does not publish — robot specs and awards absent from the source pages,
+one robot page's content unreachable behind a members-only login, a sponsor URL that looks
+like a copy/paste error on the live site — so the recreation doesn't quietly invent facts
+to fill a gap. Each marker explains what's missing and why in plain English at the point of
+use. Resolving one means going back to whoever has the real information (a mentor, a team
+records archive) and replacing the marker with real content — not guessing.
+
+## Where this is going
+
+This is sub-project 1 of a larger plan; sub-projects 2–4 (deployment/cutover, content
+completion, and further features) are specified but not started. See
+[`docs/superpowers/specs/2026-07-30-public-site-recreation-design.md`](docs/superpowers/specs/2026-07-30-public-site-recreation-design.md).
