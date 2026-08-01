@@ -8604,6 +8604,37 @@ test('pages render without JavaScript', async ({ browser }) => {
   await context.close();
 });
 
+test('the contact form submits without JavaScript', async ({ browser }) => {
+  // The nested-<form> bug that broke submission with JS enabled was fixed by
+  // removing a setHtmlTagName("form") call. That fix is architecturally sound,
+  // but it touched the element the no-JS path posts through — so the no-JS path
+  // needs its own check rather than an argument that it should still work.
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+
+  await page.goto('/contact');
+  await expect(page.locator('main h1')).toContainText('Contact');
+
+  // The controls must be real form fields the browser can post, not
+  // JS-populated widgets.
+  await page.fill('#contact-name', 'A. Parent');
+  await page.fill('#contact-email', 'parent@example.org');
+  await page.fill('#contact-body', 'Sent with JavaScript disabled.');
+
+  // Past the minimum submit time, so the timing gate is not what answers.
+  await page.waitForTimeout(3500);
+  await page.locator('.button-primary').click();
+
+  // Either outcome proves the round trip reached the server and came back:
+  // a confirmation, or a validation summary. What must NOT happen is nothing
+  // at all, which is exactly how the JS-path bug presented.
+  await expect(
+    page.locator('.form-success, #form-summary'),
+  ).not.toHaveText('', { timeout: 10_000 });
+
+  await context.close();
+});
+
 test('the mobile nav opens and closes by keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
