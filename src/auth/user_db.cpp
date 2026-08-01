@@ -1,5 +1,6 @@
 #include "user_db.hpp"
 
+#include <Wt/Auth/HashFunction.h>
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <openssl/evp.h>
@@ -14,6 +15,7 @@
 #include "auth_event.hpp"
 #include "claim_token.hpp"
 #include "db/migrator.hpp"
+#include "password_rules.hpp"
 #include "session_token.hpp"
 #include "user.hpp"
 
@@ -248,5 +250,126 @@ namespace auth
 			}
 		}
 		return count;
+	}
+
+	Wt::Dbo::ptr<claim_token_record> user_db::claim_row_locked(const std::string& raw_token)
+	{
+		if(raw_token.empty())
+		{
+			return {};
+		}
+
+		const auto row =
+		  m_dbo.find<claim_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		if(!row)
+		{
+			return {};
+		}
+		if(row->expires_at < Wt::WDateTime::currentDateTime())
+		{
+			return {};
+		}
+		return row;
+	}
+
+	std::optional<std::string> user_db::mint_claim_token(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		if(!m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
+		{
+			return std::nullopt;
+		}
+
+		// One live claim link per account. Re-issuing is the password-reset
+		// path, and a reset that left the previous link working would not be
+		// much of a reset.
+		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		const auto raw    = random_token_hex();
+		auto       token  = std::make_unique<claim_token_record>();
+		token->token_hash = sha256_hex(raw);
+		token->user_id    = user_id;
+		token->expires_at = Wt::WDateTime::currentDateTime().addDays(claim_token_days);
+		m_dbo.add(std::move(token));
+
+		t.commit();
+		return raw;
+	}
+
+	std::optional<long long> user_db::claim_token_user(const std::string& raw_token)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto row = claim_row_locked(raw_token);
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return row->user_id;
+	}
+
+	claim_result user_db::redeem_claim(const std::string& raw_token, const std::string& password)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = claim_row_locked(raw_token);
+		if(!row)
+		{
+			return claim_result{claim_error::invalid_token, password_problem::none, 0};
+		}
+
+		const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+		if(!user)
+		{
+			// The account was deleted between minting and redemption.
+			return claim_result{claim_error::invalid_token, password_problem::none, 0};
+		}
+
+		if(const auto problem = check_password(password, user->username); problem != password_problem::none)
+		{
+			// Deliberately before the token is consumed: a member who types a
+			// too-short password must be able to try again on the same link.
+			return claim_result{claim_error::weak_password, problem, 0};
+		}
+
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+		user.modify()->password_hash = bcrypt.compute(password, "");
+
+		const long long user_id = row->user_id;
+		row.remove();
+
+		record_event_locked(user_id, user_id, "claimed");
+
+		t.commit();
+		return claim_result{claim_error::none, password_problem::none, user_id};
+	}
+
+	bool user_db::has_usable_credential(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return false;
+		}
+
+		// One term today. When a second sign-in method lands, it adds a term
+		// here — and every "can this person sign in?" caller picks it up
+		// without changing.
+		return !user->password_hash.empty();
+	}
+
+	bool user_db::can_remove_credential(long long /*user_id*/)
+	{
+		// A password is the only credential that exists, so removing it would
+		// always leave the account unreachable. When a second method lands,
+		// this becomes "more than one credential is present" — and
+		// unset_password gets written behind it.
+		return false;
 	}
 } // namespace auth

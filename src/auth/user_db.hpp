@@ -8,11 +8,28 @@
 #include <string>
 #include <vector>
 
+#include "claim_token.hpp"
+#include "password_rules.hpp"
 #include "role.hpp"
 #include "session_data.hpp"
 
 namespace auth
 {
+	enum class claim_error
+	{
+		none,
+		invalid_token,
+		weak_password,
+	};
+
+	struct claim_result
+	{
+		claim_error      error{claim_error::none};
+		// Meaningful only when error == weak_password.
+		password_problem problem{password_problem::none};
+		long long        user_id{0};
+	};
+
 	struct user_entry
 	{
 		long long   id{0};
@@ -53,6 +70,34 @@ namespace auth
 		                                                         role               user_role,
 		                                                         long long          actor_id);
 
+		// Replaces any existing claim token for this user, so a re-issued link
+		// invalidates the previous one. nullopt if there is no such user.
+		std::optional<std::string> mint_claim_token(long long user_id);
+
+		// The user a valid, unexpired token belongs to. Does NOT consume it:
+		// the claim page calls this to decide whether to render its form, and
+		// opening a link without finishing must not burn it.
+		std::optional<long long> claim_token_user(const std::string& raw_token);
+
+		// Establish a password and consume the token. The token is consumed only
+		// on success — a rejected password leaves the link usable.
+		claim_result redeem_claim(const std::string& raw_token, const std::string& password);
+
+		// "Can this person sign in?" — the question every caller should ask
+		// instead of testing password_hash directly. Today it has one term.
+		// A second sign-in method adds a term here and nowhere else.
+		bool has_usable_credential(long long user_id);
+
+		// True when removing the password would still leave the account a way
+		// to sign in. With one credential type that is never true, so this
+		// returns false unconditionally and the UI offers no removal control.
+		//
+		// It is a real function rather than a disabled branch at the call site
+		// because that is what makes the second sign-in method additive:
+		// enabling removal means editing this body and implementing
+		// unset_password, not hunting for a suppressed condition in a widget.
+		bool can_remove_credential(long long user_id);
+
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
 		std::optional<user_entry> find_user_by_id(long long user_id);
@@ -69,6 +114,9 @@ namespace auth
 		void                      record_event_locked(long long          actor_id,
 		                                              long long          subject_id,
 		                                              const std::string& event_type);
+		// The unexpired claim row for a raw token, or an unset ptr. Assumes the
+		// caller holds a transaction.
+		Wt::Dbo::ptr<claim_token_record> claim_row_locked(const std::string& raw_token);
 
 		Wt::Dbo::Session m_dbo;
 	};

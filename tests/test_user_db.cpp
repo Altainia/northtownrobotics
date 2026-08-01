@@ -169,3 +169,134 @@ TEST_CASE("username uniqueness is enforced at the database layer, not just by cr
 
 	std::filesystem::remove(db_path);
 }
+
+TEST_CASE("has_usable_credential is false before claim and true after")
+{
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	// This is the function a second sign-in method extends. Today it has one
+	// term; when Google sign-in lands it gains "|| has_google_identity(id)".
+	CHECK_FALSE(db.has_usable_credential(created->user_id));
+
+	const auto result = db.redeem_claim(created->claim_token, "a-fine-passphrase");
+	REQUIRE(result.error == auth::claim_error::none);
+	CHECK(result.user_id == created->user_id);
+
+	CHECK(db.has_usable_credential(created->user_id));
+	CHECK(db.find_user("alice")->has_password);
+}
+
+TEST_CASE("removing a credential is refused while a password is the only one")
+{
+	// The guard is a real function, not a suppressed branch at the call site.
+	// That is what makes the second sign-in method additive: enabling removal
+	// means editing this body, not hunting for a disabled condition.
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	CHECK_FALSE(db.can_remove_credential(created->user_id));
+
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+	CHECK(db.has_usable_credential(created->user_id));
+	// Still false with a password set: it is the ONLY credential.
+	CHECK_FALSE(db.can_remove_credential(created->user_id));
+}
+
+TEST_CASE("a claim token is single use")
+{
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+
+	const auto again = db.redeem_claim(created->claim_token, "another-passphrase");
+	CHECK(again.error == auth::claim_error::invalid_token);
+}
+
+TEST_CASE("opening a claim link without finishing does not consume it")
+{
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	// The claim page calls this to decide whether to render the form. A member
+	// who opens the link, gets distracted, and comes back tomorrow must still
+	// be able to use it.
+	CHECK(db.claim_token_user(created->claim_token) == created->user_id);
+	CHECK(db.claim_token_user(created->claim_token) == created->user_id);
+
+	CHECK(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+}
+
+TEST_CASE("a rejected password does not consume the claim token either")
+{
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	const auto weak = db.redeem_claim(created->claim_token, "short");
+	CHECK(weak.error == auth::claim_error::weak_password);
+	CHECK(weak.problem == auth::password_problem::too_short);
+
+	// Still unclaimed, and still usable.
+	CHECK_FALSE(db.has_usable_credential(created->user_id));
+	CHECK(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+}
+
+TEST_CASE("the password policy applies at claim time")
+{
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	const auto contains = db.redeem_claim(created->claim_token, "alice-in-wonderland");
+	CHECK(contains.error == auth::claim_error::weak_password);
+	CHECK(contains.problem == auth::password_problem::contains_username);
+}
+
+TEST_CASE("an unknown claim token is refused")
+{
+	auth::user_db db{":memory:"};
+
+	const std::string not_a_token(64, 'a');
+	CHECK_FALSE(db.claim_token_user(not_a_token).has_value());
+	CHECK(db.redeem_claim(not_a_token, "a-fine-passphrase").error == auth::claim_error::invalid_token);
+
+	// Nothing is disclosed by shape either: an empty or malformed value takes
+	// the same path as a well-formed one that simply does not exist.
+	CHECK_FALSE(db.claim_token_user("").has_value());
+	CHECK(db.redeem_claim("nonsense", "a-fine-passphrase").error == auth::claim_error::invalid_token);
+}
+
+TEST_CASE("minting a fresh claim token replaces the previous one")
+{
+	auth::user_db db{":memory:"};
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	// This is the password-reset path: a coach mints a new link. The old one
+	// must stop working, or a leaked first link would outlive the reset.
+	const auto reminted = db.mint_claim_token(created->user_id);
+	REQUIRE(reminted.has_value());
+	CHECK(*reminted != created->claim_token);
+
+	CHECK_FALSE(db.claim_token_user(created->claim_token).has_value());
+	CHECK(db.claim_token_user(*reminted) == created->user_id);
+}
+
+TEST_CASE("minting a claim token for a missing user fails")
+{
+	auth::user_db db{":memory:"};
+	CHECK_FALSE(db.mint_claim_token(4242).has_value());
+}
