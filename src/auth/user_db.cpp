@@ -247,13 +247,15 @@ namespace auth
 		return static_cast<std::size_t>(m_dbo.find<user_record>().resultList().size());
 	}
 
-	std::size_t user_db::manager_count()
+	std::size_t user_db::manager_count_locked(long long excluding_user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-
 		std::size_t count = 0;
 		for(const auto& r: m_dbo.find<user_record>().resultList())
 		{
+			if(r.id() == excluding_user_id)
+			{
+				continue;
+			}
 			const auto parsed = role_from_string(r->role_name);
 			if(parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users))
 			{
@@ -261,6 +263,12 @@ namespace auth
 			}
 		}
 		return count;
+	}
+
+	std::size_t user_db::manager_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return manager_count_locked(0);
 	}
 
 	Wt::Dbo::ptr<claim_token_record> user_db::claim_row_locked(const std::string& raw_token)
@@ -511,5 +519,106 @@ namespace auth
 			row.remove();
 		}
 		t.commit();
+	}
+
+	admin_error user_db::change_role(long long user_id, role new_role, long long actor_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return admin_error::not_found;
+		}
+
+		const bool keeps_managing = can(capabilities_for(new_role), capability::manage_users);
+		// The guard is about how many managers remain, not about which role is
+		// being left: coach -> admin keeps the count and must be allowed.
+		if(!keeps_managing && manager_count_locked(user_id) == 0)
+		{
+			return admin_error::last_manager;
+		}
+
+		user.modify()->role_name = std::string{to_string(new_role)};
+		record_event_locked(actor_id, user_id, "role_changed");
+
+		t.commit();
+		return admin_error::none;
+	}
+
+	admin_error user_db::remove_user(long long user_id, long long actor_id)
+	{
+		// Checked before anything else: an admin who deletes themselves takes
+		// the site's last way in with them, and a member who wants to be gone
+		// asks a coach — the same path they already use for a photo or an
+		// alumni entry.
+		if(user_id == actor_id)
+		{
+			return admin_error::self_removal;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return admin_error::not_found;
+		}
+
+		const auto parsed = role_from_string(user->role_name);
+		const bool manages =
+		  parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users);
+		if(manages && manager_count_locked(user_id) == 0)
+		{
+			return admin_error::last_manager;
+		}
+
+		for(auto row: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		user.remove();
+
+		// Recorded after the removal and by id only. The trail keeps what was
+		// done; it deliberately keeps nothing about who it was done to.
+		record_event_locked(actor_id, user_id, "deleted");
+
+		t.commit();
+		return admin_error::none;
+	}
+
+	std::vector<auth_event_entry> user_db::events_for(long long subject_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		std::vector<auth_event_entry> out;
+		for(const auto& r:
+		    m_dbo.find<auth_event_record>().where("subject_id = ?").bind(subject_id).orderBy("id").resultList())
+		{
+			auth_event_entry entry;
+			entry.actor_id    = r->actor_id;
+			entry.subject_id  = r->subject_id;
+			entry.event_type  = r->event_type;
+			entry.occurred_at = r->occurred_at;
+			out.push_back(std::move(entry));
+		}
+		return out;
+	}
+
+	std::size_t user_db::session_token_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(m_dbo.find<session_token_record>().resultList().size());
+	}
+
+	std::size_t user_db::claim_token_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(m_dbo.find<claim_token_record>().resultList().size());
 	}
 } // namespace auth

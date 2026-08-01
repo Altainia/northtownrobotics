@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/Dbo/Session.h>
+#include <Wt/WDateTime.h>
 
 #include <cstddef>
 #include <expected>
@@ -63,6 +64,26 @@ namespace auth
 		long long   user_id{0};
 		// Raw, returned once, never stored. Hand it over out-of-band.
 		std::string claim_token;
+	};
+
+	enum class admin_error
+	{
+		none,
+		not_found,
+		// Removal is always someone else's act.
+		self_removal,
+		// Would leave nobody able to administer accounts.
+		last_manager,
+	};
+
+	// One administrative act. Actors and subjects are ids, never names, so a
+	// removed account leaves no trace of who it belonged to.
+	struct auth_event_entry
+	{
+		long long     actor_id{0};
+		long long     subject_id{0};
+		std::string   event_type;
+		Wt::WDateTime occurred_at;
 	};
 
 	// The only class that touches the auth tables.
@@ -140,6 +161,20 @@ namespace auth
 
 		int schema_version();
 
+		// ── Administration ────────────────────────────────────────────────────
+		admin_error change_role(long long user_id, role new_role, long long actor_id);
+
+		// Hard delete: the user row, its session tokens, and its claim tokens,
+		// in one transaction. auth_event rows survive and reference ids only.
+		admin_error remove_user(long long user_id, long long actor_id);
+
+		// Oldest first.
+		std::vector<auth_event_entry> events_for(long long subject_id);
+
+		// Present for tests and for operational inspection.
+		std::size_t session_token_count();
+		std::size_t claim_token_count();
+
 	private:
 		// Assumes the caller holds a transaction.
 		std::optional<user_entry> entry_from_id_locked(long long user_id);
@@ -151,6 +186,9 @@ namespace auth
 		Wt::Dbo::ptr<claim_token_record> claim_row_locked(const std::string& raw_token);
 		// Populate `out` from a user id. Assumes the caller holds a transaction.
 		bool fill_session_locked(long long user_id, session_data& out);
+		// How many accounts hold manage_users, ignoring `excluding_user_id`
+		// (pass 0 to count all). Assumes the caller holds a transaction.
+		std::size_t manager_count_locked(long long excluding_user_id);
 
 		Wt::Dbo::Session m_dbo;
 	};

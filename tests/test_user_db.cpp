@@ -571,3 +571,156 @@ TEST_CASE("an expired claim token is refused")
 	CHECK_FALSE(db.claim_token_user(*expired).has_value());
 	CHECK(db.redeem_claim(*expired, "a-fine-passphrase").error == auth::claim_error::invalid_token);
 }
+
+TEST_CASE("changing a role changes what the next session can do")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::student, "another-passphrase");
+
+	CHECK(db.change_role(id, auth::role::coach, admin_id) == auth::admin_error::none);
+
+	auth::session_data session;
+	REQUIRE(db.load_session(id, session));
+	CHECK(session.user_role == auth::role::coach);
+	CHECK(auth::can(session.capabilities, auth::capability::manage_users));
+}
+
+TEST_CASE("changing the role of a missing user fails")
+{
+	auth::user_db db{":memory:"};
+	CHECK(db.change_role(4242, auth::role::coach, 0) == auth::admin_error::not_found);
+}
+
+TEST_CASE("the last manage_users holder cannot be demoted")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+
+	// Demoting the only account that can administer accounts leaves the site
+	// with no way back in short of database surgery.
+	CHECK(db.change_role(admin_id, auth::role::mentor, admin_id) == auth::admin_error::last_manager);
+	CHECK(db.find_user("root")->user_role == auth::role::admin);
+
+	// With a second manager present it is allowed.
+	const auto coach_id = make_signed_up_user(db, "coach", "Coach", auth::role::coach, "another-passphrase");
+	CHECK(db.manager_count() == 2);
+	CHECK(db.change_role(admin_id, auth::role::mentor, coach_id) == auth::admin_error::none);
+	CHECK(db.manager_count() == 1);
+}
+
+TEST_CASE("promoting the last manager to another managing role is allowed")
+{
+	// The guard is about the COUNT of managers, not about the identity of the
+	// role. Coach -> admin keeps one manager and must not be refused.
+	auth::user_db db{":memory:"};
+	const auto    coach_id = make_signed_up_user(db, "coach", "Coach", auth::role::coach, "a-fine-passphrase");
+
+	CHECK(db.change_role(coach_id, auth::role::admin, coach_id) == auth::admin_error::none);
+	CHECK(db.find_user("coach")->user_role == auth::role::admin);
+}
+
+TEST_CASE("removing a user removes their tokens too")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::student, "another-passphrase");
+
+	const auto session_raw = db.create_session_token(id);
+	REQUIRE(db.mint_claim_token(id).has_value());
+	REQUIRE(db.session_token_count() == 1);
+	REQUIRE(db.claim_token_count() == 1);
+
+	CHECK(db.remove_user(id, admin_id) == auth::admin_error::none);
+
+	CHECK_FALSE(db.find_user("alice").has_value());
+	CHECK(db.session_token_count() == 0);
+	CHECK(db.claim_token_count() == 0);
+
+	// Their live session dies with them.
+	auth::session_data session;
+	CHECK_FALSE(db.verify_session_token(session_raw, session));
+}
+
+TEST_CASE("removal keeps the audit trail but not the name")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    id       = make_signed_up_user(db, "alice", "Alice Example", auth::role::student, "another-passphrase");
+
+	REQUIRE(db.remove_user(id, admin_id) == auth::admin_error::none);
+
+	// The history of what was done survives and still names the actor by id.
+	const auto events = db.events_for(id);
+	REQUIRE_FALSE(events.empty());
+	CHECK(events.back().event_type == "deleted");
+	CHECK(events.back().actor_id == admin_id);
+
+	// But nothing in it holds the removed person's name. This is the
+	// account-side half of the takedown guarantee the media manifest already
+	// makes for staff and alumni.
+	for(const auto& e: events)
+	{
+		CHECK(e.event_type.find("Alice") == std::string::npos);
+		CHECK(e.event_type.find("alice") == std::string::npos);
+	}
+	CHECK_FALSE(db.find_user_by_id(id).has_value());
+}
+
+TEST_CASE("a user cannot remove their own account")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::student, "another-passphrase");
+
+	// Removal is always someone else's act. That prevents an admin locking
+	// the site out, and it makes the path identical to the one a member
+	// already uses to ask for their photo or alumni entry to be removed.
+	CHECK(db.remove_user(id, id) == auth::admin_error::self_removal);
+	CHECK(db.find_user("alice").has_value());
+
+	CHECK(db.remove_user(admin_id, admin_id) == auth::admin_error::self_removal);
+	CHECK(db.find_user("root").has_value());
+}
+
+TEST_CASE("the last manage_users holder cannot be removed")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    coach_id = make_signed_up_user(db, "coach", "Coach", auth::role::coach, "another-passphrase");
+
+	CHECK(db.remove_user(admin_id, coach_id) == auth::admin_error::none);
+	CHECK(db.manager_count() == 1);
+
+	// Now `coach` is the only one left, and nobody else can remove them.
+	const auto other_id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "third-passphrase");
+	CHECK(db.remove_user(coach_id, other_id) == auth::admin_error::last_manager);
+	CHECK(db.find_user("coach").has_value());
+}
+
+TEST_CASE("removing a missing user fails")
+{
+	auth::user_db db{":memory:"};
+	CHECK(db.remove_user(4242, 1) == auth::admin_error::not_found);
+}
+
+TEST_CASE("the audit trail records creation, claim and role change in order")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+
+	const auto created = db.create_user("alice", "Alice", auth::role::student, admin_id);
+	REQUIRE(created.has_value());
+	REQUIRE(db.redeem_claim(created->claim_token, "another-passphrase").error == auth::claim_error::none);
+	REQUIRE(db.change_role(created->user_id, auth::role::mentor, admin_id) == auth::admin_error::none);
+
+	const auto events = db.events_for(created->user_id);
+	REQUIRE(events.size() == 3);
+	CHECK(events[0].event_type == "created");
+	CHECK(events[0].actor_id == admin_id);
+	CHECK(events[1].event_type == "claimed");
+	// A claim is the member's own act, so they are their own actor.
+	CHECK(events[1].actor_id == created->user_id);
+	CHECK(events[2].event_type == "role_changed");
+	CHECK(events[2].actor_id == admin_id);
+}
