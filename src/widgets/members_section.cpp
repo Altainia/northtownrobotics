@@ -20,11 +20,14 @@ namespace
 		  .count();
 	}
 
-	// One message for every sign-in failure. Distinguishing "no such user"
-	// from "wrong password" would hand out a list of real usernames, and
-	// naming the rate limiter would tell someone exactly how to pace around
-	// it. The dummy-hash path in user_db::authenticate makes the timing match
-	// too, so the two are indistinguishable in both channels.
+	// One message for every sign-in failure, and — because every path below
+	// that reaches it has just paid the same ~300ms bcrypt cost, including
+	// the rate-limited one via user_db::pay_authentication_cost() — one
+	// timing profile too. Distinguishing "no such user" from "wrong
+	// password" would hand out a list of real usernames; a fast response on
+	// the rate-limited path would hand out the exact moment the window
+	// reopens. Both are the same kind of leak, so both are closed the same
+	// way: pay the cost, then say the same thing.
 	constexpr auto signin_failure_message =
 	  "We could not sign you in. Check your username and password and try again.";
 } // namespace
@@ -32,14 +35,16 @@ namespace
 members_section::members_section(const section_entry&                    section,
                                  auth::user_db&                          users,
                                  auth::session_data&                     session,
-                                 contact::rate_limiter&                  login_limiter,
+                                 contact::rate_limiter&                  login_ip_limiter,
+                                 contact::rate_limiter&                  login_username_limiter,
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
                                  std::function<void()>                   on_signed_out):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
-  m_login_limiter{login_limiter},
+  m_login_ip_limiter{login_ip_limiter},
+  m_login_username_limiter{login_username_limiter},
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
   m_on_signed_out{std::move(on_signed_out)}
@@ -112,15 +117,30 @@ void members_section::build_signin_form()
 			summary->setFocus();
 		};
 
-		// Capped per-IP AND per-username, so guessing one account from many
-		// addresses is limited as well as many accounts from one address. Two
-		// key namespaces in one limiter rather than two limiter instances.
-		const auto now = now_ms();
-		if(!m_login_limiter.allow("ip:" + m_source_ip, now) ||
-		   !m_login_limiter.allow("user:" + typed_username, now))
+		// A blank field is invalid on its face — whoever submitted it already
+		// knows that, so failing fast here leaks nothing a timing attack could
+		// use. It also means a click with nothing typed does not spend either
+		// limiter's budget: contact_form_section.cpp establishes the house
+		// pattern of validating before consulting the limiter, for the same
+		// reason — a mistake should not cost someone their remaining attempts.
+		if(typed_username.empty() || typed_password.empty())
 		{
-			// Logged with the reason; shown without it.
+			fail();
+			return;
+		}
+
+		// Two limiter instances with two different caps (see
+		// render_context.hpp), so guessing one account from many addresses is
+		// limited as well as many accounts from one address.
+		const auto now = now_ms();
+		if(!m_login_ip_limiter.allow(m_source_ip, now) || !m_login_username_limiter.allow(typed_username, now))
+		{
+			// Logged with the reason; shown without it. Still pays
+			// authenticate()'s bcrypt cost via pay_authentication_cost() —
+			// see the comment on signin_failure_message for why an early
+			// return here would be its own kind of leak.
 			std::cerr << "auth: sign-in rate limit reached for " << m_source_ip << "\n";
+			m_users.pay_authentication_cost(typed_username, typed_password);
 			fail();
 			return;
 		}
@@ -198,7 +218,8 @@ void members_section::build_account_panel()
 std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,
                                                   auth::user_db&                          users,
                                                   auth::session_data&                     session,
-                                                  contact::rate_limiter&                  login_limiter,
+                                                  contact::rate_limiter&                  login_ip_limiter,
+                                                  contact::rate_limiter&                  login_username_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out)
@@ -206,7 +227,8 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	return std::make_unique<members_section>(section,
 	                                         users,
 	                                         session,
-	                                         login_limiter,
+	                                         login_ip_limiter,
+	                                         login_username_limiter,
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
 	                                         std::move(on_signed_out));

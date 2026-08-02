@@ -144,6 +144,17 @@ namespace auth
 		// indistinguishable to the caller AND take comparable time.
 		bool authenticate(const std::string& username, const std::string& password, session_data& out);
 
+		// Pays the same lookup-and-bcrypt-verify cost as a failed
+		// authenticate() call, without ever filling a session or revealing
+		// whether the password was actually correct. For a caller that has
+		// already decided to reject the attempt (the sign-in widget, once
+		// its rate limiter says no) but must not let that decision show up
+		// as a fast response: a plain early return there would make "the
+		// window is closed" answer in microseconds while every genuine
+		// failure pays bcrypt's ~300ms, and that gap is a stopwatch an
+		// attacker can read to learn exactly when to resume guessing.
+		void pay_authentication_cost(const std::string& username, const std::string& password);
+
 		// Fill a session for an already-authenticated user — the path a restored
 		// cookie takes. False if the user is gone.
 		bool load_session(long long user_id, session_data& out);

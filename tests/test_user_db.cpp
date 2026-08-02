@@ -541,6 +541,33 @@ TEST_CASE("an unknown username still pays the hashing cost")
 	CHECK(unknown_elapsed * 2 >= known_elapsed);
 }
 
+TEST_CASE("pay_authentication_cost takes comparable time to a failed authenticate() call")
+{
+	// The timing oracle this guards against: a caller that must reject an
+	// attempt for a reason unrelated to the password (the sign-in widget's
+	// rate limiter) but returns early anyway makes that rejection answer in
+	// microseconds while every other failure pays bcrypt's cost — and that
+	// gap tells an attacker exactly when the limiter's window reopens.
+	// pay_authentication_cost() exists so that caller can pay the same cost
+	// without ever establishing a session. Same loose bound and same
+	// reasoning as the test above: the gap an early return would leave is
+	// orders of magnitude, so 50% is nowhere near the noise.
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+
+	const auto start_authenticate = std::chrono::steady_clock::now();
+	db.authenticate("alice", "wrong-password-here", session);
+	const auto authenticate_elapsed = std::chrono::steady_clock::now() - start_authenticate;
+
+	const auto start_paid = std::chrono::steady_clock::now();
+	db.pay_authentication_cost("alice", "wrong-password-here");
+	const auto paid_elapsed = std::chrono::steady_clock::now() - start_paid;
+
+	CHECK(paid_elapsed * 2 >= authenticate_elapsed);
+}
+
 TEST_CASE("load_session fills a session without checking a password")
 {
 	// The path a restored cookie takes: the token was already verified, so

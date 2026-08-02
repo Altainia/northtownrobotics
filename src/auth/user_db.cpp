@@ -552,6 +552,38 @@ namespace auth
 		return fill_session_locked(user.id(), out);
 	}
 
+	// Deliberately duplicates authenticate()'s lookup-and-verify rather than
+	// sharing it: this function's only job is to spend the same time, and
+	// keeping the two independent means a future change to authenticate()'s
+	// cost profile has to be mirrored here on purpose rather than silently
+	// diverging (or silently coupling the two in a way that risks a session
+	// leaking out of this path). See the declaration in user_db.hpp for why
+	// it exists at all.
+	void user_db::pay_authentication_cost(const std::string& username, const std::string& password)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto                        user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+
+		if(!user || user->password_hash.empty())
+		{
+			(void)bcrypt.verify(password, "", dummy_password_hash());
+			return;
+		}
+
+		try
+		{
+			(void)bcrypt.verify(password, "", user->password_hash);
+		}
+		catch(const Wt::WException&)
+		{
+			// The same corrupted-hash possibility authenticate() guards
+			// against. Nothing to report here: this call's result is never
+			// looked at, only its cost.
+		}
+	}
+
 	bool user_db::load_session(long long user_id, session_data& out)
 	{
 		Wt::Dbo::Transaction t{m_dbo};

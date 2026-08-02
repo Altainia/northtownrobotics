@@ -1,9 +1,11 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WEvent.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WText.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -70,6 +72,33 @@ namespace
 		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
 		return created->user_id;
 	}
+
+	// Types into a rendered field. The widget only exposes ids, not the
+	// form_field handles it built them from, so tests reach controls the
+	// same way a screen reader or the DOM would: by id.
+	void type_into(Wt::WWidget* root, const std::string& id, const std::string& text)
+	{
+		auto* const control = dynamic_cast<Wt::WLineEdit*>(find_by_id(root, id));
+		REQUIRE(control != nullptr);
+		control->setText(Wt::WString::fromUTF8(text));
+	}
+
+	// Fires the connected click handler exactly as Task 12's tests do:
+	// WTestEnvironment gives the click handlers something to run against
+	// without a real browser round trip.
+	void click(Wt::WWidget* root, const std::string& style_class)
+	{
+		auto* const button = dynamic_cast<Wt::WPushButton*>(find_by_style_class(root, style_class));
+		REQUIRE(button != nullptr);
+		button->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	std::string summary_text(Wt::WWidget* root)
+	{
+		auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(root, "signin-summary"));
+		REQUIRE(summary != nullptr);
+		return summary->text().toUTF8();
+	}
 } // namespace
 
 TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
@@ -79,10 +108,11 @@ TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
 
 	auth::user_db         db{":memory:"};
 	auth::session_data    session;
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	REQUIRE(find_by_id(widget.get(), "signin-username") != nullptr);
 	REQUIRE(find_by_id(widget.get(), "signin-password") != nullptr);
@@ -98,10 +128,11 @@ TEST_CASE("the password field is a password input, not a text input")
 
 	auth::user_db         db{":memory:"};
 	auth::session_data    session;
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	auto* const password = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "signin-password"));
 	REQUIRE(password != nullptr);
@@ -116,10 +147,11 @@ TEST_CASE("both sign-in controls have real labels bound to them")
 
 	auth::user_db         db{":memory:"};
 	auth::session_data    session;
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	for(const auto* const id: {"signin-username", "signin-password"})
 	{
@@ -140,14 +172,15 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 	Wt::WApplication           app{env};
 
 	auth::user_db         db{":memory:"};
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
 	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
@@ -163,14 +196,15 @@ TEST_CASE("the account panel lists sign-in methods")
 	Wt::WApplication           app{env};
 
 	auth::user_db         db{":memory:"};
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	REQUIRE(find_by_style_class(widget.get(), "signin-methods") != nullptr);
 }
@@ -184,14 +218,15 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 	Wt::WApplication           app{env};
 
 	auth::user_db         db{":memory:"};
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	CHECK(find_by_style_class(widget.get(), "remove-credential") == nullptr);
 }
@@ -202,7 +237,8 @@ TEST_CASE("the admin user list appears only for a session holding manage_users")
 	Wt::WApplication           app{env};
 
 	auth::user_db         db{":memory:"};
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
 	make_signed_up_user(db, "coach", auth::role::coach, "another-passphrase");
 
@@ -211,13 +247,13 @@ TEST_CASE("the admin user list appears only for a session holding manage_users")
 	auth::session_data student;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", student));
 	const auto student_view = make_members_section(
-	  members_gate_section(), db, student, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, student, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 	CHECK(find_by_style_class(student_view.get(), "user-admin") == nullptr);
 
 	auth::session_data coach;
 	REQUIRE(db.authenticate("coach", "another-passphrase", coach));
 	const auto coach_view = make_members_section(
-	  members_gate_section(), db, coach, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, coach, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 	CHECK(find_by_style_class(coach_view.get(), "user-admin") != nullptr);
 }
 
@@ -230,14 +266,47 @@ TEST_CASE("a mentor sees no admin user list")
 	Wt::WApplication           app{env};
 
 	auth::user_db         db{":memory:"};
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 	make_signed_up_user(db, "mentor", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
 	REQUIRE(db.authenticate("mentor", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
+}
+
+TEST_CASE("a session holding no capabilities sees no admin list, even with the coach role")
+{
+	// The "the admin user list appears only for a session holding
+	// manage_users" case above proves nothing on its own: capabilities_for()
+	// always grants manage_users to a coach, so a widget that checked
+	// `user_role == role::coach || user_role == role::admin` directly would
+	// pass every case in this file identically to one that checks
+	// capabilities. Hand-building a session with the role set but the
+	// capability cleared is the only way from out here to tell those two
+	// implementations apart, which is what "checked the role directly"
+	// actually means.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	auth::session_data session;
+	session.logged_in    = true;
+	session.user_id      = 1;
+	session.username     = "coach";
+	session.display_name = "Coach";
+	session.user_role    = auth::role::coach;
+	session.capabilities = 0; // deliberately cleared, unlike a real coach session
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
 }
@@ -249,10 +318,11 @@ TEST_CASE("the sign-in form has an error summary that starts hidden")
 
 	auth::user_db         db{":memory:"};
 	auth::session_data    session;
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	auto* const summary = find_by_id(widget.get(), "signin-summary");
 	REQUIRE(summary != nullptr);
@@ -272,14 +342,287 @@ TEST_CASE("the gate is not a nested form element")
 
 	auth::user_db         db{":memory:"};
 	auth::session_data    session;
-	contact::rate_limiter limiter{10};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	auto* const form = find_by_style_class(widget.get(), "members-form");
 	REQUIRE(form != nullptr);
 	auto* const container = dynamic_cast<Wt::WContainerWidget*>(form);
 	REQUIRE(container != nullptr);
 	CHECK(container->htmlTagName() != "form");
+}
+
+// ── Click handler behaviour ──────────────────────────────────────────────
+//
+// Everything above only constructs the widget; nothing exercises the
+// clicked() handler that actually decides whether someone gets in. The two
+// properties the members-gate commit advertises — one message for every
+// failure cause, and per-IP-plus-per-username limiting — are asserted here.
+
+TEST_CASE("every sign-in failure cause produces the identical message")
+{
+	// Unknown user, wrong password, unclaimed account, and a spent rate
+	// limit are different causes, but a screen reader user (and an
+	// attacker) must not be able to tell them apart. Each scenario below
+	// runs against its own fresh db/session/limiters so one cause cannot
+	// contaminate the next.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	std::string unknown_user_message;
+	{
+		auth::user_db         db{":memory:"};
+		auth::session_data    session;
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		const auto            widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "ghost");
+		type_into(widget.get(), "signin-password", "does-not-matter");
+		click(widget.get(), "button-primary");
+		unknown_user_message = summary_text(widget.get());
+	}
+
+	std::string wrong_password_message;
+	{
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+		auth::session_data session;
+		const auto          widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.11", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "alice");
+		type_into(widget.get(), "signin-password", "not-the-right-passphrase");
+		click(widget.get(), "button-primary");
+		wrong_password_message = summary_text(widget.get());
+	}
+
+	std::string unclaimed_account_message;
+	{
+		auth::user_db db{":memory:"};
+		// Created but never claimed: has_password is false.
+		REQUIRE(db.create_user("bob", "Bob", auth::role::student, 0).has_value());
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		auth::session_data    session;
+		const auto            widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.12", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "bob");
+		type_into(widget.get(), "signin-password", "anything-at-all");
+		click(widget.get(), "button-primary");
+		unclaimed_account_message = summary_text(widget.get());
+	}
+
+	std::string rate_limited_message;
+	{
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{1}; // spent by the first click below
+		contact::rate_limiter username_limiter{10};
+		make_signed_up_user(db, "carol", auth::role::student, "a-fine-passphrase");
+		auth::session_data session;
+		const auto          widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.13", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "carol");
+		type_into(widget.get(), "signin-password", "wrong-on-purpose");
+		click(widget.get(), "button-primary"); // spends the one allowed ip attempt
+		type_into(widget.get(), "signin-username", "carol");
+		type_into(widget.get(), "signin-password", "a-fine-passphrase"); // correct, but blocked
+		click(widget.get(), "button-primary");
+		rate_limited_message = summary_text(widget.get());
+		// Confirms the limiter, not the password, is what failed this click.
+		CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+	}
+
+	CHECK_FALSE(unknown_user_message.empty());
+	CHECK(unknown_user_message == wrong_password_message);
+	CHECK(unknown_user_message == unclaimed_account_message);
+	CHECK(unknown_user_message == rate_limited_message);
+}
+
+TEST_CASE("a successful sign-in swaps to the account panel and populates the session")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	std::string        received_token;
+	const auto          widget = make_members_section(
+	  members_gate_section(),
+	  db,
+	  session,
+	  ip_limiter,
+	  username_limiter,
+	  "203.0.113.10",
+	  [&](const std::string& token) { received_token = token; },
+	  [] {});
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+
+	CHECK(find_by_style_class(widget.get(), "account-panel") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
+	CHECK(session.logged_in);
+	CHECK(session.username == "alice");
+	CHECK_FALSE(received_token.empty());
+}
+
+TEST_CASE("signing out clears the session and returns the sign-in form")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+
+	bool       signed_out_called = false;
+	const auto widget            = make_members_section(
+	  members_gate_section(),
+	  db,
+	  session,
+	  ip_limiter,
+	  username_limiter,
+	  "203.0.113.10",
+	  [](const std::string&) {},
+	  [&] { signed_out_called = true; });
+
+	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
+	click(widget.get(), "button-secondary");
+
+	CHECK(signed_out_called);
+	CHECK_FALSE(session.logged_in);
+	CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+	CHECK(find_by_id(widget.get(), "signin-username") != nullptr);
+}
+
+TEST_CASE("focus lands on the error summary after a failed sign-in attempt")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	type_into(widget.get(), "signin-username", "ghost");
+	type_into(widget.get(), "signin-password", "does-not-matter");
+	click(widget.get(), "button-primary");
+
+	auto* const summary = find_by_id(widget.get(), "signin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->hasFocus());
+}
+
+TEST_CASE("the per-IP limiter blocks a further attempt from the same address")
+{
+	// A cap of 1 means one allowed attempt total for this address, then the
+	// limiter refuses forever (within the hour). The second click below uses
+	// the CORRECT password — if it still fails, something other than a wrong
+	// password stopped it, which is the ip limiter.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{1};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto          widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "wrong-on-purpose");
+	click(widget.get(), "button-primary"); // spends the one allowed ip attempt
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase"); // correct this time
+	click(widget.get(), "button-primary");
+
+	CHECK_FALSE(session.logged_in);
+	CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+}
+
+TEST_CASE("the per-username limiter blocks a further attempt from a different address")
+{
+	// Two widgets sharing the same limiter pair but different source_ip
+	// values, standing in for two different sign-in attempts from two
+	// addresses. If the second widget's CORRECT-password attempt still
+	// fails, the shared per-username key blocked it — proving the cap
+	// follows the account, not the address.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{1};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data first_session;
+	const auto          first_widget = make_members_section(
+	  members_gate_section(), db, first_session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	type_into(first_widget.get(), "signin-username", "alice");
+	type_into(first_widget.get(), "signin-password", "wrong-on-purpose");
+	click(first_widget.get(), "button-primary"); // spends the one allowed username attempt
+
+	auth::session_data second_session;
+	const auto          second_widget = make_members_section(
+	  members_gate_section(), db, second_session, ip_limiter, username_limiter, "198.51.100.20", [](const std::string&) {}, [] {});
+	type_into(second_widget.get(), "signin-username", "alice");
+	type_into(second_widget.get(), "signin-password", "a-fine-passphrase"); // correct, different address
+
+	click(second_widget.get(), "button-primary");
+
+	CHECK_FALSE(second_session.logged_in);
+	CHECK(find_by_style_class(second_widget.get(), "account-panel") == nullptr);
+}
+
+TEST_CASE("a click with both fields blank does not spend either limiter's budget")
+{
+	// contact_form_section.cpp establishes the pattern: validate before
+	// consulting the limiter. A cap of 1 on each limiter means a single
+	// genuine attempt is still available after any number of blank clicks.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{1};
+	contact::rate_limiter username_limiter{1};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto          widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	// Three blank clicks. None of these should touch the limiters.
+	for(int i = 0; i < 3; ++i)
+	{
+		click(widget.get(), "button-primary");
+	}
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+
+	CHECK(session.logged_in);
+	CHECK(find_by_style_class(widget.get(), "account-panel") != nullptr);
 }

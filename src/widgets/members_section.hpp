@@ -26,7 +26,8 @@ public:
 	members_section(const section_entry&                      section,
 	                auth::user_db&                            users,
 	                auth::session_data&                       session,
-	                contact::rate_limiter&                    login_limiter,
+	                contact::rate_limiter&                    login_ip_limiter,
+	                contact::rate_limiter&                    login_username_limiter,
 	                std::string                               source_ip,
 	                std::function<void(const std::string&)>   on_signed_in,
 	                std::function<void()>                     on_signed_out);
@@ -41,7 +42,8 @@ private:
 	std::string                             m_heading;
 	auth::user_db&                          m_users;
 	auth::session_data&                     m_session;
-	contact::rate_limiter&                  m_login_limiter;
+	contact::rate_limiter&                  m_login_ip_limiter;
+	contact::rate_limiter&                  m_login_username_limiter;
 	std::string                             m_source_ip;
 	std::function<void(const std::string&)> m_on_signed_in;
 	std::function<void()>                   m_on_signed_out;
@@ -51,7 +53,8 @@ private:
 std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,
                                                   auth::user_db&                          users,
                                                   auth::session_data&                     session,
-                                                  contact::rate_limiter&                  login_limiter,
+                                                  contact::rate_limiter&                  login_ip_limiter,
+                                                  contact::rate_limiter&                  login_username_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out);

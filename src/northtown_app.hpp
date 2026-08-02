@@ -26,9 +26,11 @@ private:
 	std::string                    m_source_ip;
 	site_shell*                    m_shell{nullptr};
 
-	// Sign-in attempts, capped per-IP and per-username. Shared across sessions
+	// Sign-in attempts, capped per-IP and per-username with two different
+	// thresholds (see render_context.hpp for why). Shared across sessions
 	// for the same reason the contact limiter is.
-	static contact::rate_limiter&  shared_login_limiter();
+	static contact::rate_limiter&  shared_login_ip_limiter();
+	static contact::rate_limiter&  shared_login_username_limiter();
 	// Built fresh per render so it always reflects the current session.
 	render_context                 make_render_context();
 

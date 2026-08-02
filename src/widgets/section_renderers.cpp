@@ -169,7 +169,8 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		return make_members_section(section,
 		                            ctx.users,
 		                            ctx.session,
-		                            ctx.login_limiter,
+		                            ctx.login_ip_limiter,
+		                            ctx.login_username_limiter,
 		                            ctx.source_ip,
 		                            ctx.on_signed_in,
 		                            ctx.on_signed_out);

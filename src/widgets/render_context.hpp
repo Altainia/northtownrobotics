@@ -29,7 +29,14 @@ struct render_context
 	// The viewer's session. Mutable because signing in and out through the
 	// members gate updates it in place.
 	auth::session_data&     session;
-	contact::rate_limiter&  login_limiter;
+	// Sign-in attempts: two limiter instances, not one with two key
+	// namespaces, because the two caps are not the same size. Per-IP is a
+	// flood guard — this site's users are a school behind NAT, so one
+	// address is the normal case for forty people, and a tight shared
+	// budget would lock out classmates over routine typos. Per-username is
+	// what actually stops password guessing, so it stays tight.
+	contact::rate_limiter&  login_ip_limiter;
+	contact::rate_limiter&  login_username_limiter;
 	std::string             source_ip;
 
 	// Called with the raw session token when a sign-in succeeds, so the

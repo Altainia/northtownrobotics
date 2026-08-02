@@ -18,9 +18,21 @@ namespace
 		return limiter;
 	}
 
-	// Sign-in attempts. A separate limiter from the contact form's: different
-	// cap, and mixing them would let contact spam lock out sign-in.
-	contact::rate_limiter& shared_login_limiter_impl()
+	// Sign-in attempts, per IP address. A flood cap rather than the real
+	// defense: this site's users are a school behind NAT, so one address is
+	// the normal case for forty people on the same sign-in page, and a tight
+	// shared budget would lock out classmates over routine typos. Separate
+	// from the contact form's limiter: different cap, and mixing them would
+	// let contact spam lock out sign-in.
+	contact::rate_limiter& shared_login_ip_limiter_impl()
+	{
+		static contact::rate_limiter limiter{100};
+		return limiter;
+	}
+
+	// Sign-in attempts, per username. This is the cap that actually stops
+	// password guessing, so — unlike the per-IP cap above — it stays tight.
+	contact::rate_limiter& shared_login_username_limiter_impl()
 	{
 		static contact::rate_limiter limiter{10};
 		return limiter;
@@ -82,9 +94,14 @@ void northtown_app::show_page(const page_entry& page)
 	m_shell->content()->addNew<content_page>(page, make_render_context());
 }
 
-contact::rate_limiter& northtown_app::shared_login_limiter()
+contact::rate_limiter& northtown_app::shared_login_ip_limiter()
 {
-	return shared_login_limiter_impl();
+	return shared_login_ip_limiter_impl();
+}
+
+contact::rate_limiter& northtown_app::shared_login_username_limiter()
+{
+	return shared_login_username_limiter_impl();
 }
 
 render_context northtown_app::make_render_context()
@@ -95,7 +112,8 @@ render_context northtown_app::make_render_context()
 	                      shared_limiter(),
 	                      *m_users,
 	                      m_session,
-	                      shared_login_limiter(),
+	                      shared_login_ip_limiter(),
+	                      shared_login_username_limiter(),
 	                      m_source_ip,
 	                      [](const std::string&) {},
 	                      [] {}};
