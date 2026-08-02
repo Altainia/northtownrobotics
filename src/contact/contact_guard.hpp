@@ -70,9 +70,20 @@ namespace contact
 		// Thread-safe.
 		bool allow(const std::string& ip, long long now_ms);
 
+		// How many distinct keys are currently tracked. Present so the eviction
+		// below is testable — an unbounded map is invisible from allow() alone.
+		std::size_t tracked_keys() const;
+
 	private:
+		// Drop keys whose attempts have all aged out. Runs at most once an hour,
+		// so the O(n) pass is amortised to nothing; without it the map grows by
+		// one entry per distinct address and never shrinks, and this process is
+		// meant to run for months. Assumes the caller holds the lock.
+		void sweep_locked(long long now_ms);
+
 		int                                                    m_max_per_hour;
-		std::mutex                                             m_mutex;
+		mutable std::mutex                                     m_mutex;
+		long long                                              m_last_sweep_ms{0};
 		std::unordered_map<std::string, std::deque<long long>> m_attempts;
 	};
 } // namespace contact
