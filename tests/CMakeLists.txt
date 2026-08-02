@@ -218,3 +218,18 @@ add_executable(test_user_db test_user_db.cpp
 target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_user_db)
+
+# test_members_section — which controls render for which session. A rendering
+# bug in this widget is an authorization bug, so it is pinned at unit level
+# rather than left to the e2e suite.
+add_executable(test_members_section test_members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_members_section)

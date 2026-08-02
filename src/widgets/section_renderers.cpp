@@ -9,6 +9,7 @@
 #include "asset_image.hpp"
 #include "contact_form_section.hpp"
 #include "content/markdown.hpp"
+#include "members_section.hpp"
 #include "schedule_section.hpp"
 #include "sponsors_section.hpp"
 #include "staff_section.hpp"
@@ -160,6 +161,18 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	if(section.type == "contact_form")
 	{
 		return make_contact_form_section(section, ctx.contact_store, ctx.contact_limiter, ctx.source_ip);
+	}
+	if(section.type == "members_gate")
+	{
+		// Copies source_ip and the callbacks: ctx is a stack temporary that is
+		// gone by the time a click handler runs.
+		return make_members_section(section,
+		                            ctx.users,
+		                            ctx.session,
+		                            ctx.login_limiter,
+		                            ctx.source_ip,
+		                            ctx.on_signed_in,
+		                            ctx.on_signed_out);
 	}
 
 	std::cerr << "content: unknown section type '" << section.type << "' on page_id " << section.page_id << "\n";

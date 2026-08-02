@@ -168,9 +168,8 @@
       "meta_description": "NEEDS-INPUT: no meta description is published for this page on the live site",
       "sections": [
         {
-          "type": "text",
-          "heading": "",
-          "body": "Member accounts are coming soon."
+          "type": "members_gate",
+          "heading": ""
         }
       ]
     },
