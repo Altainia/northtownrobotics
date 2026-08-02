@@ -1,0 +1,78 @@
+#include "form_field.hpp"
+
+#include <Wt/WLabel.h>
+
+form_field add_form_field(Wt::WContainerWidget*            parent,
+                          const std::string&               id,
+                          const std::string&               label_text,
+                          std::unique_ptr<Wt::WFormWidget> control,
+                          bool                             required)
+{
+	auto* const group = parent->addNew<Wt::WContainerWidget>();
+	group->setStyleClass("field");
+
+	// WLabel is not a container (it derives from WInteractWidget, not
+	// WContainerWidget), so the "(required)" marker cannot be a child widget.
+	// It is embedded in the label's own text instead, relying on WLabel's
+	// default XHTML text format; label_text is always a caller's hard-coded
+	// string, never user input, so that is safe.
+	auto* const label = group->addNew<Wt::WLabel>(label_text);
+
+	auto* const widget = group->addWidget(std::move(control));
+	widget->setId(id);
+	label->setBuddy(widget);
+
+	if(required)
+	{
+		widget->setAttributeValue("required", "required");
+		label->setText(Wt::WString::fromUTF8(label_text + " <span class=\"field-required\">(required)</span>"));
+	}
+
+	auto* const error = group->addNew<Wt::WText>("");
+	error->setId(id + "-error");
+	error->setInline(false);
+	error->setStyleClass("field-error");
+	widget->setAttributeValue("aria-describedby", id + "-error");
+
+	return form_field{widget, error};
+}
+
+Wt::WText* add_error_summary(Wt::WContainerWidget* parent, const std::string& id)
+{
+	auto* const summary = parent->addNew<Wt::WText>("");
+	summary->setId(id);
+	summary->setInline(false);
+	summary->setStyleClass("form-summary");
+	// tabindex=-1 makes it programmatically focusable without putting it in
+	// the tab order; role=alert makes the text announced when it appears.
+	summary->setAttributeValue("tabindex", "-1");
+	summary->setAttributeValue("role", "alert");
+	summary->hide();
+	return summary;
+}
+
+Wt::WText* add_live_region(Wt::WContainerWidget* parent)
+{
+	auto* const live = parent->addNew<Wt::WText>("");
+	live->setInline(false);
+	live->setStyleClass("form-success");
+	live->setAttributeValue("role", "status");
+	live->setAttributeValue("aria-live", "polite");
+	return live;
+}
+
+void clear_field_error(const form_field& field)
+{
+	field.error->setText("");
+	field.control->removeStyleClass("has-error");
+	field.control->setAttributeValue("aria-invalid", "");
+}
+
+void set_field_error(const form_field& field, const std::string& message)
+{
+	// Text, a style class AND aria-invalid: the style class alone would be a
+	// colour-only signal, which is exactly what WCAG 1.4.1 forbids.
+	field.error->setText(message);
+	field.control->addStyleClass("has-error");
+	field.control->setAttributeValue("aria-invalid", "true");
+}

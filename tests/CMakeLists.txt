@@ -186,6 +186,7 @@ catch_discover_tests(test_contact_db)
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
