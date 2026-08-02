@@ -17,12 +17,21 @@ namespace
 		static contact::rate_limiter limiter{contact::limits{}.max_per_ip_per_hour};
 		return limiter;
 	}
+
+	// Sign-in attempts. A separate limiter from the contact form's: different
+	// cap, and mixing them would let contact spam lock out sign-in.
+	contact::rate_limiter& shared_login_limiter_impl()
+	{
+		static contact::rate_limiter limiter{10};
+		return limiter;
+	}
 } // namespace
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path): Wt::WApplication{env},
                                                                                        m_content{std::make_unique<content_db>(db_path)},
                                                                                        m_media{std::make_unique<media_db>(db_path)},
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
+                                                                                       m_users{std::make_unique<auth::user_db>(db_path)},
                                                                                        m_source_ip{env.clientAddress()}
 {
 	setTitle("Northtown Robotics");
@@ -70,7 +79,26 @@ void northtown_app::show_page(const page_entry& page)
 	// must be reset after any earlier 404 or the status would stick.
 	setInternalPathValid(true);
 	m_shell->set_active(page.slug);
-	m_shell->content()->addNew<content_page>(page, *m_content, *m_media, *m_contact, shared_limiter(), m_source_ip);
+	m_shell->content()->addNew<content_page>(page, make_render_context());
+}
+
+contact::rate_limiter& northtown_app::shared_login_limiter()
+{
+	return shared_login_limiter_impl();
+}
+
+render_context northtown_app::make_render_context()
+{
+	return render_context{*m_content,
+	                      *m_media,
+	                      *m_contact,
+	                      shared_limiter(),
+	                      *m_users,
+	                      m_session,
+	                      shared_login_limiter(),
+	                      m_source_ip,
+	                      [](const std::string&) {},
+	                      [] {}};
 }
 
 void northtown_app::show_not_found()

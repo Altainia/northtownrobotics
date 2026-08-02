@@ -4,12 +4,7 @@
 
 #include "widgets/section_renderers.hpp"
 
-content_page::content_page(const page_entry&      page,
-                           content_db&            content,
-                           media_db&              media,
-                           contact_db&            contact_store,
-                           contact::rate_limiter& limiter,
-                           const std::string&     source_ip)
+content_page::content_page(const page_entry& page, const render_context& ctx)
 {
 	// Exactly one h1 per page, and it is the page title.
 	auto* const heading = addNew<Wt::WText>(page.title);
@@ -17,9 +12,9 @@ content_page::content_page(const page_entry&      page,
 	heading->setHtmlTagName("h1");
 	heading->setStyleClass("page-title");
 
-	for(const auto& section: content.load_sections(page.id))
+	for(const auto& section: ctx.content.load_sections(page.id))
 	{
-		if(auto widget = render_section(section, content, media, contact_store, limiter, source_ip); widget)
+		if(auto widget = render_section(section, ctx); widget)
 		{
 			addWidget(std::move(widget));
 		}

@@ -5,9 +5,11 @@
 #include <memory>
 #include <string>
 
+#include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "content/content_db.hpp"
 #include "media/media_db.hpp"
+#include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
 
 class northtown_app: public Wt::WApplication
@@ -16,11 +18,19 @@ public:
 	northtown_app(const Wt::WEnvironment& env, const std::string& db_path);
 
 private:
-	std::unique_ptr<content_db> m_content;
-	std::unique_ptr<media_db>   m_media;
-	std::unique_ptr<contact_db> m_contact;
-	std::string                 m_source_ip;
-	site_shell*                 m_shell{nullptr};
+	std::unique_ptr<content_db>    m_content;
+	std::unique_ptr<media_db>      m_media;
+	std::unique_ptr<contact_db>    m_contact;
+	std::unique_ptr<auth::user_db> m_users;
+	auth::session_data             m_session;
+	std::string                    m_source_ip;
+	site_shell*                    m_shell{nullptr};
+
+	// Sign-in attempts, capped per-IP and per-username. Shared across sessions
+	// for the same reason the contact limiter is.
+	static contact::rate_limiter&  shared_login_limiter();
+	// Built fresh per render so it always reflects the current session.
+	render_context                 make_render_context();
 
 	void handle_path(const std::string& path);
 	void show_page(const page_entry& page);
