@@ -202,6 +202,14 @@ namespace auth
 		// without a user row to look up. Assumes the caller holds a
 		// transaction.
 		bool actor_is_permitted_locked(long long actor_id);
+		// `actor_id`'s own capability set, or nullopt if the actor cannot be
+		// resolved (unknown, removed, or an unparseable role) -- an empty
+		// set is a legitimate answer (e.g. a student) and must not be
+		// confused with "no such actor". Callers must special-case
+		// actor_id == 0 (the system) themselves: it has no row and
+		// therefore no capability ceiling of its own. Assumes the caller
+		// holds a transaction.
+		std::optional<capability_set> actor_capabilities_locked(long long actor_id);
 
 		Wt::Dbo::Session  m_dbo;
 		// Non-owning: m_dbo owns the real connection via setConnection(). Lets

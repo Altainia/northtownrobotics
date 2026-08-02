@@ -325,6 +325,26 @@ namespace auth
 		return manager_count_locked(0);
 	}
 
+	std::optional<capability_set> user_db::actor_capabilities_locked(long long actor_id)
+	{
+		const auto actor = m_dbo.find<user_record>().where("id = ?").bind(actor_id).resultValue();
+		if(!actor)
+		{
+			// An unknown or already-removed actor: nullopt, not an empty set.
+			// An empty set is what a real, resolvable actor with no
+			// capabilities (e.g. a student) has, and the two must not read
+			// the same to a caller.
+			return std::nullopt;
+		}
+
+		const auto parsed = role_from_string(actor->role_name);
+		if(!parsed.has_value())
+		{
+			return std::nullopt;
+		}
+		return capabilities_for(*parsed);
+	}
+
 	bool user_db::actor_is_permitted_locked(long long actor_id)
 	{
 		// 0 is the system — --create-admin, and create_user's own actor_id
@@ -335,16 +355,8 @@ namespace auth
 			return true;
 		}
 
-		const auto actor = m_dbo.find<user_record>().where("id = ?").bind(actor_id).resultValue();
-		if(!actor)
-		{
-			// An unknown or already-removed actor is refused, not coerced
-			// into either permission state.
-			return false;
-		}
-
-		const auto parsed = role_from_string(actor->role_name);
-		return parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users);
+		const auto caps = actor_capabilities_locked(actor_id);
+		return caps.has_value() && can(*caps, capability::manage_users);
 	}
 
 	Wt::Dbo::ptr<claim_token_record> user_db::claim_row_locked(const std::string& raw_token)
@@ -613,9 +625,32 @@ namespace auth
 			return admin_error::not_found;
 		}
 
-		if(!actor_is_permitted_locked(actor_id))
+		// The system (actor_id == 0, --create-admin's convention) has no row
+		// and therefore no capability ceiling of its own, so it is exempt
+		// from both checks below.
+		if(actor_id != 0)
 		{
-			return admin_error::not_permitted;
+			const auto actor_caps = actor_capabilities_locked(actor_id);
+			if(!actor_caps.has_value() || !can(*actor_caps, capability::manage_users))
+			{
+				return admin_error::not_permitted;
+			}
+
+			// An actor may not hand the target a capability they do not
+			// themselves hold. Capability-based, like the check above and
+			// the last-manager guard below, so no role identity is
+			// inspected here either. Same not_permitted as the check above:
+			// a distinct code would tell the caller which of the two fired,
+			// and it should not be able to. This is completely inert while
+			// manage_users is the only capability in the system -- every
+			// role that can act already holds exactly what it can grant,
+			// so coach -> admin is unaffected -- and starts refusing the
+			// day a second capability makes coach and admin diverge.
+			const auto new_caps = capabilities_for(new_role);
+			if((new_caps & ~*actor_caps) != 0)
+			{
+				return admin_error::not_permitted;
+			}
 		}
 
 		const bool keeps_managing = can(capabilities_for(new_role), capability::manage_users);

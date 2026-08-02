@@ -894,3 +894,71 @@ TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
 
 	std::filesystem::remove(db_path);
 }
+
+TEST_CASE("change_role can only grant capabilities the actor already holds")
+{
+	// This protects against an actor handing out authority they don't
+	// themselves have -- change_role must refuse whenever the target role
+	// would carry a capability bit the actor's own role lacks.
+	//
+	// With exactly one capability defined today (manage_users), there is no
+	// pair in auth::all_roles where that rule actually bites: coach and
+	// admin hold identical capability sets, and every other role holds
+	// none. So this cannot be demonstrated refusing anything real yet --
+	// that is expected, not a gap in this test. What makes it worth having
+	// now is that the expected outcome below is computed from
+	// capabilities_for(), the same source of truth capabilities_for() will
+	// grow in sub-project 3: the day admin gains a capability coach lacks,
+	// this test starts requiring a refusal for that pair with no edit here.
+	for(const auto actor_role: auth::all_roles)
+	{
+		for(const auto target_role: auth::all_roles)
+		{
+			INFO("actor role: " << auth::role_label(actor_role) << ", target role: " << auth::role_label(target_role));
+
+			auth::user_db db{":memory:"};
+
+			// create_user(), not make_signed_up_user(): change_role never
+			// looks at credentials, so there is no need to pay bcrypt's cost
+			// (deliberately expensive, see dummy_password_hash()) 75 times
+			// over for this loop.
+			//
+			// A permanent second manager, unrelated to the pair under test,
+			// so the last-manager guard can never fire here -- the only
+			// thing this loop is allowed to observe is the capability-grant
+			// rule (and the pre-existing "actor must hold manage_users to
+			// act at all" rule it sits beside).
+			REQUIRE(db.create_user("keeper", "Keeper", auth::role::admin, 0).has_value());
+			const auto actor  = db.create_user("actor", "Actor", actor_role, 0);
+			const auto target = db.create_user("target", "Target", auth::role::student, 0);
+			REQUIRE(actor.has_value());
+			REQUIRE(target.has_value());
+			const auto actor_id  = actor->user_id;
+			const auto target_id = target->user_id;
+
+			const auto actor_caps  = auth::capabilities_for(actor_role);
+			const auto target_caps = auth::capabilities_for(target_role);
+
+			// Acting at all still requires manage_users (the actor check
+			// this task's earlier fix added); granting a role additionally
+			// requires that its capabilities be no more than the actor's
+			// own. Both conditions come from capabilities_for(), not from
+			// naming either role.
+			const bool actor_may_act  = auth::can(actor_caps, auth::capability::manage_users);
+			const bool actor_may_grant = (target_caps & ~actor_caps) == 0;
+
+			const auto result = db.change_role(target_id, target_role, actor_id);
+
+			if(actor_may_act && actor_may_grant)
+			{
+				CHECK(result == auth::admin_error::none);
+			}
+			else
+			{
+				// Same code either way -- see change_role()'s comment on why
+				// a distinct one would leak which check fired.
+				CHECK(result == auth::admin_error::not_permitted);
+			}
+		}
+	}
+}
