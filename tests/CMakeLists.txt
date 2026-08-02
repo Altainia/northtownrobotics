@@ -208,10 +208,12 @@ catch_discover_tests(test_password_rules)
 
 # test_user_db — accounts, credentials, tokens, and the guards on removal.
 # OpenSSL::Crypto supplies RAND_bytes and EVP_sha256 for token handling.
+# Threads::Threads is needed for the concurrent-demotion regression test,
+# which races two real connections against each other with std::thread.
 add_executable(test_user_db test_user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_user_db)

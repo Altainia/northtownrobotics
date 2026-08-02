@@ -97,9 +97,63 @@ namespace auth
 		return true;
 	}
 
+	// northtown_app holds one user_db, and therefore one connection, per
+	// session (see the comment on create_user's check-then-insert above). Two
+	// managers acting at the same instant can each open a deferred
+	// transaction, each read manager_count_locked() before either writes, and
+	// both see enough managers remaining — the exact lockout the guard exists
+	// to prevent. SQLite's own busy timeout (set below, and in Sqlite3::init)
+	// only delays the second writer; it does not make it re-read, so the
+	// staleness survives the delay.
+	//
+	// The fix is to take the write lock before the read, not after: SQLite's
+	// BEGIN IMMEDIATE acquires a RESERVED lock at the start of the
+	// transaction rather than on first write. Only one connection can hold
+	// RESERVED at a time, so a second manager's BEGIN IMMEDIATE blocks on the
+	// first manager's entire transaction — read, write and commit — rather
+	// than racing partway through it. Wt::Dbo::Transaction always issues a
+	// plain (deferred) "begin transaction" (Sqlite3::startTransaction(), see
+	// the vendored Wt source), and Session::execute() cannot be used to slip
+	// "BEGIN IMMEDIATE" in ahead of it: Session::getStatement() calls
+	// connection(true) — which itself opens the transaction — before the raw
+	// SQL is even prepared, so by the time our statement would run, Dbo's own
+	// deferred BEGIN has already gone first. Overriding startTransaction()
+	// is the only seam that lets us choose IMMEDIATE for one call.
+	//
+	// The override is one-shot and off by default, so every other
+	// transaction on this connection — every read, and provisioning writes
+	// like create_user — keeps the cheaper deferred BEGIN. Only
+	// change_role() and remove_user() ask for it, and only for the
+	// transaction they are about to open.
+	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
+	{
+	public:
+		using Wt::Dbo::backend::Sqlite3::Sqlite3;
+
+		void startTransaction() override
+		{
+			if(m_next_is_immediate)
+			{
+				m_next_is_immediate = false;
+				executeSql("begin immediate transaction");
+			}
+			else
+			{
+				Wt::Dbo::backend::Sqlite3::startTransaction();
+			}
+		}
+
+		void request_immediate_next_transaction() { m_next_is_immediate = true; }
+
+	private:
+		bool m_next_is_immediate{false};
+	};
+
 	user_db::user_db(const std::string& db_path)
 	{
-		m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		auto conn = std::make_unique<immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
+		m_dbo.setConnection(std::move(conn));
 		m_dbo.mapClass<user_record>("auth_user");
 		m_dbo.mapClass<session_token_record>("auth_session_token");
 		m_dbo.mapClass<claim_token_record>("auth_claim_token");
@@ -269,6 +323,28 @@ namespace auth
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		return manager_count_locked(0);
+	}
+
+	bool user_db::actor_is_permitted_locked(long long actor_id)
+	{
+		// 0 is the system — --create-admin, and create_user's own actor_id
+		// parameter already documents the convention. It must stay permitted
+		// with no user row behind it.
+		if(actor_id == 0)
+		{
+			return true;
+		}
+
+		const auto actor = m_dbo.find<user_record>().where("id = ?").bind(actor_id).resultValue();
+		if(!actor)
+		{
+			// An unknown or already-removed actor is refused, not coerced
+			// into either permission state.
+			return false;
+		}
+
+		const auto parsed = role_from_string(actor->role_name);
+		return parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users);
 	}
 
 	Wt::Dbo::ptr<claim_token_record> user_db::claim_row_locked(const std::string& raw_token)
@@ -523,12 +599,23 @@ namespace auth
 
 	admin_error user_db::change_role(long long user_id, role new_role, long long actor_id)
 	{
+		// Requested before the transaction opens: the guard below is only
+		// meaningful if nobody else can commit a conflicting role change
+		// between our read of manager_count_locked() and our write. Taking
+		// the write lock (BEGIN IMMEDIATE) up front, before any read, closes
+		// that window — see the comment on immediate_sqlite3.
+		m_conn->request_immediate_next_transaction();
 		Wt::Dbo::Transaction t{m_dbo};
 
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return admin_error::not_found;
+		}
+
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return admin_error::not_permitted;
 		}
 
 		const bool keeps_managing = can(capabilities_for(new_role), capability::manage_users);
@@ -557,12 +644,20 @@ namespace auth
 			return admin_error::self_removal;
 		}
 
+		// See change_role(): the last-manager guard below needs the write
+		// lock taken before its read, not after.
+		m_conn->request_immediate_next_transaction();
 		Wt::Dbo::Transaction t{m_dbo};
 
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return admin_error::not_found;
+		}
+
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return admin_error::not_permitted;
 		}
 
 		const auto parsed = role_from_string(user->role_name);

@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
@@ -692,9 +693,20 @@ TEST_CASE("the last manage_users holder cannot be removed")
 	CHECK(db.remove_user(admin_id, coach_id) == auth::admin_error::none);
 	CHECK(db.manager_count() == 1);
 
-	// Now `coach` is the only one left, and nobody else can remove them.
+	// Now `coach` is the only one left. Any real account permitted to act
+	// here (see "only a manager may act", below) itself holds manage_users
+	// and is not the target, so it would remain behind as a manager --
+	// remove_user can never actually reach zero through a real actor once
+	// actor_is_permitted_locked is in force. Only the system (actor_id == 0,
+	// --create-admin's convention, uncounted because it is not a row) can
+	// still reach this guard for removal.
+	CHECK(db.remove_user(coach_id, 0) == auth::admin_error::last_manager);
+	CHECK(db.find_user("coach").has_value());
+
+	// A student trying the same removal is refused for a different reason
+	// first: they are never a permitted actor at all, last manager or not.
 	const auto other_id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "third-passphrase");
-	CHECK(db.remove_user(coach_id, other_id) == auth::admin_error::last_manager);
+	CHECK(db.remove_user(coach_id, other_id) == auth::admin_error::not_permitted);
 	CHECK(db.find_user("coach").has_value());
 }
 
@@ -723,4 +735,162 @@ TEST_CASE("the audit trail records creation, claim and role change in order")
 	CHECK(events[1].actor_id == created->user_id);
 	CHECK(events[2].event_type == "role_changed");
 	CHECK(events[2].actor_id == admin_id);
+}
+
+TEST_CASE("only a manager may change another account's role")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id   = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
+	const auto    mentor_id  = make_signed_up_user(db, "mentor1", "Mentor", auth::role::mentor, "third-passphrase");
+	const auto    coach_id   = make_signed_up_user(db, "coach1", "Coach", auth::role::coach, "fourth-passphrase");
+	const auto    target_id  = make_signed_up_user(db, "alice", "Alice", auth::role::student, "fifth-passphrase");
+
+	// actor_id only fed the audit row before this fix -- neither a student
+	// nor a mentor holds manage_users, so neither may act, no matter what
+	// they are trying to do.
+	CHECK(db.change_role(target_id, auth::role::coach, student_id) == auth::admin_error::not_permitted);
+	CHECK(db.change_role(target_id, auth::role::coach, mentor_id) == auth::admin_error::not_permitted);
+	CHECK(db.find_user("alice")->user_role == auth::role::student);
+
+	// A coach and an admin both hold manage_users, so both may.
+	CHECK(db.change_role(target_id, auth::role::coach, coach_id) == auth::admin_error::none);
+	CHECK(db.find_user("alice")->user_role == auth::role::coach);
+	CHECK(db.change_role(target_id, auth::role::student, admin_id) == auth::admin_error::none);
+	CHECK(db.find_user("alice")->user_role == auth::role::student);
+
+	// And the system -- actor_id 0, the convention create_user and
+	// --create-admin already use -- always may, with no user row behind it.
+	CHECK(db.change_role(target_id, auth::role::mentor, 0) == auth::admin_error::none);
+	CHECK(db.find_user("alice")->user_role == auth::role::mentor);
+}
+
+TEST_CASE("only a manager may remove an account")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id   = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
+	const auto    mentor_id  = make_signed_up_user(db, "mentor1", "Mentor", auth::role::mentor, "third-passphrase");
+	const auto    coach_id   = make_signed_up_user(db, "coach1", "Coach", auth::role::coach, "fourth-passphrase");
+	const auto    victim1    = make_signed_up_user(db, "victim1", "Victim One", auth::role::student, "fifth-passphrase");
+	const auto    victim2    = make_signed_up_user(db, "victim2", "Victim Two", auth::role::student, "sixth-passphrase");
+	const auto    victim3    = make_signed_up_user(db, "victim3", "Victim Three", auth::role::student, "seventh-passphrase");
+
+	CHECK(db.remove_user(victim1, student_id) == auth::admin_error::not_permitted);
+	CHECK(db.remove_user(victim1, mentor_id) == auth::admin_error::not_permitted);
+	CHECK(db.find_user("victim1").has_value());
+
+	// A coach, an admin, and the system all may.
+	CHECK(db.remove_user(victim1, coach_id) == auth::admin_error::none);
+	CHECK(db.remove_user(victim2, admin_id) == auth::admin_error::none);
+	CHECK(db.remove_user(victim3, 0) == auth::admin_error::none);
+	CHECK_FALSE(db.find_user("victim1").has_value());
+	CHECK_FALSE(db.find_user("victim2").has_value());
+	CHECK_FALSE(db.find_user("victim3").has_value());
+}
+
+TEST_CASE("only change_role and remove_user take the write lock before reading")
+{
+	// A real file: an in-memory database is private to its own connection,
+	// so a second, independent connection could not see -- or lock -- the
+	// same data. Same pattern as the uniqueness test above.
+	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-immediate-lock.sqlite3";
+	std::filesystem::remove(db_path);
+
+	long long admin_id = 0;
+	long long coach_id = 0;
+	{
+		auth::user_db seed{db_path.string()};
+		admin_id = make_signed_up_user(seed, "root", "Root", auth::role::admin, "a-fine-passphrase");
+		coach_id = make_signed_up_user(seed, "coach", "Coach", auth::role::coach, "another-passphrase");
+	}
+
+	// A second, independent connection that takes and holds SQLite's write
+	// (RESERVED) lock without committing -- standing in for one manager's
+	// session mid-transaction. flush() (not commit()) issues the UPDATE now
+	// and leaves the transaction open, holding the lock.
+	Wt::Dbo::Session holder;
+	holder.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+	holder.mapClass<user_record>("auth_user");
+
+	Wt::Dbo::Transaction t_holder{holder};
+	auto                 row = holder.find<user_record>().where("id = ?").bind(coach_id).resultValue();
+	REQUIRE(row);
+	row.modify()->display_name = "Coach Holding The Lock";
+	holder.flush();
+
+	auth::user_db db{db_path.string()};
+
+	// A plain read needs only a SHARED lock, which coexists with another
+	// connection's RESERVED lock -- manager_count() is untouched by this fix
+	// and must not be made to wait by a lock this task does not take.
+	const auto read_start   = std::chrono::steady_clock::now();
+	CHECK(db.manager_count() == 2);
+	const auto read_elapsed = std::chrono::steady_clock::now() - read_start;
+	CHECK(read_elapsed < std::chrono::milliseconds(200));
+
+	// change_role's transaction now opens with BEGIN IMMEDIATE, which
+	// requests the same RESERVED lock the holder above already has. Only one
+	// connection may hold RESERVED at a time, so this blocks for the
+	// connection's busy timeout (1 second, set in Sqlite3::init()) and then
+	// fails closed with a thrown exception -- it does not silently read
+	// past the holder's uncommitted write the way a deferred BEGIN would.
+	const auto write_start   = std::chrono::steady_clock::now();
+	CHECK_THROWS(db.change_role(admin_id, auth::role::mentor, admin_id));
+	const auto write_elapsed = std::chrono::steady_clock::now() - write_start;
+	CHECK(write_elapsed >= std::chrono::milliseconds(500));
+
+	t_holder.rollback();
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
+{
+	// The race the fix closes: northtown_app holds one connection per
+	// session, so two managers acting at the same instant are two separate
+	// SQLite connections against the same file -- not reproducible with
+	// :memory:, which is private to a single connection.
+	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-concurrent-demote.sqlite3";
+	std::filesystem::remove(db_path);
+
+	long long admin_id = 0;
+	long long coach_id = 0;
+	{
+		auth::user_db seed{db_path.string()};
+		admin_id = make_signed_up_user(seed, "root", "Root", auth::role::admin, "a-fine-passphrase");
+		coach_id = make_signed_up_user(seed, "coach", "Coach", auth::role::coach, "another-passphrase");
+	}
+
+	// Two independent user_db instances -- two independent connections --
+	// exactly as two simultaneous admin sessions would be.
+	auth::user_db db_a{db_path.string()};
+	auth::user_db db_b{db_path.string()};
+
+	auth::admin_error result_a{};
+	auth::admin_error result_b{};
+
+	// Both threads try, at the same moment, to demote the OTHER of the two
+	// remaining managers to mentor. Without BEGIN IMMEDIATE, both could read
+	// "one manager remains" before either committed and both could succeed,
+	// leaving zero managers -- the exact lockout this guard exists to
+	// prevent. With it, whichever transaction takes the write lock first
+	// runs to completion before the other's read of manager_count_locked()
+	// can even start.
+	std::thread ta{[&] { result_a = db_a.change_role(admin_id, auth::role::mentor, admin_id); }};
+	std::thread tb{[&] { result_b = db_b.change_role(coach_id, auth::role::mentor, coach_id); }};
+	ta.join();
+	tb.join();
+
+	// Exactly one succeeds; the other, reading the fully committed result of
+	// the first, correctly finds itself the last manager and refuses.
+	const bool exactly_one_succeeded =
+	  (result_a == auth::admin_error::none && result_b == auth::admin_error::last_manager) ||
+	  (result_a == auth::admin_error::last_manager && result_b == auth::admin_error::none);
+	CHECK(exactly_one_succeeded);
+
+	// The invariant the guard exists to protect: never zero.
+	auth::user_db verify{db_path.string()};
+	CHECK(verify.manager_count() == 1);
+
+	std::filesystem::remove(db_path);
 }

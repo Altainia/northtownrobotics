@@ -74,6 +74,8 @@ namespace auth
 		self_removal,
 		// Would leave nobody able to administer accounts.
 		last_manager,
+		// The actor does not themselves hold manage_users.
+		not_permitted,
 	};
 
 	// One administrative act. Actors and subjects are ids, never names, so a
@@ -85,6 +87,12 @@ namespace auth
 		std::string   event_type;
 		Wt::WDateTime occurred_at;
 	};
+
+	// A Sqlite3 connection that can be told, once, to open its next
+	// transaction with BEGIN IMMEDIATE instead of Wt::Dbo's default deferred
+	// BEGIN. Defined in user_db.cpp — only change_role() and remove_user()
+	// know it exists, and only they ask for it.
+	class immediate_sqlite3;
 
 	// The only class that touches the auth tables.
 	class user_db
@@ -189,8 +197,18 @@ namespace auth
 		// How many accounts hold manage_users, ignoring `excluding_user_id`
 		// (pass 0 to count all). Assumes the caller holds a transaction.
 		std::size_t manager_count_locked(long long excluding_user_id);
+		// Whether `actor_id` may perform an administrative act. 0 is the
+		// system (--create-admin; see create_user) and is always permitted
+		// without a user row to look up. Assumes the caller holds a
+		// transaction.
+		bool actor_is_permitted_locked(long long actor_id);
 
-		Wt::Dbo::Session m_dbo;
+		Wt::Dbo::Session  m_dbo;
+		// Non-owning: m_dbo owns the real connection via setConnection(). Lets
+		// change_role() and remove_user() request BEGIN IMMEDIATE for just
+		// their own transaction, without changing locking behaviour for
+		// every other (read-only) transaction on this connection.
+		immediate_sqlite3* m_conn{nullptr};
 	};
 
 	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.
