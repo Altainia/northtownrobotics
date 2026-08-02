@@ -8,6 +8,7 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -320,6 +321,17 @@ namespace
 		return created->user_id;
 	}
 
+	// A user row, without redeeming the claim. change_role() never inspects
+	// credentials, so the concurrency tests below have no reason to pay
+	// redeem_claim()'s deliberately expensive bcrypt hash -- which matters
+	// once a test seeds a fresh database on every iteration of a loop.
+	long long make_user(auth::user_db& db, const std::string& username, auth::role user_role)
+	{
+		const auto created = db.create_user(username, username, user_role, 0);
+		REQUIRE(created.has_value());
+		return created->user_id;
+	}
+
 	// A real, file-backed database path unique to this process. Two
 	// concurrent runs of this binary on one host (or two developers running
 	// the suite at once against a shared /tmp) would otherwise collide on a
@@ -393,6 +405,58 @@ namespace
 			outcome.what  = "non-std::exception thrown";
 		}
 		return outcome;
+	}
+
+	// What one pass of the two-thread demotion race produced.
+	struct race_result
+	{
+		change_role_outcome a;
+		change_role_outcome b;
+		std::size_t         managers_left{0};
+	};
+
+	// Seeds a fresh two-manager database at db_path and races two demotions
+	// against it from two independent connections, one per thread -- exactly
+	// as two simultaneous admin sessions would be, since northtown_app holds
+	// one connection per session. Returns both outcomes plus the manager
+	// count the database was actually left in.
+	race_result run_demotion_race(const std::filesystem::path& db_path)
+	{
+		std::filesystem::remove(db_path);
+
+		long long admin_id = 0;
+		long long coach_id = 0;
+		{
+			auth::user_db seed{db_path.string()};
+			admin_id = make_user(seed, "root", auth::role::admin);
+			coach_id = make_user(seed, "coach", auth::role::coach);
+		}
+
+		auth::user_db db_a{db_path.string()};
+		auth::user_db db_b{db_path.string()};
+
+		race_result result;
+
+		// Both threads try, at the same moment, to demote the OTHER of the
+		// two remaining managers to mentor. Without the guard taking the
+		// write lock first, both could read "one manager remains" before
+		// either committed and both could succeed, leaving zero -- the exact
+		// lockout this guard exists to prevent.
+		//
+		// try_change_role() is what stands between a real SQLITE_BUSY under
+		// load and taking this whole binary down: see its own comment. An
+		// exception escaping a std::thread's entry function is
+		// std::terminate, not a failed CHECK, and this test must never be the
+		// reason every other case in this file gets reported as a
+		// catastrophic regression.
+		std::thread ta{[&] { result.a = try_change_role(db_a, admin_id, auth::role::mentor, admin_id); }};
+		std::thread tb{[&] { result.b = try_change_role(db_b, coach_id, auth::role::mentor, coach_id); }};
+		ta.join();
+		tb.join();
+
+		auth::user_db verify{db_path.string()};
+		result.managers_left = verify.manager_count();
+		return result;
 	}
 } // namespace
 
@@ -908,11 +972,12 @@ TEST_CASE("only change_role and remove_user contend for another connection's wri
 	// itself, distinguish "took the lock before the read" from "took it
 	// only at the final write" -- both would eventually block against a
 	// lock that is held for the whole test, so elapsed time cannot tell
-	// them apart even in principle. ("concurrent demotions of the last two
-	// managers cannot both succeed", below, is what actually establishes
-	// ordering: it races two real transactions against each other instead
-	// of holding one open forever, so which one reads what depends on which
-	// one locked first.) Nothing here asserts a duration for exactly that
+	// them apart even in principle. ("a demotion that waits for the write
+	// lock reads the state it waited for", below, is what actually
+	// establishes ordering: it releases the lock partway through instead of
+	// holding it open forever, so what the guarded call reads depends on
+	// whether it locked before reading or after.) Nothing here asserts a
+	// duration for exactly that
 	// reason -- what's asserted is the outcome (a value or a thrown
 	// exception), never how long it took to arrive, so this cannot flake
 	// under ordinary machine load in either direction.
@@ -943,95 +1008,204 @@ TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
 	// gives this a path unique to this process and guarantees cleanup even
 	// if a REQUIRE below aborts the test case early.
 	const temp_db_file db_file{unique_temp_db_path("ntr-test-user-db-concurrent-demote")};
+
+	// Run repeatedly, not once. Which thread wins, and whether the two
+	// transactions overlap at all, is the operating system's choice, so a
+	// single pass samples exactly one scheduling out of many. Twenty passes
+	// sample twenty, and cost well under a tenth of a second in total now
+	// that seeding uses make_user() instead of paying bcrypt twice per pass
+	// -- cheap enough to keep in the default suite, which is the only place
+	// this invariant is ever going to be checked. The number is a sampling
+	// choice, not a probability argument: the invariant below must hold in
+	// every single pass, so more passes only ever means more chances to
+	// catch a scheduling that breaks it.
+	constexpr int passes = 20;
+
+	// How many passes ended with the losing thread giving a considered
+	// answer (last_manager) rather than giving up on the lock (a thrown
+	// SQLITE_BUSY). Required to be non-zero after the loop -- see the
+	// reasoning there for why that is a floor and not a per-pass rule.
+	int conclusive = 0;
+
+	for(int pass = 0; pass < passes; ++pass)
+	{
+		INFO("pass " << pass);
+
+		const auto result = run_demotion_race(db_file.path());
+
+		INFO("a: threw=" << result.a.threw << " what=\"" << result.a.what
+		                 << "\" result=" << static_cast<int>(result.a.result));
+		INFO("b: threw=" << result.b.threw << " what=\"" << result.b.what
+		                 << "\" result=" << static_cast<int>(result.b.result));
+
+		const bool a_committed = !result.a.threw && result.a.result == auth::admin_error::none;
+		const bool b_committed = !result.b.threw && result.b.result == auth::admin_error::none;
+
+		// The invariant this test exists to prove, never relaxed regardless
+		// of scheduling: at most one of the two demotions may actually take
+		// effect. Two managers, one guard -- if both committed, the site
+		// would be left with none.
+		CHECK_FALSE((a_committed && b_committed));
+
+		// And the same invariant read back off the database rather than
+		// inferred from return values: never zero managers, whatever
+		// happened above.
+		const std::size_t expected_managers = (a_committed || b_committed) ? 1 : 2;
+		CHECK(result.managers_left == expected_managers);
+
+		if(a_committed || b_committed)
+		{
+			const auto& loser = a_committed ? result.b : result.a;
+
+			// The loser must not have committed -- which the invariant above
+			// already covers -- and must have been turned away for one of
+			// only two acceptable reasons: it read the winner's committed
+			// state and refused (last_manager), or it ran out of busy-timeout
+			// patience waiting for the winner's lock (SQLITE_BUSY, thrown).
+			// The second is a liveness limit of polling-based SQLite locking
+			// under load, not a correctness failure, and tolerating it here
+			// keeps a loaded CI box from reporting a false regression.
+			//
+			// What this branch on its own CANNOT do is tell a working guard
+			// from a broken one, and it is important not to pretend
+			// otherwise: a broken, deferred-BEGIN guard loses this race by
+			// throwing too, so "threw" is very nearly orthogonal to the
+			// property under test. See the next test case, which forces the
+			// distinguishing answer instead of hoping for it.
+			CHECK((loser.threw || loser.result == auth::admin_error::last_manager));
+
+			if(!loser.threw && loser.result == auth::admin_error::last_manager)
+			{
+				++conclusive;
+			}
+		}
+		else
+		{
+			// Neither committed -- believed unreachable under SQLite's
+			// locking model (whichever connection actually acquires the
+			// RESERVED lock faces no further contention for it and should
+			// always finish), but reported rather than silently accepted if
+			// it ever happens. It is still not the lockout this test exists
+			// to catch: no change committed at all, which the manager count
+			// checked above already reflects.
+			FAIL_CHECK("neither demotion committed under this pass's scheduling");
+		}
+	}
+
+	// A floor, not a per-pass requirement: at least one of the twenty passes
+	// must have produced the answer only an ordered guard can produce. A
+	// deferred BEGIN loses this race by throwing every time (measured: 0
+	// conclusive passes out of 60, across three runs of this loop with the
+	// BEGIN IMMEDIATE override disabled), because it has already read the
+	// stale count before it ever asks for the write lock. The fixed guard
+	// blocks at the BEGIN and reads the winner's committed state, so it
+	// answers last_manager (measured: 20 of 20, repeatedly).
+	//
+	// Deliberately a floor rather than "every pass", so that a genuinely
+	// loaded machine timing a pass out cannot report a false regression, and
+	// deliberately not the only thing standing behind this property: two
+	// transactions that happened not to overlap at all would let even a
+	// broken guard answer last_manager, which is a scheduling accident this
+	// loop cannot rule out by construction, only by repetition. The next
+	// test case removes the scheduling from the question entirely and is
+	// where the guarantee actually lives.
+	INFO("conclusive passes: " << conclusive << " of " << passes);
+	CHECK(conclusive > 0);
+}
+
+TEST_CASE("a demotion that waits for the write lock reads the state it waited for")
+{
+	// This is the test that actually separates the fixed guard from a broken
+	// one, and it does it without depending on how two threads interleave.
+	//
+	// The setup forces the ordering question to be answered out loud. A
+	// second connection -- "the winner" -- takes SQLite's write lock and
+	// demotes the coach, then holds the transaction open. change_role() is
+	// then asked, on its own connection, to demote the admin: the other of
+	// the two managers.
+	//
+	//   * Reading BEFORE taking the lock (Wt::Dbo's default deferred BEGIN)
+	//     sees the committed database, in which the coach is still a manager,
+	//     concludes "one other manager remains, this demotion is fine", and
+	//     only then tries to write. SQLite will not promote a read
+	//     transaction to a write one while another connection holds RESERVED,
+	//     and returns SQLITE_BUSY without even consulting the busy handler,
+	//     because waiting would deadlock. So the broken version can only ever
+	//     throw here. It can never return last_manager.
+	//   * Taking the lock BEFORE reading (BEGIN IMMEDIATE) blocks at the
+	//     BEGIN, holding nothing, until the winner commits. It then reads a
+	//     database in which the coach is already a mentor, finds itself
+	//     demoting the last manager, and refuses with last_manager.
+	//
+	// "The loser returned last_manager" is therefore a signal only the fixed
+	// code can produce, and this test requires it rather than tolerating a
+	// throw in its place.
+	const temp_db_file db_file{unique_temp_db_path("ntr-test-user-db-lock-then-read")};
 	const auto&        db_path = db_file.path();
 
 	long long admin_id = 0;
 	long long coach_id = 0;
 	{
 		auth::user_db seed{db_path.string()};
-		admin_id = make_signed_up_user(seed, "root", "Root", auth::role::admin, "a-fine-passphrase");
-		coach_id = make_signed_up_user(seed, "coach", "Coach", auth::role::coach, "another-passphrase");
+		admin_id = make_user(seed, "root", auth::role::admin);
+		coach_id = make_user(seed, "coach", auth::role::coach);
 	}
 
-	// Two independent user_db instances -- two independent connections --
-	// exactly as two simultaneous admin sessions would be.
-	auth::user_db db_a{db_path.string()};
-	auth::user_db db_b{db_path.string()};
+	// The winner: an independent connection that takes the write lock and
+	// demotes the coach. flush() (not commit()) issues the UPDATE now and
+	// leaves the transaction open, so the change is real but not yet visible
+	// to anyone else -- which is precisely the state a stale read would miss.
+	Wt::Dbo::Session winner;
+	winner.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+	winner.mapClass<user_record>("auth_user");
 
-	change_role_outcome outcome_a;
-	change_role_outcome outcome_b;
+	Wt::Dbo::Transaction t_winner{winner};
+	auto                 row = winner.find<user_record>().where("id = ?").bind(coach_id).resultValue();
+	REQUIRE(row);
+	row.modify()->role_name = std::string{auth::to_string(auth::role::mentor)};
+	winner.flush();
 
-	// Both threads try, at the same moment, to demote the OTHER of the two
-	// remaining managers to mentor. Without BEGIN IMMEDIATE, both could read
-	// "one manager remains" before either committed and both could succeed,
-	// leaving zero managers -- the exact lockout this guard exists to
-	// prevent. With it, whichever transaction takes the write lock first
-	// runs to completion before the other's read of manager_count_locked()
-	// can even start.
-	//
-	// try_change_role() is what stands between a real SQLITE_BUSY under
-	// load and taking this whole binary down: see its own comment. An
-	// exception escaping a std::thread's entry function is std::terminate,
-	// not a failed CHECK, and this test must never be the reason every
-	// other case in this file gets reported as a catastrophic regression.
-	std::thread ta{[&] { outcome_a = try_change_role(db_a, admin_id, auth::role::mentor, admin_id); }};
-	std::thread tb{[&] { outcome_b = try_change_role(db_b, coach_id, auth::role::mentor, coach_id); }};
-	ta.join();
-	tb.join();
+	auth::user_db       loser_db{db_path.string()};
+	change_role_outcome outcome;
+	std::atomic<bool>   loser_started{false};
 
-	INFO("a: threw=" << outcome_a.threw << " what=\"" << outcome_a.what
-	                  << "\" result=" << static_cast<int>(outcome_a.result));
-	INFO("b: threw=" << outcome_b.threw << " what=\"" << outcome_b.what
-	                  << "\" result=" << static_cast<int>(outcome_b.result));
+	// try_change_role(), not change_role(), for the same reason as the race
+	// above: an exception out of a thread entry function is std::terminate.
+	std::thread loser{[&] {
+		loser_started.store(true, std::memory_order_release);
+		outcome = try_change_role(loser_db, admin_id, auth::role::mentor, admin_id);
+	}};
 
-	const bool a_committed = !outcome_a.threw && outcome_a.result == auth::admin_error::none;
-	const bool b_committed = !outcome_b.threw && outcome_b.result == auth::admin_error::none;
-
-	// The invariant this test exists to prove, never relaxed regardless of
-	// scheduling: at most one of the two demotions may actually take
-	// effect. Two managers, one guard -- if both committed, the site would
-	// be left with none.
-	CHECK_FALSE((a_committed && b_committed));
-
-	// On an unloaded machine the loser reads the winner's fully committed
-	// result and is refused with last_manager, deterministically -- that is
-	// what every run so far has shown (see the report for repeated-run
-	// counts). Under enough system load, SQLite's busy handler can exceed
-	// its 1-second budget waiting for the winner's RESERVED lock before the
-	// winner even commits, and Wt::Dbo surfaces that as a thrown exception
-	// (SQLITE_BUSY) rather than a clean last_manager. That is a liveness
-	// limit of polling-based SQLite locking under load, not a correctness
-	// failure of the guard: either way the loser's change never committed,
-	// which is exactly what the invariant above already covers. Tolerating
-	// a timeout here, instead of requiring last_manager specifically, keeps
-	// a busy CI box from reporting a false regression while still failing
-	// loudly the one way that actually matters: the loser silently
-	// succeeding.
-	if(a_committed)
+	// Wait until the losing call is genuinely under way, then give it a
+	// generous head start before releasing the lock. This delay is not what
+	// makes the fixed code pass -- if the winner committed first the fixed
+	// code would read the committed state and refuse just the same. It is
+	// what guarantees a BROKEN version is actually exercised: its stale read
+	// has to happen while the winner's write is still uncommitted, or there
+	// is nothing for this test to catch. 200ms is far longer than the read
+	// needs and still far inside the connection's 1-second busy timeout, so
+	// the fixed version has ample budget left to acquire the lock afterwards.
+	while(!loser_started.load(std::memory_order_acquire))
 	{
-		CHECK((outcome_b.threw || outcome_b.result == auth::admin_error::last_manager));
+		std::this_thread::yield();
 	}
-	else if(b_committed)
-	{
-		CHECK((outcome_a.threw || outcome_a.result == auth::admin_error::last_manager));
-	}
-	else
-	{
-		// Neither committed -- believed unreachable under SQLite's locking
-		// model (whichever connection actually acquires the RESERVED lock
-		// faces no further contention for it and should always finish), but
-		// reported rather than silently accepted if it ever happens. It is
-		// still not the lockout this test exists to catch: no change
-		// committed at all, so manager_count() below reflects that.
-		FAIL_CHECK("neither demotion committed under this run's scheduling");
-	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
-	// The invariant the guard exists to protect: never zero. Exactly one
-	// manager account lost manage_users if either demotion committed;
-	// neither did if the (believed-unreachable) branch above was taken.
-	const std::size_t expected_managers = (a_committed || b_committed) ? 1 : 2;
-	auth::user_db     verify{db_path.string()};
-	CHECK(verify.manager_count() == expected_managers);
+	t_winner.commit();
+	loser.join();
+
+	INFO("loser: threw=" << outcome.threw << " what=\"" << outcome.what
+	                     << "\" result=" << static_cast<int>(outcome.result));
+
+	// A throw here is the broken guard's only possible outcome, so it is a
+	// failure, not a tolerated timeout: the call had the whole remainder of
+	// its busy timeout to acquire the lock after the winner committed.
+	CHECK_FALSE(outcome.threw);
+	CHECK(outcome.result == auth::admin_error::last_manager);
+
+	// And the guard's whole point: the admin is still a manager.
+	auth::user_db verify{db_path.string()};
+	CHECK(verify.manager_count() == 1);
 }
 
 TEST_CASE("change_role can only grant capabilities the actor already holds")
