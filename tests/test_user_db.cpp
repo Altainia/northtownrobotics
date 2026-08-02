@@ -6,6 +6,8 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WDateTime.h>
 
+#include <unistd.h>
+
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -316,6 +318,81 @@ namespace
 		REQUIRE(created.has_value());
 		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
 		return created->user_id;
+	}
+
+	// A real, file-backed database path unique to this process. Two
+	// concurrent runs of this binary on one host (or two developers running
+	// the suite at once against a shared /tmp) would otherwise collide on a
+	// fixed filename -- the two tests below spawn threads and hold real
+	// SQLite locks, so they are the ones most likely to still be running
+	// when something else on the host goes wrong.
+	std::filesystem::path unique_temp_db_path(const std::string& stem)
+	{
+		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+	}
+
+	// Removes its path on construction (in case a previous run of this
+	// process's own tests left one behind) and again on destruction --
+	// including when a REQUIRE aborts the test case partway through, since
+	// Catch2 unwinds that via a thrown exception and a plain function-level
+	// "remove at the end" line would never run. A failing precondition
+	// should not also leak a temp file for the next run to trip over.
+	class temp_db_file
+	{
+	public:
+		explicit temp_db_file(std::filesystem::path path): m_path{std::move(path)} { std::filesystem::remove(m_path); }
+		~temp_db_file() { std::filesystem::remove(m_path); }
+
+		temp_db_file(const temp_db_file&)            = delete;
+		temp_db_file& operator=(const temp_db_file&) = delete;
+
+		const std::filesystem::path& path() const { return m_path; }
+
+	private:
+		std::filesystem::path m_path;
+	};
+
+	// The outcome of one change_role() call, safe to hand back across a
+	// thread boundary. A regular return value cannot represent "it threw",
+	// and letting the exception itself cross the thread boundary uncaught
+	// is exactly the std::terminate hazard try_change_role() exists to
+	// avoid -- see its own comment.
+	struct change_role_outcome
+	{
+		bool              threw{false};
+		std::string       what;
+		auth::admin_error result{auth::admin_error::not_found};
+	};
+
+	// Runs change_role() and reports what happened instead of letting an
+	// exception propagate. This matters specifically because the caller
+	// runs this inside a std::thread: an uncaught exception escaping a
+	// thread's entry function calls std::terminate, not "this test case
+	// fails" -- it takes down the whole test binary, including every
+	// unrelated case in it. A real SQLITE_BUSY under contention (see
+	// Sqlite3::init()'s 1-second busy timeout) is exactly the kind of thing
+	// that must become a recorded, assertable outcome, not a crash.
+	change_role_outcome try_change_role(auth::user_db&   db,
+	                                    long long         user_id,
+	                                    auth::role        new_role,
+	                                    long long         actor_id)
+	{
+		change_role_outcome outcome;
+		try
+		{
+			outcome.result = db.change_role(user_id, new_role, actor_id);
+		}
+		catch(const std::exception& e)
+		{
+			outcome.threw = true;
+			outcome.what  = e.what();
+		}
+		catch(...)
+		{
+			outcome.threw = true;
+			outcome.what  = "non-std::exception thrown";
+		}
+		return outcome;
 	}
 } // namespace
 
@@ -789,13 +866,15 @@ TEST_CASE("only a manager may remove an account")
 	CHECK_FALSE(db.find_user("victim3").has_value());
 }
 
-TEST_CASE("only change_role and remove_user take the write lock before reading")
+TEST_CASE("only change_role and remove_user contend for another connection's write lock")
 {
 	// A real file: an in-memory database is private to its own connection,
 	// so a second, independent connection could not see -- or lock -- the
-	// same data. Same pattern as the uniqueness test above.
-	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-immediate-lock.sqlite3";
-	std::filesystem::remove(db_path);
+	// same data. Same pattern as the uniqueness test above. temp_db_file
+	// gives this a path unique to this process and guarantees cleanup even
+	// if a REQUIRE below aborts the test case early.
+	const temp_db_file db_file{unique_temp_db_path("ntr-test-user-db-immediate-lock")};
+	const auto&        db_path = db_file.path();
 
 	long long admin_id = 0;
 	long long coach_id = 0;
@@ -806,9 +885,10 @@ TEST_CASE("only change_role and remove_user take the write lock before reading")
 	}
 
 	// A second, independent connection that takes and holds SQLite's write
-	// (RESERVED) lock without committing -- standing in for one manager's
-	// session mid-transaction. flush() (not commit()) issues the UPDATE now
-	// and leaves the transaction open, holding the lock.
+	// (RESERVED) lock without committing, and never releases it for the
+	// rest of this test -- standing in for one manager's session stuck
+	// mid-transaction. flush() (not commit()) issues the UPDATE now and
+	// leaves the transaction open, holding the lock.
 	Wt::Dbo::Session holder;
 	holder.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
 	holder.mapClass<user_record>("auth_user");
@@ -821,27 +901,37 @@ TEST_CASE("only change_role and remove_user take the write lock before reading")
 
 	auth::user_db db{db_path.string()};
 
-	// A plain read needs only a SHARED lock, which coexists with another
-	// connection's RESERVED lock -- manager_count() is untouched by this fix
-	// and must not be made to wait by a lock this task does not take.
-	const auto read_start   = std::chrono::steady_clock::now();
-	CHECK(db.manager_count() == 2);
-	const auto read_elapsed = std::chrono::steady_clock::now() - read_start;
-	CHECK(read_elapsed < std::chrono::milliseconds(200));
+	// This is a scope check, not a proof of statement ordering: it shows a
+	// plain read is unaffected by another connection's uncommitted write,
+	// and that the two guarded write paths do contend for that same lock
+	// rather than silently reading or writing past it. It does NOT, by
+	// itself, distinguish "took the lock before the read" from "took it
+	// only at the final write" -- both would eventually block against a
+	// lock that is held for the whole test, so elapsed time cannot tell
+	// them apart even in principle. ("concurrent demotions of the last two
+	// managers cannot both succeed", below, is what actually establishes
+	// ordering: it races two real transactions against each other instead
+	// of holding one open forever, so which one reads what depends on which
+	// one locked first.) Nothing here asserts a duration for exactly that
+	// reason -- what's asserted is the outcome (a value or a thrown
+	// exception), never how long it took to arrive, so this cannot flake
+	// under ordinary machine load in either direction.
 
-	// change_role's transaction now opens with BEGIN IMMEDIATE, which
-	// requests the same RESERVED lock the holder above already has. Only one
-	// connection may hold RESERVED at a time, so this blocks for the
-	// connection's busy timeout (1 second, set in Sqlite3::init()) and then
-	// fails closed with a thrown exception -- it does not silently read
-	// past the holder's uncommitted write the way a deferred BEGIN would.
-	const auto write_start   = std::chrono::steady_clock::now();
+	// A plain read needs only a SHARED lock, which coexists with another
+	// connection's RESERVED lock -- manager_count() is untouched by this
+	// fix and must succeed even while the holder's write is pending.
+	CHECK(db.manager_count() == 2);
+
+	// change_role's transaction opens with BEGIN IMMEDIATE, which requests
+	// the same RESERVED lock the holder above already has and never
+	// releases. Only one connection may hold RESERVED at a time, so this
+	// call blocks for the connection's busy timeout (a fixed 1 second, set
+	// in Sqlite3::init(), not measured by this test) and then fails closed
+	// with a thrown exception -- it does not silently read past the
+	// holder's uncommitted write.
 	CHECK_THROWS(db.change_role(admin_id, auth::role::mentor, admin_id));
-	const auto write_elapsed = std::chrono::steady_clock::now() - write_start;
-	CHECK(write_elapsed >= std::chrono::milliseconds(500));
 
 	t_holder.rollback();
-	std::filesystem::remove(db_path);
 }
 
 TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
@@ -849,9 +939,11 @@ TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
 	// The race the fix closes: northtown_app holds one connection per
 	// session, so two managers acting at the same instant are two separate
 	// SQLite connections against the same file -- not reproducible with
-	// :memory:, which is private to a single connection.
-	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-concurrent-demote.sqlite3";
-	std::filesystem::remove(db_path);
+	// :memory:, which is private to a single connection. temp_db_file
+	// gives this a path unique to this process and guarantees cleanup even
+	// if a REQUIRE below aborts the test case early.
+	const temp_db_file db_file{unique_temp_db_path("ntr-test-user-db-concurrent-demote")};
+	const auto&        db_path = db_file.path();
 
 	long long admin_id = 0;
 	long long coach_id = 0;
@@ -866,8 +958,8 @@ TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
 	auth::user_db db_a{db_path.string()};
 	auth::user_db db_b{db_path.string()};
 
-	auth::admin_error result_a{};
-	auth::admin_error result_b{};
+	change_role_outcome outcome_a;
+	change_role_outcome outcome_b;
 
 	// Both threads try, at the same moment, to demote the OTHER of the two
 	// remaining managers to mentor. Without BEGIN IMMEDIATE, both could read
@@ -876,23 +968,70 @@ TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
 	// prevent. With it, whichever transaction takes the write lock first
 	// runs to completion before the other's read of manager_count_locked()
 	// can even start.
-	std::thread ta{[&] { result_a = db_a.change_role(admin_id, auth::role::mentor, admin_id); }};
-	std::thread tb{[&] { result_b = db_b.change_role(coach_id, auth::role::mentor, coach_id); }};
+	//
+	// try_change_role() is what stands between a real SQLITE_BUSY under
+	// load and taking this whole binary down: see its own comment. An
+	// exception escaping a std::thread's entry function is std::terminate,
+	// not a failed CHECK, and this test must never be the reason every
+	// other case in this file gets reported as a catastrophic regression.
+	std::thread ta{[&] { outcome_a = try_change_role(db_a, admin_id, auth::role::mentor, admin_id); }};
+	std::thread tb{[&] { outcome_b = try_change_role(db_b, coach_id, auth::role::mentor, coach_id); }};
 	ta.join();
 	tb.join();
 
-	// Exactly one succeeds; the other, reading the fully committed result of
-	// the first, correctly finds itself the last manager and refuses.
-	const bool exactly_one_succeeded =
-	  (result_a == auth::admin_error::none && result_b == auth::admin_error::last_manager) ||
-	  (result_a == auth::admin_error::last_manager && result_b == auth::admin_error::none);
-	CHECK(exactly_one_succeeded);
+	INFO("a: threw=" << outcome_a.threw << " what=\"" << outcome_a.what
+	                  << "\" result=" << static_cast<int>(outcome_a.result));
+	INFO("b: threw=" << outcome_b.threw << " what=\"" << outcome_b.what
+	                  << "\" result=" << static_cast<int>(outcome_b.result));
 
-	// The invariant the guard exists to protect: never zero.
-	auth::user_db verify{db_path.string()};
-	CHECK(verify.manager_count() == 1);
+	const bool a_committed = !outcome_a.threw && outcome_a.result == auth::admin_error::none;
+	const bool b_committed = !outcome_b.threw && outcome_b.result == auth::admin_error::none;
 
-	std::filesystem::remove(db_path);
+	// The invariant this test exists to prove, never relaxed regardless of
+	// scheduling: at most one of the two demotions may actually take
+	// effect. Two managers, one guard -- if both committed, the site would
+	// be left with none.
+	CHECK_FALSE((a_committed && b_committed));
+
+	// On an unloaded machine the loser reads the winner's fully committed
+	// result and is refused with last_manager, deterministically -- that is
+	// what every run so far has shown (see the report for repeated-run
+	// counts). Under enough system load, SQLite's busy handler can exceed
+	// its 1-second budget waiting for the winner's RESERVED lock before the
+	// winner even commits, and Wt::Dbo surfaces that as a thrown exception
+	// (SQLITE_BUSY) rather than a clean last_manager. That is a liveness
+	// limit of polling-based SQLite locking under load, not a correctness
+	// failure of the guard: either way the loser's change never committed,
+	// which is exactly what the invariant above already covers. Tolerating
+	// a timeout here, instead of requiring last_manager specifically, keeps
+	// a busy CI box from reporting a false regression while still failing
+	// loudly the one way that actually matters: the loser silently
+	// succeeding.
+	if(a_committed)
+	{
+		CHECK((outcome_b.threw || outcome_b.result == auth::admin_error::last_manager));
+	}
+	else if(b_committed)
+	{
+		CHECK((outcome_a.threw || outcome_a.result == auth::admin_error::last_manager));
+	}
+	else
+	{
+		// Neither committed -- believed unreachable under SQLite's locking
+		// model (whichever connection actually acquires the RESERVED lock
+		// faces no further contention for it and should always finish), but
+		// reported rather than silently accepted if it ever happens. It is
+		// still not the lockout this test exists to catch: no change
+		// committed at all, so manager_count() below reflects that.
+		FAIL_CHECK("neither demotion committed under this run's scheduling");
+	}
+
+	// The invariant the guard exists to protect: never zero. Exactly one
+	// manager account lost manage_users if either demotion committed;
+	// neither did if the (believed-unreachable) branch above was taken.
+	const std::size_t expected_managers = (a_committed || b_committed) ? 1 : 2;
+	auth::user_db     verify{db_path.string()};
+	CHECK(verify.manager_count() == expected_managers);
 }
 
 TEST_CASE("change_role can only grant capabilities the actor already holds")
