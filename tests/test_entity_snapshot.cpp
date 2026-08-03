@@ -1,0 +1,205 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+
+#include "admin/entity_snapshot.hpp"
+
+TEST_CASE("a page and its sections round-trip through JSON")
+{
+	admin::page_snapshot snap;
+	snap.page.id               = 7;
+	snap.page.slug             = "frc";
+	snap.page.title            = "FRC";
+	snap.page.nav_label        = "FRC";
+	snap.page.meta_description = "Our FRC team.";
+	snap.page.nav_order        = 3;
+	snap.page.published        = true;
+
+	section_entry hero;
+	hero.id        = 11;
+	hero.page_id   = 7;
+	hero.ordinal   = 1;
+	hero.type      = "hero";
+	hero.heading   = "Team 5098";
+	hero.asset_key = "logo.site";
+	snap.sections.push_back(hero);
+
+	section_entry text;
+	text.id      = 12;
+	text.page_id = 7;
+	text.ordinal = 2;
+	text.type    = "text";
+	text.body    = "We are **STING-R**.";
+	snap.sections.push_back(text);
+
+	const auto json   = admin::to_json(snap);
+	const auto parsed = admin::page_from_json(json);
+	REQUIRE(parsed.has_value());
+
+	CHECK(parsed->page.slug == "frc");
+	CHECK(parsed->page.title == "FRC");
+	CHECK(parsed->page.meta_description == "Our FRC team.");
+	CHECK(parsed->page.nav_order == 3);
+	CHECK(parsed->page.published);
+	REQUIRE(parsed->sections.size() == 2);
+	CHECK(parsed->sections[0].type == "hero");
+	CHECK(parsed->sections[0].asset_key == "logo.site");
+	CHECK(parsed->sections[1].ordinal == 2);
+	CHECK(parsed->sections[1].body == "We are **STING-R**.");
+}
+
+TEST_CASE("section order is preserved by ordinal, not by array position")
+{
+	admin::page_snapshot snap;
+	snap.page.slug  = "media";
+	snap.page.title = "Media";
+
+	section_entry second;
+	second.ordinal = 2;
+	second.type    = "gallery";
+	second.heading = "2024";
+	snap.sections.push_back(second);
+
+	section_entry first;
+	first.ordinal = 1;
+	first.type    = "text";
+	first.heading = "Photos";
+	snap.sections.push_back(first);
+
+	// A revert writes these straight back, so a snapshot that lost the
+	// ordering would silently reorder a page on restore — the one operation
+	// whose entire promise is that nothing changes except going back.
+	const auto parsed = admin::page_from_json(admin::to_json(snap));
+	REQUIRE(parsed.has_value());
+	REQUIRE(parsed->sections.size() == 2);
+	CHECK(parsed->sections[0].ordinal == 1);
+	CHECK(parsed->sections[0].type == "text");
+	CHECK(parsed->sections[1].ordinal == 2);
+	CHECK(parsed->sections[1].type == "gallery");
+}
+
+TEST_CASE("text with quotes, newlines and markup survives a round trip")
+{
+	admin::page_snapshot snap;
+	snap.page.slug  = "home";
+	snap.page.title = R"(He said "hello" & left)";
+
+	section_entry s;
+	s.ordinal = 1;
+	s.type    = "text";
+	// Markdown bodies contain newlines and backslashes routinely, and a page
+	// title with an ampersand is ordinary editorial copy. A serialiser that
+	// mangled either would corrupt content on the first save.
+	s.body = "Line one\nLine two\n\n- item \"quoted\"\n- back\\slash";
+	snap.sections.push_back(s);
+
+	const auto parsed = admin::page_from_json(admin::to_json(snap));
+	REQUIRE(parsed.has_value());
+	CHECK(parsed->page.title == R"(He said "hello" & left)");
+	REQUIRE(parsed->sections.size() == 1);
+	CHECK(parsed->sections[0].body == "Line one\nLine two\n\n- item \"quoted\"\n- back\\slash");
+}
+
+TEST_CASE("robots, sponsors and events round-trip")
+{
+	robot_entry r;
+	r.id             = 3;
+	r.year           = 2019;
+	r.name           = "Tim V2";
+	r.slug           = "tim-v2-2019";
+	r.season         = "Destination: Deep Space";
+	r.description    = "NEEDS-INPUT: the live site does not publish a description.";
+	r.specs          = "";
+	r.awards         = "";
+	r.hero_asset_key = "robot.tim-v2.hero";
+
+	const auto robot = admin::robot_from_json(admin::to_json(r));
+	REQUIRE(robot.has_value());
+	CHECK(robot->year == 2019);
+	CHECK(robot->slug == "tim-v2-2019");
+	CHECK(robot->season == "Destination: Deep Space");
+	// NEEDS-INPUT markers are content. A serialiser that dropped or
+	// "cleaned" them would erase the record of what the team still owes.
+	CHECK(robot->description.starts_with("NEEDS-INPUT"));
+	CHECK(robot->specs.empty());
+
+	sponsor_entry s;
+	s.id             = 4;
+	s.name           = "Example Foundation";
+	s.tier           = "Foundations";
+	s.url            = "https://example.org/give?a=1&b=2";
+	s.logo_asset_key = "logo.example";
+	s.sort_order     = 2;
+
+	const auto sponsor = admin::sponsor_from_json(admin::to_json(s));
+	REQUIRE(sponsor.has_value());
+	CHECK(sponsor->tier == "Foundations");
+	CHECK(sponsor->url == "https://example.org/give?a=1&b=2");
+	CHECK(sponsor->sort_order == 2);
+
+	event_entry e;
+	e.id          = 5;
+	e.title       = "Greater Kansas City Regional";
+	e.starts_at   = Wt::WDateTime{Wt::WDate{2026, 3, 12}, Wt::WTime{8, 30}};
+	e.ends_at     = Wt::WDateTime{Wt::WDate{2026, 3, 14}, Wt::WTime{17, 0}};
+	e.location    = "Municipal Auditorium";
+	e.description = "District event.";
+	e.season      = 2026;
+	e.kind        = "competition";
+
+	const auto event = admin::event_from_json(admin::to_json(e));
+	REQUIRE(event.has_value());
+	CHECK(event->starts_at == e.starts_at);
+	CHECK(event->ends_at == e.ends_at);
+	CHECK(event->season == 2026);
+	CHECK(event->kind == "competition");
+}
+
+TEST_CASE("an event with no end date round-trips as having none")
+{
+	// content/events.json is empty today and the live site had no future
+	// events, so the first real event will be typed by hand — very likely
+	// without an end time. An invalid WDateTime must stay invalid rather
+	// than becoming the epoch, which would render as a 1970 date range.
+	event_entry e;
+	e.title     = "Build session";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
+	e.season    = 2027;
+
+	const auto parsed = admin::event_from_json(admin::to_json(e));
+	REQUIRE(parsed.has_value());
+	CHECK(parsed->starts_at.isValid());
+	CHECK_FALSE(parsed->ends_at.isValid());
+}
+
+TEST_CASE("malformed JSON yields nothing rather than a default entity")
+{
+	// A corrupted snapshot must not restore as an empty page — that would
+	// blank a page's content and record the blanking as a successful revert.
+	CHECK_FALSE(admin::page_from_json("not json at all").has_value());
+	CHECK_FALSE(admin::page_from_json("").has_value());
+	CHECK_FALSE(admin::robot_from_json("{").has_value());
+	CHECK_FALSE(admin::event_from_json("[]").has_value());
+}
+
+TEST_CASE("entity kinds round-trip through their stored strings")
+{
+	for(const auto kind: {admin::entity_kind::page,
+	                      admin::entity_kind::robot,
+	                      admin::entity_kind::sponsor,
+	                      admin::entity_kind::event})
+	{
+		const auto text = admin::to_string(kind);
+		CHECK_FALSE(text.empty());
+
+		const auto parsed = admin::entity_kind_from_string(text);
+		REQUIRE(parsed.has_value());
+		CHECK(*parsed == kind);
+	}
+
+	// Stored as text so the table is legible when read by hand, and an
+	// unknown value is rejected rather than coerced — a coerced kind would
+	// revert the wrong entity.
+	CHECK_FALSE(admin::entity_kind_from_string("staff").has_value());
+	CHECK_FALSE(admin::entity_kind_from_string("").has_value());
+}

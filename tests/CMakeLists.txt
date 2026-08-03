@@ -270,3 +270,11 @@ add_executable(test_content_writes test_content_writes.cpp
 target_include_directories(test_content_writes PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_content_writes PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_content_writes)
+
+# test_entity_snapshot — tier-1 entity <-> JSON, shared by revisions and
+# export. No database and no widgets: the serialisation is the unit.
+add_executable(test_entity_snapshot test_entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp)
+target_include_directories(test_entity_snapshot PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_entity_snapshot PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_entity_snapshot)
