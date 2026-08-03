@@ -79,6 +79,27 @@ namespace
 		}
 	}
 
+	// Every to_json output carries an "entity_kind" discriminator, and every
+	// *_from_json checks it before touching any other field. Gating on a
+	// data field instead (as the first version of this file did) breaks
+	// the moment two entity types happen to share a field name — which
+	// robot_entry and sponsor_entry already do ("name"), so
+	// sponsor_from_json(to_json(some_robot)) parsed cleanly and returned a
+	// fabricated sponsor. Task 11's revert picks the parser to call from a
+	// stored entity_kind and writes the result straight to the live
+	// database, so a wrong-type payload sailing through here is not a
+	// cosmetic bug.
+	//
+	// Named "entity_kind" rather than "kind": event_entry already has its
+	// own domain field called "kind" (the event's own category, e.g.
+	// "competition"), and a discriminator that collided with it would
+	// silently overwrite one or the other on serialise.
+	bool has_entity_kind(const Wt::Json::Object& obj, admin::entity_kind kind)
+	{
+		return obj.contains("entity_kind") &&
+		       get_string(obj, "entity_kind") == std::string(admin::to_string(kind));
+	}
+
 	Wt::Json::Object robot_to_object(const robot_entry& e)
 	{
 		Wt::Json::Object obj;
@@ -170,19 +191,23 @@ namespace admin
 		}
 
 		Wt::Json::Object root;
-		root["page"]     = page_obj;
-		root["sections"] = sections;
+		root["entity_kind"] = put_string(std::string(to_string(entity_kind::page)));
+		root["page"]        = page_obj;
+		root["sections"]    = sections;
 		return Wt::Json::serialize(root);
 	}
 
 	std::string to_json(const robot_entry& e)
 	{
-		return Wt::Json::serialize(robot_to_object(e));
+		auto obj           = robot_to_object(e);
+		obj["entity_kind"] = put_string(std::string(to_string(entity_kind::robot)));
+		return Wt::Json::serialize(obj);
 	}
 
 	std::string to_json(const sponsor_entry& e)
 	{
 		Wt::Json::Object obj;
+		obj["entity_kind"]    = put_string(std::string(to_string(entity_kind::sponsor)));
 		obj["name"]           = put_string(e.name);
 		obj["tier"]           = put_string(e.tier);
 		obj["url"]            = put_string(e.url);
@@ -194,6 +219,7 @@ namespace admin
 	std::string to_json(const event_entry& e)
 	{
 		Wt::Json::Object obj;
+		obj["entity_kind"] = put_string(std::string(to_string(entity_kind::event)));
 		obj["title"]       = put_string(e.title);
 		obj["starts_at"]   = put_string(put_datetime(e.starts_at));
 		obj["ends_at"]     = put_string(put_datetime(e.ends_at));
@@ -207,7 +233,7 @@ namespace admin
 	std::optional<page_snapshot> page_from_json(const std::string& text)
 	{
 		const auto root = parse_object(text);
-		if(!root.has_value() || !root->contains("page"))
+		if(!root.has_value() || !has_entity_kind(*root, entity_kind::page) || !root->contains("page"))
 		{
 			return std::nullopt;
 		}
@@ -252,7 +278,7 @@ namespace admin
 	std::optional<robot_entry> robot_from_json(const std::string& text)
 	{
 		const auto root = parse_object(text);
-		if(!root.has_value() || !root->contains("slug"))
+		if(!root.has_value() || !has_entity_kind(*root, entity_kind::robot) || !root->contains("slug"))
 		{
 			return std::nullopt;
 		}
@@ -262,7 +288,7 @@ namespace admin
 	std::optional<sponsor_entry> sponsor_from_json(const std::string& text)
 	{
 		const auto root = parse_object(text);
-		if(!root.has_value() || !root->contains("name"))
+		if(!root.has_value() || !has_entity_kind(*root, entity_kind::sponsor) || !root->contains("name"))
 		{
 			return std::nullopt;
 		}
@@ -279,7 +305,7 @@ namespace admin
 	std::optional<event_entry> event_from_json(const std::string& text)
 	{
 		const auto root = parse_object(text);
-		if(!root.has_value() || !root->contains("title"))
+		if(!root.has_value() || !has_entity_kind(*root, entity_kind::event) || !root->contains("title"))
 		{
 			return std::nullopt;
 		}

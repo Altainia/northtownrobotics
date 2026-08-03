@@ -203,3 +203,62 @@ TEST_CASE("entity kinds round-trip through their stored strings")
 	CHECK_FALSE(admin::entity_kind_from_string("staff").has_value());
 	CHECK_FALSE(admin::entity_kind_from_string("").has_value());
 }
+
+TEST_CASE("cross-type payloads are rejected by every parser but their own")
+{
+	// robot_entry and sponsor_entry both have a "name" field. Gating a
+	// parser on the presence of a data field it happens to share with
+	// another type lets that other type's JSON through as a fabricated
+	// entity of the wrong kind — sponsor_from_json(to_json(some_robot))
+	// used to return a plausible-looking sponsor built from robot data.
+	// Task 11's revert selects one of these four parsers from a stored
+	// entity_kind and writes the result straight to the live database, so
+	// this is checked for all twelve ordered pairs, not just the one that
+	// was found to collide.
+	admin::page_snapshot page_snap;
+	page_snap.page.slug  = "frc";
+	page_snap.page.title = "FRC";
+
+	robot_entry robot;
+	robot.slug = "tim-v2-2019";
+	robot.name = "Tim V2";
+
+	sponsor_entry sponsor;
+	sponsor.name = "Example Foundation";
+	sponsor.tier = "Foundations";
+
+	event_entry event;
+	event.title  = "Greater Kansas City Regional";
+	event.season = 2026;
+
+	const auto page_json    = admin::to_json(page_snap);
+	const auto robot_json   = admin::to_json(robot);
+	const auto sponsor_json = admin::to_json(sponsor);
+	const auto event_json   = admin::to_json(event);
+
+	// Each type's own parser still accepts its own JSON.
+	CHECK(admin::page_from_json(page_json).has_value());
+	CHECK(admin::robot_from_json(robot_json).has_value());
+	CHECK(admin::sponsor_from_json(sponsor_json).has_value());
+	CHECK(admin::event_from_json(event_json).has_value());
+
+	// A page snapshot fed to the other three.
+	CHECK_FALSE(admin::robot_from_json(page_json).has_value());
+	CHECK_FALSE(admin::sponsor_from_json(page_json).has_value());
+	CHECK_FALSE(admin::event_from_json(page_json).has_value());
+
+	// A robot fed to the other three.
+	CHECK_FALSE(admin::page_from_json(robot_json).has_value());
+	CHECK_FALSE(admin::sponsor_from_json(robot_json).has_value());
+	CHECK_FALSE(admin::event_from_json(robot_json).has_value());
+
+	// A sponsor fed to the other three.
+	CHECK_FALSE(admin::page_from_json(sponsor_json).has_value());
+	CHECK_FALSE(admin::robot_from_json(sponsor_json).has_value());
+	CHECK_FALSE(admin::event_from_json(sponsor_json).has_value());
+
+	// An event fed to the other three.
+	CHECK_FALSE(admin::page_from_json(event_json).has_value());
+	CHECK_FALSE(admin::robot_from_json(event_json).has_value());
+	CHECK_FALSE(admin::sponsor_from_json(event_json).has_value());
+}
