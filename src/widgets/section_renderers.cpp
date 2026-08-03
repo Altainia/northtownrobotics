@@ -9,6 +9,7 @@
 #include "asset_image.hpp"
 #include "contact_form_section.hpp"
 #include "content/markdown.hpp"
+#include "content/section_types.hpp"
 #include "members_section.hpp"
 #include "schedule_section.hpp"
 #include "sponsors_section.hpp"
@@ -126,6 +127,16 @@ namespace
 
 std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx)
 {
+	// The registry is the inventory. A type absent from it has no renderer,
+	// and a renderer with no registry entry is unreachable from the editor —
+	// both are the same mistake, and keeping one list means it cannot be
+	// made in only one direction.
+	if(content::find_section_type(section.type) == nullptr)
+	{
+		std::cerr << "content: unknown section type '" << section.type << "' on page_id " << section.page_id << "\n";
+		return nullptr;
+	}
+
 	if(section.type == "hero")
 	{
 		return render_hero(section, ctx.media);
@@ -176,6 +187,9 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		                            ctx.on_signed_out);
 	}
 
-	std::cerr << "content: unknown section type '" << section.type << "' on page_id " << section.page_id << "\n";
+	// Unreachable: the registry check above already rejected anything with
+	// no branch here. Kept as a hard failure rather than a silent nullptr so
+	// a type added to the registry without a branch is caught immediately.
+	std::cerr << "content: section type '" << section.type << "' is registered but has no renderer\n";
 	return nullptr;
 }

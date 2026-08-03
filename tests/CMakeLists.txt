@@ -254,3 +254,10 @@ add_executable(test_session_cookie test_session_cookie.cpp
 target_include_directories(test_session_cookie PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_session_cookie)
+
+# test_section_types — the declared registry the renderer dispatches from and
+# the editor reads. Header-only, no database and no widgets.
+add_executable(test_section_types test_section_types.cpp)
+target_include_directories(test_section_types PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_section_types PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_section_types)

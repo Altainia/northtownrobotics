@@ -5,19 +5,11 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
-#include <array>
-
 #include "asset_image.hpp"
+#include "content/section_types.hpp"
 
 namespace
 {
-	// The three tiers the design spec records, in display order. Sponsors
-	// carry their tier as free text in tier 1 fixtures (content/sponsors.json),
-	// so this fixed list — not a value read from the database — is what
-	// guarantees the order and guarantees every tier's heading renders even
-	// when that tier currently has no sponsors.
-	constexpr std::array<const char*, 3> tiers{"Business", "Foundations", "Education"};
-
 	bool has_real_link(const std::string& url)
 	{
 		return !url.empty() && !url.starts_with("NEEDS-INPUT");
@@ -37,13 +29,16 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 		heading->setHtmlTagName("h2");
 	}
 
-	for(const auto* const tier: tiers)
+	// The tiers, in display order, from the one list the admin editor's tier
+	// picker also reads. A Sponsor whose tier matches none of these renders
+	// nowhere, so the two must not be able to disagree.
+	for(const auto tier: content::sponsor_tiers)
 	{
-		auto* const tier_heading = container->addNew<Wt::WText>(tier);
+		auto* const tier_heading = container->addNew<Wt::WText>(std::string{tier});
 		tier_heading->setInline(false);
 		tier_heading->setHtmlTagName("h3");
 
-		const auto tier_sponsors = content.load_sponsors_by_tier(tier);
+		const auto tier_sponsors = content.load_sponsors_by_tier(std::string{tier});
 		if(tier_sponsors.empty())
 		{
 			auto* const empty = container->addNew<Wt::WText>("No sponsors listed yet.");
