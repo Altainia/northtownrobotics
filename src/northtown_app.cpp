@@ -2,6 +2,7 @@
 
 #include <Wt/WText.h>
 
+#include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
 #include "pages/content_page.hpp"
 #include "pages/not_found_page.hpp"
@@ -45,10 +46,29 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_media{std::make_unique<media_db>(db_path)},
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
                                                                                        m_users{std::make_unique<auth::user_db>(db_path)},
-                                                                                       m_source_ip{env.clientAddress()}
+                                                                                       m_source_ip{env.clientAddress()},
+                                                                                       m_secure_connection{env.urlScheme() == "https"}
 {
 	setTitle("Northtown Robotics");
 	useStyleSheet("/css/northtown.css?v=" BUILD_VERSION);
+
+	// Restore before anything renders. Progressive bootstrap means the first
+	// response is plain server-side HTML, so a session restored after the shell
+	// was built would show a signed-out page to a signed-in visitor until they
+	// clicked something.
+	if(const auto* const raw = env.getCookie(std::string{auth::session_cookie_name}))
+	{
+		if(m_users->verify_session_token(*raw, m_session))
+		{
+			m_session_token = *raw;
+		}
+		else
+		{
+			// Expired or revoked. Clearing it stops the browser re-sending a
+			// dead token on every request for the next fortnight.
+			removeCookie(auth::make_removal_cookie());
+		}
+	}
 
 	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)));
 
@@ -121,8 +141,18 @@ render_context northtown_app::make_render_context()
 	                      shared_login_ip_limiter(),
 	                      shared_login_username_limiter(),
 	                      m_source_ip,
-	                      [](const std::string&) {},
-	                      [] {}};
+	                      [this](const std::string& raw_session_token) {
+		                      m_session_token = raw_session_token;
+		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
+	                      },
+	                      [this] {
+		                      // Delete the row, not just the browser's copy: a
+		                      // cookie that has been copied must stop working
+		                      // at sign-out rather than at expiry.
+		                      m_users->delete_session_token(m_session_token);
+		                      m_session_token.clear();
+		                      removeCookie(auth::make_removal_cookie());
+	                      }};
 }
 
 void northtown_app::show_not_found()

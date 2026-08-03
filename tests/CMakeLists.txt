@@ -233,3 +233,11 @@ add_executable(test_members_section test_members_section.cpp
 target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_members_section)
+
+# test_session_cookie — the cookie attributes, which are easy to get wrong and
+# invisible from outside. Whether it is actually set is an e2e question.
+add_executable(test_session_cookie test_session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp)
+target_include_directories(test_session_cookie PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_session_cookie)

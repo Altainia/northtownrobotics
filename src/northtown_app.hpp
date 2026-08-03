@@ -25,6 +25,10 @@ private:
 	auth::session_data             m_session;
 	std::string                    m_source_ip;
 	site_shell*                    m_shell{nullptr};
+	// The raw token from this browser's cookie, kept so sign-out can delete
+	// the matching row rather than only clearing the browser's copy.
+	std::string                    m_session_token;
+	bool                           m_secure_connection{false};
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions
