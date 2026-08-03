@@ -182,7 +182,13 @@ void members_section::build_account_panel()
 	// a row rather than redesigning this panel.
 	auto* const methods_heading = panel->addNew<Wt::WText>("Sign-in methods");
 	methods_heading->setInline(false);
-	methods_heading->setHtmlTagName("h3");
+	// h2, not h3: the members_gate section's own heading is always empty (see
+	// content/pages.json — the page's h1 "Members" already says this), so
+	// nothing renders an h2 above this. An h3 here would skip a level, which
+	// axe only ever caught once Task 17 started scanning the signed-in state;
+	// the signed-out gate has no heading below h1 at all, so this was
+	// invisible to every axe run before that.
+	methods_heading->setHtmlTagName("h2");
 
 	auto* const methods = panel->addNew<Wt::WContainerWidget>();
 	methods->setStyleClass("signin-methods");

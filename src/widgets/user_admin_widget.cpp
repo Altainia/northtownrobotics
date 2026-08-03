@@ -15,7 +15,11 @@ user_admin_widget::user_admin_widget(auth::user_db& users, auth::session_data& s
 
 	auto* const heading = addNew<Wt::WText>("Accounts");
 	heading->setInline(false);
-	heading->setHtmlTagName("h3");
+	// h2, a sibling of members_section's "Sign-in methods" heading, not a
+	// child of it: this widget is appended directly to the account panel, not
+	// nested under the sign-in methods list. See the comment on that heading
+	// for why h3 would skip a level.
+	heading->setHtmlTagName("h2");
 
 	m_summary = add_error_summary(this, "user-admin-summary");
 	m_body    = addNew<Wt::WContainerWidget>();
@@ -163,6 +167,12 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		// manager promoting themselves coach -> admin) to prevent nothing.
 		auto* const role_picker = row->addNew<Wt::WComboBox>();
 		role_picker->setId("role-select-" + std::to_string(user.id));
+		// This list has no per-row column headers to associate a <label> with,
+		// so an aria-label carries the name instead. Axe never scanned this
+		// widget before Task 17 started signing an admin in for real, which is
+		// how this went unnoticed: the widget was reviewed by eye, not by axe.
+		role_picker->setAttributeValue("aria-label",
+		                               Wt::WString::fromUTF8("Role for " + user.username));
 		for(const auto r: auth::all_roles)
 		{
 			role_picker->addItem(std::string{auth::role_label(r)});
