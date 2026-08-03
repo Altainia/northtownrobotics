@@ -1,6 +1,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WServer.h>
 
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -8,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "auth/user_db.hpp"
 #include "content/seed_loader.hpp"
 #include "media/media_resource.hpp"
 #include "media/media_scanner.hpp"
@@ -18,18 +20,133 @@
 
 namespace
 {
+	// A flag that takes exactly one value can show up in three states, not
+	// two: absent (never typed), ok (typed with a usable value), or malformed
+	// (typed as the last token with nothing after it, or followed by a token
+	// that starts with '-' and is therefore almost certainly the *next*
+	// flag rather than this one's value). Collapsing malformed into absent is
+	// what let `--create-admin` as the last argument silently fall through to
+	// starting a live server, and collapsing it into ok is what let
+	// `--approot` be swallowed as a username by `--create-admin --approot
+	// /tmp/dir`. Every caller below must treat malformed as a hard failure.
+	enum class arg_state
+	{
+		absent,
+		ok,
+		malformed,
+	};
+
+	bool looks_like_a_flag(const std::string& token)
+	{
+		return token.starts_with('-');
+	}
+
 	// Media lives outside the repository and outside the docroot, so its
 	// location is a runtime option rather than a build-time path.
-	std::filesystem::path media_dir_from_args(int argc, char** argv, const std::filesystem::path& fallback)
+	struct media_dir_arg
 	{
-		for(int i = 1; i + 1 < argc; ++i)
+		arg_state             state{arg_state::absent};
+		std::filesystem::path path;
+	};
+
+	media_dir_arg media_dir_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i < argc; ++i)
 		{
-			if(std::string{argv[i]} == "--media-dir")
+			if(std::string{argv[i]} != "--media-dir")
 			{
-				return std::filesystem::path{argv[i + 1]};
+				continue;
 			}
+			if(i + 1 >= argc || looks_like_a_flag(std::string{argv[i + 1]}))
+			{
+				return {arg_state::malformed, {}};
+			}
+			return {arg_state::ok, std::filesystem::path{argv[i + 1]}};
 		}
-		return fallback;
+		return {arg_state::absent, {}};
+	}
+
+	// One-shot provisioning mode.
+	struct create_admin_arg
+	{
+		arg_state   state{arg_state::absent};
+		std::string username;
+	};
+
+	create_admin_arg create_admin_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i < argc; ++i)
+		{
+			if(std::string{argv[i]} != "--create-admin")
+			{
+				continue;
+			}
+			if(i + 1 >= argc || looks_like_a_flag(std::string{argv[i + 1]}))
+			{
+				return {arg_state::malformed, {}};
+			}
+			return {arg_state::ok, std::string{argv[i + 1]}};
+		}
+		return {arg_state::absent, {}};
+	}
+
+	// --create-admin runs before Wt::WServer exists (see main()'s comment), so
+	// it cannot ask the server for its resolved app root and must reproduce
+	// Wt's own resolution order instead: the --approot command-line option,
+	// else $WT_APP_ROOT, else empty — which is exactly what
+	// Wt::WServer::appRoot() falls back to (WServer.C's configuration(),
+	// which only consults WT_APP_ROOT when appRoot_ is otherwise empty; there
+	// is no further fallback to the working directory despite what --help
+	// text for the connector's --approot option suggests). An empty path
+	// joined with "northtown.db" below is itself equivalent to a bare
+	// relative filename, i.e. resolved against the process's current
+	// directory — so this matches the server's behaviour when --approot is
+	// omitted entirely, without duplicating Wt's own option parser.
+	//
+	// A malformed --approot here is worse than the malformed cases above: it
+	// doesn't just skip provisioning or fall back to a default directory, it
+	// *succeeds*, silently, against whatever "empty path" resolves to (the
+	// process's cwd) — printing a claim link for a database the real server
+	// will never open, because a later run with a correct --approot looks
+	// somewhere else entirely. That failure mode has no analogue on the
+	// normal server path: there, --approot is Wt's own option, parsed by
+	// Wt::WServer's constructor before any of this code runs, and it already
+	// refuses a missing or swallowed value loudly (confirmed by hand: a
+	// trailing --approot fails with "the required argument for option
+	// '--approot' is missing", and --approot immediately before another flag
+	// fails too, because that flag's own name gets consumed as the approot
+	// value and something further down ends up unset). This function is only
+	// ever called from the one-shot branch below, never from the normal
+	// startup path, so adding the same guard here cannot disagree with Wt's
+	// — it fills the one path Wt never gets a chance to check.
+	struct approot_arg
+	{
+		arg_state state{arg_state::absent};
+		// Populated for both `ok` (the flag's own value) and `absent` (the
+		// $WT_APP_ROOT-or-empty fallback below); meaningless when state ==
+		// malformed, which the caller must check and fail on first.
+		std::filesystem::path path;
+	};
+
+	approot_arg approot_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i < argc; ++i)
+		{
+			if(std::string{argv[i]} != "--approot")
+			{
+				continue;
+			}
+			if(i + 1 >= argc || looks_like_a_flag(std::string{argv[i + 1]}))
+			{
+				return {arg_state::malformed, {}};
+			}
+			return {arg_state::ok, std::filesystem::path{argv[i + 1]}};
+		}
+		if(const char* env = std::getenv("WT_APP_ROOT"))
+		{
+			return {arg_state::absent, std::filesystem::path{env}};
+		}
+		return {arg_state::absent, {}};
 	}
 } // namespace
 
@@ -37,12 +154,99 @@ int main(int argc, char** argv)
 {
 	try
 	{
+		// One-shot: create the first administrator and exit. Handled here,
+		// before Wt::WServer is even constructed — not just before
+		// server.run() — because WServer's constructor unconditionally
+		// validates --docroot and a listen address, and provisioning an
+		// account has nothing to do with either. Without this, a coach
+		// running --create-admin on a fresh host hits "Document root was not
+		// set" instead of anything about the account, and Task 17's e2e setup
+		// (which only ever passes --approot) could not use this mode at all.
+		// Deliberately in main() rather than in the application constructor,
+		// which is where altinf does the equivalent — there it fires on a
+		// user's first HTTP request, so a misconfiguration surfaces as a
+		// broken page rather than a failed start. Everything else this
+		// project does at boot fails at boot, and this matches.
+		if(const auto admin_arg = create_admin_from_args(argc, argv); admin_arg.state != arg_state::absent)
+		{
+			// A malformed --create-admin must fail here rather than fall
+			// through to a normal server start: the two look identical to a
+			// two-state parser (there is no username either way), but one of
+			// them is an operator's mistake that deserves a loud answer, not
+			// a silently-running server.
+			if(admin_arg.state == arg_state::malformed)
+			{
+				std::cerr << "--create-admin requires a username as the next argument, and that "
+				             "argument must not itself start with '-' (looks like another flag).\n";
+				return 1;
+			}
+
+			const auto& admin_username = admin_arg.username;
+
+			const auto approot_arg = approot_from_args(argc, argv);
+			if(approot_arg.state == arg_state::malformed)
+			{
+				std::cerr << "--approot requires a path as the next argument, and that argument must "
+				             "not itself start with '-' (looks like another flag).\n";
+				return 1;
+			}
+			const auto app_root = approot_arg.path;
+			const auto db_path  = (app_root / "northtown.db").string();
+
+			auth::user_db users{db_path};
+
+			const auto created =
+			  users.create_user(admin_username, admin_username, auth::role::admin, 0);
+			if(!created.has_value())
+			{
+				switch(created.error())
+				{
+				case auth::create_error::username_taken:
+					std::cerr << "--create-admin: an account named '" << admin_username
+					          << "' already exists. No claim link was created.\n";
+					break;
+				case auth::create_error::invalid_username:
+					std::cerr << "--create-admin: '" << admin_username
+					          << "' is not a usable username. Use lowercase letters, digits, and "
+					             ". - _ only, at most 64 characters.\n";
+					break;
+				case auth::create_error::not_permitted:
+					// Unreachable from here: --create-admin acts as the system
+					// (actor_id 0), which user_db exempts from the actor and
+					// ceiling checks. Handled so the switch stays exhaustive.
+					std::cerr << "--create-admin: refused by the account layer.\n";
+					break;
+				case auth::create_error::none:
+					break;
+				}
+				return 1;
+			}
+
+			// No password is set here and none is read from the environment.
+			// The account is finished through the same claim link every other
+			// member uses, so there is one provisioning mechanism rather than
+			// two — and no password ever passes through a shell history.
+			std::cout << "created admin account '" << admin_username << "'\n";
+			std::cout << "claim link: " << paths::claim_prefix << created->claim_token << "\n";
+			std::cout << "This link works once and expires in " << auth::claim_lifetime_days
+			          << " days. Open it on the running site to choose a password.\n";
+			return 0;
+		}
+
 		Wt::WServer server{argc, argv};
 
 		const auto app_root    = std::filesystem::path{server.appRoot()};
 		const auto db_path     = (app_root / "northtown.db").string();
 		const auto content_dir = app_root / "content";
-		const auto media_dir   = media_dir_from_args(argc, argv, app_root / "media");
+
+		const auto media_dir_arg = media_dir_from_args(argc, argv);
+		if(media_dir_arg.state == arg_state::malformed)
+		{
+			std::cerr << "--media-dir requires a path as the next argument, and that argument must "
+			             "not itself start with '-' (looks like another flag).\n";
+			return 1;
+		}
+		const auto media_dir = media_dir_arg.state == arg_state::ok ? media_dir_arg.path : app_root / "media";
 
 		// Front-load seeding and scanning so a broken fixture aborts boot
 		// loudly rather than surfacing on a user's first request.

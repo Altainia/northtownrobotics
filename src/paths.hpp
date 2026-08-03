@@ -15,6 +15,7 @@ namespace paths
 
 	// ── Prefixes (include trailing slash) ─────────────────────────────────────
 	inline constexpr std::string_view robot_prefix = "/robots/";
+	inline constexpr std::string_view claim_prefix = "/claim/";
 	// Must never be "/media/": that is one of the 19 real, indexed URLs from
 	// the live site being recreated here (the "Media" gallery page), and
 	// Wt's httpd claims whatever path prefix a resource is mounted at before

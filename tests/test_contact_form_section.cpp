@@ -10,6 +10,7 @@
 #include "contact/contact_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "widgets/contact_form_section.hpp"
+#include "widgets/form_field.hpp"
 
 namespace
 {
@@ -61,6 +62,33 @@ namespace
 		return section;
 	}
 } // namespace
+
+TEST_CASE("the error summary and live region default to plain text")
+{
+	// A class-level guard, not an instance one: every caller passes a fixed
+	// string today, so this defends the default itself. WText sanitises
+	// inside setText() against the format current at that moment, so a caller
+	// who sets text before format escapes nothing -- an ordering this branch
+	// got wrong four times. With the default here, getting it wrong requires
+	// asking for XHTML on purpose.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	Wt::WContainerWidget parent;
+	auto* const          summary = add_error_summary(&parent, "probe-summary");
+	auto* const          live    = add_live_region(&parent);
+
+	REQUIRE(summary != nullptr);
+	REQUIRE(live != nullptr);
+	CHECK(summary->textFormat() == Wt::TextFormat::Plain);
+	CHECK(live->textFormat() == Wt::TextFormat::Plain);
+
+	// And it actually escapes: markup arriving from a future caller is text.
+	summary->setText(Wt::WString::fromUTF8("<script>alert(1)</script>"));
+	live->setText(Wt::WString::fromUTF8("<b>bold</b>"));
+	CHECK(summary->text().toUTF8() == "<script>alert(1)</script>");
+	CHECK(live->text().toUTF8() == "<b>bold</b>");
+}
 
 TEST_CASE("the honeypot field is hidden from assistive technology, not just from sight")
 {

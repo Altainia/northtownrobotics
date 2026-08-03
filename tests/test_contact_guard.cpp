@@ -187,3 +187,47 @@ TEST_CASE("rejection messages never reveal which control fired")
 	REQUIRE(contact::message_for(contact::reject_reason::bad_email) != honeypot);
 	REQUIRE(contact::message_for(contact::reject_reason::missing_required) != honeypot);
 }
+
+TEST_CASE("the limiter forgets addresses that have gone quiet")
+{
+	// Without eviction this map grows by one entry per distinct address and
+	// never shrinks. The site is meant to run for months, and sign-in is a far
+	// busier caller than the contact form ever was.
+	contact::rate_limiter limiter{5};
+
+	constexpr long long hour = 3600LL * 1000;
+	constexpr long long t0   = 1'000'000'000;
+
+	for(int i = 0; i < 100; ++i)
+	{
+		limiter.allow("198.51.100." + std::to_string(i), t0);
+	}
+	CHECK(limiter.tracked_keys() == 100);
+
+	// Two hours later a single new address arrives. The hundred stale entries
+	// are gone by the time it is recorded.
+	limiter.allow("203.0.113.1", t0 + (2 * hour));
+	CHECK(limiter.tracked_keys() == 1);
+}
+
+TEST_CASE("a sweep does not forget an address that is still inside its window")
+{
+	contact::rate_limiter limiter{5};
+
+	constexpr long long hour = 3600LL * 1000;
+	constexpr long long t0   = 1'000'000'000;
+
+	limiter.allow("198.51.100.1", t0);
+	// Just over an hour later a sweep is due: .1's only attempt has aged out,
+	// but .2's is being recorded right now and must survive it.
+	limiter.allow("198.51.100.2", t0 + hour + 1);
+	CHECK(limiter.tracked_keys() == 1);
+
+	// And the surviving address still counts against its cap — an eviction
+	// that quietly reset someone's counter would be a way around the limit.
+	for(int i = 0; i < 4; ++i)
+	{
+		CHECK(limiter.allow("198.51.100.2", t0 + hour + 2 + i));
+	}
+	CHECK_FALSE(limiter.allow("198.51.100.2", t0 + hour + 10));
+}

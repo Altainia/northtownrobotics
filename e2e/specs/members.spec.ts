@@ -1,0 +1,219 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { readFileSync } from 'node:fs';
+
+import { adminCredentials, claimLinkFile } from '../playwright.config';
+
+// The claim link is printed once, by --create-admin, before the server starts.
+// The database holds only its hash, so this file is the only place the raw
+// token exists — exactly the property the design is aiming for.
+function readClaimPath(): string {
+  const output = readFileSync(claimLinkFile, 'utf8');
+  const match = output.match(/\/claim\/[0-9a-f]{64}/);
+  if (!match) {
+    throw new Error(`e2e: no claim link in --create-admin output:\n${output}`);
+  }
+  return match[0];
+}
+
+// Claiming is single-use, so it must happen exactly once for the whole run and
+// every later test reuses the resulting password. serial mode is what
+// guarantees that ordering rather than hoping for it.
+//
+// retries: 0 overrides the global retries: 1 deliberately. Serial mode retries
+// the WHOLE group from the top on any failure, not just the failing test — so
+// a flake anywhere at or after the claim spec would re-run the claim spec
+// against an already-spent link, fail it on a cause that has nothing to do
+// with claiming, and skip everything after it a second time. That masks the
+// real failure behind a misleading one. A single-use fixture and automatic
+// retries are fundamentally incompatible; a visible flake here is better than
+// a masked one.
+test.describe.configure({ mode: 'serial', retries: 0 });
+
+test.describe('member accounts', () => {
+  test('an invalid claim token renders an explanation, not a 404', async ({ page }) => {
+    const response = await page.goto(`/claim/${'0'.repeat(64)}`);
+
+    // Deliberately not a 404: the person following the link did nothing wrong.
+    expect(response?.status()).toBeLessThan(400);
+    await expect(page.locator('main')).toContainText('no longer valid');
+
+    // a11y.spec.ts iterates publishedRoutes and cannot reach /claim/<token>,
+    // so until now no state of this page was ever scanned. The invalid state
+    // is the one that lost its <h1> — a page-has-heading-one violation, at
+    // the worst possible moment for a screen-reader user.
+    await expect(page.locator('h1')).toHaveCount(1);
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test('the signed-out gate shows a sign-in form and no account panel', async ({ page }) => {
+    await page.goto('/members');
+    await expect(page.locator('#signin-username')).toBeVisible();
+    await expect(page.locator('#signin-password')).toHaveAttribute('type', 'password');
+    await expect(page.locator('.account-panel')).toHaveCount(0);
+    await expect(page.locator('.user-admin')).toHaveCount(0);
+  });
+
+  test('every sign-in control has a real label', async ({ page }) => {
+    await page.goto('/members');
+    for (const id of ['signin-username', 'signin-password']) {
+      const label = page.locator(`label[for="${id}"]`);
+      await expect(label).toHaveCount(1);
+      await expect(label).not.toBeEmpty();
+    }
+  });
+
+  test('a wrong password fails without saying which part was wrong', async ({ page }) => {
+    await page.goto('/members');
+    await page.locator('#signin-username').fill('no-such-person');
+    await page.locator('#signin-password').fill('not-the-password');
+    await page.locator('.button-primary').click();
+
+    const summary = page.locator('#signin-summary');
+    await expect(summary).toBeVisible();
+    // Focus moves to the summary so a screen-reader user learns it failed.
+    await expect(page.locator(':focus')).toHaveAttribute('id', 'signin-summary');
+
+    // The message must not distinguish "no such user" from "wrong password".
+    const text = (await summary.textContent()) ?? '';
+    expect(text).not.toMatch(/username.*(not found|does not exist|unknown)/i);
+    await expect(page.locator('.account-panel')).toHaveCount(0);
+  });
+
+  test('a bogus session cookie is treated as signed out, and cleared', async ({ context, page }) => {
+    // northtown_app reads this cookie at construction time, fails
+    // verify_session_token() on it, and clears it rather than leaving the
+    // browser to keep re-sending a dead token for the next fortnight. That
+    // clearing path has no coverage anywhere else: every other spec either
+    // has no cookie or a genuine one.
+    await context.addCookies([
+      {
+        name: 'northtown_session',
+        value: 'not-a-real-token-'.repeat(4),
+        domain: 'localhost',
+        path: '/',
+      },
+    ]);
+
+    await page.goto('/members');
+
+    // Treated as signed out: the sign-in form renders, not the account panel.
+    await expect(page.locator('#signin-username')).toBeVisible();
+    await expect(page.locator('.account-panel')).toHaveCount(0);
+
+    // And the bad cookie does not survive the request that rejected it.
+    const cookies = await context.cookies();
+    expect(cookies.find((c) => c.name === 'northtown_session')).toBeUndefined();
+  });
+
+  test('the claim form passes axe with no exclusions', async ({ page }) => {
+    // Before the claiming test below, which spends the link. Opening a claim
+    // link without finishing does not consume it (claim_token_user does not
+    // redeem), so this scan is free to run first — but only first, which is
+    // what this describe block's serial mode guarantees.
+    await page.goto(readClaimPath());
+    await expect(page.locator('#claim-password')).toBeVisible();
+
+    await expect(page.locator('h1')).toHaveCount(1);
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test('claiming the account sets a password, and the link then stops working', async ({ page }) => {
+    const claimPath = readClaimPath();
+
+    await page.goto(claimPath);
+    await expect(page.locator('#claim-password')).toBeVisible();
+
+    // A rejected password must not consume the link.
+    await page.locator('#claim-password').fill('short');
+    await page.locator('.claim-submit').click();
+    await expect(page.locator('#claim-summary')).toBeVisible();
+    await expect(page.locator('#claim-password')).toHaveAttribute('aria-invalid', 'true');
+
+    await page.locator('#claim-password').fill(adminCredentials.password);
+    await page.locator('.claim-submit').click();
+    await expect(page.locator('main')).toContainText('password is set');
+
+    // The third and last state of this page. build_done() rebuilds after
+    // clear(), so its heading is re-added by hand — scanned here so that
+    // stays true.
+    await expect(page.locator('h1')).toHaveCount(1);
+    const done = await new AxeBuilder({ page }).analyze();
+    expect(done.violations).toEqual([]);
+
+    // Single use: the same link is now spent.
+    await page.goto(claimPath);
+    await expect(page.locator('main')).toContainText('no longer valid');
+  });
+
+  test('signing in shows the account panel, and the admin list for an admin', async ({ page }) => {
+    await page.goto('/members');
+    await page.locator('#signin-username').fill(adminCredentials.username);
+    await page.locator('#signin-password').fill(adminCredentials.password);
+    await page.locator('.button-primary').click();
+
+    await expect(page.locator('.account-panel')).toBeVisible();
+    await expect(page.locator('.signin-methods')).toBeVisible();
+    // The admin holds manage_users, so the accounts panel is present.
+    await expect(page.locator('.user-admin')).toBeVisible();
+    await expect(page.locator('#signin-username')).toHaveCount(0);
+  });
+
+  test('the signed-in states pass axe with no exclusions', async ({ page }) => {
+    await page.goto('/members');
+    await page.locator('#signin-username').fill(adminCredentials.username);
+    await page.locator('#signin-password').fill(adminCredentials.password);
+    await page.locator('.button-primary').click();
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    // Unlike the tier-2 renderers in known-issues.md, this state can exist in
+    // CI: test accounts are not real people. So it gets scanned for real.
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test('the session survives a reload and ends at sign-out', async ({ page }) => {
+    await page.goto('/members');
+    await page.locator('#signin-username').fill(adminCredentials.username);
+    await page.locator('#signin-password').fill(adminCredentials.password);
+    await page.locator('.button-primary').click();
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    // The cookie, not Wt's session, is what carries this across a reload.
+    // A signed-in state that survives a reload is the observable proxy for
+    // "the session row actually exists mid-flow" — a query against the wrong
+    // database file would not reproduce this, only a real, persisted row
+    // that verify_session_token() can find on the next request would.
+    await page.reload();
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    // Every per-row control in the accounts panel is also .button-secondary
+    // ("Change role", "New claim link"), and a second account adds another
+    // set of them — target "Sign out" by its accessible name so none of that
+    // can make this ambiguous.
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.locator('#signin-username')).toBeVisible();
+
+    await page.reload();
+    await expect(page.locator('#signin-username')).toBeVisible();
+    await expect(page.locator('.account-panel')).toHaveCount(0);
+  });
+
+  test('sign-in works with JavaScript disabled', async ({ browser }) => {
+    // Progressive bootstrap means the first response is plain server-side
+    // HTML. A gate that only works after the JS upgrade would lock out anyone
+    // on a school-managed browser with scripting restricted.
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+
+    await page.goto('/members');
+    await page.locator('#signin-username').fill(adminCredentials.username);
+    await page.locator('#signin-password').fill(adminCredentials.password);
+    await page.locator('.button-primary').click();
+
+    await expect(page.locator('.account-panel')).toBeVisible();
+    await context.close();
+  });
+});

@@ -2,6 +2,8 @@
 
 #include <Wt/WText.h>
 
+#include "auth/session_cookie.hpp"
+#include "pages/claim_page.hpp"
 #include "pages/content_page.hpp"
 #include "pages/not_found_page.hpp"
 #include "pages/robot_page.hpp"
@@ -17,16 +19,56 @@ namespace
 		static contact::rate_limiter limiter{contact::limits{}.max_per_ip_per_hour};
 		return limiter;
 	}
+
+	// Sign-in attempts, per IP address. A flood cap rather than the real
+	// defense: this site's users are a school behind NAT, so one address is
+	// the normal case for forty people on the same sign-in page, and a tight
+	// shared budget would lock out classmates over routine typos. Separate
+	// from the contact form's limiter: different cap, and mixing them would
+	// let contact spam lock out sign-in.
+	contact::rate_limiter& shared_login_ip_limiter_impl()
+	{
+		static contact::rate_limiter limiter{100};
+		return limiter;
+	}
+
+	// Sign-in attempts, per username. This is the cap that actually stops
+	// password guessing, so — unlike the per-IP cap above — it stays tight.
+	contact::rate_limiter& shared_login_username_limiter_impl()
+	{
+		static contact::rate_limiter limiter{10};
+		return limiter;
+	}
 } // namespace
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path): Wt::WApplication{env},
                                                                                        m_content{std::make_unique<content_db>(db_path)},
                                                                                        m_media{std::make_unique<media_db>(db_path)},
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
-                                                                                       m_source_ip{env.clientAddress()}
+                                                                                       m_users{std::make_unique<auth::user_db>(db_path)},
+                                                                                       m_source_ip{env.clientAddress()},
+                                                                                       m_secure_connection{env.urlScheme() == "https"}
 {
 	setTitle("Northtown Robotics");
 	useStyleSheet("/css/northtown.css?v=" BUILD_VERSION);
+
+	// Restore before anything renders. Progressive bootstrap means the first
+	// response is plain server-side HTML, so a session restored after the shell
+	// was built would show a signed-out page to a signed-in visitor until they
+	// clicked something.
+	if(const auto* const raw = env.getCookie(std::string{auth::session_cookie_name}))
+	{
+		if(m_users->verify_session_token(*raw, m_session))
+		{
+			m_session_token = *raw;
+		}
+		else
+		{
+			// Expired or revoked. Clearing it stops the browser re-sending a
+			// dead token on every request for the next fortnight.
+			removeCookie(auth::make_removal_cookie());
+		}
+	}
 
 	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)));
 
@@ -37,6 +79,11 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 void northtown_app::handle_path(const std::string& path)
 {
 	m_shell->content()->clear();
+
+	if(try_claim_path(path))
+	{
+		return;
+	}
 
 	if(try_robot_path(path))
 	{
@@ -70,7 +117,42 @@ void northtown_app::show_page(const page_entry& page)
 	// must be reset after any earlier 404 or the status would stick.
 	setInternalPathValid(true);
 	m_shell->set_active(page.slug);
-	m_shell->content()->addNew<content_page>(page, *m_content, *m_media, *m_contact, shared_limiter(), m_source_ip);
+	m_shell->content()->addNew<content_page>(page, make_render_context());
+}
+
+contact::rate_limiter& northtown_app::shared_login_ip_limiter()
+{
+	return shared_login_ip_limiter_impl();
+}
+
+contact::rate_limiter& northtown_app::shared_login_username_limiter()
+{
+	return shared_login_username_limiter_impl();
+}
+
+render_context northtown_app::make_render_context()
+{
+	return render_context{*m_content,
+	                      *m_media,
+	                      *m_contact,
+	                      shared_limiter(),
+	                      *m_users,
+	                      m_session,
+	                      shared_login_ip_limiter(),
+	                      shared_login_username_limiter(),
+	                      m_source_ip,
+	                      [this](const std::string& raw_session_token) {
+		                      m_session_token = raw_session_token;
+		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
+	                      },
+	                      [this] {
+		                      // Delete the row, not just the browser's copy: a
+		                      // cookie that has been copied must stop working
+		                      // at sign-out rather than at expiry.
+		                      m_users->delete_session_token(m_session_token);
+		                      m_session_token.clear();
+		                      removeCookie(auth::make_removal_cookie());
+	                      }};
 }
 
 void northtown_app::show_not_found()
@@ -109,6 +191,23 @@ bool northtown_app::try_robot_path(const std::string& path)
 	}
 
 	show_robot(*robot);
+	return true;
+}
+
+bool northtown_app::try_claim_path(const std::string& path)
+{
+	if(!path.starts_with(paths::claim_prefix))
+	{
+		return false;
+	}
+
+	setTitle("Set up your account | Northtown Robotics");
+	// A claim page is a real page, valid or not: an invalid token renders an
+	// explanation, not a 404, because the person following the link did
+	// nothing wrong and a 404 would read as "this site is broken".
+	setInternalPathValid(true);
+	m_shell->set_active("");
+	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users);
 	return true;
 }
 

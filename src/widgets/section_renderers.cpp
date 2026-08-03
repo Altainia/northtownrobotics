@@ -9,6 +9,7 @@
 #include "asset_image.hpp"
 #include "contact_form_section.hpp"
 #include "content/markdown.hpp"
+#include "members_section.hpp"
 #include "schedule_section.hpp"
 #include "sponsors_section.hpp"
 #include "staff_section.hpp"
@@ -123,48 +124,56 @@ namespace
 	}
 } // namespace
 
-std::unique_ptr<Wt::WWidget> render_section(const section_entry&   section,
-                                            content_db&            content,
-                                            media_db&              media,
-                                            contact_db&            contact_store,
-                                            contact::rate_limiter& limiter,
-                                            const std::string&     source_ip)
+std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const render_context& ctx)
 {
 	if(section.type == "hero")
 	{
-		return render_hero(section, media);
+		return render_hero(section, ctx.media);
 	}
 	if(section.type == "text")
 	{
-		return render_text(section, media);
+		return render_text(section, ctx.media);
 	}
 	if(section.type == "cards")
 	{
-		return render_cards(section, media);
+		return render_cards(section, ctx.media);
 	}
 	if(section.type == "gallery")
 	{
-		return render_gallery(section, media);
+		return render_gallery(section, ctx.media);
 	}
 	if(section.type == "schedule" || section.type == "upcoming")
 	{
-		return make_schedule_section(section, content);
+		return make_schedule_section(section, ctx.content);
 	}
 	if(section.type == "alumni")
 	{
-		return make_alumni_section(section, media);
+		return make_alumni_section(section, ctx.media);
 	}
 	if(section.type == "staff")
 	{
-		return make_staff_section(section, media);
+		return make_staff_section(section, ctx.media);
 	}
 	if(section.type == "sponsors")
 	{
-		return make_sponsors_section(section, content, media);
+		return make_sponsors_section(section, ctx.content, ctx.media);
 	}
 	if(section.type == "contact_form")
 	{
-		return make_contact_form_section(section, contact_store, limiter, source_ip);
+		return make_contact_form_section(section, ctx.contact_store, ctx.contact_limiter, ctx.source_ip);
+	}
+	if(section.type == "members_gate")
+	{
+		// Copies source_ip and the callbacks: ctx is a stack temporary that is
+		// gone by the time a click handler runs.
+		return make_members_section(section,
+		                            ctx.users,
+		                            ctx.session,
+		                            ctx.login_ip_limiter,
+		                            ctx.login_username_limiter,
+		                            ctx.source_ip,
+		                            ctx.on_signed_in,
+		                            ctx.on_signed_out);
 	}
 
 	std::cerr << "content: unknown section type '" << section.type << "' on page_id " << section.page_id << "\n";

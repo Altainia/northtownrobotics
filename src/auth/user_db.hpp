@@ -1,0 +1,271 @@
+#pragma once
+
+#include <Wt/Dbo/Session.h>
+#include <Wt/WDateTime.h>
+
+#include <cstddef>
+#include <expected>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "claim_token.hpp"
+#include "password_rules.hpp"
+#include "role.hpp"
+#include "session_data.hpp"
+
+namespace auth
+{
+	// Absolute, with no sliding renewal. Deliberately shorter than the 30 days
+	// altinf uses: these are high-school students, frequently on shared school
+	// computers.
+	inline constexpr int session_lifetime_days = 14;
+
+	// Long enough for a member to get to a computer, short enough that a link
+	// handed over and forgotten does not stay live for a season.
+	inline constexpr int claim_lifetime_days = 7;
+
+	enum class claim_error
+	{
+		none,
+		invalid_token,
+		weak_password,
+	};
+
+	struct claim_result
+	{
+		claim_error      error{claim_error::none};
+		// Meaningful only when error == weak_password.
+		password_problem problem{password_problem::none};
+		long long        user_id{0};
+	};
+
+	struct user_entry
+	{
+		long long   id{0};
+		std::string username;
+		std::string display_name;
+		role        user_role{role::student};
+		// False between creation and claim. Derived from
+		// has_usable_credential(), not from the password column, so an
+		// account reachable by some future second sign-in method does not
+		// read as unclaimed. The name is now narrower than the meaning; the
+		// meaning is the one to trust.
+		bool        has_password{false};
+	};
+
+	enum class create_error
+	{
+		none,
+		username_taken,
+		invalid_username,
+		// The actor does not themselves hold manage_users, or the requested
+		// role would carry a capability the actor lacks. One code for both,
+		// for the reason change_role's admin_error::not_permitted documents.
+		not_permitted,
+	};
+
+	struct created_account
+	{
+		long long   user_id{0};
+		// Raw, returned once, never stored. Hand it over out-of-band.
+		std::string claim_token;
+	};
+
+	enum class admin_error
+	{
+		none,
+		not_found,
+		// Removal is always someone else's act.
+		self_removal,
+		// Would leave nobody able to administer accounts.
+		last_manager,
+		// The actor does not themselves hold manage_users.
+		not_permitted,
+	};
+
+	// One administrative act. Actors and subjects are ids, never names, so a
+	// removed account leaves no trace of who it belonged to.
+	struct auth_event_entry
+	{
+		long long     actor_id{0};
+		long long     subject_id{0};
+		std::string   event_type;
+		Wt::WDateTime occurred_at;
+	};
+
+	// A Sqlite3 connection that can be told, once, to open its next
+	// transaction with BEGIN IMMEDIATE instead of Wt::Dbo's default deferred
+	// BEGIN. Defined in user_db.cpp — only change_role() and remove_user()
+	// know it exists, and only they ask for it.
+	class immediate_sqlite3;
+
+	// The only class that touches the auth tables.
+	class user_db
+	{
+	public:
+		explicit user_db(const std::string& db_path);
+
+		// ── Provisioning ──────────────────────────────────────────────────────
+		// Creates an account with no password and mints a claim token for it.
+		// actor_id is the acting user, or 0 for the system (--create-admin).
+		//
+		// The actor must hold manage_users, re-read from their database row
+		// rather than taken from a session_data the caller hands over: a Wt
+		// session derives its capability set once at construction and never
+		// refreshes it, so a demoted or deleted coach's open tab still
+		// believes it may act. Authority is also capped — an actor may not
+		// create an account carrying a capability they do not themselves
+		// hold.
+		std::expected<created_account, create_error> create_user(const std::string& username,
+		                                                         const std::string& display_name,
+		                                                         role               user_role,
+		                                                         long long          actor_id);
+
+		// Replaces any existing claim token for this user, so a re-issued link
+		// invalidates the previous one. This is the password-reset path, and
+		// the raw token comes back exactly once — the database keeps only its
+		// hash.
+		//
+		// It takes an actor and enforces the same check as create_user for a
+		// blunt reason: a re-issued link is a complete takeover of the target
+		// account. Without the check, anyone who could reach this call could
+		// mint one for the site's admin. `not_found` for an unknown user,
+		// `not_permitted` for an actor who may not act; 0 is the system.
+		//
+		// `lifetime_days` exists so expiry is testable without waiting a week;
+		// every production caller takes the default.
+		std::expected<std::string, admin_error> mint_claim_token(long long user_id,
+		                                                         long long actor_id,
+		                                                         int       lifetime_days = claim_lifetime_days);
+
+		// The user a valid, unexpired token belongs to. Does NOT consume it:
+		// the claim page calls this to decide whether to render its form, and
+		// opening a link without finishing must not burn it.
+		std::optional<long long> claim_token_user(const std::string& raw_token);
+
+		// Establish a password and consume the token. The token is consumed only
+		// on success — a rejected password leaves the link usable.
+		claim_result redeem_claim(const std::string& raw_token, const std::string& password);
+
+		// "Can this person sign in?" — the question every caller should ask
+		// instead of testing password_hash directly. Today it has one term.
+		// A second sign-in method adds a term here and nowhere else.
+		bool has_usable_credential(long long user_id);
+
+		// True when removing the password would still leave the account a way
+		// to sign in. With one credential type that is never true, so this
+		// returns false unconditionally and the UI offers no removal control.
+		//
+		// It is a real function rather than a disabled branch at the call site
+		// because that is what makes the second sign-in method additive:
+		// enabling removal means editing this body and implementing
+		// unset_password, not hunting for a suppressed condition in a widget.
+		bool can_remove_credential(long long user_id);
+
+		// ── Sign-in ───────────────────────────────────────────────────────────
+		// Fills `out` and returns true on success. On failure `out` is left
+		// untouched. A wrong password and an unknown username are
+		// indistinguishable to the caller AND take comparable time.
+		bool authenticate(const std::string& username, const std::string& password, session_data& out);
+
+		// Pays the same lookup-and-bcrypt-verify cost as a failed
+		// authenticate() call, without ever filling a session or revealing
+		// whether the password was actually correct. For a caller that has
+		// already decided to reject the attempt (the sign-in widget, once
+		// its rate limiter says no) but must not let that decision show up
+		// as a fast response: a plain early return there would make "the
+		// window is closed" answer in microseconds while every genuine
+		// failure pays bcrypt's ~300ms, and that gap is a stopwatch an
+		// attacker can read to learn exactly when to resume guessing.
+		void pay_authentication_cost(const std::string& username, const std::string& password);
+
+		// Fill a session for an already-authenticated user — the path a restored
+		// cookie takes. False if the user is gone.
+		bool load_session(long long user_id, session_data& out);
+
+		// ── Sessions ──────────────────────────────────────────────────────────
+		// Returns the raw token to put in the cookie; stores only its SHA-256.
+		// `lifetime_days` exists for the same testing reason as above.
+		std::string create_session_token(long long user_id, int lifetime_days = session_lifetime_days);
+
+		bool verify_session_token(const std::string& raw_token, session_data& out);
+
+		// Sign-out. Deletes the stored row, so a copied cookie dies here rather
+		// than at expiry. Silently does nothing for an unknown token.
+		void delete_session_token(const std::string& raw_token);
+
+		// ── Reads ─────────────────────────────────────────────────────────────
+		std::optional<user_entry> find_user(const std::string& username);
+		std::optional<user_entry> find_user_by_id(long long user_id);
+		// Ordered by username. Reading the roster is an administrative act
+		// like any other, so it takes an actor and returns an empty vector
+		// for one who may not: a session whose authority was revoked while
+		// it was open must not keep enumerating accounts. 0 is the system.
+		std::vector<user_entry>   list_users(long long actor_id);
+		std::size_t               user_count();
+		// How many accounts hold manage_users. The last-manager guard reads this.
+		std::size_t               manager_count();
+
+		int schema_version();
+
+		// ── Administration ────────────────────────────────────────────────────
+		admin_error change_role(long long user_id, role new_role, long long actor_id);
+
+		// Hard delete: the user row, its session tokens, and its claim tokens,
+		// in one transaction. auth_event rows survive and reference ids only.
+		admin_error remove_user(long long user_id, long long actor_id);
+
+		// Oldest first.
+		std::vector<auth_event_entry> events_for(long long subject_id);
+
+		// Present for tests and for operational inspection.
+		std::size_t session_token_count();
+		std::size_t claim_token_count();
+
+	private:
+		// Assumes the caller holds a transaction.
+		std::optional<user_entry> entry_from_id_locked(long long user_id);
+		// has_usable_credential()'s body. Every in-class caller is already
+		// inside a transaction, so this is the one with the logic and the
+		// public function is the wrapper. Assumes the caller holds a
+		// transaction.
+		bool                      has_usable_credential_locked(long long user_id);
+		void                      record_event_locked(long long          actor_id,
+		                                              long long          subject_id,
+		                                              const std::string& event_type);
+		// The unexpired claim row for a raw token, or an unset ptr. Assumes the
+		// caller holds a transaction.
+		Wt::Dbo::ptr<claim_token_record> claim_row_locked(const std::string& raw_token);
+		// Populate `out` from a user id. Assumes the caller holds a transaction.
+		bool fill_session_locked(long long user_id, session_data& out);
+		// How many accounts hold manage_users, ignoring `excluding_user_id`
+		// (pass 0 to count all). Assumes the caller holds a transaction.
+		std::size_t manager_count_locked(long long excluding_user_id);
+		// Whether `actor_id` may perform an administrative act. 0 is the
+		// system (--create-admin; see create_user) and is always permitted
+		// without a user row to look up. Assumes the caller holds a
+		// transaction.
+		bool actor_is_permitted_locked(long long actor_id);
+		// `actor_id`'s own capability set, or nullopt if the actor cannot be
+		// resolved (unknown, removed, or an unparseable role) -- an empty
+		// set is a legitimate answer (e.g. a student) and must not be
+		// confused with "no such actor". Callers must special-case
+		// actor_id == 0 (the system) themselves: it has no row and
+		// therefore no capability ceiling of its own. Assumes the caller
+		// holds a transaction.
+		std::optional<capability_set> actor_capabilities_locked(long long actor_id);
+
+		Wt::Dbo::Session  m_dbo;
+		// Non-owning: m_dbo owns the real connection via setConnection(). Lets
+		// change_role() and remove_user() request BEGIN IMMEDIATE for just
+		// their own transaction, without changing locking behaviour for
+		// every other (read-only) transaction on this connection.
+		immediate_sqlite3* m_conn{nullptr};
+	};
+
+	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.
+	// Usernames appear in URLs and in printed claim links, so anything needing
+	// escaping is refused rather than encoded.
+	bool valid_username(const std::string& username);
+} // namespace auth

@@ -1,5 +1,7 @@
 #include "contact_guard.hpp"
 
+#include <iterator>
+
 namespace
 {
 	constexpr long long an_hour_ms = 60LL * 60LL * 1000LL;
@@ -82,10 +84,31 @@ namespace contact
 	{
 	}
 
+	void rate_limiter::sweep_locked(long long now_ms)
+	{
+		if(now_ms - m_last_sweep_ms < an_hour_ms)
+		{
+			return;
+		}
+		m_last_sweep_ms = now_ms;
+
+		for(auto it = m_attempts.begin(); it != m_attempts.end();)
+		{
+			auto& attempts = it->second;
+			while(!attempts.empty() && now_ms - attempts.front() >= an_hour_ms)
+			{
+				attempts.pop_front();
+			}
+			it = attempts.empty() ? m_attempts.erase(it) : std::next(it);
+		}
+	}
+
 	bool rate_limiter::allow(const std::string& ip, long long now_ms)
 	{
 		// Called concurrently from Wt's request threads — see the header.
 		const std::scoped_lock guard{m_mutex};
+
+		sweep_locked(now_ms);
 
 		auto& attempts = m_attempts[ip];
 
@@ -101,5 +124,11 @@ namespace contact
 
 		attempts.push_back(now_ms);
 		return true;
+	}
+
+	std::size_t rate_limiter::tracked_keys() const
+	{
+		const std::scoped_lock guard{m_mutex};
+		return m_attempts.size();
 	}
 } // namespace contact

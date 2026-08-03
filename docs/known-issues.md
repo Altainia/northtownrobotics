@@ -1,9 +1,10 @@
 # Known Issues and Limitations
 
-Written at the end of sub-project 1 (the public site recreation). Everything here is
-deliberate, deferred, or unverified — nothing listed is a surprise, and nothing here blocked
-the merge. The point is that the next person, including future-you, should not have to
-rediscover any of it.
+Started at the end of sub-project 1 (the public site recreation) and carried forward through
+sub-project 2 (accounts and roles), which added its own entries rather than starting a second
+file. Everything here is deliberate, deferred, or unverified — nothing listed is a surprise,
+and nothing here blocked a merge. The point is that the next person, including future-you,
+should not have to rediscover any of it.
 
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
@@ -49,11 +50,26 @@ the renderers above.
 The privacy guarantee and the accessibility guarantee are in genuine tension here. Both are
 correct decisions; the cost is this gap.
 
+**This does not extend to the auth UI added in sub-project 2.** The account panel, the
+per-row role picker, and the claim page all render real, populated markup under axe — not an
+empty state — because the accounts that drive them (a claimed member, a coach) are test
+fixtures created for the suite, not real people, so nothing about them is tier-2 data.
+`e2e/specs/members.spec.ts` signs in and scans those signed-in states directly. That closes
+the gap for auth, specifically; it does nothing for the tier-2 renderers above, which are
+still, and will remain, scanned only in their empty state until the fix below happens.
+
 **Partial mitigation that already exists:** `tests/test_staff_section.cpp`,
 `test_alumni_section.cpp`, `test_sponsors_section.cpp` and `test_schedule_section.cpp` pin
 heading levels, ordering and link rendering at the C++ level, using
 `Wt::Test::WTestEnvironment`. That covers the most likely structural regression. It cannot see
 contrast, computed colour, or ARIA validity.
+
+**Two of the fixes gate 3 itself found are pinned only by gate 3.** The `members_gate`
+heading-order fix (its section heading promoted from h3 to h2) and the per-row `aria-label` on
+the admin role `<select>` are real regressions axe caught during review — but neither has a
+C++-level test that would fail if it regressed again, even though both are markup-shape and
+attribute-presence facts a `Wt::Test::WTestEnvironment` test could check directly. Today the
+only thing standing between a revert and a shipped regression is a full Playwright run.
 
 **Fix, when you want it:** have `global-setup.ts` provision two fixture alumni, two staff and
 two events, and add `/schedule` and `/alumni` to the axe sweep via a published test-content
@@ -85,10 +101,19 @@ starting point, not a working artifact. In particular, confirm it populates
 `/app/resources/wt-resources` correctly; without that every page 404s Wt's transitions
 stylesheet.
 
-**`/members` is a published placeholder.** It renders explanatory text, not a login. Real
-accounts are sub-project 2. Note that GoDaddy currently owns `/m/account` and
-`/m/create-account`, and **existing member accounts there will not migrate** — sub-project 2
-starts accounts from scratch. Confirm that before cancelling any GoDaddy service.
+**Existing GoDaddy member accounts will not migrate.** GoDaddy currently owns `/m/account` and
+`/m/create-account`; sub-project 2 started this site's accounts from scratch rather than
+importing them. Confirm that before cancelling any GoDaddy service.
+
+**The auth database is inspected and hand-edited directly, in lieu of an admin UI for anything
+beyond create, change-role, and remove.** `user_db.cpp`'s `authenticate()` says as much in its
+own comment and points here. A truncated or corrupted `password_hash` row is handled — sign-in
+fails closed with a logged warning instead of an uncaught exception reaching a widget click
+handler — but the timing-parity guard that hides whether a username exists does not extend to
+that path: a corrupted hash fails fast, at native `verify()` speed, rather than paying the
+dummy hash's bcrypt cost like every other failure. Only reachable by someone who already has
+write access to the database file, so not a remote oracle — worth knowing before you conclude
+a slow sign-in response means something it doesn't.
 
 ---
 
@@ -113,16 +138,15 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 Small, none urgent, roughly in order of how likely they are to matter.
 
 - **The reserved-slug list is hand-maintained and has already drifted once.**
-  `seed_loader.cpp` reserves `{media_prefix, robots, css, js, fonts, wt-resources}` to stop a
-  page slug colliding with a path Wt's httpd claims. The media entry is derived from
-  `paths::media_prefix`, but the rest are literals duplicating the `--docroot` allow-list,
-  which itself appears in four places. `wt-resources` was missing until the final review
-  caught it. Adding a new static prefix means remembering this list.
+  `seed_loader.cpp` reserves `{media_prefix, claim_prefix, robots, css, js, fonts,
+  wt-resources}` to stop a page slug colliding with a path Wt's httpd claims. The media and
+  claim entries are derived from `paths::media_prefix` and `paths::claim_prefix`, but the rest
+  are literals duplicating the `--docroot` allow-list, which itself appears in four places.
+  `wt-resources` was missing until the final review caught it. Adding a new static prefix means
+  remembering this list.
 - **`upsert_media_item` keys on `asset_key` alone**, so one photo can belong to only one
   album, and reusing an asset key silently overwrites the earlier row. Teams do reuse a good
   photo across two years.
-- **`rate_limiter` never evicts empty deques** — one `unordered_map` entry per distinct IP,
-  forever. Slow growth, but this process is meant to run for months.
 - **The two sRGB luminance breakpoints disagree** — `0.03928` in the JS gate, `0.04045` in
   `_contrast.scss`. Currently inert: all eight pairs compute identically under both. Worth
   unifying eventually. Note that `link-surface` sits at 4.500005:1, which is the binary search
@@ -132,12 +156,79 @@ Small, none urgent, roughly in order of how likely they are to matter.
   edit reuses the old value and returning visitors may get stale CSS. Reconfigure after
   changing styles, or move it to build time.
 - **Contact submissions have no admin view.** They are stored and readable only via the
-  database until sub-project 2. No outbound email either — deliberately, because a form that
+  database until sub-project 3. No outbound email either — deliberately, because a form that
   silently fails to deliver is worse than one that visibly stores.
 - **Robot slugs were cleaned** (`tim-v2-2019`, not `tim-v2-19-1`). All 11 retired URLs return
   a real 301 with a `Location` header, verified at the HTTP layer. If you add a robot, add its
   entry to `content/robots.json` and to `e2e/routes.ts`; if you ever retire a URL, add it to
   `robots::legacy_redirects()`, which is the single table `main()` mounts redirects from.
+- **`user_db::can_remove_credential()` always returns false.** With a password as the only
+  credential type, removing it would always leave the account unreachable, so the account
+  panel never renders a "Remove password" control. It is a real, tested function rather than a
+  disabled branch in the widget precisely so the second sign-in method is additive: change that
+  one body to "more than one credential is present", implement `unset_password` behind it, and
+  the button appears without `members_section` changing. The SCSS is not ready for that day
+  either — `.remove-credential` carries no colour-modifier class (dead code today), so it will
+  render unfilled, inconsistent with every other button, until that gets a class too.
+- **`has_usable_credential()` is now the single "can this person sign in?" question, as the
+  design spec claims.** It had no callers at all for most of this branch: `authenticate()`,
+  `pay_authentication_cost()` and `entry_from_id_locked()` each tested `password_hash.empty()`
+  directly, so a second sign-in method would have needed four edits, not one, and the admin
+  list's "claim link not yet used" marker would have shown a Google-only account (say) as
+  unclaimed. All three now route through `has_usable_credential_locked()`. `pay_authentication_cost`
+  had to be routed too, not merely `authenticate`: it exists to cost what `authenticate` costs,
+  so leaving it asking the question with a free field test while `authenticate` asked it with a
+  lookup would have reopened the timing gap it was written to close. The only remaining direct
+  uses of `password_hash` in `user_db.cpp` are the two writes (`create_user`, `redeem_claim`),
+  the value handed to bcrypt's `verify()`, and the one term inside
+  `has_usable_credential_locked()` itself — which is the term a second method extends.
+- **Sign-in rate limiting is per-process and in-memory**, like the contact form's. Sufficient
+  for this single-process deployment; a shared store becomes necessary only if the site is ever
+  run multi-process.
+- **There is no password reset without a coach.** A locked-out member needs someone with
+  `manage_users` to press **New claim link** on their row on the Members page, then hand the
+  link over out-of-band. Workable at fifty people, and the clearest argument for prioritising
+  outbound email as the next piece of work. Note what that control is: a fresh claim link is a
+  complete takeover of the account it names, so `mint_claim_token` enforces the same actor check
+  as `create_user`, `change_role` and `remove_user`, and records a `claim_reissued` audit event.
+- **`--create-admin` has to run on the host**, so rolling accounts out depends on a deployment
+  that does not exist yet. The Dockerfile is still unverified.
+- **Enter does not submit the sign-in form.** `build_signin_form()` connects the submit button's
+  `clicked()` signal but never calls `enterPressed()` or `setDefault()` on either field, so
+  pressing Enter after typing a password does nothing — the member has to click "Sign in"
+  explicitly. Consistent with `contact_form_section.cpp`'s house pattern (neither form submits
+  on Enter), but sign-in is the most-used interaction on this site behind that pattern, and it's
+  the one place a visitor expects Enter to work from habit. Worth a manual check with real
+  keyboard users before treating this as settled rather than merely consistent.
+- **`actor_id == 0` is overloaded inside `user_db`** — it means both "the system" (bypasses the
+  actor-authority check on `change_role`/`remove_user`) and "exclude nothing" in the manager
+  count. Harmless unless a row is ever hand-inserted with id `0`; do not do that.
+- **`change_role` has no write-side validation of the new role, and a malformed stored role can
+  wedge every demotion.** An out-of-range value would store `role_name=""` — unreachable from
+  the shipped combo-box UI, which guards `currentIndex() < 0`, but reachable by hand-editing the
+  database (see the auth-database note above). If zero rows parse as a managing role,
+  `change_role` refuses *every* demotion with `last_manager`. That fails closed correctly, but
+  the message gives no hint that the real cause is a corrupted role column rather than an
+  actual last-manager situation.
+- **The `BEGIN IMMEDIATE` guard on `change_role`/`remove_user` is a one-shot flag, not
+  reentrant.** If a future caller — sub-project 3's admin UI is the obvious candidate — invokes
+  either from inside an existing `Wt::Dbo::Transaction` on the same session, the guard silently
+  reverts to a deferred transaction and the flag leaks into the next call. Fails toward weaker
+  locking, not a crash. Call these functions at the top level, not nested inside another
+  transaction.
+- **`WText::setText()` before `setTextFormat(Plain)` shipped four times in this branch before
+  being swept.** It matters because `WText` defaults to XHTML format, so calling `setText()`
+  before `setTextFormat(Plain)` parses the string and runs it through Wt's XSS filter while
+  still in XHTML mode — for a display name that contains something the filter treats as a
+  script vector, the flagged content is silently dropped from the *stored* text, not merely
+  from the render; `members_section.cpp`'s account-identity display name is real, person-typed
+  data, so this was a live defect, not a latent one. All instances found by grepping every
+  `setText`/`setTextFormat` pair in `src/` (`members_section.cpp`, `claim_page.cpp`,
+  `user_admin_widget.cpp` ×3) are now in the correct order, and
+  `tests/test_members_section.cpp` pins it with a display name containing an actual
+  `<script>` tag, verified to fail if the ordering regresses. If this shows up a fifth time,
+  that grep is the fastest way to find every instance at once rather than fixing one at a
+  time.
 
 ---
 
@@ -162,3 +253,12 @@ per-IP rate limiter saw one address for the entire internet. Whatever altinf use
 addresses for is presumably affected the same way. The corrected form is in this repo's
 `wt_config.template.xml`, and it is worth confirming it takes effect: with a deliberately
 invalid `<proxy>` value Wt now refuses to start, which the old element never did.
+
+**This now matters beyond client-IP rate limiting, too.** Sub-project 2's session cookie sets
+`Secure` from `WEnvironment::urlScheme() == "https"` (`northtown_app.cpp`), which depends on
+this same `<trusted-proxy-config>` recognising the proxy — deliberately a parameter rather than
+a hardcoded `true`, unlike altinf. If this config ever regresses to the broken
+`<trusted-proxy-networks>` form again, `urlScheme()` silently returns `http` behind an
+HTTPS-terminating proxy and the session cookie loses `Secure` on every sign-in — no warning, no
+failed request, just a weaker cookie. The same "refuses to start on a bad `<proxy>` value" check
+above is what would catch it.

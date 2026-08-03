@@ -4,6 +4,7 @@
 @use 'layout';
 @use 'sections';
 @use 'forms';
+@use 'members';
 
 :root {
   @include v.emit-contrast-pairs;

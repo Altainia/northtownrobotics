@@ -32,6 +32,13 @@ const MEDIA_DIR = path.join(__dirname, '.media');
 // published:false in the committed fixtures.
 const CONTENT_DIR = path.join(__dirname, '.content');
 
+// The account members.spec.ts signs in as. Created by --create-admin in the
+// webServer command below, before the server starts.
+const ADMIN_USERNAME = 'e2e-admin';
+const ADMIN_PASSWORD = 'e2e-test-passphrase';
+export const adminCredentials = { username: ADMIN_USERNAME, password: ADMIN_PASSWORD };
+export const claimLinkFile = path.join(TEST_DIR, 'admin-claim.txt');
+
 export default defineConfig({
   testDir: './specs',
   timeout: 30_000,
@@ -49,6 +56,11 @@ export default defineConfig({
       `rm -rf ${TEST_DIR} &&`,
       `mkdir -p ${TEST_DIR} &&`,
       `cp -r ${CONTENT_DIR} ${TEST_DIR}/content &&`,
+      // One-shot: create the admin the members specs sign in as, and keep its
+      // claim link where the spec can read it. The raw token exists only in
+      // this output — the database holds its hash — so capturing it here is
+      // the only way a test can ever follow the link.
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${ADMIN_USERNAME} > ${TEST_DIR}/admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now
@@ -60,7 +72,13 @@ export default defineConfig({
       // has the matching comment on why --resources-dir can't be used instead.
       `--docroot "${DOCROOT};/css,/js,/fonts,/wt-resources"`,
       `--media-dir ${MEDIA_DIR}`,
-      `--http-address 0.0.0.0`,
+      // Loopback, not 0.0.0.0. This server is seeded with a repo-committed
+      // admin username and password and writes a live claim link to
+      // ${TEST_DIR}/admin-claim.txt; binding it to every interface put a
+      // fully-provisioned admin account on whatever network the developer or
+      // CI runner happened to be on, for the duration of the run. Nothing
+      // needs it: Playwright drives it from localhost.
+      `--http-address 127.0.0.1`,
       `--http-port ${PORT}`,
       `--config ${WT_CONFIG}`,
     ].join(' '),

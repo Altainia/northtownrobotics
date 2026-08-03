@@ -1,0 +1,890 @@
+#include "user_db.hpp"
+
+#include <Wt/Auth/HashFunction.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+#include <Wt/WException.h>
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+
+#include <array>
+#include <cctype>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+
+#include "auth_event.hpp"
+#include "claim_token.hpp"
+#include "db/migrator.hpp"
+#include "password_rules.hpp"
+#include "session_token.hpp"
+#include "user.hpp"
+
+namespace
+{
+	std::string to_hex(const unsigned char* bytes, std::size_t length)
+	{
+		static constexpr std::array<char, 16> digits{
+		  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
+
+		std::string out;
+		out.reserve(length * 2);
+		for(std::size_t i = 0; i < length; ++i)
+		{
+			out.push_back(digits[bytes[i] >> 4]);
+			out.push_back(digits[bytes[i] & 0x0F]);
+		}
+		return out;
+	}
+
+	// 32 bytes of CSPRNG output, hex-encoded to 64 characters. Throwing on
+	// failure is correct: a token generated from a failed RNG call would be
+	// predictable, and returning one silently is worse than not serving.
+	std::string random_token_hex()
+	{
+		std::array<unsigned char, 32> bytes{};
+		if(RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1)
+		{
+			throw std::runtime_error{"auth: RAND_bytes failed; refusing to mint a predictable token"};
+		}
+		return to_hex(bytes.data(), bytes.size());
+	}
+
+	// This function hashes tokens on both sides of the comparison — minting and
+	// verifying — so a failure that silently returned "" would make every
+	// presented token match a stored "" digest: an authentication bypass, not
+	// merely an unredeemable link. Throwing is the only safe response.
+	std::string sha256_hex(const std::string& input)
+	{
+		std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
+		unsigned int                               length = 0;
+		if(EVP_Digest(input.data(), input.size(), hash.data(), &length, EVP_sha256(), nullptr) != 1)
+		{
+			throw std::runtime_error{"auth: EVP_Digest failed; refusing to trust an unhashed token"};
+		}
+		return to_hex(hash.data(), length);
+	}
+
+	// A real bcrypt hash of a value nobody can supply, verified against when the
+	// username does not exist so the failure path costs the same as a genuine
+	// wrong password. Computed once, lazily: bcrypt at cost 12 is expensive
+	// enough that doing it per-request would itself be a denial-of-service
+	// lever.
+	const std::string& dummy_password_hash()
+	{
+		static const std::string hash = Wt::Auth::BCryptHashFunction{12}.compute(
+		  "there is no account with this username", "");
+		return hash;
+	}
+} // namespace
+
+namespace auth
+{
+	bool valid_username(const std::string& username)
+	{
+		if(username.empty() || username.size() > 64)
+		{
+			return false;
+		}
+		for(const unsigned char c: username)
+		{
+			const bool allowed = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
+			if(!allowed)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// northtown_app holds one user_db, and therefore one connection, per
+	// session (see the comment on create_user's check-then-insert above). Two
+	// managers acting at the same instant can each open a deferred
+	// transaction, each read manager_count_locked() before either writes, and
+	// both see enough managers remaining — the exact lockout the guard exists
+	// to prevent. SQLite's own busy timeout (set below, and in Sqlite3::init)
+	// only delays the second writer; it does not make it re-read, so the
+	// staleness survives the delay.
+	//
+	// The fix is to take the write lock before the read, not after: SQLite's
+	// BEGIN IMMEDIATE acquires a RESERVED lock at the start of the
+	// transaction rather than on first write. Only one connection can hold
+	// RESERVED at a time, so a second manager's BEGIN IMMEDIATE blocks on the
+	// first manager's entire transaction — read, write and commit — rather
+	// than racing partway through it. Wt::Dbo::Transaction always issues a
+	// plain (deferred) "begin transaction" (Sqlite3::startTransaction(), see
+	// the vendored Wt source), and Session::execute() cannot be used to slip
+	// "BEGIN IMMEDIATE" in ahead of it: Session::getStatement() calls
+	// connection(true) — which itself opens the transaction — before the raw
+	// SQL is even prepared, so by the time our statement would run, Dbo's own
+	// deferred BEGIN has already gone first. Overriding startTransaction()
+	// is the only seam that lets us choose IMMEDIATE for one call.
+	//
+	// The override is one-shot and off by default, so every other
+	// transaction on this connection — every read, and provisioning writes
+	// like create_user — keeps the cheaper deferred BEGIN. Only
+	// change_role() and remove_user() ask for it, and only for the
+	// transaction they are about to open.
+	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
+	{
+	public:
+		using Wt::Dbo::backend::Sqlite3::Sqlite3;
+
+		void startTransaction() override
+		{
+			if(m_next_is_immediate)
+			{
+				m_next_is_immediate = false;
+				executeSql("begin immediate transaction");
+			}
+			else
+			{
+				Wt::Dbo::backend::Sqlite3::startTransaction();
+			}
+		}
+
+		void request_immediate_next_transaction() { m_next_is_immediate = true; }
+
+	private:
+		bool m_next_is_immediate{false};
+	};
+
+	user_db::user_db(const std::string& db_path)
+	{
+		auto conn = std::make_unique<immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
+		m_dbo.setConnection(std::move(conn));
+		m_dbo.mapClass<user_record>("auth_user");
+		m_dbo.mapClass<session_token_record>("auth_session_token");
+		m_dbo.mapClass<claim_token_record>("auth_claim_token");
+		m_dbo.mapClass<auth_event_record>("auth_event");
+
+		// db::migrator::run calls createTables() itself on a brand-new database
+		// and stamps the baseline. Calling createTables() here first would hide
+		// that, leaving the domain permanently at version 0 — see contact_db.
+		db::migrator::run(m_dbo, "auth", {});
+
+		// create_user's check-then-insert is not atomic: northtown_app will hold
+		// one user_db per session (Task 9), so two concurrent creations of the
+		// same username can each see zero rows before either commits. The index
+		// is the real guarantee; the application-level check above it stays
+		// because it is what produces the typed create_error::username_taken
+		// that the tests and the admin UI depend on.
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_user_username ON auth_user (username)");
+			t.commit();
+		}
+	}
+
+	int user_db::schema_version()
+	{
+		return db::migrator::current_version(m_dbo, "auth");
+	}
+
+	std::optional<user_entry> user_db::entry_from_id_locked(long long user_id)
+	{
+		const auto r = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!r)
+		{
+			return std::nullopt;
+		}
+
+		const auto parsed = role_from_string(r->role_name);
+		if(!parsed.has_value())
+		{
+			// A role this build does not know about. Refusing to guess is the
+			// point: coercing it to a default would silently change what this
+			// person can do.
+			std::cerr << "auth: user id " << user_id << " has unknown role '" << r->role_name
+			          << "'; treating the account as unreadable\n";
+			return std::nullopt;
+		}
+
+		user_entry entry;
+		entry.id           = r.id();
+		entry.username     = r->username;
+		entry.display_name = r->display_name;
+		entry.user_role    = *parsed;
+		// Through has_usable_credential_locked, not r->password_hash: this
+		// flag drives the admin list's "claim link not yet used" marker, so
+		// testing the password column directly would have shown an account
+		// that can already sign in by some other means as unclaimed the day a
+		// second sign-in method lands. Recorded in known-issues.md as a
+		// landmine; routed here so it is not one.
+		entry.has_password = has_usable_credential_locked(user_id);
+		return entry;
+	}
+
+	void user_db::record_event_locked(long long actor_id, long long subject_id, const std::string& event_type)
+	{
+		auto e         = std::make_unique<auth_event_record>();
+		e->actor_id    = actor_id;
+		e->subject_id  = subject_id;
+		e->event_type  = event_type;
+		e->occurred_at = Wt::WDateTime::currentDateTime();
+		m_dbo.add(std::move(e));
+	}
+
+	std::expected<created_account, create_error> user_db::create_user(const std::string& username,
+	                                                                 const std::string& display_name,
+	                                                                 role               user_role,
+	                                                                 long long          actor_id)
+	{
+		if(!valid_username(username))
+		{
+			return std::unexpected{create_error::invalid_username};
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Authority first, before the username is even looked up: an actor
+		// who may not create accounts must not be able to use this call as an
+		// oracle for which usernames exist.
+		//
+		// This is the same shape as change_role() and remove_user(), and for
+		// the same reason — the actor's authority is re-derived from their
+		// database row here, never taken from the session_data the widget
+		// holds. northtown_app fills that struct once in its constructor and
+		// never refreshes it, so an account demoted or deleted mid-session
+		// keeps a stale capability set (and a rendered admin panel) until the
+		// tab is reloaded. Delete and role-change already refuse such an
+		// actor; creation did not, which made it the one remaining way for a
+		// revoked session to mint itself a fresh admin account and re-enter
+		// with full authority.
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return std::unexpected{create_error::not_permitted};
+		}
+
+		// And the ceiling: an actor may not create an account holding a
+		// capability they lack. Capability-derived, not role-named, exactly
+		// as in change_role() — and, like that check, completely inert while
+		// manage_users is the only capability (coach and admin hold identical
+		// sets). actor_id == 0 is the system, which has no row and therefore
+		// no ceiling; actor_is_permitted_locked() let it through above, so it
+		// must be skipped here too.
+		if(actor_id != 0)
+		{
+			const auto actor_caps = actor_capabilities_locked(actor_id);
+			// Cannot be nullopt: actor_is_permitted_locked() just resolved
+			// the same row. Checked anyway so a future edit to either
+			// function cannot turn this into a silent grant.
+			if(!actor_caps.has_value() || (capabilities_for(user_role) & ~*actor_caps) != 0)
+			{
+				return std::unexpected{create_error::not_permitted};
+			}
+		}
+
+		if(m_dbo.find<user_record>().where("username = ?").bind(username).resultValue())
+		{
+			return std::unexpected{create_error::username_taken};
+		}
+
+		auto u           = std::make_unique<user_record>();
+		u->username      = username;
+		u->display_name  = display_name;
+		u->password_hash = ""; // set on claim, not here
+		u->role_name     = std::string{to_string(user_role)};
+		u->created_at    = Wt::WDateTime::currentDateTime();
+
+		const auto ptr = m_dbo.add(std::move(u));
+		// Flush so the auto-generated id is populated before the claim token
+		// references it — Dbo only flushes before a query or a commit.
+		m_dbo.flush();
+
+		const auto raw     = random_token_hex();
+		auto       token   = std::make_unique<claim_token_record>();
+		token->token_hash  = sha256_hex(raw);
+		token->user_id     = ptr.id();
+		token->expires_at  = Wt::WDateTime::currentDateTime().addDays(claim_lifetime_days);
+		m_dbo.add(std::move(token));
+
+		record_event_locked(actor_id, ptr.id(), "created");
+
+		t.commit();
+
+		return created_account{ptr.id(), raw};
+	}
+
+	std::optional<user_entry> user_db::find_user(const std::string& username)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           r = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		if(!r)
+		{
+			return std::nullopt;
+		}
+		return entry_from_id_locked(r.id());
+	}
+
+	std::optional<user_entry> user_db::find_user_by_id(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return entry_from_id_locked(user_id);
+	}
+
+	std::vector<user_entry> user_db::list_users(long long actor_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		std::vector<user_entry> out;
+		// Read-only, but still an administrative act: the roster is every
+		// member's name and username. Same re-read-from-the-row check as the
+		// three writing calls, so a session whose authority went away cannot
+		// keep enumerating it. An empty roster is the honest answer for an
+		// actor who may not see one — there is no error channel here, and a
+		// caller who may not read the list has nothing to distinguish.
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return out;
+		}
+
+		for(const auto& r: m_dbo.find<user_record>().orderBy("username").resultList())
+		{
+			if(auto entry = entry_from_id_locked(r.id()); entry.has_value())
+			{
+				out.push_back(std::move(*entry));
+			}
+		}
+		return out;
+	}
+
+	std::size_t user_db::user_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(m_dbo.find<user_record>().resultList().size());
+	}
+
+	std::size_t user_db::manager_count_locked(long long excluding_user_id)
+	{
+		std::size_t count = 0;
+		for(const auto& r: m_dbo.find<user_record>().resultList())
+		{
+			if(r.id() == excluding_user_id)
+			{
+				continue;
+			}
+			const auto parsed = role_from_string(r->role_name);
+			if(parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users))
+			{
+				++count;
+			}
+		}
+		return count;
+	}
+
+	std::size_t user_db::manager_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return manager_count_locked(0);
+	}
+
+	std::optional<capability_set> user_db::actor_capabilities_locked(long long actor_id)
+	{
+		const auto actor = m_dbo.find<user_record>().where("id = ?").bind(actor_id).resultValue();
+		if(!actor)
+		{
+			// An unknown or already-removed actor: nullopt, not an empty set.
+			// An empty set is what a real, resolvable actor with no
+			// capabilities (e.g. a student) has, and the two must not read
+			// the same to a caller.
+			return std::nullopt;
+		}
+
+		const auto parsed = role_from_string(actor->role_name);
+		if(!parsed.has_value())
+		{
+			return std::nullopt;
+		}
+		return capabilities_for(*parsed);
+	}
+
+	bool user_db::actor_is_permitted_locked(long long actor_id)
+	{
+		// 0 is the system — --create-admin, and create_user's own actor_id
+		// parameter already documents the convention. It must stay permitted
+		// with no user row behind it.
+		if(actor_id == 0)
+		{
+			return true;
+		}
+
+		const auto caps = actor_capabilities_locked(actor_id);
+		return caps.has_value() && can(*caps, capability::manage_users);
+	}
+
+	Wt::Dbo::ptr<claim_token_record> user_db::claim_row_locked(const std::string& raw_token)
+	{
+		if(raw_token.empty())
+		{
+			return {};
+		}
+
+		const auto row =
+		  m_dbo.find<claim_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		if(!row)
+		{
+			return {};
+		}
+		if(row->expires_at < Wt::WDateTime::currentDateTime())
+		{
+			return {};
+		}
+		return row;
+	}
+
+	std::expected<std::string, admin_error> user_db::mint_claim_token(long long user_id,
+	                                                                 long long actor_id,
+	                                                                 int       lifetime_days)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Before the user lookup, for create_user's reason: an actor who may
+		// not act must not learn from the response which ids exist.
+		//
+		// This check was not merely missing, it was not yet load-bearing —
+		// nothing in production called this function at all. The moment the
+		// Members page grew a "New claim link" button, it became the single
+		// most dangerous call in this class: a fresh claim link is a complete
+		// takeover of whatever account it names, so an unchecked one would
+		// have let any manage_users holder mint a link for the site admin's
+		// account and walk in as them. No capability ceiling is needed on top
+		// of the actor check, because minting grants no new authority — the
+		// target keeps the role it already had.
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return std::unexpected{admin_error::not_permitted};
+		}
+
+		if(!m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
+		{
+			return std::unexpected{admin_error::not_found};
+		}
+
+		// One live claim link per account. Re-issuing is the password-reset
+		// path, and a reset that left the previous link working would not be
+		// much of a reset.
+		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		const auto raw    = random_token_hex();
+		auto       token  = std::make_unique<claim_token_record>();
+		token->token_hash = sha256_hex(raw);
+		token->user_id    = user_id;
+		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
+		m_dbo.add(std::move(token));
+
+		// Every other administrative act leaves a row; this one did not,
+		// which was harmless while it had no callers and is not now. Handing
+		// someone a link that takes over an account is exactly the kind of
+		// act the trail exists to record. Ids only, as everywhere here.
+		record_event_locked(actor_id, user_id, "claim_reissued");
+
+		t.commit();
+		return raw;
+	}
+
+	std::optional<long long> user_db::claim_token_user(const std::string& raw_token)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto row = claim_row_locked(raw_token);
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return row->user_id;
+	}
+
+	claim_result user_db::redeem_claim(const std::string& raw_token, const std::string& password)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = claim_row_locked(raw_token);
+		if(!row)
+		{
+			return claim_result{claim_error::invalid_token, password_problem::none, 0};
+		}
+
+		const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+		if(!user)
+		{
+			// The account was deleted between minting and redemption.
+			return claim_result{claim_error::invalid_token, password_problem::none, 0};
+		}
+
+		if(const auto problem = check_password(password, user->username); problem != password_problem::none)
+		{
+			// Deliberately before the token is consumed: a member who types a
+			// too-short password must be able to try again on the same link.
+			return claim_result{claim_error::weak_password, problem, 0};
+		}
+
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+		user.modify()->password_hash = bcrypt.compute(password, "");
+
+		const long long user_id = row->user_id;
+		row.remove();
+
+		record_event_locked(user_id, user_id, "claimed");
+
+		t.commit();
+		return claim_result{claim_error::none, password_problem::none, user_id};
+	}
+
+	bool user_db::has_usable_credential_locked(long long user_id)
+	{
+		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return false;
+		}
+
+		// One term today. When a second sign-in method lands, it adds a term
+		// here — and every "can this person sign in?" caller picks it up
+		// without changing.
+		//
+		// The _locked sibling is the one with the body, because every caller
+		// inside this class is already inside a transaction; the public
+		// entry point below is a wrapper. Testing password_hash.empty()
+		// anywhere else in this file is the thing that would break the
+		// promise, so nothing else does.
+		return !user->password_hash.empty();
+	}
+
+	bool user_db::has_usable_credential(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return has_usable_credential_locked(user_id);
+	}
+
+	bool user_db::can_remove_credential(long long /*user_id*/)
+	{
+		// A password is the only credential that exists, so removing it would
+		// always leave the account unreachable. When a second method lands,
+		// this becomes "more than one credential is present" — and
+		// unset_password gets written behind it.
+		return false;
+	}
+
+	bool user_db::fill_session_locked(long long user_id, session_data& out)
+	{
+		const auto entry = entry_from_id_locked(user_id);
+		if(!entry.has_value())
+		{
+			return false;
+		}
+
+		out.logged_in    = true;
+		out.user_id      = entry->id;
+		out.username     = entry->username;
+		out.display_name = entry->display_name;
+		out.user_role    = entry->user_role;
+		// Derived, never stored: a role change takes effect on the next load
+		// rather than leaving a stale capability set in the database.
+		out.capabilities = capabilities_for(entry->user_role);
+		return true;
+	}
+
+	bool user_db::authenticate(const std::string& username, const std::string& password, session_data& out)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto                        user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+
+		// has_usable_credential_locked(), not password_hash.empty(): this is
+		// the "can this person sign in?" question, and the design spec's
+		// claim is that every one of them routes through that function so a
+		// new credential type is one edit inside one function. It costs one
+		// extra indexed lookup on a path that is about to spend ~300ms in
+		// bcrypt regardless.
+		if(!user || !has_usable_credential_locked(user.id()))
+		{
+			// Verify against a dummy hash rather than returning here. An early
+			// return would make "no such user" and "no password set yet"
+			// measurably faster than "wrong password", which tells an attacker
+			// which usernames are real and which accounts are unclaimed.
+			// The result is discarded — it can never be true.
+			//
+			// This guard is not only a timing fix. The hash argument to
+			// BCryptHashFunction::verify() is a bcrypt setting string, not an
+			// opaque blob, and an empty one does not parse — verify() throws
+			// rather than returning false. Skipping the real verify() call for
+			// an empty password_hash keeps that throw from happening at all,
+			// rather than relying on the catch below to paper over it after
+			// the fact.
+			(void)bcrypt.verify(password, "", dummy_password_hash());
+			return false;
+		}
+
+		// A non-empty but malformed password_hash is not hypothetical: this
+		// project's database is inspected and hand-edited directly in lieu of
+		// an admin UI (docs/known-issues.md), so a truncated or corrupted hash
+		// can exist on a real row. verify() throws on a hash it cannot parse,
+		// and letting that escape here would turn a single bad row into an
+		// uncaught Wt::WException in a widget click handler — an application
+		// error page instead of "we could not sign you in". authenticate()
+		// promises callers a bool and an untouched `out` on failure; this is
+		// what keeps that promise for every stored hash, not only well-formed
+		// ones.
+		try
+		{
+			if(!bcrypt.verify(password, "", user->password_hash))
+			{
+				return false;
+			}
+		}
+		catch(const Wt::WException& e)
+		{
+			std::cerr << "auth: bcrypt verify threw for user '" << username
+			          << "' (password_hash is likely corrupted): " << e.what() << '\n';
+			return false;
+		}
+
+		return fill_session_locked(user.id(), out);
+	}
+
+	// Deliberately duplicates authenticate()'s lookup-and-verify rather than
+	// sharing it: this function's only job is to spend the same time, and
+	// keeping the two independent means a future change to authenticate()'s
+	// cost profile has to be mirrored here on purpose rather than silently
+	// diverging (or silently coupling the two in a way that risks a session
+	// leaking out of this path). See the declaration in user_db.hpp for why
+	// it exists at all.
+	void user_db::pay_authentication_cost(const std::string& username, const std::string& password)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto                        user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+
+		// Routed through the same helper as authenticate(), and it has to be:
+		// this function's whole job is to cost what authenticate() costs, so
+		// if authenticate() asks the credential question through a helper
+		// that performs a lookup and this one asked it with a free field
+		// test, the two would differ by a query — reopening exactly the
+		// measurable gap this function exists to close. The lookup-and-verify
+		// above stays deliberately duplicated (see the comment on the
+		// declaration); only the credential question is shared.
+		if(!user || !has_usable_credential_locked(user.id()))
+		{
+			(void)bcrypt.verify(password, "", dummy_password_hash());
+			return;
+		}
+
+		try
+		{
+			(void)bcrypt.verify(password, "", user->password_hash);
+		}
+		catch(const Wt::WException&)
+		{
+			// The same corrupted-hash possibility authenticate() guards
+			// against. Nothing to report here: this call's result is never
+			// looked at, only its cost.
+		}
+	}
+
+	bool user_db::load_session(long long user_id, session_data& out)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return fill_session_locked(user_id, out);
+	}
+
+	std::string user_db::create_session_token(long long user_id, int lifetime_days)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto raw    = random_token_hex();
+		auto       token  = std::make_unique<session_token_record>();
+		token->token_hash = sha256_hex(raw);
+		token->user_id    = user_id;
+		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
+		m_dbo.add(std::move(token));
+
+		t.commit();
+		return raw;
+	}
+
+	bool user_db::verify_session_token(const std::string& raw_token, session_data& out)
+	{
+		if(raw_token.empty())
+		{
+			return false;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto row =
+		  m_dbo.find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		if(!row || row->expires_at < Wt::WDateTime::currentDateTime())
+		{
+			return false;
+		}
+
+		return fill_session_locked(row->user_id, out);
+	}
+
+	void user_db::delete_session_token(const std::string& raw_token)
+	{
+		if(raw_token.empty())
+		{
+			return;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
+		if(row)
+		{
+			row.remove();
+		}
+		t.commit();
+	}
+
+	admin_error user_db::change_role(long long user_id, role new_role, long long actor_id)
+	{
+		// Requested before the transaction opens: the guard below is only
+		// meaningful if nobody else can commit a conflicting role change
+		// between our read of manager_count_locked() and our write. Taking
+		// the write lock (BEGIN IMMEDIATE) up front, before any read, closes
+		// that window — see the comment on immediate_sqlite3.
+		m_conn->request_immediate_next_transaction();
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return admin_error::not_found;
+		}
+
+		// The system (actor_id == 0, --create-admin's convention) has no row
+		// and therefore no capability ceiling of its own, so it is exempt
+		// from both checks below.
+		if(actor_id != 0)
+		{
+			const auto actor_caps = actor_capabilities_locked(actor_id);
+			if(!actor_caps.has_value() || !can(*actor_caps, capability::manage_users))
+			{
+				return admin_error::not_permitted;
+			}
+
+			// An actor may not hand the target a capability they do not
+			// themselves hold. Capability-based, like the check above and
+			// the last-manager guard below, so no role identity is
+			// inspected here either. Same not_permitted as the check above:
+			// a distinct code would tell the caller which of the two fired,
+			// and it should not be able to. This is completely inert while
+			// manage_users is the only capability in the system -- every
+			// role that can act already holds exactly what it can grant,
+			// so coach -> admin is unaffected -- and starts refusing the
+			// day a second capability makes coach and admin diverge.
+			const auto new_caps = capabilities_for(new_role);
+			if((new_caps & ~*actor_caps) != 0)
+			{
+				return admin_error::not_permitted;
+			}
+		}
+
+		const bool keeps_managing = can(capabilities_for(new_role), capability::manage_users);
+		// The guard is about how many managers remain, not about which role is
+		// being left: coach -> admin keeps the count and must be allowed.
+		if(!keeps_managing && manager_count_locked(user_id) == 0)
+		{
+			return admin_error::last_manager;
+		}
+
+		user.modify()->role_name = std::string{to_string(new_role)};
+		record_event_locked(actor_id, user_id, "role_changed");
+
+		t.commit();
+		return admin_error::none;
+	}
+
+	admin_error user_db::remove_user(long long user_id, long long actor_id)
+	{
+		// Checked before anything else: an admin who deletes themselves takes
+		// the site's last way in with them, and a member who wants to be gone
+		// asks a coach — the same path they already use for a photo or an
+		// alumni entry.
+		if(user_id == actor_id)
+		{
+			return admin_error::self_removal;
+		}
+
+		// See change_role(): the last-manager guard below needs the write
+		// lock taken before its read, not after.
+		m_conn->request_immediate_next_transaction();
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return admin_error::not_found;
+		}
+
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return admin_error::not_permitted;
+		}
+
+		const auto parsed = role_from_string(user->role_name);
+		const bool manages =
+		  parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users);
+		if(manages && manager_count_locked(user_id) == 0)
+		{
+			return admin_error::last_manager;
+		}
+
+		for(auto row: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		user.remove();
+
+		// Recorded after the removal and by id only. The trail keeps what was
+		// done; it deliberately keeps nothing about who it was done to.
+		record_event_locked(actor_id, user_id, "deleted");
+
+		t.commit();
+		return admin_error::none;
+	}
+
+	std::vector<auth_event_entry> user_db::events_for(long long subject_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		std::vector<auth_event_entry> out;
+		for(const auto& r:
+		    m_dbo.find<auth_event_record>().where("subject_id = ?").bind(subject_id).orderBy("id").resultList())
+		{
+			auth_event_entry entry;
+			entry.actor_id    = r->actor_id;
+			entry.subject_id  = r->subject_id;
+			entry.event_type  = r->event_type;
+			entry.occurred_at = r->occurred_at;
+			out.push_back(std::move(entry));
+		}
+		return out;
+	}
+
+	std::size_t user_db::session_token_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(m_dbo.find<session_token_record>().resultList().size());
+	}
+
+	std::size_t user_db::claim_token_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(m_dbo.find<claim_token_record>().resultList().size());
+	}
+} // namespace auth

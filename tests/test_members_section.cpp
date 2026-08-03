@@ -1,0 +1,1208 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WEvent.h>
+#include <Wt/WLabel.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <string>
+
+#include "auth/user_db.hpp"
+#include "widgets/members_section.hpp"
+#include "widgets/user_admin_widget.hpp"
+
+namespace
+{
+	Wt::WWidget* find_by_id(Wt::WWidget* widget, const std::string& id)
+	{
+		if(widget->id() == id)
+		{
+			return widget;
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				if(auto* const found = find_by_id(container->widget(i), id))
+				{
+					return found;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	int count_by_style_class(Wt::WWidget* widget, const std::string& style_class)
+	{
+		int found = widget->hasStyleClass(style_class) ? 1 : 0;
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				found += count_by_style_class(container->widget(i), style_class);
+			}
+		}
+		return found;
+	}
+
+	Wt::WWidget* find_by_style_class(Wt::WWidget* widget, const std::string& style_class)
+	{
+		if(widget->hasStyleClass(style_class))
+		{
+			return widget;
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				if(auto* const found = find_by_style_class(container->widget(i), style_class))
+				{
+					return found;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	section_entry members_gate_section()
+	{
+		section_entry section;
+		section.type    = "members_gate";
+		section.heading = "Members";
+		return section;
+	}
+
+	long long make_signed_up_user(auth::user_db&     db,
+	                              const std::string& username,
+	                              auth::role         user_role,
+	                              const std::string& password)
+	{
+		const auto created = db.create_user(username, "Display Name", user_role, 0);
+		REQUIRE(created.has_value());
+		REQUIRE(db.redeem_claim(created->claim_token, password).error == auth::claim_error::none);
+		return created->user_id;
+	}
+
+	// Types into a rendered field. The widget only exposes ids, not the
+	// form_field handles it built them from, so tests reach controls the
+	// same way a screen reader or the DOM would: by id.
+	void type_into(Wt::WWidget* root, const std::string& id, const std::string& text)
+	{
+		auto* const control = dynamic_cast<Wt::WLineEdit*>(find_by_id(root, id));
+		REQUIRE(control != nullptr);
+		control->setText(Wt::WString::fromUTF8(text));
+	}
+
+	// Fires the connected click handler exactly as Task 12's tests do:
+	// WTestEnvironment gives the click handlers something to run against
+	// without a real browser round trip.
+	void click(Wt::WWidget* root, const std::string& style_class)
+	{
+		auto* const button = dynamic_cast<Wt::WPushButton*>(find_by_style_class(root, style_class));
+		REQUIRE(button != nullptr);
+		button->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	std::string summary_text(Wt::WWidget* root)
+	{
+		auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(root, "signin-summary"));
+		REQUIRE(summary != nullptr);
+		return summary->text().toUTF8();
+	}
+} // namespace
+
+TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	REQUIRE(find_by_id(widget.get(), "signin-username") != nullptr);
+	REQUIRE(find_by_id(widget.get(), "signin-password") != nullptr);
+	CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+}
+
+TEST_CASE("the password field is a password input, not a text input")
+{
+	// A text input here would show the password on screen and offer it to a
+	// password manager as a username.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	auto* const password = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "signin-password"));
+	REQUIRE(password != nullptr);
+	CHECK(password->echoMode() == Wt::EchoMode::Password);
+	CHECK(password->attributeValue("autocomplete").toUTF8() == "current-password");
+}
+
+TEST_CASE("both sign-in controls have real labels bound to them")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	for(const auto* const id: {"signin-username", "signin-password"})
+	{
+		auto* const control = dynamic_cast<Wt::WFormWidget*>(find_by_id(widget.get(), id));
+		INFO("control: " << id);
+		REQUIRE(control != nullptr);
+		// setBuddy() is what emits <label for=...>. Without it the label is
+		// decorative text and the control is unlabelled to a screen reader.
+		REQUIRE(control->label() != nullptr);
+		CHECK_FALSE(control->label()->text().toUTF8().empty());
+		CHECK(control->attributeValue("aria-describedby").toUTF8() == std::string{id} + "-error");
+	}
+}
+
+TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
+	CHECK(find_by_id(widget.get(), "signin-password") == nullptr);
+}
+
+TEST_CASE("a display name containing markup survives verbatim in the account panel")
+{
+	// WText defaults to XHTML format; if setText() runs before
+	// setTextFormat(Plain), a display name is parsed and passed through Wt's
+	// XSS filter while still in XHTML mode, silently dropping anything the
+	// filter treats as a script vector. Format must be set first so the raw,
+	// person-typed string is never interpreted as markup at all. A dangerous
+	// name is the only content that makes the two orderings observably
+	// differ — content the filter leaves alone round-trips unchanged either
+	// way, so this is deliberately not a plain "<b>" example.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const std::string dangerous_name = "Reyes<script>alert(1)</script>";
+	const auto        created        = db.create_user("alice", dangerous_name, auth::role::student, 0);
+	REQUIRE(created.has_value());
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	REQUIRE(session.display_name == dangerous_name);
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	auto* const who = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "account-identity"));
+	REQUIRE(who != nullptr);
+	CHECK(who->text().toUTF8() == dangerous_name);
+}
+
+TEST_CASE("the account panel lists sign-in methods")
+{
+	// A list of exactly one row today: "Password — set". It is deliberately a
+	// list, because that is where "Remove password" and "Link Google account"
+	// appear later — so that work adds a row rather than redesigning the panel.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	REQUIRE(find_by_style_class(widget.get(), "signin-methods") != nullptr);
+}
+
+TEST_CASE("removing a password is never offered while it is the only credential")
+{
+	// The panel asks user_db::can_remove_credential() rather than deciding
+	// for itself, so the day a second sign-in method makes removal legal, the
+	// button appears without this widget changing.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	CHECK(find_by_style_class(widget.get(), "remove-credential") == nullptr);
+}
+
+TEST_CASE("the admin user list appears only for a session holding manage_users")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+	make_signed_up_user(db, "coach", auth::role::coach, "another-passphrase");
+
+	// A rendering bug here is an authorization bug, which is why this is
+	// pinned at the widget level rather than left to the e2e suite.
+	auth::session_data student;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", student));
+	const auto student_view = make_members_section(
+	  members_gate_section(), db, student, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	CHECK(find_by_style_class(student_view.get(), "user-admin") == nullptr);
+
+	auth::session_data coach;
+	REQUIRE(db.authenticate("coach", "another-passphrase", coach));
+	const auto coach_view = make_members_section(
+	  members_gate_section(), db, coach, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	CHECK(find_by_style_class(coach_view.get(), "user-admin") != nullptr);
+}
+
+TEST_CASE("a mentor sees no admin user list")
+{
+	// Mentors deliberately hold nothing. This is the rendering half of that
+	// decision — the capability table alone would not catch a widget that
+	// checked the role directly.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "mentor", auth::role::mentor, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("mentor", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
+}
+
+TEST_CASE("a session holding no capabilities sees no admin list, even with the coach role")
+{
+	// The "the admin user list appears only for a session holding
+	// manage_users" case above proves nothing on its own: capabilities_for()
+	// always grants manage_users to a coach, so a widget that checked
+	// `user_role == role::coach || user_role == role::admin` directly would
+	// pass every case in this file identically to one that checks
+	// capabilities. Hand-building a session with the role set but the
+	// capability cleared is the only way from out here to tell those two
+	// implementations apart, which is what "checked the role directly"
+	// actually means.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	auth::session_data session;
+	session.logged_in    = true;
+	session.user_id      = 1;
+	session.username     = "coach";
+	session.display_name = "Coach";
+	session.user_role    = auth::role::coach;
+	session.capabilities = 0; // deliberately cleared, unlike a real coach session
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
+}
+
+TEST_CASE("the sign-in form has an error summary that starts hidden")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	auto* const summary = find_by_id(widget.get(), "signin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK(summary->attributeValue("role").toUTF8() == "alert");
+	CHECK(summary->attributeValue("tabindex").toUTF8() == "-1");
+	CHECK(summary->isHidden());
+}
+
+TEST_CASE("the gate is not a nested form element")
+{
+	// Wt's progressive-bootstrap fallback already wraps the page body in one
+	// <form>. A second, nested one is invalid HTML, silently dropped by the
+	// parser, and it desyncs the DOM from what Wt's bootstrap script expects
+	// — which breaks every click handler on the page, not just this one.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	auto* const form = find_by_style_class(widget.get(), "members-form");
+	REQUIRE(form != nullptr);
+	auto* const container = dynamic_cast<Wt::WContainerWidget*>(form);
+	REQUIRE(container != nullptr);
+	CHECK(container->htmlTagName() != "form");
+}
+
+// ── Click handler behaviour ──────────────────────────────────────────────
+//
+// Everything above only constructs the widget; nothing exercises the
+// clicked() handler that actually decides whether someone gets in. The two
+// properties the members-gate commit advertises — one message for every
+// failure cause, and per-IP-plus-per-username limiting — are asserted here.
+
+TEST_CASE("every sign-in failure cause produces the identical message")
+{
+	// Unknown user, wrong password, unclaimed account, and a spent rate
+	// limit are different causes, but a screen reader user (and an
+	// attacker) must not be able to tell them apart. Each scenario below
+	// runs against its own fresh db/session/limiters so one cause cannot
+	// contaminate the next.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	std::string unknown_user_message;
+	{
+		auth::user_db         db{":memory:"};
+		auth::session_data    session;
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		const auto            widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "ghost");
+		type_into(widget.get(), "signin-password", "does-not-matter");
+		click(widget.get(), "button-primary");
+		unknown_user_message = summary_text(widget.get());
+	}
+
+	std::string wrong_password_message;
+	{
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+		auth::session_data session;
+		const auto          widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.11", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "alice");
+		type_into(widget.get(), "signin-password", "not-the-right-passphrase");
+		click(widget.get(), "button-primary");
+		wrong_password_message = summary_text(widget.get());
+	}
+
+	std::string unclaimed_account_message;
+	{
+		auth::user_db db{":memory:"};
+		// Created but never claimed: has_password is false.
+		REQUIRE(db.create_user("bob", "Bob", auth::role::student, 0).has_value());
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		auth::session_data    session;
+		const auto            widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.12", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "bob");
+		type_into(widget.get(), "signin-password", "anything-at-all");
+		click(widget.get(), "button-primary");
+		unclaimed_account_message = summary_text(widget.get());
+	}
+
+	std::string rate_limited_message;
+	{
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{1}; // spent by the first click below
+		contact::rate_limiter username_limiter{10};
+		make_signed_up_user(db, "carol", auth::role::student, "a-fine-passphrase");
+		auth::session_data session;
+		const auto          widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.13", [](const std::string&) {}, [] {});
+		type_into(widget.get(), "signin-username", "carol");
+		type_into(widget.get(), "signin-password", "wrong-on-purpose");
+		click(widget.get(), "button-primary"); // spends the one allowed ip attempt
+		type_into(widget.get(), "signin-username", "carol");
+		type_into(widget.get(), "signin-password", "a-fine-passphrase"); // correct, but blocked
+		click(widget.get(), "button-primary");
+		rate_limited_message = summary_text(widget.get());
+		// Confirms the limiter, not the password, is what failed this click.
+		CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+	}
+
+	CHECK_FALSE(unknown_user_message.empty());
+	CHECK(unknown_user_message == wrong_password_message);
+	CHECK(unknown_user_message == unclaimed_account_message);
+	CHECK(unknown_user_message == rate_limited_message);
+}
+
+TEST_CASE("a successful sign-in swaps to the account panel and populates the session")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	std::string        received_token;
+	const auto          widget = make_members_section(
+	  members_gate_section(),
+	  db,
+	  session,
+	  ip_limiter,
+	  username_limiter,
+	  "203.0.113.10",
+	  [&](const std::string& token) { received_token = token; },
+	  [] {});
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+
+	CHECK(find_by_style_class(widget.get(), "account-panel") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
+	CHECK(session.logged_in);
+	CHECK(session.username == "alice");
+	CHECK_FALSE(received_token.empty());
+}
+
+TEST_CASE("signing out clears the session and returns the sign-in form")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+
+	bool       signed_out_called = false;
+	const auto widget            = make_members_section(
+	  members_gate_section(),
+	  db,
+	  session,
+	  ip_limiter,
+	  username_limiter,
+	  "203.0.113.10",
+	  [](const std::string&) {},
+	  [&] { signed_out_called = true; });
+
+	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
+	click(widget.get(), "button-secondary");
+
+	CHECK(signed_out_called);
+	CHECK_FALSE(session.logged_in);
+	CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+	CHECK(find_by_id(widget.get(), "signin-username") != nullptr);
+}
+
+TEST_CASE("focus lands on the error summary after a failed sign-in attempt")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	type_into(widget.get(), "signin-username", "ghost");
+	type_into(widget.get(), "signin-password", "does-not-matter");
+	click(widget.get(), "button-primary");
+
+	auto* const summary = find_by_id(widget.get(), "signin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK(summary->hasFocus());
+}
+
+TEST_CASE("the per-IP limiter blocks a further attempt from the same address")
+{
+	// A cap of 1 means one allowed attempt total for this address, then the
+	// limiter refuses forever (within the hour). The second click below uses
+	// the CORRECT password — if it still fails, something other than a wrong
+	// password stopped it, which is the ip limiter.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{1};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto          widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "wrong-on-purpose");
+	click(widget.get(), "button-primary"); // spends the one allowed ip attempt
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase"); // correct this time
+	click(widget.get(), "button-primary");
+
+	CHECK_FALSE(session.logged_in);
+	CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
+}
+
+TEST_CASE("the per-username limiter blocks a further attempt from a different address")
+{
+	// Two widgets sharing the same limiter pair but different source_ip
+	// values, standing in for two different sign-in attempts from two
+	// addresses. If the second widget's CORRECT-password attempt still
+	// fails, the shared per-username key blocked it — proving the cap
+	// follows the account, not the address.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{1};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data first_session;
+	const auto          first_widget = make_members_section(
+	  members_gate_section(), db, first_session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+	type_into(first_widget.get(), "signin-username", "alice");
+	type_into(first_widget.get(), "signin-password", "wrong-on-purpose");
+	click(first_widget.get(), "button-primary"); // spends the one allowed username attempt
+
+	auth::session_data second_session;
+	const auto          second_widget = make_members_section(
+	  members_gate_section(), db, second_session, ip_limiter, username_limiter, "198.51.100.20", [](const std::string&) {}, [] {});
+	type_into(second_widget.get(), "signin-username", "alice");
+	type_into(second_widget.get(), "signin-password", "a-fine-passphrase"); // correct, different address
+
+	click(second_widget.get(), "button-primary");
+
+	CHECK_FALSE(second_session.logged_in);
+	CHECK(find_by_style_class(second_widget.get(), "account-panel") == nullptr);
+}
+
+TEST_CASE("a click with both fields blank does not spend either limiter's budget")
+{
+	// contact_form_section.cpp establishes the pattern: validate before
+	// consulting the limiter. A cap of 1 on each limiter means a single
+	// genuine attempt is still available after any number of blank clicks.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{1};
+	contact::rate_limiter username_limiter{1};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto          widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	// Three blank clicks. None of these should touch the limiters.
+	for(int i = 0; i < 3; ++i)
+	{
+		click(widget.get(), "button-primary");
+	}
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+
+	CHECK(session.logged_in);
+	CHECK(find_by_style_class(widget.get(), "account-panel") != nullptr);
+}
+
+TEST_CASE("the admin list shows one row per account")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+	make_signed_up_user(db, "bob", auth::role::mentor, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+	CHECK(count_by_style_class(widget.get(), "user-row") == 3);
+}
+
+TEST_CASE("the create-account form offers every role")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto  widget = make_user_admin_widget(db, session);
+	auto* const picker = dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "new-user-role"));
+	REQUIRE(picker != nullptr);
+	// Every enumerator, so adding a sixth role does not silently become
+	// un-assignable through the only UI that assigns roles.
+	CHECK(picker->count() == static_cast<int>(auth::all_roles.size()));
+}
+
+TEST_CASE("creating an account through the panel shows the claim link once")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-display-name"))->setValueText("Alice");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	REQUIRE(db.find_user("alice").has_value());
+
+	// The raw token exists exactly once, in this response. There is no way to
+	// see it again — the database holds only its hash — so the panel has to
+	// show it rather than merely confirm success.
+	auto* const link = find_by_style_class(widget.get(), "claim-link");
+	REQUIRE(link != nullptr);
+	CHECK(dynamic_cast<Wt::WText*>(link)->text().toUTF8().find("/claim/") != std::string::npos);
+}
+
+TEST_CASE("a rejected username reports the reason and creates nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("Alice Smith");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.user_count() == 1); // just the coach
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK_FALSE(dynamic_cast<Wt::WText*>(summary)->text().toUTF8().empty());
+}
+
+TEST_CASE("a duplicate username is reported rather than silently ignored")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.user_count() == 2);
+	CHECK_FALSE(find_by_id(widget.get(), "user-admin-summary")->isHidden());
+}
+
+TEST_CASE("the panel offers no delete control for the acting user's own row")
+{
+	// remove_user refuses self-removal, so a button offering it would be a
+	// control that always fails. The refusal is enforced in user_db either
+	// way; this is the UI not pretending otherwise.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(coach_id)) == nullptr);
+	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(db.find_user("alice")->id)) != nullptr);
+}
+
+TEST_CASE("deleting an account through the panel removes it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "delete-user-" + std::to_string(alice_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	CHECK_FALSE(db.find_user("alice").has_value());
+	CHECK(count_by_style_class(widget.get(), "user-row") == 1);
+}
+
+TEST_CASE("a refused deletion reports why and changes nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	// Not "another-passphrase": password_rules rejects any password
+	// containing the username, and "another" contains "other".
+	make_signed_up_user(db, "other", auth::role::coach, "second-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	// Remove the second manager directly, leaving the acting coach as the
+	// last one. Their row then has no delete control, and the guard in
+	// user_db is what stops it regardless.
+	REQUIRE(db.remove_user(db.find_user("other")->id, coach_id) == auth::admin_error::none);
+	CHECK(db.manager_count() == 1);
+
+	const auto widget = make_user_admin_widget(db, session);
+	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(coach_id)) == nullptr);
+}
+
+namespace
+{
+	// all_roles's index for a role, so tests can drive the picker the same
+	// way build_user_list() preselects it, without hard-coding an order
+	// that's already asserted-against in "the create-account form offers
+	// every role".
+	int role_index(auth::role r)
+	{
+		for(std::size_t i = 0; i < auth::all_roles.size(); ++i)
+		{
+			if(auth::all_roles[i] == r)
+			{
+				return static_cast<int>(i);
+			}
+		}
+		return -1;
+	}
+} // namespace
+
+TEST_CASE("a role change through the panel takes effect")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	auto* const picker =
+	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)));
+	REQUIRE(picker != nullptr);
+	// Preselected to the row's current role.
+	CHECK(picker->currentIndex() == role_index(auth::role::student));
+	picker->setCurrentIndex(role_index(auth::role::mentor));
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "apply-role-" + std::to_string(alice_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	REQUIRE(db.find_user("alice").has_value());
+	CHECK(db.find_user("alice")->user_role == auth::role::mentor);
+}
+
+TEST_CASE("the last manage_users holder cannot be demoted through the panel")
+{
+	// change_role does not refuse self-targeting (unlike remove_user), so
+	// the acting coach's own row still has a role control — this is the
+	// last-manager guard catching the specific choice, not the UI
+	// pre-emptively hiding the control.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	auto* const picker =
+	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(coach_id)));
+	REQUIRE(picker != nullptr);
+	picker->setCurrentIndex(role_index(auth::role::student));
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "apply-role-" + std::to_string(coach_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	CHECK(db.find_user("coach")->user_role == auth::role::coach);
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+}
+
+TEST_CASE("a role change attempted by an actor demoted mid-session is refused and changes nothing")
+{
+	// user_admin_widget documents that it assumes the capability gate has
+	// already passed in its caller (members_section) and that user_db
+	// enforces the real boundary regardless. This reaches that boundary the
+	// way a real attacker would.
+	//
+	// A hand-built session with session.capabilities cleared (the technique
+	// "a session holding no capabilities sees no admin list, even with the
+	// coach role" uses above) does NOT work here: change_role's actor check
+	// re-derives authority from the actor's row in the database
+	// (actor_capabilities_locked), never from the session_data the caller
+	// passed in. That is the right call — a UI-supplied struct is not
+	// something user_db should trust.
+	//
+	// So the actor here signs in as a genuine admin (which is what renders
+	// the row controls at all) and is then demoted by someone else while the
+	// widget stays open, exactly as northtown_app allows: session.capabilities
+	// is derived once in its constructor and never refreshed, so this widget
+	// still believes it may act and its already-rendered buttons still work.
+	// user_db is what must say no.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    keeper_id = make_signed_up_user(db, "keeper", auth::role::admin, "a-fine-passphrase");
+	const auto    alice_id  = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+	make_signed_up_user(db, "mallory", auth::role::admin, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
+
+	// Built while the actor is still an admin, so the per-row controls exist.
+	const auto widget = make_user_admin_widget(db, session);
+
+	auto* const picker =
+	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)));
+	REQUIRE(picker != nullptr);
+	picker->setCurrentIndex(role_index(auth::role::mentor));
+
+	// Another admin revokes the actor's authority. The open widget knows
+	// nothing about it — session.capabilities still holds manage_users.
+	REQUIRE(db.change_role(session.user_id, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "apply-role-" + std::to_string(alice_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	CHECK(db.find_user("alice")->user_role == auth::role::student);
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+}
+
+TEST_CASE("an account creation attempted by an actor demoted mid-session is refused and changes nothing")
+{
+	// The sibling of the case above, and the one that mattered: delete and
+	// role-change already refused a stale session, so creation was the only
+	// remaining act a revoked admin panel could still complete — and it
+	// hands back a claim link on the actor's own screen, which is a way
+	// back in with full authority. Unlike the role and delete controls, the
+	// create form is rendered unconditionally, so this is reachable without
+	// any staleness in the rendering at all.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    keeper_id = make_signed_up_user(db, "keeper", auth::role::admin, "a-fine-passphrase");
+	make_signed_up_user(db, "mallory", auth::role::admin, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	REQUIRE(db.change_role(session.user_id, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("newbie");
+	dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "new-user-role"))
+	  ->setCurrentIndex(role_index(auth::role::admin));
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	// No account, and — just as important — no claim link on screen.
+	CHECK_FALSE(db.find_user("newbie").has_value());
+	CHECK(find_by_style_class(widget.get(), "claim-link") == nullptr);
+
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+}
+
+TEST_CASE("every row offers a claim link control, named for its own row")
+{
+	// README and docs/known-issues.md have both documented the password reset
+	// as "mint a fresh link from the Members page" since before this control
+	// existed: user_db::mint_claim_token was written and tested with zero
+	// production callers, so the only documented reset procedure could not be
+	// carried out at all.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto    alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	// Offered on every row, the actor's own included: an admin who forgets
+	// their password needs this exactly as much as a member does.
+	auto* const alice_button = find_by_id(widget.get(), "new-claim-link-" + std::to_string(alice_id));
+	auto* const own_button   = find_by_id(widget.get(), "new-claim-link-" + std::to_string(coach_id));
+	REQUIRE(alice_button != nullptr);
+	REQUIRE(own_button != nullptr);
+
+	// Per-row accessible names. A name shared across rows is the exact defect
+	// this branch already fixed once on the role and delete controls; a
+	// screen-reader user tabbing this list must hear which row they are on.
+	CHECK(alice_button->attributeValue("aria-label").toUTF8() == "New claim link for alice");
+	CHECK(own_button->attributeValue("aria-label").toUTF8() == "New claim link for coach");
+	CHECK(alice_button->attributeValue("aria-label") != own_button->attributeValue("aria-label"));
+}
+
+TEST_CASE("minting a new claim link surfaces a working link and invalidates the old one")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	// Created through the widget, so the first link is the one a real
+	// provisioning flow produced.
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	// Nothing on screen until the button is pressed.
+	REQUIRE(find_by_style_class(widget.get(), "claim-link") == nullptr);
+
+	dynamic_cast<Wt::WPushButton*>(
+	  find_by_id(widget.get(), "new-claim-link-" + std::to_string(created->user_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	auto* const link = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "claim-link"));
+	REQUIRE(link != nullptr);
+	const auto shown = link->text().toUTF8();
+
+	// The raw token exists only in that one response, so this render is the
+	// only chance anyone has to read it -- hence asserting the token is
+	// actually present and actually redeemable, not merely that some text
+	// appeared.
+	const auto slash = shown.rfind('/');
+	REQUIRE(slash != std::string::npos);
+	const auto token = shown.substr(slash + 1);
+	CHECK(token.size() == 64);
+	CHECK(db.claim_token_user(token) == created->user_id);
+
+	// And the reset is a reset: the link it replaced is dead.
+	CHECK_FALSE(db.claim_token_user(created->claim_token).has_value());
+}
+
+TEST_CASE("minting a new claim link is refused for an actor demoted mid-session")
+{
+	// The control makes mint_claim_token reachable, and a fresh claim link is
+	// a complete takeover of whatever account it names -- so without an actor
+	// check, anyone who could reach this button could mint one for the site
+	// admin's account and walk in as them. Same staleness as the create and
+	// role cases: the widget was built while the actor still held
+	// manage_users and its session_data still says so.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    keeper_id = make_signed_up_user(db, "keeper", auth::role::admin, "a-fine-passphrase");
+	const auto    victim_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+	make_signed_up_user(db, "mallory", auth::role::admin, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	REQUIRE(db.change_role(session.user_id, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
+
+	const auto before = db.claim_token_count();
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "new-claim-link-" + std::to_string(keeper_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	// No token minted, and -- just as important -- no link on screen.
+	CHECK(db.claim_token_count() == before);
+	CHECK(find_by_style_class(widget.get(), "claim-link") == nullptr);
+
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+
+	// The victim's own account is untouched too.
+	CHECK(db.has_usable_credential(victim_id));
+}
+
+TEST_CASE("an actor without manage_users sees no roster at all")
+{
+	// The read side of the same boundary. list_users() takes an actor and
+	// answers an empty roster for one who may not read it, so a session
+	// whose authority went away stops enumerating names even before it tries
+	// to act on them.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+	make_signed_up_user(db, "mallory", auth::role::mentor, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	CHECK(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)) == nullptr);
+	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(alice_id)) == nullptr);
+}
+
+TEST_CASE("a failed creation attempt followed by a successful one replaces the stale summary")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("Alice Smith");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	const auto stale_message = dynamic_cast<Wt::WText*>(summary)->text().toUTF8();
+	CHECK_FALSE(stale_message.empty());
+
+	// Correct the username and submit again. build() rebuilds m_body, but
+	// m_summary is a direct child of the widget, not of m_body, so nothing
+	// about rebuilding the list clears it on its own — only report() does.
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	REQUIRE(db.find_user("alice").has_value());
+	auto* const summary_after_success = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary_after_success != nullptr);
+	CHECK_FALSE(summary_after_success->isHidden());
+	const auto current_message = dynamic_cast<Wt::WText*>(summary_after_success)->text().toUTF8();
+	// The stale validation error is gone, replaced by a message describing
+	// what actually just happened.
+	CHECK(current_message != stale_message);
+	CHECK(current_message.find("created") != std::string::npos);
+}

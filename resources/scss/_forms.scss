@@ -1,6 +1,7 @@
 @use 'variables' as v;
 
-.contact-form {
+.contact-form,
+.members-form {
   max-width: 36rem;
 }
 
@@ -49,6 +50,13 @@
   margin-top: v.$space-xs;
   font-weight: 600;
   color: v.$text-body;
+}
+
+// Guidance shown before a control, not an error. Distinct from .field-error so
+// a screen reader announcing the described-by target does not confuse the two.
+.field-help {
+  margin-bottom: v.$space-sm;
+  color: v.$text-muted;
 }
 
 .form-summary {

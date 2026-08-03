@@ -238,3 +238,28 @@ TEST_CASE("a missing optional fixture is not an error")
 	REQUIRE(result.errors.empty());
 	REQUIRE(result.robots == 0);
 }
+
+TEST_CASE("a page slugged 'claim' is refused")
+{
+	// /claim/<token> is dispatched in northtown_app before page lookup, so a
+	// page with this slug would be permanently unreachable. The reserved list
+	// is hand-maintained and has drifted once already; this is what keeps it
+	// honest.
+	const auto dir = make_content_dir("claimslug");
+	write_file(dir / "pages.json", R"({"pages":[{
+	  "slug": "claim",
+	  "title": "Claim",
+	  "nav_label": "Claim",
+	  "nav_order": 1,
+	  "published": true,
+	  "meta_description": "",
+	  "sections": []
+	}]})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	CHECK(result.pages == 0);
+	REQUIRE_FALSE(result.errors.empty());
+	CHECK(result.errors.front().find("claim") != std::string::npos);
+}

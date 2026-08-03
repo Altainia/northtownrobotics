@@ -186,9 +186,71 @@ catch_discover_tests(test_contact_db)
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_contact_form_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_form_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_form_section)
+
+# test_auth_role — the authority model: role/capability mapping, no I/O
+add_executable(test_auth_role test_auth_role.cpp)
+target_include_directories(test_auth_role PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_auth_role PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_auth_role)
+
+# test_password_rules — NIST SP 800-63B policy, no database involved
+add_executable(test_password_rules test_password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp)
+target_include_directories(test_password_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_password_rules PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_password_rules)
+
+# test_user_db — accounts, credentials, tokens, and the guards on removal.
+# OpenSSL::Crypto supplies RAND_bytes and EVP_sha256 for token handling.
+# Threads::Threads is needed for the concurrent-demotion regression test,
+# which races two real connections against each other with std::thread.
+add_executable(test_user_db test_user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_user_db)
+
+# test_members_section — which controls render for which session. A rendering
+# bug in this widget is an authorization bug, so it is pinned at unit level
+# rather than left to the e2e suite.
+add_executable(test_members_section test_members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_members_section)
+
+# test_claim_page — the page's three states, each of which must carry exactly
+# one <h1>. The e2e axe sweep can only reach a live token, so the states that
+# only appear after a rebuild are pinned here.
+add_executable(test_claim_page test_claim_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_claim_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_claim_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_claim_page)
+
+# test_session_cookie — the cookie attributes, which are easy to get wrong and
+# invisible from outside. Whether it is actually set is an e2e question.
+add_executable(test_session_cookie test_session_cookie.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/session_cookie.cpp)
+target_include_directories(test_session_cookie PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_session_cookie PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_session_cookie)
