@@ -102,20 +102,51 @@ namespace
 	// relative filename, i.e. resolved against the process's current
 	// directory — so this matches the server's behaviour when --approot is
 	// omitted entirely, without duplicating Wt's own option parser.
-	std::filesystem::path approot_from_args(int argc, char** argv)
+	//
+	// A malformed --approot here is worse than the malformed cases above: it
+	// doesn't just skip provisioning or fall back to a default directory, it
+	// *succeeds*, silently, against whatever "empty path" resolves to (the
+	// process's cwd) — printing a claim link for a database the real server
+	// will never open, because a later run with a correct --approot looks
+	// somewhere else entirely. That failure mode has no analogue on the
+	// normal server path: there, --approot is Wt's own option, parsed by
+	// Wt::WServer's constructor before any of this code runs, and it already
+	// refuses a missing or swallowed value loudly (confirmed by hand: a
+	// trailing --approot fails with "the required argument for option
+	// '--approot' is missing", and --approot immediately before another flag
+	// fails too, because that flag's own name gets consumed as the approot
+	// value and something further down ends up unset). This function is only
+	// ever called from the one-shot branch below, never from the normal
+	// startup path, so adding the same guard here cannot disagree with Wt's
+	// — it fills the one path Wt never gets a chance to check.
+	struct approot_arg
 	{
-		for(int i = 1; i + 1 < argc; ++i)
+		arg_state state{arg_state::absent};
+		// Populated for both `ok` (the flag's own value) and `absent` (the
+		// $WT_APP_ROOT-or-empty fallback below); meaningless when state ==
+		// malformed, which the caller must check and fail on first.
+		std::filesystem::path path;
+	};
+
+	approot_arg approot_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i < argc; ++i)
 		{
-			if(std::string{argv[i]} == "--approot")
+			if(std::string{argv[i]} != "--approot")
 			{
-				return std::filesystem::path{argv[i + 1]};
+				continue;
 			}
+			if(i + 1 >= argc || looks_like_a_flag(std::string{argv[i + 1]}))
+			{
+				return {arg_state::malformed, {}};
+			}
+			return {arg_state::ok, std::filesystem::path{argv[i + 1]}};
 		}
 		if(const char* env = std::getenv("WT_APP_ROOT"))
 		{
-			return std::filesystem::path{env};
+			return {arg_state::absent, std::filesystem::path{env}};
 		}
-		return {};
+		return {arg_state::absent, {}};
 	}
 } // namespace
 
@@ -151,8 +182,16 @@ int main(int argc, char** argv)
 			}
 
 			const auto& admin_username = admin_arg.username;
-			const auto  app_root       = approot_from_args(argc, argv);
-			const auto  db_path        = (app_root / "northtown.db").string();
+
+			const auto approot_arg = approot_from_args(argc, argv);
+			if(approot_arg.state == arg_state::malformed)
+			{
+				std::cerr << "--approot requires a path as the next argument, and that argument must "
+				             "not itself start with '-' (looks like another flag).\n";
+				return 1;
+			}
+			const auto app_root = approot_arg.path;
+			const auto db_path  = (app_root / "northtown.db").string();
 
 			auth::user_db users{db_path};
 
