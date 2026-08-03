@@ -1546,3 +1546,88 @@ TEST_CASE("change_role can only grant capabilities the actor already holds")
 		}
 	}
 }
+
+TEST_CASE("change_role refuses inside a caller's transaction rather than degrading")
+{
+	auth::user_db db{":memory:"};
+
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(first.has_value());
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	REQUIRE(second.has_value());
+
+	{
+		// The shape docs/known-issues.md predicted for this sub-project's
+		// editors: a caller already holds a transaction and calls in.
+		auth::user_db::transaction_scope outer{db};
+		REQUIRE(db.in_transaction());
+
+		// The last-manager guard is only correct when the write lock is
+		// taken before its read. Inside someone else's transaction that
+		// ordering cannot happen, so acting anyway would run the guard
+		// unprotected -- the exact concurrent-demotion race BEGIN IMMEDIATE
+		// exists to close.
+		CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) ==
+		      auth::admin_error::nested_transaction);
+	}
+
+	// Refused means refused: no write happened.
+	const auto unchanged = db.find_user_by_id(second->user_id);
+	REQUIRE(unchanged.has_value());
+	CHECK(unchanged->user_role == auth::role::coach);
+}
+
+TEST_CASE("remove_user refuses inside a caller's transaction too")
+{
+	auth::user_db db{":memory:"};
+
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(first.has_value());
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	REQUIRE(second.has_value());
+
+	{
+		auth::user_db::transaction_scope outer{db};
+		CHECK(db.remove_user(second->user_id, first->user_id) == auth::admin_error::nested_transaction);
+	}
+
+	CHECK(db.find_user_by_id(second->user_id).has_value());
+}
+
+TEST_CASE("a refused nested call leaves no immediate request behind")
+{
+	auth::user_db db{":memory:"};
+
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(first.has_value());
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	REQUIRE(second.has_value());
+
+	{
+		auth::user_db::transaction_scope outer{db};
+		CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) ==
+		      auth::admin_error::nested_transaction);
+	}
+
+	// The leak half of the documented defect: a request set but never
+	// consumed makes the NEXT top-level transaction open IMMEDIATE without
+	// asking. Nothing observable would reveal it, which is why it is
+	// asserted directly.
+	CHECK_FALSE(db.has_pending_immediate_request());
+}
+
+TEST_CASE("a top-level call still takes the write lock first")
+{
+	auth::user_db db{":memory:"};
+
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(first.has_value());
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	REQUIRE(second.has_value());
+
+	// Refusing when nested must not disable the mechanism when not nested,
+	// or the concurrent-demotion race the existing threaded test covers
+	// reopens silently.
+	CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) == auth::admin_error::none);
+	CHECK(db.last_transaction_was_immediate());
+}

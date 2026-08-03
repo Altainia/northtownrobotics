@@ -1,10 +1,12 @@
 #pragma once
 
 #include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
 #include <Wt/WDateTime.h>
 
 #include <cstddef>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -82,6 +84,11 @@ namespace auth
 		last_manager,
 		// The actor does not themselves hold manage_users.
 		not_permitted,
+		// The caller already holds a transaction on this session, so the
+		// write lock cannot be taken before the last-manager read. Acting
+		// anyway would run the guard unprotected, so the call refuses.
+		// Call these functions at the top level.
+		nested_transaction,
 	};
 
 	// One administrative act. Actors and subjects are ids, never names, so a
@@ -215,6 +222,35 @@ namespace auth
 		// Hard delete: the user row, its session tokens, and its claim tokens,
 		// in one transaction. auth_event rows survive and reference ids only.
 		admin_error remove_user(long long user_id, long long actor_id);
+
+		// Whether a backend transaction is currently open on this
+		// connection.
+		bool in_transaction() const;
+
+		// Transaction-mode inspection, for tests: whether a transaction
+		// opened IMMEDIATE or deferred is invisible from every return
+		// value, and that difference is the whole correctness argument for
+		// the last-manager guard.
+		bool has_pending_immediate_request() const;
+		bool last_transaction_was_immediate() const;
+
+		// Opens a transaction on this user_db's own session. For a caller
+		// that must compose several user_db calls atomically — and for the
+		// tests that verify change_role and remove_user refuse when one is
+		// open.
+		class transaction_scope
+		{
+		public:
+			explicit transaction_scope(user_db& db);
+			~transaction_scope();
+			transaction_scope(const transaction_scope&)            = delete;
+			transaction_scope& operator=(const transaction_scope&) = delete;
+
+			void commit();
+
+		private:
+			std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
+		};
 
 		// Oldest first.
 		std::vector<auth_event_entry> events_for(long long subject_id);

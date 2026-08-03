@@ -241,6 +241,14 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 					// which one fired.
 					report("You cannot make that change.");
 					break;
+				case auth::admin_error::nested_transaction:
+					// Unreachable from this widget, which calls change_role
+					// at the top level with no transaction of its own. Handled
+					// anyway: an unhandled enumerator is a warning, and a
+					// silent fall-through that reports nothing at all is
+					// worse than a vague message.
+					report("That change could not be completed. Please try again.");
+					break;
 				}
 				build();
 			});
@@ -298,7 +306,8 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 					case auth::admin_error::none:
 					case auth::admin_error::self_removal:
 					case auth::admin_error::last_manager:
-						// mint_claim_token returns none of these; the three
+					case auth::admin_error::nested_transaction:
+						// mint_claim_token returns none of these; the four
 						// share admin_error with change_role and remove_user.
 						break;
 					}
@@ -349,6 +358,12 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 					// the button was rendered on the assumption it still holds
 					// manage_users. user_db is the actual boundary either way.
 					report("You no longer have permission to manage users.");
+					break;
+				case auth::admin_error::nested_transaction:
+					// As on the role control above: unreachable from here,
+					// handled so the switch stays exhaustive and so a caller
+					// that does nest gets a message rather than silence.
+					report("That deletion could not be completed. Please try again.");
 					break;
 				}
 				build();

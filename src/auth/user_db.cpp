@@ -125,6 +125,19 @@ namespace auth
 	// like create_user — keeps the cheaper deferred BEGIN. Only
 	// change_role() and remove_user() ask for it, and only for the
 	// transaction they are about to open.
+	//
+	// It also tracks whether a backend transaction is open at all, which is
+	// what lets those two functions notice they were called from inside a
+	// caller's transaction. Note what is deliberately NOT done: no depth
+	// counting inside startTransaction(). Wt::Dbo treats several
+	// Wt::Dbo::Transaction objects on one session as nested and only the
+	// outermost ever reaches the connection (Wt/Dbo/Transaction.C,
+	// Transaction::Impl::open()), so a nested Transaction never calls
+	// startTransaction() and counting there could not see it. That is also
+	// exactly why the one-shot flag used to leak: the request was made, no
+	// startTransaction() followed, and nothing consumed it. startTransaction
+	// / commitTransaction / rollbackTransaction are each called once per
+	// OUTERMOST transaction, so a single bool tracks that reliably.
 	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
 	{
 	public:
@@ -132,21 +145,59 @@ namespace auth
 
 		void startTransaction() override
 		{
+			m_in_transaction = true;
 			if(m_next_is_immediate)
 			{
-				m_next_is_immediate = false;
+				m_next_is_immediate  = false;
+				m_last_was_immediate = true;
 				executeSql("begin immediate transaction");
+				return;
 			}
-			else
-			{
-				Wt::Dbo::backend::Sqlite3::startTransaction();
-			}
+			m_last_was_immediate = false;
+			Wt::Dbo::backend::Sqlite3::startTransaction();
 		}
 
-		void request_immediate_next_transaction() { m_next_is_immediate = true; }
+		void commitTransaction() override
+		{
+			// Cleared before delegating, not after: if the commit throws,
+			// the transaction is over as far as this connection is
+			// concerned, and leaving the flag set would make every later
+			// call believe it was nested.
+			m_in_transaction = false;
+			Wt::Dbo::backend::Sqlite3::commitTransaction();
+		}
+
+		void rollbackTransaction() override
+		{
+			// Same ordering, and it matters more here: a BEGIN IMMEDIATE
+			// that lost the write lock throws out of startTransaction(),
+			// and the rollback Wt then issues fails too ("no transaction
+			// is active"). The flag must still come back down.
+			m_in_transaction = false;
+			Wt::Dbo::backend::Sqlite3::rollbackTransaction();
+		}
+
+		// Callers ask BEFORE opening their transaction. Returning false here
+		// is what lets change_role refuse instead of running its guard
+		// under someone else's deferred transaction.
+		bool request_immediate_next_transaction()
+		{
+			if(m_in_transaction)
+			{
+				return false;
+			}
+			m_next_is_immediate = true;
+			return true;
+		}
+
+		bool in_transaction() const { return m_in_transaction; }
+		bool pending_immediate_request() const { return m_next_is_immediate; }
+		bool last_transaction_was_immediate() const { return m_last_was_immediate; }
 
 	private:
 		bool m_next_is_immediate{false};
+		bool m_last_was_immediate{false};
+		bool m_in_transaction{false};
 	};
 
 	user_db::user_db(const std::string& db_path)
@@ -745,14 +796,56 @@ namespace auth
 		t.commit();
 	}
 
+	bool user_db::in_transaction() const { return m_conn->in_transaction(); }
+
+	bool user_db::has_pending_immediate_request() const { return m_conn->pending_immediate_request(); }
+
+	bool user_db::last_transaction_was_immediate() const { return m_conn->last_transaction_was_immediate(); }
+
+	user_db::transaction_scope::transaction_scope(user_db& db)
+	  : m_transaction{std::make_unique<Wt::Dbo::Transaction>(db.m_dbo)}
+	{
+		// Forced open immediately. Wt::Dbo opens the backend transaction
+		// lazily, on the first statement (Transaction::Impl::open()), so a
+		// freshly constructed Transaction has not reached the connection
+		// yet — and a change_role() called before any query would then see
+		// no transaction open and proceed, which is the very thing this
+		// class exists to make detectable. connection() calls open().
+		m_transaction->connection();
+	}
+
+	user_db::transaction_scope::~transaction_scope()
+	{
+		// Rolled back, not left to Wt. Wt::Dbo::Transaction's destructor
+		// COMMITS an uncommitted transaction unless an exception is in
+		// flight, so a scope whose owner returned early — or decided not to
+		// commit — would silently persist its partial work. Rolling back
+		// here makes "destroyed without commit()" mean what an RAII scope
+		// is normally read as meaning. Either way the connection sees a
+		// commit or a rollback, so in_transaction() comes back down and the
+		// next call is not mistaken for a nested one.
+		//
+		// rollback() on an already-committed transaction is a no-op
+		// (Transaction::rollback() checks isActive()), so this is safe
+		// after commit() too.
+		m_transaction->rollback();
+	}
+
+	void user_db::transaction_scope::commit() { m_transaction->commit(); }
+
 	admin_error user_db::change_role(long long user_id, role new_role, long long actor_id)
 	{
 		// Requested before the transaction opens: the guard below is only
 		// meaningful if nobody else can commit a conflicting role change
 		// between our read of manager_count_locked() and our write. Taking
 		// the write lock (BEGIN IMMEDIATE) up front, before any read, closes
-		// that window — see the comment on immediate_sqlite3.
-		m_conn->request_immediate_next_transaction();
+		// that window — see the comment on immediate_sqlite3. If a caller
+		// already holds a transaction we cannot take the write lock first,
+		// so we do not act at all — see admin_error::nested_transaction.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return admin_error::nested_transaction;
+		}
 		Wt::Dbo::Transaction t{m_dbo};
 
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
@@ -816,8 +909,12 @@ namespace auth
 		}
 
 		// See change_role(): the last-manager guard below needs the write
-		// lock taken before its read, not after.
-		m_conn->request_immediate_next_transaction();
+		// lock taken before its read, not after — and refuses rather than
+		// proceeding when a caller's transaction makes that impossible.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return admin_error::nested_transaction;
+		}
 		Wt::Dbo::Transaction t{m_dbo};
 
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
