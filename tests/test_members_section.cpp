@@ -202,6 +202,40 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 	CHECK(find_by_id(widget.get(), "signin-password") == nullptr);
 }
 
+TEST_CASE("a display name containing markup survives verbatim in the account panel")
+{
+	// WText defaults to XHTML format; if setText() runs before
+	// setTextFormat(Plain), a display name is parsed and passed through Wt's
+	// XSS filter while still in XHTML mode, silently dropping anything the
+	// filter treats as a script vector. Format must be set first so the raw,
+	// person-typed string is never interpreted as markup at all. A dangerous
+	// name is the only content that makes the two orderings observably
+	// differ — content the filter leaves alone round-trips unchanged either
+	// way, so this is deliberately not a plain "<b>" example.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+
+	const std::string dangerous_name = "Reyes<script>alert(1)</script>";
+	const auto        created        = db.create_user("alice", dangerous_name, auth::role::student, 0);
+	REQUIRE(created.has_value());
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	REQUIRE(session.display_name == dangerous_name);
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	auto* const who = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "account-identity"));
+	REQUIRE(who != nullptr);
+	CHECK(who->text().toUTF8() == dangerous_name);
+}
+
 TEST_CASE("the account panel lists sign-in methods")
 {
 	// A list of exactly one row today: "Password — set". It is deliberately a

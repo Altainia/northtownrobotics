@@ -167,10 +167,12 @@ void members_section::build_account_panel()
 	who->setInline(false);
 	who->setStyleClass("account-identity");
 	// Plain text, not XHTML: a display name is set by whoever provisioned the
-	// account and is the one string here that a person typed.
+	// account and is the one string here that a person typed. Format must be
+	// set BEFORE text: setText() sanitises as XHTML while the format is still
+	// the default, so calling it first stores a markup-containing name rewritten.
+	who->setTextFormat(Wt::TextFormat::Plain);
 	who->setText(Wt::WString::fromUTF8(m_session.display_name.empty() ? m_session.username
 	                                                                 : m_session.display_name));
-	who->setTextFormat(Wt::TextFormat::Plain);
 
 	auto* const role_text = panel->addNew<Wt::WText>();
 	role_text->setInline(false);

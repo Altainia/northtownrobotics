@@ -1,9 +1,10 @@
 # Known Issues and Limitations
 
-Written at the end of sub-project 1 (the public site recreation). Everything here is
-deliberate, deferred, or unverified — nothing listed is a surprise, and nothing here blocked
-the merge. The point is that the next person, including future-you, should not have to
-rediscover any of it.
+Started at the end of sub-project 1 (the public site recreation) and carried forward through
+sub-project 2 (accounts and roles), which added its own entries rather than starting a second
+file. Everything here is deliberate, deferred, or unverified — nothing listed is a surprise,
+and nothing here blocked a merge. The point is that the next person, including future-you,
+should not have to rediscover any of it.
 
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
@@ -182,6 +183,13 @@ Small, none urgent, roughly in order of how likely they are to matter.
   the clearest argument for prioritising outbound email as the next piece of work.
 - **`--create-admin` has to run on the host**, so rolling accounts out depends on a deployment
   that does not exist yet. The Dockerfile is still unverified.
+- **Enter does not submit the sign-in form.** `build_signin_form()` connects the submit button's
+  `clicked()` signal but never calls `enterPressed()` or `setDefault()` on either field, so
+  pressing Enter after typing a password does nothing — the member has to click "Sign in"
+  explicitly. Consistent with `contact_form_section.cpp`'s house pattern (neither form submits
+  on Enter), but sign-in is the most-used interaction on this site behind that pattern, and it's
+  the one place a visitor expects Enter to work from habit. Worth a manual check with real
+  keyboard users before treating this as settled rather than merely consistent.
 - **`actor_id == 0` is overloaded inside `user_db`** — it means both "the system" (bypasses the
   actor-authority check on `change_role`/`remove_user`) and "exclude nothing" in the manager
   count. Harmless unless a row is ever hand-inserted with id `0`; do not do that.
@@ -198,16 +206,19 @@ Small, none urgent, roughly in order of how likely they are to matter.
   reverts to a deferred transaction and the flag leaks into the next call. Fails toward weaker
   locking, not a crash. Call these functions at the top level, not nested inside another
   transaction.
-- **`WText::setText()` before `setTextFormat(Plain)` has shipped three times in this branch** —
-  it matters because `WText` sanitises as XHTML unless Plain was already set, so the wrong order
-  silently rewrites markup characters in a string a person typed rather than displaying them.
-  Two instances are still live: `members_section.cpp`'s account-identity display name and
-  `claim_page.cpp`'s weak-password summary both call `setText()` first. Neither is exploitable
-  today — the claim-page string is one of a fixed set from `password_message()`, and a crafted
-  display name would need write access to the row that sets it — but a third instance
-  (`user_admin_widget.cpp`'s row name) got the order right, which means the correct pattern is
-  already in the codebase to copy from. Worth a grep sweep for every `setText`/`setTextFormat`
-  pair on person-typed strings rather than another one-off fix next time this is found.
+- **`WText::setText()` before `setTextFormat(Plain)` shipped four times in this branch before
+  being swept.** It matters because `WText` defaults to XHTML format, so calling `setText()`
+  before `setTextFormat(Plain)` parses the string and runs it through Wt's XSS filter while
+  still in XHTML mode — for a display name that contains something the filter treats as a
+  script vector, the flagged content is silently dropped from the *stored* text, not merely
+  from the render; `members_section.cpp`'s account-identity display name is real, person-typed
+  data, so this was a live defect, not a latent one. All instances found by grepping every
+  `setText`/`setTextFormat` pair in `src/` (`members_section.cpp`, `claim_page.cpp`,
+  `user_admin_widget.cpp` ×3) are now in the correct order, and
+  `tests/test_members_section.cpp` pins it with a display name containing an actual
+  `<script>` tag, verified to fail if the ordering regresses. If this shows up a fifth time,
+  that grep is the fastest way to find every instance at once rather than fixing one at a
+  time.
 
 ---
 

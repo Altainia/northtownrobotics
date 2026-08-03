@@ -101,8 +101,10 @@ void claim_page::build_form(long long user_id)
 			return;
 		case auth::claim_error::weak_password:
 			set_field_error(password, std::string{auth::password_message(result.problem)});
-			summary->setText(Wt::WString::fromUTF8(std::string{auth::password_message(result.problem)}));
+			// Format before text, as everywhere else in this file: setText()
+			// sanitises as XHTML while the format is still the default.
 			summary->setTextFormat(Wt::TextFormat::Plain);
+			summary->setText(Wt::WString::fromUTF8(std::string{auth::password_message(result.problem)}));
 			summary->show();
 			summary->setFocus();
 			// The token is NOT consumed here: the same link still works, so
