@@ -18,6 +18,13 @@ public:
 	claim_page(const std::string& raw_token, auth::user_db& users);
 
 private:
+	// Every one of the three states below opens with this and nothing else
+	// may. The page rebuilds itself in place — clear() then build_X() — so a
+	// heading added once in the constructor survives only until the first
+	// rebuild, which is how the invalid-token branch came to render a page
+	// with no <h1> at all. Making the heading each state's own first line
+	// removes the possibility rather than the instance.
+	void add_heading();
 	void build_invalid();
 	void build_form(long long user_id);
 	void build_done();

@@ -37,6 +37,14 @@ test.describe('member accounts', () => {
     // Deliberately not a 404: the person following the link did nothing wrong.
     expect(response?.status()).toBeLessThan(400);
     await expect(page.locator('main')).toContainText('no longer valid');
+
+    // a11y.spec.ts iterates publishedRoutes and cannot reach /claim/<token>,
+    // so until now no state of this page was ever scanned. The invalid state
+    // is the one that lost its <h1> — a page-has-heading-one violation, at
+    // the worst possible moment for a screen-reader user.
+    await expect(page.locator('h1')).toHaveCount(1);
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
   });
 
   test('the signed-out gate shows a sign-in form and no account panel', async ({ page }) => {
@@ -99,6 +107,19 @@ test.describe('member accounts', () => {
     expect(cookies.find((c) => c.name === 'northtown_session')).toBeUndefined();
   });
 
+  test('the claim form passes axe with no exclusions', async ({ page }) => {
+    // Before the claiming test below, which spends the link. Opening a claim
+    // link without finishing does not consume it (claim_token_user does not
+    // redeem), so this scan is free to run first — but only first, which is
+    // what this describe block's serial mode guarantees.
+    await page.goto(readClaimPath());
+    await expect(page.locator('#claim-password')).toBeVisible();
+
+    await expect(page.locator('h1')).toHaveCount(1);
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
   test('claiming the account sets a password, and the link then stops working', async ({ page }) => {
     const claimPath = readClaimPath();
 
@@ -114,6 +135,13 @@ test.describe('member accounts', () => {
     await page.locator('#claim-password').fill(adminCredentials.password);
     await page.locator('.claim-submit').click();
     await expect(page.locator('main')).toContainText('password is set');
+
+    // The third and last state of this page. build_done() rebuilds after
+    // clear(), so its heading is re-added by hand — scanned here so that
+    // stays true.
+    await expect(page.locator('h1')).toHaveCount(1);
+    const done = await new AxeBuilder({ page }).analyze();
+    expect(done.violations).toEqual([]);
 
     // Single use: the same link is now spent.
     await page.goto(claimPath);
@@ -161,10 +189,10 @@ test.describe('member accounts', () => {
     await page.reload();
     await expect(page.locator('.account-panel')).toBeVisible();
 
-    // "Sign out" is the only .button-secondary outside the accounts panel's
-    // per-row "Change role" controls — target it by its accessible name so a
-    // second admin account (which would add more .button-secondary rows)
-    // cannot make this ambiguous.
+    // Every per-row control in the accounts panel is also .button-secondary
+    // ("Change role", "New claim link"), and a second account adds another
+    // set of them — target "Sign out" by its accessible name so none of that
+    // can make this ambiguous.
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.locator('#signin-username')).toBeVisible();
 

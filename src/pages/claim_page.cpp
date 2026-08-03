@@ -24,11 +24,6 @@ claim_page::claim_page(const std::string& raw_token, auth::user_db& users):
 {
 	setStyleClass("claim-page");
 
-	auto* const heading = addNew<Wt::WText>("Set up your account");
-	heading->setInline(false);
-	heading->setHtmlTagName("h1");
-	heading->setStyleClass("page-title");
-
 	const auto user_id = m_users.claim_token_user(m_raw_token);
 	if(!user_id.has_value())
 	{
@@ -39,8 +34,21 @@ claim_page::claim_page(const std::string& raw_token, auth::user_db& users):
 	build_form(*user_id);
 }
 
+// The same heading on all three states, deliberately: the page is one task
+// throughout, and a member who lands on the expired-link state has not
+// navigated anywhere else.
+void claim_page::add_heading()
+{
+	auto* const heading = addNew<Wt::WText>("Set up your account");
+	heading->setInline(false);
+	heading->setHtmlTagName("h1");
+	heading->setStyleClass("page-title");
+}
+
 void claim_page::build_invalid()
 {
+	add_heading();
+
 	auto* const text = addNew<Wt::WText>(invalid_message);
 	text->setInline(false);
 	text->setStyleClass("prose");
@@ -51,9 +59,13 @@ void claim_page::build_form(long long user_id)
 	const auto user = m_users.find_user_by_id(user_id);
 	if(!user.has_value())
 	{
+		// build_invalid() adds the heading itself, so this early return must
+		// not have added one first.
 		build_invalid();
 		return;
 	}
+
+	add_heading();
 
 	auto* const intro = addNew<Wt::WText>();
 	intro->setInline(false);
@@ -116,10 +128,7 @@ void claim_page::build_form(long long user_id)
 
 void claim_page::build_done()
 {
-	auto* const heading = addNew<Wt::WText>("Set up your account");
-	heading->setInline(false);
-	heading->setHtmlTagName("h1");
-	heading->setStyleClass("page-title");
+	add_heading();
 
 	auto* const done = addNew<Wt::WText>();
 	done->setInline(false);

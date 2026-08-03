@@ -234,6 +234,19 @@ target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_members_section)
 
+# test_claim_page — the page's three states, each of which must carry exactly
+# one <h1>. The e2e axe sweep can only reach a live token, so the states that
+# only appear after a rebuild are pinned here.
+add_executable(test_claim_page test_claim_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_claim_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_claim_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_claim_page)
+
 # test_session_cookie — the cookie attributes, which are easy to get wrong and
 # invisible from outside. Whether it is actually set is an e2e question.
 add_executable(test_session_cookie test_session_cookie.cpp
