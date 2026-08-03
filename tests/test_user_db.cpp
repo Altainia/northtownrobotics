@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
@@ -815,27 +816,76 @@ TEST_CASE("removing a user removes their tokens too")
 
 TEST_CASE("removal keeps the audit trail but not the name")
 {
-	auth::user_db db{":memory:"};
-	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
-	const auto    id       = make_signed_up_user(db, "alice", "Alice Example", auth::role::student, "another-passphrase");
+	// This test carries the branch's headline privacy guarantee, so what it
+	// scans matters. It used to assert only that the name did not appear in
+	// auth_event_entry::event_type -- a field that only ever holds one of a
+	// handful of hardcoded literals, none of which is derived from any input.
+	// It could not have failed. It would have gone on passing while a
+	// name-bearing column was added right beside it, which is exactly the
+	// change it exists to catch.
+	//
+	// So it scans the auth_event TABLE, every column of it, discovered from
+	// the schema rather than listed here: a new column is in scope the moment
+	// it exists. That needs a real file and a second connection -- :memory:
+	// is private to the connection that opened it, and user_db exposes no way
+	// to read columns it does not model.
+	const auto db_path = unique_temp_db_path("ntr-test-audit-privacy");
+	std::filesystem::remove(db_path);
 
-	REQUIRE(db.remove_user(id, admin_id) == auth::admin_error::none);
-
-	// The history of what was done survives and still names the actor by id.
-	const auto events = db.events_for(id);
-	REQUIRE_FALSE(events.empty());
-	CHECK(events.back().event_type == "deleted");
-	CHECK(events.back().actor_id == admin_id);
-
-	// But nothing in it holds the removed person's name. This is the
-	// account-side half of the takedown guarantee the media manifest already
-	// makes for staff and alumni.
-	for(const auto& e: events)
+	long long id       = 0;
+	long long admin_id = 0;
 	{
-		CHECK(e.event_type.find("Alice") == std::string::npos);
-		CHECK(e.event_type.find("alice") == std::string::npos);
+		auth::user_db db{db_path.string()};
+		admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+		id       = make_signed_up_user(db, "alice", "Alice Example", auth::role::student, "another-passphrase");
+
+		// Every act this account can be the subject of, so the scan below has
+		// something of each kind to look at rather than a single row.
+		REQUIRE(db.mint_claim_token(id, admin_id).has_value());
+		REQUIRE(db.change_role(id, auth::role::mentor, admin_id) == auth::admin_error::none);
+		REQUIRE(db.remove_user(id, admin_id) == auth::admin_error::none);
+
+		// The history of what was done survives and still names the actor by id.
+		const auto events = db.events_for(id);
+		REQUIRE(events.size() >= 4);
+		CHECK(events.back().event_type == "deleted");
+		CHECK(events.back().actor_id == admin_id);
+		CHECK_FALSE(db.find_user_by_id(id).has_value());
 	}
-	CHECK_FALSE(db.find_user_by_id(id).has_value());
+
+	Wt::Dbo::Session session;
+	session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+	Wt::Dbo::Transaction t{session};
+
+	// Column names from the schema itself. Listing them here would reproduce
+	// the original defect one level up: the test would keep passing over a
+	// column it had never been told about.
+	std::vector<std::string> columns;
+	for(const auto& name: session.query<std::string>("select name from pragma_table_info('auth_event')").resultList())
+	{
+		columns.push_back(name);
+	}
+	REQUIRE(columns.size() >= 4);
+
+	// Both the display name and the username: a takedown that left either
+	// behind would not be a takedown. This is the account-side half of the
+	// guarantee the media manifest already makes for staff and alumni.
+	for(const auto& column: columns)
+	{
+		for(const auto* const needle: {"Alice", "alice", "Alice Example"})
+		{
+			INFO("column: " << column << ", needle: " << needle);
+			const int hits = session
+			                   .query<int>("select count(*) from auth_event where cast(\"" + column +
+			                               "\" as text) like ?")
+			                   .bind(std::string{"%"} + needle + "%")
+			                   .resultValue();
+			CHECK(hits == 0);
+		}
+	}
+
+	t.commit();
+	std::filesystem::remove(db_path);
 }
 
 TEST_CASE("a user cannot remove their own account")

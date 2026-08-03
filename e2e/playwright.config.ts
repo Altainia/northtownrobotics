@@ -72,7 +72,13 @@ export default defineConfig({
       // has the matching comment on why --resources-dir can't be used instead.
       `--docroot "${DOCROOT};/css,/js,/fonts,/wt-resources"`,
       `--media-dir ${MEDIA_DIR}`,
-      `--http-address 0.0.0.0`,
+      // Loopback, not 0.0.0.0. This server is seeded with a repo-committed
+      // admin username and password and writes a live claim link to
+      // ${TEST_DIR}/admin-claim.txt; binding it to every interface put a
+      // fully-provisioned admin account on whatever network the developer or
+      // CI runner happened to be on, for the duration of the run. Nothing
+      // needs it: Playwright drives it from localhost.
+      `--http-address 127.0.0.1`,
       `--http-port ${PORT}`,
       `--config ${WT_CONFIG}`,
     ].join(' '),
