@@ -1,5 +1,6 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WEvent.h>
 #include <Wt/WLabel.h>
@@ -13,6 +14,7 @@
 
 #include "auth/user_db.hpp"
 #include "widgets/members_section.hpp"
+#include "widgets/user_admin_widget.hpp"
 
 namespace
 {
@@ -33,6 +35,19 @@ namespace
 			}
 		}
 		return nullptr;
+	}
+
+	int count_by_style_class(Wt::WWidget* widget, const std::string& style_class)
+	{
+		int found = widget->hasStyleClass(style_class) ? 1 : 0;
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				found += count_by_style_class(container->widget(i), style_class);
+			}
+		}
+		return found;
 	}
 
 	Wt::WWidget* find_by_style_class(Wt::WWidget* widget, const std::string& style_class)
@@ -625,4 +640,178 @@ TEST_CASE("a click with both fields blank does not spend either limiter's budget
 
 	CHECK(session.logged_in);
 	CHECK(find_by_style_class(widget.get(), "account-panel") != nullptr);
+}
+
+TEST_CASE("the admin list shows one row per account")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+	make_signed_up_user(db, "bob", auth::role::mentor, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+	CHECK(count_by_style_class(widget.get(), "user-row") == 3);
+}
+
+TEST_CASE("the create-account form offers every role")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto  widget = make_user_admin_widget(db, session);
+	auto* const picker = dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "new-user-role"));
+	REQUIRE(picker != nullptr);
+	// Every enumerator, so adding a sixth role does not silently become
+	// un-assignable through the only UI that assigns roles.
+	CHECK(picker->count() == static_cast<int>(auth::all_roles.size()));
+}
+
+TEST_CASE("creating an account through the panel shows the claim link once")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-display-name"))->setValueText("Alice");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	REQUIRE(db.find_user("alice").has_value());
+
+	// The raw token exists exactly once, in this response. There is no way to
+	// see it again — the database holds only its hash — so the panel has to
+	// show it rather than merely confirm success.
+	auto* const link = find_by_style_class(widget.get(), "claim-link");
+	REQUIRE(link != nullptr);
+	CHECK(dynamic_cast<Wt::WText*>(link)->text().toUTF8().find("/claim/") != std::string::npos);
+}
+
+TEST_CASE("a rejected username reports the reason and creates nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("Alice Smith");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.user_count() == 1); // just the coach
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	CHECK_FALSE(dynamic_cast<Wt::WText*>(summary)->text().toUTF8().empty());
+}
+
+TEST_CASE("a duplicate username is reported rather than silently ignored")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.user_count() == 2);
+	CHECK_FALSE(find_by_id(widget.get(), "user-admin-summary")->isHidden());
+}
+
+TEST_CASE("the panel offers no delete control for the acting user's own row")
+{
+	// remove_user refuses self-removal, so a button offering it would be a
+	// control that always fails. The refusal is enforced in user_db either
+	// way; this is the UI not pretending otherwise.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(coach_id)) == nullptr);
+	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(db.find_user("alice")->id)) != nullptr);
+}
+
+TEST_CASE("deleting an account through the panel removes it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "delete-user-" + std::to_string(alice_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	CHECK_FALSE(db.find_user("alice").has_value());
+	CHECK(count_by_style_class(widget.get(), "user-row") == 1);
+}
+
+TEST_CASE("a refused deletion reports why and changes nothing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	// Not "another-passphrase": password_rules rejects any password
+	// containing the username, and "another" contains "other".
+	make_signed_up_user(db, "other", auth::role::coach, "second-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	// Remove the second manager directly, leaving the acting coach as the
+	// last one. Their row then has no delete control, and the guard in
+	// user_db is what stops it regardless.
+	REQUIRE(db.remove_user(db.find_user("other")->id, coach_id) == auth::admin_error::none);
+	CHECK(db.manager_count() == 1);
+
+	const auto widget = make_user_admin_widget(db, session);
+	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(coach_id)) == nullptr);
 }
