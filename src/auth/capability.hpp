@@ -10,7 +10,16 @@ namespace auth
 	// capabilities_for() and nothing else.
 	enum class capability : std::uint32_t
 	{
-		manage_users = 1U << 0,
+		manage_users    = 1U << 0,
+		// Editing the site's content: pages, sections, robots, sponsors,
+		// events, the media manifest, and the contact inbox.
+		//
+		// One capability rather than the four an earlier draft split it
+		// into (edit/publish/media/inbox). Exactly two roles hold it and
+		// they hold all of it identically, so a split would document a
+		// distinction no test could exercise. Splitting later is one edit
+		// to capabilities_for().
+		administer_site = 1U << 1,
 	};
 
 	using capability_set = std::uint32_t;

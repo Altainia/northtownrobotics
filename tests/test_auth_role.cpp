@@ -63,3 +63,24 @@ TEST_CASE("all_roles lists every enumerator exactly once")
 		}
 	}
 }
+
+TEST_CASE("only coach and admin can administer the site")
+{
+	CHECK(auth::can(auth::capabilities_for(auth::role::coach), auth::capability::administer_site));
+	CHECK(auth::can(auth::capabilities_for(auth::role::admin), auth::capability::administer_site));
+
+	// Mentors still hold nothing. Sub-project 2 kept manage_users away from
+	// them on the grounds that being a mentor is not itself grounds for
+	// administering forty students' accounts; the same argument applies to
+	// changing what the public sees.
+	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::mentor), auth::capability::administer_site));
+	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::student), auth::capability::administer_site));
+	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::parent), auth::capability::administer_site));
+}
+
+TEST_CASE("the two capability bits are distinct")
+{
+	// A single-bit typo — two enumerators sharing a value — would make every
+	// can() check pass for both, and no behavioural test would notice.
+	CHECK(auth::to_set(auth::capability::manage_users) != auth::to_set(auth::capability::administer_site));
+}

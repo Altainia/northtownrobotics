@@ -80,17 +80,18 @@ namespace auth
 
 	// The single mapping from what someone is to what the code lets them do.
 	//
-	// It is honestly thin: there is one capability in this sub-project, and
-	// coach and admin both hold it. Inventing sub-project 3's capabilities now
-	// to make this look busier would be guessing at requirements that
-	// sub-project has not established.
+	// coach and admin now hold identical sets. They stay distinct because
+	// they describe different jobs — a coach administers people, an admin
+	// administers the site — and because sub-project 4 is the likely place
+	// they diverge. Until then the distinction is descriptive, not enforced,
+	// and no test asserts otherwise.
 	constexpr capability_set capabilities_for(role r)
 	{
 		switch(r)
 		{
 		case role::coach:
 		case role::admin:
-			return to_set(capability::manage_users);
+			return to_set(capability::manage_users) | to_set(capability::administer_site);
 		case role::student:
 		case role::parent:
 		case role::mentor:
