@@ -90,7 +90,6 @@ Every task's requirements implicitly include this section.
 | `src/main.cpp` | `--export-content <dir>` |
 | `resources/scss/` | `_admin.scss`, imported by `northtown.scss` |
 | `tests/CMakeLists.txt` | Eight new test executables |
-| `CMakeLists.txt` | New `src/admin/*.cpp` sources |
 | `e2e/global-setup.ts` | Create the coach and mentor fixtures this plan's specs sign in as |
 | `README.md`, `docs/known-issues.md`, `CLAUDE.md` | See Task 17 |
 
@@ -1803,7 +1802,7 @@ TEST_CASE("entity kinds round-trip through their stored strings")
 
 - [ ] **Step 2: Register the sources and the test executable**
 
-In the top-level `CMakeLists.txt`, add `src/admin/entity_snapshot.cpp` to the `northtown` target's source list.
+No change to the top-level `CMakeLists.txt` is needed: it uses `file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)`, so a new source under `src/` is picked up automatically. Only `tests/CMakeLists.txt` names its targets explicitly.
 
 Append to `tests/CMakeLists.txt`:
 
@@ -2105,7 +2104,7 @@ TEST_CASE("the revision domain is stamped at the migrator baseline")
 
 - [ ] **Step 2: Register the sources and the test executable**
 
-Add `src/admin/revision_db.cpp` to the `northtown` target in the top-level `CMakeLists.txt`.
+The top-level `CMakeLists.txt` globs `src/*.cpp`, so the new source needs no entry there.
 
 Append to `tests/CMakeLists.txt`:
 
@@ -2448,7 +2447,7 @@ TEST_CASE("unimplemented screens are absent from the sub-nav")
 
 - [ ] **Step 2: Register sources and the test executable**
 
-Add `src/admin/admin_shell.cpp` to the `northtown` target in `CMakeLists.txt`.
+The top-level `CMakeLists.txt` globs `src/*.cpp`, so the new source needs no entry there.
 
 Append to `tests/CMakeLists.txt`:
 
@@ -3075,7 +3074,7 @@ TEST_CASE("a change summary names what actually changed")
 
 - [ ] **Step 2: Register sources and the test executable**
 
-Add `src/admin/page_editor.cpp` to the `northtown` target. Append to `tests/CMakeLists.txt`:
+The top-level `CMakeLists.txt` globs `src/*.cpp`. Append to `tests/CMakeLists.txt`, which does not glob:
 
 ```cmake
 # test_page_editor — which fields render for which section type, and that
@@ -3607,7 +3606,7 @@ TEST_CASE("an unknown entity id yields no editor")
 
 - [ ] **Step 2: Register sources and the test executable**
 
-Add the three `.cpp` files to the `northtown` target, and add a `test_entity_editors` executable to `tests/CMakeLists.txt` with the same source and link lists as `test_page_editor`, plus the three new editor sources.
+The top-level `CMakeLists.txt` globs `src/*.cpp`, so the three new sources need no entry there. Add a `test_entity_editors` executable to `tests/CMakeLists.txt` with the same source and link lists as `test_page_editor`, plus the three new editor sources.
 
 - [ ] **Step 3: Run the test and watch it fail**
 
@@ -3854,7 +3853,7 @@ TEST_CASE("exporting an empty database writes empty collections, not missing fil
 
 - [ ] **Step 2: Register sources and the test executable**
 
-Add `src/admin/content_export.cpp` and `src/admin/dashboard_view.cpp` to the `northtown` target, and add a `test_content_export` executable linking `content_export.cpp`, `entity_snapshot.cpp`, `seed_loader.cpp`, `content_db.cpp` and `migrator.cpp`.
+The top-level `CMakeLists.txt` globs `src/*.cpp`, so the two new sources need no entry there. Add a `test_content_export` executable to `tests/CMakeLists.txt` linking `content_export.cpp`, `entity_snapshot.cpp`, `seed_loader.cpp`, `content_db.cpp` and `migrator.cpp`.
 
 - [ ] **Step 3: Run the test and watch it fail**
 
