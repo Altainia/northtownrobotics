@@ -27,6 +27,13 @@ form_field add_form_field(Wt::WContainerWidget*            parent,
                           std::unique_ptr<Wt::WFormWidget> control,
                           bool                             required);
 
+// Both helpers below return a WText already set to TextFormat::Plain. That is
+// a safety default, not a formatting preference: WText sanitises inside
+// setText(), against whatever format is current at that instant, so
+// setText()-then-setTextFormat(Plain) escapes nothing at all. This branch
+// shipped that exact ordering four times. A caller that wants markup in these
+// elements has to ask for it explicitly.
+
 // The element focus moves to when a submission fails, so a screen-reader user
 // learns it failed rather than silently re-reading the fields. Starts hidden.
 Wt::WText* add_error_summary(Wt::WContainerWidget* parent, const std::string& id);

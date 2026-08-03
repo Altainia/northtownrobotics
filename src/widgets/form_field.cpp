@@ -41,6 +41,15 @@ Wt::WText* add_error_summary(Wt::WContainerWidget* parent, const std::string& id
 {
 	auto* const summary = parent->addNew<Wt::WText>("");
 	summary->setId(id);
+	// Plain by default, set here so no caller has to remember. This branch
+	// shipped the same ordering bug four times and swept for it twice: WText
+	// sanitises in setText(), against whatever format is current at that
+	// moment, so setText() before setTextFormat(Plain) escapes nothing and
+	// the later format change comes too late. Every caller today passes a
+	// fixed string, so there is no live bug — this closes the class rather
+	// than its instances. A caller that genuinely wants markup here must now
+	// say so, which is the direction the default should push.
+	summary->setTextFormat(Wt::TextFormat::Plain);
 	summary->setInline(false);
 	summary->setStyleClass("form-summary");
 	// tabindex=-1 makes it programmatically focusable without putting it in
@@ -54,6 +63,8 @@ Wt::WText* add_error_summary(Wt::WContainerWidget* parent, const std::string& id
 Wt::WText* add_live_region(Wt::WContainerWidget* parent)
 {
 	auto* const live = parent->addNew<Wt::WText>("");
+	// Plain by default, for the same reason as add_error_summary above.
+	live->setTextFormat(Wt::TextFormat::Plain);
 	live->setInline(false);
 	live->setStyleClass("form-success");
 	live->setAttributeValue("role", "status");
