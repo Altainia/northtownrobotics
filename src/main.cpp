@@ -20,32 +20,74 @@
 
 namespace
 {
-	// Media lives outside the repository and outside the docroot, so its
-	// location is a runtime option rather than a build-time path.
-	std::filesystem::path media_dir_from_args(int argc, char** argv, const std::filesystem::path& fallback)
+	// A flag that takes exactly one value can show up in three states, not
+	// two: absent (never typed), ok (typed with a usable value), or malformed
+	// (typed as the last token with nothing after it, or followed by a token
+	// that starts with '-' and is therefore almost certainly the *next*
+	// flag rather than this one's value). Collapsing malformed into absent is
+	// what let `--create-admin` as the last argument silently fall through to
+	// starting a live server, and collapsing it into ok is what let
+	// `--approot` be swallowed as a username by `--create-admin --approot
+	// /tmp/dir`. Every caller below must treat malformed as a hard failure.
+	enum class arg_state
 	{
-		for(int i = 1; i + 1 < argc; ++i)
-		{
-			if(std::string{argv[i]} == "--media-dir")
-			{
-				return std::filesystem::path{argv[i + 1]};
-			}
-		}
-		return fallback;
+		absent,
+		ok,
+		malformed,
+	};
+
+	bool looks_like_a_flag(const std::string& token)
+	{
+		return token.starts_with('-');
 	}
 
-	// One-shot provisioning mode. Returns the requested username, or empty if
-	// the flag is absent.
-	std::string create_admin_from_args(int argc, char** argv)
+	// Media lives outside the repository and outside the docroot, so its
+	// location is a runtime option rather than a build-time path.
+	struct media_dir_arg
 	{
-		for(int i = 1; i + 1 < argc; ++i)
+		arg_state             state{arg_state::absent};
+		std::filesystem::path path;
+	};
+
+	media_dir_arg media_dir_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i < argc; ++i)
 		{
-			if(std::string{argv[i]} == "--create-admin")
+			if(std::string{argv[i]} != "--media-dir")
 			{
-				return std::string{argv[i + 1]};
+				continue;
 			}
+			if(i + 1 >= argc || looks_like_a_flag(std::string{argv[i + 1]}))
+			{
+				return {arg_state::malformed, {}};
+			}
+			return {arg_state::ok, std::filesystem::path{argv[i + 1]}};
 		}
-		return {};
+		return {arg_state::absent, {}};
+	}
+
+	// One-shot provisioning mode.
+	struct create_admin_arg
+	{
+		arg_state   state{arg_state::absent};
+		std::string username;
+	};
+
+	create_admin_arg create_admin_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i < argc; ++i)
+		{
+			if(std::string{argv[i]} != "--create-admin")
+			{
+				continue;
+			}
+			if(i + 1 >= argc || looks_like_a_flag(std::string{argv[i + 1]}))
+			{
+				return {arg_state::malformed, {}};
+			}
+			return {arg_state::ok, std::string{argv[i + 1]}};
+		}
+		return {arg_state::absent, {}};
 	}
 
 	// --create-admin runs before Wt::WServer exists (see main()'s comment), so
@@ -94,10 +136,23 @@ int main(int argc, char** argv)
 		// user's first HTTP request, so a misconfiguration surfaces as a
 		// broken page rather than a failed start. Everything else this
 		// project does at boot fails at boot, and this matches.
-		if(const auto admin_username = create_admin_from_args(argc, argv); !admin_username.empty())
+		if(const auto admin_arg = create_admin_from_args(argc, argv); admin_arg.state != arg_state::absent)
 		{
-			const auto app_root = approot_from_args(argc, argv);
-			const auto db_path  = (app_root / "northtown.db").string();
+			// A malformed --create-admin must fail here rather than fall
+			// through to a normal server start: the two look identical to a
+			// two-state parser (there is no username either way), but one of
+			// them is an operator's mistake that deserves a loud answer, not
+			// a silently-running server.
+			if(admin_arg.state == arg_state::malformed)
+			{
+				std::cerr << "--create-admin requires a username as the next argument, and that "
+				             "argument must not itself start with '-' (looks like another flag).\n";
+				return 1;
+			}
+
+			const auto& admin_username = admin_arg.username;
+			const auto  app_root       = approot_from_args(argc, argv);
+			const auto  db_path        = (app_root / "northtown.db").string();
 
 			auth::user_db users{db_path};
 
@@ -138,7 +193,15 @@ int main(int argc, char** argv)
 		const auto app_root    = std::filesystem::path{server.appRoot()};
 		const auto db_path     = (app_root / "northtown.db").string();
 		const auto content_dir = app_root / "content";
-		const auto media_dir   = media_dir_from_args(argc, argv, app_root / "media");
+
+		const auto media_dir_arg = media_dir_from_args(argc, argv);
+		if(media_dir_arg.state == arg_state::malformed)
+		{
+			std::cerr << "--media-dir requires a path as the next argument, and that argument must "
+			             "not itself start with '-' (looks like another flag).\n";
+			return 1;
+		}
+		const auto media_dir = media_dir_arg.state == arg_state::ok ? media_dir_arg.path : app_root / "media";
 
 		// Front-load seeding and scanning so a broken fixture aborts boot
 		// loudly rather than surfacing on a user's first request.
