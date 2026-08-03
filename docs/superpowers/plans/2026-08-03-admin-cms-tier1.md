@@ -138,7 +138,7 @@ The existing `TEST_CASE("student, parent and mentor hold no capabilities at all"
 - [ ] **Step 2: Run the test and watch it fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_auth_role --output-on-failure
+cmake --build build -j && ./build/tests/test_auth_role
 ```
 
 Expected: compile error — `administer_site` is not a member of `auth::capability`.
@@ -194,7 +194,7 @@ In `src/auth/role.hpp`, replace the body of `capabilities_for`:
 - [ ] **Step 5: Run the test and watch it pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_auth_role --output-on-failure
+cmake --build build -j && ./build/tests/test_auth_role
 ```
 
 Expected: PASS.
@@ -322,7 +322,8 @@ Add `#include "paths.hpp"` to both test files if not already present.
 - [ ] **Step 2: Run the tests and watch them fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R "test_paths|test_seed_loader" --output-on-failure
+cmake --build build -j && ./build/tests/test_paths
+./build/tests/test_seed_loader
 ```
 
 Expected: compile error — `paths::claimed_prefixes` and `paths::reserved_slugs` do not exist.
@@ -397,7 +398,8 @@ In `src/content/seed_loader.cpp`, replace the whole `is_reserved_slug` function 
 - [ ] **Step 5: Run the tests and watch them pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R "test_paths|test_seed_loader" --output-on-failure
+cmake --build build -j && ./build/tests/test_paths
+./build/tests/test_seed_loader
 ```
 
 Expected: PASS.
@@ -495,7 +497,7 @@ TEST_CASE("a top-level immediate request is still honoured after a nested one is
 - [ ] **Step 2: Run the test and watch it fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_user_db --output-on-failure
+cmake --build build -j && ./build/tests/test_user_db
 ```
 
 Expected: compile error — `has_pending_immediate_request` and `last_transaction_was_immediate` do not exist on `user_db`.
@@ -603,7 +605,7 @@ In `src/auth/user_db.cpp`, define them next to `schema_version()`:
 - [ ] **Step 5: Run the tests and watch them pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_user_db --output-on-failure
+cmake --build build -j && ./build/tests/test_user_db
 ```
 
 Expected: PASS, including the pre-existing concurrent-demotion threaded test — that one is the reason the mechanism has to keep working, not just stop leaking.
@@ -784,7 +786,7 @@ catch_discover_tests(test_section_types)
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_section_types --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_section_types
 ```
 
 Expected: compile error — `content/section_types.hpp` does not exist.
@@ -896,7 +898,7 @@ namespace content
 - [ ] **Step 5: Run the test and watch it pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_section_types --output-on-failure
+cmake --build build -j && ./build/tests/test_section_types
 ```
 
 Expected: PASS.
@@ -1312,7 +1314,7 @@ catch_discover_tests(test_content_writes)
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_content_writes --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_content_writes
 ```
 
 Expected: compile errors — `update_page`, `find_page_by_id`, `renumber_sections` and friends do not exist.
@@ -1444,7 +1446,7 @@ void content_db::renumber_sections(long long page_id)
 - [ ] **Step 6: Run the test and watch it pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_content_writes --output-on-failure
+cmake --build build -j && ./build/tests/test_content_writes
 ```
 
 Expected: PASS.
@@ -1728,7 +1730,7 @@ catch_discover_tests(test_entity_snapshot)
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_entity_snapshot --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_entity_snapshot
 ```
 
 Expected: compile error — `admin/entity_snapshot.hpp` does not exist.
@@ -1851,7 +1853,7 @@ namespace
 - [ ] **Step 6: Run the test and watch it pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_entity_snapshot --output-on-failure
+cmake --build build -j && ./build/tests/test_entity_snapshot
 ```
 
 Expected: PASS.
@@ -2030,7 +2032,7 @@ catch_discover_tests(test_revision_db)
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_revision_db --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_revision_db
 ```
 
 Expected: compile error — `admin/revision_db.hpp` does not exist.
@@ -2191,7 +2193,7 @@ Create `src/admin/revision_db.cpp` following `contact_db.cpp`'s constructor shap
 - [ ] **Step 6: Run the test and watch it pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_revision_db --output-on-failure
+cmake --build build -j && ./build/tests/test_revision_db
 ```
 
 Expected: PASS.
@@ -2372,7 +2374,7 @@ catch_discover_tests(test_admin_shell)
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_admin_shell --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_admin_shell
 ```
 
 Expected: compile error — `admin/admin_routes.hpp` does not exist.
@@ -2517,7 +2519,7 @@ bool northtown_app::try_admin_path(const std::string& path)
 - [ ] **Step 8: Run the tests and watch them pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_admin_shell --output-on-failure
+cmake --build build -j && ./build/tests/test_admin_shell
 ```
 
 Expected: PASS.
@@ -2638,7 +2640,7 @@ Add the corresponding includes to the test file's header block.
 - [ ] **Step 2: Run the test and watch it fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_admin_shell --output-on-failure
+cmake --build build -j && ./build/tests/test_admin_shell
 ```
 
 Expected: compile error — `content_page` takes two arguments.
@@ -3007,7 +3009,7 @@ catch_discover_tests(test_page_editor)
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_page_editor --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_page_editor
 ```
 
 Expected: compile error — `admin/page_editor.hpp` does not exist.
@@ -3065,7 +3067,7 @@ In `src/admin/admin_shell.cpp`, extend `render_admin_screen`:
 - [ ] **Step 7: Run the tests and watch them pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_page_editor --output-on-failure
+cmake --build build -j && ./build/tests/test_page_editor
 ```
 
 Expected: PASS.
@@ -3239,7 +3241,7 @@ TEST_CASE("reverting to an unknown or corrupt revision changes nothing")
 - [ ] **Step 2: Run the test and watch it fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_revision_db --output-on-failure
+cmake --build build -j && ./build/tests/test_revision_db
 ```
 
 Expected: compile error — `admin/history_view.hpp` does not exist. Add `src/admin/history_view.cpp` and `src/content/content_db.cpp` to `test_revision_db`'s source list in `tests/CMakeLists.txt` first.
@@ -3322,7 +3324,7 @@ Register `/admin/history` in `render_admin_screen`.
 - [ ] **Step 5: Run the tests and watch them pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_revision_db --output-on-failure
+cmake --build build -j && ./build/tests/test_revision_db
 ```
 
 Expected: PASS.
@@ -3518,7 +3520,7 @@ Add the three `.cpp` files to the `northtown` target, and add a `test_entity_edi
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_entity_editors --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_entity_editors
 ```
 
 Expected: compile error — the editor headers do not exist.
@@ -3542,7 +3544,7 @@ Extend `render_admin_screen` with `/admin/robots`, `/admin/robots/<id>`, and the
 - [ ] **Step 6: Run the tests and watch them pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_entity_editors --output-on-failure
+cmake --build build -j && ./build/tests/test_entity_editors
 ```
 
 Expected: PASS.
@@ -3765,7 +3767,7 @@ Add `src/admin/content_export.cpp` and `src/admin/dashboard_view.cpp` to the `no
 - [ ] **Step 3: Run the test and watch it fail**
 
 ```bash
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build -R test_content_export --output-on-failure
+cmake -S . -B build && cmake --build build -j && ./build/tests/test_content_export
 ```
 
 Expected: compile error — `admin/content_export.hpp` does not exist.
@@ -3812,7 +3814,7 @@ Register `/admin` in `render_admin_screen` to return it, replacing the placehold
 - [ ] **Step 7: Run the tests and watch them pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build -R test_content_export --output-on-failure
+cmake --build build -j && ./build/tests/test_content_export
 ```
 
 Expected: PASS.
@@ -3900,6 +3902,8 @@ ctest --test-dir build -R contrast_css --output-on-failure
 ```
 
 Expected: PASS. A failing pair breaks the SCSS build before this point, so a successful build is gate 1 passing.
+
+(`contrast_css` is registered with `add_test`, so `-R` matches it by that exact name. The Catch2 suites are registered by `catch_discover_tests` under their *test-case* names instead, which is why every other verification step in this plan runs its binary directly.)
 
 - [ ] **Step 5: Verify the gate can fail**
 
