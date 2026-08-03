@@ -102,6 +102,34 @@ TEST_CASE("renumbering sections closes gaps left by a delete")
 	CHECK(sections[1].type == "cards");
 }
 
+TEST_CASE("renumbering breaks a tied ordinal by insertion order")
+{
+	content_db db{":memory:"};
+	const auto page = seed_page(db, "frc", true);
+
+	// Two sections sharing ordinal 2 — a coach can produce this by typing the
+	// same number into the no-JS reorder field for both. "first" is inserted
+	// (and therefore gets the lower id) ahead of "second".
+	seed_section(db, page, 2, "first");
+	seed_section(db, page, 2, "second");
+	seed_section(db, page, 1, "third");
+
+	db.renumber_sections(page);
+
+	const auto sections = db.load_sections(page);
+	REQUIRE(sections.size() == 3);
+	// Deterministic order: ordinal 1 first, then the tied pair broken by id
+	// (insertion order) rather than left to whatever SQLite happens to
+	// return — without the "ordinal, id" tie-break this could shuffle
+	// between queries.
+	CHECK(sections[0].type == "third");
+	CHECK(sections[1].type == "first");
+	CHECK(sections[2].type == "second");
+	CHECK(sections[0].ordinal == 1);
+	CHECK(sections[1].ordinal == 2);
+	CHECK(sections[2].ordinal == 3);
+}
+
 TEST_CASE("a section's type and body round-trip through update_section")
 {
 	content_db db{":memory:"};
