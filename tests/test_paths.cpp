@@ -26,3 +26,14 @@ TEST_CASE("slugify collapses runs and trims edges")
 	REQUIRE(paths::slugify("") == "");
 	REQUIRE(paths::slugify("!!!") == "");
 }
+
+TEST_CASE("the claim prefix is a distinct path segment")
+{
+	// It must not collide with a page slug, and it must have a trailing slash
+	// so take_segment splits it the same way the robot prefix does.
+	CHECK(paths::claim_prefix == "/claim/");
+	CHECK(paths::claim_prefix.front() == '/');
+	CHECK(paths::claim_prefix.back() == '/');
+	CHECK(paths::claim_prefix != paths::media_prefix);
+	CHECK(paths::claim_prefix != paths::robot_prefix);
+}

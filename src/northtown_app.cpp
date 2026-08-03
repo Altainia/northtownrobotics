@@ -2,6 +2,7 @@
 
 #include <Wt/WText.h>
 
+#include "pages/claim_page.hpp"
 #include "pages/content_page.hpp"
 #include "pages/not_found_page.hpp"
 #include "pages/robot_page.hpp"
@@ -58,6 +59,11 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 void northtown_app::handle_path(const std::string& path)
 {
 	m_shell->content()->clear();
+
+	if(try_claim_path(path))
+	{
+		return;
+	}
 
 	if(try_robot_path(path))
 	{
@@ -155,6 +161,23 @@ bool northtown_app::try_robot_path(const std::string& path)
 	}
 
 	show_robot(*robot);
+	return true;
+}
+
+bool northtown_app::try_claim_path(const std::string& path)
+{
+	if(!path.starts_with(paths::claim_prefix))
+	{
+		return false;
+	}
+
+	setTitle("Set up your account | Northtown Robotics");
+	// A claim page is a real page, valid or not: an invalid token renders an
+	// explanation, not a 404, because the person following the link did
+	// nothing wrong and a 404 would read as "this site is broken".
+	setInternalPathValid(true);
+	m_shell->set_active("");
+	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users);
 	return true;
 }
 

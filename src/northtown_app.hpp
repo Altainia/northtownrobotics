@@ -39,4 +39,5 @@ private:
 	void show_not_found();
 	void show_robot(const robot_entry& robot);
 	bool try_robot_path(const std::string& path);
+	bool try_claim_path(const std::string& path);
 };

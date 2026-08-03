@@ -78,25 +78,31 @@ namespace
 	// Path segments Wt's own httpd claims for something other than a content
 	// page: the media resource is mounted at paths::media_prefix ("/asset/"
 	// — deliberately not "/media/", which is a real page on the live site
-	// this project recreates), robot pages live under "/robots/", and the
-	// docroot serves "/css", "/js", "/fonts", "/wt-resources" directly (see
-	// README.md's docroot allow-list). A page whose slug matches one of these
-	// is not merely a bad idea — Task 20's e2e suite found that Wt's built-in
-	// httpd answers a bare request under a mounted resource's prefix with its
-	// own generic 404 before the request ever reaches the application, so a
-	// page seeded with that slug is unreachable by URL no matter what
-	// published says.
+	// this project recreates), robot pages live under "/robots/", claim links
+	// live under "/claim/", and the docroot serves "/css", "/js", "/fonts",
+	// "/wt-resources" directly (see README.md's docroot allow-list). A page
+	// whose slug matches one of these is not merely a bad idea — Task 20's
+	// e2e suite found that Wt's built-in httpd answers a bare request under a
+	// mounted resource's prefix with its own generic 404 before the request
+	// ever reaches the application, so a page seeded with that slug is
+	// unreachable by URL no matter what published says.
 	//
-	// The media entry is derived from paths::media_prefix rather than written
-	// out as "asset" a second time: this list already drifted out of sync
-	// with that constant once in this branch, and a literal is how it drifted.
+	// The media and claim entries are derived from paths::media_prefix and
+	// paths::claim_prefix rather than written out as "asset"/"claim" a second
+	// time: this list already drifted out of sync with the media constant
+	// once in this branch, and a literal is how it drifted.
 	bool is_reserved_slug(const std::string& slug)
 	{
 		static const std::string media_slug = [] {
 			std::string_view sv{paths::media_prefix};
 			return std::string{paths::take_segment(sv)};
 		}();
-		static const std::set<std::string> reserved{media_slug, "robots", "css", "js", "fonts", "wt-resources"};
+		static const std::string claim_slug = [] {
+			std::string_view sv{paths::claim_prefix};
+			return std::string{paths::take_segment(sv)};
+		}();
+		static const std::set<std::string> reserved{
+		  media_slug, claim_slug, "robots", "css", "js", "fonts", "wt-resources"};
 		return reserved.contains(slug);
 	}
 } // namespace
