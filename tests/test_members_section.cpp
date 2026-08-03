@@ -1025,6 +1025,126 @@ TEST_CASE("an account creation attempted by an actor demoted mid-session is refu
 	CHECK_FALSE(summary->isHidden());
 }
 
+TEST_CASE("every row offers a claim link control, named for its own row")
+{
+	// README and docs/known-issues.md have both documented the password reset
+	// as "mint a fresh link from the Members page" since before this control
+	// existed: user_db::mint_claim_token was written and tested with zero
+	// production callers, so the only documented reset procedure could not be
+	// carried out at all.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto    alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	// Offered on every row, the actor's own included: an admin who forgets
+	// their password needs this exactly as much as a member does.
+	auto* const alice_button = find_by_id(widget.get(), "new-claim-link-" + std::to_string(alice_id));
+	auto* const own_button   = find_by_id(widget.get(), "new-claim-link-" + std::to_string(coach_id));
+	REQUIRE(alice_button != nullptr);
+	REQUIRE(own_button != nullptr);
+
+	// Per-row accessible names. A name shared across rows is the exact defect
+	// this branch already fixed once on the role and delete controls; a
+	// screen-reader user tabbing this list must hear which row they are on.
+	CHECK(alice_button->attributeValue("aria-label").toUTF8() == "New claim link for alice");
+	CHECK(own_button->attributeValue("aria-label").toUTF8() == "New claim link for coach");
+	CHECK(alice_button->attributeValue("aria-label") != own_button->attributeValue("aria-label"));
+}
+
+TEST_CASE("minting a new claim link surfaces a working link and invalidates the old one")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	// Created through the widget, so the first link is the one a real
+	// provisioning flow produced.
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	// Nothing on screen until the button is pressed.
+	REQUIRE(find_by_style_class(widget.get(), "claim-link") == nullptr);
+
+	dynamic_cast<Wt::WPushButton*>(
+	  find_by_id(widget.get(), "new-claim-link-" + std::to_string(created->user_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	auto* const link = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "claim-link"));
+	REQUIRE(link != nullptr);
+	const auto shown = link->text().toUTF8();
+
+	// The raw token exists only in that one response, so this render is the
+	// only chance anyone has to read it -- hence asserting the token is
+	// actually present and actually redeemable, not merely that some text
+	// appeared.
+	const auto slash = shown.rfind('/');
+	REQUIRE(slash != std::string::npos);
+	const auto token = shown.substr(slash + 1);
+	CHECK(token.size() == 64);
+	CHECK(db.claim_token_user(token) == created->user_id);
+
+	// And the reset is a reset: the link it replaced is dead.
+	CHECK_FALSE(db.claim_token_user(created->claim_token).has_value());
+}
+
+TEST_CASE("minting a new claim link is refused for an actor demoted mid-session")
+{
+	// The control makes mint_claim_token reachable, and a fresh claim link is
+	// a complete takeover of whatever account it names -- so without an actor
+	// check, anyone who could reach this button could mint one for the site
+	// admin's account and walk in as them. Same staleness as the create and
+	// role cases: the widget was built while the actor still held
+	// manage_users and its session_data still says so.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    keeper_id = make_signed_up_user(db, "keeper", auth::role::admin, "a-fine-passphrase");
+	const auto    victim_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+	make_signed_up_user(db, "mallory", auth::role::admin, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	REQUIRE(db.change_role(session.user_id, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
+
+	const auto before = db.claim_token_count();
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "new-claim-link-" + std::to_string(keeper_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	// No token minted, and -- just as important -- no link on screen.
+	CHECK(db.claim_token_count() == before);
+	CHECK(find_by_style_class(widget.get(), "claim-link") == nullptr);
+
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+
+	// The victim's own account is untouched too.
+	CHECK(db.has_usable_credential(victim_id));
+}
+
 TEST_CASE("an actor without manage_users sees no roster at all")
 {
 	// The read side of the same boundary. list_users() takes an actor and

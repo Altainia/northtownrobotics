@@ -428,13 +428,32 @@ namespace auth
 		return row;
 	}
 
-	std::optional<std::string> user_db::mint_claim_token(long long user_id, int lifetime_days)
+	std::expected<std::string, admin_error> user_db::mint_claim_token(long long user_id,
+	                                                                 long long actor_id,
+	                                                                 int       lifetime_days)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
+		// Before the user lookup, for create_user's reason: an actor who may
+		// not act must not learn from the response which ids exist.
+		//
+		// This check was not merely missing, it was not yet load-bearing —
+		// nothing in production called this function at all. The moment the
+		// Members page grew a "New claim link" button, it became the single
+		// most dangerous call in this class: a fresh claim link is a complete
+		// takeover of whatever account it names, so an unchecked one would
+		// have let any manage_users holder mint a link for the site admin's
+		// account and walk in as them. No capability ceiling is needed on top
+		// of the actor check, because minting grants no new authority — the
+		// target keeps the role it already had.
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return std::unexpected{admin_error::not_permitted};
+		}
+
 		if(!m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
 		{
-			return std::nullopt;
+			return std::unexpected{admin_error::not_found};
 		}
 
 		// One live claim link per account. Re-issuing is the password-reset
@@ -451,6 +470,12 @@ namespace auth
 		token->user_id    = user_id;
 		token->expires_at = Wt::WDateTime::currentDateTime().addDays(lifetime_days);
 		m_dbo.add(std::move(token));
+
+		// Every other administrative act leaves a row; this one did not,
+		// which was harmless while it had no callers and is not now. Handing
+		// someone a link that takes over an account is exactly the kind of
+		// act the trail exists to record. Ids only, as everywhere here.
+		record_event_locked(actor_id, user_id, "claim_reissued");
 
 		t.commit();
 		return raw;

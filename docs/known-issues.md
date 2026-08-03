@@ -179,8 +179,11 @@ Small, none urgent, roughly in order of how likely they are to matter.
   for this single-process deployment; a shared store becomes necessary only if the site is ever
   run multi-process.
 - **There is no password reset without a coach.** A locked-out member needs someone with
-  `manage_users` to mint a fresh claim link from the Members page. Workable at fifty people, and
-  the clearest argument for prioritising outbound email as the next piece of work.
+  `manage_users` to press **New claim link** on their row on the Members page, then hand the
+  link over out-of-band. Workable at fifty people, and the clearest argument for prioritising
+  outbound email as the next piece of work. Note what that control is: a fresh claim link is a
+  complete takeover of the account it names, so `mint_claim_token` enforces the same actor check
+  as `create_user`, `change_role` and `remove_user`, and records a `claim_reissued` audit event.
 - **`--create-admin` has to run on the host**, so rolling accounts out depends on a deployment
   that does not exist yet. The Dockerfile is still unverified.
 - **Enter does not submit the sign-in form.** `build_signin_form()` connects the submit button's

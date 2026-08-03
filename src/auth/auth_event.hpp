@@ -12,9 +12,18 @@
 // "(deleted user)".
 //
 // event_type is drawn from a fixed vocabulary: created, claimed,
-// password_changed, role_changed, deleted. Failed sign-ins go to the server
-// log, not here — this is an audit trail of administrative acts and must not
-// grow with traffic.
+// claim_reissued, password_changed, role_changed, deleted. Failed sign-ins go
+// to the server log, not here — this is an audit trail of administrative acts
+// and must not grow with traffic.
+//
+// claim_reissued is the newest of the six and the reason this list is worth
+// keeping honest: re-issuing a claim link is the password-reset path, and a
+// fresh link is a complete takeover of the account it names, so it has to be
+// as visible in the trail as a role change or a deletion. It is deliberately
+// distinct from password_changed — nobody's password has changed yet at the
+// moment a link is minted, and conflating "someone was handed the ability to
+// set a password" with "a password was set" would make the trail read as
+// though the target had done something they have not.
 struct auth_event_record
 {
 	long long     actor_id{0}; // 0 = the system (e.g. --create-admin)

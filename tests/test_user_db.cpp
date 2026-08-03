@@ -292,7 +292,7 @@ TEST_CASE("minting a fresh claim token replaces the previous one")
 
 	// This is the password-reset path: a coach mints a new link. The old one
 	// must stop working, or a leaked first link would outlive the reset.
-	const auto reminted = db.mint_claim_token(created->user_id);
+	const auto reminted = db.mint_claim_token(created->user_id, 0);
 	REQUIRE(reminted.has_value());
 	CHECK(*reminted != created->claim_token);
 
@@ -303,7 +303,9 @@ TEST_CASE("minting a fresh claim token replaces the previous one")
 TEST_CASE("minting a claim token for a missing user fails")
 {
 	auth::user_db db{":memory:"};
-	CHECK_FALSE(db.mint_claim_token(4242).has_value());
+	const auto missing = db.mint_claim_token(4242, 0);
+	REQUIRE_FALSE(missing.has_value());
+	CHECK(missing.error() == auth::admin_error::not_found);
 }
 
 namespace
@@ -734,7 +736,7 @@ TEST_CASE("an expired claim token is refused")
 	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
 	REQUIRE(created.has_value());
 
-	const auto expired = db.mint_claim_token(created->user_id, -1);
+	const auto expired = db.mint_claim_token(created->user_id, 0, -1);
 	REQUIRE(expired.has_value());
 
 	CHECK_FALSE(db.claim_token_user(*expired).has_value());
@@ -796,7 +798,7 @@ TEST_CASE("removing a user removes their tokens too")
 	const auto    id       = make_signed_up_user(db, "alice", "Alice", auth::role::student, "another-passphrase");
 
 	const auto session_raw = db.create_session_token(id);
-	REQUIRE(db.mint_claim_token(id).has_value());
+	REQUIRE(db.mint_claim_token(id, admin_id).has_value());
 	REQUIRE(db.session_token_count() == 1);
 	REQUIRE(db.claim_token_count() == 1);
 
@@ -1063,6 +1065,67 @@ TEST_CASE("create_user can only grant capabilities the actor already holds")
 				CHECK_FALSE(db.find_user("target").has_value());
 			}
 		}
+	}
+}
+
+TEST_CASE("only a manager may mint a claim link")
+{
+	// A fresh claim link is a complete takeover of the account it names: hold
+	// one and you set that account's password. So this needs the same actor
+	// check as the three administrative writes, and it needs it most for the
+	// admin's own row -- which is exactly the row a "New claim link" button
+	// on the Members page renders alongside every other.
+	auth::user_db db{":memory:"};
+	const auto    admin_id   = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
+	const auto    mentor_id  = make_signed_up_user(db, "mentor1", "Mentor", auth::role::mentor, "third-passphrase");
+
+	const auto by_student = db.mint_claim_token(admin_id, student_id);
+	REQUIRE_FALSE(by_student.has_value());
+	CHECK(by_student.error() == auth::admin_error::not_permitted);
+
+	const auto by_mentor = db.mint_claim_token(admin_id, mentor_id);
+	REQUIRE_FALSE(by_mentor.has_value());
+	CHECK(by_mentor.error() == auth::admin_error::not_permitted);
+
+	// Nothing was minted, and the admin's existing password still works.
+	CHECK(db.claim_token_count() == 0);
+	auth::session_data session;
+	CHECK(db.authenticate("root", "a-fine-passphrase", session));
+
+	// Refused before the user lookup, so this cannot be used as an oracle for
+	// which ids exist: an unknown id answers the same way as a real one.
+	const auto probe = db.mint_claim_token(4242, student_id);
+	REQUIRE_FALSE(probe.has_value());
+	CHECK(probe.error() == auth::admin_error::not_permitted);
+
+	// A manager may.
+	CHECK(db.mint_claim_token(student_id, admin_id).has_value());
+}
+
+TEST_CASE("re-issuing a claim link leaves an audit event")
+{
+	// Every other administrative act leaves a row. This one did not, which
+	// was harmless while nothing called it. Handing someone a link that takes
+	// over an account is precisely what the trail exists to record.
+	auth::user_db db{":memory:"};
+	const auto    admin_id = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    id       = make_signed_up_user(db, "alice", "Alice Example", auth::role::student, "another-passphrase");
+
+	REQUIRE(db.mint_claim_token(id, admin_id).has_value());
+
+	const auto events = db.events_for(id);
+	REQUIRE_FALSE(events.empty());
+	CHECK(events.back().event_type == "claim_reissued");
+	CHECK(events.back().actor_id == admin_id);
+	CHECK(events.back().subject_id == id);
+
+	// Distinct from password_changed on purpose: no password has changed at
+	// the moment a link is minted, and conflating the two would make the
+	// trail read as though the target had done something they have not.
+	for(const auto& e: events)
+	{
+		CHECK(e.event_type != "password_changed");
 	}
 }
 

@@ -119,8 +119,13 @@ own password when they open it.
 This prints a `/claim/<token>` path and exits. Open it on the running site to
 choose a password, then sign in at `/members`. The link works **once** and
 expires after 7 days; if it lapses, create a new one — an existing username is
-refused, so re-run with a different name or mint a fresh link from the Members
-page.
+refused, so re-run with a different name or press **New claim link** on that
+account's row on the Members page.
+
+That button is also the password reset: there is no way to change a password
+from inside the site, so a member who forgets theirs is handed a fresh link by
+a coach or admin. A new link invalidates any earlier one, and — like every
+claim link — it is displayed exactly once, because only its hash is stored.
 
 Roles are `student`, `parent`, `mentor`, `coach`, `admin`. Only `coach` and
 `admin` can administer accounts. Mentors deliberately hold nothing: being a

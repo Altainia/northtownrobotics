@@ -127,9 +127,11 @@ void user_admin_widget::build_create_form(Wt::WContainerWidget* parent)
 		link->setInline(false);
 		link->setStyleClass("claim-link");
 		link->setTextFormat(Wt::TextFormat::Plain);
+		// Wording is deliberately neutral about which act produced the link:
+		// creation and re-issue both land here, and report() above already
+		// says which one happened and for whom.
 		link->setText(Wt::WString::fromUTF8(
-		  "Account created. Give this link to the member — it works once and expires in 7 days: " +
-		  m_last_claim_path));
+		  "Give this link to the member — it works once and expires in 7 days: " + m_last_claim_path));
 		// Announced, because it appears without a page change and is the one
 		// piece of text on this panel that cannot be recovered if missed.
 		link->setAttributeValue("role", "status");
@@ -239,6 +241,67 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 					// which one fired.
 					report("You cannot make that change.");
 					break;
+				}
+				build();
+			});
+		}
+
+		// The password-reset path, and the only one there is: nobody can
+		// change a password from inside the site, so a member who forgets
+		// theirs is re-issued a claim link. README and known-issues have both
+		// documented this procedure as "mint a fresh link from the Members
+		// page" since before any control existed to do it — the function was
+		// written and tested with no caller at all.
+		//
+		// Offered on every row, including the actor's own: an admin who
+		// forgets their password needs this exactly as much as a member does,
+		// and mint_claim_token grants no authority the target does not
+		// already have, so there is no row where it can only fail (the reason
+		// Delete is conditional above).
+		auto* const reclaim = row->addNew<Wt::WPushButton>("New claim link");
+		reclaim->setId("new-claim-link-" + std::to_string(user.id));
+		reclaim->setStyleClass("button button-secondary new-claim-link");
+		// Per-row accessible name, like every other control in this list. A
+		// name shared across rows is a defect this branch has already fixed
+		// once, on the role and delete controls just above.
+		reclaim->setAttributeValue("aria-label",
+		                           Wt::WString::fromUTF8("New claim link for " + user.username));
+		{
+			const auto target = user.id;
+			const auto label  = user.username;
+			reclaim->clicked().connect([this, target, label] {
+				const auto minted = m_users.mint_claim_token(target, m_session.user_id);
+				if(minted.has_value())
+				{
+					// Surfaced through the same one-shot mechanism creation
+					// uses, and for the same reason: the raw token exists only
+					// in this response, so this render is the only chance
+					// anyone has to read it.
+					m_last_claim_path = std::string{paths::claim_prefix} + *minted;
+					report("New claim link for '" + label +
+					       "'. Copy it below — it is shown once, and it replaces any earlier link.");
+				}
+				else
+				{
+					// Nothing was minted, so nothing must be left on screen
+					// from an earlier success — a stale link beside a failure
+					// message reads as though this one worked.
+					m_last_claim_path.clear();
+					switch(minted.error())
+					{
+					case auth::admin_error::not_found:
+						report("That account no longer exists.");
+						break;
+					case auth::admin_error::not_permitted:
+						report("You no longer have permission to manage users.");
+						break;
+					case auth::admin_error::none:
+					case auth::admin_error::self_removal:
+					case auth::admin_error::last_manager:
+						// mint_claim_token returns none of these; the three
+						// share admin_error with change_role and remove_user.
+						break;
+					}
 				}
 				build();
 			});

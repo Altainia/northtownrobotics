@@ -121,10 +121,21 @@ namespace auth
 		                                                         long long          actor_id);
 
 		// Replaces any existing claim token for this user, so a re-issued link
-		// invalidates the previous one. nullopt if there is no such user.
+		// invalidates the previous one. This is the password-reset path, and
+		// the raw token comes back exactly once — the database keeps only its
+		// hash.
+		//
+		// It takes an actor and enforces the same check as create_user for a
+		// blunt reason: a re-issued link is a complete takeover of the target
+		// account. Without the check, anyone who could reach this call could
+		// mint one for the site's admin. `not_found` for an unknown user,
+		// `not_permitted` for an actor who may not act; 0 is the system.
+		//
 		// `lifetime_days` exists so expiry is testable without waiting a week;
 		// every production caller takes the default.
-		std::optional<std::string> mint_claim_token(long long user_id, int lifetime_days = claim_lifetime_days);
+		std::expected<std::string, admin_error> mint_claim_token(long long user_id,
+		                                                         long long actor_id,
+		                                                         int       lifetime_days = claim_lifetime_days);
 
 		// The user a valid, unexpired token belongs to. Does NOT consume it:
 		// the claim page calls this to decide whether to render its form, and
