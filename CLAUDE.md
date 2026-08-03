@@ -6,7 +6,7 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 ## Read before changing anything
 
 - `README.md` — build, run, test, and how to add a page or a robot
-- `docs/known-issues.md` — what the test gates do *not* cover, and two operational
+- `docs/known-issues.md` — what the test gates do *not* cover, and the operational
   behaviours that will otherwise be discovered the hard way
 - `docs/superpowers/specs/2026-07-30-public-site-recreation-design.md` — the design, and why
   this is four sub-projects rather than one
