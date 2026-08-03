@@ -261,3 +261,12 @@ add_executable(test_section_types test_section_types.cpp)
 target_include_directories(test_section_types PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_section_types PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_section_types)
+
+# test_content_writes — the update/delete/reorder path the admin editors use.
+# Separate from test_content_db, which covers seeding and the read queries.
+add_executable(test_content_writes test_content_writes.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_content_writes PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_content_writes PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_content_writes)

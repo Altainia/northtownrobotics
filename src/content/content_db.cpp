@@ -306,6 +306,287 @@ std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by
 	return out;
 }
 
+bool content_db::update_page(const page_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<page_record>().where("id = ?").bind(e.id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.modify()->slug             = e.slug;
+	row.modify()->title            = e.title;
+	row.modify()->nav_label        = e.nav_label;
+	row.modify()->meta_description = e.meta_description;
+	row.modify()->nav_order        = e.nav_order;
+	row.modify()->published        = e.published;
+
+	t.commit();
+	return true;
+}
+
+bool content_db::update_section(const section_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<section_record>().where("id = ?").bind(e.id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.modify()->page_id   = e.page_id;
+	row.modify()->ordinal   = e.ordinal;
+	row.modify()->type      = e.type;
+	row.modify()->heading   = e.heading;
+	row.modify()->body      = e.body;
+	row.modify()->asset_key = e.asset_key;
+
+	t.commit();
+	return true;
+}
+
+bool content_db::update_robot(const robot_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<robot_record>().where("id = ?").bind(e.id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.modify()->year           = e.year;
+	row.modify()->name           = e.name;
+	row.modify()->slug           = e.slug;
+	row.modify()->season         = e.season;
+	row.modify()->description    = e.description;
+	row.modify()->specs          = e.specs;
+	row.modify()->awards         = e.awards;
+	row.modify()->hero_asset_key = e.hero_asset_key;
+
+	t.commit();
+	return true;
+}
+
+bool content_db::update_sponsor(const sponsor_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<sponsor_record>().where("id = ?").bind(e.id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.modify()->name           = e.name;
+	row.modify()->tier           = e.tier;
+	row.modify()->url            = e.url;
+	row.modify()->logo_asset_key = e.logo_asset_key;
+	row.modify()->sort_order     = e.sort_order;
+
+	t.commit();
+	return true;
+}
+
+bool content_db::update_event(const event_entry& e)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<event_record>().where("id = ?").bind(e.id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.modify()->title       = e.title;
+	row.modify()->starts_at   = e.starts_at;
+	row.modify()->ends_at     = e.ends_at;
+	row.modify()->location    = e.location;
+	row.modify()->description = e.description;
+	row.modify()->season      = e.season;
+	row.modify()->kind        = e.kind;
+
+	t.commit();
+	return true;
+}
+
+bool content_db::delete_page(long long page_id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<page_record>().where("id = ?").bind(page_id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	// One transaction, sections first: a page removed while its sections
+	// survive leaves rows nothing can reach, and they reappear under
+	// whatever page next takes that id.
+	for(auto section: m_dbo.find<section_record>().where("page_id = ?").bind(page_id).resultList())
+	{
+		section.remove();
+	}
+	row.remove();
+
+	t.commit();
+	return true;
+}
+
+bool content_db::delete_section(long long section_id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<section_record>().where("id = ?").bind(section_id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.remove();
+
+	t.commit();
+	return true;
+}
+
+bool content_db::delete_robot(long long robot_id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<robot_record>().where("id = ?").bind(robot_id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.remove();
+
+	t.commit();
+	return true;
+}
+
+bool content_db::delete_sponsor(long long sponsor_id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<sponsor_record>().where("id = ?").bind(sponsor_id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.remove();
+
+	t.commit();
+	return true;
+}
+
+bool content_db::delete_event(long long event_id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	auto row = m_dbo.find<event_record>().where("id = ?").bind(event_id).resultValue();
+	if(!row)
+	{
+		return false;
+	}
+
+	row.remove();
+
+	t.commit();
+	return true;
+}
+
+void content_db::renumber_sections(long long page_id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+
+	int next = 1;
+	for(auto section: m_dbo.find<section_record>()
+	                    .where("page_id = ?")
+	                    .bind(page_id)
+	                    .orderBy("ordinal, id")
+	                    .resultList())
+	{
+		section.modify()->ordinal = next++;
+	}
+
+	t.commit();
+}
+
+std::optional<page_entry> content_db::find_page_by_id(long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           r = m_dbo.find<page_record>().where("id = ?").bind(id).resultValue();
+	if(!r)
+	{
+		return std::nullopt;
+	}
+	return to_entry(r);
+}
+
+std::optional<robot_entry> content_db::find_robot_by_id(long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           r = m_dbo.find<robot_record>().where("id = ?").bind(id).resultValue();
+	if(!r)
+	{
+		return std::nullopt;
+	}
+	return to_entry(r);
+}
+
+std::optional<sponsor_entry> content_db::find_sponsor_by_id(long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           r = m_dbo.find<sponsor_record>().where("id = ?").bind(id).resultValue();
+	if(!r)
+	{
+		return std::nullopt;
+	}
+	return to_entry(r);
+}
+
+std::optional<event_entry> content_db::find_event_by_id(long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           r = m_dbo.find<event_record>().where("id = ?").bind(id).resultValue();
+	if(!r)
+	{
+		return std::nullopt;
+	}
+	return to_entry(r);
+}
+
+std::vector<sponsor_entry> content_db::load_sponsors_all()
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results = m_dbo.find<sponsor_record>().orderBy("tier, sort_order, name").resultList();
+
+	std::vector<sponsor_entry> out;
+	for(const auto& r: results)
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}
+
+std::vector<event_entry> content_db::load_events_all()
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results = m_dbo.find<event_record>().orderBy("starts_at desc").resultList();
+
+	std::vector<event_entry> out;
+	for(const auto& r: results)
+	{
+		out.push_back(to_entry(r));
+	}
+	return out;
+}
+
 std::vector<std::string> content_db::referenced_asset_keys()
 {
 	Wt::Dbo::Transaction t{m_dbo};
