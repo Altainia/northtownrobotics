@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "auth/user_db.hpp"
 #include "content/seed_loader.hpp"
 #include "media/media_resource.hpp"
 #include "media/media_scanner.hpp"
@@ -31,6 +32,20 @@ namespace
 		}
 		return fallback;
 	}
+
+	// One-shot provisioning mode. Returns the requested username, or empty if
+	// the flag is absent.
+	std::string create_admin_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i + 1 < argc; ++i)
+		{
+			if(std::string{argv[i]} == "--create-admin")
+			{
+				return std::string{argv[i + 1]};
+			}
+		}
+		return {};
+	}
 } // namespace
 
 int main(int argc, char** argv)
@@ -43,6 +58,48 @@ int main(int argc, char** argv)
 		const auto db_path     = (app_root / "northtown.db").string();
 		const auto content_dir = app_root / "content";
 		const auto media_dir   = media_dir_from_args(argc, argv, app_root / "media");
+
+		// One-shot: create the first administrator and exit. Deliberately in
+		// main() rather than in the application constructor, which is where
+		// altinf does the equivalent — there it fires on a user's first HTTP
+		// request, so a misconfiguration surfaces as a broken page rather than
+		// a failed start. Everything else this project does at boot fails at
+		// boot, and this matches.
+		if(const auto admin_username = create_admin_from_args(argc, argv); !admin_username.empty())
+		{
+			auth::user_db users{db_path};
+
+			const auto created =
+			  users.create_user(admin_username, admin_username, auth::role::admin, 0);
+			if(!created.has_value())
+			{
+				switch(created.error())
+				{
+				case auth::create_error::username_taken:
+					std::cerr << "--create-admin: an account named '" << admin_username
+					          << "' already exists. No claim link was created.\n";
+					break;
+				case auth::create_error::invalid_username:
+					std::cerr << "--create-admin: '" << admin_username
+					          << "' is not a usable username. Use lowercase letters, digits, and "
+					             ". - _ only, at most 64 characters.\n";
+					break;
+				case auth::create_error::none:
+					break;
+				}
+				return 1;
+			}
+
+			// No password is set here and none is read from the environment.
+			// The account is finished through the same claim link every other
+			// member uses, so there is one provisioning mechanism rather than
+			// two — and no password ever passes through a shell history.
+			std::cout << "created admin account '" << admin_username << "'\n";
+			std::cout << "claim link: " << paths::claim_prefix << created->claim_token << "\n";
+			std::cout << "This link works once and expires in " << auth::claim_lifetime_days
+			          << " days. Open it on the running site to choose a password.\n";
+			return 0;
+		}
 
 		// Front-load seeding and scanning so a broken fixture aborts boot
 		// loudly rather than surfacing on a user's first request.
