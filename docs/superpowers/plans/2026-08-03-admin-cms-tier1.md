@@ -78,7 +78,8 @@ Every task's requirements implicitly include this section.
 |---|---|
 | `src/auth/capability.hpp` | Add `administer_site` bit |
 | `src/auth/role.hpp` | `capabilities_for()` grants it to `coach` and `admin` |
-| `src/auth/user_db.cpp` | `immediate_sqlite3` guard becomes reentrant |
+| `src/auth/user_db.{hpp,cpp}` | Nested calls refuse via `admin_error::nested_transaction`; `transaction_scope` |
+| `src/widgets/user_admin_widget.cpp` | Handle the new `admin_error` enumerator |
 | `src/paths.hpp` | Declared table of application-claimed prefixes; `/admin/` prefix |
 | `src/content/seed_loader.cpp` | Derive `is_reserved_slug` from that table |
 | `src/content/content_db.{hpp,cpp}` | Write methods for all five tier-1 entities |
@@ -429,66 +430,114 @@ other."
 
 ---
 
-## Task 3: The `BEGIN IMMEDIATE` guard becomes reentrant
+## Task 3: A nested `change_role`/`remove_user` refuses instead of degrading
 
-`docs/known-issues.md` names sub-project 3's admin UI as the likely tripwire: the guard is a one-shot flag, so calling `change_role` or `remove_user` from inside an existing `Wt::Dbo::Transaction` on the same session silently reverts to a deferred transaction **and leaks the flag into the next call**. It fails toward weaker locking rather than a crash, which is what makes it easy to miss. This plan's editors wrap multi-entity saves in transactions, so it stops being theoretical.
+`docs/known-issues.md` names sub-project 3's admin UI as the likely tripwire: the guard is a one-shot flag, so calling `change_role` or `remove_user` from inside an existing `Wt::Dbo::Transaction` on the same session silently reverts to a deferred transaction **and leaks the flag into the next call**. It fails toward weaker locking rather than a crash, which is what makes it easy to miss.
+
+**Why the obvious fix does not work.** Wt::Dbo treats multiple `Transaction` objects on one session as nested, and **only the outermost calls `startTransaction()` on the connection** (`Wt/Dbo/Session.h`, `setAllowNestedTransaction`). So depth-counting inside `startTransaction()` cannot see a nested call — the nested `Transaction` never reaches the connection at all. That is also precisely why the flag leaks: nothing consumes it.
+
+Detection therefore lives in `request_immediate_next_transaction()`, which asks whether a backend transaction is already open. `startTransaction` / `commitTransaction` / `rollbackTransaction` *are* each called once per outermost transaction, so a single bool tracks that reliably.
+
+**And the guard refuses rather than proceeding.** `change_role`'s correctness argument is that the write lock is taken *before* the last-manager read. When a caller already holds a transaction, that ordering is impossible — so the safe answer is to not act. A new `admin_error::nested_transaction` makes it a compile-visible outcome for Part B's editors instead of silently weaker locking.
 
 **Files:**
-- Modify: `src/auth/user_db.cpp:128-150`
+- Modify: `src/auth/user_db.hpp`, `src/auth/user_db.cpp`
+- Modify: `src/widgets/user_admin_widget.cpp` (handle the new enum value)
 - Test: `tests/test_user_db.cpp`
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `auth::immediate_sqlite3::request_immediate_next_transaction()` is safe to call when a transaction is already open — the request is dropped rather than leaked, and `immediate_sqlite3::pending_immediate_request()` reports whether one is outstanding (test-only accessor).
+- Produces:
+  - `auth::admin_error::nested_transaction` — new enumerator
+  - `bool user_db::in_transaction() const` — whether a backend transaction is currently open on this connection
+  - `class user_db::transaction_scope` — RAII, opens a transaction on the user_db's own session. Public so a test (and any future caller that must compose several `user_db` calls atomically) can create the nested condition deliberately.
 
 - [ ] **Step 1: Write the failing test**
 
-The defect is invisible from `user_db`'s public surface, so the test drives `immediate_sqlite3` directly. Add to `tests/test_user_db.cpp`:
+Add to `tests/test_user_db.cpp`:
 
 ```cpp
-// The class is declared in user_db.hpp and defined in user_db.cpp, so the
-// test reaches it the same way user_db does — through the header declaration
-// plus the definition linked into this executable.
-#include <Wt/Dbo/Session.h>
-#include <Wt/Dbo/Transaction.h>
-
-TEST_CASE("a nested immediate request does not leak into the next transaction")
+TEST_CASE("change_role refuses inside a caller's transaction rather than degrading")
 {
 	auth::user_db db{":memory:"};
 
-	// Two accounts, so the last-manager guard is not what refuses.
-	const auto first  = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
 	REQUIRE(first.has_value());
 	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
 	REQUIRE(second.has_value());
 
-	// The real-world shape of the bug: a caller (an admin editor, in this
-	// sub-project) already holds a transaction and calls change_role inside
-	// it. The one-shot flag cannot take effect — Dbo's deferred BEGIN has
-	// already gone first — so the request must be DROPPED. Leaving it set
-	// means the *next* top-level call silently opens IMMEDIATE when it was
-	// never asked to, and, worse, the call that asked for it ran deferred.
-	CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) == auth::admin_error::none);
+	{
+		// The shape docs/known-issues.md predicted for this sub-project's
+		// editors: a caller already holds a transaction and calls in.
+		auth::user_db::transaction_scope outer{db};
+		REQUIRE(db.in_transaction());
 
-	// If the flag had leaked, this second call would consume a request it
-	// never made. Asking the connection directly is the only way to see it:
-	// the transaction mode is invisible from the result of either call.
+		// The last-manager guard is only correct when the write lock is
+		// taken before its read. Inside someone else's transaction that
+		// ordering cannot happen, so acting anyway would run the guard
+		// unprotected — the exact concurrent-demotion race BEGIN IMMEDIATE
+		// exists to close.
+		CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) ==
+		      auth::admin_error::nested_transaction);
+	}
+
+	// Refused means refused: no write happened.
+	const auto unchanged = db.find_user_by_id(second->user_id);
+	REQUIRE(unchanged.has_value());
+	CHECK(unchanged->user_role == auth::role::coach);
+}
+
+TEST_CASE("remove_user refuses inside a caller's transaction too")
+{
+	auth::user_db db{":memory:"};
+
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(first.has_value());
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	REQUIRE(second.has_value());
+
+	{
+		auth::user_db::transaction_scope outer{db};
+		CHECK(db.remove_user(second->user_id, first->user_id) == auth::admin_error::nested_transaction);
+	}
+
+	CHECK(db.find_user_by_id(second->user_id).has_value());
+}
+
+TEST_CASE("a refused nested call leaves no immediate request behind")
+{
+	auth::user_db db{":memory:"};
+
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(first.has_value());
+	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
+	REQUIRE(second.has_value());
+
+	{
+		auth::user_db::transaction_scope outer{db};
+		CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) ==
+		      auth::admin_error::nested_transaction);
+	}
+
+	// The leak half of the documented defect: a request set but never
+	// consumed makes the NEXT top-level transaction open IMMEDIATE without
+	// asking. Nothing observable would reveal it, which is why it is
+	// asserted directly.
 	CHECK_FALSE(db.has_pending_immediate_request());
 }
 
-TEST_CASE("a top-level immediate request is still honoured after a nested one is dropped")
+TEST_CASE("a top-level call still takes the write lock first")
 {
 	auth::user_db db{":memory:"};
 
-	const auto first  = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	const auto first = db.create_user("coach1", "Coach One", auth::role::coach, 0);
 	REQUIRE(first.has_value());
 	const auto second = db.create_user("coach2", "Coach Two", auth::role::coach, 0);
 	REQUIRE(second.has_value());
 
-	// Dropping a nested request must not disable the mechanism. The
-	// last-manager guard is only correct when the write lock is taken before
-	// its read, so a guard that silently stopped taking IMMEDIATE would
-	// reopen the concurrent-demotion race the existing threaded test covers.
+	// Refusing when nested must not disable the mechanism when not nested,
+	// or the concurrent-demotion race the existing threaded test covers
+	// reopens silently.
 	CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) == auth::admin_error::none);
 	CHECK(db.last_transaction_was_immediate());
 }
@@ -500,11 +549,11 @@ TEST_CASE("a top-level immediate request is still honoured after a nested one is
 cmake --build build -j && ./build/tests/test_user_db
 ```
 
-Expected: compile error — `has_pending_immediate_request` and `last_transaction_was_immediate` do not exist on `user_db`.
+Expected: compile error — `transaction_scope`, `in_transaction`, `has_pending_immediate_request`, `last_transaction_was_immediate` and `admin_error::nested_transaction` do not exist.
 
-- [ ] **Step 3: Make the guard reentrant**
+- [ ] **Step 3: Track whether a transaction is open**
 
-In `src/auth/user_db.cpp`, replace the `immediate_sqlite3` class body:
+In `src/auth/user_db.cpp`, extend `immediate_sqlite3`. Note what is NOT done here: no depth counting inside `startTransaction()`, because a nested `Wt::Dbo::Transaction` never calls it.
 
 ```cpp
 	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
@@ -514,30 +563,13 @@ In `src/auth/user_db.cpp`, replace the `immediate_sqlite3` class body:
 
 		void startTransaction() override
 		{
-			// Depth is tracked so a nested call cannot mistake someone
-			// else's open transaction for its own. Only the outermost
-			// BEGIN can be IMMEDIATE — SQLite has no way to upgrade a
-			// deferred transaction in flight — so a request arriving
-			// while nested is DROPPED here rather than carried forward.
-			//
-			// Carrying it forward was the original defect: the nested
-			// call ran deferred (its guard's read no longer protected by
-			// the write lock) AND the next top-level transaction opened
-			// IMMEDIATE without asking. Both halves are silent.
-			const bool nested = m_depth > 0;
-			++m_depth;
-
-			if(m_next_is_immediate && !nested)
+			m_in_transaction = true;
+			if(m_next_is_immediate)
 			{
-				m_next_is_immediate    = false;
-				m_last_was_immediate   = true;
+				m_next_is_immediate  = false;
+				m_last_was_immediate = true;
 				executeSql("begin immediate transaction");
 				return;
-			}
-
-			if(nested)
-			{
-				m_next_is_immediate = false;
 			}
 			m_last_was_immediate = false;
 			Wt::Dbo::backend::Sqlite3::startTransaction();
@@ -545,93 +577,153 @@ In `src/auth/user_db.cpp`, replace the `immediate_sqlite3` class body:
 
 		void commitTransaction() override
 		{
-			if(m_depth > 0)
-			{
-				--m_depth;
-			}
+			m_in_transaction = false;
 			Wt::Dbo::backend::Sqlite3::commitTransaction();
 		}
 
 		void rollbackTransaction() override
 		{
-			if(m_depth > 0)
-			{
-				--m_depth;
-			}
+			m_in_transaction = false;
 			Wt::Dbo::backend::Sqlite3::rollbackTransaction();
 		}
 
-		void request_immediate_next_transaction() { m_next_is_immediate = true; }
+		// Callers ask BEFORE opening their transaction. Returning false here
+		// is what lets change_role refuse instead of running its guard
+		// under someone else's deferred transaction.
+		bool request_immediate_next_transaction()
+		{
+			if(m_in_transaction)
+			{
+				return false;
+			}
+			m_next_is_immediate = true;
+			return true;
+		}
 
+		bool in_transaction() const { return m_in_transaction; }
 		bool pending_immediate_request() const { return m_next_is_immediate; }
 		bool last_transaction_was_immediate() const { return m_last_was_immediate; }
 
 	private:
 		bool m_next_is_immediate{false};
 		bool m_last_was_immediate{false};
-		int  m_depth{0};
+		bool m_in_transaction{false};
 	};
 ```
 
-- [ ] **Step 4: Expose the two accessors on `user_db`**
+- [ ] **Step 4: Add the enumerator, the accessors and `transaction_scope`**
 
-In `src/auth/user_db.hpp`, add to the public section, after `int schema_version();`:
+In `src/auth/user_db.hpp`, add to `admin_error`:
 
 ```cpp
-		// Transaction-mode inspection. Present for tests: whether a
-		// transaction opened IMMEDIATE or deferred is invisible from every
-		// return value, and the difference is the whole correctness argument
-		// for the last-manager guard. docs/known-issues.md recorded the
-		// one-shot version of this flag as a defect precisely because
-		// nothing could observe it.
+		// The caller already holds a transaction on this session, so the
+		// write lock cannot be taken before the last-manager read. Acting
+		// anyway would run the guard unprotected, so the call refuses.
+		// Call these functions at the top level.
+		nested_transaction,
+```
+
+And to the `user_db` class:
+
+```cpp
+		// Whether a backend transaction is currently open on this
+		// connection.
+		bool in_transaction() const;
+
+		// Transaction-mode inspection, for tests: whether a transaction
+		// opened IMMEDIATE or deferred is invisible from every return
+		// value, and that difference is the whole correctness argument for
+		// the last-manager guard.
 		bool has_pending_immediate_request() const;
 		bool last_transaction_was_immediate() const;
+
+		// Opens a transaction on this user_db's own session. For a caller
+		// that must compose several user_db calls atomically — and for the
+		// tests that verify change_role and remove_user refuse when one is
+		// open.
+		class transaction_scope
+		{
+		public:
+			explicit transaction_scope(user_db& db);
+			~transaction_scope();
+			transaction_scope(const transaction_scope&)            = delete;
+			transaction_scope& operator=(const transaction_scope&) = delete;
+
+			void commit();
+
+		private:
+			std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
+		};
 ```
 
-In `src/auth/user_db.cpp`, define them next to `schema_version()`:
+- [ ] **Step 5: Refuse in the two guarded functions**
+
+In `src/auth/user_db.cpp`, change both call sites from requesting-and-proceeding to requesting-or-refusing:
 
 ```cpp
-	bool user_db::has_pending_immediate_request() const
+	admin_error user_db::change_role(long long user_id, role new_role, long long actor_id)
 	{
-		return m_conn->pending_immediate_request();
-	}
-
-	bool user_db::last_transaction_was_immediate() const
-	{
-		return m_conn->last_transaction_was_immediate();
-	}
+		// Requested before the transaction opens: the guard below is only
+		// meaningful if nobody else can commit a conflicting role change
+		// between our read of manager_count_locked() and our write. If a
+		// caller already holds a transaction we cannot take the write lock
+		// first, so we do not act at all — see admin_error::nested_transaction.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return admin_error::nested_transaction;
+		}
+		Wt::Dbo::Transaction t{m_dbo};
 ```
 
-- [ ] **Step 5: Run the tests and watch them pass**
+Same shape in `remove_user`.
+
+- [ ] **Step 6: Handle the new enum value in the widget**
+
+`src/widgets/user_admin_widget.cpp` switches on `admin_error`. Add a `nested_transaction` arm whose message says the operation could not be completed and to try again — it is unreachable from the shipped UI, which calls these at the top level, but an unhandled enumerator is a warning and a silent fall-through is worse.
+
+- [ ] **Step 7: Run the tests and watch them pass**
 
 ```bash
 cmake --build build -j && ./build/tests/test_user_db
 ```
 
-Expected: PASS, including the pre-existing concurrent-demotion threaded test — that one is the reason the mechanism has to keep working, not just stop leaking.
+Expected: PASS, including the pre-existing concurrent-demotion threaded test — that one is why the mechanism has to keep working, not merely stop leaking.
 
-- [ ] **Step 6: Verify the tests can fail**
+- [ ] **Step 8: Verify the tests can fail**
 
-Delete the `if(nested) { m_next_is_immediate = false; }` block. Rebuild: `a nested immediate request does not leak into the next transaction` must FAIL. Restore it. Then delete the `&& !nested` condition so nested requests are honoured: the existing concurrent-demotion test should still pass, but `a top-level immediate request is still honoured after a nested one is dropped` stays green — which is why the leak test above is the one that matters. Restore.
+Make `request_immediate_next_transaction()` always set the flag and return `true` (the old behaviour): `change_role refuses inside a caller's transaction rather than degrading` and `a refused nested call leaves no immediate request behind` must both FAIL. Restore.
 
-- [ ] **Step 7: Run the full suite and commit**
+Then remove the `m_in_transaction = false;` from `commitTransaction()`: `a top-level call still takes the write lock first` must FAIL, because the second top-level call would be seen as nested. Restore.
+
+Then delete the `!m_conn->request_immediate_next_transaction()` check in `remove_user` only: `remove_user refuses inside a caller's transaction too` must FAIL while the `change_role` tests still pass — confirming the two are independently covered.
+
+- [ ] **Step 9: Run the full suite and commit**
 
 ```bash
 ctest --test-dir build --output-on-failure
-git add src/auth/user_db.hpp src/auth/user_db.cpp tests/test_user_db.cpp
-git commit -m "fix(auth): make the BEGIN IMMEDIATE guard reentrant
+git add src/auth/user_db.hpp src/auth/user_db.cpp src/widgets/user_admin_widget.cpp tests/test_user_db.cpp
+git commit -m "fix(auth): refuse change_role/remove_user inside a caller's transaction
 
 docs/known-issues.md named this sub-project's admin UI as the likely
 tripwire, and it was right: the editors here wrap multi-entity saves in
-transactions, so change_role and remove_user will be called from inside
-one.
+transactions, so these will be called from inside one.
 
-The one-shot flag failed twice over when that happened. The nested call
-ran deferred, so the last-manager guard's read was no longer protected by
-the write lock it exists to take first. And the flag stayed set, so the
-next top-level transaction opened IMMEDIATE without asking. Both halves
-were silent — the transaction mode is invisible from every return value,
-which is why this ships with two accessors whose only consumer is a test."
+The obvious fix does not work. Wt::Dbo treats multiple Transaction
+objects on one session as nested and only the outermost reaches the
+connection, so depth-counting inside startTransaction() cannot see a
+nested call — which is also exactly why the one-shot flag leaked, since
+nothing consumed it. Detection moves to the request itself, which asks
+whether a backend transaction is already open.
+
+And the call now refuses rather than proceeding. change_role's
+correctness argument is that the write lock precedes the last-manager
+read; inside someone else's transaction that ordering is impossible, so
+acting anyway would run the guard unprotected. admin_error::nested_transaction
+makes that a compile-visible outcome instead of silently weaker locking.
+
+transaction_scope is public because the defect is otherwise untestable
+from outside user_db — and because a caller that legitimately needs to
+compose several calls atomically now has a supported way to do it."
 ```
 
 ---
@@ -4116,7 +4208,7 @@ Run against the spec after the plan was written, before execution starts.
 |---|---|
 | `administer_site`, held by coach and admin | 1 |
 | Reserved-slug list derived from one table; `admin` added | 2 |
-| Reentrant `BEGIN IMMEDIATE` guard | 3 |
+| Nested `change_role`/`remove_user` refuse rather than degrade | 3 |
 | Section-type registry; per-field meaning; sponsor tier list | 4 |
 | Tier-1 write path | 5 |
 | Whole-entity snapshots in the fixture JSON shape | 6 |
