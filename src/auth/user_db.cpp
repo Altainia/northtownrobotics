@@ -232,6 +232,44 @@ namespace auth
 
 		Wt::Dbo::Transaction t{m_dbo};
 
+		// Authority first, before the username is even looked up: an actor
+		// who may not create accounts must not be able to use this call as an
+		// oracle for which usernames exist.
+		//
+		// This is the same shape as change_role() and remove_user(), and for
+		// the same reason — the actor's authority is re-derived from their
+		// database row here, never taken from the session_data the widget
+		// holds. northtown_app fills that struct once in its constructor and
+		// never refreshes it, so an account demoted or deleted mid-session
+		// keeps a stale capability set (and a rendered admin panel) until the
+		// tab is reloaded. Delete and role-change already refuse such an
+		// actor; creation did not, which made it the one remaining way for a
+		// revoked session to mint itself a fresh admin account and re-enter
+		// with full authority.
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return std::unexpected{create_error::not_permitted};
+		}
+
+		// And the ceiling: an actor may not create an account holding a
+		// capability they lack. Capability-derived, not role-named, exactly
+		// as in change_role() — and, like that check, completely inert while
+		// manage_users is the only capability (coach and admin hold identical
+		// sets). actor_id == 0 is the system, which has no row and therefore
+		// no ceiling; actor_is_permitted_locked() let it through above, so it
+		// must be skipped here too.
+		if(actor_id != 0)
+		{
+			const auto actor_caps = actor_capabilities_locked(actor_id);
+			// Cannot be nullopt: actor_is_permitted_locked() just resolved
+			// the same row. Checked anyway so a future edit to either
+			// function cannot turn this into a silent grant.
+			if(!actor_caps.has_value() || (capabilities_for(user_role) & ~*actor_caps) != 0)
+			{
+				return std::unexpected{create_error::not_permitted};
+			}
+		}
+
 		if(m_dbo.find<user_record>().where("username = ?").bind(username).resultValue())
 		{
 			return std::unexpected{create_error::username_taken};
@@ -280,11 +318,22 @@ namespace auth
 		return entry_from_id_locked(user_id);
 	}
 
-	std::vector<user_entry> user_db::list_users()
+	std::vector<user_entry> user_db::list_users(long long actor_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
 		std::vector<user_entry> out;
+		// Read-only, but still an administrative act: the roster is every
+		// member's name and username. Same re-read-from-the-row check as the
+		// three writing calls, so a session whose authority went away cannot
+		// keep enumerating it. An empty roster is the honest answer for an
+		// actor who may not see one — there is no error channel here, and a
+		// caller who may not read the list has nothing to distinguish.
+		if(!actor_is_permitted_locked(actor_id))
+		{
+			return out;
+		}
+
 		for(const auto& r: m_dbo.find<user_record>().orderBy("username").resultList())
 		{
 			if(auto entry = entry_from_id_locked(r.id()); entry.has_value())

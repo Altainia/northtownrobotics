@@ -210,6 +210,12 @@ int main(int argc, char** argv)
 					          << "' is not a usable username. Use lowercase letters, digits, and "
 					             ". - _ only, at most 64 characters.\n";
 					break;
+				case auth::create_error::not_permitted:
+					// Unreachable from here: --create-admin acts as the system
+					// (actor_id 0), which user_db exempts from the actor and
+					// ceiling checks. Handled so the switch stays exhaustive.
+					std::cerr << "--create-admin: refused by the account layer.\n";
+					break;
 				case auth::create_error::none:
 					break;
 				}

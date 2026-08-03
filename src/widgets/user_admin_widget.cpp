@@ -91,6 +91,15 @@ void user_admin_widget::build_create_form(Wt::WContainerWidget* parent)
 				report("A username may contain lowercase letters, digits, and the characters "
 				       ". - _ only, and must be at most 64 characters.");
 				break;
+			case auth::create_error::not_permitted:
+				// Two distinct causes, one message, exactly as for
+				// change_role: the actor no longer holds manage_users (this
+				// session's capability set is derived once at construction and
+				// can be stale), or the chosen role carries a capability they
+				// do not hold. user_db does not tell the two apart in its
+				// return value, so neither does this.
+				report("You cannot create that account.");
+				break;
 			case auth::create_error::none:
 				break;
 			}
@@ -134,7 +143,7 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 	list->setStyleClass("user-list");
 	list->setHtmlTagName("ul");
 
-	for(const auto& user: m_users.list_users())
+	for(const auto& user: m_users.list_users(m_session.user_id))
 	{
 		auto* const row = list->addNew<Wt::WContainerWidget>();
 		row->setHtmlTagName("li");

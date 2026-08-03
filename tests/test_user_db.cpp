@@ -23,7 +23,7 @@ TEST_CASE("a fresh database has no users")
 	auth::user_db db{":memory:"};
 	CHECK(db.user_count() == 0);
 	CHECK(db.manager_count() == 0);
-	CHECK(db.list_users().empty());
+	CHECK(db.list_users(0).empty());
 	CHECK_FALSE(db.find_user("nobody").has_value());
 }
 
@@ -125,7 +125,7 @@ TEST_CASE("list_users is ordered by username")
 	db.create_user("alice", "A", auth::role::student, 0);
 	db.create_user("bob", "B", auth::role::student, 0);
 
-	const auto users = db.list_users();
+	const auto users = db.list_users(0);
 	REQUIRE(users.size() == 3);
 	CHECK(users[0].username == "alice");
 	CHECK(users[1].username == "bob");
@@ -955,6 +955,137 @@ TEST_CASE("only a manager may remove an account")
 	CHECK_FALSE(db.find_user("victim1").has_value());
 	CHECK_FALSE(db.find_user("victim2").has_value());
 	CHECK_FALSE(db.find_user("victim3").has_value());
+}
+
+TEST_CASE("only a manager may create an account")
+{
+	// The third sibling of the two cases above, and the one that was
+	// missing. It is not a symmetry argument: create_user was the single
+	// remaining administrative call that took actor_id and used it only to
+	// label the audit row. A session whose authority is revoked mid-life
+	// keeps a stale capability set (northtown_app derives it once, at
+	// construction, and never refreshes it), so its rendered admin panel
+	// still offered a create form after delete and role-change had started
+	// refusing -- and a new admin account plus the claim link printed on the
+	// creator's own screen is a complete way back in.
+	auth::user_db db{":memory:"};
+	const auto    admin_id  = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
+	const auto    mentor_id  = make_signed_up_user(db, "mentor1", "Mentor", auth::role::mentor, "third-passphrase");
+	const auto    coach_id   = make_signed_up_user(db, "coach1", "Coach", auth::role::coach, "fourth-passphrase");
+
+	// Neither a student nor a mentor holds manage_users, so neither may
+	// create an account -- least of all the privileged one.
+	const auto by_student = db.create_user("newbie1", "Newbie", auth::role::admin, student_id);
+	REQUIRE_FALSE(by_student.has_value());
+	CHECK(by_student.error() == auth::create_error::not_permitted);
+
+	const auto by_mentor = db.create_user("newbie2", "Newbie", auth::role::student, mentor_id);
+	REQUIRE_FALSE(by_mentor.has_value());
+	CHECK(by_mentor.error() == auth::create_error::not_permitted);
+
+	// And nothing was written: no row, and no audit event either.
+	CHECK_FALSE(db.find_user("newbie1").has_value());
+	CHECK_FALSE(db.find_user("newbie2").has_value());
+	CHECK(db.user_count() == 4);
+
+	// An actor who has been removed outright is the live version of the same
+	// bug: their Wt session outlives their row.
+	REQUIRE(db.remove_user(coach_id, admin_id) == auth::admin_error::none);
+	const auto by_ghost = db.create_user("newbie3", "Newbie", auth::role::admin, coach_id);
+	REQUIRE_FALSE(by_ghost.has_value());
+	CHECK(by_ghost.error() == auth::create_error::not_permitted);
+	CHECK_FALSE(db.find_user("newbie3").has_value());
+
+	// A manager may, and so may the system -- actor_id 0, the convention
+	// --create-admin uses, with no user row behind it.
+	CHECK(db.create_user("newbie4", "Newbie", auth::role::student, admin_id).has_value());
+	CHECK(db.create_user("newbie5", "Newbie", auth::role::admin, 0).has_value());
+}
+
+TEST_CASE("create_user refuses before it reveals whether a username is taken")
+{
+	// Ordering, not merely presence: if the username lookup ran first, an
+	// actor with no authority could still use create_user as an oracle for
+	// which usernames exist. Both calls below must answer the same way.
+	auth::user_db db{":memory:"};
+	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "a-fine-passphrase");
+
+	const auto taken = db.create_user("student1", "Clash", auth::role::student, student_id);
+	REQUIRE_FALSE(taken.has_value());
+	CHECK(taken.error() == auth::create_error::not_permitted);
+
+	const auto free_name = db.create_user("nobody-has-this", "Free", auth::role::student, student_id);
+	REQUIRE_FALSE(free_name.has_value());
+	CHECK(free_name.error() == auth::create_error::not_permitted);
+}
+
+TEST_CASE("create_user can only grant capabilities the actor already holds")
+{
+	// The sibling of "change_role can only grant capabilities the actor
+	// already holds", written the same way and for the same reason: the
+	// expected outcome is computed from capabilities_for(), never from
+	// naming a role. With one capability defined today there is no pair in
+	// all_roles where the ceiling actually bites -- coach and admin hold
+	// identical sets and every other role holds none -- so this
+	// demonstrates no refusal yet. That is expected. The day a capability
+	// makes coach and admin diverge, this starts requiring a refusal for
+	// that pair with no edit here.
+	for(const auto actor_role: auth::all_roles)
+	{
+		for(const auto new_role: auth::all_roles)
+		{
+			INFO("actor role: " << auth::role_label(actor_role) << ", new role: " << auth::role_label(new_role));
+
+			auth::user_db db{":memory:"};
+			const auto    actor = db.create_user("actor", "Actor", actor_role, 0);
+			REQUIRE(actor.has_value());
+
+			const auto actor_caps = auth::capabilities_for(actor_role);
+			const auto new_caps   = auth::capabilities_for(new_role);
+
+			const bool actor_may_act   = auth::can(actor_caps, auth::capability::manage_users);
+			const bool actor_may_grant = (new_caps & ~actor_caps) == 0;
+
+			const auto result = db.create_user("target", "Target", new_role, actor->user_id);
+
+			if(actor_may_act && actor_may_grant)
+			{
+				REQUIRE(result.has_value());
+				CHECK(db.find_user("target")->user_role == new_role);
+			}
+			else
+			{
+				REQUIRE_FALSE(result.has_value());
+				// One code for both causes -- see create_user's comment on
+				// why a distinct one would leak which check fired.
+				CHECK(result.error() == auth::create_error::not_permitted);
+				CHECK_FALSE(db.find_user("target").has_value());
+			}
+		}
+	}
+}
+
+TEST_CASE("only a manager may list the roster")
+{
+	// Read-only, but the roster is every member's name and username, and a
+	// revoked session must not keep enumerating it. There is no error
+	// channel on a read, so refusal is an empty vector.
+	auth::user_db db{":memory:"};
+	const auto    admin_id   = make_signed_up_user(db, "root", "Root", auth::role::admin, "a-fine-passphrase");
+	const auto    student_id = make_signed_up_user(db, "student1", "Student", auth::role::student, "another-passphrase");
+	const auto    mentor_id  = make_signed_up_user(db, "mentor1", "Mentor", auth::role::mentor, "third-passphrase");
+	const auto    coach_id   = make_signed_up_user(db, "coach1", "Coach", auth::role::coach, "fourth-passphrase");
+
+	CHECK(db.list_users(student_id).empty());
+	CHECK(db.list_users(mentor_id).empty());
+	// A removed actor: the row is gone but a live Wt session still holds the id.
+	REQUIRE(db.remove_user(coach_id, admin_id) == auth::admin_error::none);
+	CHECK(db.list_users(coach_id).empty());
+
+	// A manager, and the system, both see the whole roster.
+	CHECK(db.list_users(admin_id).size() == 3);
+	CHECK(db.list_users(0).size() == 3);
 }
 
 TEST_CASE("only change_role and remove_user contend for another connection's write lock")

@@ -57,6 +57,10 @@ namespace auth
 		none,
 		username_taken,
 		invalid_username,
+		// The actor does not themselves hold manage_users, or the requested
+		// role would carry a capability the actor lacks. One code for both,
+		// for the reason change_role's admin_error::not_permitted documents.
+		not_permitted,
 	};
 
 	struct created_account
@@ -103,6 +107,14 @@ namespace auth
 		// ── Provisioning ──────────────────────────────────────────────────────
 		// Creates an account with no password and mints a claim token for it.
 		// actor_id is the acting user, or 0 for the system (--create-admin).
+		//
+		// The actor must hold manage_users, re-read from their database row
+		// rather than taken from a session_data the caller hands over: a Wt
+		// session derives its capability set once at construction and never
+		// refreshes it, so a demoted or deleted coach's open tab still
+		// believes it may act. Authority is also capped — an actor may not
+		// create an account carrying a capability they do not themselves
+		// hold.
 		std::expected<created_account, create_error> create_user(const std::string& username,
 		                                                         const std::string& display_name,
 		                                                         role               user_role,
@@ -173,7 +185,11 @@ namespace auth
 		// ── Reads ─────────────────────────────────────────────────────────────
 		std::optional<user_entry> find_user(const std::string& username);
 		std::optional<user_entry> find_user_by_id(long long user_id);
-		std::vector<user_entry>   list_users(); // ordered by username
+		// Ordered by username. Reading the roster is an administrative act
+		// like any other, so it takes an actor and returns an empty vector
+		// for one who may not: a session whose authority was revoked while
+		// it was open must not keep enumerating accounts. 0 is the system.
+		std::vector<user_entry>   list_users(long long actor_id);
 		std::size_t               user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
 		std::size_t               manager_count();
