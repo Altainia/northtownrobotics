@@ -46,9 +46,11 @@ namespace auth
 		std::string username;
 		std::string display_name;
 		role        user_role{role::student};
-		// False between creation and claim. Ask has_usable_credential() for the
-		// real "can this person sign in?" question — that is the function a
-		// second sign-in method extends.
+		// False between creation and claim. Derived from
+		// has_usable_credential(), not from the password column, so an
+		// account reachable by some future second sign-in method does not
+		// read as unclaimed. The name is now narrower than the meaning; the
+		// meaning is the one to trust.
 		bool        has_password{false};
 	};
 
@@ -224,6 +226,11 @@ namespace auth
 	private:
 		// Assumes the caller holds a transaction.
 		std::optional<user_entry> entry_from_id_locked(long long user_id);
+		// has_usable_credential()'s body. Every in-class caller is already
+		// inside a transaction, so this is the one with the logic and the
+		// public function is the wrapper. Assumes the caller holds a
+		// transaction.
+		bool                      has_usable_credential_locked(long long user_id);
 		void                      record_event_locked(long long          actor_id,
 		                                              long long          subject_id,
 		                                              const std::string& event_type);

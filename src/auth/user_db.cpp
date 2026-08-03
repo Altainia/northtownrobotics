@@ -206,7 +206,13 @@ namespace auth
 		entry.username     = r->username;
 		entry.display_name = r->display_name;
 		entry.user_role    = *parsed;
-		entry.has_password = !r->password_hash.empty();
+		// Through has_usable_credential_locked, not r->password_hash: this
+		// flag drives the admin list's "claim link not yet used" marker, so
+		// testing the password column directly would have shown an account
+		// that can already sign in by some other means as unclaimed the day a
+		// second sign-in method lands. Recorded in known-issues.md as a
+		// landmine; routed here so it is not one.
+		entry.has_password = has_usable_credential_locked(user_id);
 		return entry;
 	}
 
@@ -529,10 +535,8 @@ namespace auth
 		return claim_result{claim_error::none, password_problem::none, user_id};
 	}
 
-	bool user_db::has_usable_credential(long long user_id)
+	bool user_db::has_usable_credential_locked(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
-
 		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
@@ -542,7 +546,19 @@ namespace auth
 		// One term today. When a second sign-in method lands, it adds a term
 		// here — and every "can this person sign in?" caller picks it up
 		// without changing.
+		//
+		// The _locked sibling is the one with the body, because every caller
+		// inside this class is already inside a transaction; the public
+		// entry point below is a wrapper. Testing password_hash.empty()
+		// anywhere else in this file is the thing that would break the
+		// promise, so nothing else does.
 		return !user->password_hash.empty();
+	}
+
+	bool user_db::has_usable_credential(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return has_usable_credential_locked(user_id);
 	}
 
 	bool user_db::can_remove_credential(long long /*user_id*/)
@@ -580,7 +596,13 @@ namespace auth
 		const auto                        user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
 		const Wt::Auth::BCryptHashFunction bcrypt{12};
 
-		if(!user || user->password_hash.empty())
+		// has_usable_credential_locked(), not password_hash.empty(): this is
+		// the "can this person sign in?" question, and the design spec's
+		// claim is that every one of them routes through that function so a
+		// new credential type is one edit inside one function. It costs one
+		// extra indexed lookup on a path that is about to spend ~300ms in
+		// bcrypt regardless.
+		if(!user || !has_usable_credential_locked(user.id()))
 		{
 			// Verify against a dummy hash rather than returning here. An early
 			// return would make "no such user" and "no password set yet"
@@ -640,7 +662,15 @@ namespace auth
 		const auto                        user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
 		const Wt::Auth::BCryptHashFunction bcrypt{12};
 
-		if(!user || user->password_hash.empty())
+		// Routed through the same helper as authenticate(), and it has to be:
+		// this function's whole job is to cost what authenticate() costs, so
+		// if authenticate() asks the credential question through a helper
+		// that performs a lookup and this one asked it with a free field
+		// test, the two would differ by a query — reopening exactly the
+		// measurable gap this function exists to close. The lookup-and-verify
+		// above stays deliberately duplicated (see the comment on the
+		// declaration); only the credential question is shared.
+		if(!user || !has_usable_credential_locked(user.id()))
 		{
 			(void)bcrypt.verify(password, "", dummy_password_hash());
 			return;

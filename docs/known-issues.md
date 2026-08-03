@@ -170,11 +170,18 @@ Small, none urgent, roughly in order of how likely they are to matter.
   the button appears without `members_section` changing. The SCSS is not ready for that day
   either — `.remove-credential` carries no colour-modifier class (dead code today), so it will
   render unfilled, inconsistent with every other button, until that gets a class too.
-- **The admin list's "claim link not yet used" marker is keyed on `has_password`, not
-  `has_usable_credential`.** Correct today, because a password is the only credential type, but
-  the moment a second sign-in method exists, a Google-only account (say) would show as
-  unclaimed even though it can already sign in. Route `entry_from_id_locked` through
-  `has_usable_credential` when that lands — same landmine as the entry above.
+- **`has_usable_credential()` is now the single "can this person sign in?" question, as the
+  design spec claims.** It had no callers at all for most of this branch: `authenticate()`,
+  `pay_authentication_cost()` and `entry_from_id_locked()` each tested `password_hash.empty()`
+  directly, so a second sign-in method would have needed four edits, not one, and the admin
+  list's "claim link not yet used" marker would have shown a Google-only account (say) as
+  unclaimed. All three now route through `has_usable_credential_locked()`. `pay_authentication_cost`
+  had to be routed too, not merely `authenticate`: it exists to cost what `authenticate` costs,
+  so leaving it asking the question with a free field test while `authenticate` asked it with a
+  lookup would have reopened the timing gap it was written to close. The only remaining direct
+  uses of `password_hash` in `user_db.cpp` are the two writes (`create_user`, `redeem_claim`),
+  the value handed to bcrypt's `verify()`, and the one term inside
+  `has_usable_credential_locked()` itself — which is the term a second method extends.
 - **Sign-in rate limiting is per-process and in-memory**, like the contact form's. Sufficient
   for this single-process deployment; a shared store becomes necessary only if the site is ever
   run multi-process.
