@@ -37,3 +37,50 @@ TEST_CASE("the claim prefix is a distinct path segment")
 	CHECK(paths::claim_prefix != paths::media_prefix);
 	CHECK(paths::claim_prefix != paths::robot_prefix);
 }
+
+TEST_CASE("every claimed prefix contributes exactly one reserved slug")
+{
+	const auto reserved = paths::reserved_slugs();
+
+	// The point of the table: nothing is reserved that is not declared, and
+	// nothing declared is missed. The old hand-written set drifted out of
+	// sync with paths::media_prefix once already, and a literal is how it
+	// drifted.
+	CHECK(reserved.size() == paths::claimed_prefixes.size());
+
+	for(const auto claimed: paths::claimed_prefixes)
+	{
+		std::string_view sv{claimed};
+		const auto       segment = paths::take_segment(sv);
+		INFO("claimed prefix: " << claimed);
+		CHECK(reserved.contains(std::string{segment}));
+	}
+}
+
+TEST_CASE("the reserved set covers every prefix the app and docroot claim")
+{
+	const auto reserved = paths::reserved_slugs();
+
+	// Application-mounted: a page slugged any of these is unreachable,
+	// because Wt's httpd answers under a mounted resource's prefix before
+	// the request reaches the application at all.
+	CHECK(reserved.contains("asset"));
+	CHECK(reserved.contains("claim"));
+	CHECK(reserved.contains("robots"));
+	CHECK(reserved.contains("admin"));
+
+	// Served straight from the docroot allow-list documented in README.md.
+	CHECK(reserved.contains("css"));
+	CHECK(reserved.contains("js"));
+	CHECK(reserved.contains("fonts"));
+	CHECK(reserved.contains("wt-resources"));
+}
+
+TEST_CASE("admin paths agree with the admin prefix")
+{
+	// admin_path is what a link points at; admin_prefix is what routing
+	// matches. A mismatch would make the sub-nav link to a 404.
+	std::string_view sv{paths::admin_prefix};
+	CHECK(paths::take_segment(sv) == "admin");
+	CHECK(paths::admin_path == "/admin");
+}

@@ -3,6 +3,7 @@
 #include <fstream>
 
 #include "content/seed_loader.hpp"
+#include "paths.hpp"
 
 namespace
 {
@@ -262,4 +263,31 @@ TEST_CASE("a page slugged 'claim' is refused")
 	CHECK(result.pages == 0);
 	REQUIRE_FALSE(result.errors.empty());
 	CHECK(result.errors.front().find("claim") != std::string::npos);
+}
+
+TEST_CASE("a page slugged with any claimed prefix is refused")
+{
+	// Wt's httpd claims a whole path prefix for a mounted resource or a
+	// static directory before a request ever reaches the application, so a
+	// page seeded with one of these slugs is permanently and silently
+	// unreachable no matter what published says. Driven from the table so a
+	// prefix added later cannot be forgotten here.
+	for(const auto claimed: paths::claimed_prefixes)
+	{
+		std::string_view  sv{claimed};
+		const std::string slug{paths::take_segment(sv)};
+
+		const std::string body = std::string{R"({"pages": [{"slug": ")"} + slug +
+		                          R"(", "title": "Nope", "nav_label": "Nope", "nav_order": 1, "published": true}]})";
+
+		const auto dir = make_content_dir("reserved-" + slug);
+		write_file(dir / "pages.json", body);
+
+		content_db db{":memory:"};
+		const auto result = content::seed_from_directory(db, dir);
+
+		INFO("slug: " << slug);
+		CHECK_FALSE(result.errors.empty());
+		CHECK(result.pages == 0);
+	}
 }

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cctype>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -26,6 +28,35 @@ namespace paths
 	// content/pages.json and is reserved as such in seed_loader.cpp.
 	inline constexpr std::string_view media_prefix = "/asset/";
 
+	inline constexpr std::string_view admin_path   = "/admin";
+	inline constexpr std::string_view admin_prefix = "/admin/";
+
+	// Every path prefix something other than a content page answers on.
+	//
+	// Two sources, one list. The first four are mounted by the application
+	// (the media resource, claim links, robot pages, the admin surface); the
+	// last four are served straight from the docroot allow-list README.md
+	// documents. Both kinds fail the same way: Wt's built-in httpd answers
+	// under a mounted resource's or a static directory's prefix before the
+	// request reaches the application, so a page seeded with a colliding
+	// slug is unreachable by URL, silently, with no redirect.
+	//
+	// This list exists because seed_loader.cpp used to hold the same
+	// information as a hand-written set of literals, and that set drifted out
+	// of sync twice — once with paths::media_prefix, once by omitting
+	// wt-resources until a final review caught it. Adding a static prefix or
+	// mounting a resource means adding one line here and nothing else.
+	inline constexpr std::array<std::string_view, 8> claimed_prefixes{
+	  media_prefix,      // "/asset/"
+	  claim_prefix,      // "/claim/"
+	  robot_prefix,      // "/robots/"
+	  admin_prefix,      // "/admin/"
+	  "/css/",
+	  "/js/",
+	  "/fonts/",
+	  "/wt-resources/",
+	};
+
 	// Consume the next slash-delimited segment from sv. Strips a leading '/'
 	// first if present. Updates sv to the remainder (no leading slash).
 	// Returns the consumed segment, empty if sv was empty.
@@ -45,6 +76,19 @@ namespace paths
 		const auto seg = sv.substr(0, pos);
 		sv.remove_prefix(pos + 1);
 		return seg;
+	}
+
+	// claimed_prefixes reduced to first path segments — the form a page slug
+	// is compared against.
+	inline std::set<std::string> reserved_slugs()
+	{
+		std::set<std::string> out;
+		for(const auto claimed: claimed_prefixes)
+		{
+			std::string_view sv{claimed};
+			out.emplace(paths::take_segment(sv));
+		}
+		return out;
 	}
 
 	// Lowercase, replace every run of non-alphanumeric characters with a single
