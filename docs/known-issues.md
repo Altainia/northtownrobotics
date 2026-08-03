@@ -218,6 +218,16 @@ Small, none urgent, roughly in order of how likely they are to matter.
   transaction, so the call does not act at all. Still call these at the top level; the refusal
   is a guard rail, not a supported mode. `user_db::transaction_scope` is the supported way to
   compose several `user_db` calls atomically, and it will make these two refuse.
+- **`user_db::transaction_scope` is deferred, does not nest, and rolls back unless committed.**
+  Three things a reader of `Wt::Dbo::Transaction` will assume wrongly. Its transaction is a
+  plain deferred `BEGIN`, so whatever writes the scope performs take SQLite's write lock only
+  at the first write, not at `BEGIN` — it composes calls atomically, it does not confer
+  `change_role`/`remove_user`'s locking, and those two refuse inside it. Destroying a scope
+  without calling `commit()` rolls back, deliberately inverting `Wt::Dbo::Transaction`, whose
+  destructor commits. And constructing one while a transaction is already open on that
+  connection throws `std::logic_error` rather than nesting: Wt's `Transaction::commit()` is a
+  no-op that leaves an inner transaction active, so an inner scope would report success and
+  then discard the outer scope's entire transaction on destruction.
 - **`WText::setText()` before `setTextFormat(Plain)` shipped four times in this branch before
   being swept.** It matters because `WText` defaults to XHTML format, so calling `setText()`
   before `setTextFormat(Plain)` parses the string and runs it through Wt's XSS filter while

@@ -238,9 +238,30 @@ namespace auth
 		// that must compose several user_db calls atomically — and for the
 		// tests that verify change_role and remove_user refuse when one is
 		// open.
+		//
+		// Three things about it are not what a reader of Wt::Dbo::Transaction
+		// would assume, so none of them are left implicit:
+		//
+		//  1. Destroying a scope WITHOUT calling commit() rolls back. This
+		//     deliberately inverts Wt::Dbo::Transaction, whose destructor
+		//     commits unless an exception is in flight — a scope whose owner
+		//     returned early would otherwise persist its partial work
+		//     silently.
+		//  2. The transaction is DEFERRED, so change_role() and remove_user()
+		//     refuse with admin_error::nested_transaction inside one, and
+		//     whatever writes the scope does perform take SQLite's write lock
+		//     only at the first write rather than at BEGIN. It composes calls
+		//     atomically; it does not confer the guarded functions' locking.
+		//  3. Scopes do NOT nest: the constructor throws std::logic_error if
+		//     a transaction is already open on this connection. Wt's
+		//     Transaction::commit() is a no-op for an inner transaction and
+		//     leaves it active, so an inner scope's destructor would roll the
+		//     OUTER scope's work back after its own commit() had already
+		//     returned to a caller who believed it succeeded.
 		class transaction_scope
 		{
 		public:
+			// Throws std::logic_error if db.in_transaction() is already true.
 			explicit transaction_scope(user_db& db);
 			~transaction_scope();
 			transaction_scope(const transaction_scope&)            = delete;
@@ -249,6 +270,12 @@ namespace auth
 			void commit();
 
 		private:
+			// Runs before m_transaction exists, so the nesting refusal can
+			// throw without a half-built Wt::Dbo::Transaction destructing on
+			// the way out and tearing down the caller's transaction — the
+			// exact damage the refusal is there to prevent.
+			static std::unique_ptr<Wt::Dbo::Transaction> open_on(user_db& db);
+
 			std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
 		};
 

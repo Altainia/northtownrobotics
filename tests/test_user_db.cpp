@@ -12,6 +12,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1630,4 +1631,74 @@ TEST_CASE("a top-level call still takes the write lock first")
 	// reopens silently.
 	CHECK(db.change_role(second->user_id, auth::role::student, first->user_id) == auth::admin_error::none);
 	CHECK(db.last_transaction_was_immediate());
+}
+
+TEST_CASE("a transaction_scope rolls back unless it is committed")
+{
+	// transaction_scope deliberately inverts Wt::Dbo::Transaction, whose
+	// destructor COMMITS an uncommitted transaction unless an exception is
+	// in flight. Nothing else in this file writes inside a scope, so
+	// without this case every transaction_scope test would pass just as
+	// happily against a destructor that committed -- and the surprising
+	// half of a new public API would be asserted by nothing.
+	auth::user_db db{":memory:"};
+
+	const auto seed = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(seed.has_value());
+	REQUIRE(db.user_count() == 1);
+
+	{
+		auth::user_db::transaction_scope abandoned{db};
+		REQUIRE(db.in_transaction());
+		REQUIRE(db.create_user("dropped", "Dropped", auth::role::student, seed->user_id).has_value());
+		// Destroyed here without commit().
+	}
+
+	// The write is gone, not merely unreported: read back off the database,
+	// not inferred from a return value.
+	CHECK_FALSE(db.in_transaction());
+	CHECK_FALSE(db.find_user("dropped").has_value());
+	CHECK(db.user_count() == 1);
+
+	{
+		auth::user_db::transaction_scope kept{db};
+		REQUIRE(db.create_user("stored", "Stored", auth::role::student, seed->user_id).has_value());
+		kept.commit();
+	}
+
+	// And commit() is the difference -- the same scope shape, one call
+	// apart, keeps its work.
+	CHECK_FALSE(db.in_transaction());
+	CHECK(db.find_user("stored").has_value());
+	CHECK(db.user_count() == 2);
+}
+
+TEST_CASE("a transaction_scope refuses to nest inside another")
+{
+	auth::user_db db{":memory:"};
+
+	const auto seed = db.create_user("coach1", "Coach One", auth::role::coach, 0);
+	REQUIRE(seed.has_value());
+
+	{
+		auth::user_db::transaction_scope outer{db};
+		REQUIRE(db.in_transaction());
+		REQUIRE(db.create_user("outer-work", "Outer Work", auth::role::student, seed->user_id).has_value());
+
+		// Wt's Transaction::commit() returns false without committing and
+		// without clearing active_ for an INNER transaction, so an inner
+		// scope's commit() would report success to its caller and its
+		// destructor would then roll back -- discarding the outer scope's
+		// entire transaction, silently. That is the failure mode this whole
+		// task exists to remove, so it is refused at construction instead.
+		CHECK_THROWS_AS(auth::user_db::transaction_scope{db}, std::logic_error);
+
+		// And the refusal cost the outer scope nothing: a half-built inner
+		// scope must not destruct a Wt::Dbo::Transaction on the way out.
+		CHECK(db.in_transaction());
+		outer.commit();
+	}
+
+	CHECK(db.find_user("outer-work").has_value());
+	CHECK(db.user_count() == 2);
 }

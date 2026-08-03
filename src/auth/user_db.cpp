@@ -802,17 +802,41 @@ namespace auth
 
 	bool user_db::last_transaction_was_immediate() const { return m_conn->last_transaction_was_immediate(); }
 
-	user_db::transaction_scope::transaction_scope(user_db& db)
-	  : m_transaction{std::make_unique<Wt::Dbo::Transaction>(db.m_dbo)}
+	std::unique_ptr<Wt::Dbo::Transaction> user_db::transaction_scope::open_on(user_db& db)
 	{
+		// Scopes do not nest, and this is where that is enforced — before
+		// any Wt::Dbo::Transaction exists. Wt's Transaction::commit()
+		// returns false WITHOUT committing and without clearing active_
+		// when transactionCount_ > 1 (Wt/Dbo/Transaction.C), so an inner
+		// scope's commit() is a no-op that still reports success to its
+		// caller, and this class's destructor would then roll back — taking
+		// the OUTER scope's entire transaction with it, silently. That is
+		// the same silent-degradation failure change_role() now refuses
+		// rather than performs, so it is refused here too.
+		//
+		// Checked in a static function rather than the constructor body on
+		// purpose: throwing from the body would already have built
+		// m_transaction, and unwinding it would destruct a Wt::Dbo::Transaction
+		// on the caller's session — the precise damage being prevented.
+		if(db.in_transaction())
+		{
+			throw std::logic_error{"auth: a transaction is already open on this user_db; "
+			                       "transaction_scope does not nest"};
+		}
+
+		auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
+
 		// Forced open immediately. Wt::Dbo opens the backend transaction
 		// lazily, on the first statement (Transaction::Impl::open()), so a
 		// freshly constructed Transaction has not reached the connection
 		// yet — and a change_role() called before any query would then see
 		// no transaction open and proceed, which is the very thing this
 		// class exists to make detectable. connection() calls open().
-		m_transaction->connection();
+		transaction->connection();
+		return transaction;
 	}
+
+	user_db::transaction_scope::transaction_scope(user_db& db) : m_transaction{open_on(db)} {}
 
 	user_db::transaction_scope::~transaction_scope()
 	{
@@ -827,7 +851,10 @@ namespace auth
 		//
 		// rollback() on an already-committed transaction is a no-op
 		// (Transaction::rollback() checks isActive()), so this is safe
-		// after commit() too.
+		// after commit() too. It is unconditionally safe only because
+		// open_on() refuses to nest: for an INNER transaction, commit()
+		// leaves active_ set and this rollback would tear down the outer
+		// one. There is no inner transaction to be.
 		m_transaction->rollback();
 	}
 
