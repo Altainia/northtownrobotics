@@ -1,6 +1,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WServer.h>
 
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -46,27 +47,58 @@ namespace
 		}
 		return {};
 	}
+
+	// --create-admin runs before Wt::WServer exists (see main()'s comment), so
+	// it cannot ask the server for its resolved app root and must reproduce
+	// Wt's own resolution order instead: the --approot command-line option,
+	// else $WT_APP_ROOT, else empty — which is exactly what
+	// Wt::WServer::appRoot() falls back to (WServer.C's configuration(),
+	// which only consults WT_APP_ROOT when appRoot_ is otherwise empty; there
+	// is no further fallback to the working directory despite what --help
+	// text for the connector's --approot option suggests). An empty path
+	// joined with "northtown.db" below is itself equivalent to a bare
+	// relative filename, i.e. resolved against the process's current
+	// directory — so this matches the server's behaviour when --approot is
+	// omitted entirely, without duplicating Wt's own option parser.
+	std::filesystem::path approot_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i + 1 < argc; ++i)
+		{
+			if(std::string{argv[i]} == "--approot")
+			{
+				return std::filesystem::path{argv[i + 1]};
+			}
+		}
+		if(const char* env = std::getenv("WT_APP_ROOT"))
+		{
+			return std::filesystem::path{env};
+		}
+		return {};
+	}
 } // namespace
 
 int main(int argc, char** argv)
 {
 	try
 	{
-		Wt::WServer server{argc, argv};
-
-		const auto app_root    = std::filesystem::path{server.appRoot()};
-		const auto db_path     = (app_root / "northtown.db").string();
-		const auto content_dir = app_root / "content";
-		const auto media_dir   = media_dir_from_args(argc, argv, app_root / "media");
-
-		// One-shot: create the first administrator and exit. Deliberately in
-		// main() rather than in the application constructor, which is where
-		// altinf does the equivalent — there it fires on a user's first HTTP
-		// request, so a misconfiguration surfaces as a broken page rather than
-		// a failed start. Everything else this project does at boot fails at
-		// boot, and this matches.
+		// One-shot: create the first administrator and exit. Handled here,
+		// before Wt::WServer is even constructed — not just before
+		// server.run() — because WServer's constructor unconditionally
+		// validates --docroot and a listen address, and provisioning an
+		// account has nothing to do with either. Without this, a coach
+		// running --create-admin on a fresh host hits "Document root was not
+		// set" instead of anything about the account, and Task 17's e2e setup
+		// (which only ever passes --approot) could not use this mode at all.
+		// Deliberately in main() rather than in the application constructor,
+		// which is where altinf does the equivalent — there it fires on a
+		// user's first HTTP request, so a misconfiguration surfaces as a
+		// broken page rather than a failed start. Everything else this
+		// project does at boot fails at boot, and this matches.
 		if(const auto admin_username = create_admin_from_args(argc, argv); !admin_username.empty())
 		{
+			const auto app_root = approot_from_args(argc, argv);
+			const auto db_path  = (app_root / "northtown.db").string();
+
 			auth::user_db users{db_path};
 
 			const auto created =
@@ -100,6 +132,13 @@ int main(int argc, char** argv)
 			          << " days. Open it on the running site to choose a password.\n";
 			return 0;
 		}
+
+		Wt::WServer server{argc, argv};
+
+		const auto app_root    = std::filesystem::path{server.appRoot()};
+		const auto db_path     = (app_root / "northtown.db").string();
+		const auto content_dir = app_root / "content";
+		const auto media_dir   = media_dir_from_args(argc, argv, app_root / "media");
 
 		// Front-load seeding and scanning so a broken fixture aborts boot
 		// loudly rather than surfacing on a user's first request.
