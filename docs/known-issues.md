@@ -210,12 +210,14 @@ Small, none urgent, roughly in order of how likely they are to matter.
   `change_role` refuses *every* demotion with `last_manager`. That fails closed correctly, but
   the message gives no hint that the real cause is a corrupted role column rather than an
   actual last-manager situation.
-- **The `BEGIN IMMEDIATE` guard on `change_role`/`remove_user` is a one-shot flag, not
-  reentrant.** If a future caller — sub-project 3's admin UI is the obvious candidate — invokes
-  either from inside an existing `Wt::Dbo::Transaction` on the same session, the guard silently
-  reverts to a deferred transaction and the flag leaks into the next call. Fails toward weaker
-  locking, not a crash. Call these functions at the top level, not nested inside another
-  transaction.
+- **`change_role`/`remove_user` refuse when called from inside another transaction.** They used
+  to degrade silently: the `BEGIN IMMEDIATE` guard was a one-shot flag, so a caller already
+  holding a `Wt::Dbo::Transaction` on the same session got a deferred transaction and the flag
+  leaked into the next call. That now returns `admin_error::nested_transaction` instead — the
+  write lock cannot be taken before the last-manager read from inside someone else's
+  transaction, so the call does not act at all. Still call these at the top level; the refusal
+  is a guard rail, not a supported mode. `user_db::transaction_scope` is the supported way to
+  compose several `user_db` calls atomically, and it will make these two refuse.
 - **`WText::setText()` before `setTextFormat(Plain)` shipped four times in this branch before
   being swept.** It matters because `WText` defaults to XHTML format, so calling `setText()`
   before `setTextFormat(Plain)` parses the string and runs it through Wt's XSS filter while
