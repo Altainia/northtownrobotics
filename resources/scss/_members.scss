@@ -1,0 +1,100 @@
+@use 'variables' as v;
+
+// The /members gate and the claim page.
+//
+// Every colour here comes from _variables.scss. Nothing declares a raw hex:
+// gates 1 and 2 cannot see a value written directly into a component rule,
+// and this file is exactly the kind of place that discipline slips.
+
+.section-members {
+  margin-bottom: v.$space-lg;
+}
+
+.account-panel {
+  max-width: 36rem;
+}
+
+.account-identity {
+  font-weight: 600;
+  font-size: v.$size-large;
+}
+
+.account-role {
+  color: v.$text-muted;
+  margin-bottom: v.$space-md;
+}
+
+.signin-methods {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 v.$space-md;
+}
+
+.signin-methods li {
+  padding: v.$space-sm 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+// A secondary action: same hit area and focus treatment as the primary
+// button, distinguished by fill rather than by colour alone.
+.button-secondary {
+  background: v.$white;
+  color: v.$text-link;
+  border: 2px solid v.$brand-purple;
+}
+
+// Deliberately not red. Red as the only signal fails WCAG 1.4.1, and a new
+// hue would need its own contrast pair; the weight and border carry it, and
+// the button's text says "Delete".
+.button-danger {
+  background: v.$white;
+  color: v.$text-body;
+  border: 3px solid v.$ink;
+  font-weight: 700;
+}
+
+.user-admin {
+  margin-top: v.$space-lg;
+  padding-top: v.$space-md;
+  border-top: 2px solid v.$purple-pale;
+}
+
+.user-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.user-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  align-items: baseline;
+  padding: v.$space-sm 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.user-row-name {
+  font-weight: 600;
+}
+
+.user-row-role,
+.user-row-pending {
+  color: v.$text-muted;
+}
+
+// The one string on the page that cannot be recovered if it is missed, so it
+// is given weight and allowed to wrap rather than being truncated.
+.claim-link {
+  margin-top: v.$space-md;
+  padding: v.$space-sm;
+  background: v.$surface;
+  color: v.$text-body-surface;
+  border: 2px solid v.$brand-purple;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.claim-page .members-form {
+  margin-top: v.$space-md;
+}
