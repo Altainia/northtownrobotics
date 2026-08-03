@@ -2452,7 +2452,7 @@ Every `Wt::WText` is constructed with `Wt::TextFormat::Plain` or has `setTextFor
 
 - [ ] **Step 6: Give `render_context` the revision database**
 
-In `src/widgets/render_context.hpp`, add `#include "admin/revision_db.hpp"` and a member after `users`:
+In `src/widgets/render_context.hpp`, add `#include "admin/revision_db.hpp"` and a member **immediately after `session`** — Tasks 9 and 12 aggregate-initialise this struct positionally, in the order `content, media, contact_store, contact_limiter, users, session, revisions, login_ip_limiter, login_username_limiter, source_ip, on_signed_in, on_signed_out`, so the position is load-bearing:
 
 ```cpp
 	// Content history. Editors record a snapshot on every save; the history
@@ -2749,7 +2749,11 @@ The largest screen in this plan. It lists pages, edits one page's own fields, an
 
 - [ ] **Step 1: Write the failing test**
 
-Create `tests/test_page_editor.cpp`. It needs the same `render_context` construction the previous task used, so factor that into a helper at the top of the file:
+Create `tests/admin_test_fixture.hpp` holding the shared fixture, and `tests/test_page_editor.cpp` using it.
+
+The fixture lives in its own header rather than being copied into each test file: Task 12 needs the identical setup, Part B's inbox and tier-2 editor tests will need it again, and it is ~40 lines of database construction rather than something small enough to duplicate honestly.
+
+`tests/admin_test_fixture.hpp`:
 
 ```cpp
 #include <catch2/catch_test_macros.hpp>
@@ -3372,7 +3376,7 @@ Three smaller editors following the page editor's shape. They share the list-the
 
 - [ ] **Step 1: Write the failing test**
 
-Create `tests/test_entity_editors.cpp`, reusing the `editor_fixture` and `render` helpers from `test_page_editor.cpp` (copy them into this file — they are eight lines and sharing them across executables would mean a new header for test scaffolding):
+Create `tests/test_entity_editors.cpp`, including `admin_test_fixture.hpp` from Task 10 for `editor_fixture` and `render`:
 
 ```cpp
 TEST_CASE("the sponsor editor offers a tier picker, not a free-text field")
@@ -4129,6 +4133,10 @@ Run against the spec after the plan was written, before execution starts.
 
 **Two things execution must watch.**
 
-1. Task 10's `editor_fixture` builds a `render_context` by aggregate initialisation with twelve members in declaration order. Adding a member to `render_context` in a later task breaks every such construction at compile time — the desired failure, but the fix is to add the member to each fixture, not to reorder the struct.
+1. `editor_fixture` (Task 10, in `tests/admin_test_fixture.hpp`) builds a `render_context` by aggregate
+   initialisation with twelve members in declaration order: `content, media, contact_store, contact_limiter,
+   users, session, revisions, login_ip_limiter, login_username_limiter, source_ip, on_signed_in, on_signed_out`.
+   Adding a member to `render_context` later breaks this at compile time — the desired failure — but the fix is to
+   add the member to the fixture, not to reorder the struct.
 
 2. Task 7's Step 7 verification is the weakest in the plan: the first mutation it describes does not fail the existing test until the test is extended with a robot revision. That extension is written into the step, but it is the one place where "watch it fail" needs a change to the test first, so do not skip past it.
