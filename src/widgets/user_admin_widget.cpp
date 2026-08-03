@@ -189,6 +189,13 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		auto* const apply_role = row->addNew<Wt::WPushButton>("Change role");
 		apply_role->setId("apply-role-" + std::to_string(user.id));
 		apply_role->setStyleClass("button button-secondary apply-role");
+		// Same reasoning as the role select's aria-label: on a roster of more
+		// than one row, every "Change role" button otherwise shares the exact
+		// same accessible name, and a screen-reader user tabbing the list
+		// hears nothing that says which row they are on. The visible label
+		// stays "Change role" — only the accessible name carries the row.
+		apply_role->setAttributeValue("aria-label",
+		                              Wt::WString::fromUTF8("Change role for " + user.username));
 		{
 			const auto target = user.id;
 			const auto label  = user.username;
@@ -243,6 +250,9 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 			auto* const remove = row->addNew<Wt::WPushButton>("Delete");
 			remove->setId("delete-user-" + std::to_string(user.id));
 			remove->setStyleClass("button button-danger");
+			// Same reasoning as "Change role" above: distinguishes this row's
+			// button from every other row's identically-labelled "Delete".
+			remove->setAttributeValue("aria-label", Wt::WString::fromUTF8("Delete " + user.username));
 			const auto target = user.id;
 			const auto label  = user.username;
 			remove->clicked().connect([this, target, label] {

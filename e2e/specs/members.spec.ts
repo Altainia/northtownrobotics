@@ -19,7 +19,16 @@ function readClaimPath(): string {
 // Claiming is single-use, so it must happen exactly once for the whole run and
 // every later test reuses the resulting password. serial mode is what
 // guarantees that ordering rather than hoping for it.
-test.describe.configure({ mode: 'serial' });
+//
+// retries: 0 overrides the global retries: 1 deliberately. Serial mode retries
+// the WHOLE group from the top on any failure, not just the failing test — so
+// a flake anywhere at or after the claim spec would re-run the claim spec
+// against an already-spent link, fail it on a cause that has nothing to do
+// with claiming, and skip everything after it a second time. That masks the
+// real failure behind a misleading one. A single-use fixture and automatic
+// retries are fundamentally incompatible; a visible flake here is better than
+// a masked one.
+test.describe.configure({ mode: 'serial', retries: 0 });
 
 test.describe('member accounts', () => {
   test('an invalid claim token renders an explanation, not a 404', async ({ page }) => {
