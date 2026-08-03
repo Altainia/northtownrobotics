@@ -104,6 +104,39 @@ Photos and other media are served separately, from outside the docroot entirely,
 `/asset/` prefix (`paths::media_prefix` in `src/paths.hpp` — not `/media/`, which is the
 site's own published Media gallery page).
 
+## Accounts
+
+There is no public registration. The first administrator is created from the
+command line, and everyone else is created by a coach or admin from the
+Members page. Nobody's password ever passes through someone else's hands:
+account creation mints a single-use claim link, and the member chooses their
+own password when they open it.
+
+```bash
+./build/northtown --approot /tmp/ntr-dev --create-admin coach1
+```
+
+This prints a `/claim/<token>` path and exits. Open it on the running site to
+choose a password, then sign in at `/members`. The link works **once** and
+expires after 7 days; if it lapses, create a new one — an existing username is
+refused, so re-run with a different name or mint a fresh link from the Members
+page.
+
+Roles are `student`, `parent`, `mentor`, `coach`, `admin`. Only `coach` and
+`admin` can administer accounts. Mentors deliberately hold nothing: being a
+mentor is not by itself grounds for creating accounts or changing someone's
+role.
+
+**Password rules follow NIST SP 800-63B**: at least 8 characters, no
+composition requirements, and no expiry. That is deliberate — required symbols
+and forced rotation are known to produce weaker passwords, not stronger ones.
+
+**Removing an account removes it.** The user row and every token belonging to
+it are deleted; the audit trail survives but references people by id only, so
+nothing of the person's name remains. This is the account-side equivalent of
+removing someone from `media/manifest.json`, and a takedown request will
+usually mean doing both.
+
 ## Test
 
 ```bash
@@ -111,9 +144,13 @@ ctest --test-dir build --output-on-failure
 cd e2e && npm ci && npm test
 ```
 
-`ctest` runs every Catch2 suite plus the CSS contrast gate (`tests/js/test_contrast.mjs`).
-The e2e suite (`npm test`, Playwright) drives every route, checks the 11 legacy robot-URL
-redirects, and runs axe-core accessibility scans across the whole site.
+`ctest` runs every Catch2 suite — including account creation, claim-link
+redemption, sign-in, and role changes (`tests/test_user_db.cpp` and friends) —
+plus the CSS contrast gate (`tests/js/test_contrast.mjs`). The e2e suite
+(`npm test`, Playwright) drives every route, checks the 11 legacy robot-URL
+redirects, exercises the claim and sign-in flows and the admin account panel
+(`e2e/specs/members.spec.ts`), and runs axe-core accessibility scans — with no
+rule-tag filter — across the whole site, signed-in states included.
 
 ## Accessibility is enforced, not reviewed
 
@@ -148,7 +185,7 @@ on a database that has not been seeded yet.
 
 **A robot:** add a row to `content/robots.json` and an entry to `e2e/routes.ts`.
 
-**Reserved slugs:** `asset`, `robots`, `css`, `js`, `fonts`. The seed loader
+**Reserved slugs:** `asset`, `robots`, `css`, `js`, `fonts`, `claim`. The seed loader
 (`src/content/seed_loader.cpp`) rejects a page using one of these as its slug at startup,
 because Wt's httpd claims a whole path prefix for the matching mounted resource or static
 directory before a request ever reaches the app — a page slugged e.g. `asset` would be
@@ -170,10 +207,10 @@ records archive) and replacing the marker with real content — not guessing.
 
 ## Where this is going
 
-This is sub-project 1 of four. The remaining three are accounts and roles (2), a self-serve
-admin CMS (3), and team ops — badge-in attendance and task tracking (4). Each gets its own
-spec, plan, and implementation cycle; deployment and cutover happen when the team is ready
-to take the domain, not as a numbered stage.
+This is sub-project 1 of four. Sub-project 2, accounts and roles, is complete and merged too.
+The remaining two are a self-serve admin CMS (3) and team ops — badge-in attendance and task
+tracking (4). Each gets its own spec, plan, and implementation cycle; deployment and cutover
+happen when the team is ready to take the domain, not as a numbered stage.
 
 - [`specs/2026-07-30-public-site-recreation-design.md`](docs/superpowers/specs/2026-07-30-public-site-recreation-design.md) — sub-project 1, and why this is four projects rather than one
 - [`specs/2026-08-01-accounts-and-roles-design.md`](docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md) — sub-project 2

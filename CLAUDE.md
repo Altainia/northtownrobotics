@@ -10,9 +10,11 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   behaviours that will otherwise be discovered the hard way
 - `docs/superpowers/specs/2026-07-30-public-site-recreation-design.md` — the design, and why
   this is four sub-projects rather than one
+- `docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md` — sub-project 2, and why
+  this does not use the Wt::Auth widget stack
 
-Sub-project 1 (the public site) is complete and merged. Sub-projects 2–4 (accounts, admin
-CMS, team ops) each get their own spec and plan.
+Sub-projects 1 (the public site) and 2 (accounts and roles) are complete and merged.
+Sub-projects 3–4 (admin CMS, team ops) each get their own spec and plan.
 
 ## Project-specific hazards
 
@@ -32,7 +34,8 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and
 fails loudly at seed time. That list is hand-maintained and has drifted once — check it when
-adding a static prefix.
+adding a static prefix. `claim` is reserved for the same reason `robots` is: `/claim/<token>`
+is dispatched before page lookup.
 
 **Tier-1 content seeds only once.** Editing `content/*.json` on an existing database does
 nothing. Deleting `northtown.db` to re-seed also deletes every contact submission.
