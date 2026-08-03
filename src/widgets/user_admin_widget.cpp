@@ -97,6 +97,14 @@ void user_admin_widget::build_create_form(Wt::WContainerWidget* parent)
 		// hash. Showing it is not a convenience — it is the only chance
 		// anyone has to read it.
 		m_last_claim_path = std::string{paths::claim_prefix} + created->claim_token;
+		// Success also goes through report(): the delete handler already
+		// proves this is safe (it calls report() on every outcome, so a
+		// stale message never survives a later action). Creation's success
+		// path skipped it, which left a validation error from an earlier,
+		// failed attempt on screen — accurate but stale text — right next
+		// to a brand-new claim link. report() unconditionally replaces the
+		// summary's text, so the old message cannot linger.
+		report("Account created for '" + typed + "'. Copy the claim link below — it is shown once.");
 		build();
 	});
 
@@ -144,9 +152,77 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 			pending->setStyleClass("user-row-pending");
 		}
 
+		// Role control: rendered on every row, including the acting user's
+		// own and the last manage_users holder's. Unlike delete, there is no
+		// row for which every possible choice fails — change_role's
+		// last-manager guard only blocks a specific target (demoting the
+		// last manager to a non-managing role); the row's current role is
+		// always a safe no-op choice, and change_role does not refuse
+		// self-targeting at all (only remove_user does). So omitting the
+		// control anywhere would hide legitimate moves (e.g. the last
+		// manager promoting themselves coach -> admin) to prevent nothing.
+		auto* const role_picker = row->addNew<Wt::WComboBox>();
+		role_picker->setId("role-select-" + std::to_string(user.id));
+		for(const auto r: auth::all_roles)
+		{
+			role_picker->addItem(std::string{auth::role_label(r)});
+		}
+		for(std::size_t i = 0; i < auth::all_roles.size(); ++i)
+		{
+			if(auth::all_roles[i] == user.user_role)
+			{
+				role_picker->setCurrentIndex(static_cast<int>(i));
+				break;
+			}
+		}
+
+		auto* const apply_role = row->addNew<Wt::WPushButton>("Change role");
+		apply_role->setId("apply-role-" + std::to_string(user.id));
+		apply_role->setStyleClass("button button-secondary apply-role");
+		{
+			const auto target = user.id;
+			const auto label  = user.username;
+			apply_role->clicked().connect([this, target, label, role_picker] {
+				const auto index  = role_picker->currentIndex();
+				const auto chosen = auth::all_roles.at(static_cast<std::size_t>(index < 0 ? 0 : index));
+
+				switch(m_users.change_role(target, chosen, m_session.user_id))
+				{
+				case auth::admin_error::none:
+					report("Changed the role for '" + label + "' to " +
+					       std::string{auth::role_label(chosen)} + ".");
+					break;
+				case auth::admin_error::not_found:
+					report("That account no longer exists.");
+					break;
+				case auth::admin_error::self_removal:
+					// change_role never returns this — only remove_user does.
+					// Kept so the switch stays exhaustive against admin_error,
+					// which the two functions share.
+					break;
+				case auth::admin_error::last_manager:
+					report("That is the last account that can manage users. Give someone else "
+					       "the coach or admin role first before changing this one.");
+					break;
+				case auth::admin_error::not_permitted:
+					// Two distinct causes collapse into one message on
+					// purpose: the actor lacks manage_users, or is trying to
+					// grant a capability they do not themselves hold.
+					// user_db does not distinguish them in its return value
+					// either, so a caller cannot use the response to probe
+					// which one fired.
+					report("You cannot make that change.");
+					break;
+				}
+				build();
+			});
+		}
+
 		// Self-removal is refused by user_db, so no button is offered for the
 		// acting user's own row. Same for the last manage_users holder: a
-		// control that can only fail is worse than no control.
+		// control that can only fail is worse than no control. (This guard
+		// is specific to remove_user; see the role control above for why
+		// change_role does not need an equivalent.)
 		const bool is_self = user.id == m_session.user_id;
 		const bool is_last_manager =
 		  auth::can(auth::capabilities_for(user.user_role), auth::capability::manage_users) &&

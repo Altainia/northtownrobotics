@@ -815,3 +815,168 @@ TEST_CASE("a refused deletion reports why and changes nothing")
 	const auto widget = make_user_admin_widget(db, session);
 	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(coach_id)) == nullptr);
 }
+
+namespace
+{
+	// all_roles's index for a role, so tests can drive the picker the same
+	// way build_user_list() preselects it, without hard-coding an order
+	// that's already asserted-against in "the create-account form offers
+	// every role".
+	int role_index(auth::role r)
+	{
+		for(std::size_t i = 0; i < auth::all_roles.size(); ++i)
+		{
+			if(auth::all_roles[i] == r)
+			{
+				return static_cast<int>(i);
+			}
+		}
+		return -1;
+	}
+} // namespace
+
+TEST_CASE("a role change through the panel takes effect")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	auto* const picker =
+	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)));
+	REQUIRE(picker != nullptr);
+	// Preselected to the row's current role.
+	CHECK(picker->currentIndex() == role_index(auth::role::student));
+	picker->setCurrentIndex(role_index(auth::role::mentor));
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "apply-role-" + std::to_string(alice_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	REQUIRE(db.find_user("alice").has_value());
+	CHECK(db.find_user("alice")->user_role == auth::role::mentor);
+}
+
+TEST_CASE("the last manage_users holder cannot be demoted through the panel")
+{
+	// change_role does not refuse self-targeting (unlike remove_user), so
+	// the acting coach's own row still has a role control — this is the
+	// last-manager guard catching the specific choice, not the UI
+	// pre-emptively hiding the control.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto coach_id = make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	auto* const picker =
+	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(coach_id)));
+	REQUIRE(picker != nullptr);
+	picker->setCurrentIndex(role_index(auth::role::student));
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "apply-role-" + std::to_string(coach_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	CHECK(db.find_user("coach")->user_role == auth::role::coach);
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+}
+
+TEST_CASE("a role change attempted by an actor without manage_users is refused and changes nothing")
+{
+	// user_admin_widget documents that it assumes the capability gate has
+	// already passed in its caller (members_section) and that user_db
+	// enforces the real boundary regardless. Constructing the widget
+	// directly for a mentor session — bypassing that caller-side gate, as
+	// every test in this file does — is how to reach that boundary.
+	//
+	// A hand-built session with session.capabilities cleared (the technique
+	// "a session holding no capabilities sees no admin list, even with the
+	// coach role" uses above) does NOT work here: change_role's actor check
+	// re-derives authority from the actor's row in the database
+	// (actor_capabilities_locked), never from the session_data the caller
+	// passed in. That is the right call — a UI-supplied struct is not
+	// something user_db should trust — but it means the only way to
+	// legitimately trigger not_permitted from out here is an actor whose
+	// real stored role lacks manage_users, hence signing in as an actual
+	// mentor rather than editing a coach's session in place.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+	const auto alice_id = make_signed_up_user(db, "alice", auth::role::student, "another-passphrase");
+	make_signed_up_user(db, "mallory", auth::role::mentor, "third-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	auto* const picker =
+	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)));
+	REQUIRE(picker != nullptr);
+	picker->setCurrentIndex(role_index(auth::role::mentor));
+
+	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "apply-role-" + std::to_string(alice_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	CHECK(db.find_user("alice")->user_role == auth::role::student);
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+}
+
+TEST_CASE("a failed creation attempt followed by a successful one replaces the stale summary")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	make_signed_up_user(db, "coach", auth::role::coach, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
+
+	const auto widget = make_user_admin_widget(db, session);
+
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("Alice Smith");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	auto* const summary = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary != nullptr);
+	CHECK_FALSE(summary->isHidden());
+	const auto stale_message = dynamic_cast<Wt::WText*>(summary)->text().toUTF8();
+	CHECK_FALSE(stale_message.empty());
+
+	// Correct the username and submit again. build() rebuilds m_body, but
+	// m_summary is a direct child of the widget, not of m_body, so nothing
+	// about rebuilding the list clears it on its own — only report() does.
+	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
+	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
+
+	REQUIRE(db.find_user("alice").has_value());
+	auto* const summary_after_success = find_by_id(widget.get(), "user-admin-summary");
+	REQUIRE(summary_after_success != nullptr);
+	CHECK_FALSE(summary_after_success->isHidden());
+	const auto current_message = dynamic_cast<Wt::WText*>(summary_after_success)->text().toUTF8();
+	// The stale validation error is gone, replaced by a message describing
+	// what actually just happened.
+	CHECK(current_message != stale_message);
+	CHECK(current_message.find("created") != std::string::npos);
+}
