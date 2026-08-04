@@ -309,7 +309,23 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # content_page.cpp and its section renderers, pulled in by Task 9's preview
+  # test: a page is rendered through the same dispatcher the live site uses,
+  # not a stub, so the h1/banner ordering check is real.
+  ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp)
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
 catch_discover_tests(test_admin_shell)

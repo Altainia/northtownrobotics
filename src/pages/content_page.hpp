@@ -9,5 +9,9 @@
 class content_page: public Wt::WContainerWidget
 {
 public:
-	content_page(const page_entry& page, const render_context& ctx);
+	// show_unpublished_banner marks a draft being previewed by someone
+	// holding administer_site. Defaulted so every existing call site is
+	// unchanged, and so forgetting it fails closed — toward not showing a
+	// banner on a live page rather than toward leaking a draft.
+	content_page(const page_entry& page, const render_context& ctx, bool show_unpublished_banner = false);
 };

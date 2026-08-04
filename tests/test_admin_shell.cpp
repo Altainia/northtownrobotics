@@ -11,6 +11,8 @@
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
+#include "content/page.hpp"
+#include "pages/content_page.hpp"
 
 namespace
 {
@@ -228,4 +230,37 @@ TEST_CASE("render_admin_screen refuses a screen Part B has not built")
 	// `implemented` would be a cosmetic flag over a live route.
 	CHECK(admin::render_admin_screen("/admin/media", ctx) == nullptr);
 	CHECK(admin::render_admin_screen("/admin/inbox", ctx) == nullptr);
+}
+
+TEST_CASE("an unpublished page previewed by an administrator says so")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	context_fixture fixture{"admin-shell-preview"};
+	auto             ctx = fixture.make();
+
+	page_entry page;
+	page.slug      = "alumni";
+	page.title     = "Alumni";
+	page.published = false;
+	page.id        = fixture.content.add_page(page);
+
+	std::stringstream banner_out;
+	content_page      with_banner{page, ctx, true};
+	with_banner.htmlText(banner_out);
+
+	// The banner is text, not a colour or a border. A previewing coach who
+	// cannot tell a draft from the live page will publish the wrong thing.
+	CHECK(banner_out.str().find("Not published") != std::string::npos);
+
+	std::stringstream plain_out;
+	content_page      without_banner{page, ctx, false};
+	without_banner.htmlText(plain_out);
+	CHECK(plain_out.str().find("Not published") == std::string::npos);
+
+	// One h1 either way: the banner must not introduce a second heading, and
+	// it must not be one itself.
+	const auto html = banner_out.str();
+	CHECK(html.find("<h1") == html.rfind("<h1"));
 }

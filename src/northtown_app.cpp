@@ -107,9 +107,19 @@ void northtown_app::handle_path(const std::string& path)
 	}
 
 	const auto page = m_content->find_page(slug);
-	// An unpublished page is not reachable by URL, not merely absent from the
-	// nav — that is what lets /contact, /schedule, and /alumni ship dark.
-	if(!page.has_value() || !page->published)
+	if(!page.has_value())
+	{
+		show_not_found();
+		return;
+	}
+
+	// An unpublished page stays unreachable for everyone else — that is what
+	// lets /contact, /schedule and /alumni ship dark, and the e2e suite
+	// asserts it anonymously. Someone holding administer_site sees it with a
+	// banner instead, because an editor who cannot look at a page before
+	// publishing it is editing blind.
+	const bool may_preview = auth::can(m_session.capabilities, auth::capability::administer_site);
+	if(!page->published && !may_preview)
 	{
 		show_not_found();
 		return;
@@ -121,11 +131,20 @@ void northtown_app::handle_path(const std::string& path)
 void northtown_app::show_page(const page_entry& page)
 {
 	setTitle(page.title + " | Northtown Robotics");
-	// A session reuses one WApplication across internal path changes, so this
-	// must be reset after any earlier 404 or the status would stick.
+	// Matches the sibling routes, and is insurance against a future
+	// setInternalPathDefaultValid(false): Wt resets validity to that default
+	// on every internal path change, so this is inert today, not a fix for a
+	// stale flag from an earlier 404.
+	//
+	// This stays true for a previewed unpublished page too: the route really
+	// is valid for a viewer holding administer_site, who is not being shown
+	// an error. Marking it invalid would emit a 404 status under a page that
+	// visibly rendered, which is confusing for the one audience allowed to
+	// be here on purpose. The draft banner, not the HTTP status, is what
+	// tells them it is not published.
 	setInternalPathValid(true);
 	m_shell->set_active(page.slug);
-	m_shell->content()->addNew<content_page>(page, make_render_context());
+	m_shell->content()->addNew<content_page>(page, make_render_context(), !page.published);
 }
 
 contact::rate_limiter& northtown_app::shared_login_ip_limiter()
