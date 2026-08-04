@@ -2,6 +2,8 @@
 
 #include <Wt/WText.h>
 
+#include "admin/admin_shell.hpp"
+#include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
 #include "pages/content_page.hpp"
@@ -46,6 +48,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_media{std::make_unique<media_db>(db_path)},
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
                                                                                        m_users{std::make_unique<auth::user_db>(db_path)},
+                                                                                       m_revisions{std::make_unique<admin::revision_db>(db_path)},
                                                                                        m_source_ip{env.clientAddress()},
                                                                                        m_secure_connection{env.urlScheme() == "https"}
 {
@@ -81,6 +84,11 @@ void northtown_app::handle_path(const std::string& path)
 	m_shell->content()->clear();
 
 	if(try_claim_path(path))
+	{
+		return;
+	}
+
+	if(try_admin_path(path))
 	{
 		return;
 	}
@@ -138,6 +146,7 @@ render_context northtown_app::make_render_context()
 	                      shared_limiter(),
 	                      *m_users,
 	                      m_session,
+	                      *m_revisions,
 	                      shared_login_ip_limiter(),
 	                      shared_login_username_limiter(),
 	                      m_source_ip,
@@ -208,6 +217,44 @@ bool northtown_app::try_claim_path(const std::string& path)
 	setInternalPathValid(true);
 	m_shell->set_active("");
 	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users);
+	return true;
+}
+
+bool northtown_app::try_admin_path(const std::string& path)
+{
+	if(path != paths::admin_path && !path.starts_with(paths::admin_prefix))
+	{
+		return false;
+	}
+
+	// A viewer without the capability gets the site's 404 — not a 403, and
+	// not a sign-in prompt. Both of those disclose that the surface exists,
+	// and the claim page already establishes that this site answers
+	// "you may not know" with one indistinguishable response.
+	//
+	// Returning true rather than false matters: falling through would let a
+	// page slugged "admin" answer instead, and seed_loader.cpp reserves that
+	// slug precisely so no such page can exist.
+	if(!auth::can(m_session.capabilities, auth::capability::administer_site))
+	{
+		show_not_found();
+		return true;
+	}
+
+	auto ctx = make_render_context();
+	if(auto screen = admin::render_admin_screen(path, ctx); screen)
+	{
+		setTitle("Site administration | Northtown Robotics");
+		// A session reuses one WApplication across internal path changes, so this
+		// must be reset after any earlier 404 — including the refusal branch above,
+		// which is reached in the same session by anyone who visits before signing in.
+		setInternalPathValid(true);
+		m_shell->content()->addWidget(std::move(screen));
+		m_shell->set_active("");
+		return true;
+	}
+
+	show_not_found();
 	return true;
 }
 

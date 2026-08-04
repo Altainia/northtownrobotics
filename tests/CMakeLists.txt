@@ -290,3 +290,12 @@ add_executable(test_revision_db test_revision_db.cpp
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_revision_db)
+
+# test_admin_shell — the admin frame's structure. A missing or duplicated h1
+# is an axe failure, and the sub-nav's aria-current is the only non-visual
+# signal of which screen is active.
+add_executable(test_admin_shell test_admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp)
+target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
+catch_discover_tests(test_admin_shell)
