@@ -1,10 +1,10 @@
 #include "revision_db.hpp"
 
 #include <Wt/Dbo/Transaction.h>
-#include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 
 namespace admin
 {
@@ -38,7 +38,8 @@ namespace admin
 
 	revision_db::revision_db(const std::string& db_path)
 	{
-		auto conn = std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path);
+		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
 		m_dbo.setConnection(std::move(conn));
 		m_dbo.mapClass<revision_record>("content_revision");
 
@@ -55,12 +56,31 @@ namespace admin
 	                               long long          actor_id,
 	                               const std::string& summary)
 	{
+		// Requested before the transaction opens, not after: a plain
+		// (deferred) transaction takes no lock at BEGIN, so the read below
+		// would take only a SHARED lock that any number of connections can
+		// hold at once — two admins saving the same (kind, entity_id) at the
+		// same instant could each read the same max and each commit the
+		// same revision_no, making the history screen's ordering ambiguous
+		// and a revert target unidentifiable. BEGIN IMMEDIATE (via
+		// db::immediate_sqlite3) takes the write lock up front instead, so a
+		// second caller blocks on the first caller's entire transaction —
+		// read, write and commit — rather than racing partway through it.
+		//
+		// record() is the only method that writes on this connection and is
+		// never called while another transaction on it is already open, so
+		// this should never fail; refusing loudly rather than silently
+		// falling back to a deferred (and therefore racy) transaction is the
+		// same choice user_db's change_role() makes for the identical
+		// reason.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			throw std::logic_error{
+			  "revision_db::record called from inside an existing transaction on this connection"};
+		}
+
 		Wt::Dbo::Transaction t{m_dbo};
 
-		// Read the current maximum and insert inside ONE transaction. Two
-		// admins saving the same page at the same instant must not both
-		// claim the same revision_no, or the history screen's ordering is
-		// ambiguous and a revert target unidentifiable.
 		const std::string kind_name{to_string(kind)};
 		const int         previous = m_dbo.query<int>("select coalesce(max(revision_no), 0) from content_revision")
 		                       .where("entity_kind = ?")

@@ -280,11 +280,13 @@ target_link_libraries(test_entity_snapshot PRIVATE Catch2::Catch2WithMain Wt::Wt
 catch_discover_tests(test_entity_snapshot)
 
 # test_revision_db — content history: numbering, per-entity isolation, and
-# the actor/summary fields the history screen reads.
+# the actor/summary fields the history screen reads. Threads::Threads is
+# needed for the concurrent-save race test, which races two real connections
+# against each other with std::thread (see test_user_db's equivalent).
 add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_revision_db)

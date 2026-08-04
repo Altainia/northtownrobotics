@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "claim_token.hpp"
+#include "db/immediate_sqlite3.hpp"
 #include "password_rules.hpp"
 #include "role.hpp"
 #include "session_data.hpp"
@@ -100,12 +101,6 @@ namespace auth
 		std::string   event_type;
 		Wt::WDateTime occurred_at;
 	};
-
-	// A Sqlite3 connection that can be told, once, to open its next
-	// transaction with BEGIN IMMEDIATE instead of Wt::Dbo's default deferred
-	// BEGIN. Defined in user_db.cpp — only change_role() and remove_user()
-	// know it exists, and only they ask for it.
-	class immediate_sqlite3;
 
 	// The only class that touches the auth tables.
 	class user_db
@@ -324,7 +319,7 @@ namespace auth
 		// change_role() and remove_user() request BEGIN IMMEDIATE for just
 		// their own transaction, without changing locking behaviour for
 		// every other (read-only) transaction on this connection.
-		immediate_sqlite3* m_conn{nullptr};
+		db::immediate_sqlite3* m_conn{nullptr};
 	};
 
 	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.

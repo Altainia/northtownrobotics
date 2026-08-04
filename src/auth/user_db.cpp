@@ -102,107 +102,15 @@ namespace auth
 	// managers acting at the same instant can each open a deferred
 	// transaction, each read manager_count_locked() before either writes, and
 	// both see enough managers remaining — the exact lockout the guard exists
-	// to prevent. SQLite's own busy timeout (set below, and in Sqlite3::init)
-	// only delays the second writer; it does not make it re-read, so the
-	// staleness survives the delay.
-	//
-	// The fix is to take the write lock before the read, not after: SQLite's
-	// BEGIN IMMEDIATE acquires a RESERVED lock at the start of the
-	// transaction rather than on first write. Only one connection can hold
-	// RESERVED at a time, so a second manager's BEGIN IMMEDIATE blocks on the
-	// first manager's entire transaction — read, write and commit — rather
-	// than racing partway through it. Wt::Dbo::Transaction always issues a
-	// plain (deferred) "begin transaction" (Sqlite3::startTransaction(), see
-	// the vendored Wt source), and Session::execute() cannot be used to slip
-	// "BEGIN IMMEDIATE" in ahead of it: Session::getStatement() calls
-	// connection(true) — which itself opens the transaction — before the raw
-	// SQL is even prepared, so by the time our statement would run, Dbo's own
-	// deferred BEGIN has already gone first. Overriding startTransaction()
-	// is the only seam that lets us choose IMMEDIATE for one call.
-	//
-	// The override is one-shot and off by default, so every other
+	// to prevent. change_role() and remove_user() close that window with
+	// db::immediate_sqlite3 (src/db/immediate_sqlite3.hpp) — see that header
+	// for the full mechanism. Only those two ask for BEGIN IMMEDIATE, and
+	// only for the transaction they are about to open; every other
 	// transaction on this connection — every read, and provisioning writes
-	// like create_user — keeps the cheaper deferred BEGIN. Only
-	// change_role() and remove_user() ask for it, and only for the
-	// transaction they are about to open.
-	//
-	// It also tracks whether a backend transaction is open at all, which is
-	// what lets those two functions notice they were called from inside a
-	// caller's transaction. Note what is deliberately NOT done: no depth
-	// counting inside startTransaction(). Wt::Dbo treats several
-	// Wt::Dbo::Transaction objects on one session as nested and only the
-	// outermost ever reaches the connection (Wt/Dbo/Transaction.C,
-	// Transaction::Impl::open()), so a nested Transaction never calls
-	// startTransaction() and counting there could not see it. That is also
-	// exactly why the one-shot flag used to leak: the request was made, no
-	// startTransaction() followed, and nothing consumed it. startTransaction
-	// / commitTransaction / rollbackTransaction are each called once per
-	// OUTERMOST transaction, so a single bool tracks that reliably.
-	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
-	{
-	public:
-		using Wt::Dbo::backend::Sqlite3::Sqlite3;
-
-		void startTransaction() override
-		{
-			m_in_transaction = true;
-			if(m_next_is_immediate)
-			{
-				m_next_is_immediate  = false;
-				m_last_was_immediate = true;
-				executeSql("begin immediate transaction");
-				return;
-			}
-			m_last_was_immediate = false;
-			Wt::Dbo::backend::Sqlite3::startTransaction();
-		}
-
-		void commitTransaction() override
-		{
-			// Cleared before delegating, not after: if the commit throws,
-			// the transaction is over as far as this connection is
-			// concerned, and leaving the flag set would make every later
-			// call believe it was nested.
-			m_in_transaction = false;
-			Wt::Dbo::backend::Sqlite3::commitTransaction();
-		}
-
-		void rollbackTransaction() override
-		{
-			// Same ordering, and it matters more here: a BEGIN IMMEDIATE
-			// that lost the write lock throws out of startTransaction(),
-			// and the rollback Wt then issues fails too ("no transaction
-			// is active"). The flag must still come back down.
-			m_in_transaction = false;
-			Wt::Dbo::backend::Sqlite3::rollbackTransaction();
-		}
-
-		// Callers ask BEFORE opening their transaction. Returning false here
-		// is what lets change_role refuse instead of running its guard
-		// under someone else's deferred transaction.
-		bool request_immediate_next_transaction()
-		{
-			if(m_in_transaction)
-			{
-				return false;
-			}
-			m_next_is_immediate = true;
-			return true;
-		}
-
-		bool in_transaction() const { return m_in_transaction; }
-		bool pending_immediate_request() const { return m_next_is_immediate; }
-		bool last_transaction_was_immediate() const { return m_last_was_immediate; }
-
-	private:
-		bool m_next_is_immediate{false};
-		bool m_last_was_immediate{false};
-		bool m_in_transaction{false};
-	};
-
+	// like create_user — keeps the cheaper deferred BEGIN.
 	user_db::user_db(const std::string& db_path)
 	{
-		auto conn = std::make_unique<immediate_sqlite3>(db_path);
+		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
 		m_dbo.setConnection(std::move(conn));
 		m_dbo.mapClass<user_record>("auth_user");
@@ -866,7 +774,7 @@ namespace auth
 		// meaningful if nobody else can commit a conflicting role change
 		// between our read of manager_count_locked() and our write. Taking
 		// the write lock (BEGIN IMMEDIATE) up front, before any read, closes
-		// that window — see the comment on immediate_sqlite3. If a caller
+		// that window — see the comment on db::immediate_sqlite3. If a caller
 		// already holds a transaction we cannot take the write lock first,
 		// so we do not act at all — see admin_error::nested_transaction.
 		if(!m_conn->request_immediate_next_transaction())

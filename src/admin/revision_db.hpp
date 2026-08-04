@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "db/immediate_sqlite3.hpp"
 #include "db/migrator.hpp"
 #include "entity_snapshot.hpp"
 
@@ -64,9 +65,12 @@ namespace admin
 	public:
 		explicit revision_db(const std::string& db_path);
 
-		// Returns the new revision's id. revision_no is assigned per
-		// (kind, entity_id) inside the same transaction as the insert, so
-		// two concurrent saves cannot both claim the same number.
+		// Returns the new revision's id. revision_no is read-then-written
+		// under a BEGIN IMMEDIATE transaction (db::immediate_sqlite3), so two
+		// connections saving the same (kind, entity_id) at once cannot both
+		// read the same max and commit the same number: the second caller's
+		// BEGIN IMMEDIATE blocks until the first's entire transaction —
+		// read, write and commit — has finished, rather than racing it.
 		long long record(entity_kind        kind,
 		                  long long          entity_id,
 		                  const std::string& snapshot_json,
@@ -83,5 +87,10 @@ namespace admin
 
 	private:
 		Wt::Dbo::Session m_dbo;
+		// Non-owning: m_dbo owns the real connection via setConnection().
+		// Lets record() request BEGIN IMMEDIATE for just its own
+		// transaction, without changing locking behaviour for the read-only
+		// queries (history_for, recent, find_revision).
+		db::immediate_sqlite3* m_conn{nullptr};
 	};
 } // namespace admin
