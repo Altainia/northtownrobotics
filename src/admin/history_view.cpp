@@ -10,6 +10,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "paths.hpp"
 #include "widgets/form_field.hpp"
 
 namespace admin
@@ -126,19 +127,33 @@ namespace admin
 			return entity_ref{"#" + std::to_string(entity_id) + " (deleted)", false};
 		}
 
-		// The summary a revert records. Names the revision it restored, so the
-		// history reads as a chain rather than as a pile of identical rows.
+		// The summary the revision recorded before a revert carries.
+		//
+		// Worded as STATE, not as an action, and that is the whole point. The
+		// row is committed before the write is attempted — it has to be, or a
+		// revert that succeeded could go unrecorded — so it also exists after
+		// a revert that refused or rolled back. "Revert to revision 1" on such
+		// a row would have the history assert an action that did not happen,
+		// on the same screen that is simultaneously saying nothing was
+		// reverted. The content of the snapshot was always truthful; only the
+		// sentence was not.
+		//
+		// It still names the revision, so the history reads as a chain rather
+		// than as a pile of identical rows.
 		std::string revert_summary(const revision_entry& revision)
 		{
-			return "Revert to revision " + std::to_string(revision.revision_no);
+			return "State before an attempted revert to revision " + std::to_string(revision.revision_no);
 		}
 
 		// Whether `slug` is free for the entity that already holds `owner_id`
 		// to take, given every slug currently in use.
 		//
-		// This is the same scan page_editor::save() runs, re-run here because
-		// a revert is the OTHER way a slug gets written, and nothing in the
-		// schema enforces uniqueness. content_db::find_page and find_robot
+		// The uniqueness half. page_slug_usable() below adds the other two
+		// rules page_editor::save() applies; this is separate because a robot
+		// slug is subject to uniqueness but not to the page reserved list.
+		//
+		// Nothing in the schema enforces uniqueness, and a revert is the OTHER
+		// way a slug gets written. content_db::find_page and find_robot
 		// both resolve a slug through Dbo's resultValue(), which THROWS on a
 		// multi-row result rather than picking one — so a duplicate does not
 		// leave one page quietly unreachable, it takes BOTH of them down with
@@ -186,6 +201,29 @@ namespace admin
 			return out;
 		}
 
+		// All three rules page_editor::save() applies to a slug, so a revert
+		// cannot write one the editor would have refused.
+		//
+		// Uniqueness is the one that 500s two pages at once. The other two are
+		// milder but real: a slug that has SINCE become reserved leaves the
+		// page shadowed by whatever Wt's httpd now claims under that prefix —
+		// silently, with no redirect — and a slug slugify() would change
+		// cannot be carried by a URL at all, a slash above all, which makes
+		// the path parse as two segments and never reach the page.
+		bool page_slug_usable(content_db& content, const std::string& slug, long long page_id)
+		{
+			return slug_is_free(page_slugs(content), slug, page_id) && !paths::reserved_slugs().contains(slug) &&
+			       paths::slugify(slug) == slug;
+		}
+
+		// Robots live under /robots/<slug>, so the page reserved list does not
+		// apply to them — but uniqueness and sluggability both do. find_robot
+		// resolves through resultValue() exactly as find_page does.
+		bool robot_slug_usable(content_db& content, const std::string& slug, long long robot_id)
+		{
+			return slug_is_free(robot_slugs(content), slug, robot_id) && paths::slugify(slug) == slug;
+		}
+
 		// Restores a robot, sponsor or event: one row, no children.
 		//
 		// Deliberately shaped exactly like the page path below — parse, refuse
@@ -195,8 +233,18 @@ namespace admin
 		bool revert_simple_entity(const revision_entry& revision,
 		                          content_db&           content,
 		                          revision_db&          revisions,
-		                          long long             actor_id)
+		                          long long             actor_id,
+		                          revert_error*         reason)
 		{
+			const auto refuse = [reason](revert_error why)
+			{
+				if(reason != nullptr)
+				{
+					*reason = why;
+				}
+				return false;
+			};
+
 			switch(revision.kind)
 			{
 				case entity_kind::robot:
@@ -208,18 +256,20 @@ namespace admin
 						std::cerr << "admin: revision " << revision.id
 						          << " has an unreadable snapshot or names a robot that no longer exists; revert "
 						             "refused\n";
-						return false;
+						return refuse(!snapshot.has_value() ? revert_error::unreadable_snapshot
+						                                   : revert_error::entity_deleted);
 					}
 
 					// A robot slug reaches find_robot(), which resolves it
 					// through resultValue() exactly as find_page() does, so a
 					// duplicate 500s both robots rather than hiding one. See
 					// slug_is_free.
-					if(!slug_is_free(robot_slugs(content), snapshot->slug, revision.entity_id))
+					if(!robot_slug_usable(content, snapshot->slug, revision.entity_id))
 					{
-						std::cerr << "admin: revision " << revision.id << " would restore the slug '" << snapshot->slug
-						          << "', which another robot now holds; revert refused\n";
-						return false;
+						std::cerr << "admin: revision " << revision.id << " would restore the robot slug '"
+						          << snapshot->slug << "', which is taken or not a usable URL segment; revert "
+						                               "refused\n";
+						return refuse(revert_error::slug_unusable);
 					}
 
 					// The state being overwritten, recorded before it is
@@ -246,7 +296,8 @@ namespace admin
 						std::cerr << "admin: revision " << revision.id
 						          << " has an unreadable snapshot or names a sponsor that no longer exists; revert "
 						             "refused\n";
-						return false;
+						return refuse(!snapshot.has_value() ? revert_error::unreadable_snapshot
+						                                   : revert_error::entity_deleted);
 					}
 
 					revisions.record(entity_kind::sponsor,
@@ -268,7 +319,8 @@ namespace admin
 						std::cerr << "admin: revision " << revision.id
 						          << " has an unreadable snapshot or names an event that no longer exists; revert "
 						             "refused\n";
-						return false;
+						return refuse(!snapshot.has_value() ? revert_error::unreadable_snapshot
+						                                   : revert_error::entity_deleted);
 					}
 
 					revisions.record(entity_kind::event,
@@ -285,9 +337,9 @@ namespace admin
 					// Unreachable: revert_to handles pages itself and never
 					// calls this. Refusing rather than falling through keeps
 					// that true if the dispatch above is ever rearranged.
-					return false;
+					return refuse(revert_error::unknown_revision);
 			}
-			return false;
+			return refuse(revert_error::unknown_revision);
 		}
 
 		// ── The history screen ────────────────────────────────────────────────
@@ -478,14 +530,22 @@ namespace admin
 		{
 			const auto revision = m_revisions.find_revision(revision_id);
 
-			if(!revert_to(revision_id, m_content, m_revisions, m_session.user_id))
+			revert_error reason = revert_error::none;
+			if(!revert_to(revision_id, m_content, m_revisions, m_session.user_id, &reason))
 			{
 				// Deliberately not "reverted successfully" with a quiet log
 				// line. revert_to refuses exactly when restoring anyway would
 				// blank live content, so the person who pressed the button has
-				// to be told it did not happen.
-				report("Nothing was reverted. That revision's snapshot could not be read, or the content it belongs "
-				       "to no longer exists.");
+				// to be told it did not happen — and told WHICH of the five
+				// refusals they hit.
+				//
+				// The previous version named two causes for all five. A coach
+				// who hit the slug conflict — the only one reachable purely
+				// through ordinary use of the CMS — was told the snapshot was
+				// unreadable and the content was deleted, neither of which was
+				// true, while the reason they could actually have acted on went
+				// to stderr.
+				report("Nothing was reverted. " + std::string{describe(reason)});
 				build();
 				return;
 			}
@@ -504,17 +564,64 @@ namespace admin
 		}
 	} // namespace
 
-	bool revert_to(long long revision_id, content_db& content, revision_db& revisions, long long actor_id)
+	std::string_view describe(revert_error reason)
 	{
+		switch(reason)
+		{
+			case revert_error::none:
+				return "Restored.";
+			case revert_error::unknown_revision:
+				return "That change is no longer in the history, so nothing was reverted. "
+				       "Reload the page to see the current history.";
+			case revert_error::unreadable_snapshot:
+				return "That change's saved copy could not be read, so nothing was reverted. "
+				       "Reverting it would have blanked the content rather than restored it.";
+			case revert_error::entity_deleted:
+				return "That content has been deleted, so there is nothing to restore it onto. "
+				       "Deleting a page, robot, sponsor or event is permanent.";
+			case revert_error::slug_unusable:
+				// The one refusal reachable purely through ordinary use of the
+				// CMS, so it is the one that has to tell a coach what to DO.
+				return "The web address that change would restore cannot be used: other content has taken it "
+				       "since, or it is an address the site reserves. Rename that other content first, then "
+				       "revert again.";
+			case revert_error::write_failed:
+				return "The site could not save the restored content, so nothing was changed. "
+				       "Someone else may be editing at the same moment — try again in a few seconds.";
+		}
+		return "Nothing was reverted.";
+	}
+
+	bool revert_to(long long    revision_id,
+	               content_db&  content,
+	               revision_db& revisions,
+	               long long    actor_id,
+	               revert_error* reason)
+	{
+		// Set on every path, so a caller reading it after a false return is
+		// never looking at a stale value from an earlier call.
+		const auto refuse = [reason](revert_error why)
+		{
+			if(reason != nullptr)
+			{
+				*reason = why;
+			}
+			return false;
+		};
+		if(reason != nullptr)
+		{
+			*reason = revert_error::none;
+		}
+
 		const auto revision = revisions.find_revision(revision_id);
 		if(!revision.has_value())
 		{
-			return false;
+			return refuse(revert_error::unknown_revision);
 		}
 
 		if(revision->kind != entity_kind::page)
 		{
-			return revert_simple_entity(*revision, content, revisions, actor_id);
+			return revert_simple_entity(*revision, content, revisions, actor_id, reason);
 		}
 
 		const auto snapshot = page_from_json(revision->snapshot_json);
@@ -528,7 +635,7 @@ namespace admin
 			// already checks the discriminator; the only thing required here
 			// is to propagate its nullopt rather than swallow it.
 			std::cerr << "admin: revision " << revision_id << " has an unreadable snapshot; revert refused\n";
-			return false;
+			return refuse(revert_error::unreadable_snapshot);
 		}
 
 		// Snapshot the CURRENT state first, so the revert is itself revertible
@@ -541,18 +648,18 @@ namespace admin
 			// revision keyed on the old one and silently forking the history
 			// this screen exists to keep honest.
 			std::cerr << "admin: revision " << revision_id << " names a page that no longer exists; revert refused\n";
-			return false;
+			return refuse(revert_error::entity_deleted);
 		}
 
-		// The guard page_editor::save() refuses to skip, re-run because a
+		// All three slug rules page_editor::save() applies, re-run because a
 		// revert is the other way a slug gets written. Checked BEFORE the
 		// current-state revision is recorded, so a refusal leaves the history
 		// exactly as it found it.
-		if(!slug_is_free(page_slugs(content), snapshot->page.slug, revision->entity_id))
+		if(!page_slug_usable(content, snapshot->page.slug, revision->entity_id))
 		{
-			std::cerr << "admin: revision " << revision_id << " would restore the slug '" << snapshot->page.slug
-			          << "', which another page now holds; revert refused\n";
-			return false;
+			std::cerr << "admin: revision " << revision_id << " would restore the page slug '" << snapshot->page.slug
+			          << "', which is taken, reserved, or not a usable URL segment; revert refused\n";
+			return refuse(revert_error::slug_unusable);
 		}
 
 		page_snapshot current;
@@ -600,7 +707,7 @@ namespace admin
 				// whatever did land.
 				std::cerr << "admin: revision " << revision_id
 				          << " names a page that was deleted mid-revert; rolled back\n";
-				return false;
+				return refuse(revert_error::entity_deleted);
 			}
 
 			// The section SET is restored, not just each section's fields: a
@@ -642,7 +749,7 @@ namespace admin
 			// throw before any content has been touched at all.
 			std::cerr << "admin: revert of revision " << revision_id << " failed and was rolled back: " << e.what()
 			          << "\n";
-			return false;
+			return refuse(revert_error::write_failed);
 		}
 
 		return true;

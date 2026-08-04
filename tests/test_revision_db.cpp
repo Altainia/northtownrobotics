@@ -7,6 +7,7 @@
 
 #include <unistd.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -18,6 +19,7 @@
 #include "admin/history_view.hpp"
 #include "admin/revision_db.hpp"
 #include "content/content_db.hpp"
+#include "paths.hpp"
 
 namespace
 {
@@ -417,7 +419,12 @@ TEST_CASE("reverting restores the earlier content and appends a new revision")
 	const auto history = revisions.history_for(admin::entity_kind::page, p.id);
 	REQUIRE(history.size() == 2);
 	CHECK(history[0].revision_no == 2);
-	CHECK(history[0].summary.find("Revert") != std::string::npos);
+	// Worded as state, not as an action. This row is committed BEFORE the
+	// write is attempted, so it exists after a refused or rolled-back revert
+	// too — see "a refused revert does not claim in the history that it
+	// happened". Asserted exactly rather than by substring, because the whole
+	// point is which sentence it is.
+	CHECK(history[0].summary == "State before an attempted revert to revision 1");
 }
 
 TEST_CASE("the revision a revert appends holds the state it overwrote")
@@ -658,7 +665,7 @@ TEST_CASE("reverting a robot restores its fields and appends a revision")
 
 	const auto history = revisions.history_for(admin::entity_kind::robot, r.id);
 	REQUIRE(history.size() == 2);
-	CHECK(history[0].summary.find("Revert") != std::string::npos);
+	CHECK(history[0].summary == "State before an attempted revert to revision 1");
 	// The appended revision holds what the revert overwrote, so the revert is
 	// itself revertible — the same guarantee the page path gives.
 	const auto undo = admin::robot_from_json(history[0].snapshot_json);
@@ -966,4 +973,259 @@ TEST_CASE("a revert that cannot complete leaves the page whole, not blanked")
 	CHECK(content.find_page_by_id(p.id)->title == "Changed title");
 
 	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a refused revert does not claim in the history that it happened")
+{
+	// The revision recorded before a revert is committed BEFORE the write is
+	// attempted, and deliberately so: recording afterwards would risk a revert
+	// that happened and was never written down. The consequence is that a
+	// refused or rolled-back revert leaves that row behind, and the row must
+	// therefore describe STATE rather than an action — or the history asserts
+	// something that did not happen, on the same screen that is simultaneously
+	// reporting that nothing was reverted.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry a;
+	a.slug  = "frc";
+	a.title = "FRC";
+	a.id    = content.add_page(a);
+
+	admin::page_snapshot before;
+	before.page    = *content.find_page_by_id(a.id);
+	const auto rev = revisions.record(admin::entity_kind::page, a.id, admin::to_json(before), 7, "Before rename");
+
+	auto renamed = *content.find_page_by_id(a.id);
+	renamed.slug = "frc-2024";
+	content.update_page(renamed);
+
+	page_entry b;
+	b.slug  = "frc";
+	b.title = "FRC 2025";
+	b.id    = content.add_page(b);
+
+	REQUIRE_FALSE(admin::revert_to(rev, content, revisions, 7));
+
+	// This refusal happens before anything is recorded, so there is nothing
+	// to word truthfully — the strongest possible answer.
+	const auto history = revisions.history_for(admin::entity_kind::page, a.id);
+	REQUIRE(history.size() == 1);
+	CHECK(history[0].summary == "Before rename");
+}
+
+TEST_CASE("the row a rolled-back revert leaves behind describes state, not an action")
+{
+	// The refusal that CANNOT be caught before recording: the write itself
+	// fails. The row is already committed, so the only thing that can make it
+	// honest is its wording.
+	const auto db_path = unique_temp_db_path("ntr-test-revert-honest-summary");
+	std::filesystem::remove(db_path);
+
+	content_db         content{db_path.string()};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Original title";
+	p.id    = content.add_page(p);
+
+	admin::page_snapshot before;
+	before.page     = *content.find_page_by_id(p.id);
+	before.sections = content.load_sections(p.id);
+	const auto rev  = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before");
+
+	auto edited  = *content.find_page_by_id(p.id);
+	edited.title = "Changed title";
+	content.update_page(edited);
+
+	{
+		Wt::Dbo::Session blocker;
+		blocker.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		blocker.mapClass<page_record>("page");
+
+		Wt::Dbo::Transaction t_blocker{blocker};
+		auto                 row = std::make_unique<page_record>();
+		row->slug                = "blocker";
+		row->title               = "Blocker";
+		blocker.add(std::move(row));
+		blocker.flush();
+
+		admin::revert_error reason = admin::revert_error::none;
+		REQUIRE_FALSE(admin::revert_to(rev, content, revisions, 7, &reason));
+		CHECK(reason == admin::revert_error::write_failed);
+
+		t_blocker.rollback();
+	}
+
+	const auto history = revisions.history_for(admin::entity_kind::page, p.id);
+	REQUIRE(history.size() == 2);
+	// The row exists, and says what it actually is: the state as it stood when
+	// a revert was attempted. NOT "Revert to revision 1", which would have the
+	// history record an action that was rolled back.
+	CHECK(history[0].summary == "State before an attempted revert to revision 1");
+	// And its snapshot is the live state, so nothing has been lost either.
+	const auto held = admin::page_from_json(history[0].snapshot_json);
+	REQUIRE(held.has_value());
+	CHECK(held->page.title == "Changed title");
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("every refusal reports the reason that actually applies")
+{
+	// One message covering five refusals told a coach who hit the slug
+	// conflict that the snapshot was unreadable AND that the content was
+	// deleted — both false, with the reason they could have acted on going
+	// only to stderr.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry a;
+	a.slug  = "frc";
+	a.title = "FRC";
+	a.id    = content.add_page(a);
+
+	admin::revert_error reason = admin::revert_error::none;
+
+	CHECK_FALSE(admin::revert_to(9999, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::unknown_revision);
+
+	const auto corrupt = revisions.record(admin::entity_kind::page, a.id, "{not json", 7, "Corrupt");
+	CHECK_FALSE(admin::revert_to(corrupt, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::unreadable_snapshot);
+
+	// Wrong kind is the same refusal as corrupt: the snapshot cannot be read
+	// AS THIS KIND, which is the property that matters.
+	robot_entry r;
+	r.slug = "hydra";
+	r.name = "Hydra";
+	r.id   = content.add_robot(r);
+	const auto crossed = revisions.record(admin::entity_kind::page, a.id, admin::to_json(r), 7, "Wrong kind");
+	CHECK_FALSE(admin::revert_to(crossed, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::unreadable_snapshot);
+
+	// Slug taken by another page.
+	admin::page_snapshot before;
+	before.page    = *content.find_page_by_id(a.id);
+	const auto rev = revisions.record(admin::entity_kind::page, a.id, admin::to_json(before), 7, "Before rename");
+
+	auto renamed = *content.find_page_by_id(a.id);
+	renamed.slug = "frc-2024";
+	content.update_page(renamed);
+
+	page_entry b;
+	b.slug  = "frc";
+	b.title = "FRC 2025";
+	b.id    = content.add_page(b);
+
+	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::slug_unusable);
+
+	// Entity deleted.
+	content.delete_page(a.id);
+	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::entity_deleted);
+
+	// A successful revert clears it, so a caller reading the reason after a
+	// true return is never looking at a stale value.
+	const auto ok_rev =
+	  revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*content.find_robot_by_id(r.id)), 7, "Before");
+	auto touched = *content.find_robot_by_id(r.id);
+	touched.name = "Hydra II";
+	content.update_robot(touched);
+
+	reason = admin::revert_error::write_failed;
+	CHECK(admin::revert_to(ok_rev, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::none);
+}
+
+TEST_CASE("a revert cannot restore a slug that has since become reserved")
+{
+	// Milder than the uniqueness collision — this shadows the page rather than
+	// 500ing two of them — but it is the same class of bug, and it is the rule
+	// page_editor::save() applies that the first version of this guard did not
+	// copy. Wt's httpd answers under a mounted prefix before the request
+	// reaches the application, silently and with no redirect.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	const auto reserved = paths::reserved_slugs();
+	REQUIRE_FALSE(reserved.empty());
+	const auto taken = *reserved.begin();
+
+	// Seeded straight into the database, exactly as a slug that was legal when
+	// it was written and became reserved when a new prefix was mounted.
+	page_entry p;
+	p.slug  = taken;
+	p.title = "Old page";
+	p.id    = content.add_page(p);
+
+	admin::page_snapshot before;
+	before.page    = *content.find_page_by_id(p.id);
+	const auto rev = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before");
+
+	auto renamed = *content.find_page_by_id(p.id);
+	renamed.slug = "old-page";
+	content.update_page(renamed);
+
+	admin::revert_error reason = admin::revert_error::none;
+	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::slug_unusable);
+	CHECK(content.find_page_by_id(p.id)->slug == "old-page");
+}
+
+TEST_CASE("a revert cannot restore a slug no URL can carry")
+{
+	// A slash above all: the path would parse as two segments and never reach
+	// the page. The third rule page_editor::save() applies.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc/2024";
+	p.title = "FRC";
+	p.id    = content.add_page(p);
+
+	admin::page_snapshot before;
+	before.page    = *content.find_page_by_id(p.id);
+	const auto rev = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before");
+
+	auto renamed = *content.find_page_by_id(p.id);
+	renamed.slug = "frc-2024";
+	content.update_page(renamed);
+
+	admin::revert_error reason = admin::revert_error::none;
+	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7, &reason));
+	CHECK(reason == admin::revert_error::slug_unusable);
+	CHECK(content.find_page_by_id(p.id)->slug == "frc-2024");
+}
+
+TEST_CASE("each refusal reason has its own sentence and none of them is empty")
+{
+	// describe() is what the screen puts in front of a coach. A reason that
+	// fell through to a shared default would put the whole finding back.
+	const std::array<admin::revert_error, 5> refusals{admin::revert_error::unknown_revision,
+	                                                  admin::revert_error::unreadable_snapshot,
+	                                                  admin::revert_error::entity_deleted,
+	                                                  admin::revert_error::slug_unusable,
+	                                                  admin::revert_error::write_failed};
+
+	std::set<std::string> seen;
+	for(const auto reason: refusals)
+	{
+		const std::string sentence{admin::describe(reason)};
+		INFO("reason " << static_cast<int>(reason) << ": " << sentence);
+		CHECK_FALSE(sentence.empty());
+		CHECK(seen.insert(sentence).second);
+	}
+
+	// The one reachable purely through ordinary use of the CMS is the one that
+	// has to say what to DO about it.
+	const std::string slug_message{admin::describe(admin::revert_error::slug_unusable)};
+	CHECK(slug_message.find("web address") != std::string::npos);
+	CHECK(slug_message.find("Rename") != std::string::npos);
+	// And it must not repeat what the old single message wrongly claimed.
+	CHECK(slug_message.find("deleted") == std::string::npos);
+	CHECK(slug_message.find("could not be read") == std::string::npos);
 }

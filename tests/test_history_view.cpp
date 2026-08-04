@@ -89,7 +89,7 @@ TEST_CASE("pressing Revert restores the page and appends a revision")
 	// there, and the revert added one of its own.
 	const auto history = fx.revisions.history_for(admin::entity_kind::page, target.page_id);
 	REQUIRE(history.size() == 2);
-	CHECK(history[0].summary.find("Revert") != std::string::npos);
+	CHECK(history[0].summary == "State before an attempted revert to revision 1");
 }
 
 TEST_CASE("a revert through the screen is credited to the signed-in administrator")
@@ -437,4 +437,75 @@ TEST_CASE("render_admin_screen answers on the history path")
 
 	// Exact match only, as everywhere else under /admin.
 	CHECK(admin::render_admin_screen("/admin/history/1", ctx) == nullptr);
+}
+
+TEST_CASE("the screen shows the reason a revert refused, not a generic guess")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+
+	page_entry a;
+	a.slug  = "frc";
+	a.title = "FRC";
+	a.id    = fx.content.add_page(a);
+
+	admin::page_snapshot before;
+	before.page    = *fx.content.find_page_by_id(a.id);
+	const auto rev = fx.revisions.record(admin::entity_kind::page, a.id, admin::to_json(before), 7, "Before rename");
+
+	// The four-step sequence, every step of it something the CMS permits.
+	auto renamed = *fx.content.find_page_by_id(a.id);
+	renamed.slug = "frc-2024";
+	fx.content.update_page(renamed);
+
+	page_entry b;
+	b.slug  = "frc";
+	b.title = "FRC 2025";
+	b.id    = fx.content.add_page(b);
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+	click(*view, "revert-" + std::to_string(rev));
+
+	const auto message = text_of(*view, "history-summary");
+	INFO("message: " << message);
+
+	CHECK(message.find("Nothing was reverted") != std::string::npos);
+	// The reason, and something to do about it. This is the refusal reachable
+	// purely through ordinary use, so it is the one a coach must be able to act
+	// on rather than read about in stderr.
+	CHECK(message.find("web address") != std::string::npos);
+	CHECK(message.find("Rename") != std::string::npos);
+
+	// And NOT the two things the old single message claimed, both false here.
+	CHECK(message.find("could not be read") == std::string::npos);
+	CHECK(message.find("deleted") == std::string::npos);
+
+	// Nothing written, and the history not touched.
+	CHECK(fx.content.find_page_by_id(a.id)->slug == "frc-2024");
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, a.id).size() == 1);
+}
+
+TEST_CASE("a deleted entity's refusal says deletion is permanent, not that the snapshot is broken")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     target = make_edited_page(fx, 7);
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+	REQUIRE(render(*view).find("revert-" + std::to_string(target.revision_id)) != std::string::npos);
+
+	fx.content.delete_page(target.page_id);
+	click(*view, "revert-" + std::to_string(target.revision_id));
+
+	const auto message = text_of(*view, "history-summary");
+	INFO("message: " << message);
+	CHECK(message.find("deleted") != std::string::npos);
+	CHECK(message.find("permanent") != std::string::npos);
+	CHECK(message.find("could not be read") == std::string::npos);
 }
