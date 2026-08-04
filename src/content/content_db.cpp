@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <stdexcept>
 
 #include "db/migrator.hpp"
 
@@ -617,4 +618,73 @@ std::vector<std::string> content_db::referenced_asset_keys()
 	std::sort(keys.begin(), keys.end());
 	keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
 	return keys;
+}
+
+// ── transaction_scope ─────────────────────────────────────────────────────────
+
+bool content_db::in_transaction() const
+{
+	return m_scope_open;
+}
+
+std::unique_ptr<Wt::Dbo::Transaction> content_db::transaction_scope::open_on(content_db& db)
+{
+	// Refused here, before any Wt::Dbo::Transaction exists. Wt's
+	// Transaction::commit() returns false WITHOUT committing and without
+	// clearing active_ when transactionCount_ > 1, so an inner scope's
+	// commit() is a no-op that still reports success to its caller — and this
+	// class's destructor would then roll back, taking the OUTER scope's entire
+	// transaction with it, silently. Same refusal, and the same reasoning, as
+	// auth::user_db::transaction_scope.
+	if(db.m_scope_open)
+	{
+		throw std::logic_error{"content: a transaction_scope is already open on this content_db; "
+		                       "transaction_scope does not nest"};
+	}
+
+	auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
+	// Forced open immediately. Wt::Dbo opens the backend transaction lazily,
+	// on the first statement, so a freshly constructed Transaction has not
+	// reached the connection yet — and a scope that was opened but never used
+	// would then have nothing to roll back, making "destroyed without commit"
+	// mean something different depending on whether any query ran.
+	transaction->connection();
+
+	db.m_scope_open = true;
+	return transaction;
+}
+
+content_db::transaction_scope::transaction_scope(content_db& db): m_db{db}, m_transaction{open_on(db)} {}
+
+content_db::transaction_scope::~transaction_scope()
+{
+	// Rolled back, not left to Wt. Wt::Dbo::Transaction's destructor COMMITS
+	// an uncommitted transaction unless an exception is in flight, so a scope
+	// whose owner returned early — or decided not to commit — would silently
+	// persist its partial work. That is the entire failure this class exists
+	// to prevent, so it must not be the default here.
+	//
+	// rollback() on an already-committed transaction is a no-op
+	// (Transaction::rollback() checks isActive()), so this is safe after
+	// commit() too. It is unconditionally safe only because open_on() refuses
+	// to nest: for an INNER transaction, commit() leaves active_ set and this
+	// rollback would tear down the outer one. There is no inner one to be.
+	m_transaction->rollback();
+
+	// The database has been rolled back; this session has not. Wt::Dbo caches
+	// every object it has loaded, and a row that was removed inside the scope
+	// stays cached in its removed state — so the next query maps the restored
+	// database row back onto the dead cached object and drops it from the
+	// result. Measured on a file-backed database: after an abandoned scope
+	// that deleted a section, an INDEPENDENT connection saw the section (the
+	// rollback worked) while this one saw none. Without this call the scope
+	// would look like it had committed, from the only connection that matters.
+	m_db.m_dbo.rereadAll();
+
+	m_db.m_scope_open = false;
+}
+
+void content_db::transaction_scope::commit()
+{
+	m_transaction->commit();
 }

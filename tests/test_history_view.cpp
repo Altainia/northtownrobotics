@@ -165,17 +165,24 @@ TEST_CASE("pressing Revert on a corrupt revision reports and writes nothing")
 	CHECK(message.find("Nothing was reverted") != std::string::npos);
 }
 
-TEST_CASE("pressing Revert on a revision whose page is gone reports and writes nothing")
+TEST_CASE("a page deleted after the screen rendered is refused, not written")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
 	const auto     target = make_edited_page(fx, 7);
-	fx.content.delete_page(target.page_id);
 
+	// Rendered while the page still exists, so the row really does carry a
+	// Revert button — then deleted underneath it, by another coach or another
+	// tab. Suppressing the button at render time cannot cover this: the handler
+	// keeps its own refusal because the screen's view of the world is always
+	// one action out of date.
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
+	REQUIRE(render(*view).find("revert-" + std::to_string(target.revision_id)) != std::string::npos);
+
+	fx.content.delete_page(target.page_id);
 	click(*view, "revert-" + std::to_string(target.revision_id));
 
 	CHECK_FALSE(fx.content.find_page_by_id(target.page_id).has_value());
@@ -286,7 +293,7 @@ TEST_CASE("a revision by a removed account renders as (deleted user)")
 	CHECK(html.find("Changed title") != std::string::npos);
 }
 
-TEST_CASE("a revision whose entity was deleted stays listed and says so")
+TEST_CASE("a revision whose entity was deleted stays listed but offers no Revert")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -301,14 +308,26 @@ TEST_CASE("a revision whose entity was deleted stays listed and says so")
 
 	// The row cannot simply vanish: history is append-only, and a coach
 	// looking for "what happened to that page" is looking for exactly this
-	// row. Saying "deleted" is what explains why its Revert button refuses.
+	// row.
 	//
 	// The id is spelled out rather than looking for the bare word "deleted":
 	// this revision's actor does not exist either, so its Who cell already
-	// says "(deleted user)" and a bare search would pass with the entity
-	// column left blank.
+	// says "(deleted user)" and a bare search passes with the entity column
+	// left blank. Measured, not assumed — with entity_label's fallback mutated
+	// to return "", the bare-word form stayed green and this one failed.
 	CHECK(html.find("#" + std::to_string(target.page_id) + " (deleted)") != std::string::npos);
-	CHECK(html.find("revert-" + std::to_string(target.revision_id)) != std::string::npos);
+	CHECK(html.find("Changed title") != std::string::npos);
+
+	// But NO button. revert_to refuses a revision whose page is gone —
+	// add_page would issue a new id and orphan every revision keyed on the old
+	// one — and a control that always answers "nothing was reverted" teaches a
+	// coach to distrust the ones that work.
+	CHECK(html.find("revert-" + std::to_string(target.revision_id)) == std::string::npos);
+	CHECK(html.find("Deleted — cannot be restored") != std::string::npos);
+
+	// And the intro says so up front, rather than leaving it to be discovered
+	// by pressing something.
+	CHECK(html.find("cannot be reverted") != std::string::npos);
 }
 
 TEST_CASE("an empty history says so rather than rendering a headings-only table")

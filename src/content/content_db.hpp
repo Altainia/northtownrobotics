@@ -1,8 +1,10 @@
 #pragma once
 
 #include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -85,6 +87,77 @@ public:
 	// a past event must stay editable after it passes.
 	std::vector<event_entry> load_events_all();
 
+	// ── Composing several writes into one ─────────────────────────────────
+	// Spans a single transaction across several of the calls above, for a
+	// caller whose work is not safe to interrupt half-way.
+	//
+	// admin::revert_to is the reason it exists. Restoring a page's section
+	// SET means deleting every section and re-adding the snapshot's, and
+	// between those two loops the page has ZERO sections. As five separate
+	// transactions, a throw, a crash or a lock error in that window leaves a
+	// blanked page — precisely the outcome content history exists to prevent,
+	// with the revert's own revision already recorded as if it had worked.
+	// No other write path opens a window that wide: page_editor::save
+	// updates sections in place and never empties the page.
+	//
+	// Wt::Dbo nests Transaction objects on one session and only the outermost
+	// one commits, so every method above keeps its own transaction and needs
+	// no change to participate.
+	//
+	// Two things about it are not what a reader of Wt::Dbo::Transaction would
+	// assume. Both match auth::user_db::transaction_scope, which is the
+	// precedent and carries the longer account:
+	//
+	//  1. Destroying a scope WITHOUT calling commit() rolls back. This
+	//     inverts Wt::Dbo::Transaction, whose destructor commits unless an
+	//     exception is in flight — a scope whose owner returned early would
+	//     otherwise persist exactly the partial work it was opened to
+	//     prevent.
+	//  2. Scopes do NOT nest: the constructor throws std::logic_error if one
+	//     is already open on this content_db. Wt's Transaction::commit() is a
+	//     no-op for an inner transaction and leaves it active, so an inner
+	//     scope's destructor would roll the OUTER scope's work back after its
+	//     own commit() had already reported success to its caller.
+	//
+	// Unlike user_db's, this connection is a plain Sqlite3 rather than a
+	// db::immediate_sqlite3, so there is no write lock to take up front and
+	// no nested_transaction refusal for callers to handle. It also means a
+	// scope holds SQLite's write lock from its first write until commit, so
+	// callers must keep one short and must not perform work on ANOTHER
+	// connection to the same file inside one — see admin::revert_to, which
+	// records its revision before opening a scope for that reason.
+	class transaction_scope
+	{
+	public:
+		// Throws std::logic_error if db.in_transaction() is already true.
+		explicit transaction_scope(content_db& db);
+		~transaction_scope();
+		transaction_scope(const transaction_scope&)            = delete;
+		transaction_scope& operator=(const transaction_scope&) = delete;
+
+		void commit();
+
+	private:
+		// Runs before m_transaction exists, so the nesting refusal can throw
+		// without a half-built Wt::Dbo::Transaction destructing on the way out
+		// and tearing down the caller's transaction — the exact damage the
+		// refusal prevents.
+		static std::unique_ptr<Wt::Dbo::Transaction> open_on(content_db& db);
+
+		content_db&                           m_db;
+		std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
+	};
+
+	// Whether a transaction_scope is currently open on this content_db.
+	bool in_transaction() const;
+
 private:
 	Wt::Dbo::Session m_dbo;
+	// Tracked here rather than asked of the connection, because this is a
+	// plain Sqlite3 with no in_transaction() of its own — and because the
+	// question transaction_scope actually needs answered is "is another SCOPE
+	// open", not "is any transaction open". Every method above opens and
+	// closes its own transaction within the call, so those must not read as
+	// nesting.
+	bool             m_scope_open{false};
 };

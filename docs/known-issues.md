@@ -137,6 +137,17 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 
 Small, none urgent, roughly in order of how likely they are to matter.
 
+- **A deleted page, robot, sponsor or event cannot be un-deleted, and content history cannot
+  do it for you.** Every editor records a snapshot before it deletes — `page_editor.cpp` calls
+  that "the last chance to record what the page was" — but `admin::revert_to` refuses any
+  revision whose entity no longer exists, so those particular snapshots are the one kind that
+  can never be restored. The refusal is correct rather than lazy: `content_db::add_page`
+  issues a NEW id, so restoring under one would orphan every revision keyed on the old id and
+  silently fork the history the screen exists to keep honest. Undoing it properly needs an
+  insert-with-a-given-id on `content_db`, which is a change to that class's surface and not
+  something to smuggle into a revert. Until then: `/admin/history` renders such rows with
+  `#<id> (deleted)` and NO Revert button, and says so in its intro. **Deleting content is
+  permanent. Everything else is recoverable.**
 - **The reserved-slug list is hand-maintained and has already drifted once.**
   `seed_loader.cpp` reserves `{media_prefix, claim_prefix, robots, css, js, fonts,
   wt-resources}` to stop a page slug colliding with a path Wt's httpd claims. The media and

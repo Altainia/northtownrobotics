@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <stdexcept>
 #include <string>
 
 #include "content/content_db.hpp"
@@ -254,4 +255,151 @@ TEST_CASE("load_events_all retains past events")
 	REQUIRE(all.size() == 2);
 	CHECK(all[0].title == "2030 Kickoff");
 	CHECK(all[1].title == "2024 Regional");
+}
+
+// ── transaction_scope ─────────────────────────────────────────────────────────
+//
+// admin::revert_to is the reason it exists: restoring a page's section SET
+// means deleting every section before re-adding them, and between those loops
+// the page has zero sections. These pin the scope's own contract.
+
+TEST_CASE("a transaction_scope that commits keeps every write in it")
+{
+	content_db db{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "FRC";
+	p.id    = db.add_page(p);
+
+	section_entry s;
+	s.page_id = p.id;
+	s.ordinal = 1;
+	s.type    = "text";
+	const auto section_id = db.add_section(s);
+
+	{
+		content_db::transaction_scope scope{db};
+		db.delete_section(section_id);
+
+		section_entry replacement;
+		replacement.page_id = p.id;
+		replacement.ordinal = 1;
+		replacement.type    = "gallery";
+		db.add_section(replacement);
+
+		scope.commit();
+	}
+
+	const auto sections = db.load_sections(p.id);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections[0].type == "gallery");
+}
+
+TEST_CASE("a transaction_scope destroyed without commit rolls every write back")
+{
+	// This is the half that inverts Wt::Dbo::Transaction, whose destructor
+	// COMMITS unless an exception is in flight. Without the rollback in the
+	// destructor, a revert that bailed out half-way would persist exactly the
+	// blanked page it bailed out to avoid.
+	content_db db{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "FRC";
+	p.id    = db.add_page(p);
+
+	section_entry first;
+	first.page_id = p.id;
+	first.ordinal = 1;
+	first.type    = "text";
+	db.add_section(first);
+
+	section_entry second;
+	second.page_id = p.id;
+	second.ordinal = 2;
+	second.type    = "text";
+	db.add_section(second);
+
+	{
+		content_db::transaction_scope scope{db};
+		for(const auto& existing: db.load_sections(p.id))
+		{
+			db.delete_section(existing.id);
+		}
+		// Mid-revert, the page is empty — the window the scope exists to keep
+		// invisible to everyone else.
+		REQUIRE(db.load_sections(p.id).empty());
+
+		// Left without commit(), as an early return or a throw would.
+	}
+
+	// Both sections back. The empty state was never committed.
+	CHECK(db.load_sections(p.id).size() == 2);
+}
+
+TEST_CASE("a transaction_scope rolls back when an exception unwinds it")
+{
+	content_db db{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "FRC";
+	p.id    = db.add_page(p);
+
+	section_entry s;
+	s.page_id = p.id;
+	s.ordinal = 1;
+	s.type    = "text";
+	db.add_section(s);
+
+	try
+	{
+		content_db::transaction_scope scope{db};
+		for(const auto& existing: db.load_sections(p.id))
+		{
+			db.delete_section(existing.id);
+		}
+		throw std::runtime_error{"mid-revert failure"};
+	}
+	catch(const std::runtime_error&)
+	{
+	}
+
+	CHECK(db.load_sections(p.id).size() == 1);
+}
+
+TEST_CASE("transaction_scopes do not nest")
+{
+	// Wt's Transaction::commit() is a no-op for an inner transaction and
+	// leaves it active, so an inner scope's destructor would roll the OUTER
+	// scope's work back after its own commit() had already reported success.
+	// Refusing is what keeps the destructor's unconditional rollback safe.
+	content_db db{":memory:"};
+
+	CHECK_FALSE(db.in_transaction());
+	{
+		content_db::transaction_scope scope{db};
+		CHECK(db.in_transaction());
+		CHECK_THROWS_AS(content_db::transaction_scope{db}, std::logic_error);
+	}
+	// And the flag comes back down, so the next scope is not mistaken for a
+	// nested one.
+	CHECK_FALSE(db.in_transaction());
+	CHECK_NOTHROW(content_db::transaction_scope{db});
+}
+
+TEST_CASE("an ordinary content_db call does not read as an open scope")
+{
+	// Every method opens and closes its own transaction within the call. If
+	// those counted, the first scope after any write at all would throw.
+	content_db db{":memory:"};
+
+	page_entry p;
+	p.slug = "frc";
+	p.id   = db.add_page(p);
+	db.load_pages(false);
+
+	CHECK_FALSE(db.in_transaction());
+	CHECK_NOTHROW(content_db::transaction_scope{db});
 }

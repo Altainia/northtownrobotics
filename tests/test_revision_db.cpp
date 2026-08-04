@@ -774,3 +774,196 @@ TEST_CASE("a corrupt snapshot is refused for every kind, not only pages")
 	CHECK(revisions.history_for(admin::entity_kind::sponsor, s.id).size() == 1);
 	CHECK(revisions.history_for(admin::entity_kind::event, e.id).size() == 1);
 }
+
+TEST_CASE("reverting to a slug another page has since taken is refused")
+{
+	// Nothing in the schema enforces slug uniqueness, and content_db::find_page
+	// resolves a slug through Dbo's resultValue(), which THROWS on a multi-row
+	// result. A duplicate therefore does not hide one page — it 500s BOTH, and
+	// /admin/pages/<slug> with them, so the CMS cannot be used to undo it.
+	//
+	// page_editor::save() refuses a duplicate for exactly this reason. A revert
+	// is the other way a slug gets written, and every step below is permitted
+	// by the UI.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry a;
+	a.slug  = "frc";
+	a.title = "FRC";
+	a.id    = content.add_page(a);
+
+	// A revision snapshots page A while it still holds 'frc'.
+	admin::page_snapshot before;
+	before.page    = *content.find_page_by_id(a.id);
+	const auto rev = revisions.record(admin::entity_kind::page, a.id, admin::to_json(before), 7, "Before rename");
+
+	// The coach renames A, freeing the slug...
+	auto renamed = *content.find_page_by_id(a.id);
+	renamed.slug = "frc-2024";
+	content.update_page(renamed);
+
+	// ...and creates page B on it.
+	page_entry b;
+	b.slug  = "frc";
+	b.title = "FRC 2025";
+	b.id    = content.add_page(b);
+
+	// Reverting A now would put two pages on 'frc'.
+	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7));
+
+	CHECK(content.find_page_by_id(a.id)->slug == "frc-2024");
+	CHECK(content.find_page_by_id(b.id)->slug == "frc");
+	// Refused before anything was recorded, so the history is untouched too.
+	CHECK(revisions.history_for(admin::entity_kind::page, a.id).size() == 1);
+
+	// find_page() is the call that would throw. Exercised directly, because
+	// "two rows share a slug" is only a bug through what it does to this.
+	CHECK(content.find_page("frc").has_value());
+	CHECK(content.find_page("frc-2024").has_value());
+}
+
+TEST_CASE("a page may always be reverted to the slug it already holds")
+{
+	// The other half of the guard: the scan must exclude the page being
+	// reverted, or an ordinary revert of a page whose slug never changed would
+	// see the page's own row and refuse.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Original title";
+	p.id    = content.add_page(p);
+
+	admin::page_snapshot before;
+	before.page    = *content.find_page_by_id(p.id);
+	const auto rev = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before");
+
+	auto edited  = *content.find_page_by_id(p.id);
+	edited.title = "Changed title";
+	content.update_page(edited);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+	CHECK(content.find_page_by_id(p.id)->title == "Original title");
+	CHECK(content.find_page_by_id(p.id)->slug == "frc");
+}
+
+TEST_CASE("reverting to a slug another robot has since taken is refused")
+{
+	// content_db::find_robot resolves through resultValue() exactly as
+	// find_page does, so a duplicate robot slug 500s /robots/<slug> for both.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	robot_entry a;
+	a.slug = "hydra";
+	a.name = "Hydra";
+	a.year = 2024;
+	a.id   = content.add_robot(a);
+
+	const auto rev =
+	  revisions.record(admin::entity_kind::robot, a.id, admin::to_json(*content.find_robot_by_id(a.id)), 7, "Before");
+
+	auto renamed = *content.find_robot_by_id(a.id);
+	renamed.slug = "hydra-2024";
+	content.update_robot(renamed);
+
+	robot_entry b;
+	b.slug = "hydra";
+	b.name = "Hydra II";
+	b.year = 2025;
+	b.id   = content.add_robot(b);
+
+	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7));
+
+	CHECK(content.find_robot_by_id(a.id)->slug == "hydra-2024");
+	CHECK(content.find_robot_by_id(b.id)->slug == "hydra");
+	CHECK(revisions.history_for(admin::entity_kind::robot, a.id).size() == 1);
+	CHECK(content.find_robot("hydra").has_value());
+}
+
+TEST_CASE("a revert that cannot complete leaves the page whole, not blanked")
+{
+	// The window this test exists for: revert_to deletes every section before
+	// re-adding the snapshot's, and between those two loops the page has ZERO
+	// sections. As separate transactions, anything that throws in that gap —
+	// a crash, a backend error, another connection holding the write lock —
+	// leaves a blanked page, with the revert's own revision already recorded
+	// as though it had worked.
+	//
+	// Reproduced the way it actually happens in production: a SECOND
+	// connection to the same file holds the write lock for longer than the
+	// busy timeout, so the writes inside revert_to fail. Same technique as
+	// this file's lock-ordering test and test_user_db's demotion race —
+	// ":memory:" is private to one connection and cannot reproduce it.
+	const auto db_path = unique_temp_db_path("ntr-test-revert-rollback");
+	std::filesystem::remove(db_path);
+
+	// Deliberately NOT the same file. revision_db takes BEGIN IMMEDIATE, so
+	// sharing the file would have record() throw on the blocker's lock before
+	// any content was touched — which is a refusal worth having, but not the
+	// window this test is about. Split, record() succeeds and the failure
+	// lands where the page is mid-way through being rebuilt.
+	content_db         content{db_path.string()};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Original title";
+	p.id    = content.add_page(p);
+
+	section_entry first;
+	first.page_id = p.id;
+	first.ordinal = 1;
+	first.type    = "text";
+	first.body    = "First.";
+	content.add_section(first);
+
+	section_entry second;
+	second.page_id = p.id;
+	second.ordinal = 2;
+	second.type    = "text";
+	second.body    = "Second.";
+	content.add_section(second);
+
+	admin::page_snapshot before;
+	before.page     = *content.find_page_by_id(p.id);
+	before.sections = content.load_sections(p.id);
+	const auto rev  = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before");
+
+	auto edited  = *content.find_page_by_id(p.id);
+	edited.title = "Changed title";
+	content.update_page(edited);
+
+	{
+		// The blocker: an independent connection that takes SQLite's write
+		// lock and holds it. flush() issues the INSERT now and leaves the
+		// transaction open, so the lock is genuinely held.
+		Wt::Dbo::Session blocker;
+		blocker.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		blocker.mapClass<page_record>("page");
+
+		Wt::Dbo::Transaction t_blocker{blocker};
+		auto                 row = std::make_unique<page_record>();
+		row->slug                = "blocker";
+		row->title               = "Blocker";
+		blocker.add(std::move(row));
+		blocker.flush();
+
+		// revert_to must not let the resulting error escape into a Wt event
+		// handler, and must not report success.
+		CHECK_FALSE(admin::revert_to(rev, content, revisions, 7));
+
+		t_blocker.rollback();
+	}
+
+	// The property. Whatever failed, the page still has BOTH its sections and
+	// its title — not zero sections, which is what an unscoped revert would
+	// have left behind.
+	const auto sections = content.load_sections(p.id);
+	CHECK(sections.size() == 2);
+	CHECK(content.find_page_by_id(p.id)->title == "Changed title");
+
+	std::filesystem::remove(db_path);
+}
