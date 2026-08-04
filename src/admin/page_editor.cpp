@@ -68,10 +68,13 @@ namespace admin
 			return published ? "Published" : "Draft";
 		}
 
-		// Index into content::section_types for a stored type id. Falls back to
-		// the first entry so an unrecognised type — one written before a
-		// renderer was removed, say — still opens in the editor rather than
-		// making the page uneditable.
+		// Index into content::section_types for a stored type id, or npos.
+		//
+		// Deliberately NOT falling back to index 0. An earlier version did, and
+		// because the picker's index is what save() writes back, editing a page
+		// for any reason at all silently rewrote every unrecognised section to
+		// "hero" — the coach need never have touched that section. See
+		// build_sections() for what an unrecognised type gets instead.
 		std::size_t type_index(const std::string& id)
 		{
 			for(std::size_t i = 0; i < content::section_types.size(); ++i)
@@ -81,7 +84,7 @@ namespace admin
 					return i;
 				}
 			}
-			return 0;
+			return std::string::npos;
 		}
 
 		void set_plain_text(Wt::WText* text, const std::string& value)
@@ -277,7 +280,12 @@ namespace admin
 			// field is empty".
 			struct section_form
 			{
-				long long  id{0};
+				long long id{0};
+				// False when the stored type is not in the registry. The picker
+				// then carries an extra "keep it" entry at index 0, and save()
+				// shifts by one and writes nothing when that entry is still
+				// selected.
+				bool       type_known{true};
 				form_field ordinal;
 				form_field type;
 				form_field heading;
@@ -447,13 +455,17 @@ namespace admin
 
 			for(const auto& section: sections)
 			{
-				const auto* const info = content::find_section_type(section.type);
-				// An unrecognised type still gets a block, with the picker
-				// defaulted to the first known type, so the only way out of a
-				// bad value is not "edit the database by hand".
-				const auto& type_info = info != nullptr ? *info : content::section_types.front();
+				const auto* const info  = content::find_section_type(section.type);
+				const auto        known = type_index(section.type);
 
-				const auto prefix = "section-" + std::to_string(section.ordinal);
+				// Keyed on the row id, not on the ordinal. The ordinal is what a
+				// coach types into the reorder field, so ordinal-keyed ids move
+				// from one section to another on every reorder — which would
+				// leave an e2e selector, or a <label for>, quietly addressing a
+				// different section than the one it was written against. Two
+				// sections briefly sharing an ordinal would also emit two
+				// elements with the same id.
+				const auto prefix = "section-" + std::to_string(section.id);
 
 				auto* const block = parent->addNew<Wt::WContainerWidget>();
 				block->setHtmlTagName("section");
@@ -463,7 +475,8 @@ namespace admin
 				block_heading->setHtmlTagName("h4");
 				block_heading->setInline(false);
 				set_plain_text(block_heading,
-				               "Section " + std::to_string(section.ordinal) + " — " + std::string{type_info.label});
+				               "Section " + std::to_string(section.ordinal) + " — " +
+				                 (info != nullptr ? std::string{info->label} : "type not recognised"));
 
 				section_form fields;
 				fields.id = section.id;
@@ -474,6 +487,32 @@ namespace admin
 				fields.ordinal.control->setValueText(std::to_string(section.ordinal));
 
 				auto picker = std::make_unique<Wt::WComboBox>();
+				if(info == nullptr)
+				{
+					// The picker's index is what save() writes back, so a type
+					// this build does not know cannot simply be shown as the
+					// first entry: editing the page title alone would then
+					// rewrite the section to "hero", untouched and unasked.
+					// This entry is index 0, is what the picker starts on, and
+					// save() treats it as "leave the type alone".
+					//
+					// Reachable through ordinary use, not just registry churn:
+					// seed_loader.cpp rejects only an EMPTY type and never
+					// consults the registry, so a typo in content/*.json seeds
+					// an unknown type — and tier-1 content seeds only once, so
+					// correcting the JSON afterwards changes nothing.
+					picker->addItem("Keep unrecognised type (" + section.type + ")");
+
+					auto* const notice = block->addNew<Wt::WText>();
+					notice->setHtmlTagName("p");
+					notice->setInline(false);
+					notice->setStyleClass("field-help section-unknown-type");
+					set_plain_text(notice,
+					               "This section's type, '" + section.type +
+					                 "', is not one this site can render, so the section shows nothing on the page. "
+					                 "Its type is left alone unless you choose a different one below.");
+				}
+
 				// Straight off the registry, so a type added there is
 				// selectable here without touching this file — which is the
 				// point of having a registry rather than a chain of string
@@ -482,28 +521,39 @@ namespace admin
 				{
 					picker->addItem(std::string{option.label});
 				}
-				picker->setCurrentIndex(static_cast<int>(type_index(section.type)));
-				fields.type = add_form_field(block, prefix + "-type", "Type", std::move(picker), true);
+				// An unrecognised type puts its own entry at index 0 and starts
+				// there; save() undoes the offset.
+				picker->setCurrentIndex(info != nullptr ? static_cast<int>(known) : 0);
+				fields.type       = add_form_field(block, prefix + "-type", "Type", std::move(picker), true);
+				fields.type_known = info != nullptr;
 
 				// Only the fields this type actually edits. A staff section
 				// offered a body field invites a coach to type copy that
 				// appears nowhere: staff renders from the media store and never
 				// reads Section.body.
-				if(content::uses_field(type_info, content::section_field::heading))
+				//
+				// An unrecognised type renders none of them: nothing knows which
+				// columns it reads, and the stored values are left untouched
+				// rather than guessed at. Choosing a real type and saving brings
+				// that type's fields back, with the stored heading and body
+				// still in place.
+				const auto& type_info = info != nullptr ? *info : content::section_types.front();
+
+				if(info != nullptr && content::uses_field(type_info, content::section_field::heading))
 				{
 					fields.heading =
 					  add_form_field(block, prefix + "-heading", "Heading", std::make_unique<Wt::WLineEdit>(), false);
 					fields.heading.control->setValueText(Wt::WString::fromUTF8(section.heading));
 				}
 
-				if(content::uses_field(type_info, content::section_field::body))
+				if(info != nullptr && content::uses_field(type_info, content::section_field::body))
 				{
 					fields.body =
 					  add_form_field(block, prefix + "-body", "Body", std::make_unique<Wt::WTextArea>(), false);
 					fields.body.control->setValueText(Wt::WString::fromUTF8(section.body));
 				}
 
-				if(content::uses_field(type_info, content::section_field::asset_key))
+				if(info != nullptr && content::uses_field(type_info, content::section_field::asset_key))
 				{
 					// The label comes from the registry, not from the column
 					// name. `gallery` overloads asset_key to name an ALBUM,
@@ -599,9 +649,11 @@ namespace admin
 			}
 
 			// Nothing in the schema enforces slug uniqueness, and find_page()
-			// returns whichever row the query reaches first: a duplicate makes
-			// one of the two pages permanently unreachable, with no error
-			// anywhere.
+			// resolves a slug through Dbo's resultValue(), which THROWS on a
+			// multi-row result rather than picking one. A duplicate does not
+			// leave one page quietly unreachable — it takes BOTH of them down
+			// with a 500, and the only way back is an edit to a database this
+			// UI would also refuse to open.
 			for(const auto& other: m_content.load_pages(false))
 			{
 				if(other.id != m_page_id && other.slug == slug)
@@ -665,8 +717,17 @@ namespace admin
 				entry.page_id = m_page_id;
 				entry.ordinal = parse_int(fields.ordinal.control->valueText().toUTF8(), entry.ordinal);
 
-				const auto index = dynamic_cast<Wt::WComboBox*>(fields.type.control)->currentIndex();
-				entry.type       = std::string{content::section_types.at(static_cast<std::size_t>(index < 0 ? 0 : index)).id};
+				// An unrecognised type's picker carries its own "keep it" entry
+				// at index 0, so a registry index here is one lower. Leaving the
+				// selection there writes no type at all — which is the whole
+				// point: a page edited for an unrelated reason must not silently
+				// rewrite a section this build happens not to recognise.
+				const auto index  = dynamic_cast<Wt::WComboBox*>(fields.type.control)->currentIndex();
+				const auto chosen = fields.type_known ? index : index - 1;
+				if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::section_types.size())
+				{
+					entry.type = std::string{content::section_types.at(static_cast<std::size_t>(chosen)).id};
+				}
 
 				// A field this type does not edit keeps whatever it held. The
 				// control is absent, so there is no value to read, and blanking
