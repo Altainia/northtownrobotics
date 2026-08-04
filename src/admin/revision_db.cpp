@@ -1,0 +1,150 @@
+#include "revision_db.hpp"
+
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <iostream>
+#include <memory>
+
+namespace admin
+{
+	namespace
+	{
+		// A row whose stored entity_kind does not parse is a corrupted row —
+		// offering a revert from it would restore the wrong entity, so it is
+		// skipped and logged rather than coerced to some default kind.
+		std::optional<revision_entry> to_entry(const Wt::Dbo::ptr<revision_record>& row)
+		{
+			const auto kind = entity_kind_from_string(row->entity_kind_name);
+			if(!kind)
+			{
+				std::cerr << "revision_db: skipping revision " << row.id() << " with unrecognised entity_kind '"
+				          << row->entity_kind_name << "'\n";
+				return std::nullopt;
+			}
+
+			revision_entry entry;
+			entry.id            = row.id();
+			entry.kind          = *kind;
+			entry.entity_id     = row->entity_id;
+			entry.revision_no   = row->revision_no;
+			entry.snapshot_json = row->snapshot_json;
+			entry.actor_id      = row->actor_id;
+			entry.created_at    = row->created_at;
+			entry.summary       = row->summary;
+			return entry;
+		}
+	} // namespace
+
+	revision_db::revision_db(const std::string& db_path)
+	{
+		auto conn = std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path);
+		m_dbo.setConnection(std::move(conn));
+		m_dbo.mapClass<revision_record>("content_revision");
+
+		// db::migrator::run calls createTables() itself on a brand-new
+		// database and stamps the baseline. Calling createTables() here
+		// first would hide that, leaving the domain permanently at version
+		// 0 — see contact_db.
+		db::migrator::run(m_dbo, "revision", {});
+	}
+
+	long long revision_db::record(entity_kind        kind,
+	                               long long          entity_id,
+	                               const std::string& snapshot_json,
+	                               long long          actor_id,
+	                               const std::string& summary)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Read the current maximum and insert inside ONE transaction. Two
+		// admins saving the same page at the same instant must not both
+		// claim the same revision_no, or the history screen's ordering is
+		// ambiguous and a revert target unidentifiable.
+		const std::string kind_name{to_string(kind)};
+		const int         previous = m_dbo.query<int>("select coalesce(max(revision_no), 0) from content_revision")
+		                       .where("entity_kind = ?")
+		                       .bind(kind_name)
+		                       .where("entity_id = ?")
+		                       .bind(entity_id)
+		                       .resultValue();
+
+		auto row              = std::make_unique<revision_record>();
+		row->entity_kind_name = kind_name;
+		row->entity_id        = entity_id;
+		row->revision_no      = previous + 1;
+		row->snapshot_json    = snapshot_json;
+		row->actor_id         = actor_id;
+		row->created_at       = Wt::WDateTime::currentDateTime();
+		row->summary          = summary;
+
+		auto ptr = m_dbo.add(std::move(row));
+		// Session::flush() runs the pending INSERT so the auto-generated id
+		// is populated on ptr: Dbo only flushes automatically before a query
+		// or a commit, and neither has happened yet inside this transaction.
+		m_dbo.flush();
+		const long long id = ptr.id();
+
+		t.commit();
+		return id;
+	}
+
+	std::vector<revision_entry> revision_db::history_for(entity_kind kind, long long entity_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const std::string kind_name{to_string(kind)};
+		const auto        rows = m_dbo.find<revision_record>()
+		                     .where("entity_kind = ?")
+		                     .bind(kind_name)
+		                     .where("entity_id = ?")
+		                     .bind(entity_id)
+		                     .orderBy("revision_no desc")
+		                     .resultList();
+
+		std::vector<revision_entry> entries;
+		for(const auto& row: rows)
+		{
+			if(auto entry = to_entry(row))
+			{
+				entries.push_back(std::move(*entry));
+			}
+		}
+		return entries;
+	}
+
+	std::vector<revision_entry> revision_db::recent(int limit)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto rows =
+		  m_dbo.find<revision_record>().orderBy("created_at desc, id desc").limit(limit).resultList();
+
+		std::vector<revision_entry> entries;
+		for(const auto& row: rows)
+		{
+			if(auto entry = to_entry(row))
+			{
+				entries.push_back(std::move(*entry));
+			}
+		}
+		return entries;
+	}
+
+	std::optional<revision_entry> revision_db::find_revision(long long revision_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto row = m_dbo.find<revision_record>().where("id = ?").bind(revision_id).resultValue();
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		return to_entry(row);
+	}
+
+	int revision_db::schema_version()
+	{
+		return db::migrator::current_version(m_dbo, "revision");
+	}
+} // namespace admin

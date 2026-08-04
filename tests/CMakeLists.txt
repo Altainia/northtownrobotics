@@ -278,3 +278,13 @@ add_executable(test_entity_snapshot test_entity_snapshot.cpp
 target_include_directories(test_entity_snapshot PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_snapshot PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_entity_snapshot)
+
+# test_revision_db — content history: numbering, per-entity isolation, and
+# the actor/summary fields the history screen reads.
+add_executable(test_revision_db test_revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_revision_db)
