@@ -11,12 +11,12 @@
 #include <Wt/WTextArea.h>
 
 #include <algorithm>
-#include <charconv>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/editor_widgets.hpp"
 #include "admin/revision_db.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
@@ -31,34 +31,6 @@ namespace admin
 		std::string editor_path(const std::string& slug)
 		{
 			return "/admin/pages/" + slug;
-		}
-
-		std::string trim(const std::string& text)
-		{
-			const auto first = text.find_first_not_of(" \t\r\n");
-			if(first == std::string::npos)
-			{
-				return {};
-			}
-			const auto last = text.find_last_not_of(" \t\r\n");
-			return text.substr(first, last - first + 1);
-		}
-
-		// from_chars rather than stoi: an ordinal field is free text a coach
-		// types, and stoi throws on "" and on "abc". A malformed ordinal must
-		// leave the stored value alone, not abort the save.
-		int parse_int(const std::string& text, int fallback)
-		{
-			const auto trimmed = trim(text);
-			int        value   = 0;
-			const auto begin   = trimmed.data();
-			const auto end     = begin + trimmed.size();
-			const auto result  = std::from_chars(begin, end, value);
-			if(result.ec != std::errc{} || result.ptr != end)
-			{
-				return fallback;
-			}
-			return value;
 		}
 
 		// Words, never a colour. WCAG 1.4.1, and a screen reader reads nothing
@@ -85,38 +57,6 @@ namespace admin
 				}
 			}
 			return std::string::npos;
-		}
-
-		void set_plain_text(Wt::WText* text, const std::string& value)
-		{
-			// Format BEFORE text, always. WText sanitises inside setText()
-			// against whatever format is current at that instant, so the
-			// reverse order escapes nothing and silently drops flagged markup
-			// from the string it stores. See widgets/form_field.hpp; this
-			// branch's predecessor shipped the wrong order four times.
-			text->setTextFormat(Wt::TextFormat::Plain);
-			text->setText(Wt::WString::fromUTF8(value));
-		}
-
-		Wt::WText* add_cell(Wt::WContainerWidget* row, const std::string& value, const std::string& style)
-		{
-			auto* const cell = row->addNew<Wt::WContainerWidget>();
-			cell->setHtmlTagName("td");
-			auto* const text = cell->addNew<Wt::WText>();
-			text->setStyleClass(style);
-			set_plain_text(text, value);
-			return text;
-		}
-
-		void add_header_cell(Wt::WContainerWidget* row, const std::string& label)
-		{
-			auto* const cell = row->addNew<Wt::WContainerWidget>();
-			cell->setHtmlTagName("th");
-			// Without scope, a screen reader cannot tell a column header from a
-			// row header, and axe flags the table.
-			cell->setAttributeValue("scope", "col");
-			auto* const text = cell->addNew<Wt::WText>();
-			set_plain_text(text, label);
 		}
 
 		// ── The pages list ────────────────────────────────────────────────────
@@ -220,26 +160,7 @@ namespace admin
 			create->setStyleClass("button button-primary");
 			create->clicked().connect([this] { create_page(); });
 
-			auto* const table = m_body->addNew<Wt::WContainerWidget>();
-			table->setHtmlTagName("table");
-			table->setStyleClass("admin-table");
-
-			auto* const caption = table->addNew<Wt::WContainerWidget>();
-			caption->setHtmlTagName("caption");
-			auto* const caption_text = caption->addNew<Wt::WText>();
-			set_plain_text(caption_text, "All pages");
-
-			auto* const head = table->addNew<Wt::WContainerWidget>();
-			head->setHtmlTagName("thead");
-			auto* const head_row = head->addNew<Wt::WContainerWidget>();
-			head_row->setHtmlTagName("tr");
-			add_header_cell(head_row, "Slug");
-			add_header_cell(head_row, "Title");
-			add_header_cell(head_row, "Navigation order");
-			add_header_cell(head_row, "State");
-
-			auto* const rows = table->addNew<Wt::WContainerWidget>();
-			rows->setHtmlTagName("tbody");
+			auto* const rows = add_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
 
 			for(const auto& page: m_content.load_pages(false))
 			{

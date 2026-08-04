@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
@@ -17,41 +18,6 @@ namespace admin
 {
 	namespace
 	{
-		void set_plain_text(Wt::WText* text, const std::string& value)
-		{
-			// Format BEFORE text, always. WText sanitises inside setText()
-			// against whatever format is current at that instant, so the
-			// reverse order escapes nothing and silently drops flagged markup
-			// from the string it stores. Every cell on this screen is
-			// person-typed: summaries quote field names, entity labels are
-			// slugs and titles, and display names come straight off an account.
-			text->setTextFormat(Wt::TextFormat::Plain);
-			text->setText(Wt::WString::fromUTF8(value));
-		}
-
-		void add_cell(Wt::WContainerWidget* row, const std::string& value, const std::string& style)
-		{
-			auto* const cell = row->addNew<Wt::WContainerWidget>();
-			cell->setHtmlTagName("td");
-			auto* const text = cell->addNew<Wt::WText>();
-			if(!style.empty())
-			{
-				text->setStyleClass(style);
-			}
-			set_plain_text(text, value);
-		}
-
-		void add_header_cell(Wt::WContainerWidget* row, const std::string& label)
-		{
-			auto* const cell = row->addNew<Wt::WContainerWidget>();
-			cell->setHtmlTagName("th");
-			// Without scope, a screen reader cannot tell a column header from a
-			// row header, and axe flags the table.
-			cell->setAttributeValue("scope", "col");
-			auto* const text = cell->addNew<Wt::WText>();
-			set_plain_text(text, label);
-		}
-
 		// Sentence case, for a table cell rather than a JSON field. to_string()
 		// stays the stored spelling; this is only ever displayed.
 		std::string kind_word(entity_kind kind)
@@ -426,28 +392,8 @@ namespace admin
 				return;
 			}
 
-			auto* const table = m_body->addNew<Wt::WContainerWidget>();
-			table->setHtmlTagName("table");
-			table->setStyleClass("admin-table");
-
-			auto* const caption = table->addNew<Wt::WContainerWidget>();
-			caption->setHtmlTagName("caption");
-			auto* const caption_text = caption->addNew<Wt::WText>();
-			set_plain_text(caption_text, "Recent changes");
-
-			auto* const head = table->addNew<Wt::WContainerWidget>();
-			head->setHtmlTagName("thead");
-			auto* const head_row = head->addNew<Wt::WContainerWidget>();
-			head_row->setHtmlTagName("tr");
-			add_header_cell(head_row, "When");
-			add_header_cell(head_row, "Kind");
-			add_header_cell(head_row, "Entity");
-			add_header_cell(head_row, "Who");
-			add_header_cell(head_row, "What changed");
-			add_header_cell(head_row, "Restore");
-
-			auto* const rows = table->addNew<Wt::WContainerWidget>();
-			rows->setHtmlTagName("tbody");
+			auto* const rows =
+			  add_table(m_body, "Recent changes", {"When", "Kind", "Entity", "Who", "What changed", "Restore"});
 
 			// One lookup per distinct actor rather than one per row: a hundred
 			// rows are usually a handful of coaches, and find_user_by_id opens
