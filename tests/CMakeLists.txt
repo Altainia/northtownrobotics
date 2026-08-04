@@ -279,17 +279,53 @@ target_include_directories(test_entity_snapshot PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_snapshot PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_entity_snapshot)
 
-# test_revision_db — content history: numbering, per-entity isolation, and
-# the actor/summary fields the history screen reads. Threads::Threads is
-# needed for the concurrent-save race test, which races two real connections
-# against each other with std::thread (see test_user_db's equivalent).
+# test_revision_db — content history: numbering, per-entity isolation, the
+# actor/summary fields the history screen reads, and revert_to, which writes a
+# restored snapshot over live content rows. Threads::Threads is needed for the
+# concurrent-save race test, which races two real connections against each
+# other with std::thread (see test_user_db's equivalent).
+#
+# revert_to lives in history_view.cpp beside the screen that calls it, which is
+# why a database-level test file links the admin widget tail (admin_shell,
+# page_editor, form_field) and user_db behind it. Splitting the function into
+# its own translation unit purely to shorten this list would put the write path
+# somewhere other than the screen that drives it, which is worse.
 add_executable(test_revision_db test_revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_revision_db)
+
+# test_history_view — the /admin/history screen and the wiring between its
+# Revert button and revert_to. The logic that button reaches is pinned in
+# test_revision_db.cpp; this file exists so the button is pinned to it. A
+# render-only test here would leave the connection deletable with ctest green.
+add_executable(test_history_view test_history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_history_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_history_view)
 
 # test_admin_shell — the admin frame's structure and the routing function
 # behind it. A missing or duplicated h1 is an axe failure, and the sub-nav's
@@ -302,8 +338,10 @@ catch_discover_tests(test_revision_db)
 add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   # render_admin_screen dispatches /admin/pages and /admin/pages/<slug> into
-  # the page editor, so the shell no longer links without it.
+  # the page editor, and /admin/history into the history view, so the shell no
+  # longer links without either.
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
@@ -338,6 +376,9 @@ catch_discover_tests(test_admin_shell)
 add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # admin_shell.cpp routes /admin/history into the history view; linking one
+  # without the other is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp

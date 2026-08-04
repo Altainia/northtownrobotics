@@ -15,7 +15,9 @@
 #include <string>
 #include <thread>
 
+#include "admin/history_view.hpp"
 #include "admin/revision_db.hpp"
+#include "content/content_db.hpp"
 
 namespace
 {
@@ -357,4 +359,418 @@ TEST_CASE("a save that waits for the write lock reads the state it waited for")
 	CHECK(revision_numbers == std::set<int>{1, 2, 3});
 
 	std::filesystem::remove(db_path);
+}
+
+// ── revert_to ─────────────────────────────────────────────────────────────────
+//
+// These drive the free function directly rather than through the screen. It is
+// the highest-consequence function in the admin CMS — it writes restored
+// content over live rows — and a test that only asserted the history screen
+// renders a table would leave every guard below deletable with ctest green.
+// tests/test_history_view.cpp presses the actual button; this file pins what
+// pressing it does.
+
+TEST_CASE("reverting restores the earlier content and appends a new revision")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug      = "frc";
+	p.title     = "Original title";
+	p.published = false;
+	p.id        = content.add_page(p);
+
+	section_entry s;
+	s.page_id = p.id;
+	s.ordinal = 1;
+	s.type    = "text";
+	s.body    = "Original body.";
+	s.id      = content.add_section(s);
+
+	// Snapshot the original, then change it — the order a save uses.
+	admin::page_snapshot before;
+	before.page     = *content.find_page_by_id(p.id);
+	before.sections = content.load_sections(p.id);
+	const auto rev  = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "First edit");
+
+	auto edited = *content.find_page_by_id(p.id);
+	edited.title     = "Changed title";
+	edited.published = true;
+	content.update_page(edited);
+
+	auto edited_section = content.load_sections(p.id)[0];
+	edited_section.body = "Changed body.";
+	content.update_section(edited_section);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+
+	const auto restored = content.find_page_by_id(p.id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->title == "Original title");
+	CHECK_FALSE(restored->published);
+	CHECK(content.load_sections(p.id)[0].body == "Original body.");
+
+	// Append-only: the revert did not delete the revision it restored, and
+	// it recorded one of its own, so reverting a revert is just another
+	// revert.
+	const auto history = revisions.history_for(admin::entity_kind::page, p.id);
+	REQUIRE(history.size() == 2);
+	CHECK(history[0].revision_no == 2);
+	CHECK(history[0].summary.find("Revert") != std::string::npos);
+}
+
+TEST_CASE("the revision a revert appends holds the state it overwrote")
+{
+	// The half of "the revert is itself revertible" that the count above does
+	// not reach: a recorded revision whose snapshot were the OLD content
+	// rather than the live content would leave the history two rows deep and
+	// still make undoing the revert impossible.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Original title";
+	p.id    = content.add_page(p);
+
+	admin::page_snapshot before;
+	before.page     = *content.find_page_by_id(p.id);
+	before.sections = content.load_sections(p.id);
+	const auto rev  = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "First edit");
+
+	auto edited  = *content.find_page_by_id(p.id);
+	edited.title = "Changed title";
+	content.update_page(edited);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+
+	const auto history = revisions.history_for(admin::entity_kind::page, p.id);
+	REQUIRE(history.size() == 2);
+	const auto undo = admin::page_from_json(history[0].snapshot_json);
+	REQUIRE(undo.has_value());
+	CHECK(undo->page.title == "Changed title");
+
+	// And it really is revertible: reverting the revert restores the edit.
+	REQUIRE(admin::revert_to(history[0].id, content, revisions, 7));
+	CHECK(content.find_page_by_id(p.id)->title == "Changed title");
+}
+
+TEST_CASE("reverting a page restores its section set, not just their fields")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "media";
+	p.title = "Media";
+	p.id    = content.add_page(p);
+
+	section_entry first;
+	first.page_id = p.id;
+	first.ordinal = 1;
+	first.type    = "text";
+	content.add_section(first);
+
+	admin::page_snapshot before;
+	before.page     = *content.find_page_by_id(p.id);
+	before.sections = content.load_sections(p.id);
+	const auto rev  = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before");
+
+	// Add a section after the snapshot. A revert that only rewrote existing
+	// rows would leave this one behind — the page would come back with
+	// content the revision never contained.
+	section_entry added;
+	added.page_id = p.id;
+	added.ordinal = 2;
+	added.type    = "gallery";
+	content.add_section(added);
+	REQUIRE(content.load_sections(p.id).size() == 2);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+	const auto sections = content.load_sections(p.id);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections[0].type == "text");
+	CHECK(sections[0].ordinal == 1);
+}
+
+TEST_CASE("reverting a page restores a section the snapshot has and the page does not")
+{
+	// The mirror image of the case above, and the one a delete-nothing
+	// implementation would still pass: the snapshot holds MORE than the live
+	// page, because the edit being undone removed a section.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "FRC";
+	p.id    = content.add_page(p);
+
+	section_entry first;
+	first.page_id = p.id;
+	first.ordinal = 1;
+	first.type    = "text";
+	first.body    = "Kept.";
+	content.add_section(first);
+
+	section_entry second;
+	second.page_id = p.id;
+	second.ordinal = 2;
+	second.type    = "gallery";
+	second.body    = "Deleted later.";
+	const auto second_id = content.add_section(second);
+
+	admin::page_snapshot before;
+	before.page     = *content.find_page_by_id(p.id);
+	before.sections = content.load_sections(p.id);
+	const auto rev  = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before");
+
+	content.delete_section(second_id);
+	content.renumber_sections(p.id);
+	REQUIRE(content.load_sections(p.id).size() == 1);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+
+	const auto sections = content.load_sections(p.id);
+	REQUIRE(sections.size() == 2);
+	// Ordinals come back as 1..n in the snapshot's order, so the restored
+	// page is a page the site can render rather than one with a gap in it.
+	CHECK(sections[0].ordinal == 1);
+	CHECK(sections[1].ordinal == 2);
+	CHECK(sections[0].type == "text");
+	CHECK(sections[1].type == "gallery");
+	CHECK(sections[1].body == "Deleted later.");
+}
+
+TEST_CASE("reverting to an unknown or corrupt revision changes nothing")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Kept";
+	p.id    = content.add_page(p);
+
+	CHECK_FALSE(admin::revert_to(9999, content, revisions, 7));
+
+	// A snapshot that does not parse must not restore as an empty page —
+	// that would blank the page and record the blanking as a success.
+	const auto corrupt = revisions.record(admin::entity_kind::page, p.id, "{not json", 7, "Corrupt");
+	CHECK_FALSE(admin::revert_to(corrupt, content, revisions, 7));
+
+	CHECK(content.find_page_by_id(p.id)->title == "Kept");
+	// The failed reverts appended nothing.
+	CHECK(revisions.history_for(admin::entity_kind::page, p.id).size() == 1);
+}
+
+TEST_CASE("a snapshot recorded under the wrong kind is refused, not fabricated")
+{
+	// Every parser checks the "entity_kind" discriminator entity_snapshot.cpp
+	// writes, and revert_to has to PROPAGATE that nullopt rather than swallow
+	// it. Restoring a robot's JSON as a page would blank the page's every
+	// field — the fields simply are not there — and record the blanking as a
+	// successful revert.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Kept";
+	p.id    = content.add_page(p);
+
+	robot_entry r;
+	r.slug = "hydra";
+	r.name = "Hydra";
+	r.year = 2024;
+	r.id   = content.add_robot(r);
+
+	const auto crossed = revisions.record(admin::entity_kind::page, p.id, admin::to_json(r), 7, "Wrong kind");
+	CHECK_FALSE(admin::revert_to(crossed, content, revisions, 7));
+
+	CHECK(content.find_page_by_id(p.id)->title == "Kept");
+	CHECK(content.find_page_by_id(p.id)->slug == "frc");
+	CHECK(revisions.history_for(admin::entity_kind::page, p.id).size() == 1);
+
+	// The same in the other direction: a page snapshot offered as a robot.
+	admin::page_snapshot snap;
+	snap.page = *content.find_page_by_id(p.id);
+
+	const auto crossed_robot =
+	  revisions.record(admin::entity_kind::robot, r.id, admin::to_json(snap), 7, "Wrong kind");
+	CHECK_FALSE(admin::revert_to(crossed_robot, content, revisions, 7));
+	CHECK(content.find_robot_by_id(r.id)->name == "Hydra");
+	CHECK(revisions.history_for(admin::entity_kind::robot, r.id).size() == 1);
+}
+
+TEST_CASE("reverting an entity that no longer exists refuses")
+{
+	// delete_page cascades to its sections, so there is nothing left to write
+	// the snapshot back onto: add_page would issue a NEW id, orphaning every
+	// revision keyed on the old one. Refusing leaves the history intact and
+	// legible rather than silently forking it.
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "Gone";
+	p.id    = content.add_page(p);
+
+	admin::page_snapshot before;
+	before.page    = *content.find_page_by_id(p.id);
+	const auto rev = revisions.record(admin::entity_kind::page, p.id, admin::to_json(before), 7, "Before delete");
+
+	content.delete_page(p.id);
+
+	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7));
+	CHECK_FALSE(content.find_page_by_id(p.id).has_value());
+	CHECK(revisions.history_for(admin::entity_kind::page, p.id).size() == 1);
+}
+
+TEST_CASE("reverting a robot restores its fields and appends a revision")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	robot_entry r;
+	r.year        = 2024;
+	r.name        = "Hydra";
+	r.slug        = "hydra";
+	r.description = "Original description.";
+	r.id          = content.add_robot(r);
+
+	const auto rev =
+	  revisions.record(admin::entity_kind::robot, r.id, admin::to_json(*content.find_robot_by_id(r.id)), 7, "Before");
+
+	auto edited        = *content.find_robot_by_id(r.id);
+	edited.name        = "Hydra II";
+	edited.description = "Changed description.";
+	content.update_robot(edited);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+
+	const auto restored = content.find_robot_by_id(r.id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->name == "Hydra");
+	CHECK(restored->description == "Original description.");
+
+	const auto history = revisions.history_for(admin::entity_kind::robot, r.id);
+	REQUIRE(history.size() == 2);
+	CHECK(history[0].summary.find("Revert") != std::string::npos);
+	// The appended revision holds what the revert overwrote, so the revert is
+	// itself revertible — the same guarantee the page path gives.
+	const auto undo = admin::robot_from_json(history[0].snapshot_json);
+	REQUIRE(undo.has_value());
+	CHECK(undo->name == "Hydra II");
+}
+
+TEST_CASE("reverting a sponsor restores its fields and appends a revision")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	sponsor_entry s;
+	s.name       = "Acme Tooling";
+	s.tier       = "gold";
+	s.sort_order = 1;
+	s.id         = content.add_sponsor(s);
+
+	const auto rev = revisions.record(admin::entity_kind::sponsor,
+	                                  s.id,
+	                                  admin::to_json(*content.find_sponsor_by_id(s.id)),
+	                                  7,
+	                                  "Before");
+
+	auto edited = *content.find_sponsor_by_id(s.id);
+	edited.tier = "bronze";
+	content.update_sponsor(edited);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+
+	CHECK(content.find_sponsor_by_id(s.id)->tier == "gold");
+	const auto history = revisions.history_for(admin::entity_kind::sponsor, s.id);
+	REQUIRE(history.size() == 2);
+	const auto undo = admin::sponsor_from_json(history[0].snapshot_json);
+	REQUIRE(undo.has_value());
+	CHECK(undo->tier == "bronze");
+}
+
+TEST_CASE("reverting an event restores its fields and appends a revision")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	event_entry e;
+	e.title     = "District Qualifier";
+	e.starts_at = Wt::WDateTime::fromString("2026-03-14T09:00", admin::datetime_format);
+	e.location  = "Northtown High";
+	e.season    = 2026;
+	e.kind      = "competition";
+	e.id        = content.add_event(e);
+
+	const auto rev =
+	  revisions.record(admin::entity_kind::event, e.id, admin::to_json(*content.find_event_by_id(e.id)), 7, "Before");
+
+	auto edited     = *content.find_event_by_id(e.id);
+	edited.location = "Somewhere else";
+	content.update_event(edited);
+
+	REQUIRE(admin::revert_to(rev, content, revisions, 7));
+
+	const auto restored = content.find_event_by_id(e.id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->location == "Northtown High");
+	// Times round-trip through the snapshot's minute-resolution format, so a
+	// revert that dropped them would leave an event with no start date at
+	// all rather than a wrong one.
+	CHECK(restored->starts_at.isValid());
+	CHECK(restored->starts_at.toString(admin::datetime_format).toUTF8() == "2026-03-14T09:00");
+
+	const auto history = revisions.history_for(admin::entity_kind::event, e.id);
+	REQUIRE(history.size() == 2);
+	const auto undo = admin::event_from_json(history[0].snapshot_json);
+	REQUIRE(undo.has_value());
+	CHECK(undo->location == "Somewhere else");
+}
+
+TEST_CASE("a corrupt snapshot is refused for every kind, not only pages")
+{
+	content_db         content{":memory:"};
+	admin::revision_db revisions{":memory:"};
+
+	robot_entry r;
+	r.slug = "hydra";
+	r.name = "Hydra";
+	r.id   = content.add_robot(r);
+
+	sponsor_entry s;
+	s.name = "Acme Tooling";
+	s.id   = content.add_sponsor(s);
+
+	event_entry e;
+	e.title = "District Qualifier";
+	e.id    = content.add_event(e);
+
+	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::robot, r.id, "{not json", 7, "x"),
+	                             content,
+	                             revisions,
+	                             7));
+	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::sponsor, s.id, "{not json", 7, "x"),
+	                             content,
+	                             revisions,
+	                             7));
+	CHECK_FALSE(admin::revert_to(revisions.record(admin::entity_kind::event, e.id, "{not json", 7, "x"),
+	                             content,
+	                             revisions,
+	                             7));
+
+	// Untouched, and no revert revision appended to any of the three.
+	CHECK(content.find_robot_by_id(r.id)->name == "Hydra");
+	CHECK(content.find_sponsor_by_id(s.id)->name == "Acme Tooling");
+	CHECK(content.find_event_by_id(e.id)->title == "District Qualifier");
+	CHECK(revisions.history_for(admin::entity_kind::robot, r.id).size() == 1);
+	CHECK(revisions.history_for(admin::entity_kind::sponsor, s.id).size() == 1);
+	CHECK(revisions.history_for(admin::entity_kind::event, e.id).size() == 1);
 }

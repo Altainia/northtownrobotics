@@ -6,6 +6,7 @@
 
 #include <string_view>
 
+#include "admin/history_view.hpp"
 #include "admin/page_editor.hpp"
 
 namespace admin
@@ -119,8 +120,12 @@ namespace admin
 			{
 				return make_page_list(ctx);
 			}
+			case screen::history:
+			{
+				return make_history_view(ctx);
+			}
 			default:
-				// Tasks 10-13 add the remaining screens here. Until then a
+				// Tasks 12-13 add the remaining screens here. Until then a
 				// declared-but-unbuilt screen resolves to nothing, which
 				// routing turns into the site's 404 — the same answer a
 				// typo gets, rather than an empty frame that looks like a
