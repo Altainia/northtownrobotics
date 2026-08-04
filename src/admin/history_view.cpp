@@ -18,23 +18,9 @@ namespace admin
 {
 	namespace
 	{
-		// Sentence case, for a table cell rather than a JSON field. to_string()
-		// stays the stored spelling; this is only ever displayed.
-		std::string kind_word(entity_kind kind)
-		{
-			switch(kind)
-			{
-				case entity_kind::page:
-					return "Page";
-				case entity_kind::robot:
-					return "Robot";
-				case entity_kind::sponsor:
-					return "Sponsor";
-				case entity_kind::event:
-					return "Event";
-			}
-			return "Unknown";
-		}
+		// kind_word() lives in editor_widgets.hpp: the dashboard shows the same
+		// rows, and two copies of that mapping would let one screen call
+		// something a "Page" while the other called it a "page".
 
 		struct entity_ref
 		{

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "admin/dashboard_view.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
 #include "admin/page_editor.hpp"
@@ -168,15 +169,7 @@ namespace admin
 		{
 			case screen::dashboard:
 			{
-				// Titled for the surface rather than for its nav label
-				// ("Overview" reads as a section heading, not as the name
-				// of the page you have just arrived at), and matching the
-				// browser title northtown_app sets alongside it.
-				auto        shell = std::make_unique<admin_shell>(screen::dashboard, "Site administration");
-				auto* const intro = shell->body()->addNew<Wt::WText>(Wt::WString::fromUTF8("Choose a section to edit."),
-				                                                     Wt::TextFormat::Plain);
-				intro->setHtmlTagName("p");
-				return shell;
+				return make_dashboard(ctx);
 			}
 			case screen::pages:
 			{

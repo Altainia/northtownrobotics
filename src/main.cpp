@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "admin/content_export.hpp"
 #include "auth/user_db.hpp"
 #include "content/seed_loader.hpp"
 #include "media/media_resource.hpp"
@@ -86,6 +87,30 @@ namespace
 				return {arg_state::malformed, {}};
 			}
 			return {arg_state::ok, std::string{argv[i + 1]}};
+		}
+		return {arg_state::absent, {}};
+	}
+
+	// One-shot export mode: write the database back out to content fixtures.
+	struct export_content_arg
+	{
+		arg_state             state{arg_state::absent};
+		std::filesystem::path dir;
+	};
+
+	export_content_arg export_content_from_args(int argc, char** argv)
+	{
+		for(int i = 1; i < argc; ++i)
+		{
+			if(std::string{argv[i]} != "--export-content")
+			{
+				continue;
+			}
+			if(i + 1 >= argc || looks_like_a_flag(std::string{argv[i + 1]}))
+			{
+				return {arg_state::malformed, {}};
+			}
+			return {arg_state::ok, std::filesystem::path{argv[i + 1]}};
 		}
 		return {arg_state::absent, {}};
 	}
@@ -233,6 +258,47 @@ int main(int argc, char** argv)
 			return 0;
 		}
 
+		// Runs and exits, like --create-admin. It needs only the database, so
+		// it deliberately does not stand up a server — provisioning a docroot
+		// and a listen address to write four files would make the command
+		// unusable on a host that has neither, which is every host a coach
+		// would run it on to take a snapshot off a backup copy.
+		if(const auto exp = export_content_from_args(argc, argv); exp.state != arg_state::absent)
+		{
+			// Malformed must fail here rather than fall through to a normal
+			// server start, for the reason --create-admin's equivalent does:
+			// the two are indistinguishable to a two-state parser, but one of
+			// them is an operator's mistake that deserves a loud answer.
+			if(exp.state == arg_state::malformed)
+			{
+				std::cerr << "--export-content requires a destination directory as the next argument, and that "
+				             "argument must not itself start with '-' (looks like another flag).\n";
+				return 1;
+			}
+
+			const auto approot_arg = approot_from_args(argc, argv);
+			if(approot_arg.state == arg_state::malformed)
+			{
+				std::cerr << "--approot requires a path as the next argument, and that argument must "
+				             "not itself start with '-' (looks like another flag).\n";
+				return 1;
+			}
+
+			content_db db{(approot_arg.path / "northtown.db").string()};
+			const auto result = admin::export_content(db, exp.dir);
+			for(const auto& error: result.errors)
+			{
+				std::cerr << error << '\n';
+			}
+			if(!result.errors.empty())
+			{
+				return 1;
+			}
+			std::cout << "content: exported " << result.pages << " pages, " << result.robots << " robots, "
+			          << result.sponsors << " sponsors, " << result.events << " events to " << exp.dir << '\n';
+			return 0;
+		}
+
 		Wt::WServer server{argc, argv};
 
 		const auto app_root    = std::filesystem::path{server.appRoot()};
@@ -259,10 +325,18 @@ int main(int argc, char** argv)
 			// operator edits a fixture, restarts, sees nothing change, and the
 			// obvious next move is deleting the database, taking every contact
 			// submission with it.
+			//
+			// Which is why this line no longer suggests deleting it. The admin
+			// CMS is how content changes on a running site now, and
+			// --export-content is how those changes get back into content/ —
+			// the direction that used to be missing, and the only reason
+			// "delete the database" ever looked like the answer.
 			if(db.page_count() > 0)
 			{
-				std::cout << "content: database already seeded; fixtures not re-read (delete " << db_path
-				          << " to re-seed)\n";
+				std::cout << "content: database already seeded; fixtures not re-read. Edit content through "
+				             "/admin on the running site, and use --export-content <dir> to write it back "
+				             "out to fixtures. Do NOT delete "
+				          << db_path << ": it also holds every contact submission.\n";
 			}
 			const auto seeded = content::seed_from_directory(db, content_dir);
 			for(const auto& error: seeded.errors)

@@ -9,6 +9,8 @@
 #include <system_error>
 #include <vector>
 
+#include "admin/entity_snapshot.hpp"
+
 namespace admin
 {
 	// The pieces every admin screen is built out of.
@@ -122,6 +124,30 @@ namespace admin
 		auto* const rows = table->addNew<Wt::WContainerWidget>();
 		rows->setHtmlTagName("tbody");
 		return rows;
+	}
+
+	// An entity kind as a table cell reads it.
+	//
+	// Sentence case, and separate from to_string(): that one is the spelling
+	// stored in the database and in a snapshot's discriminator, and it must
+	// not move because a screen wanted a capital letter. Shared by the history
+	// screen and the dashboard, which show the same rows — two copies of this
+	// mapping would let one screen call something a "Page" while the other
+	// called it a "page", which reads as two different things.
+	inline std::string kind_word(entity_kind kind)
+	{
+		switch(kind)
+		{
+			case entity_kind::page:
+				return "Page";
+			case entity_kind::robot:
+				return "Robot";
+			case entity_kind::sponsor:
+				return "Sponsor";
+			case entity_kind::event:
+				return "Event";
+		}
+		return "Unknown";
 	}
 
 	// A revision summary from the list of fields a save moved.

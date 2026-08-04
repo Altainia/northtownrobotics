@@ -1,0 +1,464 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "admin/content_export.hpp"
+#include "content/seed_loader.hpp"
+
+namespace
+{
+	std::filesystem::path make_dir(const std::string& name)
+	{
+		const auto dir = std::filesystem::temp_directory_path() / ("ntr-export-" + name);
+		std::filesystem::remove_all(dir);
+		std::filesystem::create_directories(dir);
+		return dir;
+	}
+
+	std::string read_file(const std::filesystem::path& path)
+	{
+		std::ifstream     in{path};
+		std::stringstream buffer;
+		buffer << in.rdbuf();
+		return buffer.str();
+	}
+} // namespace
+
+TEST_CASE("export writes the four fixture files the seed loader reads")
+{
+	const auto dir = make_dir("files");
+	content_db db{":memory:"};
+
+	page_entry p;
+	p.slug      = "home";
+	p.title     = "Northtown Robotics";
+	p.nav_label = "Home";
+	p.published = true;
+	p.id        = db.add_page(p);
+
+	const auto result = admin::export_content(db, dir);
+	REQUIRE(result.errors.empty());
+	CHECK(result.pages == 1);
+
+	// The same four names seed_from_directory looks for. A fifth file, or a
+	// different name, exports something nothing can read back.
+	CHECK(std::filesystem::exists(dir / "pages.json"));
+	CHECK(std::filesystem::exists(dir / "robots.json"));
+	CHECK(std::filesystem::exists(dir / "sponsors.json"));
+	CHECK(std::filesystem::exists(dir / "events.json"));
+}
+
+TEST_CASE("export then seed then export produces identical text")
+{
+	const auto first_dir = make_dir("round-one");
+	const auto second_dir = make_dir("round-two");
+
+	content_db original{":memory:"};
+
+	page_entry p;
+	p.slug             = "frc";
+	p.title            = "FRC";
+	p.nav_label        = "FRC";
+	p.meta_description = "Our FIRST Robotics Competition team.";
+	p.nav_order        = 2;
+	p.published        = true;
+	p.id               = original.add_page(p);
+
+	section_entry hero;
+	hero.page_id   = p.id;
+	hero.ordinal   = 1;
+	hero.type      = "hero";
+	hero.heading   = "Team 5098";
+	hero.asset_key = "logo.site";
+	original.add_section(hero);
+
+	section_entry text;
+	text.page_id = p.id;
+	text.ordinal = 2;
+	text.type    = "text";
+	text.body    = "We are **STING-R**.\n\n- One\n- Two";
+	original.add_section(text);
+
+	robot_entry r;
+	r.year        = 2019;
+	r.name        = "Tim V2";
+	r.slug        = "tim-v2-2019";
+	r.description = "NEEDS-INPUT: no description on the live site.";
+	original.add_robot(r);
+
+	sponsor_entry s;
+	s.name = "Example Foundation";
+	s.tier = "Foundations";
+	s.url  = "https://example.org";
+	original.add_sponsor(s);
+
+	event_entry e;
+	e.title     = "Kickoff";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+	e.season    = 2026;
+	e.kind      = "competition";
+	original.add_event(e);
+
+	REQUIRE(admin::export_content(original, first_dir).errors.empty());
+
+	// Seed a fresh database from the export, then export again. Byte
+	// equality is what makes the round trip trustworthy: anything the
+	// exporter drops, reorders or reformats shows up here rather than as a
+	// diff nobody notices three commits later.
+	content_db reseeded{":memory:"};
+	const auto seed = content::seed_from_directory(reseeded, first_dir);
+	REQUIRE(seed.errors.empty());
+	REQUIRE(admin::export_content(reseeded, second_dir).errors.empty());
+
+	for(const auto* const name: {"pages.json", "robots.json", "sponsors.json", "events.json"})
+	{
+		INFO("file: " << name);
+		CHECK(read_file(first_dir / name) == read_file(second_dir / name));
+	}
+}
+
+TEST_CASE("an unwritable destination fails loudly and writes nothing partial")
+{
+	content_db db{":memory:"};
+	page_entry p;
+	p.slug  = "home";
+	p.title = "Home";
+	db.add_page(p);
+
+	const auto result = admin::export_content(db, "/proc/nonexistent-directory/nope");
+	CHECK_FALSE(result.errors.empty());
+	// The path is in the message: an export that fails without saying where
+	// sends a coach looking in the wrong directory.
+	CHECK(result.errors[0].find("nope") != std::string::npos);
+}
+
+TEST_CASE("exporting an empty database writes empty collections, not missing files")
+{
+	const auto dir = make_dir("empty");
+	content_db db{":memory:"};
+
+	const auto result = admin::export_content(db, dir);
+	REQUIRE(result.errors.empty());
+	CHECK(result.pages == 0);
+
+	// seed_from_directory treats a missing pages.json as an error and a
+	// present-but-empty one as "nothing to seed". Writing the file keeps a
+	// fresh checkout seeded from an export working.
+	CHECK(std::filesystem::exists(dir / "pages.json"));
+	CHECK(read_file(dir / "pages.json").find("\"pages\"") != std::string::npos);
+}
+
+// ── Beyond the brief ─────────────────────────────────────────────────────────
+//
+// The four cases above are the brief's. These pin the three properties the
+// round-trip check cannot see on its own, because a byte-equality assertion is
+// satisfied by any two runs that agree — including two runs that agree on
+// dropping the same field.
+
+TEST_CASE("every field the seed loader reads survives the round trip")
+{
+	const auto dir = make_dir("fields");
+
+	content_db original{":memory:"};
+
+	// Every field of every entity is populated with a distinct value, so a
+	// serialiser that omits one is caught here. The round-trip test cannot
+	// catch it: an exporter that drops `awards` drops it on both passes and
+	// the two files still match byte for byte.
+	page_entry p;
+	p.slug             = "ftc-1";
+	p.title            = "FTC Team 1";
+	p.nav_label        = "FTC 1";
+	p.meta_description = "Meta for FTC 1";
+	p.nav_order        = 7;
+	p.published        = false;
+	p.id               = original.add_page(p);
+
+	section_entry section;
+	section.page_id   = p.id;
+	section.ordinal   = 1;
+	section.type      = "text";
+	section.heading   = "Section heading";
+	section.body      = "Section body";
+	section.asset_key = "some.asset";
+	original.add_section(section);
+
+	robot_entry r;
+	r.year           = 2018;
+	r.name           = "Robot name";
+	r.slug           = "robot-slug-2018";
+	r.season         = "Power Up";
+	r.description    = "Robot description";
+	r.specs          = "Robot specs";
+	r.awards         = "Robot awards";
+	r.hero_asset_key = "robot.hero";
+	original.add_robot(r);
+
+	sponsor_entry s;
+	s.name           = "Sponsor name";
+	s.tier           = "Business";
+	s.url            = "https://sponsor.example";
+	s.logo_asset_key = "sponsor.logo";
+	s.sort_order     = 4;
+	original.add_sponsor(s);
+
+	event_entry e;
+	e.title       = "Event title";
+	e.starts_at   = Wt::WDateTime{Wt::WDate{2026, 3, 4}, Wt::WTime{8, 30}};
+	e.ends_at     = Wt::WDateTime{Wt::WDate{2026, 3, 6}, Wt::WTime{17, 15}};
+	e.location    = "Event location";
+	e.description = "Event description";
+	e.season      = 2026;
+	e.kind        = "outreach";
+	original.add_event(e);
+
+	REQUIRE(admin::export_content(original, dir).errors.empty());
+
+	content_db reseeded{":memory:"};
+	REQUIRE(content::seed_from_directory(reseeded, dir).errors.empty());
+
+	const auto pages = reseeded.load_pages(false);
+	REQUIRE(pages.size() == 1);
+	CHECK(pages[0].slug == "ftc-1");
+	CHECK(pages[0].title == "FTC Team 1");
+	CHECK(pages[0].nav_label == "FTC 1");
+	CHECK(pages[0].meta_description == "Meta for FTC 1");
+	CHECK(pages[0].nav_order == 7);
+	// An unpublished page must come back unpublished. Exporting `published`
+	// and losing it would put every draft on the public site the moment
+	// someone re-seeded from an export.
+	CHECK_FALSE(pages[0].published);
+
+	const auto sections = reseeded.load_sections(pages[0].id);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections[0].type == "text");
+	CHECK(sections[0].heading == "Section heading");
+	CHECK(sections[0].body == "Section body");
+	CHECK(sections[0].asset_key == "some.asset");
+
+	const auto robots = reseeded.load_robots();
+	REQUIRE(robots.size() == 1);
+	CHECK(robots[0].year == 2018);
+	CHECK(robots[0].name == "Robot name");
+	CHECK(robots[0].slug == "robot-slug-2018");
+	CHECK(robots[0].season == "Power Up");
+	CHECK(robots[0].description == "Robot description");
+	CHECK(robots[0].specs == "Robot specs");
+	CHECK(robots[0].awards == "Robot awards");
+	CHECK(robots[0].hero_asset_key == "robot.hero");
+
+	const auto sponsors = reseeded.load_sponsors_all();
+	REQUIRE(sponsors.size() == 1);
+	CHECK(sponsors[0].name == "Sponsor name");
+	CHECK(sponsors[0].tier == "Business");
+	CHECK(sponsors[0].url == "https://sponsor.example");
+	CHECK(sponsors[0].logo_asset_key == "sponsor.logo");
+	CHECK(sponsors[0].sort_order == 4);
+
+	const auto events = reseeded.load_events_all();
+	REQUIRE(events.size() == 1);
+	CHECK(events[0].title == "Event title");
+	CHECK(events[0].starts_at == Wt::WDateTime{Wt::WDate{2026, 3, 4}, Wt::WTime{8, 30}});
+	CHECK(events[0].ends_at == Wt::WDateTime{Wt::WDate{2026, 3, 6}, Wt::WTime{17, 15}});
+	CHECK(events[0].location == "Event location");
+	CHECK(events[0].description == "Event description");
+	CHECK(events[0].season == 2026);
+	CHECK(events[0].kind == "outreach");
+}
+
+TEST_CASE("NEEDS-INPUT markers are exported verbatim")
+{
+	const auto dir = make_dir("markers");
+	content_db db{":memory:"};
+
+	page_entry p;
+	p.slug             = "frc";
+	p.title            = "FRC";
+	p.meta_description = "NEEDS-INPUT: no meta description is published for this page";
+	db.add_page(p);
+
+	robot_entry r;
+	r.year   = 2020;
+	r.name   = "Tim";
+	r.slug   = "tim-2020";
+	r.specs  = "NEEDS-INPUT: robot specifications are not published";
+	r.awards = "NEEDS-INPUT: awards are not published";
+	db.add_robot(r);
+
+	REQUIRE(admin::export_content(db, dir).errors.empty());
+
+	// README.md and docs/known-issues.md both carry a grep-based count of
+	// these. An exporter that dropped or "cleaned" a marker would silently
+	// shrink what the team knows it still owes, and the inventory would go on
+	// agreeing with itself.
+	const auto pages  = read_file(dir / "pages.json");
+	const auto robots = read_file(dir / "robots.json");
+	CHECK(pages.find("NEEDS-INPUT: no meta description is published for this page") != std::string::npos);
+	CHECK(robots.find("NEEDS-INPUT: robot specifications are not published") != std::string::npos);
+	CHECK(robots.find("NEEDS-INPUT: awards are not published") != std::string::npos);
+}
+
+TEST_CASE("an export that fails part-way leaves earlier files whole and later ones untouched")
+{
+	const auto dir = make_dir("partial");
+
+	// A previous export's sponsors.json, which this run must not damage.
+	{
+		std::ofstream out{dir / "sponsors.json"};
+		out << "{\"sponsors\": [{\"name\": \"From the previous export\"}]}";
+	}
+
+	// robots.json's name is taken by a non-empty DIRECTORY, so the rename
+	// into place fails AFTER its temp file has been written in full — the
+	// one failure mode the temp-and-rename dance exists to survive.
+	std::filesystem::create_directories(dir / "robots.json" / "occupied");
+
+	content_db db{":memory:"};
+	page_entry p;
+	p.slug  = "home";
+	p.title = "Northtown Robotics";
+	db.add_page(p);
+
+	const auto result = admin::export_content(db, dir);
+	REQUIRE_FALSE(result.errors.empty());
+	CHECK(result.errors[0].find("robots.json") != std::string::npos);
+
+	// pages.json was written before the failure and is whole, not truncated.
+	CHECK(read_file(dir / "pages.json").find("Northtown Robotics") != std::string::npos);
+
+	// sponsors.json comes after robots.json, so the previous export's copy is
+	// still there. A partial export that half-replaced a directory would be
+	// worse than one that wrote nothing.
+	CHECK(read_file(dir / "sponsors.json").find("From the previous export") != std::string::npos);
+
+	// No temp file left behind for the next reader to mistake for a fixture.
+	CHECK_FALSE(std::filesystem::exists(dir / "robots.json.tmp"));
+}
+
+TEST_CASE("row order does not depend on insertion order")
+{
+	const auto forward_dir = make_dir("order-forward");
+	const auto reverse_dir = make_dir("order-reverse");
+
+	// The same content inserted in two different orders. SQLite's natural
+	// order follows rowid, so these two databases hand their rows back in
+	// opposite orders — and the exports must still be byte-identical, because
+	// that is the whole reason the exporter sorts rather than trusting the
+	// query. The brief's round-trip check cannot see this: one page, one
+	// robot, one sponsor and one event have only one possible order, so
+	// deleting every sort in the exporter leaves it green.
+	const auto fill = [](content_db& db, bool reversed)
+	{
+		const auto page_slugs = std::vector<std::string>{"about", "frc", "ftc-1"};
+		const auto years      = std::vector<int>{2019, 2020, 2021};
+
+		for(int i = 0; i < 3; ++i)
+		{
+			const auto at = reversed ? 2 - i : i;
+
+			page_entry p;
+			p.slug      = page_slugs[static_cast<std::size_t>(at)];
+			p.title     = "Title " + p.slug;
+			// One nav_order shared by all three, so the slug tiebreak is what
+			// decides — a sort on nav_order alone would pass here by accident.
+			p.nav_order = 3;
+			p.published = true;
+			p.id        = db.add_page(p);
+
+			section_entry first;
+			first.page_id = p.id;
+			first.ordinal = 1;
+			first.type    = "text";
+			first.body    = "First on " + p.slug;
+			section_entry second;
+			second.page_id = p.id;
+			second.ordinal = 2;
+			second.type    = "text";
+			second.body    = "Second on " + p.slug;
+			// Sections inserted in reverse too: load_sections orders by
+			// ordinal, but nothing here should depend on that staying true.
+			db.add_section(reversed ? second : first);
+			db.add_section(reversed ? first : second);
+
+			robot_entry r;
+			r.year = years[static_cast<std::size_t>(at)];
+			r.name = "Robot " + std::to_string(r.year);
+			r.slug = "robot-" + std::to_string(r.year);
+			db.add_robot(r);
+
+			sponsor_entry s;
+			s.name       = "Sponsor " + std::to_string(at);
+			s.tier       = at == 0 ? "Business" : "Foundations";
+			s.sort_order = at;
+			db.add_sponsor(s);
+
+			event_entry e;
+			e.title     = "Event " + std::to_string(at);
+			e.starts_at = Wt::WDateTime{Wt::WDate{2026, 2, 1 + at}, Wt::WTime{9, 0}};
+			e.season    = 2026;
+			db.add_event(e);
+		}
+	};
+
+	content_db forward{":memory:"};
+	fill(forward, false);
+	content_db reverse{":memory:"};
+	fill(reverse, true);
+
+	REQUIRE(admin::export_content(forward, forward_dir).errors.empty());
+	REQUIRE(admin::export_content(reverse, reverse_dir).errors.empty());
+
+	for(const auto* const name: {"pages.json", "robots.json", "sponsors.json", "events.json"})
+	{
+		INFO("file: " << name);
+		CHECK(read_file(forward_dir / name) == read_file(reverse_dir / name));
+	}
+}
+
+TEST_CASE("gapped section ordinals survive a round trip")
+{
+	const auto first_dir  = make_dir("gaps-one");
+	const auto second_dir = make_dir("gaps-two");
+
+	content_db original{":memory:"};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "FRC";
+	p.id    = original.add_page(p);
+
+	// 5 and 9, not 1 and 2. Reachable: the page editor asks a coach to type an
+	// ordinal, and content_db::renumber_sections only runs after a delete or a
+	// reorder. seed_loader derives a section's ordinal from its position in
+	// the array and ignores the value in the file, so exporting the stored
+	// numbers would give 5,9 on the first pass and 1,2 on the second — a round
+	// trip that is not a round trip.
+	for(const auto ordinal: {5, 9})
+	{
+		section_entry s;
+		s.page_id = p.id;
+		s.ordinal = ordinal;
+		s.type    = "text";
+		s.body    = "Body " + std::to_string(ordinal);
+		original.add_section(s);
+	}
+
+	REQUIRE(admin::export_content(original, first_dir).errors.empty());
+
+	content_db reseeded{":memory:"};
+	REQUIRE(content::seed_from_directory(reseeded, first_dir).errors.empty());
+	REQUIRE(admin::export_content(reseeded, second_dir).errors.empty());
+
+	CHECK(read_file(first_dir / "pages.json") == read_file(second_dir / "pages.json"));
+
+	// And in the order the coach put them in, not renumbered into a different
+	// arrangement.
+	const auto sections = reseeded.load_sections(reseeded.load_pages(false).at(0).id);
+	REQUIRE(sections.size() == 2);
+	CHECK(sections[0].body == "Body 5");
+	CHECK(sections[1].body == "Body 9");
+}

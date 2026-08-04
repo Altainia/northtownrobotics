@@ -1,9 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
 #include <set>
 #include <string>
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin/dashboard_view.hpp"
 #include "admin_test_fixture.hpp"
 #include "content/page.hpp"
 #include "pages/content_page.hpp"
@@ -193,4 +196,176 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 	const auto tag_start = html.rfind('<', class_pos);
 	REQUIRE(tag_start != std::string::npos);
 	CHECK(html.substr(tag_start, 2) == "<p");
+}
+
+// ── The dashboard ────────────────────────────────────────────────────────────
+
+TEST_CASE("the dashboard counts what the site holds and what it is still missing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
+
+	const auto page_id = fixture.add_page("frc", true);
+	fixture.add_section(page_id, 1, "text");
+	fixture.add_page("ftc-1", false);
+
+	robot_entry robot;
+	robot.year           = 2020;
+	robot.name           = "Tim";
+	robot.slug           = "tim-2020";
+	robot.specs          = "NEEDS-INPUT: robot specifications are not published";
+	robot.awards         = "NEEDS-INPUT: awards are not published";
+	robot.hero_asset_key = "robot.tim-2020.hero";
+	fixture.content.add_robot(robot);
+
+	sponsor_entry sponsor;
+	sponsor.name = "Example Foundation";
+	sponsor.tier = "Foundations";
+	fixture.content.add_sponsor(sponsor);
+
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	// Drafts are counted. A dashboard that reported only what is on the public
+	// site would say "1 page" about a database holding two, which is the
+	// number a coach would then compare against an export.
+	CHECK(text_of(*screen, "count-pages") == "2");
+	CHECK(text_of(*screen, "count-robots") == "1");
+	CHECK(text_of(*screen, "count-sponsors") == "1");
+	CHECK(text_of(*screen, "count-events") == "0");
+
+	// Two markers on one robot. The README's inventory is a grep, and a
+	// dashboard that undercounted would let that inventory shrink without
+	// anybody resolving anything.
+	CHECK(text_of(*screen, "count-needs-input") == "2");
+
+	// The media store is empty, so the robot's hero image is referenced and
+	// missing. Assets are absent at build time by design, which is exactly why
+	// this is invisible everywhere except startup's stderr.
+	CHECK(text_of(*screen, "count-unresolved") == "1");
+	CHECK(text_of(*screen, "dashboard-unresolved").find("robot.tim-2020.hero") != std::string::npos);
+}
+
+TEST_CASE("the dashboard's export button writes fixtures under the app root")
+{
+	Wt::Test::WTestEnvironment env;
+
+	const auto approot = std::filesystem::temp_directory_path() / "ntr-dashboard-export";
+	std::filesystem::remove_all(approot);
+	std::filesystem::create_directories(approot);
+	env.setAppRoot(approot.string());
+
+	Wt::WApplication app{env};
+
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
+	fixture.add_page("frc", true);
+
+	auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	// Pressing the button a coach presses, not calling export_content
+	// directly. A render-only check here would leave the connection between
+	// the two deletable with ctest green — the same reason test_history_view
+	// drives its Revert button rather than asserting on markup.
+	click(*screen, "export-content");
+
+	CHECK(std::filesystem::exists(approot / "content" / "pages.json"));
+	CHECK(std::filesystem::exists(approot / "content" / "robots.json"));
+	CHECK(std::filesystem::exists(approot / "content" / "sponsors.json"));
+	CHECK(std::filesystem::exists(approot / "content" / "events.json"));
+
+	// The confirmation names the destination. An export that says only "done"
+	// leaves a coach with no way to find the files it wrote, and the
+	// destination is derived from --approot, which is the thing most likely to
+	// be wrong.
+	const auto html = render(*screen);
+	CHECK(html.find("Exported 1 pages") != std::string::npos);
+	CHECK(html.find((approot / "content").string()) != std::string::npos);
+
+	std::filesystem::remove_all(approot);
+}
+
+TEST_CASE("the dashboard says so when an export fails, rather than claiming one happened")
+{
+	Wt::Test::WTestEnvironment env;
+	// A file where the content directory should be, so create_directories and
+	// every write under it fail. Reachable in earnest: --approot pointed at a
+	// path that is not a directory.
+	const auto approot = std::filesystem::temp_directory_path() / "ntr-dashboard-export-blocked";
+	std::filesystem::remove_all(approot);
+	std::filesystem::create_directories(approot);
+	{
+		std::ofstream out{approot / "content"};
+		out << "not a directory";
+	}
+	env.setAppRoot(approot.string());
+
+	Wt::WApplication app{env};
+
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
+	fixture.add_page("frc", true);
+
+	auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	click(*screen, "export-content");
+
+	const auto message = text_of(*screen, "dashboard-summary");
+	CHECK(message.find("Nothing was exported") != std::string::npos);
+	// The path is in the sentence, not just in a server log nobody reads.
+	CHECK(message.find((approot / "content").string()) != std::string::npos);
+
+	std::filesystem::remove_all(approot);
+}
+
+TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every th")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
+	fixture.add_page("frc", true);
+	fixture.revisions.record(admin::entity_kind::page, 1, "{}", 0, "Changed the title");
+
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+
+	// The same properties test_entity_editors pins for the four editor
+	// screens, checked here because this screen is built by a different file
+	// and nothing else would notice it growing a second <h1> or opening at
+	// <h3>. Both are silent for anyone reading the screen with their eyes.
+	const auto count_of = [](const std::string& haystack, const std::string& needle)
+	{
+		int         found = 0;
+		std::size_t at    = haystack.find(needle);
+		while(at != std::string::npos)
+		{
+			++found;
+			at = haystack.find(needle, at + needle.size());
+		}
+		return found;
+	};
+
+	CHECK(count_of(html, "<h1") == 1);
+	CHECK(count_of(html, "<h2") == 3);
+	// No <h3> anywhere, so no skip is possible; and no heading below <h2>
+	// jumping past one. The dashboard's sections are all peers.
+	CHECK(count_of(html, "<h4") == 0);
+
+	// Every <th> declares what it heads. The counts table uses row headers —
+	// "Pages" heads its row, not a column — so this cannot be a col-only
+	// count the way test_entity_editors' equivalent is.
+	const auto header_cells = count_of(html, "<th ") + count_of(html, "<th>");
+	CHECK(header_cells == count_of(html, "scope=\"col\"") + count_of(html, "scope=\"row\""));
+	CHECK(count_of(html, "scope=\"row\"") == 6);
+
+	// Both tables are announced by name. A table with no <caption> is read out
+	// only as "table with two columns".
+	CHECK(count_of(html, "<caption") == 2);
 }

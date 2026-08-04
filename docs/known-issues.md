@@ -81,11 +81,25 @@ applies verbatim. Do this before publishing `/alumni`.
 ## Operational behaviour worth knowing before you need it
 
 **Tier-1 content seeds only once.** `content/*.json` is read only when the database has no
-pages. Editing a fixture and restarting does nothing on an existing database. The server now
-says so at startup (`content: database already seeded; fixtures not re-read`), and the README
-documents it — but the only way to re-seed is deleting `northtown.db`, **which also deletes
-every contact submission**. Those are the only irreplaceable data on the site. Back them up
-first. A proper fix is content editing in sub-project 3.
+pages. Editing a fixture and restarting does nothing on an existing database. The server says
+so at startup (`content: database already seeded; fixtures not re-read`).
+
+This used to end "the only way to re-seed is deleting `northtown.db`, which also deletes
+every contact submission". **That is no longer the answer, and it never should have been
+one:** contact submissions are the only irreplaceable data on the site. Edit content through
+`/admin` on the running site, and use `--export-content <dir>` (or the dashboard's **Export
+content** button) to write the result back to `content/`. The database stays where it is.
+
+**An export is not a backup.** It covers tier-1 content only — pages, sections, robots,
+sponsors, events. Accounts, contact submissions and the tier-2 media store are deliberately
+not in it (a tier-2 export would put student names and photo captions in the repository,
+which is the one thing `media/` exists to prevent). Backing up `northtown.db` is still the
+only way to protect the contact submissions.
+
+What is still true: a fixture edit made by hand, on a database that already has content, is
+read by nothing. The fixtures are a seed and a snapshot format, not a live source. Editing
+one on an existing database and expecting the site to change is the mistake this note is
+about — the CMS is the live source now.
 
 **Any manifest error blocks all tier-2 reconciliation.** Removing someone from
 `media/manifest.json` removes them from the site — that is how a takedown is honoured. But

@@ -179,11 +179,29 @@ Tier 1 fixtures (`content/*.json`) seed the database only once, the first time i
 `content::seed_from_directory` checks `page_count() > 0` and no-ops otherwise, so a
 populated database is authoritative and re-provisioning never duplicates rows. **This means
 "add a row, no C++ changes" is only true against a fresh database.** Editing a fixture against
-an already-seeded one seeds nothing; the app prints
-`content: database already seeded; fixtures not re-read (delete <db> to re-seed)` at startup
-so this is visible rather than a silent no-op, but the fix is still yours to make: delete the
-database file (`northtown.db` under `--approot`) to pick the edit up, or write a migration if
-the data needs to survive.
+an already-seeded one seeds nothing, and the app says so at startup.
+
+**On a database that already has content, edit it through `/admin`, not through the
+fixtures.** That is what the admin CMS is for. **Do not delete `northtown.db` to re-seed** —
+that instruction used to live here, and it was always a data-loss instruction: the same file
+holds every contact submission, which `docs/known-issues.md` identifies as the only
+irreplaceable data on the site.
+
+To get changes made in the CMS back into `content/` as reviewable JSON:
+
+    ./build/northtown --approot <dir> --export-content content
+
+This runs and exits without starting a server. It writes the four fixture files in a
+deterministic order, so re-running it on an unchanged database produces byte-identical
+output and `git diff` shows only what actually changed. The `/admin` dashboard has an
+**Export content** button that does the same thing, writing to `<approot>/content`. Nothing
+else is exported: accounts, contact submissions and the tier-2 media store are not part of
+a fixture, by design.
+
+Exported files carry an `"entity_kind"` key that the hand-written fixtures do not. It is
+the discriminator `admin::to_json` stamps on every snapshot; `seed_loader.cpp` reads a fixed
+named list of fields per entity and ignores everything else, so it is inert on the way back
+in.
 
 **A page:** add a row to `content/pages.json` and a row to `e2e/routes.ts`. No C++ changes,
 on a database that has not been seeded yet.

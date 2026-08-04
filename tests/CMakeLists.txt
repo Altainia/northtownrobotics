@@ -279,6 +279,23 @@ target_include_directories(test_entity_snapshot PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_snapshot PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_entity_snapshot)
 
+# test_content_export — the database back out to tier-1 fixtures, and the round
+# trip that closes: fixtures seed, the CMS edits, export produces fixtures
+# again. seed_loader.cpp is linked because the round trip is only a round trip
+# if the real reader can read what the writer wrote — a test that re-parsed the
+# export with the exporter's own code would pass on a private format nothing
+# else understands. No widgets: the serialisation and the file writing are the
+# unit, and the dashboard button that calls them is pinned in test_admin_shell.
+add_executable(test_content_export test_content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/seed_loader.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_content_export PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_content_export PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_content_export)
+
 # test_revision_db — content history: numbering, per-entity isolation, the
 # actor/summary fields the history screen reads, and revert_to, which writes a
 # restored snapshot over live content rows. Threads::Threads is needed for the
@@ -293,6 +310,13 @@ catch_discover_tests(test_entity_snapshot)
 add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # admin_shell.cpp routes /admin into the dashboard, which exports the
+  # database and counts unresolved asset keys; linking one without the
+  # others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
@@ -315,6 +339,12 @@ catch_discover_tests(test_revision_db)
 add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # admin_shell.cpp routes /admin into the dashboard, which exports the
+  # database and counts unresolved asset keys; linking one without the
+  # others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
@@ -343,6 +373,12 @@ catch_discover_tests(test_history_view)
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # admin_shell.cpp routes /admin into the dashboard, which exports the
+  # database and counts unresolved asset keys; linking one without the
+  # others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   # render_admin_screen dispatches /admin/pages and /admin/pages/<slug> into
   # the page editor, and /admin/history into the history view, so the shell no
   # longer links without either.
@@ -359,7 +395,6 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
   # content_page.cpp and its section renderers, pulled in by Task 9's preview
   # test: a page is rendered through the same dispatcher the live site uses,
@@ -385,6 +420,12 @@ catch_discover_tests(test_admin_shell)
 add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # admin_shell.cpp routes /admin into the dashboard, which exports the
+  # database and counts unresolved asset keys; linking one without the
+  # others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   # admin_shell.cpp routes /admin/history into the history view; linking one
   # without the other is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
@@ -420,6 +461,12 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # admin_shell.cpp routes /admin into the dashboard, which exports the
+  # database and counts unresolved asset keys; linking one without the
+  # others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
