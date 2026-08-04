@@ -13,6 +13,7 @@ content_page::content_page(const page_entry& page, const render_context& ctx, bo
 		auto* const banner =
 		  addNew<Wt::WText>("Not published — only administrators can see this page.", Wt::TextFormat::Plain);
 		banner->setInline(false);
+		banner->setHtmlTagName("p");
 		banner->setStyleClass("draft-banner");
 	}
 

@@ -263,4 +263,15 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 	// it must not be one itself.
 	const auto html = banner_out.str();
 	CHECK(html.find("<h1") == html.rfind("<h1"));
+
+	// The text checks above pass whether this is a <p>, a <div>, or a <span> —
+	// none of them pin the element. WText defaults to <div> once setInline(false)
+	// is called, so "a p, not a heading" is a claim the tag has to be checked
+	// against, not just the text. Task 14 also styles .draft-banner with a
+	// tag-qualified selector; a silently-renamed <div> would leave it unstyled.
+	const auto class_pos = html.find("draft-banner");
+	REQUIRE(class_pos != std::string::npos);
+	const auto tag_start = html.rfind('<', class_pos);
+	REQUIRE(tag_start != std::string::npos);
+	CHECK(html.substr(tag_start, 2) == "<p");
 }
