@@ -294,6 +294,9 @@ add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
@@ -313,6 +316,9 @@ add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
@@ -342,6 +348,9 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # longer links without either.
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
@@ -379,6 +388,9 @@ add_executable(test_page_editor test_page_editor.cpp
   # admin_shell.cpp routes /admin/history into the history view; linking one
   # without the other is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
@@ -392,3 +404,33 @@ add_executable(test_page_editor test_page_editor.cpp
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_page_editor)
+
+# test_entity_editors — the robot, sponsor and event editors. Three screens
+# rather than one engine, so the shape each guard protects is different: a
+# robot's slug can 500 two pages at once, a sponsor's tier can remove it from
+# the site with no error anywhere, and an event's empty end time must survive a
+# round trip through a form as an empty end time.
+#
+# The same source and link lists as test_page_editor, plus the three editors:
+# admin_shell.cpp routes into all four, so linking one without the others is an
+# undefined reference rather than a missing screen.
+add_executable(test_entity_editors test_entity_editors.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_entity_editors)

@@ -1,0 +1,694 @@
+#include <catch2/catch_test_macros.hpp>
+#include <string>
+
+#include "admin/admin_shell.hpp"
+#include "admin/event_editor.hpp"
+#include "admin/robot_editor.hpp"
+#include "admin/sponsor_editor.hpp"
+#include "admin_test_fixture.hpp"
+#include "content/section_types.hpp"
+
+namespace
+{
+	// What a control actually holds, rather than what the surrounding markup
+	// suggests it holds.
+	//
+	// Every assertion about an empty field needs this: an absent substring in
+	// the rendered page proves nothing, because a control with the wrong value
+	// and a control that was never rendered look identical from outside. This
+	// anchors to the element under test, which is the thing three consecutive
+	// tasks on this branch got wrong in the other direction — asserting on a
+	// substring that a nav label or an aria-label happened to satisfy.
+	std::string value_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const control = find_by_id<Wt::WFormWidget>(root, id);
+		REQUIRE(control != nullptr);
+		return control->valueText().toUTF8();
+	}
+} // namespace
+
+// ── What the brief pins ───────────────────────────────────────────────────────
+
+TEST_CASE("the sponsor editor offers a tier picker, not a free-text field")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sponsor_entry  s;
+	s.name = "Example Foundation";
+	s.tier = "Foundations";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto       ctx = fx.context();
+	auto       ed  = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = render(*ed);
+
+	// sponsors_section.cpp renders exactly three tiers and a sponsor whose
+	// tier matches none of them renders NOWHERE — no error, no warning, just
+	// absent. A free-text field makes that a one-typo mistake.
+	CHECK(html.find("<select") != std::string::npos);
+	for(const auto tier: content::sponsor_tiers)
+	{
+		INFO("tier: " << tier);
+		CHECK(html.find(std::string{tier}) != std::string::npos);
+	}
+}
+
+TEST_CASE("a sponsor whose stored tier is unrenderable is flagged in the editor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sponsor_entry  s;
+	s.name = "Typo Inc";
+	s.tier = "Busines";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = render(*ed);
+
+	// The picker cannot represent this value, so silently selecting the
+	// first tier would change the sponsor's tier as a side effect of opening
+	// the editor. Say so instead.
+	CHECK(html.find("not shown on the site") != std::string::npos);
+}
+
+TEST_CASE("the robot editor keeps NEEDS-INPUT markers intact")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	robot_entry    r;
+	r.year        = 2014;
+	r.name        = "Robbie";
+	r.slug        = "robbie-2014";
+	r.description = "NEEDS-INPUT: the live page sits behind a member login.";
+	r.id          = fx.content.add_robot(r);
+
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = render(*ed);
+
+	// The 35 NEEDS-INPUT markers record what the team owes. An editor that
+	// hid or "cleaned" them would erase the record, and the README's
+	// grep-based inventory would silently shrink.
+	CHECK(html.find("NEEDS-INPUT") != std::string::npos);
+
+	// Anchored to the control, not to the page: the marker appearing anywhere
+	// in the markup would also be satisfied by a help text mentioning it.
+	CHECK(value_of(*ed, "robot-description") == r.description);
+}
+
+TEST_CASE("the event editor accepts an event with no end time")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    e;
+	e.title     = "Build session";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
+	e.season    = 2027;
+	e.id        = fx.content.add_event(e);
+
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = render(*ed);
+
+	// content/events.json is empty, so the first real event is typed by
+	// hand — very likely a weekly build session with no end time. An empty
+	// end field must render empty, not as a 1970 date.
+	CHECK(html.find("1970") == std::string::npos);
+	CHECK(html.find("Ends") != std::string::npos);
+
+	// The two checks above are the brief's, and neither is sufficient on its
+	// own: Wt formats an INVALID WDateTime as the literal "Null" rather than as
+	// an epoch, so dropping the isValid() guard renders "Null" into the field
+	// and still passes both. This is the assertion that fails when the guard
+	// goes, and the start field beside it proves an empty Ends is not simply an
+	// editor that renders no values at all.
+	CHECK(value_of(*ed, "event-ends-at").empty());
+	CHECK(value_of(*ed, "event-starts-at") == "2026-09-01T18:00");
+}
+
+TEST_CASE("the event list retains past events")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    past;
+	past.title     = "2024 Regional";
+	past.starts_at = Wt::WDateTime{Wt::WDate{2024, 3, 1}, Wt::WTime{9, 0}};
+	past.season    = 2024;
+	fx.content.add_event(past);
+
+	auto       ctx  = fx.context();
+	auto       list = admin::make_event_list(ctx);
+	const auto html = render(*list);
+
+	// /upcoming-events filters to the future. The editor must not, or an
+	// event with a typo in its date becomes uneditable the moment it passes.
+	CHECK(html.find("2024 Regional") != std::string::npos);
+}
+
+TEST_CASE("an unknown entity id yields no editor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	auto           ctx = fx.context();
+
+	CHECK(admin::make_robot_editor(9999, ctx) == nullptr);
+	CHECK(admin::make_sponsor_editor(9999, ctx) == nullptr);
+	CHECK(admin::make_event_editor(9999, ctx) == nullptr);
+}
+
+// ── Routing ───────────────────────────────────────────────────────────────────
+
+TEST_CASE("the three entity editors answer on their own paths and nowhere else")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	robot_entry    r;
+	r.name = "Robbie";
+	r.slug = "robbie-2014";
+	r.year = 2014;
+	r.id   = fx.content.add_robot(r);
+
+	auto ctx = fx.context();
+
+	CHECK(admin::render_admin_screen("/admin/robots", ctx) != nullptr);
+	CHECK(admin::render_admin_screen("/admin/sponsors", ctx) != nullptr);
+	CHECK(admin::render_admin_screen("/admin/events", ctx) != nullptr);
+	CHECK(admin::render_admin_screen("/admin/robots/" + std::to_string(r.id), ctx) != nullptr);
+
+	// Everything that is not exactly an id resolves to nothing, which routing
+	// turns into the site's 404. std::stoi would have accepted "12x" as 12 and
+	// thrown outright on "abc" — inside a page controller that is a 500 where a
+	// 404 was the answer.
+	CHECK(admin::render_admin_screen("/admin/robots/abc", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/robots/" + std::to_string(r.id) + "x", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/robots/", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/robots/" + std::to_string(r.id) + "/edit", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/sponsors/9999", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/events/9999", ctx) == nullptr);
+}
+
+// ── Driving the controls ──────────────────────────────────────────────────────
+//
+// Everything above renders a screen and reads the markup. None of it presses a
+// button, so none of it reaches the properties that carry consequences: what a
+// revision holds, what a refused slug leaves behind, and whether opening an
+// editor can rewrite the row it opened. Those are below, and each was confirmed
+// to fail with the guard it covers removed.
+
+TEST_CASE("a robot save records the state it replaced, not the state it produced")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	robot_entry    r;
+	r.name = "Robbie";
+	r.slug = "robbie-2014";
+	r.year = 2014;
+	r.id   = fx.content.add_robot(r);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "robot-name", "Robbie the Second");
+	click(*ed, "save-robot");
+
+	const auto saved = fx.content.find_robot_by_id(r.id);
+	REQUIRE(saved.has_value());
+	CHECK(saved->name == "Robbie the Second");
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::robot, r.id);
+	REQUIRE(history.size() == 1);
+
+	// The whole value of a revision is that reverting to it restores what was
+	// there before. A snapshot taken after the write would be a copy of the
+	// thing it is meant to undo, and this is the only assertion that can tell
+	// the two apart.
+	CHECK(history.front().snapshot_json.find("Robbie the Second") == std::string::npos);
+	CHECK(history.front().snapshot_json.find("Robbie") != std::string::npos);
+	CHECK(history.front().summary.find("name") != std::string::npos);
+}
+
+TEST_CASE("a duplicate robot slug is refused and leaves the robot untouched")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	robot_entry    first;
+	first.name = "Robbie";
+	first.slug = "robbie-2014";
+	first.year = 2014;
+	first.id   = fx.content.add_robot(first);
+
+	robot_entry second;
+	second.name = "Bolt";
+	second.slug = "bolt-2015";
+	second.year = 2015;
+	second.id   = fx.content.add_robot(second);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(second.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	// content_db::find_robot resolves a slug through Dbo's resultValue(), which
+	// throws on a multi-row result: two robots sharing a slug takes BOTH of
+	// their pages down with a 500, not one of them quietly off the site.
+	type_into(*ed, "robot-slug", "robbie-2014");
+	type_into(*ed, "robot-name", "Should not be written either");
+	click(*ed, "save-robot");
+
+	const auto after = fx.content.find_robot_by_id(second.id);
+	REQUIRE(after.has_value());
+	CHECK(after->slug == "bolt-2015");
+	// Refused before the write, so nothing on the form landed — not just the
+	// slug.
+	CHECK(after->name == "Bolt");
+	CHECK(text_of(*ed, "robot-slug-error").find("already uses") != std::string::npos);
+
+	// And no revision: nothing happened, so history must not claim otherwise.
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, second.id).empty());
+}
+
+TEST_CASE("a robot slug carrying a separator is refused")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	robot_entry    r;
+	r.name = "Robbie";
+	r.slug = "robbie-2014";
+	r.year = 2014;
+	r.id   = fx.content.add_robot(r);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	// /robots/robbie/../admin parses as three segments and reaches no robot at
+	// all. slugify() is what derived every existing slug, so anything it would
+	// change is something no URL can carry.
+	type_into(*ed, "robot-slug", "Robbie/../admin");
+	click(*ed, "save-robot");
+
+	CHECK(fx.content.find_robot_by_id(r.id)->slug == "robbie-2014");
+	CHECK_FALSE(text_of(*ed, "robot-slug-error").empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, r.id).empty());
+
+	// An empty name is refused on its own field, not silently written.
+	type_into(*ed, "robot-slug", "robbie-2014");
+	type_into(*ed, "robot-name", "   ");
+	click(*ed, "save-robot");
+	CHECK(fx.content.find_robot_by_id(r.id)->name == "Robbie");
+	CHECK_FALSE(text_of(*ed, "robot-name-error").empty());
+}
+
+TEST_CASE("the robots list creates a robot and the editor deletes it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	auto           ctx  = fx.context();
+	auto           list = admin::make_robot_list(ctx);
+	REQUIRE(list != nullptr);
+
+	CHECK(fx.content.load_robots().empty());
+	click(*list, "new-robot");
+
+	// A generated slug, unique against what is already there, so the new row
+	// cannot be the one that takes both robots' pages down.
+	const auto created = fx.content.load_robots();
+	REQUIRE(created.size() == 1);
+	CHECK(created.front().slug == "new-robot");
+
+	auto ed = admin::make_robot_editor(created.front().id, ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "delete-robot");
+
+	CHECK(fx.content.load_robots().empty());
+
+	// The delete is the last moment the robot's content exists, so the revision
+	// has to hold it — otherwise the history screen records a deletion whose
+	// subject it cannot name.
+	const auto history = fx.revisions.history_for(admin::entity_kind::robot, created.front().id);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().snapshot_json.find("Untitled robot") != std::string::npos);
+	CHECK(history.front().summary.find("Deleted") != std::string::npos);
+}
+
+TEST_CASE("opening and saving a sponsor never rewrites a tier the picker cannot represent")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sponsor_entry  s;
+	s.name = "Typo Inc";
+	s.tier = "Busines";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	// A save made for a completely unrelated reason. A picker defaulted to the
+	// first tier would move this sponsor into "Business" here, destroying the
+	// only evidence of what the typo was — and the coach would have no way to
+	// know it happened, because the sponsor would start rendering.
+	type_into(*ed, "sponsor-url", "https://example.com");
+	click(*ed, "save-sponsor");
+
+	const auto after = fx.content.find_sponsor_by_id(s.id);
+	REQUIRE(after.has_value());
+	CHECK(after->url == "https://example.com");
+	CHECK(after->tier == "Busines");
+	CHECK_FALSE(admin::tier_is_renderable(after->tier));
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::sponsor, s.id);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary.find("tier") == std::string::npos);
+
+	// An empty name is refused on its own field rather than written. A sponsor
+	// card with no name renders as a bare logo, or as nothing at all when there
+	// is no logo either.
+	type_into(*ed, "sponsor-name", "   ");
+	click(*ed, "save-sponsor");
+	CHECK(fx.content.find_sponsor_by_id(s.id)->name == "Typo Inc");
+	CHECK_FALSE(text_of(*ed, "sponsor-name-error").empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, s.id).size() == 1);
+}
+
+TEST_CASE("choosing a tier from the picker writes exactly that tier")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sponsor_entry  s;
+	s.name = "Typo Inc";
+	s.tier = "Busines";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	// The unrepresentable tier sits at index 0 as a "keep it" entry, so every
+	// real tier is one index further down than its position in the array. Set
+	// by TEXT rather than by index, so the test is not a copy of the arithmetic
+	// it is checking.
+	type_into(*ed, "sponsor-tier", "Education");
+	click(*ed, "save-sponsor");
+
+	const auto after = fx.content.find_sponsor_by_id(s.id);
+	REQUIRE(after.has_value());
+	CHECK(after->tier == "Education");
+	CHECK(admin::tier_is_renderable(after->tier));
+
+	// And the sponsor now actually reaches the public page, which is the whole
+	// point of the picker: load_sponsors_by_tier is what sponsors_section.cpp
+	// calls, and it is the query a typo makes return nothing.
+	const auto in_tier = fx.content.load_sponsors_by_tier("Education");
+	REQUIRE(in_tier.size() == 1);
+	CHECK(in_tier.front().id == s.id);
+}
+
+TEST_CASE("the sponsors list says which sponsors the site cannot show")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sponsor_entry  good;
+	good.name = "Real Sponsor";
+	good.tier = "Business";
+	fx.content.add_sponsor(good);
+
+	sponsor_entry bad;
+	bad.name = "Typo Inc";
+	bad.tier = "Busines";
+	fx.content.add_sponsor(bad);
+
+	auto       ctx  = fx.context();
+	auto       list = admin::make_sponsor_list(ctx);
+	const auto html = render(*list);
+
+	// load_sponsors_all(), not the per-tier query: a sponsor omitted from this
+	// list is one nobody can fix, and the mistyped row is precisely the one
+	// somebody opened the screen for.
+	CHECK(html.find("Typo Inc") != std::string::npos);
+	CHECK(html.find("Real Sponsor") != std::string::npos);
+	// In words, and on exactly ONE row. A red dot is invisible to a screen
+	// reader and fails WCAG 1.4.1; a count rather than a bare find is what
+	// distinguishes "the mistyped row is flagged" from "every row is".
+	std::size_t flagged = 0;
+	for(auto at = html.find("tier not shown"); at != std::string::npos; at = html.find("tier not shown", at + 1))
+	{
+		++flagged;
+	}
+	CHECK(flagged == 1);
+
+	CHECK(admin::tier_is_renderable("Business"));
+	CHECK_FALSE(admin::tier_is_renderable("Busines"));
+	CHECK_FALSE(admin::tier_is_renderable(""));
+}
+
+TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	auto           ctx  = fx.context();
+	auto           list = admin::make_sponsor_list(ctx);
+	REQUIRE(list != nullptr);
+
+	click(*list, "new-sponsor");
+
+	const auto created = fx.content.load_sponsors_all();
+	REQUIRE(created.size() == 1);
+	// Created into a tier the site renders. A new sponsor defaulted to an empty
+	// tier would be invisible from the moment it existed.
+	CHECK(admin::tier_is_renderable(created.front().tier));
+
+	auto ed = admin::make_sponsor_editor(created.front().id, ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "delete-sponsor");
+
+	CHECK(fx.content.load_sponsors_all().empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, created.front().id).size() == 1);
+}
+
+TEST_CASE("an event with no end time saves and stays empty")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    e;
+	e.title     = "Build session";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 9, 1}, Wt::WTime{18, 0}};
+	e.season    = 2027;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "event-location", "The workshop");
+	click(*ed, "save-event");
+
+	const auto after = fx.content.find_event_by_id(e.id);
+	REQUIRE(after.has_value());
+	CHECK(after->location == "The workshop");
+	// Still no end time. An empty field parsed as an epoch would put
+	// 1970-01-01 on the schedule page, and the event would sort before every
+	// other event ever held.
+	CHECK_FALSE(after->ends_at.isValid());
+	CHECK(after->starts_at == e.starts_at);
+}
+
+TEST_CASE("an unparseable or backwards event time is refused")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    e;
+	e.title     = "Kickoff";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+	e.season    = 2026;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	// A start that does not parse must not be stored: an invalid starts_at
+	// drops the event out of /upcoming-events and out of its season on
+	// /schedule at once, visibly gone with nothing saying why.
+	type_into(*ed, "event-starts-at", "10 January 2026");
+	click(*ed, "save-event");
+	CHECK(fx.content.find_event_by_id(e.id)->starts_at == e.starts_at);
+	CHECK_FALSE(text_of(*ed, "event-starts-at-error").empty());
+
+	// A non-empty end that does not parse is refused rather than quietly
+	// stored as "no end time" — a coach who mistyped a date must not have it
+	// silently discarded.
+	type_into(*ed, "event-starts-at", "2026-01-10T09:00");
+	type_into(*ed, "event-ends-at", "half past four");
+	click(*ed, "save-event");
+	CHECK_FALSE(fx.content.find_event_by_id(e.id)->ends_at.isValid());
+	// The MESSAGE, not merely some message. Dropping this guard leaves the
+	// invalid end time to fall through to the ends-before-starts check below —
+	// Wt orders an invalid WDateTime before a valid one — which refuses the
+	// save for a reason that is not true and tells the coach to fix an ordering
+	// problem they do not have. A bare "an error was shown" assertion cannot
+	// tell the two apart, and did not.
+	CHECK(text_of(*ed, "event-ends-at-error").find("Use the form") != std::string::npos);
+
+	// An end before the start is published exactly as typed: schedule_section
+	// renders both times as written and nothing downstream checks them.
+	type_into(*ed, "event-ends-at", "2026-01-10T08:00");
+	click(*ed, "save-event");
+	CHECK_FALSE(fx.content.find_event_by_id(e.id)->ends_at.isValid());
+	CHECK(text_of(*ed, "event-ends-at-error").find("before it starts") != std::string::npos);
+
+	// An empty title is refused on its own field.
+	type_into(*ed, "event-ends-at", "");
+	type_into(*ed, "event-title", "  ");
+	click(*ed, "save-event");
+	CHECK(fx.content.find_event_by_id(e.id)->title == "Kickoff");
+	CHECK_FALSE(text_of(*ed, "event-title-error").empty());
+
+	// None of the four refusals wrote anything, so none of them may have
+	// recorded a revision claiming otherwise.
+	CHECK(fx.revisions.history_for(admin::entity_kind::event, e.id).empty());
+}
+
+TEST_CASE("an event save records the state it replaced")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	event_entry    e;
+	e.title     = "Kickoff";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+	e.season    = 2026;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(e.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	type_into(*ed, "event-starts-at", "2026-01-17T09:00");
+	type_into(*ed, "event-ends-at", "2026-01-17T17:00");
+	click(*ed, "save-event");
+
+	const auto after = fx.content.find_event_by_id(e.id);
+	REQUIRE(after.has_value());
+	CHECK(after->starts_at == Wt::WDateTime{Wt::WDate{2026, 1, 17}, Wt::WTime{9, 0}});
+	CHECK(after->ends_at == Wt::WDateTime{Wt::WDate{2026, 1, 17}, Wt::WTime{17, 0}});
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::event, e.id);
+	REQUIRE(history.size() == 1);
+	// The state BEFORE the write: the old start, not the new one.
+	CHECK(history.front().snapshot_json.find("2026-01-10T09:00") != std::string::npos);
+	CHECK(history.front().snapshot_json.find("2026-01-17T09:00") == std::string::npos);
+	CHECK(history.front().summary.find("start time") != std::string::npos);
+}
+
+TEST_CASE("the events list creates an event and the editor deletes it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	auto           ctx  = fx.context();
+	auto           list = admin::make_event_list(ctx);
+	REQUIRE(list != nullptr);
+
+	click(*list, "new-event");
+
+	const auto created = fx.content.load_events_all();
+	REQUIRE(created.size() == 1);
+	// A created event has a real start time, not an invalid one: an event with
+	// no start is absent from both event views at once.
+	CHECK(created.front().starts_at.isValid());
+	CHECK_FALSE(created.front().ends_at.isValid());
+
+	auto ed = admin::make_event_editor(created.front().id, ctx);
+	REQUIRE(ed != nullptr);
+	click(*ed, "delete-event");
+
+	CHECK(fx.content.load_events_all().empty());
+	CHECK(fx.revisions.history_for(admin::entity_kind::event, created.front().id).size() == 1);
+}
+
+// ── The change summaries ──────────────────────────────────────────────────────
+
+TEST_CASE("each change summary names what actually changed")
+{
+	robot_entry robot_before;
+	robot_before.name = "Robbie";
+	robot_before.slug = "robbie-2014";
+	robot_entry robot_after = robot_before;
+	robot_after.slug        = "robbie";
+
+	const auto robot_summary = admin::describe_robot_change(robot_before, robot_after);
+	CHECK(robot_summary.find("slug") != std::string::npos);
+	CHECK(robot_summary.find("name") == std::string::npos);
+
+	sponsor_entry sponsor_before;
+	sponsor_before.tier = "Busines";
+	sponsor_entry sponsor_after = sponsor_before;
+	sponsor_after.tier          = "Business";
+
+	// The destination is in the summary, because a tier change is the one edit
+	// on that form that decides whether the sponsor appears at all.
+	const auto sponsor_summary = admin::describe_sponsor_change(sponsor_before, sponsor_after);
+	CHECK(sponsor_summary.find("tier") != std::string::npos);
+	CHECK(sponsor_summary.find("Business") != std::string::npos);
+
+	event_entry event_before;
+	event_before.title   = "Kickoff";
+	event_before.ends_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{17, 0}};
+	event_entry event_after = event_before;
+	event_after.ends_at     = Wt::WDateTime{};
+
+	// Clearing an end time says so in words. "end time" alone would not say
+	// which direction it moved, and it is the edit most likely to be wanted
+	// back.
+	const auto event_summary = admin::describe_event_change(event_before, event_after);
+	CHECK(event_summary.find("now none") != std::string::npos);
+
+	// None of the three is ever empty: a save that moved nothing is itself the
+	// answer to "I edited this, why does it still look wrong", and an empty
+	// history cell reads as a bug.
+	CHECK_FALSE(admin::describe_robot_change(robot_before, robot_before).empty());
+	CHECK_FALSE(admin::describe_sponsor_change(sponsor_before, sponsor_before).empty());
+	CHECK_FALSE(admin::describe_event_change(event_before, event_before).empty());
+}

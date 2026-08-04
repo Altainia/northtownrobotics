@@ -1,0 +1,473 @@
+#include "sponsor_editor.hpp"
+
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WLink.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "admin/admin_shell.hpp"
+#include "admin/editor_widgets.hpp"
+#include "admin/entity_snapshot.hpp"
+#include "admin/revision_db.hpp"
+#include "content/section_types.hpp"
+#include "paths.hpp"
+#include "widgets/form_field.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		std::string editor_path(long long id)
+		{
+			return "/admin/sponsors/" + std::to_string(id);
+		}
+
+		// Index into content::sponsor_tiers for a stored tier, or npos.
+		//
+		// Deliberately NOT falling back to index 0. The picker's index is what
+		// save() writes back, so a fallback would mean opening a sponsor whose
+		// tier is a typo and saving for any reason at all — a corrected URL,
+		// nothing to do with the tier — silently rewrote that tier to
+		// "Business". See build() for what an unrepresentable tier gets instead.
+		std::size_t tier_index(const std::string& tier)
+		{
+			for(std::size_t i = 0; i < content::sponsor_tiers.size(); ++i)
+			{
+				if(content::sponsor_tiers[i] == tier)
+				{
+					return i;
+				}
+			}
+			return std::string::npos;
+		}
+
+		// The word, never a colour. WCAG 1.4.1, and a screen reader reads
+		// nothing at all off a red dot.
+		std::string shown_word(const std::string& tier)
+		{
+			return tier_is_renderable(tier) ? "Yes" : "No — tier not shown";
+		}
+
+		// ── The sponsors list ─────────────────────────────────────────────────
+
+		class sponsor_list_screen: public admin_shell
+		{
+		public:
+			explicit sponsor_list_screen(const render_context& ctx);
+
+		private:
+			void build();
+			void create_sponsor();
+			void report(const std::string& message);
+
+			// A reference to the store, never to the render_context: that struct
+			// is a stack temporary that dies with the render, while these
+			// handlers fire long afterwards.
+			content_db&           m_content;
+			Wt::WText*            m_summary{nullptr};
+			Wt::WContainerWidget* m_body{nullptr};
+		};
+
+		sponsor_list_screen::sponsor_list_screen(const render_context& ctx):
+		  admin_shell{screen::sponsors, "Sponsors"}, m_content{ctx.content}
+		{
+			m_summary = add_error_summary(body(), "sponsor-list-summary");
+			m_body    = body()->addNew<Wt::WContainerWidget>();
+			build();
+		}
+
+		void sponsor_list_screen::report(const std::string& message)
+		{
+			set_plain_text(m_summary, message);
+			m_summary->show();
+			m_summary->setFocus();
+		}
+
+		void sponsor_list_screen::create_sponsor()
+		{
+			int highest_order = 0;
+			for(const auto& sponsor: m_content.load_sponsors_all())
+			{
+				highest_order = std::max(highest_order, sponsor.sort_order);
+			}
+
+			sponsor_entry created;
+			created.name = "Untitled sponsor";
+			// The first registry entry, not a hardcoded "Business": that array is
+			// the only list of tiers that exists, and a default naming a tier
+			// removed from it would create a sponsor that renders nowhere.
+			created.tier       = std::string{content::sponsor_tiers.front()};
+			created.sort_order = highest_order + 1;
+			const auto id      = m_content.add_sponsor(created);
+
+			report("Created a sponsor. It is already on the public site, so give it a name now.");
+
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			{
+				app->setInternalPath(editor_path(id), true);
+				return;
+			}
+			build();
+		}
+
+		void sponsor_list_screen::build()
+		{
+			m_body->clear();
+
+			add_paragraph(m_body,
+			              "Every sponsor, including any whose tier the site cannot show. Sponsors have no draft "
+			              "state: a sponsor is on the public site from the moment it is created.");
+
+			auto* const create = m_body->addNew<Wt::WPushButton>("New sponsor");
+			create->setId("new-sponsor");
+			create->setStyleClass("button button-primary");
+			create->clicked().connect([this] { create_sponsor(); });
+
+			auto* const rows = add_table(m_body, "All sponsors", {"Name", "Tier", "Order", "On the site"});
+
+			for(const auto& sponsor: m_content.load_sponsors_all())
+			{
+				auto* const row = rows->addNew<Wt::WContainerWidget>();
+				row->setHtmlTagName("tr");
+
+				auto* const name_cell = row->addNew<Wt::WContainerWidget>();
+				name_cell->setHtmlTagName("td");
+
+				auto* const link =
+				  name_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(sponsor.id)});
+				// Format before text: a sponsor name is person-typed.
+				link->setTextFormat(Wt::TextFormat::Plain);
+				link->setText(Wt::WString::fromUTF8(sponsor.name));
+				// The visible text stays inside the accessible name, as WCAG
+				// 2.5.3 requires; without the rest of the sentence every row's
+				// link says nothing about what following it does.
+				link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Edit " + sponsor.name));
+
+				add_cell(row, sponsor.tier, "sponsor-row-tier");
+				add_cell(row, std::to_string(sponsor.sort_order), "sponsor-row-order");
+				// The column exists because a mistyped tier is otherwise
+				// invisible from every screen at once: the sponsor is absent from
+				// the public page and indistinguishable on this one. The style
+				// class beside the word is decoration only.
+				add_cell(row,
+				         shown_word(sponsor.tier),
+				         tier_is_renderable(sponsor.tier) ? "state state-published" : "state state-draft");
+			}
+		}
+
+		// ── One sponsor's editor ──────────────────────────────────────────────
+
+		class sponsor_editor_screen: public admin_shell
+		{
+		public:
+			sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx);
+
+		private:
+			void build();
+			void save();
+			void remove_sponsor();
+			void report(const std::string& message);
+			void announce(const std::string& message);
+
+			content_db&         m_content;
+			revision_db&        m_revisions;
+			auth::session_data& m_session;
+
+			long long m_sponsor_id{0};
+			// False when the stored tier is not one of the three the site
+			// renders. The picker then carries an extra "keep it" entry at index
+			// 0, and save() shifts by one and writes no tier at all while that
+			// entry is still selected.
+			bool      m_tier_known{true};
+
+			Wt::WText*            m_title_text{nullptr};
+			Wt::WText*            m_summary{nullptr};
+			Wt::WText*            m_live{nullptr};
+			Wt::WContainerWidget* m_body{nullptr};
+
+			form_field m_name;
+			form_field m_tier;
+			form_field m_url;
+			form_field m_logo_asset_key;
+			form_field m_sort_order;
+		};
+
+		sponsor_editor_screen::sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx):
+		  admin_shell{screen::sponsors, "Edit sponsor"},
+		  m_content{ctx.content},
+		  m_revisions{ctx.revisions},
+		  m_session{ctx.session},
+		  m_sponsor_id{sponsor.id}
+		{
+			// Left empty here and filled by build(): setting it in both places
+			// would mean the second call always ran against an already-Plain
+			// widget, which masks a reversed format/text ordering in the first.
+			m_title_text = add_heading(body(), "h2", "", "admin-entity-title");
+
+			m_summary = add_error_summary(body(), "sponsor-editor-summary");
+			m_live    = add_live_region(body());
+
+			m_body = body()->addNew<Wt::WContainerWidget>();
+			build();
+		}
+
+		void sponsor_editor_screen::report(const std::string& message)
+		{
+			set_plain_text(m_summary, message);
+			m_summary->show();
+			m_summary->setFocus();
+		}
+
+		void sponsor_editor_screen::announce(const std::string& message)
+		{
+			m_summary->hide();
+			set_plain_text(m_live, message);
+		}
+
+		void sponsor_editor_screen::build()
+		{
+			m_body->clear();
+
+			const auto sponsor = m_content.find_sponsor_by_id(m_sponsor_id);
+			if(!sponsor.has_value())
+			{
+				add_paragraph(m_body, "This sponsor no longer exists.");
+				return;
+			}
+
+			set_plain_text(m_title_text, sponsor->name);
+
+			add_heading(m_body, "h3", "Sponsor details");
+
+			auto* const form = m_body->addNew<Wt::WContainerWidget>();
+			// A <div>, never a nested <form>: Wt's progressive-bootstrap fallback
+			// already wraps the page body in one, and HTML5 forbids nesting.
+			form->setStyleClass("admin-form sponsor-fields");
+
+			m_name = add_form_field(form, "sponsor-name", "Name", std::make_unique<Wt::WLineEdit>(), true);
+			m_name.control->setValueText(Wt::WString::fromUTF8(sponsor->name));
+
+			const auto known = tier_index(sponsor->tier);
+			m_tier_known     = known != std::string::npos;
+
+			auto picker = std::make_unique<Wt::WComboBox>();
+			if(!m_tier_known)
+			{
+				// The message goes ABOVE the picker, so a screen reader moving
+				// through the form meets the explanation before the control it is
+				// about.
+				//
+				// Reachable through ordinary use, not just a hand-edited database:
+				// tier is free text in the schema, seed_loader.cpp never checks it
+				// against this list, and tier-1 content seeds only once — so a typo
+				// in content/sponsors.json cannot be fixed by correcting the JSON.
+				auto* const notice = form->addNew<Wt::WText>();
+				notice->setHtmlTagName("p");
+				notice->setInline(false);
+				notice->setStyleClass("field-help sponsor-unknown-tier");
+				set_plain_text(notice,
+				               "This sponsor's tier is not shown on the site. Choose one of the tiers below to fix "
+				               "it. Its stored tier, '" +
+				                 sponsor->tier + "', is left alone until you do.");
+
+				// The picker's index is what save() writes back, so a tier the
+				// site cannot render cannot simply be shown as the first entry:
+				// editing the sponsor's URL alone would then rewrite its tier to
+				// "Business", untouched and unasked. This entry is index 0, is
+				// what the picker starts on, and save() treats it as "leave the
+				// tier alone" — the same trick page_editor.cpp plays for a
+				// section type outside the registry.
+				picker->addItem(sponsor->tier.empty() ? std::string{"Keep this sponsor's blank tier"}
+				                                      : "Keep unrecognised tier (" + sponsor->tier + ")");
+			}
+
+			// Straight off content::sponsor_tiers, which is the same array
+			// sponsors_section.cpp iterates when it renders the public page. A
+			// free-text field would make a tier typo a one-keystroke way to
+			// remove a sponsor from the site with no error anywhere.
+			for(const auto tier: content::sponsor_tiers)
+			{
+				picker->addItem(std::string{tier});
+			}
+			// An unrepresentable tier puts its own entry at index 0 and starts
+			// there; save() undoes the offset.
+			picker->setCurrentIndex(m_tier_known ? static_cast<int>(known) : 0);
+			m_tier = add_form_field(form, "sponsor-tier", "Tier", std::move(picker), true);
+
+			m_url = add_form_field(form, "sponsor-url", "Website", std::make_unique<Wt::WLineEdit>(), false);
+			m_url.control->setValueText(Wt::WString::fromUTF8(sponsor->url));
+
+			m_logo_asset_key = add_form_field(form, "sponsor-logo-asset-key", "Logo asset key",
+			                                  std::make_unique<Wt::WLineEdit>(), false);
+			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor->logo_asset_key));
+
+			m_sort_order =
+			  add_form_field(form, "sponsor-sort-order", "Order within tier", std::make_unique<Wt::WLineEdit>(), false);
+			// A native input attribute, so the field still constrains input with
+			// JavaScript off.
+			m_sort_order.control->setAttributeValue("type", "number");
+			m_sort_order.control->setValueText(std::to_string(sponsor->sort_order));
+
+			auto* const actions = m_body->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+
+			auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
+			save_button->setId("save-sponsor");
+			save_button->setStyleClass("button button-primary");
+			save_button->clicked().connect([this] { save(); });
+
+			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete sponsor");
+			delete_button->setId("delete-sponsor");
+			delete_button->setStyleClass("button button-danger");
+			delete_button->clicked().connect([this] { remove_sponsor(); });
+		}
+
+		void sponsor_editor_screen::save()
+		{
+			clear_field_error(m_name);
+
+			const auto current = m_content.find_sponsor_by_id(m_sponsor_id);
+			if(!current.has_value())
+			{
+				report("This sponsor no longer exists, so nothing was saved.");
+				build();
+				return;
+			}
+
+			const auto name = trim(m_name.control->valueText().toUTF8());
+			if(name.empty())
+			{
+				set_field_error(m_name, "A sponsor needs a name.");
+				report("The sponsor was not saved: it needs a name.");
+				return;
+			}
+
+			// Snapshot BEFORE the write, so the revision holds what the sponsor
+			// used to be rather than a copy of what it has become.
+			const sponsor_entry before = *current;
+
+			sponsor_entry updated = before;
+			updated.name          = name;
+			updated.url           = trim(m_url.control->valueText().toUTF8());
+			updated.logo_asset_key = trim(m_logo_asset_key.control->valueText().toUTF8());
+			updated.sort_order     = parse_int(m_sort_order.control->valueText().toUTF8(), before.sort_order);
+
+			// An unrepresentable tier's picker carries its own "keep it" entry at
+			// index 0, so a real tier's index here is one lower. Leaving the
+			// selection there writes no tier at all — which is the whole point:
+			// opening an editor must never rewrite data as a side effect, and a
+			// silent reset would move a sponsor into a tier nobody chose while
+			// destroying the only evidence of what the typo was.
+			const auto index  = dynamic_cast<Wt::WComboBox*>(m_tier.control)->currentIndex();
+			const auto chosen = m_tier_known ? index : index - 1;
+			if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::sponsor_tiers.size())
+			{
+				updated.tier = std::string{content::sponsor_tiers.at(static_cast<std::size_t>(chosen))};
+			}
+
+			if(!m_content.update_sponsor(updated))
+			{
+				report("This sponsor no longer exists, so nothing was saved.");
+				build();
+				return;
+			}
+
+			const auto summary = describe_sponsor_change(before, updated);
+			// Outside any transaction_scope, and none is opened: this is a single
+			// content_db write, already atomic, and revision_db is a separate
+			// connection that would block on a lock this thread held.
+			m_revisions.record(entity_kind::sponsor, m_sponsor_id, to_json(before), m_session.user_id, summary);
+
+			announce("Saved. " + summary);
+			build();
+		}
+
+		void sponsor_editor_screen::remove_sponsor()
+		{
+			const auto current = m_content.find_sponsor_by_id(m_sponsor_id);
+			if(!current.has_value())
+			{
+				report("This sponsor no longer exists.");
+				build();
+				return;
+			}
+
+			const auto summary = "Deleted the sponsor '" + current->name + "'";
+
+			m_content.delete_sponsor(m_sponsor_id);
+			m_revisions.record(entity_kind::sponsor, m_sponsor_id, to_json(*current), m_session.user_id, summary);
+
+			if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+			{
+				app->setInternalPath(std::string{paths::admin_path} + "/sponsors", true);
+				return;
+			}
+			report(summary + ".");
+			build();
+		}
+	} // namespace
+
+	bool tier_is_renderable(const std::string& tier)
+	{
+		for(const auto known: content::sponsor_tiers)
+		{
+			if(known == tier)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::string describe_sponsor_change(const sponsor_entry& before, const sponsor_entry& after)
+	{
+		std::vector<std::string> changed;
+
+		if(before.name != after.name)
+		{
+			changed.emplace_back("name");
+		}
+		if(before.tier != after.tier)
+		{
+			// Named with the destination, because a tier change is the one edit
+			// on this form that decides whether the sponsor appears at all.
+			changed.emplace_back("tier (now " + after.tier + ")");
+		}
+		if(before.url != after.url)
+		{
+			changed.emplace_back("website");
+		}
+		if(before.logo_asset_key != after.logo_asset_key)
+		{
+			changed.emplace_back("logo");
+		}
+		if(before.sort_order != after.sort_order)
+		{
+			changed.emplace_back("order");
+		}
+
+		return describe_changes(changed);
+	}
+
+	std::unique_ptr<Wt::WWidget> make_sponsor_list(const render_context& ctx)
+	{
+		return std::make_unique<sponsor_list_screen>(ctx);
+	}
+
+	std::unique_ptr<Wt::WWidget> make_sponsor_editor(long long id, const render_context& ctx)
+	{
+		const auto sponsor = ctx.content.find_sponsor_by_id(id);
+		if(!sponsor.has_value())
+		{
+			return nullptr;
+		}
+		return std::make_unique<sponsor_editor_screen>(*sponsor, ctx);
+	}
+} // namespace admin

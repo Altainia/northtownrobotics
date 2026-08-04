@@ -4,13 +4,44 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <charconv>
+#include <optional>
 #include <string_view>
+#include <system_error>
 
+#include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/robot_editor.hpp"
+#include "admin/sponsor_editor.hpp"
 
 namespace admin
 {
+	namespace
+	{
+		// The row id out of an editor path's remainder, or nullopt.
+		//
+		// from_chars rather than stoi: the remainder is whatever a visitor put
+		// in the URL bar, and stoi throws on "" and on "abc" — inside a page
+		// controller that becomes a 500 where a 404 was the answer. Trailing
+		// junk is rejected too ("12x" is not id 12), and so is a further
+		// separator: /admin/robots/12/edit names no screen, and resolving it to
+		// the robot editor would have two URLs render the same screen with only
+		// one of them linked from anywhere.
+		std::optional<long long> parse_id(std::string_view text)
+		{
+			long long  value  = 0;
+			const auto begin  = text.data();
+			const auto end    = begin + text.size();
+			const auto result = std::from_chars(begin, end, value);
+			if(text.empty() || result.ec != std::errc{} || result.ptr != end)
+			{
+				return std::nullopt;
+			}
+			return value;
+		}
+	} // namespace
+
 	admin_shell::admin_shell(screen active, const std::string& title)
 	{
 		setStyleClass("admin");
@@ -96,6 +127,28 @@ namespace admin
 			return make_page_editor(slug, ctx);
 		}
 
+		// The three entity editors are keyed on the row id rather than on a
+		// slug. Sponsors and events have no slug at all, and a robot's slug is
+		// the one field its editor exists to repair — a slug-keyed path cannot
+		// open the row whose slug is the problem.
+		if(path.starts_with("/admin/robots/"))
+		{
+			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/robots/"}.size()));
+			return id.has_value() ? make_robot_editor(*id, ctx) : nullptr;
+		}
+
+		if(path.starts_with("/admin/sponsors/"))
+		{
+			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/sponsors/"}.size()));
+			return id.has_value() ? make_sponsor_editor(*id, ctx) : nullptr;
+		}
+
+		if(path.starts_with("/admin/events/"))
+		{
+			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/events/"}.size()));
+			return id.has_value() ? make_event_editor(*id, ctx) : nullptr;
+		}
+
 		const auto* const info = find_screen(path);
 		if(info == nullptr || !info->implemented)
 		{
@@ -120,12 +173,24 @@ namespace admin
 			{
 				return make_page_list(ctx);
 			}
+			case screen::robots:
+			{
+				return make_robot_list(ctx);
+			}
+			case screen::sponsors:
+			{
+				return make_sponsor_list(ctx);
+			}
+			case screen::events:
+			{
+				return make_event_list(ctx);
+			}
 			case screen::history:
 			{
 				return make_history_view(ctx);
 			}
 			default:
-				// Tasks 12-13 add the remaining screens here. Until then a
+				// Part B adds the media and inbox screens here. Until then a
 				// declared-but-unbuilt screen resolves to nothing, which
 				// routing turns into the site's 404 — the same answer a
 				// typo gets, rather than an empty frame that looks like a
