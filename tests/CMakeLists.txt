@@ -291,11 +291,25 @@ target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_revision_db)
 
-# test_admin_shell — the admin frame's structure. A missing or duplicated h1
-# is an axe failure, and the sub-nav's aria-current is the only non-visual
-# signal of which screen is active.
+# test_admin_shell — the admin frame's structure and the routing function
+# behind it. A missing or duplicated h1 is an axe failure, and the sub-nav's
+# aria-current is the only non-visual signal of which screen is active.
+#
+# The database sources are here for render_admin_screen's tests, not the
+# widget's: a render_context holds references to five stores, so pinning which
+# /admin/* paths answer and which become the site's 404 means standing all of
+# them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp)
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
+target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_admin_shell)

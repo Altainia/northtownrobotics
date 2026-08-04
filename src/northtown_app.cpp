@@ -244,10 +244,19 @@ bool northtown_app::try_admin_path(const std::string& path)
 	auto ctx = make_render_context();
 	if(auto screen = admin::render_admin_screen(path, ctx); screen)
 	{
+		// The title is load-bearing: the refusal branch above runs in this same
+		// session for anyone who opens /admin before signing in, and without
+		// this the dashboard would render under show_not_found()'s "Page not
+		// found" title. Measured, not assumed — see the task 8 report.
 		setTitle("Site administration | Northtown Robotics");
-		// A session reuses one WApplication across internal path changes, so this
-		// must be reset after any earlier 404 — including the refusal branch above,
-		// which is reached in the same session by anyone who visits before signing in.
+		// This one is not load-bearing today, and the comment that used to sit
+		// here claimed a mechanism Wt does not have. WApplication::changeInternalPath
+		// already resets internalPathValid_ to true on every path change, and
+		// only WebSession::start and the first-render branch turn it into a 404,
+		// so nothing can carry an earlier 404 into this render. Kept for two
+		// reasons: every sibling route here does it, so its absence would read
+		// as an oversight rather than a decision; and it is what keeps this
+		// route correct if anyone ever calls setInternalPathDefaultValid(false).
 		setInternalPathValid(true);
 		m_shell->content()->addWidget(std::move(screen));
 		m_shell->set_active("");
