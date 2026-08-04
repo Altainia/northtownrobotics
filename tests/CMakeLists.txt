@@ -301,6 +301,9 @@ catch_discover_tests(test_revision_db)
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # render_admin_screen dispatches /admin/pages and /admin/pages/<slug> into
+  # the page editor, so the shell no longer links without it.
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
@@ -329,3 +332,22 @@ add_executable(test_admin_shell test_admin_shell.cpp
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
 catch_discover_tests(test_admin_shell)
+
+# test_page_editor — which fields render for which section type, and that
+# person-typed text survives WText's format-before-text ordering.
+add_executable(test_page_editor test_page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_page_editor)

@@ -4,6 +4,10 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <string_view>
+
+#include "admin/page_editor.hpp"
+
 namespace admin
 {
 	admin_shell::admin_shell(screen active, const std::string& title)
@@ -75,6 +79,22 @@ namespace admin
 
 	std::unique_ptr<Wt::WWidget> render_admin_screen(const std::string& path, const render_context& ctx)
 	{
+		// The editor paths are matched first, because find_screen() matches
+		// exactly: /admin/pages/frc claims no screen of its own, and the list
+		// screen it belongs to would otherwise never see it.
+		if(path.starts_with("/admin/pages/"))
+		{
+			// The remainder is a slug, not a path: a slug containing '/' cannot
+			// exist (slugify strips it), so anything with a further separator is
+			// a probe and resolves to nullptr — which routing turns into a 404.
+			const std::string slug = path.substr(std::string_view{"/admin/pages/"}.size());
+			if(slug.empty() || slug.find('/') != std::string::npos)
+			{
+				return nullptr;
+			}
+			return make_page_editor(slug, ctx);
+		}
+
 		const auto* const info = find_screen(path);
 		if(info == nullptr || !info->implemented)
 		{
@@ -94,6 +114,10 @@ namespace admin
 				                                                     Wt::TextFormat::Plain);
 				intro->setHtmlTagName("p");
 				return shell;
+			}
+			case screen::pages:
+			{
+				return make_page_list(ctx);
 			}
 			default:
 				// Tasks 10-13 add the remaining screens here. Until then a

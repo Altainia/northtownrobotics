@@ -1,93 +1,12 @@
-#include <Wt/Test/WTestEnvironment.h>
-#include <Wt/WApplication.h>
-
 #include <catch2/catch_test_macros.hpp>
-#include <unistd.h>
-
-#include <filesystem>
 #include <set>
-#include <sstream>
 #include <string>
 
 #include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
+#include "admin_test_fixture.hpp"
 #include "content/page.hpp"
 #include "pages/content_page.hpp"
-
-namespace
-{
-	// Widgets need an application context to construct; without one the
-	// process segfaults rather than failing a check. Same pattern as
-	// tests/test_staff_section.cpp.
-	std::string render(Wt::WWidget& widget)
-	{
-		std::stringstream out;
-		widget.htmlText(out);
-		return out.str();
-	}
-
-	// A real render_context, which means the five databases it holds
-	// references to.
-	//
-	// This is a lot of scaffolding for a function that currently reads none of
-	// it, and the temptation is to skip it and let the browser check cover
-	// render_admin_screen instead. That was the state this test file shipped
-	// in first, and it meant the one function deciding which /admin/* paths
-	// answer and which become the site's 404 had no test at all: turning its
-	// default arm into "render a dashboard" left ctest entirely green.
-	// Tasks 10-13 need this fixture anyway.
-	struct context_fixture
-	{
-		std::filesystem::path  db_path;
-		content_db             content;
-		media_db               media;
-		contact_db             contact_store;
-		auth::user_db          users;
-		admin::revision_db     revisions;
-		contact::rate_limiter  contact_limiter{10};
-		contact::rate_limiter  login_ip_limiter{100};
-		contact::rate_limiter  login_username_limiter{10};
-		auth::session_data     session;
-
-		// One file for all five, exactly as the running application does it:
-		// separate files would not exercise the migrator's shared baseline.
-		explicit context_fixture(const std::string& stem):
-		  db_path{std::filesystem::temp_directory_path()
-		          / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")},
-		  content{db_path.string()},
-		  media{db_path.string()},
-		  contact_store{db_path.string()},
-		  users{db_path.string()},
-		  revisions{db_path.string()}
-		{
-		}
-
-		~context_fixture()
-		{
-			std::error_code ec;
-			std::filesystem::remove(db_path, ec);
-		}
-
-		context_fixture(const context_fixture&)            = delete;
-		context_fixture& operator=(const context_fixture&) = delete;
-
-		render_context make()
-		{
-			return render_context{content,
-			                      media,
-			                      contact_store,
-			                      contact_limiter,
-			                      users,
-			                      session,
-			                      revisions,
-			                      login_ip_limiter,
-			                      login_username_limiter,
-			                      "127.0.0.1",
-			                      [](const std::string&) {},
-			                      [] {}};
-		}
-	};
-} // namespace
 
 TEST_CASE("every admin screen has a distinct path under the admin prefix")
 {
@@ -188,9 +107,9 @@ TEST_CASE("render_admin_screen answers the bare admin path with the dashboard")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	context_fixture fixture{"admin-shell-dashboard"};
-	auto            ctx    = fixture.make();
-	const auto      screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	editor_fixture fixture;
+	auto           ctx    = fixture.context();
+	const auto     screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
 
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
@@ -203,8 +122,8 @@ TEST_CASE("render_admin_screen refuses a path no screen claims")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	context_fixture fixture{"admin-shell-unknown"};
-	auto            ctx = fixture.make();
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
 
 	// nullptr is what routing turns into the site's 404. Pinned here rather
 	// than left to the browser check, because the alternative — an admin
@@ -221,8 +140,8 @@ TEST_CASE("render_admin_screen refuses a screen Part B has not built")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	context_fixture fixture{"admin-shell-unbuilt"};
-	auto            ctx = fixture.make();
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
 
 	// media and inbox are declared so routing and Part B agree on their paths,
 	// and the shell already omits them from the sub-nav. This is the other
@@ -237,8 +156,8 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	context_fixture fixture{"admin-shell-preview"};
-	auto             ctx = fixture.make();
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
 
 	page_entry page;
 	page.slug      = "alumni";
