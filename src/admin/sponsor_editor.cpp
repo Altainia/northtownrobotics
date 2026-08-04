@@ -365,11 +365,21 @@ namespace admin
 			// opening an editor must never rewrite data as a side effect, and a
 			// silent reset would move a sponsor into a tier nobody chose while
 			// destroying the only evidence of what the typo was.
-			const auto index  = dynamic_cast<Wt::WComboBox*>(m_tier.control)->currentIndex();
-			const auto chosen = m_tier_known ? index : index - 1;
-			if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::sponsor_tiers.size())
+			//
+			// Checked rather than dereferenced. Unreachable while build() is the
+			// only thing that fills m_tier, but a null here is a SIGSEGV inside a
+			// Wt event handler rather than an exception — this branch has already
+			// seen exactly that, when a mutation swapped the picker for a line
+			// edit. A control that is not a picker leaves the tier alone, which is
+			// the same answer the sentinel entry gives.
+			if(auto* const picker = dynamic_cast<Wt::WComboBox*>(m_tier.control); picker != nullptr)
 			{
-				updated.tier = std::string{content::sponsor_tiers.at(static_cast<std::size_t>(chosen))};
+				const auto index  = picker->currentIndex();
+				const auto chosen = m_tier_known ? index : index - 1;
+				if(chosen >= 0 && static_cast<std::size_t>(chosen) < content::sponsor_tiers.size())
+				{
+					updated.tier = std::string{content::sponsor_tiers.at(static_cast<std::size_t>(chosen))};
+				}
 			}
 
 			if(!m_content.update_sponsor(updated))

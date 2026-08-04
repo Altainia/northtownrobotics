@@ -30,11 +30,20 @@ namespace admin
 		// one of them linked from anywhere.
 		std::optional<long long> parse_id(std::string_view text)
 		{
+			// Tested BEFORE from_chars, not alongside it. An empty string_view's
+			// data() may be null, and handing a null pair to from_chars is
+			// undefined behaviour however unfailingly it happens to return
+			// invalid_argument today.
+			if(text.empty())
+			{
+				return std::nullopt;
+			}
+
 			long long  value  = 0;
 			const auto begin  = text.data();
 			const auto end    = begin + text.size();
 			const auto result = std::from_chars(begin, end, value);
-			if(text.empty() || result.ec != std::errc{} || result.ptr != end)
+			if(result.ec != std::errc{} || result.ptr != end)
 			{
 				return std::nullopt;
 			}

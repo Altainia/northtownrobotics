@@ -25,6 +25,33 @@ namespace
 		REQUIRE(control != nullptr);
 		return control->valueText().toUTF8();
 	}
+
+	std::size_t count_of(const std::string& html, const std::string& needle)
+	{
+		std::size_t found = 0;
+		for(auto at = html.find(needle); at != std::string::npos; at = html.find(needle, at + 1))
+		{
+			++found;
+		}
+		return found;
+	}
+
+	// The document outline, in the order the headings appear.
+	//
+	// "<h" also begins "<html" and "<hr", so the level digit is what decides;
+	// a closing "</h2>" does not match at all.
+	std::vector<int> heading_levels(const std::string& html)
+	{
+		std::vector<int> levels;
+		for(std::size_t at = 0; (at = html.find("<h", at)) != std::string::npos; ++at)
+		{
+			if(at + 2 < html.size() && html[at + 2] >= '1' && html[at + 2] <= '6')
+			{
+				levels.push_back(html[at + 2] - '0');
+			}
+		}
+		return levels;
+	}
 } // namespace
 
 // ── What the brief pins ───────────────────────────────────────────────────────
@@ -343,11 +370,34 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	REQUIRE(created.size() == 1);
 	CHECK(created.front().slug == "new-robot");
 
+	// Pressed a SECOND time without renaming the first. The generated slug has
+	// to step aside for the row already holding it, and the only assertion that
+	// can tell a working uniqueness loop from a missing one is this: against an
+	// empty database "new-robot" is correct either way.
+	//
+	// Two robots on one slug is not a cosmetic clash. content_db::find_robot
+	// resolves through Dbo's resultValue(), which THROWS on a multi-row result,
+	// so BOTH robot pages answer 500 — and this is the one path that can reach
+	// that state without a coach typing anything at all.
+	click(*list, "new-robot");
+
+	auto both = fx.content.load_robots();
+	REQUIRE(both.size() == 2);
+	CHECK(both.front().slug != both.back().slug);
+	CHECK(fx.content.find_robot("new-robot").has_value());
+	CHECK(fx.content.find_robot("new-robot-2").has_value());
+
 	auto ed = admin::make_robot_editor(created.front().id, ctx);
 	REQUIRE(ed != nullptr);
 	click(*ed, "delete-robot");
 
-	CHECK(fx.content.load_robots().empty());
+	// Only the one whose editor was open. delete_robot matches on id alone, so
+	// "the other robot is still here" is the half of the assertion that would
+	// catch a delete scoped too widely.
+	const auto remaining = fx.content.load_robots();
+	REQUIRE(remaining.size() == 1);
+	CHECK(remaining.front().slug == "new-robot-2");
+	CHECK_FALSE(fx.content.find_robot_by_id(created.front().id).has_value());
 
 	// The delete is the last moment the robot's content exists, so the revision
 	// has to hold it — otherwise the history screen records a deletion whose
@@ -433,6 +483,60 @@ TEST_CASE("choosing a tier from the picker writes exactly that tier")
 	const auto in_tier = fx.content.load_sponsors_by_tier("Education");
 	REQUIRE(in_tier.size() == 1);
 	CHECK(in_tier.front().id == s.id);
+}
+
+TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its tier")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	sponsor_entry  s;
+	s.name = "Example Foundation";
+	// Deliberately NOT the first tier. "Business" is index 0, which is also
+	// where a picker that wrongly carried a sentinel would land — so a test
+	// written against the first tier passes whether the offset is right or not.
+	s.tier = "Foundations";
+	s.id   = fx.content.add_sponsor(s);
+
+	auto       ctx  = fx.context();
+	auto       ed   = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(ed != nullptr);
+	const auto html = render(*ed);
+
+	// The picker starts on the tier the sponsor actually has. A sentinel added
+	// unconditionally shifts every real tier down one, so a Foundations sponsor
+	// would open pre-selecting Business — and the coach has no way to notice,
+	// because that is what the form would then say the sponsor is.
+	CHECK(html.find("<option value=\"1\" selected") != std::string::npos);
+	CHECK(html.find("not shown on the site") == std::string::npos);
+	CHECK(html.find("Keep unrecognised tier") == std::string::npos);
+
+	// And a save touching nothing else leaves the tier where it was.
+	type_into(*ed, "sponsor-url", "https://example.org");
+	click(*ed, "save-sponsor");
+
+	const auto after = fx.content.find_sponsor_by_id(s.id);
+	REQUIRE(after.has_value());
+	CHECK(after->tier == "Foundations");
+	CHECK(after->url == "https://example.org");
+
+	// An explicit change to a different tier lands on that tier, not one index
+	// away from it and not silently out of range.
+	auto reopened = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(reopened != nullptr);
+	type_into(*reopened, "sponsor-tier", "Education");
+	click(*reopened, "save-sponsor");
+	CHECK(fx.content.find_sponsor_by_id(s.id)->tier == "Education");
+
+	// The revision holds the state the save REPLACED, not the state it made.
+	// Without this a revert would restore the tier the sponsor already has —
+	// a revert reporting success while changing nothing.
+	const auto history = fx.revisions.history_for(admin::entity_kind::sponsor, s.id);
+	REQUIRE(history.size() == 2);
+	CHECK(history.front().snapshot_json.find("Foundations") != std::string::npos);
+	CHECK(history.front().snapshot_json.find("Education") == std::string::npos);
+	CHECK(history.front().summary.find("Education") != std::string::npos);
 }
 
 TEST_CASE("the sponsors list says which sponsors the site cannot show")
@@ -691,4 +795,86 @@ TEST_CASE("each change summary names what actually changed")
 	CHECK_FALSE(admin::describe_robot_change(robot_before, robot_before).empty());
 	CHECK_FALSE(admin::describe_sponsor_change(sponsor_before, sponsor_before).empty());
 	CHECK_FALSE(admin::describe_event_change(event_before, event_before).empty());
+}
+
+// ── The accessibility properties, pinned here rather than inherited ───────────
+
+TEST_CASE("every entity screen carries one h1, unskipped headings and scoped column headers")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+
+	robot_entry r;
+	r.name = "Robbie";
+	r.slug = "robbie-2014";
+	r.year = 2014;
+	r.id   = fx.content.add_robot(r);
+
+	sponsor_entry s;
+	s.name = "Example Foundation";
+	s.tier = "Foundations";
+	s.id   = fx.content.add_sponsor(s);
+
+	event_entry e;
+	e.title     = "Kickoff";
+	e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+	e.season    = 2026;
+	e.id        = fx.content.add_event(e);
+
+	auto ctx = fx.context();
+
+	// These properties come from admin_shell and editor_widgets rather than
+	// from each screen, and were true before this test existed. That is exactly
+	// why they are pinned: nothing here would notice a screen that grew its own
+	// <h1>, opened at <h3>, or hand-built a table without scope — and all three
+	// are silent for anyone reading the screen with their eyes.
+	const auto check_screen = [](const std::string& name, Wt::WWidget& screen)
+	{
+		INFO("screen: " << name);
+		const auto html = render(screen);
+
+		// Exactly one, and it is the shell's. Two <h1> elements is an axe
+		// failure and leaves a screen-reader user with no single page title.
+		CHECK(count_of(html, "<h1") == 1);
+
+		const auto levels = heading_levels(html);
+		REQUIRE_FALSE(levels.empty());
+		CHECK(levels.front() == 1);
+		for(std::size_t i = 1; i < levels.size(); ++i)
+		{
+			// A skip reads as a missing section in the heading list, which is
+			// the document outline a screen-reader user navigates by.
+			INFO("heading " << levels[i - 1] << " followed by " << levels[i]);
+			CHECK(levels[i] - levels[i - 1] <= 1);
+		}
+
+		// Without scope a screen reader cannot tell a column header from a row
+		// header, and axe flags the table.
+		//
+		// "<th " and "<th>" rather than "<th": the latter also matches the
+		// "<thead>" that every one of these tables opens with, which made this
+		// assertion read one header short on first run.
+		const auto header_cells = count_of(html, "<th ") + count_of(html, "<th>");
+		CHECK(header_cells == count_of(html, "scope=\"col\""));
+	};
+
+	auto robots = admin::make_robot_list(ctx);
+	check_screen("robot list", *robots);
+	auto robot = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(robot != nullptr);
+	check_screen("robot editor", *robot);
+
+	auto sponsors = admin::make_sponsor_list(ctx);
+	check_screen("sponsor list", *sponsors);
+	auto sponsor = admin::make_sponsor_editor(s.id, ctx);
+	REQUIRE(sponsor != nullptr);
+	check_screen("sponsor editor", *sponsor);
+
+	auto events = admin::make_event_list(ctx);
+	check_screen("event list", *events);
+	auto event = admin::make_event_editor(e.id, ctx);
+	REQUIRE(event != nullptr);
+	check_screen("event editor", *event);
 }
