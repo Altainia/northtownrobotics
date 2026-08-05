@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <exception>
 #include <fstream>
+#include <sstream>
 #include <system_error>
 
 #include "admin/entity_snapshot.hpp"
@@ -86,6 +87,51 @@ namespace
 		// export — noise on top of a diff a coach is meant to read before
 		// committing it.
 		return Wt::Json::serialize(root) + "\n";
+	}
+
+	// How many pages an already-present pages.json describes.
+	//
+	// Zero for every kind of "cannot tell" as well as for a genuinely empty
+	// one: no file, unreadable, not JSON, no "pages" key. The single caller
+	// tests `> 0` and treats unknown and empty alike, which is the answer that
+	// keeps a damaged fixture directory repairable — a truncated pages.json
+	// that made this function refuse would mean the obvious recovery, exporting
+	// over it, could never be performed. An earlier version returned -1 for
+	// those cases and said the distinction mattered; it does not, because
+	// nothing downstream can tell -1 from 0, and a mutation swapping them
+	// killed no test. Collapsed rather than left as a comment making a claim
+	// the code does not support.
+	int existing_page_count(const std::filesystem::path& path)
+	{
+		std::error_code ec;
+		if(!std::filesystem::is_regular_file(path, ec))
+		{
+			return 0;
+		}
+
+		std::ifstream in{path, std::ios::binary};
+		if(!in)
+		{
+			return 0;
+		}
+		std::stringstream buffer;
+		buffer << in.rdbuf();
+
+		try
+		{
+			Wt::Json::Object root;
+			Wt::Json::parse(buffer.str(), root);
+			if(!root.contains("pages"))
+			{
+				return 0;
+			}
+			const Wt::Json::Array& pages = root.get("pages");
+			return static_cast<int>(pages.size());
+		}
+		catch(const std::exception&)
+		{
+			return 0;
+		}
 	}
 
 	// Write `text` to `temp` and rename it onto `target`.
@@ -166,6 +212,18 @@ namespace admin
 			snapshot.page     = page;
 			snapshot.sections = db.load_sections(page.id);
 
+			// Duplicates load_sections' own `ORDER BY ordinal`, deliberately.
+			//
+			// No test can tell this line from its absence, and that is worth
+			// saying rather than leaving for the next person to rediscover:
+			// the comparator is identical to the query's, so removing it
+			// changes no output and kills no test (verified by mutation). It
+			// stays because byte equality is this file's contract and it must
+			// not rest on an ORDER BY in another file that nobody would think
+			// to check before changing. The same note applies to the sponsors
+			// sort below; the robots and events sorts differ from their
+			// queries and are pinned by
+			// `the exported order is the exporter's, not the query's`.
 			std::stable_sort(snapshot.sections.begin(), snapshot.sections.end(),
 			                 [](const section_entry& a, const section_entry& b)
 			                 {
@@ -215,6 +273,9 @@ namespace admin
 
 		// ── Sponsors ─────────────────────────────────────────────────────────
 		auto sponsors = db.load_sponsors_all();
+		// Duplicates load_sponsors_all's own `ORDER BY tier, sort_order, name`
+		// exactly, so no test can distinguish it from its absence — see the
+		// note on the sections sort above for why it stays anyway.
 		std::sort(sponsors.begin(), sponsors.end(),
 		          [](const sponsor_entry& a, const sponsor_entry& b)
 		          {
@@ -304,6 +365,34 @@ namespace admin
 			result.errors.push_back("content: cannot export to '" + dir.string() +
 			                        "': it is not a directory and could not be created" +
 			                        (ec ? " (" + ec.message() + ")" : ""));
+			return result;
+		}
+
+		// An empty database must not silently empty a populated destination.
+		//
+		// This is a CONJUNCTION, and each half of it on its own would be
+		// wrong. "Refuse an empty database" would block the bootstrap case —
+		// exporting an empty database into an empty directory is how the
+		// fixture format gets started, and this function's own test suite does
+		// it. "Refuse to overwrite existing files" would block every ordinary
+		// export, which is the whole point of the command. Together they are
+		// narrower than either: zero pages written over a destination that
+		// currently describes pages.
+		//
+		// There is no legitimate workflow on the far side of it.
+		// seed_from_directory gates on page_count() > 0 and a pages.json with
+		// no pages seeds nothing, so the result could not restore the site it
+		// just replaced. The way here is a mistyped --approot: the export
+		// reads an empty database (or one the command created by opening it),
+		// writes four empty collections over the real fixtures, and reports
+		// success.
+		if(const auto already = existing_page_count(dir / "pages.json"); content.pages == 0 && already > 0)
+		{
+			result.errors.push_back("content: refusing to export 0 pages over '" + (dir / "pages.json").string() +
+			                        "', which currently describes " + std::to_string(already) +
+			                        ". Nothing was written. This almost always means the source database is the "
+			                        "wrong one — check --approot. To empty the fixtures deliberately, delete them "
+			                        "first.");
 			return result;
 		}
 

@@ -1,5 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <sys/resource.h>
+
+#include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -461,4 +464,257 @@ TEST_CASE("gapped section ordinals survive a round trip")
 	REQUIRE(sections.size() == 2);
 	CHECK(sections[0].body == "Body 5");
 	CHECK(sections[1].body == "Body 9");
+}
+
+TEST_CASE("the exported order is the exporter's, not the query's")
+{
+	const auto dir = make_dir("explicit-order");
+	content_db db{":memory:"};
+
+	// The forward/reverse test above cannot see most of this, and that is a
+	// property of content_db rather than of the exporter: load_sections,
+	// load_robots, load_sponsors_all and load_events_all all carry their own
+	// ORDER BY, so SQLite hands those rows back the same way whatever order
+	// they went in. Deleting the exporter's sort for any of them leaves that
+	// test green. This one asserts the ORDER ITSELF, which is the only way to
+	// see the two things a query-shaped test cannot:
+	//
+	//  - load_robots orders by `year desc` with NO tiebreak, so two robots in
+	//    one year (an FRC and an FTC build, which is ordinary) are in whatever
+	//    order SQLite chose;
+	//  - load_events_all orders by `starts_at DESC` while a fixture reads
+	//    chronologically, so dropping the exporter's sort silently reverses
+	//    every exported event list and nothing else notices.
+	const auto position = [&dir](const char* file, const std::string& needle)
+	{
+		const auto text = read_file(dir / file);
+		const auto at   = text.find(needle);
+		INFO("looking for " << needle << " in " << file);
+		REQUIRE(at != std::string::npos);
+		return at;
+	};
+
+	page_entry p;
+	p.slug  = "frc";
+	p.title = "FRC";
+	p.id    = db.add_page(p);
+
+	// Gapped ordinals inserted out of order: 9 before 5.
+	for(const auto ordinal: {9, 5})
+	{
+		section_entry s;
+		s.page_id = p.id;
+		s.ordinal = ordinal;
+		s.type    = "text";
+		s.body    = "SectionBody" + std::to_string(ordinal);
+		db.add_section(s);
+	}
+
+	// Two robots in one year, inserted with their slugs in reverse.
+	for(const auto* const slug: {"zeta-2020", "alpha-2020"})
+	{
+		robot_entry r;
+		r.year = 2020;
+		r.name = slug;
+		r.slug = slug;
+		db.add_robot(r);
+	}
+
+	// Two sponsors identical but for name, inserted in reverse.
+	for(const auto* const name: {"Zeta Works", "Alpha Works"})
+	{
+		sponsor_entry s;
+		s.name       = name;
+		s.tier       = "Business";
+		s.sort_order = 1;
+		db.add_sponsor(s);
+	}
+
+	// Two events at the same minute, inserted in reverse, plus an earlier one
+	// so the direction of the sort is visible at all.
+	for(const auto* const title: {"Zeta Meet", "Alpha Meet"})
+	{
+		event_entry e;
+		e.title     = title;
+		e.starts_at = Wt::WDateTime{Wt::WDate{2026, 5, 2}, Wt::WTime{9, 0}};
+		e.season    = 2026;
+		db.add_event(e);
+	}
+	{
+		event_entry earliest;
+		earliest.title     = "Kickoff";
+		earliest.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+		earliest.season    = 2026;
+		db.add_event(earliest);
+	}
+
+	REQUIRE(admin::export_content(db, dir).errors.empty());
+
+	// Sections in ordinal order, so the page reads the way the coach arranged
+	// it rather than the way the rows were inserted.
+	CHECK(position("pages.json", "SectionBody5") < position("pages.json", "SectionBody9"));
+
+	// Robots: newest year first, slug ascending inside a year.
+	CHECK(position("robots.json", "alpha-2020") < position("robots.json", "zeta-2020"));
+
+	// Sponsors: name breaks a tie that tier and sort_order do not.
+	CHECK(position("sponsors.json", "Alpha Works") < position("sponsors.json", "Zeta Works"));
+
+	// Events CHRONOLOGICALLY, which is the opposite of load_events_all's
+	// `starts_at desc` — a fixture a person reads must run forwards in time.
+	CHECK(position("events.json", "Kickoff") < position("events.json", "Alpha Meet"));
+	// And title breaks a same-minute tie.
+	CHECK(position("events.json", "Alpha Meet") < position("events.json", "Zeta Meet"));
+}
+
+TEST_CASE("a failure mid-write leaves the file it was replacing untouched")
+{
+	const auto dir = make_dir("mid-write");
+
+	// The previous export's robots.json, which must survive this run intact.
+	const std::string previous = "{\"robots\": [{\"slug\": \"survivor-2019\"}]}\n";
+	{
+		std::ofstream out{dir / "robots.json"};
+		out << previous;
+	}
+
+	content_db db{":memory:"};
+
+	page_entry p;
+	p.slug  = "home";
+	p.title = "Home";
+	db.add_page(p);
+
+	// A robot whose serialised form is far larger than the file-size limit
+	// set below, while pages.json stays comfortably under it — so the write
+	// fails part-way through robots.json specifically, which is the only
+	// moment the temp-and-rename dance exists for.
+	robot_entry r;
+	r.year        = 2020;
+	r.name        = "Tim";
+	r.slug        = "tim-2020";
+	r.description = std::string(40000, 'x');
+	db.add_robot(r);
+
+	// SIGXFSZ terminates the process by default, which would take the test
+	// runner with it rather than failing an assertion.
+	auto* const previous_handler = std::signal(SIGXFSZ, SIG_IGN);
+
+	rlimit original{};
+	REQUIRE(::getrlimit(RLIMIT_FSIZE, &original) == 0);
+	rlimit limited = original;
+	limited.rlim_cur = 4096;
+	REQUIRE(::setrlimit(RLIMIT_FSIZE, &limited) == 0);
+
+	const auto result = admin::export_content(db, dir);
+
+	REQUIRE(::setrlimit(RLIMIT_FSIZE, &original) == 0);
+	std::signal(SIGXFSZ, previous_handler);
+
+	REQUIRE_FALSE(result.errors.empty());
+
+	// The point of the whole exercise. Writing straight to the destination
+	// would have truncated this to the 4096-byte limit; writing to a temp path
+	// and renaming means the failure never touched it. Verified against the
+	// mutation: with `dir / file.name` in place of the temp path, robots.json
+	// is left at 4096 bytes of a half-serialised robot.
+	CHECK(read_file(dir / "robots.json") == previous);
+
+	// And the temp file is not left behind looking like a fixture.
+	CHECK_FALSE(std::filesystem::exists(dir / "robots.json.tmp"));
+}
+
+TEST_CASE("an empty database refuses to empty a populated destination")
+{
+	const auto dir = make_dir("no-clobber");
+
+	// A real export, of a real database.
+	content_db populated{":memory:"};
+	page_entry p;
+	p.slug  = "home";
+	p.title = "Northtown Robotics";
+	populated.add_page(p);
+	robot_entry r;
+	r.year = 2020;
+	r.name = "Tim";
+	r.slug = "tim-2020";
+	populated.add_robot(r);
+	REQUIRE(admin::export_content(populated, dir).errors.empty());
+
+	const auto before = read_file(dir / "pages.json");
+	REQUIRE(before.find("Northtown Robotics") != std::string::npos);
+
+	// Now export an EMPTY database over it. This is what a mistyped --approot
+	// produces: content_db creates the file it is handed, so the wrong path
+	// yields an empty database rather than an error, and without this guard
+	// every page, robot, sponsor and marker is replaced with four empty
+	// collections and exit 0.
+	content_db empty{":memory:"};
+	const auto result = admin::export_content(empty, dir);
+
+	REQUIRE_FALSE(result.errors.empty());
+	// Both the path and the count it would have destroyed, because "refused"
+	// without either sends a coach looking for a problem in the wrong place.
+	CHECK(result.errors[0].find("pages.json") != std::string::npos);
+	CHECK(result.errors[0].find("--approot") != std::string::npos);
+
+	// Nothing was written at all — not even the files that come before
+	// pages.json, because pages.json is first.
+	CHECK(read_file(dir / "pages.json") == before);
+	CHECK(read_file(dir / "robots.json").find("tim-2020") != std::string::npos);
+}
+
+TEST_CASE("the refusal does not block bootstrapping an empty fixture directory")
+{
+	// The guard is a conjunction, and this is the half that must stay legal:
+	// exporting an empty database into a destination that describes nothing is
+	// how the fixture format gets started, and it is what the site's own
+	// content/events.json is.
+	const auto fresh = make_dir("bootstrap-fresh");
+	content_db empty{":memory:"};
+	CHECK(admin::export_content(empty, fresh).errors.empty());
+
+	// And again over the empty files it just wrote: an empty destination that
+	// happens to already exist is still empty.
+	CHECK(admin::export_content(empty, fresh).errors.empty());
+
+	// A destination whose pages.json is not readable JSON is not evidence of
+	// anything, so it must not make the refusal permanent — otherwise a
+	// corrupt fixture directory could never be repaired by exporting over it.
+	const auto corrupt = make_dir("bootstrap-corrupt");
+	{
+		std::ofstream out{corrupt / "pages.json"};
+		out << "{ this is not json";
+	}
+	CHECK(admin::export_content(empty, corrupt).errors.empty());
+}
+
+TEST_CASE("re-exporting over a previous export is the ordinary case")
+{
+	const auto dir = make_dir("re-export");
+
+	content_db db{":memory:"};
+	page_entry p;
+	p.slug  = "home";
+	p.title = "Northtown Robotics";
+	p.id    = db.add_page(p);
+	REQUIRE(admin::export_content(db, dir).errors.empty());
+
+	// The whole point of the command: edit through the CMS, export again over
+	// the same directory, read the diff. The no-clobber guard is a
+	// conjunction precisely so this stays legal — a guard that refused any
+	// overwrite of a populated destination would refuse every export after the
+	// first, which no test caught until a mutation dropped that half.
+	p.title = "Northtown Robotics, renamed";
+	REQUIRE(db.update_page(p));
+
+	const auto second = admin::export_content(db, dir);
+	REQUIRE(second.errors.empty());
+	CHECK(second.pages == 1);
+
+	const auto text = read_file(dir / "pages.json");
+	CHECK(text.find("Northtown Robotics, renamed") != std::string::npos);
+	// And the previous title is gone, rather than the file having grown a
+	// second copy of the page.
+	CHECK(text.find("\"Northtown Robotics\"") == std::string::npos);
 }

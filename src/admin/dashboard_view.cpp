@@ -133,7 +133,31 @@ namespace admin
 			// `grep -c NEEDS-INPUT` finds in the exported files — a second,
 			// separate definition of "tier-1 text" would drift from it the
 			// first time a field was added.
-			const auto snapshot = serialise_content(m_content);
+			//
+			// Wrapped, exactly as export_content wraps the identical call.
+			// Wt::Json can throw (a parse error out of entity_snapshot, a NaN
+			// out of the serialiser), and a throw escaping here escapes a
+			// widget constructor — which is a 500 on the one screen a coach
+			// opens to find out what is wrong. The counts go missing instead,
+			// and the screen says so.
+			//
+			// No test covers this branch and none can: to_json always emits
+			// valid JSON from string and int fields, so the throw is
+			// unreachable from any state a test can build. Mutations deleting
+			// the catch and deleting the message below both survive. It is
+			// kept as defence against entity_snapshot changing, not because
+			// anything today can trip it — said out loud so the next reader
+			// does not mistake it for tested code.
+			serialised_content snapshot;
+			std::string        snapshot_error;
+			try
+			{
+				snapshot = serialise_content(m_content);
+			}
+			catch(const std::exception& e)
+			{
+				snapshot_error = e.what();
+			}
 
 			int markers = 0;
 			for(const auto& file: snapshot.files)
@@ -148,6 +172,18 @@ namespace admin
 			const auto unresolved = media::find_unresolved(m_media, m_content.referenced_asset_keys());
 
 			add_heading(m_body, "h2", "At a glance");
+
+			if(!snapshot_error.empty())
+			{
+				// Said out loud rather than left as four zeroes. A dashboard
+				// reporting "0 pages" on a site that has eleven is worse than
+				// one reporting nothing: it is the number a coach would act on.
+				add_paragraph(m_body,
+				              "The counts below could not be worked out, and the Export content button will not "
+				              "work either: " +
+				                snapshot_error)
+				  ->setId("dashboard-count-error");
+			}
 
 			auto* const rows = add_table(m_body, "Content at a glance", {"What", "How many"});
 

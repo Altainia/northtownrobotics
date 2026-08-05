@@ -284,7 +284,32 @@ int main(int argc, char** argv)
 				return 1;
 			}
 
-			content_db db{(approot_arg.path / "northtown.db").string()};
+			// The database has to already exist.
+			//
+			// content_db's constructor CREATES the file it is handed and
+			// migrates an empty schema into it, so a mistyped --approot does
+			// not fail — it quietly manufactures an empty database, exports
+			// four empty collections over the real fixtures, and reports
+			// success with exit 0. Exporting content out of a database this
+			// command created a millisecond earlier is meaningless by
+			// construction, and that is exactly the typo's signature.
+			//
+			// This is the second of two guards, deliberately. admin::export_content
+			// also refuses to write 0 pages over a populated destination, which
+			// covers the dashboard button and an approot that exists but holds
+			// the wrong database. Either one alone leaves a hole; the failure
+			// they prevent destroys the only hand-written copy of the site's
+			// content.
+			const auto db_file = approot_arg.path / "northtown.db";
+			if(!std::filesystem::exists(db_file))
+			{
+				std::cerr << "--export-content: no database at '" << db_file.string()
+				          << "'. Nothing was exported. Check --approot: exporting would otherwise create an "
+				             "empty database there and write empty fixtures over your content.\n";
+				return 1;
+			}
+
+			content_db db{db_file.string()};
 			const auto result = admin::export_content(db, exp.dir);
 			for(const auto& error: result.errors)
 			{

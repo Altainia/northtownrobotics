@@ -198,6 +198,14 @@ output and `git diff` shows only what actually changed. The `/admin` dashboard h
 else is exported: accounts, contact submissions and the tier-2 media store are not part of
 a fixture, by design.
 
+**A mistyped `--approot` refuses rather than destroying the destination.** Two guards, both
+of which exit 1 and write nothing. The command refuses if there is no `northtown.db` under
+`--approot` at all — `content_db` would otherwise *create* an empty one and export it. And
+`export_content` itself refuses to write zero pages over a `pages.json` that currently
+describes some, which also covers the dashboard button and an `--approot` holding the wrong
+database. Exporting an empty database into an empty or new directory is untouched: that is
+how the fixture format gets bootstrapped, and `content/events.json` is exactly that.
+
 Exported files carry an `"entity_kind"` key that the hand-written fixtures do not. It is
 the discriminator `admin::to_json` stamps on every snapshot; `seed_loader.cpp` reads a fixed
 named list of fields per entity and ignores everything else, so it is inert on the way back
