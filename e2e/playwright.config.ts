@@ -39,6 +39,44 @@ const ADMIN_PASSWORD = 'e2e-test-passphrase';
 export const adminCredentials = { username: ADMIN_USERNAME, password: ADMIN_PASSWORD };
 export const claimLinkFile = path.join(TEST_DIR, 'admin-claim.txt');
 
+// A SECOND bootstrap administrator, used by admin.spec.ts alone.
+//
+// Not a convenience: a claim link works exactly once, and members.spec.ts
+// spends e2e-admin's. Two spec files racing for one single-use link fails
+// whichever way the race falls, and specs run in parallel workers against one
+// shared server. So the admin surface gets its own account to bootstrap from.
+//
+// It exists only to CREATE the two fixtures below through the accounts panel.
+// --create-admin can only ever mint role `admin`, and the assertion this task
+// exists for needs a real `mentor` — an account that is genuinely signed in
+// and genuinely lacks administer_site. The accounts panel is the only thing in
+// this system that assigns any other role, so provisioning goes through it.
+const CMS_ADMIN_USERNAME = 'e2e-cms-admin';
+export const cmsAdminCredentials = { username: CMS_ADMIN_USERNAME, password: 'e2e-cms-passphrase' };
+export const cmsClaimLinkFile = path.join(TEST_DIR, 'cms-admin-claim.txt');
+
+// Role `coach`, which holds administer_site — the account the CMS is driven
+// as, rather than reusing an `admin`, so the suite pins that a coach really
+// can administer the site.
+// The passwords deliberately share no substring with the usernames: the claim
+// form refuses a password that contains the account's own username, and a
+// fixture named after itself trips that check.
+export const coachCredentials = { username: 'e2e-coach', password: 'northtown-fixture-one' };
+// Role `mentor`, which holds nothing. The whole point of this fixture is that
+// it is signed in and still gets a 404 from /admin.
+export const mentorCredentials = { username: 'e2e-mentor', password: 'northtown-fixture-two' };
+
+// Where admin.spec.ts parks the coach's signed-in cookie jar, written once and
+// reused by every test that drives the CMS.
+//
+// Not a speed optimisation. The per-username sign-in limiter caps attempts at
+// ten (northtown_app.cpp), and it is process-wide and outlives a session — so
+// a spec that signed in afresh for each of its dozen-odd coach tests would
+// sail past the cap partway through and start failing on "we could not sign
+// you in", which reads as a broken sign-in rather than as a spec spending a
+// budget it was never meant to touch. One sign-in, one saved state.
+export const coachStateFile = path.join(TEST_DIR, 'coach-storage-state.json');
+
 export default defineConfig({
   testDir: './specs',
   timeout: 30_000,
@@ -61,6 +99,9 @@ export default defineConfig({
       // this output — the database holds its hash — so capturing it here is
       // the only way a test can ever follow the link.
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ADMIN_USERNAME} > ${TEST_DIR}/admin-claim.txt &&`,
+      // The admin-CMS specs' own bootstrap account and its own claim link
+      // file. See cmsAdminCredentials above for why it is not e2e-admin.
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${CMS_ADMIN_USERNAME} > ${TEST_DIR}/cms-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now
