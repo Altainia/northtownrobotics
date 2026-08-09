@@ -281,37 +281,75 @@ catch_discover_tests(test_entity_snapshot)
 
 # --export-content's own guards, driven through the real binary.
 #
-# No new executable: these follow contrast_css's precedent above and run a
-# built target directly. The guard they cover protects the only hand-written
-# copy of the site's content, and it lives in main.cpp — which has no unit test
-# and needs none for a std::filesystem::exists check, but did need something
-# that re-runs when the code changes rather than a transcript in a report.
+# No new executable: these follow contrast_css's precedent above and run a built
+# target directly. The guard they cover protects the only hand-written copy of
+# the site's content, and it lives in main.cpp — which has no unit test and
+# needs none for a std::filesystem::exists check, but did need something that
+# re-runs when the code changes rather than a transcript in a report.
 #
-# The approot deliberately does not exist. content_db CREATES the database file
-# it is handed, so without the guard this invocation would manufacture an empty
-# database and export four empty collections over the destination.
+# The approot EXISTS and holds no northtown.db. That is the whole point, and the
+# first version of these two tests got it wrong: they pointed --approot at a
+# NONEXISTENT directory, where SQLite cannot create a database whatever the
+# guard does, so the command exits non-zero either way and both tests passed
+# with the code under test deleted. Vacuous. An existing-but-empty directory is
+# the actual shape of a typo'd --approot and the only case where the guard is
+# load-bearing — without it, content_db manufactures a database there and the
+# export writes empty fixtures over the destination with exit 0.
+#
+# The directory is made by a setup fixture rather than at configure time. It has
+# to exist when the test RUNS, and a configure-time file(MAKE_DIRECTORY) is a
+# build artefact — it survives until something deletes it, which is exactly what
+# a `rm -rf` of a stale directory or a mutated run leaving a northtown.db behind
+# would do. The reset step is why this is two tests rather than one: a stray
+# database in that directory would silently make the guard tests pass for the
+# wrong reason ever after.
+set(EXPORT_GUARD_APPROOT     ${CMAKE_CURRENT_BINARY_DIR}/approot-without-a-database)
+set(EXPORT_GUARD_DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/export-guard-destination)
+
+add_test(
+  NAME    export_guard_reset
+  COMMAND ${CMAKE_COMMAND} -E rm -rf ${EXPORT_GUARD_APPROOT} ${EXPORT_GUARD_DESTINATION}
+)
+set_tests_properties(export_guard_reset PROPERTIES FIXTURES_SETUP export_guard)
+
+add_test(
+  NAME    export_guard_make_approot
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${EXPORT_GUARD_APPROOT}
+)
+set_tests_properties(export_guard_make_approot PROPERTIES
+  FIXTURES_SETUP export_guard
+  DEPENDS        export_guard_reset
+)
+
 add_test(
   NAME    export_content_refuses_a_missing_database
   COMMAND $<TARGET_FILE:northtown>
-          --approot ${CMAKE_CURRENT_BINARY_DIR}/no-such-approot
-          --export-content ${CMAKE_CURRENT_BINARY_DIR}/export-guard-destination
+          --approot ${EXPORT_GUARD_APPROOT}
+          --export-content ${EXPORT_GUARD_DESTINATION}
 )
 set_tests_properties(export_content_refuses_a_missing_database PROPERTIES
-  PASS_REGULAR_EXPRESSION "no database at.*no-such-approot"
+  FIXTURES_REQUIRED       export_guard
+  PASS_REGULAR_EXPRESSION "no database at.*approot-without-a-database"
 )
 
 # Separate case rather than a second property on the one above:
 # PASS_REGULAR_EXPRESSION makes ctest ignore the exit code entirely, so the
 # message and the exit status cannot be asserted by the same test. The exit
-# status matters on its own — a script driving this command reads 0 as success.
+# status matters on its own — a script driving this command reads 0 as success,
+# and silently exporting nothing is the failure this whole guard exists for.
 add_test(
   NAME    export_content_refuses_a_missing_database_with_a_failing_exit_code
   COMMAND $<TARGET_FILE:northtown>
-          --approot ${CMAKE_CURRENT_BINARY_DIR}/no-such-approot
-          --export-content ${CMAKE_CURRENT_BINARY_DIR}/export-guard-destination
+          --approot ${EXPORT_GUARD_APPROOT}
+          --export-content ${EXPORT_GUARD_DESTINATION}
 )
 set_tests_properties(export_content_refuses_a_missing_database_with_a_failing_exit_code PROPERTIES
-  WILL_FAIL TRUE
+  FIXTURES_REQUIRED export_guard
+  # Runs after the case above, so a mutated build that got as far as creating a
+  # database in the approot does not have this one silently exit 1 for a
+  # different reason.
+  DEPENDS           export_content_refuses_a_missing_database
+  WILL_FAIL         TRUE
 )
 
 # test_content_export — the database back out to tier-1 fixtures, and the round
