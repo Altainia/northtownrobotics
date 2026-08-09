@@ -5,6 +5,7 @@
 @use 'sections';
 @use 'forms';
 @use 'members';
+@use 'admin';
 
 :root {
   @include v.emit-contrast-pairs;

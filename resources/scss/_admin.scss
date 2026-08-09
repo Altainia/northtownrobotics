@@ -1,0 +1,169 @@
+@use 'variables' as v;
+
+// The admin CMS screens (src/admin/) and the draft banner content_page.cpp
+// renders above a page's <h1>.
+//
+// Every colour here is a Sass variable from _variables.scss — nothing
+// declares a raw hex: gates 1 and 2 cannot see a colour written directly
+// into a component rule, and this file is exactly the kind of place that
+// discipline slips. Where a combination is text-on-background it is one of
+// the named pairs from emit-contrast-pairs; where it is decorative (a
+// border, a fill with no text on it) it is a base variable used directly,
+// the same convention _sections.scss and _forms.scss already use for
+// v.$brand-purple.
+//
+// Colour is reinforcement only, never the sole signal — every state this
+// file colours already says so in words: "Published"/"Draft",
+// aria-current="page", "Deleted — cannot be restored", "not one this site
+// can render". Focus indicators are inherited from _base.scss and are not
+// touched here.
+
+.admin {
+  padding: v.$space-lg;
+  max-width: 60rem;
+  margin: 0 auto;
+}
+
+.admin-title {
+  margin-bottom: v.$space-lg;
+}
+
+.admin-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-md;
+  margin: 0 0 v.$space-lg;
+  padding: v.$space-sm v.$space-md;
+  list-style: none;
+  background: v.$surface;
+  border-radius: 4px;
+}
+
+.admin-nav a {
+  color: v.$text-link-surface;
+  text-decoration: none;
+  padding: v.$space-xs 0;
+  border-bottom: 2px solid transparent;
+}
+
+// The active screen's link. aria-current="page" is the signal a screen
+// reader gets; the border and weight are the sighted equivalent, not a
+// colour swap on their own.
+.admin-nav a:hover,
+.admin-nav .is-active {
+  border-bottom-color: v.$brand-purple;
+  font-weight: 700;
+}
+
+.admin-body {
+  margin-top: v.$space-md;
+}
+
+// The class lands on the <table> element itself — there is no wrapper div
+// to scroll instead. overflow-x on a table's own box scrolls just the
+// table, not the page, which is what a phone-width viewport needs against
+// these wide admin tables.
+.admin-table {
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin-bottom: v.$space-lg;
+}
+
+.admin-table caption {
+  text-align: left;
+  font-weight: 700;
+  margin-bottom: v.$space-sm;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: v.$space-sm;
+  text-align: left;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.admin-table thead th {
+  border-bottom: 2px solid v.$brand-purple;
+}
+
+.admin-form {
+  max-width: 40rem;
+  margin-bottom: v.$space-lg;
+}
+
+.admin-entity-title {
+  margin-bottom: v.$space-md;
+}
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+}
+
+// A page's repeatable content section, grouped with a border and its own
+// (already-existing) h4 acting as a legend. Verified against page_editor.cpp
+// before writing the tag-qualified rule below: the heading is built with
+// setHtmlTagName("h4") explicitly, not left to WText's div default.
+.section-block {
+  padding: v.$space-md;
+  margin-bottom: v.$space-lg;
+  border: 2px solid v.$brand-purple;
+  border-radius: 4px;
+}
+
+.section-block > h4 {
+  margin-top: 0;
+}
+
+// Published/Draft on the pages list. The word is what carries the state;
+// the border and weight are shared by both so neither reads as "plain
+// text" next to the other, and currentColor keeps the border from needing
+// a colour combination of its own.
+.state {
+  display: inline-block;
+  padding: v.$space-xs v.$space-sm;
+  border-radius: 4px;
+  font-weight: 700;
+  border: 2px solid currentColor;
+}
+
+.state-published {
+  color: v.$text-link;
+}
+
+.state-draft {
+  color: v.$text-muted;
+}
+
+// "This section's type … is not one this site can render" / "This
+// sponsor's tier is not shown on the site" — field-help already colours
+// this text v.$text-muted; the left border adds the warning cue without
+// creating a second text/background pair for it.
+.section-unknown-type,
+.sponsor-unknown-tier {
+  border-left: 3px solid v.$warning-ink;
+  padding-left: v.$space-sm;
+}
+
+// "Deleted — cannot be restored", inline text in a history row's action
+// cell (not a block element — no tag-qualified selector here).
+.revision-unrevertable {
+  color: v.$text-muted;
+  font-style: italic;
+  border-bottom: 1px dashed v.$warning-ink;
+}
+
+// A block-level notice above the page's <h1> when an admin previews an
+// unpublished page. The text already says "Not published — only
+// administrators can see this page."; the amber pair is reinforcement.
+.draft-banner {
+  padding: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-lg;
+  border-left: 4px solid v.$warning-ink;
+  background: v.$bg-warning;
+  color: v.$text-warning;
+  font-weight: 600;
+}

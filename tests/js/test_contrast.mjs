@@ -19,6 +19,7 @@ const EXPECTED_PAIRS = [
   'on-purple',
   'large-purple',
   'footer',
+  'warning',
 ];
 
 // Sass emits an untouched colour as hex, but any colour ensure-contrast had to

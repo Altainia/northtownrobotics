@@ -23,6 +23,10 @@ $ink:          #161616; // body text, and all text on purple surfaces
 $surface:      #f7f7f7;
 $white:        #ffffff;
 $muted:        #5e5e5e; // secondary text
+$warning-ink:  #8a5300; // amber-toned warning text/border — reinforcement only,
+                         // never the sole signal; the admin screens that use it
+                         // already say "Draft"/"cannot be restored" in words
+$warning-tint: #fbe8c8; // pale amber warning surface (the draft banner)
 
 // ── Type ──────────────────────────────────────────────────────────────────
 $font-heading: 'Titillium Web', system-ui, sans-serif;
@@ -52,6 +56,7 @@ $pair-link-surface: contrast.ensure-contrast($size-body, false, $brand-ink, $sur
 $pair-on-purple:    contrast.ensure-contrast($size-body, false, $ink, $brand-purple);
 $pair-large-purple: contrast.ensure-contrast($size-large, false, $brand-purple, $white);
 $pair-footer:       contrast.ensure-contrast($size-body, false, $purple-pale, $ink);
+$pair-warning:      contrast.ensure-contrast($size-body, false, $warning-ink, $warning-tint);
 
 $text-body:         list.nth($pair-body, 1);
 $bg-body:           list.nth($pair-body, 2);
@@ -62,6 +67,8 @@ $text-link-surface: list.nth($pair-link-surface, 1);
 $text-on-purple:    list.nth($pair-on-purple, 1);
 $bg-on-purple:      list.nth($pair-on-purple, 2);
 $text-footer:       list.nth($pair-footer, 1);
+$text-warning:      list.nth($pair-warning, 1);
+$bg-warning:        list.nth($pair-warning, 2);
 
 // Machine-readable record of every declared pair. The naming convention is
 // load-bearing: tests/js/test_contrast.mjs requires 3:1 for names containing
@@ -83,4 +90,6 @@ $text-footer:       list.nth($pair-footer, 1);
   --pair-large-purple-bg: #{list.nth($pair-large-purple, 2)};
   --pair-footer-fg:       #{list.nth($pair-footer, 1)};
   --pair-footer-bg:       #{list.nth($pair-footer, 2)};
+  --pair-warning-fg:      #{list.nth($pair-warning, 1)};
+  --pair-warning-bg:      #{list.nth($pair-warning, 2)};
 }
