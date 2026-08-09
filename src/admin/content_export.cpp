@@ -89,19 +89,17 @@ namespace
 		return Wt::Json::serialize(root) + "\n";
 	}
 
-	// How many pages an already-present pages.json describes.
+	// How many rows an already-present fixture file's `key` collection holds.
 	//
 	// Zero for every kind of "cannot tell" as well as for a genuinely empty
-	// one: no file, unreadable, not JSON, no "pages" key. The single caller
-	// tests `> 0` and treats unknown and empty alike, which is the answer that
-	// keeps a damaged fixture directory repairable — a truncated pages.json
-	// that made this function refuse would mean the obvious recovery, exporting
-	// over it, could never be performed. An earlier version returned -1 for
-	// those cases and said the distinction mattered; it does not, because
-	// nothing downstream can tell -1 from 0, and a mutation swapping them
-	// killed no test. Collapsed rather than left as a comment making a claim
-	// the code does not support.
-	int existing_page_count(const std::filesystem::path& path)
+	// one: no file, unreadable, not JSON, no such key. The caller tests `> 0`
+	// and treats unknown and empty alike, which is the answer that keeps a
+	// damaged fixture directory repairable — a truncated file that made this
+	// function refuse would mean the obvious recovery, exporting over it, could
+	// never be performed. An earlier version returned -1 for those cases and
+	// said the distinction mattered; it does not, because nothing downstream
+	// can tell -1 from 0, and a mutation swapping them killed no test.
+	int existing_row_count(const std::filesystem::path& path, const std::string& key)
 	{
 		std::error_code ec;
 		if(!std::filesystem::is_regular_file(path, ec))
@@ -121,12 +119,12 @@ namespace
 		{
 			Wt::Json::Object root;
 			Wt::Json::parse(buffer.str(), root);
-			if(!root.contains("pages"))
+			if(!root.contains(key))
 			{
 				return 0;
 			}
-			const Wt::Json::Array& pages = root.get("pages");
-			return static_cast<int>(pages.size());
+			const Wt::Json::Array& rows = root.get(key);
+			return static_cast<int>(rows.size());
 		}
 		catch(const std::exception&)
 		{
@@ -246,7 +244,7 @@ namespace admin
 			page_rows.push_back(Wt::Json::Value{fixture_page(snapshot)});
 		}
 		out.pages = static_cast<int>(pages.size());
-		out.files.push_back({"pages.json", serialise_collection("pages", page_rows)});
+		out.files.push_back({"pages.json", "pages", serialise_collection("pages", page_rows), out.pages});
 
 		// ── Robots ───────────────────────────────────────────────────────────
 		auto robots = db.load_robots();
@@ -269,14 +267,22 @@ namespace admin
 			robot_rows.push_back(Wt::Json::Value{object_of(to_json(robot))});
 		}
 		out.robots = static_cast<int>(robots.size());
-		out.files.push_back({"robots.json", serialise_collection("robots", robot_rows)});
+		out.files.push_back({"robots.json", "robots", serialise_collection("robots", robot_rows), out.robots});
 
 		// ── Sponsors ─────────────────────────────────────────────────────────
 		auto sponsors = db.load_sponsors_all();
-		// Duplicates load_sponsors_all's own `ORDER BY tier, sort_order, name`
-		// exactly, so no test can distinguish it from its absence — see the
-		// note on the sections sort above for why it stays anyway.
-		std::sort(sponsors.begin(), sponsors.end(),
+		// stable_sort, not sort, and the difference is observable. The
+		// comparator's three keys are the same three load_sponsors_all orders
+		// by, so with distinct keys this duplicates the query and no test can
+		// tell it from its absence. But two sponsors sharing tier, sort_order
+		// AND name are ordered by the query and merely permuted by an unstable
+		// sort, which is a byte-equality break introduced by the very line
+		// meant to guarantee byte equality. libstdc++ hides it below 17
+		// elements (insertion sort) and the site ships 18 sponsors with no full
+		// tie, so it is not reachable today — which is exactly why it would
+		// have been found the hard way. See the note on the sections sort above
+		// for why the line stays at all.
+		std::stable_sort(sponsors.begin(), sponsors.end(),
 		          [](const sponsor_entry& a, const sponsor_entry& b)
 		          {
 			          // Tier, then position within it, then name. sort_order
@@ -300,7 +306,8 @@ namespace admin
 			sponsor_rows.push_back(Wt::Json::Value{object_of(to_json(sponsor))});
 		}
 		out.sponsors = static_cast<int>(sponsors.size());
-		out.files.push_back({"sponsors.json", serialise_collection("sponsors", sponsor_rows)});
+		out.files.push_back(
+		  {"sponsors.json", "sponsors", serialise_collection("sponsors", sponsor_rows), out.sponsors});
 
 		// ── Events ───────────────────────────────────────────────────────────
 		auto events = db.load_events_all();
@@ -325,7 +332,7 @@ namespace admin
 			event_rows.push_back(Wt::Json::Value{object_of(to_json(event))});
 		}
 		out.events = static_cast<int>(events.size());
-		out.files.push_back({"events.json", serialise_collection("events", event_rows)});
+		out.files.push_back({"events.json", "events", serialise_collection("events", event_rows), out.events});
 
 		return out;
 	}
@@ -368,31 +375,48 @@ namespace admin
 			return result;
 		}
 
-		// An empty database must not silently empty a populated destination.
+		// An empty collection must not silently empty a populated one.
 		//
-		// This is a CONJUNCTION, and each half of it on its own would be
-		// wrong. "Refuse an empty database" would block the bootstrap case —
-		// exporting an empty database into an empty directory is how the
-		// fixture format gets started, and this function's own test suite does
-		// it. "Refuse to overwrite existing files" would block every ordinary
-		// export, which is the whole point of the command. Together they are
-		// narrower than either: zero pages written over a destination that
-		// currently describes pages.
+		// Applied PER COLLECTION, not to pages alone. The first version of this
+		// guard asked only "does the database have zero pages", which was the
+		// exact condition of the reproduction it was written for and left the
+		// wider class of the same failure wide open: a source database with one
+		// page and no robots — a staging instance, a partially-seeded database,
+		// an --approot one directory off — passed the pages check and then
+		// emptied robots.json, sponsors.json and events.json, reporting success
+		// with exit 0. The collections are independent, so the question has to
+		// be asked of each of them independently.
 		//
-		// There is no legitimate workflow on the far side of it.
-		// seed_from_directory gates on page_count() > 0 and a pages.json with
-		// no pages seeds nothing, so the result could not restore the site it
-		// just replaced. The way here is a mistyped --approot: the export
-		// reads an empty database (or one the command created by opening it),
-		// writes four empty collections over the real fixtures, and reports
-		// success.
-		if(const auto already = existing_page_count(dir / "pages.json"); content.pages == 0 && already > 0)
+		// Each check is a CONJUNCTION, and each half of it on its own would be
+		// wrong. "Refuse an empty collection" would block the bootstrap case —
+		// content/events.json is an empty collection, checked in, and this
+		// function's own test suite exports empty databases. "Refuse to
+		// overwrite an existing file" would block every ordinary export, which
+		// is the whole point of the command. Together they are narrower than
+		// either: zero rows written over a file that currently describes some.
+		//
+		// There is no legitimate workflow on the far side of it. A fixture that
+		// lost its robots cannot restore the robots it replaced, and
+		// seed_from_directory will not re-read it on a populated database
+		// anyway.
+		//
+		// Every offending collection is reported, not just the first. An
+		// operator who fixed one refusal only to hit the next would reasonably
+		// conclude the command was broken rather than that their --approot was.
+		for(const auto& file: content.files)
 		{
-			result.errors.push_back("content: refusing to export 0 pages over '" + (dir / "pages.json").string() +
-			                        "', which currently describes " + std::to_string(already) +
-			                        ". Nothing was written. This almost always means the source database is the "
-			                        "wrong one — check --approot. To empty the fixtures deliberately, delete them "
-			                        "first.");
+			const auto path = dir / file.name;
+			if(const auto already = existing_row_count(path, file.key); file.rows == 0 && already > 0)
+			{
+				result.errors.push_back("content: refusing to export 0 " + file.key + " over '" + path.string() +
+				                        "', which currently describes " + std::to_string(already) +
+				                        ". Nothing was written. This almost always means the source database is the "
+				                        "wrong one — check --approot. To empty the fixtures deliberately, delete "
+				                        "them first.");
+			}
+		}
+		if(!result.errors.empty())
+		{
 			return result;
 		}
 

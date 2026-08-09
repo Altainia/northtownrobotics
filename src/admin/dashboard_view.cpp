@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
@@ -69,6 +70,7 @@ namespace admin
 
 		private:
 			void build();
+			void add_export_section();
 			void export_now();
 			void report(const std::string& message);
 			void announce(const std::string& message);
@@ -127,63 +129,78 @@ namespace admin
 			              "What the site currently holds, what it is still missing, and what changed recently. "
 			              "Choose a section above to edit.");
 
-			// Serialised once and used twice: the counts, and the
-			// NEEDS-INPUT total. Counting markers over exactly the bytes an
-			// export would write is what keeps this number equal to what
-			// `grep -c NEEDS-INPUT` finds in the exported files — a second,
-			// separate definition of "tier-1 text" would drift from it the
-			// first time a field was added.
+			// EVERY read this screen makes, in one place and inside one try.
 			//
-			// Wrapped, exactly as export_content wraps the identical call.
-			// Wt::Json can throw (a parse error out of entity_snapshot, a NaN
-			// out of the serialiser), and a throw escaping here escapes a
-			// widget constructor — which is a 500 on the one screen a coach
-			// opens to find out what is wrong. The counts go missing instead,
-			// and the screen says so.
+			// The first version wrapped only serialise_content, with a comment
+			// claiming the throw was unreachable because to_json always emits
+			// valid JSON. That was true of the serialiser and wrong about the
+			// function: serialise_content also does database I/O, and Wt::Dbo
+			// throws a std::exception subclass on an unreadable database
+			// ("file is not a database"). So the catch was reachable — and
+			// useless, because referenced_asset_keys() and revisions.recent()
+			// sit on the same broken connection and threw two lines later,
+			// outside it. A guard that converts one uncaught throw into a
+			// caught one and then throws anyway is worse than none: it tells
+			// the next reader the screen is protected when it is not.
 			//
-			// No test covers this branch and none can: to_json always emits
-			// valid JSON from string and int fields, so the throw is
-			// unreachable from any state a test can build. Mutations deleting
-			// the catch and deleting the message below both survive. It is
-			// kept as defence against entity_snapshot changing, not because
-			// anything today can trip it — said out loud so the next reader
-			// does not mistake it for tested code.
-			serialised_content snapshot;
-			std::string        snapshot_error;
+			// Gathering first and rendering afterwards is also what keeps a
+			// mid-render throw from leaving half a dashboard on screen.
+			//
+			// This is precisely the state in which a coach opens /admin to find
+			// out what is wrong, so it has to render something rather than 500.
+			serialised_content       snapshot;
+			std::vector<std::string> unresolved;
+			std::vector<revision_entry> revisions;
+			int                      markers = 0;
+			std::string              read_error;
 			try
 			{
+				// Serialised once and used twice: the counts, and the
+				// NEEDS-INPUT total. Counting markers over exactly the bytes an
+				// export would write is what keeps this number equal to what
+				// `grep -c NEEDS-INPUT` finds in the exported files — a second,
+				// separate definition of "tier-1 text" would drift from it the
+				// first time a field was added.
 				snapshot = serialise_content(m_content);
+				for(const auto& file: snapshot.files)
+				{
+					markers += count_occurrences(file.text, needs_input_marker);
+				}
+
+				// Assets are absent at build time by design, so a fixture
+				// pointing at an image the media store does not provide is
+				// invisible everywhere except startup's stderr — which nobody
+				// reads on a running server. This is where a coach sees it.
+				unresolved = media::find_unresolved(m_media, m_content.referenced_asset_keys());
+
+				revisions = m_revisions.recent(dashboard_revision_limit);
 			}
 			catch(const std::exception& e)
 			{
-				snapshot_error = e.what();
+				read_error = e.what();
 			}
 
-			int markers = 0;
-			for(const auto& file: snapshot.files)
+			if(!read_error.empty())
 			{
-				markers += count_occurrences(file.text, needs_input_marker);
-			}
+				// Said out loud, and the tables left off entirely rather than
+				// drawn with zeroes in them. A dashboard reporting "0 pages" on
+				// a site that has eleven is worse than one reporting nothing:
+				// zero is a number a coach would act on.
+				add_paragraph(m_body,
+				              "The site's content could not be read, so there is nothing to show here and the "
+				              "Export content button below will refuse: " +
+				                read_error)
+				  ->setId("dashboard-read-error");
 
-			// Assets are absent at build time by design, so a fixture pointing
-			// at an image the media store does not provide is invisible
-			// everywhere except startup's stderr — which nobody reads on a
-			// running server. This is where a coach sees it.
-			const auto unresolved = media::find_unresolved(m_media, m_content.referenced_asset_keys());
+				// The export section still renders. It is the one control on
+				// this screen that might help, export_content catches its own
+				// failures, and a screen that offered nothing at all would send
+				// a coach to the command line with no idea what to run.
+				add_export_section();
+				return;
+			}
 
 			add_heading(m_body, "h2", "At a glance");
-
-			if(!snapshot_error.empty())
-			{
-				// Said out loud rather than left as four zeroes. A dashboard
-				// reporting "0 pages" on a site that has eleven is worse than
-				// one reporting nothing: it is the number a coach would act on.
-				add_paragraph(m_body,
-				              "The counts below could not be worked out, and the Export content button will not "
-				              "work either: " +
-				                snapshot_error)
-				  ->setId("dashboard-count-error");
-			}
 
 			auto* const rows = add_table(m_body, "Content at a glance", {"What", "How many"});
 
@@ -229,7 +246,6 @@ namespace admin
 
 			add_heading(m_body, "h2", "Recent changes");
 
-			const auto revisions = m_revisions.recent(dashboard_revision_limit);
 			if(revisions.empty())
 			{
 				// Not an empty table. A table with headings and no rows reads
@@ -256,6 +272,11 @@ namespace admin
 			history_link->setTextFormat(Wt::TextFormat::Plain);
 			history_link->setText("See the full history, and revert a change");
 
+			add_export_section();
+		}
+
+		void dashboard_screen::add_export_section()
+		{
 			add_heading(m_body, "h2", "Export content");
 
 			add_paragraph(m_body,

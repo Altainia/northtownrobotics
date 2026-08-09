@@ -279,6 +279,41 @@ target_include_directories(test_entity_snapshot PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_snapshot PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_entity_snapshot)
 
+# --export-content's own guards, driven through the real binary.
+#
+# No new executable: these follow contrast_css's precedent above and run a
+# built target directly. The guard they cover protects the only hand-written
+# copy of the site's content, and it lives in main.cpp — which has no unit test
+# and needs none for a std::filesystem::exists check, but did need something
+# that re-runs when the code changes rather than a transcript in a report.
+#
+# The approot deliberately does not exist. content_db CREATES the database file
+# it is handed, so without the guard this invocation would manufacture an empty
+# database and export four empty collections over the destination.
+add_test(
+  NAME    export_content_refuses_a_missing_database
+  COMMAND $<TARGET_FILE:northtown>
+          --approot ${CMAKE_CURRENT_BINARY_DIR}/no-such-approot
+          --export-content ${CMAKE_CURRENT_BINARY_DIR}/export-guard-destination
+)
+set_tests_properties(export_content_refuses_a_missing_database PROPERTIES
+  PASS_REGULAR_EXPRESSION "no database at.*no-such-approot"
+)
+
+# Separate case rather than a second property on the one above:
+# PASS_REGULAR_EXPRESSION makes ctest ignore the exit code entirely, so the
+# message and the exit status cannot be asserted by the same test. The exit
+# status matters on its own — a script driving this command reads 0 as success.
+add_test(
+  NAME    export_content_refuses_a_missing_database_with_a_failing_exit_code
+  COMMAND $<TARGET_FILE:northtown>
+          --approot ${CMAKE_CURRENT_BINARY_DIR}/no-such-approot
+          --export-content ${CMAKE_CURRENT_BINARY_DIR}/export-guard-destination
+)
+set_tests_properties(export_content_refuses_a_missing_database_with_a_failing_exit_code PROPERTIES
+  WILL_FAIL TRUE
+)
+
 # test_content_export — the database back out to tier-1 fixtures, and the round
 # trip that closes: fixtures seed, the CMS edits, export produces fixtures
 # again. seed_loader.cpp is linked because the round trip is only a round trip

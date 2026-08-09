@@ -325,10 +325,26 @@ TEST_CASE("an export that fails part-way leaves earlier files whole and later on
 	p.slug  = "home";
 	p.title = "Northtown Robotics";
 	db.add_page(p);
+	// A robot and a sponsor, so no collection is empty in the source. Without
+	// them the per-collection no-clobber guard refuses this export before a
+	// byte is written — correctly, but that is a different behaviour from the
+	// one this case exists to pin, and the test would pass for the wrong
+	// reason.
+	robot_entry r;
+	r.year = 2020;
+	r.name = "Tim";
+	r.slug = "tim-2020";
+	db.add_robot(r);
+	sponsor_entry s;
+	s.name = "Example Foundation";
+	s.tier = "Foundations";
+	db.add_sponsor(s);
 
 	const auto result = admin::export_content(db, dir);
 	REQUIRE_FALSE(result.errors.empty());
 	CHECK(result.errors[0].find("robots.json") != std::string::npos);
+	// The rename failure, not the no-clobber refusal.
+	CHECK(result.errors[0].find("could not replace") != std::string::npos);
 
 	// pages.json was written before the failure and is whole, not truncated.
 	CHECK(read_file(dir / "pages.json").find("Northtown Robotics") != std::string::npos);
@@ -596,20 +612,50 @@ TEST_CASE("a failure mid-write leaves the file it was replacing untouched")
 	r.description = std::string(40000, 'x');
 	db.add_robot(r);
 
-	// SIGXFSZ terminates the process by default, which would take the test
-	// runner with it rather than failing an assertion.
-	auto* const previous_handler = std::signal(SIGXFSZ, SIG_IGN);
+	// Both the file-size limit and the SIGXFSZ disposition are PROCESS-global,
+	// and this binary runs every other case in the same process. Restoring
+	// them in a destructor rather than after the call is not tidiness: an
+	// unwinding REQUIRE, or a throw out of export_content, would otherwise
+	// leave a 4096-byte write limit and an ignored SIGXFSZ in force for every
+	// later test case — turning one failure into a cascade that looks nothing
+	// like its cause.
+	struct file_size_limit
+	{
+		rlimit                        original{};
+		void                          (*previous_handler)(int){nullptr};
 
-	rlimit original{};
-	REQUIRE(::getrlimit(RLIMIT_FSIZE, &original) == 0);
-	rlimit limited = original;
-	limited.rlim_cur = 4096;
-	REQUIRE(::setrlimit(RLIMIT_FSIZE, &limited) == 0);
+		file_size_limit(rlim_t bytes)
+		{
+			// SIGXFSZ terminates the process by default, which would take the
+			// test runner with it rather than failing an assertion.
+			previous_handler = std::signal(SIGXFSZ, SIG_IGN);
+			::getrlimit(RLIMIT_FSIZE, &original);
+			rlimit limited   = original;
+			limited.rlim_cur = bytes;
+			::setrlimit(RLIMIT_FSIZE, &limited);
+		}
 
-	const auto result = admin::export_content(db, dir);
+		~file_size_limit()
+		{
+			::setrlimit(RLIMIT_FSIZE, &original);
+			std::signal(SIGXFSZ, previous_handler);
+		}
 
-	REQUIRE(::setrlimit(RLIMIT_FSIZE, &original) == 0);
-	std::signal(SIGXFSZ, previous_handler);
+		file_size_limit(const file_size_limit&)            = delete;
+		file_size_limit& operator=(const file_size_limit&) = delete;
+	};
+
+	admin::export_result result;
+	{
+		const file_size_limit limit{4096};
+		result = admin::export_content(db, dir);
+	}
+
+	// Restored before anything can fail: a REQUIRE below must not run under
+	// the limit it was the scope guard's job to lift.
+	rlimit now{};
+	REQUIRE(::getrlimit(RLIMIT_FSIZE, &now) == 0);
+	CHECK(now.rlim_cur != 4096);
 
 	REQUIRE_FALSE(result.errors.empty());
 
@@ -717,4 +763,175 @@ TEST_CASE("re-exporting over a previous export is the ordinary case")
 	// And the previous title is gone, rather than the file having grown a
 	// second copy of the page.
 	CHECK(text.find("\"Northtown Robotics\"") == std::string::npos);
+}
+
+TEST_CASE("every collection refuses to be emptied, not just pages")
+{
+	// The first version of the no-clobber guard asked only about pages, which
+	// was the exact condition of the reproduction it was written for. A source
+	// database with at least one page and a missing collection sailed through
+	// it and emptied the other three files with exit 0 — reachable by pointing
+	// --approot at a staging instance or a partially-seeded database, which is
+	// the same class of mistake as the typo the guard was added for.
+	//
+	// One case per collection, each with a source that is populated everywhere
+	// EXCEPT the collection under test, so nothing here can pass because some
+	// other collection happened to trip the guard.
+	struct scenario
+	{
+		const char* file;
+		const char* key;
+		const char* survivor;
+	};
+
+	const auto scenarios = std::vector<scenario>{
+	  {"pages.json", "pages", "home"},
+	  {"robots.json", "robots", "tim-2020"},
+	  {"sponsors.json", "sponsors", "Example Foundation"},
+	  {"events.json", "events", "Kickoff"},
+	};
+
+	for(const auto& s: scenarios)
+	{
+		INFO("collection: " << s.key);
+
+		const auto dir = make_dir(std::string{"per-collection-"} + s.key);
+
+		// A full export, so every destination file describes something.
+		content_db full{":memory:"};
+		page_entry p;
+		p.slug  = "home";
+		p.title = "Northtown Robotics";
+		full.add_page(p);
+		robot_entry r;
+		r.year = 2020;
+		r.name = "Tim";
+		r.slug = "tim-2020";
+		full.add_robot(r);
+		sponsor_entry sp;
+		sp.name = "Example Foundation";
+		sp.tier = "Foundations";
+		full.add_sponsor(sp);
+		event_entry e;
+		e.title     = "Kickoff";
+		e.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+		e.season    = 2026;
+		full.add_event(e);
+		REQUIRE(admin::export_content(full, dir).errors.empty());
+
+		// The same content with exactly one collection missing.
+		content_db partial{":memory:"};
+		if(std::string{s.key} != "pages")
+		{
+			partial.add_page(p);
+		}
+		if(std::string{s.key} != "robots")
+		{
+			partial.add_robot(r);
+		}
+		if(std::string{s.key} != "sponsors")
+		{
+			partial.add_sponsor(sp);
+		}
+		if(std::string{s.key} != "events")
+		{
+			partial.add_event(e);
+		}
+
+		const auto result = admin::export_content(partial, dir);
+		REQUIRE_FALSE(result.errors.empty());
+		CHECK(result.errors[0].find(s.file) != std::string::npos);
+		CHECK(result.errors[0].find("--approot") != std::string::npos);
+
+		// Nothing was written at all — the guard runs before the first file,
+		// so even the collections that were fine are untouched.
+		CHECK(read_file(dir / s.file).find(s.survivor) != std::string::npos);
+		for(const auto& other: scenarios)
+		{
+			INFO("also intact: " << other.file);
+			CHECK(read_file(dir / other.file).find(other.survivor) != std::string::npos);
+		}
+	}
+}
+
+TEST_CASE("every offending collection is named, not only the first")
+{
+	const auto dir = make_dir("all-offenders");
+
+	content_db full{":memory:"};
+	page_entry p;
+	p.slug  = "home";
+	p.title = "Northtown Robotics";
+	full.add_page(p);
+	robot_entry r;
+	r.year = 2020;
+	r.name = "Tim";
+	r.slug = "tim-2020";
+	full.add_robot(r);
+	sponsor_entry sp;
+	sp.name = "Example Foundation";
+	sp.tier = "Foundations";
+	full.add_sponsor(sp);
+	REQUIRE(admin::export_content(full, dir).errors.empty());
+
+	// A source with pages but neither robots nor sponsors. An operator who
+	// fixed one refusal only to hit the next would reasonably conclude the
+	// command was broken rather than that their --approot was.
+	content_db partial{":memory:"};
+	partial.add_page(p);
+
+	const auto result = admin::export_content(partial, dir);
+	REQUIRE(result.errors.size() == 2);
+
+	std::string all;
+	for(const auto& error: result.errors)
+	{
+		all += error;
+	}
+	CHECK(all.find("robots.json") != std::string::npos);
+	CHECK(all.find("sponsors.json") != std::string::npos);
+}
+
+TEST_CASE("sponsors that tie on every sort key keep the order the query gave them")
+{
+	const auto dir = make_dir("sponsor-ties");
+	content_db db{":memory:"};
+
+	// Forty sponsors sharing tier, sort_order AND name — every key the
+	// comparator looks at — but distinguishable by url. The exporter's sort
+	// therefore cannot order them, and whatever it does to them is visible in
+	// the output.
+	//
+	// Forty rather than a handful on purpose: libstdc++'s std::sort uses
+	// insertion sort below 17 elements, which is incidentally stable, so a
+	// smaller case would pass with an unstable sort and prove nothing. This is
+	// why the earlier claim that this sort was "unkillable by construction"
+	// was wrong — it was unkillable only at the sizes being tested.
+	for(int i = 0; i < 40; ++i)
+	{
+		sponsor_entry s;
+		s.name       = "Tied Sponsor";
+		s.tier       = "Business";
+		s.sort_order = 1;
+		s.url        = "https://example.org/" + std::to_string(100 + i);
+		db.add_sponsor(s);
+	}
+
+	REQUIRE(admin::export_content(db, dir).errors.empty());
+
+	const auto text = read_file(dir / "sponsors.json");
+
+	// Asserted against what the QUERY returned, not against insertion order:
+	// that is the actual property — a stable sort leaves rows the comparator
+	// cannot distinguish exactly where load_sponsors_all put them — and it
+	// holds whatever order SQLite chooses for a full tie.
+	std::size_t previous = 0;
+	for(const auto& sponsor: db.load_sponsors_all())
+	{
+		const auto at = text.find(sponsor.url);
+		INFO("url out of order: " << sponsor.url);
+		REQUIRE(at != std::string::npos);
+		CHECK(at >= previous);
+		previous = at;
+	}
 }

@@ -369,3 +369,49 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	// only as "table with two columns".
 	CHECK(count_of(html, "<caption") == 2);
 }
+
+TEST_CASE("the dashboard renders rather than 500s when the database cannot be read")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
+	fixture.add_page("frc", true);
+
+	// Corrupt the file the five stores share. Wt::Dbo then throws
+	// "file is not a database" — a std::exception subclass — out of the first
+	// query the screen makes.
+	//
+	// This is what makes the guard's reachability a fact rather than a claim.
+	// An earlier comment on it said the throw was unreachable because to_json
+	// only ever serialises strings and ints. True of the serialiser, wrong
+	// about serialise_content, which reads the database first. And the
+	// original guard did not even help: referenced_asset_keys() and
+	// revisions.recent() sat outside it on the same broken connection.
+	{
+		std::ofstream out{fixture.db_path, std::ios::binary | std::ios::trunc};
+		out << "this is not a database";
+	}
+
+	// Constructing the screen must not throw. This is the state in which a
+	// coach opens /admin to find out what is wrong, and a 500 here tells them
+	// nothing at all.
+	std::unique_ptr<Wt::WWidget> screen;
+	REQUIRE_NOTHROW(screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx));
+	REQUIRE(screen != nullptr);
+
+	const auto message = text_of(*screen, "dashboard-read-error");
+	CHECK(message.find("could not be read") != std::string::npos);
+
+	// No counts table at all, rather than one full of zeroes: "0 pages" on a
+	// site that has some is a number a coach would act on.
+	CHECK(text_of(*screen, "count-pages").empty());
+
+	// The export button still renders. It is the one control here that might
+	// help, and export_content catches its own failures.
+	REQUIRE(find_by_id<Wt::WPushButton>(*screen, "export-content") != nullptr);
+
+	// And pressing it says so rather than throwing.
+	REQUIRE_NOTHROW(click(*screen, "export-content"));
+}

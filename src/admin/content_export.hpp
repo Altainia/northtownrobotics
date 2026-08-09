@@ -23,11 +23,21 @@ namespace admin
 		std::vector<std::string> errors;
 	};
 
-	// One fixture file: the name seed_from_directory looks for, and its text.
+	// One fixture file: the name seed_from_directory looks for, its text, the
+	// key its collection sits under, and how many rows that collection holds.
+	//
+	// The key and the count are here rather than derived at the call site
+	// because export_content's no-clobber guard has to ask the same question of
+	// all four files ("is this collection empty in the source but populated in
+	// the destination?"), and a guard that hard-coded "pages" is exactly the
+	// guard that shipped first — it closed the reproduction it was written for
+	// and left robots, sponsors and events open to the identical loss.
 	struct content_document
 	{
 		std::string name;
+		std::string key;
 		std::string text;
+		int         rows{0};
 	};
 
 	// Every tier-1 fixture as text, without touching the filesystem.
