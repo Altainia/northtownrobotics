@@ -12,9 +12,13 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   this is four sub-projects rather than one
 - `docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md` — sub-project 2, and why
   this does not use the Wt::Auth widget stack
+- `docs/superpowers/specs/2026-08-03-admin-cms-design.md` — sub-project 3, and what Part A
+  (tier-1 editing) covers versus what Part B still owes
 
 Sub-projects 1 (the public site) and 2 (accounts and roles) are complete and merged.
-Sub-projects 3–4 (admin CMS, team ops) each get their own spec and plan.
+Sub-project 3 (admin CMS) is in progress: Part A — tier-1 editing, history and export — is
+merged; the contact inbox, tier-2 editors and media upload are Part B. Sub-project 4 (team
+ops) gets its own spec and plan.
 
 ## Project-specific hazards
 
@@ -33,12 +37,15 @@ app:
     --docroot "build/resources;/css,/js,/fonts,/wt-resources"
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and
-fails loudly at seed time. That list is hand-maintained and has drifted once — check it when
-adding a static prefix. `claim` is reserved for the same reason `robots` is: `/claim/<token>`
-is dispatched before page lookup.
+fails loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there
+when mounting a resource or adding a static prefix. It currently holds `asset`, `claim`,
+`robots`, `admin`, `css`, `js`, `fonts` and `wt-resources`. `claim` is reserved for the same
+reason `robots` is: `/claim/<token>` is dispatched before page lookup.
 
 **Tier-1 content seeds only once.** Editing `content/*.json` on an existing database does
-nothing. Deleting `northtown.db` to re-seed also deletes every contact submission.
+nothing — edit through `/admin` instead, and use `--export-content <dir>` to write the
+result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file holds
+every contact submission, which is the only irreplaceable data on the site.
 
 ## Testing
 
@@ -49,3 +56,10 @@ Widgets *can* be unit-tested despite needing an application context — use
 `Wt::Test::WTestEnvironment`, as `tests/test_staff_section.cpp` does. Several rounds of this
 project shipped tests that passed against broken code; when adding one, delete the code it
 covers and confirm the test fails before trusting it.
+
+**`touch` a source file after restoring it, before rebuilding.** Restoring a mutated file
+with an older mtime makes `make` skip the rebuild, so a clean `git status` can still be
+running the mutated binary — which produces false "KILLED" and false "survived" readings
+alike, breaking the rule above in both directions. Reproduced: a backdated source containing
+literal garbage built with exit 0 and zero files compiled. `docs/known-issues.md` has the
+detail under "Testing traps".

@@ -1,10 +1,16 @@
 # Known Issues and Limitations
 
 Started at the end of sub-project 1 (the public site recreation) and carried forward through
-sub-project 2 (accounts and roles), which added its own entries rather than starting a second
-file. Everything here is deliberate, deferred, or unverified — nothing listed is a surprise,
-and nothing here blocked a merge. The point is that the next person, including future-you,
-should not have to rediscover any of it.
+sub-project 2 (accounts and roles) and sub-project 3 Part A (the tier-1 admin CMS), each of
+which added its own entries rather than starting a second file. Everything here is
+deliberate, deferred, or unverified — nothing listed is a surprise, and nothing here blocked
+a merge. The point is that the next person, including future-you, should not have to
+rediscover any of it.
+
+Entries are retired when the thing is actually fixed, not when it is planned to be. Three
+retired in sub-project 3 Part A: the hand-maintained reserved-slug list, the non-reentrant
+`BEGIN IMMEDIATE` guard, and "delete `northtown.db` to re-seed". The tier-2 axe hole below
+stays open, because it is Part B and it is not closed yet.
 
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
@@ -16,13 +22,30 @@ only the things that are *not* obvious from reading the code.
 The README says accessibility is enforced by three gates. That is true, and the boundaries
 are worth stating precisely, because a green suite is easy to over-read.
 
-**Gate 1 — `ensure-contrast()` at SCSS compile time.** Proves every colour pair routed
-through `emit-contrast-pairs` meets its WCAG 2.0 ratio; a failure breaks the build. It does
-**not** prove the pair is applied to text of the size it was computed for.
+**Gate 1 — `ensure-contrast()` at SCSS compile time. It corrects; it does not fail.** This
+file and `README.md` both said "a failing pair breaks the build" until this branch, and that
+was never true. `resources/scss/_contrast.scss` contains exactly one `@error`, in `_to-px`,
+for a size given in a unit other than `px`/`pt`. Nothing is ratio-triggered. When a pair
+falls short, `ensure-contrast` binary-searches the smallest lightness change that clears the
+threshold and returns *that* — and when even pure white or black cannot reach the ratio,
+`_adjust-lightness` returns the extreme as a documented best-effort and compilation
+continues. `docs/style-guide.md` §8 has always described this correctly; the two summaries
+contradicted it.
+
+Verified rather than reasoned about: dropping a tint below 4.5:1 compiled without complaint,
+emitted a self-corrected `rgb(127.75, 76.84, 0)`, and `contrast_css` still passed — because
+what reached the CSS was the corrected value, not the one that was written.
+
+So what gate 1 proves is that no pair routed through `emit-contrast-pairs` reaches the
+stylesheet below its ratio *unless the ratio was physically unreachable*. What it does not
+prove: that the palette you wrote is the palette you got (a bad pair is silently repaired,
+not reported), that an unreachable pair was caught (gate 2 catches that one), or that the
+pair is applied to text of the size it was computed for.
 
 **Gate 2 — `tests/js/test_contrast.mjs` over the compiled CSS.** Proves gate 1's output
-survived compilation, and that the pair *set* has not silently shrunk. It cannot see any rule
-that does not go through `emit-contrast-pairs`.
+survived compilation, and that the pair *set* has not silently shrunk. This is the gate that
+actually fails a build over a ratio, and the only one that catches the unreachable-pair case
+gate 1 lets through. It cannot see any rule that does not go through `emit-contrast-pairs`.
 
 Gates 1 and 2 are only as strong as the discipline that no raw hex appears outside
 `_variables.scss`. That currently holds — it was verified at merge — but nothing enforces it.
@@ -57,6 +80,13 @@ fixtures created for the suite, not real people, so nothing about them is tier-2
 `e2e/specs/members.spec.ts` signs in and scans those signed-in states directly. That closes
 the gap for auth, specifically; it does nothing for the tier-2 renderers above, which are
 still, and will remain, scanned only in their empty state until the fix below happens.
+
+**Nor does it extend to the admin CMS added in sub-project 3 Part A.** All seven admin
+routes are scanned populated, by `e2e/specs/admin.spec.ts`, for the same reason: the pages,
+robots, sponsors and events an admin screen lists are tier-1 editorial content, which exists
+in CI by design. The one admin screen that *would* render tier-2 data is `/admin/media`, and
+it is not built — so the gap below is exactly as wide as it was, and Part B will widen the
+part of it that matters when it builds that screen.
 
 **Partial mitigation that already exists:** `tests/test_staff_section.cpp`,
 `test_alumni_section.cpp`, `test_sponsors_section.cpp` and `test_schedule_section.cpp` pin
@@ -101,6 +131,38 @@ read by nothing. The fixtures are a seed and a snapshot format, not a live sourc
 one on an existing database and expecting the site to change is the mistake this note is
 about — the CMS is the live source now.
 
+**The first `--export-content` run after this branch produces a huge diff that is almost
+entirely formatting.** The exporter writes normalised JSON — its own key order, its own
+indentation, and an `"entity_kind"` discriminator the hand-written fixtures never carried —
+so diffing its output against `content/*.json` as committed shows nearly every line changed
+even when no content did. Do not read that diff as content loss. The quick check is the
+`NEEDS-INPUT` count: `grep -rc NEEDS-INPUT content/` before and after should agree (35
+markers today). After the first export lands, subsequent exports are byte-stable and the
+diffs are real.
+
+**Concurrent tier-1 edits are last-write-wins, silently.** Two administrators with the same
+page open both save; the second save overwrites the first with no conflict detection, no
+version check and no warning. This is a real risk at this team's scale only because "two
+coaches editing during the same meeting" is exactly the usage pattern. **The losing edit is
+not lost, though:** every save snapshots the whole entity first, so the overwritten state is
+in `/admin/history` and can be reverted to. Recovering it is a manual read-and-revert, not a
+merge — whoever notices has to decide which version wins.
+
+**Revisions are unbounded.** Nothing prunes `content_revision`; `revision_db` has no delete
+path at all, only append and read. Every save of every page, section, robot, sponsor and
+event accumulates forever. Harmless at this site's edit rate for years, and pruning by age
+would be *safe* here in a way it usually is not — tier-1 snapshots carry editorial copy
+only, no person-identifying data, and the actor is recorded by id — but nothing prunes
+today, so treat unbounded growth as the current behaviour rather than an oversight someone
+already handled.
+
+**Only pages have a draft state.** A page can be `published: false` and is then visible at
+its normal URL to administrators only. Robots, sponsors and events have no such column:
+saving one publishes it immediately. Sponsors come closest — `tier_is_renderable` means a
+sponsor in a non-renderable tier does not appear — but that is a tier decision, not a draft
+toggle, and it is not what an editor reaching for "save this without showing it yet" will
+expect. There is no way to stage a robot, sponsor or event.
+
 **Any manifest error blocks all tier-2 reconciliation.** Removing someone from
 `media/manifest.json` removes them from the site — that is how a takedown is honoured. But
 pruning is deliberately all-or-nothing: a single error anywhere (one asset whose file is
@@ -128,6 +190,69 @@ that path: a corrupted hash fails fast, at native `verify()` speed, rather than 
 dummy hash's bcrypt cost like every other failure. Only reachable by someone who already has
 write access to the database file, so not a remote oracle — worth knowing before you conclude
 a slow sign-in response means something it doesn't.
+
+---
+
+## Testing traps
+
+`CLAUDE.md` makes break-the-code verification a project rule: when adding a test, delete the
+code it covers and confirm the test fails before trusting it. This section is the traps that
+rule walks into.
+
+**A restored source file with an older mtime does not get rebuilt, so a clean `git status`
+can be running a mutated binary.** This is the one that matters, because it corrupts the
+verification ritual in *both* directions: a mutation that was never compiled reads as a
+false "survived", and a restore that was never compiled reads as a false "KILLED" on the
+next test you run. The build is Unix Makefiles, which compares source mtime against object
+mtime; `cp -p`, `git stash pop`, an editor that preserves timestamps, and any restore from a
+copy taken earlier all hand back a file older than the object built from the mutation.
+
+Reproduced mechanically rather than reasoned about: appending the line `this is not C++ at
+all` to `src/admin/content_export.cpp` and then backdating it with `touch -d '2020-01-01'`
+made `cmake --build build -j` exit **0**, having compiled nothing. `touch` on the same file
+produced seven compiler errors. So the tree was, at that moment, a checkout whose sources do
+not compile and whose test suite passes.
+
+**Remedy: `touch` the file after restoring it, then rebuild.**
+
+```bash
+git checkout -- src/whatever.cpp && touch src/whatever.cpp && cmake --build build -j
+```
+
+`git status` is not evidence here and neither is a green `ctest`. The only thing that
+settles it is a build that actually recompiled the file.
+
+**`e2e/specs/contact.spec.ts:67` fails under CPU load.** Pre-existing, unrelated to the CMS
+work, and deliberately left alone by it. It is the valid-submission test, which sits on a
+`waitForTimeout(3500)` to clear the contact form's minimum-fill-time guard; under enough
+concurrent load the subsequent click and its round trip miss the window the assertion
+expects. **So the e2e suite as a whole is not loaded-green.** `admin.spec.ts` and
+`members.spec.ts` were measured at 5 clean runs of 5 against 48 busy loops; the full suite
+was not, and this test is why.
+
+**The Wt e2e race is a long tail, and the structure is the mitigation, not any one fix.**
+Four rounds of this work fixed four *distinct* sites. Wt exposes no "the widget tree is
+stable now" signal, so every guard against the progressive-bootstrap race is a heuristic
+about a specific interaction, and the next one will be somewhere nobody has looked. What
+converged is structural, and it is worth preserving deliberately when editing these specs:
+
+- **Coverage survives failures.** Assertions are spread across independent tests rather than
+  chained through one long scenario, so a single flake costs one test, not ten — and the
+  report still says which behaviours were verified.
+- **Setup retries; assertions never do.** Getting into a state (claiming an account, signing
+  in, opening an editor) is allowed to insist. The thing under test gets exactly one look. A
+  retrying assertion measures the retry loop, not the site.
+- **Save confirmations are read back from a server-rendered document, not the on-screen
+  form.** The form is the thing racing; a fresh load of the same URL is not.
+
+**A negative result, recorded because it looks like an obvious improvement and is not:**
+making `claimAccount` retry into the already-rebuilt form on screen instead of reloading the
+claim URL measured **2 clean runs of 5**, worse than the **4 of 5** it replaced, with every
+attempt refused and the whole retry budget spent. Re-submitting into a claim widget that has
+already refused once does not deliver the value; only a fresh page does. The reasoning that
+a reload "re-enters the bootstrap race and must therefore be riskier" is exactly backwards.
+The full note lives at the top of `claimAccount` in `e2e/claim-flow.ts` so nobody removes
+the reload without reading it.
 
 ---
 
@@ -162,13 +287,6 @@ Small, none urgent, roughly in order of how likely they are to matter.
   something to smuggle into a revert. Until then: `/admin/history` renders such rows with
   `#<id> (deleted)` and NO Revert button, and says so in its intro. **Deleting content is
   permanent. Everything else is recoverable.**
-- **The reserved-slug list is hand-maintained and has already drifted once.**
-  `seed_loader.cpp` reserves `{media_prefix, claim_prefix, robots, css, js, fonts,
-  wt-resources}` to stop a page slug colliding with a path Wt's httpd claims. The media and
-  claim entries are derived from `paths::media_prefix` and `paths::claim_prefix`, but the rest
-  are literals duplicating the `--docroot` allow-list, which itself appears in four places.
-  `wt-resources` was missing until the final review caught it. Adding a new static prefix means
-  remembering this list.
 - **`upsert_media_item` keys on `asset_key` alone**, so one photo can belong to only one
   album, and reusing an asset key silently overwrites the earlier row. Teams do reuse a good
   photo across two years.
@@ -235,14 +353,12 @@ Small, none urgent, roughly in order of how likely they are to matter.
   `change_role` refuses *every* demotion with `last_manager`. That fails closed correctly, but
   the message gives no hint that the real cause is a corrupted role column rather than an
   actual last-manager situation.
-- **`change_role`/`remove_user` refuse when called from inside another transaction.** They used
-  to degrade silently: the `BEGIN IMMEDIATE` guard was a one-shot flag, so a caller already
-  holding a `Wt::Dbo::Transaction` on the same session got a deferred transaction and the flag
-  leaked into the next call. That now returns `admin_error::nested_transaction` instead — the
-  write lock cannot be taken before the last-manager read from inside someone else's
-  transaction, so the call does not act at all. Still call these at the top level; the refusal
-  is a guard rail, not a supported mode. `user_db::transaction_scope` is the supported way to
-  compose several `user_db` calls atomically, and it will make these two refuse.
+- **`change_role`/`remove_user` refuse when called from inside another transaction**, with
+  `admin_error::nested_transaction`. The write lock cannot be taken before the last-manager
+  read from inside someone else's transaction, so the call does not act at all rather than
+  acting without the lock. Call these at the top level; the refusal is a guard rail, not a
+  supported mode. `user_db::transaction_scope` is the supported way to compose several
+  `user_db` calls atomically, and it will make these two refuse.
 - **`user_db::transaction_scope` is deferred, does not nest, and rolls back unless committed.**
   Three things a reader of `Wt::Dbo::Transaction` will assume wrongly. Its transaction is a
   plain deferred `BEGIN`, so whatever writes the scope performs take SQLite's write lock only

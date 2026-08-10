@@ -142,6 +142,43 @@ nothing of the person's name remains. This is the account-side equivalent of
 removing someone from `media/manifest.json`, and a takedown request will
 usually mean doing both.
 
+## Administering the site
+
+`/admin` is the tier-1 CMS: the editorial content in `content/*.json` — pages, sections,
+robots, sponsors, events — edited on the running site instead of by re-seeding a database.
+It is gated on the `administer_site` capability, which `coach` and `admin` hold and
+`student`, `parent` and `mentor` do not. **Nobody else gets a sign-in prompt or a 403** —
+they get the site's ordinary 404, the same answer the claim page gives an unknown token, so
+the surface does not announce itself.
+
+The sub-nav has six screens (`admin::admin_screens` in `src/admin/admin_routes.hpp` is the
+single table routing and navigation both read):
+
+| Screen | Path | What it does |
+|---|---|---|
+| Overview | `/admin` | Counts, the most recent revisions, and the **Export content** button |
+| Pages | `/admin/pages` | Page metadata, publish state, and the section editor |
+| Robots | `/admin/robots` | Robot entries |
+| Sponsors | `/admin/sponsors` | Sponsor entries and tier |
+| Events | `/admin/events` | Event entries |
+| History | `/admin/history` | Every recorded change, and Revert where it is possible |
+
+Two more paths — `/admin/media` and `/admin/inbox` — are declared in that table but marked
+unimplemented, so Part B and routing agree on their URLs while the shell renders no link to
+them. They 404 today.
+
+**Unpublished pages are previewable at their normal URL** by anyone holding
+`administer_site` — `/schedule` and `/alumni` ship `published: false` and are visible to a
+coach at exactly those paths, under a draft banner, while everyone else gets a 404. The
+banner, not the HTTP status, is what marks the page as unpublished: the route is genuinely
+valid for that viewer, so it returns 200.
+
+**Every save records a snapshot** of the whole entity before the change, in the same JSON
+shape the fixtures use, attributed to the actor by id only. That is what `/admin/history`
+renders and what Revert restores. Read [`docs/known-issues.md`](docs/known-issues.md) for
+what history does *not* cover — deletion is not undoable, and concurrent edits are
+last-write-wins.
+
 ## Test
 
 ```bash
@@ -162,10 +199,22 @@ rule-tag filter — across the whole site, signed-in states included.
 Three independent gates, each closing a gap the others can't see:
 
 1. **`ensure-contrast()`** (`resources/scss/_contrast.scss`) — runs at SCSS compile time.
-   Every color pair produced through `emit-contrast-pairs` is checked against WCAG contrast
-   ratios before the CSS even exists; a failing pair breaks the build.
+   Every color pair produced through `emit-contrast-pairs` is *derived* to meet its WCAG
+   ratio before the CSS exists: the function measures the pair, and if it falls short it
+   binary-searches the smallest lightness change that clears the threshold, preserving hue
+   and saturation. **This gate corrects; it does not fail.** The only `@error` in
+   `_contrast.scss` is for a size given in a unit other than `px`/`pt` — nothing is
+   ratio-triggered, and `_adjust-lightness` returns the extreme (pure white or black) as a
+   documented best-effort when even that cannot reach the ratio. So a palette edit that
+   makes a pair unreachable still compiles, and a palette edit that merely makes one *fail*
+   is silently repaired rather than reported. What this gate proves is that no pair routed
+   through `emit-contrast-pairs` reaches the stylesheet below its ratio unless the ratio was
+   physically unreachable. What it does **not** prove is that the palette you wrote is the
+   palette you got. See [`docs/style-guide.md` §8](docs/style-guide.md).
 2. **`tests/js/test_contrast.mjs`** — re-verifies the *compiled* CSS as a ctest step, so a
-   pair that passed at compile time but got clobbered downstream still gets caught.
+   pair that passed at compile time but got clobbered downstream still gets caught. This is
+   the gate that actually fails a build over a ratio, and it checks the emitted values, so
+   it also catches the unreachable-pair case gate 1 lets through.
 3. **axe-core**, run across every route in the e2e suite — catches everything the first two
    structurally cannot: a raw hex value written directly into a component rule, bypassing
    `emit-contrast-pairs` entirely, is invisible to gates 1 and 2 because neither ever sees
@@ -216,11 +265,15 @@ on a database that has not been seeded yet.
 
 **A robot:** add a row to `content/robots.json` and an entry to `e2e/routes.ts`.
 
-**Reserved slugs:** `asset`, `robots`, `css`, `js`, `fonts`, `claim`. The seed loader
-(`src/content/seed_loader.cpp`) rejects a page using one of these as its slug at startup,
-because Wt's httpd claims a whole path prefix for the matching mounted resource or static
-directory before a request ever reaches the app — a page slugged e.g. `asset` would be
-permanently, silently unreachable behind the media resource.
+**Reserved slugs:** `asset`, `claim`, `robots`, `admin`, `css`, `js`, `fonts`,
+`wt-resources`. Wt's httpd claims a whole path prefix for the matching mounted resource or
+static directory before a request ever reaches the app, so a page slugged e.g. `asset`
+would be permanently, silently unreachable behind the media resource.
+
+**`paths::claimed_prefixes` (`src/paths.hpp`) is the single source for that list.** The seed
+loader derives its check from it via `paths::reserved_slugs()`, so mounting a resource or
+adding a static prefix means adding one line there and nothing else. The list used to be
+hand-written literals in `seed_loader.cpp` and drifted out of sync twice.
 
 **A logo:** drop the file in `media/`, update the matching manifest line. No rebuild.
 
@@ -238,10 +291,21 @@ records archive) and replacing the marker with real content — not guessing.
 
 ## Where this is going
 
-This is sub-project 1 of four. Sub-project 2, accounts and roles, is complete and merged too.
-The remaining two are a self-serve admin CMS (3) and team ops — badge-in attendance and task
-tracking (4). Each gets its own spec, plan, and implementation cycle; deployment and cutover
-happen when the team is ready to take the domain, not as a numbered stage.
+Four sub-projects. 1 (the public site) and 2 (accounts and roles) are complete and merged.
+
+**3, the admin CMS, is partially complete.** Part A — tier-1 editing for pages, sections,
+robots, sponsors and events, the revision history and revert, and `--export-content` — is
+merged and is what [Administering the site](#administering-the-site) describes. **Part B is
+not built:** the contact inbox, the tier-2 editors and `manifest_writer`, media upload with
+metadata stripping, the takedown backup purge, the SVG CSP in `media_resource` and the
+`Caddyfile`, and the tier-2 axe fixtures that would close the coverage hole
+`docs/known-issues.md` names. Every one of those is in the spec below; none was silently
+dropped.
+
+4, team ops — badge-in attendance and task tracking — has not started. Each gets its own
+spec, plan, and implementation cycle; deployment and cutover happen when the team is ready
+to take the domain, not as a numbered stage.
 
 - [`specs/2026-07-30-public-site-recreation-design.md`](docs/superpowers/specs/2026-07-30-public-site-recreation-design.md) — sub-project 1, and why this is four projects rather than one
 - [`specs/2026-08-01-accounts-and-roles-design.md`](docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md) — sub-project 2
+- [`specs/2026-08-03-admin-cms-design.md`](docs/superpowers/specs/2026-08-03-admin-cms-design.md) — sub-project 3, and the Part A / Part B split

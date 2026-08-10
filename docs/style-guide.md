@@ -126,7 +126,8 @@ compilation by independently re-measuring the CSS.
   Sass call site.
 
 Closing those two gaps is **axe-core's job**, run across every route in the Playwright
-e2e suite (Task 20, not yet built as of this document). axe-core inspects rendered DOM —
+e2e suite (built since this document was written, and running with no rule-tag filter).
+axe-core inspects rendered DOM —
 actual computed colors at actual computed sizes — so it catches exactly the cases the
 SCSS-level gates structurally cannot.
 
@@ -294,7 +295,8 @@ Three layers, each closing a gap the previous one can't see:
    palette: white-on-`#957acc` must stay below 4.5:1 (the finding that motivated the
    whole system) and ink-on-`#957acc` must stay above it.
 
-3. **axe-core across every route in the Playwright e2e suite** (Task 20, not yet built).
+3. **axe-core across every route in the Playwright e2e suite.** Built since this document
+   was written; it runs with no rule-tag filter, signed-in and admin states included.
    Closes the two gaps described in §3 that layers 1–2 structurally cannot: raw hex
    colors written outside the pair system, and a compliant pair applied at the wrong text
    size in actual rendered markup.
