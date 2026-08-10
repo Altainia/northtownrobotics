@@ -3,6 +3,26 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 
 import { adminCredentials, claimLinkFile } from '../playwright.config';
+import {
+  clickSettled,
+  gotoSettled,
+  markUnscripted,
+  reloadSettled,
+  submitForm,
+} from '../wt-helpers';
+import { claimAccount } from '../claim-flow';
+
+// Every navigation and every form submission here goes through the shared Wt
+// settle helpers, and that is a fix rather than a tidy-up.
+//
+// This file predates the discovery of why Wt needs them. It was written as
+// goto -> fill -> click with nothing in between, which is the exact shape that
+// loses a value into a control the bootstrap upgrade is about to replace, and
+// the claim test below was measured failing that way under CPU load — the same
+// race, in the same claim form, that admin.spec.ts had to close. Nothing about
+// what these tests ASSERT has changed; only when they are allowed to act.
+// See ../wt-helpers.ts for the mechanism and for the three markers that do not
+// work.
 
 // The claim link is printed once, by --create-admin, before the server starts.
 // The database holds only its hash, so this file is the only place the raw
@@ -32,7 +52,7 @@ test.describe.configure({ mode: 'serial', retries: 0 });
 
 test.describe('member accounts', () => {
   test('an invalid claim token renders an explanation, not a 404', async ({ page }) => {
-    const response = await page.goto(`/claim/${'0'.repeat(64)}`);
+    const response = await gotoSettled(page, `/claim/${'0'.repeat(64)}`);
 
     // Deliberately not a 404: the person following the link did nothing wrong.
     expect(response?.status()).toBeLessThan(400);
@@ -48,7 +68,7 @@ test.describe('member accounts', () => {
   });
 
   test('the signed-out gate shows a sign-in form and no account panel', async ({ page }) => {
-    await page.goto('/members');
+    await gotoSettled(page, '/members');
     await expect(page.locator('#signin-username')).toBeVisible();
     await expect(page.locator('#signin-password')).toHaveAttribute('type', 'password');
     await expect(page.locator('.account-panel')).toHaveCount(0);
@@ -56,7 +76,7 @@ test.describe('member accounts', () => {
   });
 
   test('every sign-in control has a real label', async ({ page }) => {
-    await page.goto('/members');
+    await gotoSettled(page, '/members');
     for (const id of ['signin-username', 'signin-password']) {
       const label = page.locator(`label[for="${id}"]`);
       await expect(label).toHaveCount(1);
@@ -65,10 +85,15 @@ test.describe('member accounts', () => {
   });
 
   test('a wrong password fails without saying which part was wrong', async ({ page }) => {
-    await page.goto('/members');
-    await page.locator('#signin-username').fill('no-such-person');
-    await page.locator('#signin-password').fill('not-the-password');
-    await page.locator('.button-primary').click();
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', 'no-such-person'],
+        ['#signin-password', 'not-the-password'],
+      ],
+      '.button-primary',
+    );
 
     const summary = page.locator('#signin-summary');
     await expect(summary).toBeVisible();
@@ -96,7 +121,7 @@ test.describe('member accounts', () => {
       },
     ]);
 
-    await page.goto('/members');
+    await gotoSettled(page, '/members');
 
     // Treated as signed out: the sign-in form renders, not the account panel.
     await expect(page.locator('#signin-username')).toBeVisible();
@@ -112,7 +137,7 @@ test.describe('member accounts', () => {
     // link without finishing does not consume it (claim_token_user does not
     // redeem), so this scan is free to run first — but only first, which is
     // what this describe block's serial mode guarantees.
-    await page.goto(readClaimPath());
+    await gotoSettled(page, readClaimPath());
     await expect(page.locator('#claim-password')).toBeVisible();
 
     await expect(page.locator('h1')).toHaveCount(1);
@@ -121,19 +146,42 @@ test.describe('member accounts', () => {
   });
 
   test('claiming the account sets a password, and the link then stops working', async ({ page }) => {
+    // Two form round trips, an axe scan and a bounded retry on a form that is
+    // measurably racy under load. The suite's 30s default was budgeted for
+    // "load a page, assert an h1" and does not cover a recovery attempt.
+    test.setTimeout(60_000);
     const claimPath = readClaimPath();
 
-    await page.goto(claimPath);
+    await gotoSettled(page, claimPath);
     await expect(page.locator('#claim-password')).toBeVisible();
 
     // A rejected password must not consume the link.
-    await page.locator('#claim-password').fill('short');
-    await page.locator('.claim-submit').click();
-    await expect(page.locator('#claim-summary')).toBeVisible();
+    //
+    // Retried on the same terms as the valid submission below, and for the same
+    // reason: a click lost to a tree swap announces nothing, and a short
+    // password cannot consume the link however many times it is posted, so
+    // re-posting it is free. What is asserted — that the refusal is announced
+    // and the field is marked invalid — is asserted once, on the attempt that
+    // actually reached the server.
+    await expect(async () => {
+      await submitForm(page, [['#claim-password', 'short']], '.claim-submit');
+      await expect(page.locator('#claim-summary')).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 25_000 });
     await expect(page.locator('#claim-password')).toHaveAttribute('aria-invalid', 'true');
 
-    await page.locator('#claim-password').fill(adminCredentials.password);
-    await page.locator('.claim-submit').click();
+    // ...which claimAccount then proves for real, by opening the same link
+    // again and claiming it. That is a stronger statement than the two
+    // assertions above: they check what the page SAYS after a refusal, this
+    // checks that the token behind it is genuinely still redeemable.
+    //
+    // It also carries the bounded retry. The rejection above REPORTS and then
+    // REBUILDS in one response, and the browser applies that response in
+    // pieces, so this second submission lands on a tree that is still being
+    // replaced — which is exactly where this test was measured failing under
+    // CPU load, posting an empty password and reporting "choose a password of
+    // at least 8 characters" as though the fixture were wrong. See
+    // ../claim-flow.ts for why retrying that is safe rather than hopeful.
+    await claimAccount(page, claimPath, adminCredentials.password);
     await expect(page.locator('main')).toContainText('password is set');
 
     // The third and last state of this page. build_done() rebuilds after
@@ -144,15 +192,20 @@ test.describe('member accounts', () => {
     expect(done.violations).toEqual([]);
 
     // Single use: the same link is now spent.
-    await page.goto(claimPath);
+    await gotoSettled(page, claimPath);
     await expect(page.locator('main')).toContainText('no longer valid');
   });
 
   test('signing in shows the account panel, and the admin list for an admin', async ({ page }) => {
-    await page.goto('/members');
-    await page.locator('#signin-username').fill(adminCredentials.username);
-    await page.locator('#signin-password').fill(adminCredentials.password);
-    await page.locator('.button-primary').click();
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
 
     await expect(page.locator('.account-panel')).toBeVisible();
     await expect(page.locator('.signin-methods')).toBeVisible();
@@ -162,10 +215,15 @@ test.describe('member accounts', () => {
   });
 
   test('the signed-in states pass axe with no exclusions', async ({ page }) => {
-    await page.goto('/members');
-    await page.locator('#signin-username').fill(adminCredentials.username);
-    await page.locator('#signin-password').fill(adminCredentials.password);
-    await page.locator('.button-primary').click();
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
     await expect(page.locator('.account-panel')).toBeVisible();
 
     // Unlike the tier-2 renderers in known-issues.md, this state can exist in
@@ -175,10 +233,15 @@ test.describe('member accounts', () => {
   });
 
   test('the session survives a reload and ends at sign-out', async ({ page }) => {
-    await page.goto('/members');
-    await page.locator('#signin-username').fill(adminCredentials.username);
-    await page.locator('#signin-password').fill(adminCredentials.password);
-    await page.locator('.button-primary').click();
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
     await expect(page.locator('.account-panel')).toBeVisible();
 
     // The cookie, not Wt's session, is what carries this across a reload.
@@ -186,17 +249,17 @@ test.describe('member accounts', () => {
     // "the session row actually exists mid-flow" — a query against the wrong
     // database file would not reproduce this, only a real, persisted row
     // that verify_session_token() can find on the next request would.
-    await page.reload();
+    await reloadSettled(page);
     await expect(page.locator('.account-panel')).toBeVisible();
 
     // Every per-row control in the accounts panel is also .button-secondary
     // ("Change role", "New claim link"), and a second account adds another
     // set of them — target "Sign out" by its accessible name so none of that
     // can make this ambiguous.
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
     await expect(page.locator('#signin-username')).toBeVisible();
 
-    await page.reload();
+    await reloadSettled(page);
     await expect(page.locator('#signin-username')).toBeVisible();
     await expect(page.locator('.account-panel')).toHaveCount(0);
   });
@@ -206,12 +269,21 @@ test.describe('member accounts', () => {
     // HTML. A gate that only works after the JS upgrade would lock out anyone
     // on a school-managed browser with scripting restricted.
     const context = await browser.newContext({ javaScriptEnabled: false });
+    // The settle helpers wait for Wt's bootstrap upgrade to land. There is no
+    // upgrade here, so without this they would wait for something that is never
+    // going to happen and time out.
+    markUnscripted(context);
     const page = await context.newPage();
 
-    await page.goto('/members');
-    await page.locator('#signin-username').fill(adminCredentials.username);
-    await page.locator('#signin-password').fill(adminCredentials.password);
-    await page.locator('.button-primary').click();
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
 
     await expect(page.locator('.account-panel')).toBeVisible();
     await context.close();

@@ -9,17 +9,31 @@ import {
   coachStateFile,
   mentorCredentials,
 } from '../playwright.config';
+import {
+  clickSettled,
+  expectFormValues,
+  gotoSettled,
+  markUnscripted,
+  submitForm,
+  type FormEntry,
+} from '../wt-helpers';
+import { claimAccount } from '../claim-flow';
 
-// Serial, retries 0, for exactly the reasons members.spec.ts records: the
-// fixture accounts below are provisioned once, through single-use claim links,
-// and a group retry would re-run the provisioning test against links that have
-// already been spent — failing it on a cause unrelated to whatever actually
-// broke, and masking the real failure behind it.
-//
-// Serial also gives the later tests the state the earlier ones create: the
-// axe sweep at the bottom scans /admin/history and /admin/events POPULATED,
-// which they only are because the tests above wrote to them.
-test.describe.configure({ mode: 'serial', retries: 0 });
+// NOTE ON STRUCTURE. Serial mode is NOT configured for the file. It is
+// configured on the describe block that needs it, and the signed-out
+// authorization assertion is deliberately outside that block — see the comment
+// above it. Adding a test here means deciding which of the two it belongs to.
+
+// This file does far more per test than the rest of the suite — several full
+// navigations, a form round trip apiece and an axe scan each — and every
+// navigation now waits for Wt's bootstrap to finish arriving. The 30s default
+// in playwright.config.ts was tuned for "load a page, assert an h1"; under CPU
+// contention two tests here exceeded it while doing nothing wrong, which turned
+// a rare wrong answer into a common false alarm. Raised for this file only, so
+// the rest of the suite keeps the tighter budget.
+test.beforeEach(() => {
+  test.setTimeout(90_000);
+});
 
 const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 
@@ -34,12 +48,83 @@ function readBootstrapClaimPath(): string {
   return match[0];
 }
 
-async function claimAccount(page: Page, claimPath: string, password: string) {
-  await page.goto(claimPath);
-  await expect(page.locator('#claim-password')).toBeVisible();
-  await page.locator('#claim-password').fill(password);
-  await page.locator('.claim-submit').click();
-  await expect(page.locator('main')).toContainText('password is set');
+// gotoSettled, submitForm, clickSettled and waitForDomQuiet all live in
+// ../wt-helpers.ts, which carries the reasoning for each of them. They are
+// shared because members.spec.ts needs the identical discipline and had been
+// flaking under load for the identical reason.
+//
+// The one rule worth restating at the call sites here: a submit that follows a
+// write goes through submitForm, never through a bare click, and everything the
+// form carries — text, checkboxes, selects — goes in the SAME submitForm call.
+// A checkbox ticked outside the verified group is how the publish flow lost a
+// run: the tick was reset by a tree swap while the text fields were not, so the
+// save really did save something, reported "Saved", passed every guard, and
+// left the page a Draft.
+
+// A save that actually saved something.
+//
+// "Saved" alone is not enough, and this spec lost a real flake to exactly
+// that: describe_page_change answers "Saved with no changes" when a save moved
+// nothing, and a fill lost to a race produces precisely that — so an assertion
+// matching only "Saved" passes on the failure it exists to catch, and the test
+// then fails much later, somewhere confusing, against the public page.
+async function expectSaved(page: Page) {
+  const live = page.locator('.form-success');
+  await expect(live).toContainText('Saved', { timeout: 10_000 });
+  await expect(live).not.toContainText('no changes', { timeout: 5_000 });
+}
+
+// Save a form, and insist the save actually saved.
+//
+// This is the one window that cannot be closed from outside the browser, and
+// it was measured rather than reasoned about: 1 loaded run in 5, at the revert
+// test's second save, reporting "Saved. Saved with no changes" after setForm
+// had re-queried the document and confirmed the new title was in the field.
+//
+// The sequence is forced, and every step of it is legal:
+//
+//   1. setForm settles, writes "E2E Revert Two", re-queries, sees it. True.
+//   2. Wt applies a pending update and replaces that input with a fresh one
+//      carrying the server's value, "E2E Revert One".
+//   3. The click on #save-page arrives. Wt serialises the form by reading the
+//      elements as they are NOW, so it posts the OLD title.
+//   4. The server compares, finds nothing moved, and says so.
+//
+// Steps 1 and 3 are two separate CDP round trips. Nothing available to a test
+// can fuse them, so there is no ordering fix — only detection and recovery.
+//
+// The announcement alone is NOT the completion signal, and believing it was
+// cost another loaded run. "Saved" plus "not no changes" only proves that
+// SOMETHING moved — and the loss is per-control, not per-form. When the tick on
+// #page-published was reverted in that window while the three text fields
+// survived, the save really did change the title, really did announce a real
+// summary, and stored a draft. The public route then 404'd two assertions
+// later, reporting "Expected E2E Revert Two, Received Page not found".
+//
+// So the save is confirmed by READING IT BACK. Both editors call build() as the
+// last statement of their save handler, which repopulates every control from
+// the database, so the form on screen afterwards is the stored record rather
+// than an echo of what was typed. expectFormValues checks the whole entry list
+// against it, which catches a partial loss that no announcement can describe.
+//
+// Recovery is sound because both detected states are proofs that the write did
+// not happen: "Saved with no changes" is describe_page_change reporting the
+// submitted values equalled the stored ones, and a read-back that disagrees is
+// the database itself saying the control never arrived. Re-submitting the same
+// values cannot double-apply anything.
+//
+// What this deliberately does NOT do is retry an assertion. Every claim this
+// spec makes about the admin surface — the state word, the public page, the
+// history row count, the 404s — is asserted exactly once, outside this helper.
+// The retry is confined to "make the save happen", which is setup for those
+// assertions rather than one of them. A save that genuinely cannot store what
+// it is given still fails, on the timeout, with the read-back that disagreed.
+async function saveForm(page: Page, entries: FormEntry[], submitSelector: string) {
+  await expect(async () => {
+    await submitForm(page, entries, submitSelector);
+    await expectSaved(page);
+    await expectFormValues(page, entries);
+  }).toPass({ timeout: 60_000, intervals: [500, 1_000, 2_000] });
 }
 
 // Every link on the page that points INTO the admin surface.
@@ -60,10 +145,15 @@ async function adminLinkTargets(page: Page): Promise<string[]> {
 }
 
 async function signIn(page: Page, who: Credentials) {
-  await page.goto('/members');
-  await page.locator('#signin-username').fill(who.username);
-  await page.locator('#signin-password').fill(who.password);
-  await page.locator('.button-primary').click();
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    '.button-primary',
+  );
   await expect(page.locator('.account-panel')).toBeVisible();
 }
 
@@ -76,6 +166,9 @@ async function coachBrowser(
   options: { javaScriptEnabled?: boolean } = {},
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ storageState: coachStateFile, ...options });
+  if (options.javaScriptEnabled === false) {
+    markUnscripted(context);
+  }
   const page = await context.newPage();
   return { context, page };
 }
@@ -93,40 +186,49 @@ async function createPage(
 ) {
   const scripted = options.scripted ?? true;
 
-  await page.goto('/admin/pages');
-  await page.locator('#new-page').click();
+  await gotoSettled(page, '/admin/pages');
+  await clickSettled(page, '#new-page');
 
   // "New page" routes straight into the editor for the draft it just made —
   // and on the scripted path this then reloads that editor before touching it.
   //
-  // Not belt and braces: a Wt handler that reports and then rebuilds sends
-  // both in one response, and the browser applies that response in pieces, so
-  // a field filled while the rebuild is still landing is silently cleared, and
-  // a button clicked in the same window is a button about to be replaced. Both
-  // cost this spec a flake before the reloads went in — an empty username
-  // posted as a new account, and a save that never happened. A full load has
-  // one completion point, and Playwright knows when it is.
+  // Two DIFFERENT races are being closed here, and conflating them is what
+  // made an earlier version of this file wrong. The reload answers the first:
+  // a Wt handler that reports and then rebuilds sends both in one response,
+  // the browser applies that response in pieces, and a field filled mid-patch
+  // is silently cleared while a button clicked mid-patch is about to be
+  // replaced. Navigating away from the half-applied update is what escapes it.
   //
-  // The no-JS path needs none of it, and must not do it: there every click is
-  // already a full navigation, so nothing is ever half-applied — and the
-  // internal-path change that the scripted path shows in the address bar is
-  // not reflected there until the save, so waiting for that URL would simply
-  // hang.
+  // The reload does NOT answer the second — the bootstrap upgrade that lands
+  // after `load`. gotoSettled is what answers that, which is why the reload is
+  // written as gotoSettled and not as a bare goto. A reload alone is not a
+  // settle point; see gotoSettled.
+  //
+  // The no-JS path needs neither, and must not take this branch: there every
+  // click is already a full navigation, so nothing is half-applied and there
+  // is no upgrade — and the internal-path change that the scripted path shows
+  // in the address bar is not reflected there until the save, so waiting for
+  // that URL would simply hang.
   if (scripted) {
     await page.waitForURL(/\/admin\/pages\/[^/?]+/);
-    await page.goto(new URL(page.url()).pathname);
+    await gotoSettled(page, new URL(page.url()).pathname);
   }
   await expect(page.locator('#page-title')).toHaveValue('Untitled page');
 
-  await page.locator('#page-slug').fill(fields.slug);
-  await page.locator('#page-title').fill(fields.title);
-  await page.locator('#page-nav-label').fill(fields.title);
-  if (fields.published) {
-    await page.locator('#page-published').check();
-  }
-  await page.locator('#save-page').click();
-
-  await expect(page.locator('.form-success')).toContainText('Saved');
+  // The checkbox is in the group, and it is stated even when it is false. A
+  // draft asserting that Published is UNticked is not redundant: it is the same
+  // re-query that catches a tree swap, and a stray tick would otherwise publish
+  // a page that other specs expect to 404.
+  await saveForm(
+    page,
+    [
+      ['#page-slug', fields.slug],
+      ['#page-title', fields.title],
+      ['#page-nav-label', fields.title],
+      ['#page-published', { checked: fields.published }],
+    ],
+    '#save-page',
+  );
   // The renamed slug, in the address bar. Anchored loosely on purpose: with
   // JavaScript off there is no history API, so Wt carries the session in a
   // ?wtd= query string that the scripted path never shows.
@@ -135,98 +237,42 @@ async function createPage(
 
 // Opens a saved page's editor from scratch. Every caller that edits a page it
 // has already saved goes through this rather than carrying on with the form in
-// front of it — see createPage for why a rebuilt form is not a settled one.
+// front of it — see createPage for why a rebuilt form is not a settled one,
+// and gotoSettled for why arriving at one is not either.
 async function openPageEditor(page: Page, slug: string, expectedTitle: string) {
-  await page.goto(`/admin/pages/${slug}`);
+  await gotoSettled(page, `/admin/pages/${slug}`);
   await expect(page.locator('#page-title')).toHaveValue(expectedTitle);
 }
 
-// ── Fixtures ────────────────────────────────────────────────────────────────
+// ── The authorization boundary, part one: it needs no fixtures ──────────────
 
-test('provisions a coach and a mentor through the accounts panel', async ({ page, context }) => {
-  await claimAccount(page, readBootstrapClaimPath(), cmsAdminCredentials.password);
-  await signIn(page, cmsAdminCredentials);
-  await expect(page.locator('.user-admin')).toBeVisible();
-
-  const claims: Record<string, string> = {};
-  let previous = '';
-
-  for (const [who, roleLabel] of [
-    [coachCredentials, 'Coach'],
-    [mentorCredentials, 'Mentor'],
-  ] as Array<[Credentials, string]>) {
-    // A fresh load per account, deliberately.
-    //
-    // Creating one account reports and then rebuilds the whole panel, and Wt
-    // sends both in a single response that the browser applies in pieces. The
-    // second account's username, typed straight after the first one's summary
-    // appeared, therefore lands in a field the rest of that same response is
-    // still about to replace — the submit then posts an EMPTY username, the
-    // panel answers "a username may contain lowercase letters...", and the
-    // claim link on screen is still the first account's. Reloading first means
-    // there is no half-applied update to race, and it is also why the
-    // claim-link element below is absent until this creation puts it there.
-    await page.goto('/members');
-    await expect(page.locator('.claim-link')).toHaveCount(0);
-
-    await page.locator('#new-user-username').fill(who.username);
-    await page.locator('#new-user-display-name').fill(who.username);
-    await page.locator('#new-user-role').selectOption({ label: roleLabel });
-    // The value really is in the field at the moment of submission. Without
-    // this the failure above is a confusing message about username characters
-    // rather than "the form was not ready".
-    await expect(page.locator('#new-user-username')).toHaveValue(who.username);
-    await page.locator('.create-user-submit').click();
-
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `Account created for '${who.username}'`,
-    );
-
-    // The raw token is shown once and only here — the database holds its hash.
-    const link = page.locator('.claim-link');
-    await expect(link).toBeVisible();
-    const path = ((await link.textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-    expect(path, `no claim link shown for ${who.username}`).toMatch(CLAIM_LINK);
-    expect(path, 'each account must get its own claim link').not.toBe(previous);
-    claims[who.username] = path;
-    previous = path;
-  }
-
-  // Claimed in their own contexts, signed out, exactly as a real member would.
-  for (const who of [coachCredentials, mentorCredentials]) {
-    const fresh = await context.browser()!.newContext();
-    const freshPage = await fresh.newPage();
-    await claimAccount(freshPage, claims[who.username], who.password);
-    await fresh.close();
-  }
-
-  // The mentor is a mentor: signed in, with no accounts panel, because
-  // manage_users and administer_site travel together in capabilities_for().
-  // If this ever shows the panel, the role assignment above silently failed
-  // and the 404 assertion below would be passing for the wrong reason.
-  const mentorContext = await context.browser()!.newContext();
-  const mentorPage = await mentorContext.newPage();
-  await signIn(mentorPage, mentorCredentials);
-  await expect(mentorPage.locator('.user-admin')).toHaveCount(0);
-  await mentorContext.close();
-
-  // The coach's session, saved once for every test below to reuse. The coach
-  // DOES get the accounts panel, which is the other half of the same
-  // capability mapping: this is the account the CMS is driven as, so a coach
-  // silently created with the wrong role has to fail here rather than turn
-  // into a confusing 404 twelve tests later.
-  const coachContext = await context.browser()!.newContext();
-  const coachPage = await coachContext.newPage();
-  await signIn(coachPage, coachCredentials);
-  await expect(coachPage.locator('.user-admin')).toBeVisible();
-  await coachContext.storageState({ path: coachStateFile });
-  await coachContext.close();
-});
-
-// ── The authorization boundary ──────────────────────────────────────────────
+// Deliberately OUTSIDE the serial group below, and this is a judgement worth
+// arguing rather than a tidying-up.
+//
+// Everything after this point depends on two accounts provisioned through
+// single-use claim links, which forces serial mode with retries: 0 (a group
+// retry would re-run the provisioning against links already spent). The cost
+// of that is total: ANY failure anywhere in the group reports every later test
+// as "did not run". Under load that is not hypothetical — it is exactly what
+// happened, and the run that lost the fixture step also silently dropped the
+// only automated pin the project has on the authorization boundary. A test
+// that reports "did not run" in a line nobody reads is worth less than no
+// test at all, because its absence is invisible.
+//
+// This assertion needs no fixture, no session and no state. Coupling it to the
+// CMS provisioning chain buys nothing and costs its reliability, so it does
+// not join the chain: default mode, and the config's retries: 1, so even a
+// flake in this test itself gets a second look before it is called a failure.
+//
+// Its sibling — the signed-in MENTOR — genuinely cannot be freed this way: it
+// needs a real account with a real role, and the only thing in this system
+// that assigns role `mentor` is the accounts panel, which is the provisioning
+// chain. So one of the two is independent and one is not, and that is the
+// honest split rather than a comfortable one. Declaring this one first also
+// means it has run before anything can fail.
 
 test('/admin is a 404 for a signed-out visitor, disclosing nothing', async ({ page }) => {
-  const response = await page.goto('/admin');
+  const response = await gotoSettled(page, '/admin');
 
   // A real 404 status, not a soft one, and specifically not 401 or 403:
   // either of those confirms the surface exists to anyone who asks.
@@ -248,275 +294,414 @@ test('/admin is a 404 for a signed-out visitor, disclosing nothing', async ({ pa
   // The sub-paths too: a 404 on /admin alone would be worth very little if
   // /admin/pages answered anything else.
   for (const path of ['/admin/pages', '/admin/robots', '/admin/history']) {
-    const sub = await page.goto(path);
+    const sub = await gotoSettled(page, path);
     expect(sub?.status(), `${path} should answer 404 to a stranger`).toBe(404);
     await expect(page.locator('main h1')).toContainText('Page not found');
   }
 });
 
-test('/admin is a 404 for a signed-in mentor', async ({ page }) => {
-  // The assertion this whole spec exists for. try_admin_path checks a
-  // CAPABILITY, not a session — so a member who is genuinely signed in, with a
-  // genuine session cookie, must still get the same indistinguishable 404 as a
-  // stranger. This is what fails if administer_site is ever granted to the
-  // wrong role in capabilities_for().
-  await signIn(page, mentorCredentials);
+// Serial, retries 0, for exactly the reasons members.spec.ts records: the
+// fixture accounts are provisioned once, through single-use claim links, and a
+// group retry would re-run the provisioning test against links that have
+// already been spent — failing it on a cause unrelated to whatever actually
+// broke, and masking the real failure behind it.
+//
+// Serial also gives the later tests the state the earlier ones create: the axe
+// sweep at the bottom scans /admin/history and /admin/events POPULATED, which
+// they only are because the tests above wrote to them.
+test.describe('the admin CMS, driven as a coach', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
 
-  const response = await page.goto('/admin');
-  expect(response?.status(), '/admin should answer 404 to a signed-in mentor').toBe(404);
-  await expect(page.locator('main h1')).toContainText('Page not found');
-  await expect(page.locator('nav[aria-label="Admin sections"]')).toHaveCount(0);
-  expect(await adminLinkTargets(page)).toEqual([]);
+  // ── Fixtures ────────────────────────────────────────────────────────────────
 
-  // Still signed in — the 404 is about capability, not about the session
-  // having quietly ended, which would make this pass for the wrong reason.
-  await page.goto('/members');
-  await expect(page.locator('.account-panel')).toBeVisible();
+  test('provisions a coach and a mentor through the accounts panel', async ({ page, context }) => {
+    await claimAccount(page, readBootstrapClaimPath(), cmsAdminCredentials.password);
+    await signIn(page, cmsAdminCredentials);
+    await expect(page.locator('.user-admin')).toBeVisible();
 
-  for (const path of ['/admin/pages', '/admin/pages/frc', '/admin/events', '/admin/history']) {
-    const sub = await page.goto(path);
-    expect(sub?.status(), `${path} should answer 404 to a signed-in mentor`).toBe(404);
-    await expect(page.locator('main h1')).toContainText('Page not found');
-  }
-});
+    const claims: Record<string, string> = {};
+    let previous = '';
 
-// ── The editing cycle ───────────────────────────────────────────────────────
+    for (const [who, roleLabel] of [
+      [coachCredentials, 'Coach'],
+      [mentorCredentials, 'Mentor'],
+    ] as Array<[Credentials, string]>) {
+      // A fresh load per account, deliberately.
+      //
+      // Creating one account reports and then rebuilds the whole panel, and Wt
+      // sends both in a single response that the browser applies in pieces. The
+      // second account's username, typed straight after the first one's summary
+      // appeared, therefore lands in a field the rest of that same response is
+      // still about to replace — the submit then posts an EMPTY username, the
+      // panel answers "a username may contain lowercase letters...", and the
+      // claim link on screen is still the first account's. Reloading first means
+      // there is no half-applied update to race, and it is also why the
+      // claim-link element below is absent until this creation puts it there.
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.claim-link')).toHaveCount(0);
 
-test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
-  const { context: coach, page } = await coachBrowser(browser);
-
-  await createPage(page, { slug: 'e2e-cms-cycle', title: 'E2E Draft Title', published: false });
-
-  // Still a draft: the list says so in a word, never a colour.
-  await page.goto('/admin/pages');
-  const row = page.locator('tr', { has: page.locator('a[aria-label="Edit e2e-cms-cycle"]') });
-  await expect(row.locator('.state')).toHaveText('Draft');
-
-  // Retitle and publish in one save, which is the ordinary way this happens.
-  await openPageEditor(page, 'e2e-cms-cycle', 'E2E Draft Title');
-  await page.locator('#page-title').fill('E2E Published Title');
-  await page.locator('#page-nav-label').fill('E2E Published');
-  await page.locator('#page-published').check();
-  await page.locator('#save-page').click();
-  await expect(page.locator('.form-success')).toContainText('Saved');
-
-  await page.goto('/admin/pages');
-  await expect(row.locator('.state')).toHaveText('Published');
-
-  // The public route, anonymously: a real 200 with the NEW title as its h1.
-  const anonymous = await browser.newContext();
-  const visitor = await anonymous.newPage();
-  const response = await visitor.goto('/e2e-cms-cycle');
-  expect(response?.status()).toBe(200);
-  await expect(visitor.locator('main h1')).toHaveText('E2E Published Title');
-
-  // And in the navigation, which is built from the published pages — the half
-  // of "published" that a status code alone does not cover.
-  await expect(
-    visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]'),
-  ).toHaveCount(1);
-  await anonymous.close();
-  await coach.close();
-});
-
-test('an unpublished page 404s anonymously and previews with its banner for a coach', async ({
-  browser,
-}) => {
-  const { context: coach, page } = await coachBrowser(browser);
-  await createPage(page, { slug: 'e2e-cms-draft', title: 'E2E Draft Preview', published: false });
-
-  // Both halves in one test on purpose. Asserted apart, either half can regress
-  // into the other — a preview that leaks to everyone, or a gate that also
-  // locks out the person who has to look before publishing — and the surviving
-  // test keeps passing.
-  const anonymous = await browser.newContext();
-  const visitor = await anonymous.newPage();
-  const refused = await visitor.goto('/e2e-cms-draft');
-  expect(refused?.status(), 'an unpublished page must 404 for a stranger').toBe(404);
-  await expect(visitor.locator('main h1')).toContainText('Page not found');
-  await expect(visitor.locator('main')).not.toContainText('E2E Draft Preview');
-  await expect(
-    visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-draft"]'),
-  ).toHaveCount(0);
-  await anonymous.close();
-
-  const preview = await page.goto('/e2e-cms-draft');
-  expect(preview?.status(), 'a coach previewing a draft must get a real page').toBe(200);
-  await expect(page.locator('main h1')).toHaveText('E2E Draft Preview');
-  const banner = page.locator('p.draft-banner');
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText('Not published');
-  await coach.close();
-});
-
-test('reverting restores the earlier text and makes the history longer, not shorter', async ({
-  browser,
-}) => {
-  const { context: coach, page } = await coachBrowser(browser);
-
-  await createPage(page, { slug: 'e2e-cms-revert', title: 'E2E Revert One', published: true });
-
-  await openPageEditor(page, 'e2e-cms-revert', 'E2E Revert One');
-  await page.locator('#page-title').fill('E2E Revert Two');
-  await page.locator('#save-page').click();
-  await expect(page.locator('.form-success')).toContainText('Saved');
-
-  const anonymous = await browser.newContext();
-  const visitor = await anonymous.newPage();
-  await visitor.goto('/e2e-cms-revert');
-  await expect(visitor.locator('main h1')).toHaveText('E2E Revert Two');
-
-  await page.goto('/admin/history');
-  const rows = page.locator('table.admin-table tbody tr');
-  const before = await rows.count();
-
-  // The newest revision for this page holds the state BEFORE the second save,
-  // i.e. the title "E2E Revert One" — a revision records what a page used to
-  // be, which is what makes reverting to it a restore.
-  const mine = rows.filter({ has: page.locator('.revision-entity', { hasText: 'e2e-cms-revert' }) });
-  await expect(mine.first()).toBeVisible();
-  await mine.first().locator('button').click();
-
-  await expect(page.locator('.form-success')).toContainText('restored to revision');
-
-  // The public page really moved back.
-  await visitor.goto('/e2e-cms-revert');
-  await expect(visitor.locator('main h1')).toHaveText('E2E Revert One');
-  await anonymous.close();
-
-  // And the history got LONGER. A revert that deleted the revision it restored
-  // would leave the site with no record that the revert happened and no way to
-  // put the change back — and it would still pass every assertion above.
-  await page.goto('/admin/history');
-  await expect(page.locator('table.admin-table tbody tr')).toHaveCount(before + 1);
-  await coach.close();
-});
-
-test('sections reorder through the ordinal field with JavaScript disabled', async ({ browser }) => {
-  // The ordinal field IS the reorder mechanism; drag-to-reorder is an
-  // enhancement layered on top. So the plain form post is the path that has to
-  // keep working, and the only way to prove it is to take the script away —
-  // the same argument routes.spec.ts makes about the contact form.
-  const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
-
-  await createPage(page, { slug: 'e2e-cms-order', title: 'E2E Order', published: true }, { scripted: false });
-
-  const ordinals = page.locator('input[id^="section-"][id$="-ordinal"]');
-  await page.locator('#add-section').click();
-  await expect(ordinals).toHaveCount(1);
-  await page.locator('#add-section').click();
-  await expect(ordinals).toHaveCount(2);
-  await openPageEditor(page, 'e2e-cms-order', 'E2E Order');
-
-  // Ids are keyed on the stable row id, never the ordinal, so they have to be
-  // read off the DOM rather than guessed — which is exactly the property that
-  // keeps them pointing at the same section after a reorder.
-  const ordinalIds = await ordinals.evaluateAll((nodes) => nodes.map((n) => n.id));
-  expect(ordinalIds).toHaveLength(2);
-  const [first, second] = ordinalIds.map((id) => id.replace(/-ordinal$/, ''));
-
-  await page.locator(`#${first}-heading`).fill('Alpha Section');
-  await page.locator(`#${second}-heading`).fill('Beta Section');
-  await page.locator('#save-page').click();
-  await expect(page.locator('.form-success')).toContainText('Saved');
-
-  const anonymous = await browser.newContext();
-  const visitor = await anonymous.newPage();
-  await visitor.goto('/e2e-cms-order');
-  await expect(visitor.locator('main h2')).toHaveText(['Alpha Section', 'Beta Section']);
-
-  // Swap the two ordinals and save. Nothing is dragged, nothing is scripted.
-  await openPageEditor(page, 'e2e-cms-order', 'E2E Order');
-  await expect(page.locator(`#${first}-heading`)).toHaveValue('Alpha Section');
-  await page.locator(`#${first}-ordinal`).fill('2');
-  await page.locator(`#${second}-ordinal`).fill('1');
-  await page.locator('#save-page').click();
-  await expect(page.locator('.form-success')).toContainText('Saved');
-
-  await visitor.goto('/e2e-cms-order');
-  await expect(visitor.locator('main h2')).toHaveText(['Beta Section', 'Alpha Section']);
-
-  await anonymous.close();
-  await context.close();
-});
-
-test('an event can be created, so the events screen has rows to scan', async ({ browser }) => {
-  const { context: coach, page } = await coachBrowser(browser);
-
-  await page.goto('/admin/events');
-  await page.locator('#new-event').click();
-  // Reloaded before it is touched, for the reason createPage records.
-  await page.waitForURL(/\/admin\/events\/[^/?]+/);
-  await page.goto(new URL(page.url()).pathname);
-  await expect(page.locator('#event-title')).toHaveValue('Untitled event');
-
-  await page.locator('#event-title').fill('E2E Past Build Session');
-  // Deliberately in the past. /admin/events lists everything, which is what
-  // this populates; /upcoming-events filters to the future, so this event does
-  // NOT change a public page that a11y.spec.ts scans in another worker at the
-  // same moment. A shared server makes that difference matter.
-  await page.locator('#event-starts-at').fill('2020-03-12T08:30');
-  await page.locator('#event-location').fill('Northtown build space');
-  await page.locator('#save-event').click();
-  await expect(page.locator('.form-success')).toContainText('Saved');
-
-  await page.goto('/admin/events');
-  await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
-  await coach.close();
-});
-
-// ── Accessibility ───────────────────────────────────────────────────────────
-
-// Every implemented admin route. /admin/media and /admin/inbox are declared in
-// admin_routes.hpp with implemented:false and are deliberately absent from the
-// sub-nav, so they are not here either.
-const adminRoutes = [
-  '/admin',
-  '/admin/pages',
-  // A seeded page with real sections of several types, not one this spec made:
-  // an editor rendering two empty hero blocks exercises almost none of the
-  // markup a coach actually meets.
-  '/admin/pages/frc',
-  '/admin/robots',
-  '/admin/sponsors',
-  '/admin/events',
-  '/admin/history',
-];
-
-for (const route of adminRoutes) {
-  test(`${route} has no accessibility violations for a coach`, async ({ browser }) => {
-    const { context: coach, page } = await coachBrowser(browser);
-    await page.goto(route);
-
-    // Populated, every one of them: the pages, robots and sponsors lists come
-    // from the seeded fixtures, and the history and events screens are filled
-    // by the tests above — which serial mode is what guarantees have run. A
-    // scan of an empty table proves close to nothing, the same lesson
-    // docs/known-issues.md records about the tier-2 renderers.
-    await expect(page.locator('main h1')).toHaveCount(1);
-    if (route !== '/admin' && !route.startsWith('/admin/pages/')) {
-      await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
-    }
-
-    // No rule-tag filter and no exclusions, matching a11y.spec.ts. A screen
-    // that only passes a narrowed scan has not passed.
-    const results = await new AxeBuilder({ page }).analyze();
-
-    if (results.violations.length > 0) {
-      console.error(
-        `${route}:\n` +
-          results.violations
-            .map(
-              (v) =>
-                `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes
-                  .map((n) => n.target.join(' '))
-                  .join('\n    ')}`,
-            )
-            .join('\n'),
+      // The role select goes in the group with the text fields, not after them.
+      // A select reset by a tree swap is the same defect as a cleared text field
+      // and is worse to diagnose: the form still submits, an account is still
+      // created, and it silently gets the DEFAULT role — so the mentor fixture
+      // would be a member, and the /admin 404 assertion it exists for would pass
+      // for entirely the wrong reason.
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', who.username],
+          ['#new-user-display-name', who.username],
+          ['#new-user-role', { option: roleLabel }],
+        ],
+        '.create-user-submit',
       );
+
+      await expect(page.locator('#user-admin-summary')).toContainText(
+        `Account created for '${who.username}'`,
+      );
+
+      // The raw token is shown once and only here — the database holds its hash.
+      const link = page.locator('.claim-link');
+      await expect(link).toBeVisible();
+      const path = ((await link.textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+      expect(path, `no claim link shown for ${who.username}`).toMatch(CLAIM_LINK);
+      expect(path, 'each account must get its own claim link').not.toBe(previous);
+      claims[who.username] = path;
+      previous = path;
     }
 
-    expect(results.violations).toEqual([]);
+    // Claimed in their own contexts, signed out, exactly as a real member would.
+    for (const who of [coachCredentials, mentorCredentials]) {
+      const fresh = await context.browser()!.newContext();
+      const freshPage = await fresh.newPage();
+      await claimAccount(freshPage, claims[who.username], who.password);
+      await fresh.close();
+    }
+
+    // The mentor is a mentor: signed in, with no accounts panel, because
+    // manage_users and administer_site travel together in capabilities_for().
+    // If this ever shows the panel, the role assignment above silently failed
+    // and the 404 assertion below would be passing for the wrong reason.
+    const mentorContext = await context.browser()!.newContext();
+    const mentorPage = await mentorContext.newPage();
+    await signIn(mentorPage, mentorCredentials);
+    await expect(mentorPage.locator('.user-admin')).toHaveCount(0);
+    await mentorContext.close();
+
+    // The coach's session, saved once for every test below to reuse. The coach
+    // DOES get the accounts panel, which is the other half of the same
+    // capability mapping: this is the account the CMS is driven as, so a coach
+    // silently created with the wrong role has to fail here rather than turn
+    // into a confusing 404 twelve tests later.
+    const coachContext = await context.browser()!.newContext();
+    const coachPage = await coachContext.newPage();
+    await signIn(coachPage, coachCredentials);
+    await expect(coachPage.locator('.user-admin')).toBeVisible();
+    await coachContext.storageState({ path: coachStateFile });
+    await coachContext.close();
+  });
+
+  // ── The authorization boundary, part two: this one needs the fixture ───────
+
+  test('/admin is a 404 for a signed-in mentor', async ({ page }) => {
+    // The assertion this whole spec exists for. try_admin_path checks a
+    // CAPABILITY, not a session — so a member who is genuinely signed in, with a
+    // genuine session cookie, must still get the same indistinguishable 404 as a
+    // stranger. This is what fails if administer_site is ever granted to the
+    // wrong role in capabilities_for().
+    await signIn(page, mentorCredentials);
+
+    const response = await gotoSettled(page, '/admin');
+    expect(response?.status(), '/admin should answer 404 to a signed-in mentor').toBe(404);
+    await expect(page.locator('main h1')).toContainText('Page not found');
+    await expect(page.locator('nav[aria-label="Admin sections"]')).toHaveCount(0);
+    expect(await adminLinkTargets(page)).toEqual([]);
+
+    // Still signed in — the 404 is about capability, not about the session
+    // having quietly ended, which would make this pass for the wrong reason.
+    await gotoSettled(page, '/members');
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    for (const path of ['/admin/pages', '/admin/pages/frc', '/admin/events', '/admin/history']) {
+      const sub = await gotoSettled(page, path);
+      expect(sub?.status(), `${path} should answer 404 to a signed-in mentor`).toBe(404);
+      await expect(page.locator('main h1')).toContainText('Page not found');
+    }
+  });
+
+  // ── The editing cycle ───────────────────────────────────────────────────────
+
+  test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+
+    await createPage(page, { slug: 'e2e-cms-cycle', title: 'E2E Draft Title', published: false });
+
+    // Still a draft: the list says so in a word, never a colour.
+    await gotoSettled(page, '/admin/pages');
+    const row = page.locator('tr', { has: page.locator('a[aria-label="Edit e2e-cms-cycle"]') });
+    await expect(row.locator('.state')).toHaveText('Draft');
+
+    // Retitle and publish in one save, which is the ordinary way this happens.
+    //
+    // The tick belongs in the same submitForm call as the two text fields, and
+    // this exact site is why the helper takes checkboxes at all. Written as
+    // "fill, verify, THEN tick, then save" it lost a run under load: a tree swap
+    // between the verification and the tick reset the checkbox and nothing else,
+    // so the save genuinely changed the title, announced "Saved", satisfied
+    // expectSaved — and left the page a Draft, which surfaced below as a stable
+    // "Expected Published, Received Draft" with nothing still in flight to blame.
+    await openPageEditor(page, 'e2e-cms-cycle', 'E2E Draft Title');
+    await saveForm(
+      page,
+      [
+        ['#page-title', 'E2E Published Title'],
+        ['#page-nav-label', 'E2E Published'],
+        ['#page-published', { checked: true }],
+      ],
+      '#save-page',
+    );
+
+    await gotoSettled(page, '/admin/pages');
+    await expect(row.locator('.state')).toHaveText('Published');
+
+    // The public route, anonymously: a real 200 with the NEW title as its h1.
+    const anonymous = await browser.newContext();
+    const visitor = await anonymous.newPage();
+    const response = await gotoSettled(visitor, '/e2e-cms-cycle');
+    expect(response?.status()).toBe(200);
+    await expect(visitor.locator('main h1')).toHaveText('E2E Published Title');
+
+    // And in the navigation, which is built from the published pages — the half
+    // of "published" that a status code alone does not cover.
+    await expect(
+      visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-cycle"]'),
+    ).toHaveCount(1);
+    await anonymous.close();
     await coach.close();
   });
-}
+
+  test('an unpublished page 404s anonymously and previews with its banner for a coach', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    await createPage(page, { slug: 'e2e-cms-draft', title: 'E2E Draft Preview', published: false });
+
+    // Both halves in one test on purpose. Asserted apart, either half can regress
+    // into the other — a preview that leaks to everyone, or a gate that also
+    // locks out the person who has to look before publishing — and the surviving
+    // test keeps passing.
+    const anonymous = await browser.newContext();
+    const visitor = await anonymous.newPage();
+    const refused = await gotoSettled(visitor, '/e2e-cms-draft');
+    expect(refused?.status(), 'an unpublished page must 404 for a stranger').toBe(404);
+    await expect(visitor.locator('main h1')).toContainText('Page not found');
+    await expect(visitor.locator('main')).not.toContainText('E2E Draft Preview');
+    await expect(
+      visitor.locator('nav[aria-label="Main"] a[href$="/e2e-cms-draft"]'),
+    ).toHaveCount(0);
+    await anonymous.close();
+
+    const preview = await gotoSettled(page, '/e2e-cms-draft');
+    expect(preview?.status(), 'a coach previewing a draft must get a real page').toBe(200);
+    await expect(page.locator('main h1')).toHaveText('E2E Draft Preview');
+    const banner = page.locator('p.draft-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('Not published');
+    await coach.close();
+  });
+
+  test('reverting restores the earlier text and makes the history longer, not shorter', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+
+    await createPage(page, { slug: 'e2e-cms-revert', title: 'E2E Revert One', published: true });
+
+    await openPageEditor(page, 'e2e-cms-revert', 'E2E Revert One');
+    await saveForm(page, [['#page-title', 'E2E Revert Two']], '#save-page');
+
+    const anonymous = await browser.newContext();
+    const visitor = await anonymous.newPage();
+    await gotoSettled(visitor, '/e2e-cms-revert');
+    await expect(visitor.locator('main h1')).toHaveText('E2E Revert Two');
+
+    await gotoSettled(page, '/admin/history');
+    const rows = page.locator('table.admin-table tbody tr');
+    const before = await rows.count();
+
+    // The revision recorded by the second save holds the state BEFORE it, i.e.
+    // the title "E2E Revert One" — a revision records what a page used to be,
+    // which is what makes reverting to it a restore.
+    //
+    // Selected by its SUMMARY rather than by being the newest row. Only the
+    // second save moved the title alone, so "Changed title" identifies exactly
+    // one revision, whereas "newest for this entity" silently picks a different
+    // one the moment anything else records a revision against this page — which
+    // an extra "Saved with no changes" would do, and whose snapshot is the state
+    // this test is trying to revert AWAY from.
+    const mine = rows
+      .filter({ has: page.locator('.revision-entity', { hasText: 'e2e-cms-revert' }) })
+      .filter({ has: page.locator('.revision-summary', { hasText: 'Changed title' }) });
+    await expect(mine).toHaveCount(1);
+    await clickSettled(page, mine.locator('button'));
+
+    await expect(page.locator('.form-success')).toContainText('restored to revision');
+
+    // The public page really moved back.
+    await gotoSettled(visitor, '/e2e-cms-revert');
+    await expect(visitor.locator('main h1')).toHaveText('E2E Revert One');
+    await anonymous.close();
+
+    // And the history got LONGER. A revert that deleted the revision it restored
+    // would leave the site with no record that the revert happened and no way to
+    // put the change back — and it would still pass every assertion above.
+    await gotoSettled(page, '/admin/history');
+    await expect(page.locator('table.admin-table tbody tr')).toHaveCount(before + 1);
+    await coach.close();
+  });
+
+  test('sections reorder through the ordinal field with JavaScript disabled', async ({ browser }) => {
+    // The ordinal field IS the reorder mechanism; drag-to-reorder is an
+    // enhancement layered on top. So the plain form post is the path that has to
+    // keep working, and the only way to prove it is to take the script away —
+    // the same argument routes.spec.ts makes about the contact form.
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+
+    await createPage(page, { slug: 'e2e-cms-order', title: 'E2E Order', published: true }, { scripted: false });
+
+    const ordinals = page.locator('input[id^="section-"][id$="-ordinal"]');
+    await clickSettled(page, '#add-section');
+    await expect(ordinals).toHaveCount(1);
+    await clickSettled(page, '#add-section');
+    await expect(ordinals).toHaveCount(2);
+    await openPageEditor(page, 'e2e-cms-order', 'E2E Order');
+
+    // Ids are keyed on the stable row id, never the ordinal, so they have to be
+    // read off the DOM rather than guessed — which is exactly the property that
+    // keeps them pointing at the same section after a reorder.
+    const ordinalIds = await ordinals.evaluateAll((nodes) => nodes.map((n) => n.id));
+    expect(ordinalIds).toHaveLength(2);
+    const [first, second] = ordinalIds.map((id) => id.replace(/-ordinal$/, ''));
+
+    await saveForm(
+      page,
+      [
+        [`#${first}-heading`, 'Alpha Section'],
+        [`#${second}-heading`, 'Beta Section'],
+      ],
+      '#save-page',
+    );
+
+    const anonymous = await browser.newContext();
+    const visitor = await anonymous.newPage();
+    await gotoSettled(visitor, '/e2e-cms-order');
+    await expect(visitor.locator('main h2')).toHaveText(['Alpha Section', 'Beta Section']);
+
+    // Swap the two ordinals and save. Nothing is dragged, nothing is scripted.
+    await openPageEditor(page, 'e2e-cms-order', 'E2E Order');
+    await expect(page.locator(`#${first}-heading`)).toHaveValue('Alpha Section');
+    await saveForm(
+      page,
+      [
+        [`#${first}-ordinal`, '2'],
+        [`#${second}-ordinal`, '1'],
+      ],
+      '#save-page',
+    );
+
+    await gotoSettled(visitor, '/e2e-cms-order');
+    await expect(visitor.locator('main h2')).toHaveText(['Beta Section', 'Alpha Section']);
+
+    await anonymous.close();
+    await context.close();
+  });
+
+  test('an event can be created, so the events screen has rows to scan', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+
+    await gotoSettled(page, '/admin/events');
+    await clickSettled(page, '#new-event');
+    // Reloaded before it is touched, for the reason createPage records.
+    await page.waitForURL(/\/admin\/events\/[^/?]+/);
+    await gotoSettled(page, new URL(page.url()).pathname);
+    await expect(page.locator('#event-title')).toHaveValue('Untitled event');
+
+    // One transaction, not three fills and a click. Three separate one-field
+    // calls each verify their own field and then hand the tree back — so a swap
+    // during the second could silently clear the first, and only the third would
+    // be provably in place at the moment of the save. The start date is
+    // deliberately in the past: /admin/events lists everything, which is what
+    // this populates, while /upcoming-events filters to the future, so this event
+    // does NOT change a public page that a11y.spec.ts scans in another worker at
+    // the same moment. A shared server makes that difference matter.
+    await saveForm(
+      page,
+      [
+        ['#event-title', 'E2E Past Build Session'],
+        ['#event-starts-at', '2020-03-12T08:30'],
+        ['#event-location', 'Northtown build space'],
+      ],
+      '#save-event',
+    );
+
+    await gotoSettled(page, '/admin/events');
+    await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
+    await coach.close();
+  });
+
+  // ── Accessibility ───────────────────────────────────────────────────────────
+
+  // Every implemented admin route. /admin/media and /admin/inbox are declared in
+  // admin_routes.hpp with implemented:false and are deliberately absent from the
+  // sub-nav, so they are not here either.
+  const adminRoutes = [
+    '/admin',
+    '/admin/pages',
+    // A seeded page with real sections of several types, not one this spec made:
+    // an editor rendering two empty hero blocks exercises almost none of the
+    // markup a coach actually meets.
+    '/admin/pages/frc',
+    '/admin/robots',
+    '/admin/sponsors',
+    '/admin/events',
+    '/admin/history',
+  ];
+
+  for (const route of adminRoutes) {
+    test(`${route} has no accessibility violations for a coach`, async ({ browser }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      await gotoSettled(page, route);
+
+      // Populated, every one of them: the pages, robots and sponsors lists come
+      // from the seeded fixtures, and the history and events screens are filled
+      // by the tests above — which serial mode is what guarantees have run. A
+      // scan of an empty table proves close to nothing, the same lesson
+      // docs/known-issues.md records about the tier-2 renderers.
+      await expect(page.locator('main h1')).toHaveCount(1);
+      if (route !== '/admin' && !route.startsWith('/admin/pages/')) {
+        await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
+      }
+
+      // No rule-tag filter and no exclusions, matching a11y.spec.ts. A screen
+      // that only passes a narrowed scan has not passed.
+      const results = await new AxeBuilder({ page }).analyze();
+
+      if (results.violations.length > 0) {
+        console.error(
+          `${route}:\n` +
+            results.violations
+              .map(
+                (v) =>
+                  `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes
+                    .map((n) => n.target.join(' '))
+                    .join('\n    ')}`,
+              )
+              .join('\n'),
+        );
+      }
+
+      expect(results.violations).toEqual([]);
+      await coach.close();
+    });
+  }
+});
