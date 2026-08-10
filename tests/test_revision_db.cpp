@@ -263,7 +263,8 @@ TEST_CASE("a save that waits for the write lock reads the state it waited for")
 	//     waiting here could deadlock (see Sqlite3.C / SQLite's own docs on
 	//     lock promotion). So the broken version cannot merely race to a
 	//     duplicate -- it cannot complete this interleaving at all. It
-	//     throws, every time, measured: 3 runs, 0 exceptions.
+	//     throws, every time: measured at 5 runs, 5 exceptions, with the
+	//     deferred BEGIN restored.
 	//   * Taking the lock BEFORE reading (BEGIN IMMEDIATE, the fix) blocks
 	//     at the very first statement, before any read, until the winner
 	//     commits. It then reads a database in which revision 2 already
