@@ -322,6 +322,65 @@ TEST_CASE("the dashboard says so when an export fails, rather than claiming one 
 	std::filesystem::remove_all(approot);
 }
 
+TEST_CASE("a refused export names every offending collection, not just the first")
+{
+	Wt::Test::WTestEnvironment env;
+
+	const auto approot = std::filesystem::temp_directory_path() / "ntr-dashboard-export-multi";
+	std::filesystem::remove_all(approot);
+	std::filesystem::create_directories(approot / "content");
+
+	// Two populated fixtures against a database holding neither, which is what
+	// the no-clobber guard exists to refuse. It pushes one error PER
+	// COLLECTION, so this produces exactly two — and content_export.cpp's own
+	// comment says why both have to reach the operator: "An operator who fixed
+	// one refusal only to hit the next would reasonably conclude the command
+	// was broken rather than that their --approot was."
+	//
+	// The realistic shape of this is not exotic: --approot one directory off,
+	// or a staging database, gives a source with some collections populated and
+	// others empty.
+	std::ofstream{approot / "content" / "robots.json"} << R"({"robots":[{"slug":"tim","name":"Tim"}]})";
+	std::ofstream{approot / "content" / "sponsors.json"} << R"({"sponsors":[{"name":"A"},{"name":"B"}]})";
+
+	env.setAppRoot(approot.string());
+	Wt::WApplication app{env};
+
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
+	// One page, so pages.json is NOT a third refusal — the point of this test
+	// is two errors reported where the code used to report one, and a third
+	// would pass just as well against a bug that reported only the last.
+	fixture.add_page("frc", true);
+
+	auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	click(*screen, "export-content");
+
+	const auto message = text_of(*screen, "dashboard-summary");
+	CHECK(message.find("Nothing was exported") != std::string::npos);
+
+	// Both named, by collection and by path. Reporting errors.front() alone
+	// satisfies the robots half and drops the sponsors half entirely, which is
+	// what this pins.
+	CHECK(message.find("0 robots") != std::string::npos);
+	CHECK(message.find("0 sponsors") != std::string::npos);
+	CHECK(message.find((approot / "content" / "robots.json").string()) != std::string::npos);
+	CHECK(message.find((approot / "content" / "sponsors.json").string()) != std::string::npos);
+
+	// And the counts each refusal is protecting, so a coach can tell the two
+	// apart rather than reading one number twice.
+	CHECK(message.find("currently describes 1") != std::string::npos);
+	CHECK(message.find("currently describes 2") != std::string::npos);
+
+	// Nothing was written, which is the other half of "Nothing was exported":
+	// the guard returns before the write loop, so the fixtures are untouched
+	// and events.json was never created.
+	CHECK_FALSE(std::filesystem::exists(approot / "content" / "events.json"));
+
+	std::filesystem::remove_all(approot);
+}
+
 TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every th")
 {
 	Wt::Test::WTestEnvironment env;

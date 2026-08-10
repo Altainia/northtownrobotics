@@ -301,11 +301,39 @@ namespace admin
 
 			if(!result.errors.empty())
 			{
-				// The first error names the path it could not write. A message
-				// that said only "the export failed" would send a coach
-				// looking in the directory they expected rather than the one
-				// the server actually used.
-				report("Nothing was exported. " + result.errors.front());
+				// Each error names the path it could not write. A message that
+				// said only "the export failed" would send a coach looking in
+				// the directory they expected rather than the one the server
+				// actually used.
+				//
+				// EVERY error, not just the first. export_content's no-clobber
+				// guard pushes one error PER COLLECTION, so a wrong-database
+				// export commonly yields two to four of them, and
+				// content_export.cpp states the contract in as many words: "An
+				// operator who fixed one refusal only to hit the next would
+				// reasonably conclude the command was broken rather than that
+				// their --approot was." The CLI prints all of them. Reporting
+				// only errors.front() here produced exactly the experience that
+				// comment calls unacceptable.
+				std::string joined;
+				for(const auto& error: result.errors)
+				{
+					if(!joined.empty())
+					{
+						joined += ' ';
+					}
+					joined += error;
+					// The messages are inconsistently punctuated — some end in
+					// a full stop, others in a quoted path. Without this, two
+					// of them run together in one paragraph and read as a
+					// single sentence.
+					if(joined.back() != '.')
+					{
+						joined += '.';
+					}
+				}
+
+				report("Nothing was exported. " + joined);
 				return;
 			}
 
