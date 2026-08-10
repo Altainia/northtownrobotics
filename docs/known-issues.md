@@ -143,10 +143,20 @@ diffs are real.
 **Concurrent tier-1 edits are last-write-wins, silently.** Two administrators with the same
 page open both save; the second save overwrites the first with no conflict detection, no
 version check and no warning. This is a real risk at this team's scale only because "two
-coaches editing during the same meeting" is exactly the usage pattern. **The losing edit is
-not lost, though:** every save snapshots the whole entity first, so the overwritten state is
-in `/admin/history` and can be reverted to. Recovering it is a manual read-and-revert, not a
-merge — whoever notices has to decide which version wins.
+coaches editing during the same meeting" is exactly the usage pattern.
+
+**The losing edit should be recoverable from `/admin/history`** — and be clear about which
+half of that is verified. *Tested:* every save snapshots the whole entity before writing,
+and reverting to a snapshot restores it; both have direct unit coverage. *Inferred, never
+executed:* that the two compose, so that the specific snapshot taken by the winning save is
+the losing edit's state and reverting to it recovers that edit. **No test opens the same
+entity twice and races two saves, and the recovery has not been performed end to end even
+once.** The composition is sound on inspection — the snapshot is of the pre-write state, so
+it is by construction whatever the loser wrote — but the first person to need this will be
+the first to try it.
+
+Recovery is in any case a manual read-and-revert, not a merge: whoever notices has to read
+the history and decide which version wins.
 
 **Revisions are unbounded.** Nothing prunes `content_revision`; `revision_db` has no delete
 path at all, only append and read. Every save of every page, section, robot, sponsor and

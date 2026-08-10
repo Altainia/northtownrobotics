@@ -14,12 +14,19 @@ Source of truth for every number below:
 - `docs/superpowers/specs/2026-07-30-public-site-recreation-design.md` — the design spec
   this guide was commissioned from.
 
-As of this writing, only `_contrast.scss`, `_variables.scss`, and the minimal
-`northtown.scss` entry point exist under `resources/scss/`. `_fonts.scss`, `_base.scss`,
-and `_layout.scss` — and the header/nav/footer/section widget code that will consume
-them — land in a later task. Where this guide describes a component whose CSS or markup
-doesn't exist yet, it says so and states which variable the component is expected to
-draw on, rather than inventing class names or markup that isn't in the repository.
+**Read this before the rest of the file.** This guide was written partway through
+sub-project 1, when only `_contrast.scss`, `_variables.scss` and a minimal
+`northtown.scss` existed. It was deliberately forward-looking: where a component's CSS or
+markup did not exist yet, it said so and named the variable that component was expected to
+draw on, rather than inventing class names not in the repository. **Everything it described
+as pending has since shipped**, and each such note is now marked inline as historical rather
+than deleted, because the *intent* it records is still the design and the notes explain why
+a variable exists.
+
+Shipped since: `_fonts.scss`, `_base.scss`, `_layout.scss`, `_forms.scss`, `_sections.scss`,
+`_members.scss` and `_admin.scss`; `src/widgets/`; the self-hosted WOFF2 files in
+`resources/fonts/`; the contact form; and the axe-core sweep. Treat any remaining
+future-tense phrasing as a record of what was planned, not a statement about the tree.
 
 Reference screenshots of the live site (`/`, mobile `/`, `/sponsors`) were captured to
 `/tmp/ntr-shots/` while writing this guide, per the task brief. They are not committed —
@@ -155,14 +162,15 @@ literal WCAG 2.0 §1.4.3 threshold at which regular-weight text only needs 3:1 i
 using purple text (`$brand-purple`, not `$brand-ink`) below 24px would put it back under
 the 4.5:1 bar it doesn't clear.
 
-A fuller heading scale (h1–h6 sizes, line-heights, weights) belongs in `_base.scss`,
-which is a later task's deliverable and does not exist in this repository yet. This guide
-will need a follow-up pass once that file lands rather than have its numbers guessed at
-here.
+A fuller heading scale (h1–h6 sizes, line-heights, weights) belongs in `_base.scss`. *(As
+written: "a later task's deliverable, does not exist yet". `_base.scss` has since shipped
+and carries the scale — read it there rather than trusting numbers this guide never
+stated.)*
 
-Self-hosted WOFF2 files for both typefaces are planned per the design spec
-(`resources/fonts/`, committed to git) but are not present in the repository as of this
-task either.
+Self-hosted WOFF2 files for both typefaces are committed to git under `resources/fonts/`,
+per the design spec. *(As written: "planned but not present". They shipped —
+`open-sans-variable.woff2`, `titillium-web-400.woff2`, `titillium-web-700.woff2`, with
+their OFL licence files.)*
 
 ## 5. Spacing
 
@@ -174,9 +182,10 @@ $space-lg: 2rem;    // 32px
 $space-xl: 4rem;    // 64px
 ```
 
-These five variables are all that's declared today; no component yet consumes them
-(`_layout.scss` and the widget code that will use it are later-task deliverables). Their
-intended roles, following the naming convention and the scale's own proportions:
+These five variables are the whole spacing scale. *(As written: "no component yet consumes
+them". Seven partials do now — `_base`, `_layout`, `_sections`, `_forms`, `_members`,
+`_admin` and `_variables` itself.)* Their intended roles, following the naming convention
+and the scale's own proportions:
 
 - **`$space-xs`** — tight, inline gaps: icon-to-label, between a form field and its
   helper/error text.
@@ -189,17 +198,23 @@ intended roles, following the naming convention and the scale's own proportions:
 - **`$space-xl`** — separation between major page sections (hero to welcome, welcome to
   about, etc.) and outer section padding.
 
-Treat this as the intended mapping to build against, not a description of shipped CSS —
-verify against `_layout.scss` once it exists.
+This is the intended mapping, not a description of shipped CSS. *(As written: "verify
+against `_layout.scss` once it exists".)* `_layout.scss` exists — verify against it, and
+against `_sections.scss`, which took on much of the section-spacing role this section
+anticipated.
 
 ## 6. Component patterns
 
-None of the components below have CSS or Wt widget code in the repository yet — no
-`src/widgets/` directory exists, and `_base.scss`/`_layout.scss` haven't been added. What
-follows is which contrast-pair variable each component is required to draw on once it is
-built, derived from the purple rule (§2) and the live-site reference screenshots, plus
-what its focus state must satisfy per the accessibility rules (§7). Treat names in
-`code font` as the variables to wire up, not as CSS classes that exist today.
+*(As written: "none of the components below have CSS or Wt widget code in the repository
+yet — no `src/widgets/` directory exists, and `_base.scss`/`_layout.scss` haven't been
+added." All of that has shipped.)*
+
+What follows is which contrast-pair variable each component is **required** to draw on,
+derived from the purple rule (§2) and the live-site reference screenshots, plus what its
+focus state must satisfy per the accessibility rules (§7). It was written as a
+specification to build against and it still reads as one; names in `code font` are the
+variables to wire up. Where a component now exists, the shipped partial is the authority on
+its class names and this section is the authority on its colour pairs.
 
 **Nav.** The live site's header is a purple surface with white nav text — non-compliant
 per §2. If the rebuilt nav keeps a purple background, its link/label text must use
@@ -242,7 +257,10 @@ pairing applies to the images themselves. Any caption text follows `--pair-body-
 alt text supplied through `Asset.alt_text`, which is `NOT NULL` at the schema level
 (§7).
 
-**Form fields** (contact form — not yet built; scoped for a later milestone). Labels use
+**Form fields.** *(As written: "contact form — not yet built; scoped for a later
+milestone". It shipped in sub-project 1, and `e2e/specs/contact.spec.ts` exercises exactly
+the label, `aria-describedby` and focus-on-failure behaviour this note specified as
+pending. The sign-in, claim and admin editor forms follow the same rules.)* Labels use
 `--pair-body-fg` or `--pair-body-surface-fg` depending on background. Per the design
 spec's contact-form accessibility rules: every control gets a real `<label>` (not a
 placeholder standing in for one), error text is associated via `aria-describedby` and
@@ -304,5 +322,6 @@ Three layers, each closing a gap the previous one can't see:
 **The rule for anyone adding a new text/background combination:** it must be added to
 `emit-contrast-pairs` in `_variables.scss` (as a new `ensure-contrast()`-derived pair) and
 to `EXPECTED_PAIRS` in `tests/js/test_contrast.mjs`, or it is not covered by either SCSS
-gate — only axe-core, once it exists, would have a chance of catching a problem with it,
-and only if it happens to render on a route axe-core sweeps.
+gate — only axe-core would have a chance of catching a problem with it, and only if it
+happens to render on a route axe-core sweeps. *(As written: "once it exists". It exists;
+see layer 3 above.)*
