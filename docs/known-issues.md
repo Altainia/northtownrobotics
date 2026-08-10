@@ -166,6 +166,27 @@ only, no person-identifying data, and the actor is recorded by id — but nothin
 today, so treat unbounded growth as the current behaviour rather than an oversight someone
 already handled.
 
+**Creating content records no revision. Only saves and deletes do.** All four list screens —
+**New page**, **New robot**, **New sponsor**, **New event** — write the row and return, with no
+`revision_db::record` call anywhere in the create path. So `/admin/history` shows a robot's
+first *edit* and never its creation, and the entity's oldest revision is a snapshot of the
+generated placeholder ("Untitled robot", `new-robot`), not of nothing. Nothing is lost by
+this — creation is the one operation whose "before" state is empty — but the history is not
+the complete audit trail it reads as, and "who added this and when" is a question it cannot
+answer.
+
+**Deferred rather than merely absent**, and the reason is a real design question that was not
+worth guessing at: *what does reverting a creation mean?* The honest answer is "delete the
+entity", which is the one thing `admin::revert_to` deliberately refuses to do — it restores
+content into an existing row and never removes one, and the entry below on un-deleting
+explains why removing-and-recreating cannot work while `add_page` issues a new id. So a
+creation revision would either need a Revert button that deletes (a destructive action behind
+a control whose whole promise is that it undoes destruction), or a permanently greyed-out row,
+which is a history entry that exists only to say it cannot be used. Both are worse than the
+gap until someone decides which. Deferred through Task 10 → Task 13 in sub-project 3 Part A
+and never landed; this note exists because it was deferred three times without being written
+down anywhere.
+
 **Only pages have a draft state.** A page can be `published: false` and is then visible at
 its normal URL to administrators only. Robots, sponsors and events have no such column:
 saving one publishes it immediately. Sponsors come closest — `tier_is_renderable` means a
