@@ -333,3 +333,120 @@ TEST_CASE("an unrecognised section type survives a save it was no part of")
 	REQUIRE(sections.size() == 1);
 	CHECK(sections.front().type == "timeline_from_a_future_task");
 }
+
+// ── The two delete buttons ────────────────────────────────────────────────────
+//
+// Neither of these handlers had a test in either suite until now, and three
+// separate mutations of them survived a green 389/389: moving remove_page()'s
+// snapshot to after delete_page (which makes the deletion unrevertable, because
+// the cascade empties the sections before they are recorded), emptying
+// content_db::delete_page (so "Delete page" becomes a silent no-op), and
+// emptying content_db::delete_section. The shipped code is correct in all
+// three; what was missing was anything that would say so if it stopped being.
+//
+// The irony worth not repeating: the remedy for this gap was folded into the
+// task that built the three NEW entity editors, and those three did get delete
+// coverage. The original page editor never did.
+
+namespace
+{
+	// A section with content in it, so a snapshot assertion has something to
+	// look for. The fixture's own add_section() sets type and ordinal only, and
+	// a revision that recorded nothing but ordinals could not be told apart
+	// from one that recorded nothing at all.
+	long long add_filled_section(editor_fixture& fx, long long page_id, int ordinal, const std::string& heading)
+	{
+		section_entry s;
+		s.page_id = page_id;
+		s.ordinal = ordinal;
+		s.type    = "text";
+		s.heading = heading;
+		s.body    = "Body of " + heading;
+		return fx.content.add_section(s);
+	}
+} // namespace
+
+TEST_CASE("deleting a page records the sections the delete cascades away")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     frc    = fx.add_page("frc", true);
+	const auto     alumni = fx.add_page("alumni", true);
+	add_filled_section(fx, frc, 1, "First heading");
+	add_filled_section(fx, frc, 2, "Second heading");
+	const auto untouched = add_filled_section(fx, alumni, 1, "Another page's heading");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	click(*ed, "delete-page");
+
+	// The page is actually gone. An empty delete_page() leaves the button as a
+	// silent no-op: the screen navigates back to the list and says nothing,
+	// which reads exactly like success.
+	CHECK_FALSE(fx.content.find_page_by_id(frc).has_value());
+	CHECK(fx.content.load_sections(frc).empty());
+
+	// Scoped to this page. delete_page cascades on page_id, so "the other page
+	// still has its section" is the half that would catch a cascade too wide.
+	REQUIRE(fx.content.find_page_by_id(alumni).has_value());
+	const auto other = fx.content.load_sections(alumni);
+	REQUIRE(other.size() == 1);
+	CHECK(other.front().id == untouched);
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, frc);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary.find("Deleted the page 'frc'") != std::string::npos);
+
+	// The assertion the ordering actually turns on. delete_page cascades to the
+	// sections, so a snapshot taken AFTER it records a page with zero sections —
+	// the revision still exists, still names the page, and still looks right on
+	// the history screen, while having thrown away everything a restore would
+	// need. Only the section content can tell the two orderings apart.
+	CHECK(history.front().snapshot_json.find("First heading") != std::string::npos);
+	CHECK(history.front().snapshot_json.find("Second heading") != std::string::npos);
+	CHECK(history.front().snapshot_json.find("Title frc") != std::string::npos);
+}
+
+TEST_CASE("deleting a section removes only that section and records it first")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     page = fx.add_page("frc", true);
+	const auto     kept_first  = add_filled_section(fx, page, 1, "Kept first");
+	const auto     doomed      = add_filled_section(fx, page, 2, "Doomed heading");
+	const auto     kept_second = add_filled_section(fx, page, 3, "Kept second");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// Keyed on the row id, not the ordinal — which is exactly why the editor
+	// builds the id that way, and why this test can name the middle section
+	// without depending on the order it happens to render in.
+	click(*ed, "section-" + std::to_string(doomed) + "-delete");
+
+	const auto remaining = fx.content.load_sections(page);
+	REQUIRE(remaining.size() == 2);
+	CHECK(remaining.front().id == kept_first);
+	CHECK(remaining.back().id == kept_second);
+
+	// Renumbered to 1..n behind the delete, so the next reorder's arithmetic
+	// starts from a contiguous run rather than from the gap this left.
+	CHECK(remaining.front().ordinal == 1);
+	CHECK(remaining.back().ordinal == 2);
+
+	const auto history = fx.revisions.history_for(admin::entity_kind::page, page);
+	REQUIRE(history.size() == 1);
+	CHECK(history.front().summary.find("Deleted section 2") != std::string::npos);
+
+	// Before the write, as everywhere else: the revision has to hold the
+	// section that has just stopped existing, or the delete is unrevertable.
+	CHECK(history.front().snapshot_json.find("Doomed heading") != std::string::npos);
+	CHECK(history.front().snapshot_json.find("Kept first") != std::string::npos);
+}
