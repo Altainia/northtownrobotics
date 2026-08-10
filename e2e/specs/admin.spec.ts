@@ -476,7 +476,6 @@ test.describe('fixture accounts', () => {
     await coachContext.storageState({ path: coachStateFile });
     await coachContext.close();
   });
-
 });
 
 // ── The authorization boundary, part two: this one needs the fixture ────────
@@ -793,8 +792,11 @@ test.describe('accessibility across the admin surface', () => {
 
       // Populated, every one of them: the pages, robots and sponsors lists come
       // from the seeded fixtures, and the history and events screens are filled
-      // by the tests above — which serial mode is what guarantees have run. A
-      // scan of an empty table proves close to nothing, the same lesson
+      // by this group's OWN beforeAll. That is the point — these scans depend
+      // on no other group and on no ordering, so a flake anywhere else cannot
+      // take them with it. Nothing here relies on serial mode, and reaching for
+      // it to "guarantee" the population would undo exactly that. A scan of an
+      // empty table proves close to nothing, the same lesson
       // docs/known-issues.md records about the tier-2 renderers.
       await expect(page.locator('main h1')).toHaveCount(1);
       if (route !== '/admin' && !route.startsWith('/admin/pages/')) {
