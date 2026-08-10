@@ -292,11 +292,15 @@ namespace admin
 			m_awards.control->setValueText(Wt::WString::fromUTF8(robot->awards));
 			m_hero_asset_key.control->setValueText(Wt::WString::fromUTF8(robot->hero_asset_key));
 
-			auto* const help = m_body->addNew<Wt::WText>();
+			// Through add_paragraph rather than a hand-rolled WText:
+			// setInline(false) alone emits a bare <div>, which is not what a
+			// screen reader's "next paragraph" command moves to. See
+			// editor_widgets.hpp.
+			auto* const help =
+			  add_paragraph(m_body,
+			                "The robot's page is at /robots/<slug>. Lowercase letters, digits and hyphens only.",
+			                "field-help");
 			help->setId("robot-slug-help");
-			help->setInline(false);
-			help->setStyleClass("field-help");
-			set_plain_text(help, "The robot's page is at /robots/<slug>. Lowercase letters, digits and hyphens only.");
 			// add_form_field already pointed aria-describedby at the error
 			// element; both ids have to be listed or naming the help text
 			// silently unnames the error.

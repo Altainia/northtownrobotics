@@ -244,11 +244,15 @@ namespace admin
 			m_starts_at = add_form_field(form, "event-starts-at", "Starts", std::make_unique<Wt::WLineEdit>(), true);
 			m_starts_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event->starts_at)));
 
-			auto* const starts_help = form->addNew<Wt::WText>();
+			// Through add_paragraph rather than a hand-rolled WText:
+			// setInline(false) alone emits a bare <div>, which is not what a
+			// screen reader's "next paragraph" command moves to. See
+			// editor_widgets.hpp.
+			auto* const starts_help =
+			  add_paragraph(form,
+			                "Use the form " + datetime_example + " — year, month, day, T, hour, minute.",
+			                "field-help");
 			starts_help->setId("event-starts-at-help");
-			starts_help->setInline(false);
-			starts_help->setStyleClass("field-help");
-			set_plain_text(starts_help, "Use the form " + datetime_example + " — year, month, day, T, hour, minute.");
 			// add_form_field already pointed aria-describedby at the error
 			// element; both ids have to be listed or naming the help text
 			// silently unnames the error.
@@ -262,13 +266,12 @@ namespace admin
 			// format_datetime.
 			m_ends_at.control->setValueText(Wt::WString::fromUTF8(format_datetime(event->ends_at)));
 
-			auto* const ends_help = form->addNew<Wt::WText>();
+			auto* const ends_help =
+			  add_paragraph(form,
+			                "The same form, " + datetime_example +
+			                  ". Leave it empty for an event with no end time, such as a weekly build session.",
+			                "field-help");
 			ends_help->setId("event-ends-at-help");
-			ends_help->setInline(false);
-			ends_help->setStyleClass("field-help");
-			set_plain_text(ends_help,
-			               "The same form, " + datetime_example +
-			                 ". Leave it empty for an event with no end time, such as a weekly build session.");
 			m_ends_at.control->setAttributeValue("aria-describedby", "event-ends-at-help event-ends-at-error");
 
 			m_location = add_form_field(form, "event-location", "Location", std::make_unique<Wt::WLineEdit>(), false);

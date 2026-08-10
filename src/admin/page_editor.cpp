@@ -489,11 +489,12 @@ namespace admin
                                             false);
 					fields.asset_key.control->setValueText(Wt::WString::fromUTF8(section.asset_key));
 
-					auto* const help = block->addNew<Wt::WText>();
+					// Through add_paragraph rather than a hand-rolled WText:
+					// setInline(false) alone emits a bare <div>, which is not what
+					// a screen reader's "next paragraph" command moves to. See
+					// editor_widgets.hpp.
+					auto* const help = add_paragraph(block, std::string{type_info.asset_key_help}, "field-help");
 					help->setId(asset_id + "-help");
-					help->setInline(false);
-					help->setStyleClass("field-help");
-					set_plain_text(help, std::string{type_info.asset_key_help});
 					// add_form_field already pointed aria-describedby at the
 					// error element; both ids have to be listed or naming the
 					// help text silently unnames the error.

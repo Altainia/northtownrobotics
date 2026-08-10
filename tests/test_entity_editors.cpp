@@ -131,6 +131,14 @@ TEST_CASE("the robot editor keeps NEEDS-INPUT markers intact")
 	// Anchored to the control, not to the page: the marker appearing anywhere
 	// in the markup would also be satisfied by a help text mentioning it.
 	CHECK(value_of(*ed, "robot-description") == r.description);
+
+	// The slug help is a <p>, not a bare <div>. setInline(false) alone gives a
+	// <div>, and a paragraph of prose emitted as one is not what a screen
+	// reader's "next paragraph" command moves to — which is why
+	// editor_widgets.hpp has add_paragraph at all. Four help-text sites in this
+	// branch bypassed it and emitted the <div>; axe does not flag this, so
+	// nothing else would notice it coming back.
+	CHECK(html.find("<p id=\"robot-slug-help\"") != std::string::npos);
 }
 
 TEST_CASE("the event editor accepts an event with no end time")
