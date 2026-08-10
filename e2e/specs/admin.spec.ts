@@ -19,10 +19,23 @@ import {
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
 
-// NOTE ON STRUCTURE. Serial mode is NOT configured for the file. It is
-// configured on the describe block that needs it, and the signed-out
-// authorization assertion is deliberately outside that block — see the comment
-// above it. Adding a test here means deciding which of the two it belongs to.
+// NOTE ON STRUCTURE. This file is four independent groups, and only the first
+// is serial. That is deliberate and it is the answer to a specific failure:
+// when the whole file was one serial chain, a single flake reported the other
+// nine tests as "did not run" — including all seven axe scans — and a run that
+// skipped the entire accessibility gate looked almost exactly like a green one.
+//
+//   1. the signed-out /admin 404      — needs nothing at all
+//   2. fixture accounts               — SERIAL (single-use claim links)
+//   3. the signed-in mentor 404       — needs only group 2
+//   4. the editing cycle              — each test makes its own page
+//   5. accessibility                  — populates its own screens in beforeAll
+//
+// Every group is retries: 0. Setup may retry internally (see saveForm and
+// claim-flow.ts); assertions never do.
+//
+// Adding a test here means deciding which group it belongs to, and the honest
+// default is "not the serial one".
 
 // This file does far more per test than the rest of the suite — several full
 // navigations, a form round trip apiece and an axe scan each — and every
@@ -244,6 +257,40 @@ async function openPageEditor(page: Page, slug: string, expectedTitle: string) {
   await expect(page.locator('#page-title')).toHaveValue(expectedTitle);
 }
 
+// Creates an event through the CMS and returns once it is saved.
+//
+// Extracted so the accessibility group can populate /admin/events itself
+// instead of inheriting it from the editing test. content/events.json ships
+// EMPTY, so without this the events screen has nothing to scan.
+//
+// The start date is deliberately in the past: /admin/events lists everything,
+// which is what this populates, while /upcoming-events filters to the future,
+// so this event does NOT change a public page that a11y.spec.ts scans in
+// another worker at the same moment. A shared server makes that difference
+// matter.
+async function createEvent(page: Page, title: string) {
+  await gotoSettled(page, '/admin/events');
+  await clickSettled(page, '#new-event');
+  // Reloaded before it is touched, for the reason createPage records.
+  await page.waitForURL(/\/admin\/events\/[^/?]+/);
+  await gotoSettled(page, new URL(page.url()).pathname);
+  await expect(page.locator('#event-title')).toHaveValue('Untitled event');
+
+  // One transaction, not three fills and a click. Three separate one-field
+  // calls each verify their own field and then hand the tree back — so a swap
+  // during the second could silently clear the first, and only the third would
+  // be provably in place at the moment of the save.
+  await saveForm(
+    page,
+    [
+      ['#event-title', title],
+      ['#event-starts-at', '2020-03-12T08:30'],
+      ['#event-location', 'Northtown build space'],
+    ],
+    '#save-event',
+  );
+}
+
 // ── The authorization boundary, part one: it needs no fixtures ──────────────
 
 // Deliberately OUTSIDE the serial group below, and this is a judgement worth
@@ -260,59 +307,68 @@ async function openPageEditor(page: Page, slug: string, expectedTitle: string) {
 // test at all, because its absence is invisible.
 //
 // This assertion needs no fixture, no session and no state. Coupling it to the
-// CMS provisioning chain buys nothing and costs its reliability, so it does
-// not join the chain: default mode, and the config's retries: 1, so even a
-// flake in this test itself gets a second look before it is called a failure.
+// CMS provisioning chain bought nothing and cost its reliability, so it does
+// not join it, and declaring it first means it has already run before anything
+// else can fail.
 //
-// Its sibling — the signed-in MENTOR — genuinely cannot be freed this way: it
-// needs a real account with a real role, and the only thing in this system
-// that assigns role `mentor` is the accounts panel, which is the provisioning
-// chain. So one of the two is independent and one is not, and that is the
-// honest split rather than a comfortable one. Declaring this one first also
-// means it has run before anything can fail.
+// retries: 0, like every group here. A second attempt at an authorization
+// assertion only makes a real regression intermittent.
+test.describe('the admin surface as a stranger sees it', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
 
-test('/admin is a 404 for a signed-out visitor, disclosing nothing', async ({ page }) => {
-  const response = await gotoSettled(page, '/admin');
+  test('/admin is a 404 for a signed-out visitor, disclosing nothing', async ({ page }) => {
+    const response = await gotoSettled(page, '/admin');
 
-  // A real 404 status, not a soft one, and specifically not 401 or 403:
-  // either of those confirms the surface exists to anyone who asks.
-  expect(response?.status(), '/admin should answer 404 to a stranger').toBe(404);
+    // A real 404 status, not a soft one, and specifically not 401 or 403:
+    // either of those confirms the surface exists to anyone who asks.
+    expect(response?.status(), '/admin should answer 404 to a stranger').toBe(404);
 
-  await expect(page.locator('main h1')).toContainText('Page not found');
-  await expect(page).toHaveTitle('Page not found | Northtown Robotics');
-
-  // Nothing about the response may hint that there is something here. Not the
-  // admin sub-nav, not a sign-in prompt (which would say "there is something
-  // worth signing in for"), not a link into the surface.
-  await expect(page.locator('nav[aria-label="Admin sections"]')).toHaveCount(0);
-  await expect(page.locator('#signin-username')).toHaveCount(0);
-  expect(await adminLinkTargets(page)).toEqual([]);
-
-  const body = (await page.locator('body').textContent()) ?? '';
-  expect(body).not.toMatch(/Site administration|administer|permission|not authorised|not authorized|forbidden/i);
-
-  // The sub-paths too: a 404 on /admin alone would be worth very little if
-  // /admin/pages answered anything else.
-  for (const path of ['/admin/pages', '/admin/robots', '/admin/history']) {
-    const sub = await gotoSettled(page, path);
-    expect(sub?.status(), `${path} should answer 404 to a stranger`).toBe(404);
     await expect(page.locator('main h1')).toContainText('Page not found');
-  }
+    await expect(page).toHaveTitle('Page not found | Northtown Robotics');
+
+    // Nothing about the response may hint that there is something here. Not the
+    // admin sub-nav, not a sign-in prompt (which would say "there is something
+    // worth signing in for"), not a link into the surface.
+    await expect(page.locator('nav[aria-label="Admin sections"]')).toHaveCount(0);
+    await expect(page.locator('#signin-username')).toHaveCount(0);
+    expect(await adminLinkTargets(page)).toEqual([]);
+
+    const body = (await page.locator('body').textContent()) ?? '';
+    expect(body).not.toMatch(/Site administration|administer|permission|not authorised|not authorized|forbidden/i);
+
+    // The sub-paths too: a 404 on /admin alone would be worth very little if
+    // /admin/pages answered anything else.
+    for (const path of ['/admin/pages', '/admin/robots', '/admin/history']) {
+      const sub = await gotoSettled(page, path);
+      expect(sub?.status(), `${path} should answer 404 to a stranger`).toBe(404);
+      await expect(page.locator('main h1')).toContainText('Page not found');
+    }
+  });
 });
 
-// Serial, retries 0, for exactly the reasons members.spec.ts records: the
-// fixture accounts are provisioned once, through single-use claim links, and a
-// group retry would re-run the provisioning test against links that have
-// already been spent — failing it on a cause unrelated to whatever actually
-// broke, and masking the real failure behind it.
-//
-// Serial also gives the later tests the state the earlier ones create: the axe
-// sweep at the bottom scans /admin/history and /admin/events POPULATED, which
-// they only are because the tests above wrote to them.
-test.describe('the admin CMS, driven as a coach', () => {
-  test.describe.configure({ mode: 'serial', retries: 0 });
+// ── Fixtures ────────────────────────────────────────────────────────────────
 
-  // ── Fixtures ────────────────────────────────────────────────────────────────
+// The serial group is now ONLY the provisioning, and shrinking it to that is
+// the most valuable change in this file.
+//
+// It has to be serial: the fixture accounts are claimed through single-use
+// links, so a group retry would re-run this against links already spent,
+// failing it on a cause unrelated to whatever broke and masking the real
+// failure behind it. That is the same argument members.spec.ts records.
+//
+// But serial mode's cost is total — ANY failure inside the group reports every
+// later test as "did not run" — and it used to wrap the whole file. One flake
+// in the revert test therefore took the other nine tests with it, INCLUDING
+// ALL SEVEN AXE SCANS. A run that silently skipped the entire accessibility
+// gate and a green run look nearly identical in the summary, which makes the
+// gate untrustworthy: the thing that is supposed to catch a regression is
+// missing exactly when something else is already wrong.
+//
+// So the blast radius is now one test. Everything below is in its own group,
+// depends only on this fixture and on the seeded content, and fails on its own
+// terms. Nothing below is serial, and nothing below inherits a skip.
+test.describe('fixture accounts', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
 
   test('provisions a coach and a mentor through the accounts panel', async ({ page, context }) => {
     await claimAccount(page, readBootstrapClaimPath(), cmsAdminCredentials.password);
@@ -401,7 +457,28 @@ test.describe('the admin CMS, driven as a coach', () => {
     await coachContext.close();
   });
 
-  // ── The authorization boundary, part two: this one needs the fixture ───────
+});
+
+// ── The authorization boundary, part two: this one needs the fixture ────────
+
+// Out of the serial group, which is as unskippable as this assertion can be
+// made. It genuinely cannot be freed the way the signed-out one was: it needs
+// an account that is really signed in and really lacks administer_site, and
+// the ONLY thing in this system that assigns role `mentor` is the accounts
+// panel — which is the provisioning above. That dependency is real and I am
+// not going to pretend it away.
+//
+// What changes is the failure mode. Provisioning is now the only thing that
+// can take this test out, and if it does, this FAILS rather than reporting
+// "did not run" — because it will try to sign in as an account that does not
+// exist. A loud failure and a silent skip are worth very different amounts
+// when the thing being skipped is the capability gate.
+//
+// retries: 0 is deliberate and applies to every group in this file. This is an
+// assertion about authorization; a second attempt at it would only make a real
+// regression intermittent.
+test.describe('the authorization boundary, with a session', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
 
   test('/admin is a 404 for a signed-in mentor', async ({ page }) => {
     // The assertion this whole spec exists for. try_admin_path checks a
@@ -429,7 +506,17 @@ test.describe('the admin CMS, driven as a coach', () => {
     }
   });
 
-  // ── The editing cycle ───────────────────────────────────────────────────────
+});
+
+// ── The editing cycle ───────────────────────────────────────────────────────
+
+// Five tests that were serial for no reason anyone could point at. Each one
+// creates the page it works on (e2e-cms-* slugs, never a seeded page — the
+// suite runs three workers against ONE server and ONE database), so none of
+// them needs any state from the others. Serial mode was giving them nothing
+// and was costing every test after the first failure.
+test.describe('the editing cycle', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
 
   test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
@@ -619,37 +706,49 @@ test.describe('the admin CMS, driven as a coach', () => {
   test('an event can be created, so the events screen has rows to scan', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
 
-    await gotoSettled(page, '/admin/events');
-    await clickSettled(page, '#new-event');
-    // Reloaded before it is touched, for the reason createPage records.
-    await page.waitForURL(/\/admin\/events\/[^/?]+/);
-    await gotoSettled(page, new URL(page.url()).pathname);
-    await expect(page.locator('#event-title')).toHaveValue('Untitled event');
-
-    // One transaction, not three fills and a click. Three separate one-field
-    // calls each verify their own field and then hand the tree back — so a swap
-    // during the second could silently clear the first, and only the third would
-    // be provably in place at the moment of the save. The start date is
-    // deliberately in the past: /admin/events lists everything, which is what
-    // this populates, while /upcoming-events filters to the future, so this event
-    // does NOT change a public page that a11y.spec.ts scans in another worker at
-    // the same moment. A shared server makes that difference matter.
-    await saveForm(
-      page,
-      [
-        ['#event-title', 'E2E Past Build Session'],
-        ['#event-starts-at', '2020-03-12T08:30'],
-        ['#event-location', 'Northtown build space'],
-      ],
-      '#save-event',
-    );
+    await createEvent(page, 'E2E Past Build Session');
 
     await gotoSettled(page, '/admin/events');
     await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
     await coach.close();
   });
 
-  // ── Accessibility ───────────────────────────────────────────────────────────
+});
+
+// ── Accessibility ───────────────────────────────────────────────────────────
+
+// Seven scans that used to be the tail of a ten-test serial chain, and were
+// therefore the first thing lost whenever anything ahead of them flaked.
+//
+// They never actually depended on the editing tests — only on the SCREENS
+// being populated, which is a different and much weaker requirement. So this
+// group populates them itself, and the dependency is gone rather than merely
+// documented.
+test.describe('accessibility across the admin surface', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
+
+  // Setup, not an assertion — so this one may retry internally, through the
+  // same saveForm the editing tests use. The scans below do not.
+  test.beforeAll(async ({ browser }) => {
+    // Two form round trips against a racy surface, under load. The hook does
+    // not inherit the per-test budget set in beforeEach.
+    test.setTimeout(180_000);
+
+    const { context, page } = await coachBrowser(browser);
+    // Creating a page records a revision, which is the only thing
+    // /admin/history needs to have rows. Unpublished on purpose: a published
+    // one would add a nav entry that other specs see in another worker, and it
+    // buys nothing here.
+    await createPage(page, {
+      slug: 'e2e-cms-a11y',
+      title: 'E2E A11y Fixture',
+      published: false,
+    });
+    // content/events.json ships EMPTY, so nothing else would put a row on
+    // /admin/events.
+    await createEvent(page, 'E2E A11y Fixture Event');
+    await context.close();
+  });
 
   // Every implemented admin route. /admin/media and /admin/inbox are declared in
   // admin_routes.hpp with implemented:false and are deliberately absent from the
