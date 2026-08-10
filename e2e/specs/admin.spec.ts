@@ -114,17 +114,29 @@ async function expectSaved(page: Page) {
 // summary, and stored a draft. The public route then 404'd two assertions
 // later, reporting "Expected E2E Revert Two, Received Page not found".
 //
-// So the save is confirmed by READING IT BACK. Both editors call build() as the
-// last statement of their save handler, which repopulates every control from
-// the database, so the form on screen afterwards is the stored record rather
-// than an echo of what was typed. expectFormValues checks the whole entry list
-// against it, which catches a partial loss that no announcement can describe.
+// So the save is confirmed by READING IT BACK — and the read-back has to come
+// from a document this test never typed into, which is the whole difficulty.
+//
+// The first attempt did not, and it is why the flake kept moving instead of
+// closing. It called expectFormValues on the form still on screen, reasoning
+// that build() is the last statement of both save handlers and repopulates
+// every control from the database. True, but it races: waitForDomQuiet is an
+// INACTIVITY timer, so a browser starved mid-rebuild looks finished, and the
+// verification then reads the values this test typed a moment earlier and
+// agrees with itself. A read-back that can pass against pre-rebuild DOM
+// confirms nothing at all — it is the test marking its own homework.
+//
+// The fix is to make the confirmation observe a document that build() is
+// finished with, and the cheapest sound way to do that is to stop trying to
+// catch the rebuild and simply ask the server again: navigate away and back.
+// A freshly loaded editor is rendered from the database, cannot be carrying
+// anything this test typed, and gotoSettled already knows how to wait for it.
 //
 // Recovery is sound because both detected states are proofs that the write did
 // not happen: "Saved with no changes" is describe_page_change reporting the
-// submitted values equalled the stored ones, and a read-back that disagrees is
-// the database itself saying the control never arrived. Re-submitting the same
-// values cannot double-apply anything.
+// submitted values equalled the stored ones, and a re-fetched editor that
+// disagrees is the database itself saying the control never arrived.
+// Re-submitting the same values cannot double-apply anything.
 //
 // What this deliberately does NOT do is retry an assertion. Every claim this
 // spec makes about the admin surface — the state word, the public page, the
@@ -136,6 +148,14 @@ async function saveForm(page: Page, entries: FormEntry[], submitSelector: string
   await expect(async () => {
     await submitForm(page, entries, submitSelector);
     await expectSaved(page);
+
+    // Re-fetched, not re-read. The pathname is taken AFTER the save because a
+    // rename moves it: page_editor sets the internal path to the new slug as
+    // part of saving, so the URL here is already the one that will still work
+    // on the next request. The query string is dropped deliberately — with
+    // JavaScript off it carries Wt's ?wtd= session id, and the editor is
+    // reachable by path alone in both modes.
+    await gotoSettled(page, new URL(page.url()).pathname);
     await expectFormValues(page, entries);
   }).toPass({ timeout: 60_000, intervals: [500, 1_000, 2_000] });
 }
