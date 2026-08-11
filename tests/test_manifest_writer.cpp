@@ -265,7 +265,12 @@ TEST_CASE("a save refuses when the manifest on disk cannot be parsed, rather tha
 	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
 	CHECK_FALSE(result.ok);
 	CHECK(result.unreadable_on_disk);
-	REQUIRE_FALSE(result.errors.empty());
+	// CHECK, not REQUIRE: this must not gate the two database assertions
+	// below. They are the ones that actually demonstrate the takedown a
+	// regression here would cause, and a REQUIRE that aborted the case
+	// before reaching them would hide exactly the failure this test exists
+	// to catch.
+	CHECK_FALSE(result.errors.empty());
 
 	CHECK(fixture.read_manifest() == broken);
 	// The load-bearing assertion: Jane and Sam are still in the database.

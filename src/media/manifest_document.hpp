@@ -35,7 +35,11 @@ namespace media
 	};
 
 	// Structure only: is this JSON, is each declared array an array, is each
-	// element an object. Field-level rules are validate_manifest's job.
+	// element an object, and is no top-level key (assets/media_items/
+	// alumni/staff) repeated — Wt::Json silently keeps only the last
+	// occurrence of a duplicated key, which would otherwise drop a whole
+	// category with no error at all. Field-level rules are validate_manifest's
+	// job.
 	//
 	// Never throws. Wt::Json's conversion operators throw TypeException on a
 	// type mismatch, and this runs at server startup where one typo'd manifest

@@ -90,6 +90,60 @@ TEST_CASE("parsing never throws on malformed input", "[manifest]")
 	CHECK(media::parse_manifest("{}", "test").errors.empty());
 }
 
+TEST_CASE("a duplicated top-level key is reported as an error naming the key", "[manifest]")
+{
+	// Wt::Json resolves a repeated top-level key as last-one-wins with no
+	// exception and no trace of the earlier occurrence. Pasting a second
+	// "staff" block instead of merging into the first is an ordinary mistake
+	// on a file this project documents as hand-editable, and the outcome —
+	// a whole category silently gone, with a clean parse — is exactly the
+	// shape a takedown-launder needs.
+	const std::string text = R"({
+	  "assets": [],
+	  "staff": [{"name": "Jane Mentor", "role": "Coach", "email": "", "ordinal": 0, "published": false}],
+	  "alumni": [{"name": "Sam Alum", "team_role": "", "note": "", "asset_key": "", "grad_year": 2020, "published": false}],
+	  "staff": []
+	})";
+
+	const auto parsed = media::parse_manifest(text, "test");
+	REQUIRE_FALSE(parsed.errors.empty());
+
+	bool names_staff = false;
+	for(const auto& error: parsed.errors)
+	{
+		if(error.find("staff") != std::string::npos)
+		{
+			names_staff = true;
+		}
+	}
+	CHECK(names_staff);
+
+	// What Wt::Json actually kept: the second, empty "staff" — Jane is gone
+	// from the parsed document too, which is the whole danger this closes.
+	// The point of the fix is that this is now flagged, not that the
+	// document magically recovers her.
+	CHECK(parsed.document.staff.empty());
+	REQUIRE(parsed.document.alumni.size() == 1);
+	CHECK(parsed.document.alumni[0].name == "Sam Alum");
+}
+
+TEST_CASE("a value containing the literal text \"staff\": is not mistaken for a duplicated key", "[manifest]")
+{
+	// The test a naive substring scan would fail. The alt text below embeds
+	// the exact characters a duplicate "staff" key would produce, but as the
+	// VALUE of an asset nested two levels below the top of the document —
+	// never in a position JSON grammar would call a key.
+	const std::string text =
+	  R"({"assets": [{"key": "logo.site", "file": "img/logo.png", )"
+	  R"("alt": "Includes the literal text \"staff\": right here", )"
+	  R"("credit": "", "width": 0, "height": 0}], "staff": []})";
+
+	const auto parsed = media::parse_manifest(text, "test");
+	CHECK(parsed.errors.empty());
+	REQUIRE(parsed.document.assets.size() == 1);
+	CHECK(parsed.document.assets[0].alt_text == R"(Includes the literal text "staff": right here)");
+}
+
 TEST_CASE("validation refuses an asset with empty alt text", "[manifest]")
 {
 	const temp_media_dir media_dir{"manifest-alt"};

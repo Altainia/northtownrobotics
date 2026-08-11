@@ -62,6 +62,106 @@ namespace
 		return &static_cast<const Wt::Json::Array&>(value);
 	}
 
+	// Wt::Json::Object collapses a repeated key to whichever occurrence it
+	// parsed last, silently — no exception, no trace of the earlier
+	// occurrence anywhere in the parsed value. That is invisible from a
+	// Wt::Json::Object alone, so this reads the source text directly. It is
+	// safe to call only once `text` is already known to parse as a JSON
+	// object (parse_manifest's caller has just done exactly that), which
+	// means every string in it is well-formed and every brace balanced —
+	// this scan therefore needs only to track nesting depth and object
+	// key/value alternation, not the full JSON grammar.
+	//
+	// Depth is what keeps this from false-positiving on a caption or alt
+	// text that happens to contain the literal characters '"staff":' —
+	// such a string can only appear as a VALUE, at depth 2 or deeper (inside
+	// one of the top-level arrays), never at depth 1 in the position a key
+	// is expected. A string is only ever treated as a candidate key when it
+	// is the first string after the top-level '{' or after a ',' at depth 1
+	// exactly, which is where JSON grammar puts a key and nowhere else.
+	std::vector<std::string> find_duplicate_top_level_keys(const std::string& text)
+	{
+		std::set<std::string> seen;
+		std::set<std::string> duplicated;
+
+		int               depth      = 0; // 0 = before the top-level object; 1 = directly inside it
+		bool              expect_key = false;
+		std::size_t       i          = 0;
+		const std::size_t n          = text.size();
+
+		while(i < n)
+		{
+			const char c = text[i];
+
+			if(c == '"')
+			{
+				// Consume the whole string literal, honoring backslash
+				// escapes, so a quote escaped inside a value (\") is never
+				// mistaken for the string's closing quote — which is what
+				// makes an embedded '"staff":' safe: it stays inside one
+				// string token instead of splitting into structure-looking
+				// pieces.
+				const std::size_t start = i;
+				++i;
+				while(i < n && text[i] != '"')
+				{
+					if(text[i] == '\\' && i + 1 < n)
+					{
+						i += 2;
+					}
+					else
+					{
+						++i;
+					}
+				}
+				const std::string literal = (i > start) ? text.substr(start + 1, i - start - 1) : std::string{};
+				if(i < n)
+				{
+					++i; // closing quote
+				}
+
+				if(depth == 1 && expect_key)
+				{
+					if(!seen.insert(literal).second)
+					{
+						duplicated.insert(literal);
+					}
+					expect_key = false;
+				}
+				continue;
+			}
+
+			if(c == '{' || c == '[')
+			{
+				++depth;
+				if(depth == 1 && c == '{')
+				{
+					expect_key = true;
+				}
+				++i;
+				continue;
+			}
+
+			if(c == '}' || c == ']')
+			{
+				--depth;
+				++i;
+				continue;
+			}
+
+			if(c == ',' && depth == 1)
+			{
+				expect_key = true;
+				++i;
+				continue;
+			}
+
+			++i;
+		}
+
+		return std::vector<std::string>(duplicated.begin(), duplicated.end());
+	}
+
 	const Wt::Json::Object* object_element(const Wt::Json::Value& value, const char* field, std::vector<std::string>& errors)
 	{
 		if(value.type() != Wt::Json::Type::Object)
@@ -202,6 +302,19 @@ namespace media
 		{
 			result.errors.push_back("media: " + source_name + " is not valid JSON: " + e.what());
 			return result;
+		}
+
+		// Wt::Json has already collapsed a repeated top-level key to
+		// whichever occurrence it saw last by the time `root` exists — a
+		// whole category (a duplicated "staff", say) can vanish with no
+		// exception and no trace, which is exactly the Finding 1 attack
+		// shape (a clean scan silently taking down everyone in a category)
+		// arriving through a door a parse exception never sees. Detected
+		// from the source text, the only place the earlier occurrence is
+		// still visible.
+		for(const auto& key: find_duplicate_top_level_keys(text))
+		{
+			result.errors.push_back("media: " + source_name + " has a duplicated top-level key: \"" + key + "\"");
 		}
 
 		if(const Wt::Json::Array* const assets = array_field(root, "assets", result.errors); assets != nullptr)
