@@ -57,3 +57,83 @@ TEST_CASE("submissions start unhandled")
 	REQUIRE(stored.has_value());
 	REQUIRE_FALSE(stored->handled);
 }
+
+TEST_CASE("the inbox lists submissions newest first", "[contact_db]")
+{
+	contact_db store{":memory:"};
+
+	contact_submission_entry older;
+	older.name        = "Older";
+	older.email       = "a@example.com";
+	older.subject     = "First";
+	older.body        = "one";
+	older.received_at = Wt::WDateTime{Wt::WDate{2026, 1, 1}, Wt::WTime{9, 0}};
+	const auto older_id = store.record(older);
+
+	contact_submission_entry newer;
+	newer.name        = "Newer";
+	newer.email       = "b@example.com";
+	newer.subject     = "Second";
+	newer.body        = "two";
+	newer.received_at = Wt::WDateTime{Wt::WDate{2026, 2, 1}, Wt::WTime{9, 0}};
+	const auto newer_id = store.record(newer);
+
+	const auto all = store.list_submissions(false);
+	REQUIRE(all.size() == 2);
+	// Newest first: an inbox opened to answer today's mail should not have to
+	// scroll past two years of it.
+	CHECK(all[0].id == newer_id);
+	CHECK(all[1].id == older_id);
+	CHECK(all[0].subject == "Second");
+}
+
+TEST_CASE("marking a submission handled takes it out of the unhandled view", "[contact_db]")
+{
+	contact_db store{":memory:"};
+
+	contact_submission_entry entry;
+	entry.name        = "Someone";
+	entry.email       = "s@example.com";
+	entry.subject     = "Question";
+	entry.body        = "text";
+	entry.received_at = Wt::WDateTime{Wt::WDate{2026, 3, 1}, Wt::WTime{9, 0}};
+	const auto id     = store.record(entry);
+
+	CHECK(store.unhandled_count() == 1);
+	CHECK(store.list_submissions(true).size() == 1);
+
+	REQUIRE(store.set_handled(id, true));
+	CHECK(store.unhandled_count() == 0);
+	CHECK(store.list_submissions(true).empty());
+	// Still there — marking handled is not deleting.
+	CHECK(store.list_submissions(false).size() == 1);
+	CHECK(store.find(id).value().handled);
+
+	// And it goes back, because "handled" is a judgement someone can revise.
+	REQUIRE(store.set_handled(id, false));
+	CHECK(store.unhandled_count() == 1);
+}
+
+TEST_CASE("deleting a submission removes it entirely", "[contact_db]")
+{
+	contact_db store{":memory:"};
+
+	contact_submission_entry entry;
+	entry.name        = "Please Remove Me";
+	entry.email       = "r@example.com";
+	entry.subject     = "Takedown";
+	entry.body        = "remove my message";
+	entry.received_at = Wt::WDateTime{Wt::WDate{2026, 4, 1}, Wt::WTime{9, 0}};
+	const auto id     = store.record(entry);
+
+	REQUIRE(store.remove_submission(id));
+	// A hard delete, for the same reason every other person-identifying record
+	// on this site gets one: someone who wrote in asking to be removed should
+	// not have their message retained.
+	CHECK_FALSE(store.find(id).has_value());
+	CHECK(store.submission_count() == 0);
+
+	// A second delete is not an error worth throwing over, but it must report
+	// that it did nothing.
+	CHECK_FALSE(store.remove_submission(id));
+}
