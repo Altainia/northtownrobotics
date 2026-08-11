@@ -9,6 +9,7 @@
 
 # Build output
 build/
+build-asan/
 resources/css/
 
 # CTest run output. .gitignore has no inline-comment syntax — a trailing
