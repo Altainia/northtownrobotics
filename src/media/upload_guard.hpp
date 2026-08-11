@@ -47,4 +47,29 @@ namespace media
 	// overwrites the first's image and an unrelated manifest entry starts
 	// rendering someone else's photograph.
 	std::optional<std::string> filename_for(const std::string& asset_key, image_kind kind);
+
+	struct strip_result
+	{
+		// The re-emitted image. Empty when error is non-empty.
+		std::string bytes;
+		// Non-empty means refused. Names the rule, so a coach can act on it.
+		std::string error;
+	};
+
+	// Re-emit the image from its image-critical segments only, discarding all
+	// metadata.
+	//
+	// Phone photographs carry GPS coordinates, timestamps and camera serial
+	// numbers. Publishing a student's photograph with home-address-precision
+	// GPS attached would be a worse privacy failure than anything the tier
+	// split was built to prevent, and making upload easy makes it likelier.
+	//
+	// Hand-rolled rather than delegated to an image library: libvips or
+	// ImageMagick would strip metadata as a side effect of re-encoding, but
+	// they are heavyweight for a project whose entire dependency list is Wt,
+	// OpenSSL and libcmark, and re-encoding loses quality on every upload. The
+	// cost of hand-rolling is that this parses untrusted binary, which is why
+	// tests/test_upload_guard.cpp covers truncated, malformed and adversarial
+	// inputs at length.
+	strip_result strip_jpeg(std::string_view input);
 } // namespace media

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <string>
+#include <vector>
 
 #include "media/upload_guard.hpp"
 
@@ -86,4 +87,182 @@ TEST_CASE("the size cap is a real number and smaller than what Wt will spool", "
 	// guard's refusal — which can explain itself — is what a coach hits first,
 	// not Wt's, which cannot.
 	CHECK(media::max_upload_bytes == 8u * 1024u * 1024u);
+}
+
+namespace
+{
+	// A JPEG assembled from named segments, so a case can say what it is
+	// building rather than carry an opaque blob.
+	struct jpeg_builder
+	{
+		std::string bytes{"\xFF\xD8", 2}; // SOI
+
+		jpeg_builder& segment(unsigned char marker, const std::string& payload)
+		{
+			bytes.push_back('\xFF');
+			bytes.push_back(static_cast<char>(marker));
+			const auto length = payload.size() + 2; // the length field counts itself
+			bytes.push_back(static_cast<char>((length >> 8) & 0xFF));
+			bytes.push_back(static_cast<char>(length & 0xFF));
+			bytes += payload;
+			return *this;
+		}
+
+		// SOS, then entropy-coded data, then EOI.
+		jpeg_builder& scan(const std::string& entropy)
+		{
+			segment(0xDA, std::string(4, '\x01'));
+			bytes += entropy;
+			bytes += std::string{"\xFF\xD9", 2};
+			return *this;
+		}
+	};
+
+	bool contains(const std::string& haystack, const std::string& needle)
+	{
+		return haystack.find(needle) != std::string::npos;
+	}
+} // namespace
+
+TEST_CASE("stripping a JPEG drops every APPn and keeps the image", "[upload_guard][jpeg]")
+{
+	jpeg_builder builder;
+	// APP1 carrying an Exif block with something that looks exactly like what
+	// a phone puts there. This is the payload the whole feature exists for.
+	builder.segment(0xE1, std::string{"Exif\0\0", 6} + "GPSLatitude 41.8781 GPSLongitude -87.6298");
+	builder.segment(0xE0, std::string{"JFIF\0", 5} + "\x01\x01\x00\x00\x01\x00\x01\x00\x00");
+	builder.segment(0xFE, "A comment naming the photographer");
+	builder.segment(0xDB, std::string(64, '\x10')); // DQT
+	builder.segment(0xC0, std::string(15, '\x08')); // SOF0
+	builder.segment(0xC4, std::string(20, '\x00')); // DHT
+	builder.scan("entropy coded scan data");
+
+	const auto result = media::strip_jpeg(builder.bytes);
+	REQUIRE(result.error.empty());
+
+	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+	CHECK_FALSE(contains(result.bytes, "GPSLongitude"));
+	CHECK_FALSE(contains(result.bytes, "Exif"));
+	CHECK_FALSE(contains(result.bytes, "JFIF"));
+	CHECK_FALSE(contains(result.bytes, "A comment naming the photographer"));
+
+	// And the image survives: signature, quantisation, frame, Huffman, scan.
+	CHECK(result.bytes.substr(0, 2) == std::string{"\xFF\xD8", 2});
+	CHECK(contains(result.bytes, std::string{"\xFF\xDB", 2}));
+	CHECK(contains(result.bytes, std::string{"\xFF\xC0", 2}));
+	CHECK(contains(result.bytes, std::string{"\xFF\xC4", 2}));
+	CHECK(contains(result.bytes, "entropy coded scan data"));
+	CHECK(result.bytes.substr(result.bytes.size() - 2) == std::string{"\xFF\xD9", 2});
+	// Strictly smaller: something was actually removed.
+	CHECK(result.bytes.size() < builder.bytes.size());
+}
+
+TEST_CASE("a restart interval survives stripping", "[upload_guard][jpeg]")
+{
+	// DRI is not in the spec's illustrative keep-list, but a JPEG using restart
+	// intervals does not decode without it — so it is image-critical by the
+	// rule the spec states rather than an addition to it.
+	jpeg_builder builder;
+	builder.segment(0xDB, std::string(64, '\x10'));
+	builder.segment(0xDD, std::string{"\x00\x10", 2}); // DRI
+	builder.segment(0xC0, std::string(15, '\x08'));
+	builder.segment(0xC4, std::string(20, '\x00'));
+	builder.scan("scan");
+
+	const auto result = media::strip_jpeg(builder.bytes);
+	REQUIRE(result.error.empty());
+	CHECK(contains(result.bytes, std::string{"\xFF\xDD", 2}));
+}
+
+TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][jpeg]")
+{
+	jpeg_builder valid;
+	valid.segment(0xDB, std::string(64, '\x10'));
+	valid.segment(0xC0, std::string(15, '\x08'));
+	valid.segment(0xC4, std::string(20, '\x00'));
+	valid.scan("scan");
+
+	SECTION("truncated at every length")
+	{
+		// Every prefix of a valid file. Each must be refused or accepted
+		// without reading past the buffer — never crash, never hang. This is
+		// the case that catches an off-by-one in a length field, which is the
+		// classic way a hand-rolled parser of untrusted binary goes wrong.
+		//
+		// Deliberately NOT std::string_view{valid.bytes}.substr(0, length):
+		// that keeps the full 127-byte buffer alive behind every prefix, so a
+		// one-byte overread past `length` reads valid data that is still
+		// there — neither ASan nor libstdc++'s bounds assertions see anything
+		// wrong. Instead each prefix is copied into its own heap allocation
+		// sized exactly to its length, so a one-byte overread lands past a
+		// real heap boundary and ASan reports heap-buffer-overflow on it —
+		// this holds even for the 1-15 byte prefixes that would otherwise
+		// live entirely inside a std::string's small-string buffer.
+		for(std::size_t length = 1; length < valid.bytes.size(); ++length)
+		{
+			const std::vector<char> buffer(valid.bytes.begin(), valid.bytes.begin() + static_cast<long>(length));
+			const auto result = media::strip_jpeg(std::string_view{buffer.data(), buffer.size()});
+			// No assertion on which answer: a prefix ending exactly at EOI is
+			// legitimately complete. The assertion is that this loop returns.
+			(void)result;
+		}
+		SUCCEED("no truncation read past the buffer");
+	}
+
+	SECTION("a segment length that runs past the end of the file")
+	{
+		// The attack: a length field claiming more bytes than exist. A parser
+		// that trusts it reads whatever is after the buffer.
+		std::string hostile{"\xFF\xD8", 2};
+		hostile += std::string{"\xFF\xE1", 2};
+		hostile += std::string{"\xFF\xFF", 2}; // claims 65535 bytes
+		hostile += "short";
+		const auto result = media::strip_jpeg(hostile);
+		CHECK_FALSE(result.error.empty());
+	}
+
+	SECTION("a segment length below the two bytes it counts itself")
+	{
+		std::string hostile{"\xFF\xD8", 2};
+		hostile += std::string{"\xFF\xE1\x00\x01", 4}; // length 1: impossible
+		hostile += "data";
+		const auto result = media::strip_jpeg(hostile);
+		CHECK_FALSE(result.error.empty());
+	}
+
+	SECTION("no scan at all")
+	{
+		std::string headers_only{"\xFF\xD8", 2};
+		const auto  result = media::strip_jpeg(headers_only);
+		// A JPEG with no image data is not an image. Refusing means an upload
+		// cannot produce a zero-byte asset that renders as a broken icon.
+		CHECK_FALSE(result.error.empty());
+	}
+
+	SECTION("a run of padding bytes between segments")
+	{
+		// 0xFF fill bytes before a marker are legal and real encoders emit
+		// them. Refusing a valid image is a bug too.
+		std::string padded{"\xFF\xD8", 2};
+		padded += std::string(8, '\xFF');
+		// Length counts its own 2 bytes plus the 64-byte payload: 66 (0x42),
+		// not 0x43 — a payload this short with a length of 67 would claim one
+		// byte more than is present, eating the leading 0xFF of the next
+		// marker and making a legitimately padded file look malformed.
+		padded += std::string{"\xDB\x00\x42", 3} + std::string(64, '\x10');
+		padded += std::string{"\xFF\xC0\x00\x11", 4} + std::string(15, '\x08');
+		padded += std::string{"\xFF\xC4\x00\x16", 4} + std::string(20, '\x00');
+		padded += std::string{"\xFF\xDA\x00\x06", 4} + std::string(4, '\x01');
+		padded += "scan";
+		padded += std::string{"\xFF\xD9", 2};
+		const auto result = media::strip_jpeg(padded);
+		CHECK(result.error.empty());
+	}
+
+	SECTION("not a JPEG at all")
+	{
+		CHECK_FALSE(media::strip_jpeg("").error.empty());
+		CHECK_FALSE(media::strip_jpeg("plain text").error.empty());
+		CHECK_FALSE(media::strip_jpeg(std::string(1000, '\xFF')).error.empty());
+	}
 }
