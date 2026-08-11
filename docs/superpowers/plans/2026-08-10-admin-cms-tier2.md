@@ -35,6 +35,7 @@ Every task's requirements implicitly include this section.
 - **Per `CLAUDE.md`, every test in this plan is verified by deleting or breaking the code it covers and confirming the test fails.** Each task has an explicit step for this; it is not optional. The manifest writer and the metadata stripper are places where a test that passes against broken code costs a privacy guarantee, not a bug.
 - **`touch` a source file after restoring it, before rebuilding.** A restored file with an older mtime does not get recompiled, so a clean `git status` can still be running a mutated binary — which produces false "KILLED" and false "survived" readings alike. `git checkout -- <file> && touch <file> && cmake --build build -j`.
 - **Run `ctest --test-dir build --output-on-failure` before every commit.**
+- **Never narrow a run with `ctest -R <target-name>`.** `catch_discover_tests` registers each CTest test under its **Catch2 test-case name**, not its executable name, so `-R contact_db` matches nothing, prints `Total Tests: 0`, and **exits 0** — a green tick over zero tests run. Discovered during Task 1 of this plan. To run one target, invoke its binary directly (`./build/tests/test_contact_db`), optionally with a Catch2 tag (`./build/tests/test_upload_guard "[jpeg]"`). `contrast_css` is the one legitimate `-R` filter, because it is an explicit `add_test(NAME contrast_css ...)`.
 
 ---
 
@@ -190,7 +191,7 @@ If `tests/test_contact_db.cpp` has no `temp_db` helper, use whatever fixture the
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R contact_db
+cmake --build build -j && ./build/tests/test_contact_db
 ```
 
 Expected: compilation FAILS — `list_submissions`, `unhandled_count`, `set_handled` and `remove_submission` are not members of `contact_db`.
@@ -311,7 +312,7 @@ bool contact_db::remove_submission(long long id)
 - [ ] **Step 5: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R contact_db
+cmake --build build -j && ./build/tests/test_contact_db
 ```
 
 Expected: PASS.
@@ -831,7 +832,7 @@ Add `#include "contact/contact_db.hpp"` if it is not already reached through `re
 - [ ] **Step 7: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R "inbox|admin_shell|dashboard"
+cmake --build build -j && ./build/tests/test_inbox_view && ./build/tests/test_admin_shell && ./build/tests/test_dashboard_view 2>/dev/null || ctest --test-dir build --output-on-failure
 ```
 
 Expected: PASS.
@@ -1782,7 +1783,7 @@ TEST_CASE("an empty manifest serialises to something that parses", "[manifest]")
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R manifest_document
+cmake --build build -j && ./build/tests/test_manifest_document
 ```
 
 Expected: compilation FAILS — `serialise_manifest` is not declared. Task 3 deliberately left it out so that its declaration and definition land together.
@@ -1946,7 +1947,7 @@ Add `#include <cstddef>` and `#include <vector>` to the file's includes if they 
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R manifest_document
+cmake --build build -j && ./build/tests/test_manifest_document
 ```
 
 Expected: PASS.
@@ -2633,7 +2634,7 @@ Do **not** add a `purge_backups` stub. Task 6 adds its declaration and definitio
 - [ ] **Step 5: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R manifest
+cmake --build build -j && ./build/tests/test_manifest_document && ./build/tests/test_manifest_writer
 ```
 
 Expected: PASS.
@@ -2740,7 +2741,7 @@ TEST_CASE("purging a store that has never been backed up is not an error", "[man
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R manifest_writer
+cmake --build build -j && ./build/tests/test_manifest_writer
 ```
 
 Expected: compilation FAILS — `purge_backups` is not a member of `manifest_writer`. Task 5 deliberately left it undeclared.
@@ -2810,7 +2811,7 @@ Then define it in `src/media/manifest_writer.cpp`:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R manifest_writer
+cmake --build build -j && ./build/tests/test_manifest_writer
 ```
 
 Expected: PASS.
@@ -2888,7 +2889,7 @@ TEST_CASE("the render context carries the media store's location and its writer"
 - [ ] **Step 2: Run it to verify it fails**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R admin_shell
+cmake --build build -j && ./build/tests/test_admin_shell
 ```
 
 Expected: compilation FAILS — `render_context` has no `media_dir` and `editor_fixture` has no `media_root`.
@@ -3433,7 +3434,7 @@ The `/admin/media/people` path is Task 9; it must be matched **before** `find_sc
 - [ ] **Step 6: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R "media_editor|admin_shell"
+cmake --build build -j && ./build/tests/test_media_editor && ./build/tests/test_admin_shell
 ```
 
 Expected: PASS.
@@ -3774,7 +3775,7 @@ In `src/admin/admin_shell.cpp`, add the include and match the exact path **befor
 - [ ] **Step 6: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R "people_editor|media_editor|admin_shell"
+cmake --build build -j && ./build/tests/test_people_editor && ./build/tests/test_media_editor && ./build/tests/test_admin_shell
 ```
 
 Expected: PASS.
@@ -4053,7 +4054,7 @@ to:
 - [ ] **Step 6: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R upload_guard
+cmake --build build -j && ./build/tests/test_upload_guard
 ```
 
 Expected: PASS.
@@ -4265,7 +4266,7 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R "upload_guard.*jpeg"
+cmake --build build -j && ./build/tests/test_upload_guard "[jpeg]"
 ```
 
 Expected: compilation FAILS — the function is not declared. Task 10 deliberately left the strippers out so each lands with its implementation.
@@ -4452,7 +4453,7 @@ Add `#include <string>` and `#include <cstddef>` if not already present.
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R upload_guard
+cmake --build build -j && ./build/tests/test_upload_guard
 ```
 
 Expected: PASS. If the truncation loop hangs, that is a real infinite loop in the parser and the finding is the hang — fix the advance, do not shorten the loop.
@@ -4709,7 +4710,7 @@ TEST_CASE("stripping refuses malformed and adversarial PNGs", "[upload_guard][pn
 - [ ] **Step 2: Run the tests to verify they fail**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R "upload_guard.*png"
+cmake --build build -j && ./build/tests/test_upload_guard "[png]"
 ```
 
 Expected: compilation FAILS — the function is not declared. Task 10 deliberately left the strippers out so each lands with its implementation.
@@ -4882,7 +4883,7 @@ Then the dispatcher, which is what every caller outside this file uses:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R upload_guard
+cmake --build build -j && ./build/tests/test_upload_guard
 ```
 
 Expected: PASS.
@@ -5384,7 +5385,7 @@ If `tests/test_media_resource.cpp` has no `fetch`/`header` helper, add one: cons
 - [ ] **Step 2: Run it to verify it fails**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R media_resource
+cmake --build build -j && ./build/tests/test_media_resource
 ```
 
 Expected: FAIL — no such headers.
@@ -5440,7 +5441,7 @@ Also update the file's header comment: the paragraph beginning "If a future chan
 - [ ] **Step 5: Run the test to verify it passes**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R media_resource
+cmake --build build -j && ./build/tests/test_media_resource
 ```
 
 Expected: PASS.
@@ -5479,7 +5480,7 @@ Style, at minimum: `.inbox-body` (the `<pre>` — `white-space: pre-wrap` so a l
 - [ ] **Step 3: Run both contrast gates**
 
 ```bash
-cmake --build build -j && ctest --test-dir build --output-on-failure -R contrast
+cmake --build build -j && ctest --test-dir build --output-on-failure -R contrast_css
 ```
 
 Expected: PASS.
@@ -5869,6 +5870,7 @@ Do **not** retire what is still open. In particular the `/schedule` and `/alumni
 - **The upload size cap is enforced twice and neither is a stream cap.** `WFileUpload` spools the whole request body before application code sees it, so `<max-request-size>` (10 MB, in `wt_config.template.xml`) is what stops a huge body and `media::max_upload_bytes` (8 MB) is a check on the spooled file. The spec's "applied to the stream, before the file is written" is not achievable through `WFileUpload`.
 - **Upload needs JavaScript**, alone among the admin flows. The screen says so and gives the manual alternative.
 - **`upsert_media_item` still keys on `asset_key` alone**, so one photo belongs to one album — unchanged by this sub-project, and the media editor inherits it.
+- **`ctest -R <test-target-name>` silently runs nothing.** Add this under "Testing traps", beside the mtime trap it rhymes with. `catch_discover_tests` registers each CTest test under its Catch2 *test-case name*, so `ctest -R test_contact_db` — or `-R contact_db` — matches zero tests, prints `Total Tests: 0`, and exits 0. A verification step written that way reports success having run nothing, which is the same false-green the mtime trap produces by a different route. Run the binary directly (`./build/tests/test_contact_db`, optionally with a Catch2 tag) or run the whole suite. `contrast_css` is the sole exception: it is an explicit `add_test(NAME contrast_css ...)`.
 - Whatever else this sub-project defers, discovered during execution. Add it rather than leaving it for the next person to rediscover.
 
 - [ ] **Step 4: `CLAUDE.md`**
