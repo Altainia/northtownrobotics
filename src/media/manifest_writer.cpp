@@ -350,4 +350,45 @@ namespace media
 		result.ok     = true;
 		return result;
 	}
+
+	int manifest_writer::purge_backups()
+	{
+		// Under the same lock as save(): a purge running concurrently with a
+		// save could otherwise remove the backup that save just took, leaving
+		// the takedown's own rollback behind and nothing else.
+		const std::lock_guard<std::mutex> guard{m_write_lock};
+
+		std::error_code ec;
+		if(!std::filesystem::exists(backups_dir(), ec) || ec)
+		{
+			return 0;
+		}
+
+		int removed = 0;
+		// Collected first, removed afterwards: mutating a directory while
+		// iterating it is undefined, and a takedown is not the place to find
+		// that out.
+		std::vector<std::filesystem::path> doomed;
+		for(const auto& entry: std::filesystem::directory_iterator{backups_dir(), ec})
+		{
+			if(entry.is_regular_file())
+			{
+				doomed.push_back(entry.path());
+			}
+		}
+		if(ec)
+		{
+			return 0;
+		}
+
+		for(const auto& path: doomed)
+		{
+			std::error_code remove_error;
+			if(std::filesystem::remove(path, remove_error) && !remove_error)
+			{
+				++removed;
+			}
+		}
+		return removed;
+	}
 } // namespace media

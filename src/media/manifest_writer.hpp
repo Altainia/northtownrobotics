@@ -85,10 +85,16 @@ namespace media
 		//      screen redraws.
 		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text);
 
-		// purge_backups() is Task 6. Do not declare it here and do not stub it:
-		// a member function no translation unit defines is dead weight, and one
-		// that returns 0 while claiming to purge a takedown's backups is worse
-		// than dead weight for the one task it exists across.
+		// Every file in backups/, removed; returns how many.
+		//
+		// Called when a person is deleted — and it purges ALL of them, not only
+		// the ones naming that person. A selective scrub is one missed field
+		// away from an incomplete takedown with nothing to make the failure
+		// visible, whereas a whole-directory purge cannot fail partially. The
+		// cost is real: rollback for unrelated recent edits is discarded too,
+		// and the confirmation dialog says exactly that before the delete
+		// proceeds.
+		int purge_backups();
 
 		std::filesystem::path backups_dir() const;
 		std::filesystem::path manifest_path() const;

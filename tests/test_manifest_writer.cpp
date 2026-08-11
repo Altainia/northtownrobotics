@@ -414,3 +414,56 @@ TEST_CASE("a save creates the backups directory at a private mode", "[manifest_w
 	// create_directories.
 	CHECK((backups.st_mode & 07777) == S_IRWXU);
 }
+
+TEST_CASE("purging removes every backup, not only the ones naming a person", "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-purge"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": []})");
+
+	// Three saves, three backups, only one of which mentions the person being
+	// removed.
+	auto document = fixture.one_described_asset();
+	for(int i = 0; i < 3; ++i)
+	{
+		const auto loaded = fixture.writer.load();
+		staff_entry coach;
+		coach.name = i == 1 ? "A Person Asking To Be Removed" : "Someone Else";
+		coach.role = "Mentor";
+		document.staff = {coach};
+		REQUIRE(fixture.writer.save(document, loaded.on_disk_text).ok);
+	}
+
+	int before = 0;
+	for(const auto& entry: std::filesystem::directory_iterator{fixture.writer.backups_dir()})
+	{
+		(void)entry;
+		++before;
+	}
+	REQUIRE(before == 3);
+
+	// ALL of them. A selective scrub is one missed field away from an
+	// incomplete takedown with nothing to make the failure visible, whereas a
+	// whole-directory purge cannot fail partially. The cost — rollback for
+	// unrelated recent edits is discarded too — is real, and the confirmation
+	// dialog says exactly that before the delete proceeds.
+	CHECK(fixture.writer.purge_backups() == 3);
+
+	int after = 0;
+	for(const auto& entry: std::filesystem::directory_iterator{fixture.writer.backups_dir()})
+	{
+		(void)entry;
+		++after;
+	}
+	CHECK(after == 0);
+
+	// The live manifest is untouched: purging discards rollback, it does not
+	// undo the takedown that prompted it.
+	CHECK(std::filesystem::exists(fixture.writer.manifest_path()));
+}
+
+TEST_CASE("purging a store that has never been backed up is not an error", "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-purge-empty"};
+	CHECK(fixture.writer.purge_backups() == 0);
+}
