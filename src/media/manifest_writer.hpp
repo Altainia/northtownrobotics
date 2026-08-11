@@ -1,0 +1,88 @@
+#pragma once
+
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "manifest_document.hpp"
+#include "media_db.hpp"
+#include "media_scanner.hpp"
+
+namespace media
+{
+	struct loaded_manifest
+	{
+		manifest_document document;
+		// The file's bytes exactly as they were read. Hand this back to save()
+		// unchanged: it is what proves nothing changed underneath.
+		std::string              on_disk_text;
+		std::vector<std::string> errors;
+		bool                     exists{false};
+	};
+
+	struct save_result
+	{
+		bool ok{false};
+		// True when the refusal was specifically "someone else edited this".
+		// Separate from errors because the screen offers a reload for it and
+		// nothing else.
+		bool                     changed_on_disk{false};
+		std::vector<std::string> errors;
+		scan_result              rescan;
+		// Empty when there was nothing to back up.
+		std::filesystem::path backup;
+	};
+
+	// The ONLY thing that writes media/manifest.json.
+	//
+	// This matters more than it first sounds. A single error anywhere in the
+	// manifest disables reconciliation for EVERY category — so a CMS capable of
+	// writing a broken manifest would be a CMS capable of silently disabling
+	// takedowns. A save therefore runs the full scan validation against the
+	// candidate document IN MEMORY and refuses if it would not come back clean.
+	// The file is never where a bad document is discovered.
+	//
+	// Writes are serialised by a mutex. The deployment is single-process,
+	// matching the existing rate limiters' assumption.
+	class manifest_writer
+	{
+	public:
+		manifest_writer(media_db& db, std::filesystem::path media_dir);
+
+		manifest_writer(const manifest_writer&)            = delete;
+		manifest_writer& operator=(const manifest_writer&) = delete;
+
+		// Read what is on disk now. `errors` non-empty means the file is
+		// already broken — an editor should say so rather than present its
+		// contents as though they were the site's state.
+		loaded_manifest load();
+
+		// The write sequence, in order:
+		//   1. Re-read and compare against expected_on_disk_text. Hand-editing
+		//      is documented, so a change underneath is expected rather than
+		//      exotic. Refuse and offer a reload; never clobber an edit made
+		//      outside the CMS.
+		//   2. Validate the candidate in memory. Refuse with field-level errors.
+		//   3. Back up the current file to backups/manifest-<timestamp>.json.
+		//   4. Write atomically: temp file in the same directory, fsync,
+		//      rename over the target. A crash mid-write leaves the old
+		//      manifest, never a truncated one.
+		//   5. Re-scan, so the derived database and the editor agree before the
+		//      screen redraws.
+		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text);
+
+		// purge_backups() is Task 6. Do not declare it here and do not stub it:
+		// a member function no translation unit defines is dead weight, and one
+		// that returns 0 while claiming to purge a takedown's backups is worse
+		// than dead weight for the one task it exists across.
+
+		std::filesystem::path backups_dir() const;
+		std::filesystem::path manifest_path() const;
+
+	private:
+		media_db&             m_db;
+		std::filesystem::path m_media_dir;
+		std::mutex            m_write_lock;
+	};
+} // namespace media

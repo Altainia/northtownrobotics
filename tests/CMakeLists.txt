@@ -606,3 +606,16 @@ add_executable(test_manifest_document test_manifest_document.cpp
 target_include_directories(test_manifest_document PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_manifest_document PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_manifest_document)
+
+# test_manifest_writer — the ONLY writer of media/manifest.json. Refusal,
+# backup, atomic replace and re-scan. A test that passes against a broken
+# writer costs a privacy guarantee, not a bug.
+add_executable(test_manifest_writer test_manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_manifest_writer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_manifest_writer PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_manifest_writer)
