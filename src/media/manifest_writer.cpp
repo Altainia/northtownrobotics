@@ -369,26 +369,44 @@ namespace media
 		// iterating it is undefined, and a takedown is not the place to find
 		// that out.
 		std::vector<std::filesystem::path> doomed;
-		for(const auto& entry: std::filesystem::directory_iterator{backups_dir(), ec})
-		{
-			// error_code overload, like every other filesystem call in this
-			// method: the throwing overload can raise filesystem_error for a
-			// real failure (permission denied resolving a symlink target,
-			// say) rather than plain "not found", which would escape
-			// uncaught and abort the loop with the directory partially
-			// purged and the caller told nothing. An entry whose type
-			// cannot be determined is skipped rather than aborting the
-			// whole purge — backups_dir_is_empty() is what makes that skip
-			// visible to a caller, rather than a silently-reported success.
-			std::error_code status_error;
-			if(entry.is_regular_file(status_error) && !status_error)
-			{
-				doomed.push_back(entry.path());
-			}
-		}
+
+		// Not a range-for: its implicit operator++() is a different member
+		// from directory_iterator::increment(error_code&), and does not
+		// take the error_code the constructor below does. A readdir()
+		// failure partway through the scan (the directory removed
+		// concurrently, a transient IO error) would throw filesystem_error
+		// uncaught through the range-for form — precisely the "abort
+		// mid-loop, directory left in an unknown state" failure this method
+		// exists to avoid. The explicit form below routes that failure
+		// through increment(ec) instead, where it can be checked rather
+		// than crash. Someone will be tempted to fold this back into a
+		// range-for because it reads better; don't.
+		std::filesystem::directory_iterator it{backups_dir(), ec};
 		if(ec)
 		{
 			return 0;
+		}
+		const std::filesystem::directory_iterator end;
+		while(it != end)
+		{
+			std::error_code status_error;
+			if(it->is_regular_file(status_error) && !status_error)
+			{
+				doomed.push_back(it->path());
+			}
+			it.increment(ec);
+			if(ec)
+			{
+				// Traversal failed partway through the scan. What was
+				// collected before the failure is still deleted below, so
+				// the returned count will be short of the directory's true
+				// backup count rather than wrong in the other direction —
+				// but that shortfall is exactly what backups_dir_is_empty()
+				// exists to catch: a caller relying on this count alone
+				// would not learn the purge did not finish, but a caller
+				// that checks backups_dir_is_empty() afterward will.
+				break;
+			}
 		}
 
 		for(const auto& path: doomed)
@@ -425,10 +443,24 @@ namespace media
 			return true;
 		}
 
-		for(const auto& entry: std::filesystem::directory_iterator{backups_dir(), ec})
+		// Not a range-for, for the same reason as purge_backups(): its
+		// implicit operator++() throws filesystem_error on a readdir()
+		// failure partway through the scan, where increment(ec) does not.
+		// An uncaught throw here would be caught only by main.cpp's
+		// top-level handler and surface as a generic error page — which is
+		// not "fail closed", it is fail-crash, and it would answer neither
+		// "empty" nor "not empty" to the takedown flow that needs one.
+		// Don't fold this back into a range-for.
+		std::filesystem::directory_iterator it{backups_dir(), ec};
+		if(ec)
+		{
+			return false;
+		}
+		const std::filesystem::directory_iterator end;
+		while(it != end)
 		{
 			std::error_code status_error;
-			if(entry.is_regular_file(status_error) || status_error)
+			if(it->is_regular_file(status_error) || status_error)
 			{
 				// Either a real backup is still there, or its type could not
 				// be determined — the same fail-closed reasoning as above:
@@ -436,10 +468,14 @@ namespace media
 				// grounds to report the directory empty.
 				return false;
 			}
-		}
-		if(ec)
-		{
-			return false;
+			it.increment(ec);
+			if(ec)
+			{
+				// Traversal failed partway through the scan — fail closed:
+				// we cannot claim the directory is empty when we could not
+				// finish reading it.
+				return false;
+			}
 		}
 		return true;
 	}
