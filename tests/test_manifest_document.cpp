@@ -197,3 +197,109 @@ TEST_CASE("validation refuses entries missing the field that identifies them", "
 	CHECK(accepted.alumni.empty());
 	CHECK(accepted.staff.empty());
 }
+
+TEST_CASE("serialising round-trips through the parser", "[manifest]")
+{
+	media::manifest_document original;
+
+	asset_entry asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = R"(A logo with "quotes", a backslash \ and a
+newline)";
+	asset.credit   = "A photographer";
+	asset.width    = 800;
+	asset.height   = 600;
+	original.assets.push_back(asset);
+
+	media_item_entry item;
+	item.album     = "2025";
+	item.caption   = "At the regional";
+	item.asset_key = "logo.site";
+	item.year      = 2025;
+	item.ordinal   = 3;
+	original.media_items.push_back(item);
+
+	alumni_entry alumnus;
+	alumnus.name      = "A Person";
+	alumnus.team_role = "Driver";
+	alumnus.note      = "Studying engineering";
+	alumnus.asset_key = "logo.site";
+	alumnus.grad_year = 2020;
+	alumnus.published = true;
+	original.alumni.push_back(alumnus);
+
+	staff_entry coach;
+	coach.name      = "A Coach";
+	coach.role      = "Head coach";
+	coach.email     = "coach@example.edu";
+	coach.ordinal   = 1;
+	coach.published = false;
+	original.staff.push_back(coach);
+
+	const auto text   = media::serialise_manifest(original);
+	const auto parsed = media::parse_manifest(text, "round trip");
+	REQUIRE(parsed.errors.empty());
+
+	REQUIRE(parsed.document.assets.size() == 1);
+	CHECK(parsed.document.assets[0].key == asset.key);
+	CHECK(parsed.document.assets[0].path == asset.path);
+	// The awkward one. A caption or an alt text is person-typed and can contain
+	// anything; a serialiser that loses a quote or a newline silently rewrites
+	// what someone wrote about a photograph of their child.
+	CHECK(parsed.document.assets[0].alt_text == asset.alt_text);
+	CHECK(parsed.document.assets[0].credit == asset.credit);
+	CHECK(parsed.document.assets[0].width == 800);
+	CHECK(parsed.document.assets[0].height == 600);
+
+	REQUIRE(parsed.document.media_items.size() == 1);
+	CHECK(parsed.document.media_items[0].caption == item.caption);
+	CHECK(parsed.document.media_items[0].ordinal == 3);
+
+	REQUIRE(parsed.document.alumni.size() == 1);
+	CHECK(parsed.document.alumni[0].name == alumnus.name);
+	CHECK(parsed.document.alumni[0].note == alumnus.note);
+	CHECK(parsed.document.alumni[0].grad_year == 2020);
+	CHECK(parsed.document.alumni[0].published);
+
+	REQUIRE(parsed.document.staff.size() == 1);
+	CHECK(parsed.document.staff[0].email == coach.email);
+	CHECK_FALSE(parsed.document.staff[0].published);
+}
+
+TEST_CASE("serialising is byte-stable and orders keys the same way every time", "[manifest]")
+{
+	media::manifest_document document;
+	asset_entry              asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = "The team logo";
+	document.assets.push_back(asset);
+
+	const auto once  = media::serialise_manifest(document);
+	const auto twice = media::serialise_manifest(document);
+	// Byte-stable, so an export that changed nothing produces no diff. A
+	// serialiser whose key order follows a hash container's iteration order
+	// produces a different file on a different build.
+	CHECK(once == twice);
+
+	// Declared order, so a hand-diff of a backup against the live file is
+	// readable rather than a reshuffle.
+	CHECK(once.find(R"("key")") < once.find(R"("file")"));
+	CHECK(once.find(R"("file")") < once.find(R"("alt")"));
+	CHECK(once.find(R"("assets")") < once.find(R"("media_items")"));
+	CHECK(once.find(R"("media_items")") < once.find(R"("alumni")"));
+	CHECK(once.find(R"("alumni")") < once.find(R"("staff")"));
+}
+
+TEST_CASE("an empty manifest serialises to something that parses", "[manifest]")
+{
+	// The state a fresh media store starts in, and the state a takedown of the
+	// last remaining person leaves behind. Neither may produce a file that
+	// startup then refuses.
+	const auto text   = media::serialise_manifest(media::manifest_document{});
+	const auto parsed = media::parse_manifest(text, "empty");
+	CHECK(parsed.errors.empty());
+	CHECK(parsed.document.assets.empty());
+	CHECK(parsed.document.staff.empty());
+}

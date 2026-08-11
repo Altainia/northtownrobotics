@@ -62,4 +62,11 @@ namespace media
 	                                           const std::filesystem::path& media_dir,
 	                                           manifest_document&           accepted);
 
+	// The document as JSON, pretty-printed with stable key ordering so that
+	// hand-diffing a backup against the live file stays readable.
+	//
+	// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the accepted
+	// cost of letting the CMS own writes; README.md says so.
+	std::string serialise_manifest(const manifest_document& document);
+
 } // namespace media

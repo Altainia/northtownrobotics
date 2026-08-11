@@ -5,10 +5,12 @@
 #include <Wt/Json/Parser.h>
 #include <Wt/Json/Value.h>
 
+#include <cstddef>
 #include <set>
 #include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace
 {
@@ -122,6 +124,66 @@ namespace
 		}
 		out.push_back('"');
 		return out;
+	}
+
+	// One "key": value pair at one indent level, with the trailing comma
+	// managed by the caller through `last`.
+	void emit(std::string& out, const char* key, const std::string& value, bool last)
+	{
+		out += "\t\t\t";
+		out += quote(key);
+		out += ": ";
+		out += quote(value);
+		out += last ? "\n" : ",\n";
+	}
+
+	void emit(std::string& out, const char* key, int value, bool last)
+	{
+		out += "\t\t\t";
+		out += quote(key);
+		out += ": ";
+		out += std::to_string(value);
+		out += last ? "\n" : ",\n";
+	}
+
+	void emit(std::string& out, const char* key, bool value, bool last)
+	{
+		out += "\t\t\t";
+		out += quote(key);
+		out += ": ";
+		out += value ? "true" : "false";
+		out += last ? "\n" : ",\n";
+	}
+
+	// An array of objects, or "[]" when empty. `write_entry` emits one
+	// object's members; this owns the punctuation between them, which is the
+	// part that is easy to get wrong by hand and impossible to get wrong twice.
+	template<class Entry, class Writer>
+	void emit_array(std::string&              out,
+	                const char*               name,
+	                const std::vector<Entry>& entries,
+	                Writer                    write_entry,
+	                bool                      last)
+	{
+		out += "\t";
+		out += quote(name);
+		out += ": ";
+		if(entries.empty())
+		{
+			out += last ? "[]\n" : "[],\n";
+			return;
+		}
+
+		out += "[\n";
+		for(std::size_t i = 0; i < entries.size(); ++i)
+		{
+			out += "\t\t{\n";
+			write_entry(out, entries[i]);
+			out += "\t\t}";
+			out += i + 1 == entries.size() ? "\n" : ",\n";
+		}
+		out += "\t]";
+		out += last ? "\n" : ",\n";
 	}
 } // namespace
 
@@ -307,5 +369,75 @@ namespace media
 		}
 
 		return errors;
+	}
+
+	std::string serialise_manifest(const manifest_document& document)
+	{
+		// Written out by hand rather than through Wt::Json::serialize, because
+		// Wt emits an object's members in its own container order and this
+		// file's whole purpose is a stable, hand-diffable one. The key order
+		// below matches the order the fields are declared in asset.hpp, and
+		// matches what scripts/provision-media.sh tells an operator to write.
+		//
+		// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the
+		// accepted cost of letting the CMS own writes.
+		std::string out = "{\n";
+
+		emit_array(out,
+		           "assets",
+		           document.assets,
+		           [](std::string& buffer, const asset_entry& e)
+		           {
+			           emit(buffer, "key", e.key, false);
+			           emit(buffer, "file", e.path, false);
+			           emit(buffer, "alt", e.alt_text, false);
+			           emit(buffer, "credit", e.credit, false);
+			           emit(buffer, "width", e.width, false);
+			           emit(buffer, "height", e.height, true);
+		           },
+		           false);
+
+		emit_array(out,
+		           "media_items",
+		           document.media_items,
+		           [](std::string& buffer, const media_item_entry& e)
+		           {
+			           emit(buffer, "album", e.album, false);
+			           emit(buffer, "asset_key", e.asset_key, false);
+			           emit(buffer, "caption", e.caption, false);
+			           emit(buffer, "year", e.year, false);
+			           emit(buffer, "ordinal", e.ordinal, true);
+		           },
+		           false);
+
+		emit_array(out,
+		           "alumni",
+		           document.alumni,
+		           [](std::string& buffer, const alumni_entry& e)
+		           {
+			           emit(buffer, "name", e.name, false);
+			           emit(buffer, "grad_year", e.grad_year, false);
+			           emit(buffer, "team_role", e.team_role, false);
+			           emit(buffer, "note", e.note, false);
+			           emit(buffer, "asset_key", e.asset_key, false);
+			           emit(buffer, "published", e.published, true);
+		           },
+		           false);
+
+		emit_array(out,
+		           "staff",
+		           document.staff,
+		           [](std::string& buffer, const staff_entry& e)
+		           {
+			           emit(buffer, "name", e.name, false);
+			           emit(buffer, "role", e.role, false);
+			           emit(buffer, "email", e.email, false);
+			           emit(buffer, "ordinal", e.ordinal, false);
+			           emit(buffer, "published", e.published, true);
+		           },
+		           true);
+
+		out += "}\n";
+		return out;
 	}
 } // namespace media
