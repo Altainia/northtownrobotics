@@ -13,6 +13,7 @@
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
 #include "admin/inbox_view.hpp"
+#include "admin/media_editor.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
@@ -198,12 +199,17 @@ namespace admin
 			{
 				return make_history_view(ctx);
 			}
+			case screen::media:
+			{
+				return make_media_editor(ctx);
+			}
 			case screen::inbox:
 			{
 				return make_inbox_list(ctx);
 			}
 			default:
-				// Part B still owes the media screen. Until then a
+				// Part B still owes the people screen at
+				// /admin/media/people (Task 9). Until then a
 				// declared-but-unbuilt screen resolves to nothing, which
 				// routing turns into the site's 404 — the same answer a
 				// typo gets, rather than an empty frame that looks like a

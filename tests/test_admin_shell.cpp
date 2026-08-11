@@ -80,7 +80,7 @@ TEST_CASE("the active screen is marked with aria-current")
 	CHECK(html.find("aria-current=\"page\"") != std::string::npos);
 }
 
-TEST_CASE("unimplemented screens are absent from the sub-nav")
+TEST_CASE("every declared screen appears in the sub-nav")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -88,22 +88,22 @@ TEST_CASE("unimplemented screens are absent from the sub-nav")
 	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::dashboard, "Admin");
 	const auto html  = render(*shell);
 
-	// Part B still owes the media screen. Linking to it now would give a
-	// coach a link that 404s, which is worse than not offering it: the
-	// table declares it so routing and Part B agree, and `implemented` is
-	// what keeps it out of the UI until it exists. Inbox shipped in this
-	// task, so it is expected in the sub-nav alongside the rest.
+	// The media screen shipped in this task, so `implemented` no longer
+	// hides anything at the top level — every row in admin_screens is now
+	// true. The `implemented` flag itself stays (people_editor's task will
+	// need it again for /admin/media/people), and the mechanism it gates is
+	// still what test_media_editor.cpp exercises for that still-unbuilt path
+	// via render_admin_screen below.
 	//
 	// Matched without the leading slash on purpose. Wt renders an
 	// InternalPath link relative to the deployment path, so the emitted href
 	// is "admin/pages", not "/admin/pages" — and with ugly internal paths it
 	// would be "?_=/admin/pages". The slashless form is the substring common
-	// to every mode; asserting on "/admin/media" would have made the
-	// absence check below pass no matter what the shell rendered.
+	// to every mode.
 	CHECK(html.find("admin/pages") != std::string::npos);
 	CHECK(html.find("admin/history") != std::string::npos);
 	CHECK(html.find("admin/inbox") != std::string::npos);
-	CHECK(html.find("admin/media") == std::string::npos);
+	CHECK(html.find("admin/media") != std::string::npos);
 }
 
 TEST_CASE("render_admin_screen answers the bare admin path with the dashboard")
@@ -139,7 +139,7 @@ TEST_CASE("render_admin_screen refuses a path no screen claims")
 	CHECK(admin::render_admin_screen("/members", ctx) == nullptr);
 }
 
-TEST_CASE("render_admin_screen refuses a screen Part B has not built")
+TEST_CASE("render_admin_screen refuses a screen Task 9 has not built")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -147,13 +147,16 @@ TEST_CASE("render_admin_screen refuses a screen Part B has not built")
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
 
-	// media is declared so routing and Part B agree on its path, and the
-	// shell already omits it from the sub-nav. This is the other half:
-	// reaching it by typing its URL must give the site's 404 too, or
-	// `implemented` would be a cosmetic flag over a live route. inbox
-	// shipped in this task and is covered by tests/test_inbox_view.cpp
-	// instead.
-	CHECK(admin::render_admin_screen("/admin/media", ctx) == nullptr);
+	// The media list itself shipped in this task — /admin/media is covered
+	// by tests/test_media_editor.cpp instead, the same way /admin/inbox
+	// moved to tests/test_inbox_view.cpp once it shipped. The people screen
+	// (/admin/media/people) is Task 9's, and does not exist yet: it is not
+	// one of the `starts_with` editor-path prefixes above, nor an exact
+	// match in admin_screens, so it falls through to nullptr today without
+	// any special-casing — which is exactly what has to keep being true
+	// once Task 9 adds its own routing ahead of find_screen, the same way
+	// /admin/pages/<slug> is matched before the list screen.
+	CHECK(admin::render_admin_screen("/admin/media/people", ctx) == nullptr);
 }
 
 TEST_CASE("the inbox answers on its own paths and nowhere else")
