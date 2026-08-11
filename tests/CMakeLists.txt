@@ -658,6 +658,40 @@ target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_media_editor)
 
+# test_people_editor — the staff and alumni screen, and the takedown. Source
+# and link lists copied from test_media_editor: admin_shell.cpp routes into
+# the same screens either way, so linking one without the others is an
+# undefined reference, not a missing screen. Threads::Threads is unused here
+# but kept for parity with the list it was copied from.
+add_executable(test_people_editor test_people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_people_editor)
+
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
 # No database and no writing; this is the validator both startup and the CMS use.
 add_executable(test_manifest_document test_manifest_document.cpp
