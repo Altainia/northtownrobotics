@@ -12,6 +12,7 @@
 #include "admin/dashboard_view.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
+#include "admin/inbox_view.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
@@ -159,6 +160,12 @@ namespace admin
 			return id.has_value() ? make_event_editor(*id, ctx) : nullptr;
 		}
 
+		if(path.starts_with("/admin/inbox/"))
+		{
+			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/inbox/"}.size()));
+			return id.has_value() ? make_inbox_detail(*id, ctx) : nullptr;
+		}
+
 		const auto* const info = find_screen(path);
 		if(info == nullptr || !info->implemented)
 		{
@@ -191,8 +198,12 @@ namespace admin
 			{
 				return make_history_view(ctx);
 			}
+			case screen::inbox:
+			{
+				return make_inbox_list(ctx);
+			}
 			default:
-				// Part B adds the media and inbox screens here. Until then a
+				// Part B still owes the media screen. Until then a
 				// declared-but-unbuilt screen resolves to nothing, which
 				// routing turns into the site's 404 — the same answer a
 				// typo gets, rather than an empty frame that looks like a

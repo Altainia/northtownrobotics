@@ -383,9 +383,9 @@ catch_discover_tests(test_content_export)
 add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard and the inbox; linking
+  # one without the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
@@ -399,6 +399,11 @@ add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  # dashboard_view.cpp now reads the inbox's unhandled count, so its object
+  # file references contact_db's member functions whether or not this file's
+  # tests exercise that path — an undefined reference at link time, not a
+  # missing screen.
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -412,9 +417,9 @@ catch_discover_tests(test_revision_db)
 add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard and the inbox; linking
+  # one without the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
@@ -446,9 +451,9 @@ catch_discover_tests(test_history_view)
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard and the inbox; linking
+  # one without the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
@@ -493,9 +498,9 @@ catch_discover_tests(test_admin_shell)
 add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard and the inbox; linking
+  # one without the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
@@ -534,9 +539,9 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard and the inbox; linking
+  # one without the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
@@ -554,3 +559,32 @@ add_executable(test_entity_editors test_entity_editors.cpp
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_entity_editors)
+
+# test_inbox_view — the contact inbox, including its plain-text rendering rule.
+# Source and link lists copied from test_page_editor: admin_shell.cpp routes
+# into the dashboard and history view, so linking one without the others is an
+# undefined reference, not a missing screen.
+add_executable(test_inbox_view test_inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_inbox_view)

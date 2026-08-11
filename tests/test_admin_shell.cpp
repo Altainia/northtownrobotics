@@ -88,20 +88,21 @@ TEST_CASE("unimplemented screens are absent from the sub-nav")
 	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::dashboard, "Admin");
 	const auto html  = render(*shell);
 
-	// Part B builds the media and inbox screens. Linking to them now would
-	// give a coach two links that 404, which is worse than not offering
-	// them: the table declares them so routing and Part B agree, and
-	// `implemented` is what keeps them out of the UI until they exist.
+	// Part B still owes the media screen. Linking to it now would give a
+	// coach a link that 404s, which is worse than not offering it: the
+	// table declares it so routing and Part B agree, and `implemented` is
+	// what keeps it out of the UI until it exists. Inbox shipped in this
+	// task, so it is expected in the sub-nav alongside the rest.
 	//
 	// Matched without the leading slash on purpose. Wt renders an
 	// InternalPath link relative to the deployment path, so the emitted href
 	// is "admin/pages", not "/admin/pages" — and with ugly internal paths it
 	// would be "?_=/admin/pages". The slashless form is the substring common
-	// to every mode; asserting on "/admin/media" would have made the two
-	// absence checks below pass no matter what the shell rendered.
+	// to every mode; asserting on "/admin/media" would have made the
+	// absence check below pass no matter what the shell rendered.
 	CHECK(html.find("admin/pages") != std::string::npos);
 	CHECK(html.find("admin/history") != std::string::npos);
-	CHECK(html.find("admin/inbox") == std::string::npos);
+	CHECK(html.find("admin/inbox") != std::string::npos);
 	CHECK(html.find("admin/media") == std::string::npos);
 }
 
@@ -146,12 +147,13 @@ TEST_CASE("render_admin_screen refuses a screen Part B has not built")
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
 
-	// media and inbox are declared so routing and Part B agree on their paths,
-	// and the shell already omits them from the sub-nav. This is the other
-	// half: reaching one by typing its URL must give the site's 404 too, or
-	// `implemented` would be a cosmetic flag over a live route.
+	// media is declared so routing and Part B agree on its path, and the
+	// shell already omits it from the sub-nav. This is the other half:
+	// reaching it by typing its URL must give the site's 404 too, or
+	// `implemented` would be a cosmetic flag over a live route. inbox
+	// shipped in this task and is covered by tests/test_inbox_view.cpp
+	// instead.
 	CHECK(admin::render_admin_screen("/admin/media", ctx) == nullptr);
-	CHECK(admin::render_admin_screen("/admin/inbox", ctx) == nullptr);
 }
 
 TEST_CASE("an unpublished page previewed by an administrator says so")
@@ -422,7 +424,9 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	// count the way test_entity_editors' equivalent is.
 	const auto header_cells = count_of(html, "<th ") + count_of(html, "<th>");
 	CHECK(header_cells == count_of(html, "scope=\"col\"") + count_of(html, "scope=\"row\""));
-	CHECK(count_of(html, "scope=\"row\"") == 6);
+	// Six content counts plus the inbox's unhandled-message count this task
+	// added.
+	CHECK(count_of(html, "scope=\"row\"") == 7);
 
 	// Both tables are announced by name. A table with no <caption> is read out
 	// only as "table with two columns".

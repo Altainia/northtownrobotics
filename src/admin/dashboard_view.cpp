@@ -14,6 +14,7 @@
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revision_db.hpp"
+#include "contact/contact_db.hpp"
 #include "media/media_scanner.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
@@ -81,6 +82,7 @@ namespace admin
 			// handler fires long after it has gone.
 			content_db&  m_content;
 			media_db&    m_media;
+			contact_db&  m_contact;
 			revision_db& m_revisions;
 
 			// Both live outside m_body, which build() clears: the sentence
@@ -99,6 +101,7 @@ namespace admin
 		  admin_shell{screen::dashboard, "Site administration"},
 		  m_content{ctx.content},
 		  m_media{ctx.media},
+		  m_contact{ctx.contact_store},
 		  m_revisions{ctx.revisions}
 		{
 			m_summary = add_error_summary(body(), "dashboard-summary");
@@ -151,7 +154,8 @@ namespace admin
 			serialised_content       snapshot;
 			std::vector<std::string> unresolved;
 			std::vector<revision_entry> revisions;
-			int                      markers = 0;
+			int                      markers   = 0;
+			int                      unhandled = 0;
 			std::string              read_error;
 			try
 			{
@@ -174,6 +178,8 @@ namespace admin
 				unresolved = media::find_unresolved(m_media, m_content.referenced_asset_keys());
 
 				revisions = m_revisions.recent(dashboard_revision_limit);
+
+				unhandled = static_cast<int>(m_contact.unhandled_count());
 			}
 			catch(const std::exception& e)
 			{
@@ -226,6 +232,7 @@ namespace admin
 			add_count_row("Events", snapshot.events, "count-events");
 			add_count_row("Images referenced but missing", static_cast<int>(unresolved.size()), "count-unresolved");
 			add_count_row("NEEDS-INPUT markers", markers, "count-needs-input");
+			add_count_row("Contact messages needing a reply", unhandled, "count-unhandled");
 
 			if(!unresolved.empty())
 			{
