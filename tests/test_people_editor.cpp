@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <unistd.h>
 
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
@@ -269,6 +270,25 @@ TEST_CASE("deleting a staff member saves the whole document, not just the people
 
 TEST_CASE("a takedown reports when a manifest backup could not be confirmed purged", "[people_editor]")
 {
+	// This test's only mechanism for making purge_backups()/
+	// backups_dir_is_empty() fail is stripping read permission from
+	// backups_dir, below. Root (uid 0) does not obey filesystem
+	// permissions — CAP_DAC_OVERRIDE bypasses the read check entirely — so
+	// under root the directory_iterator calls this test depends on would
+	// both succeed anyway, the purge would actually go through to
+	// completion, and the "not confirmed empty" branch this test exists to
+	// exercise would never run at all. A skip would let that happen
+	// silently; failing loudly here means a root CI run cannot certify a
+	// takedown safety-net test that never touched the code it is meant to
+	// verify.
+	if(::geteuid() == 0)
+	{
+		FAIL("running as root (uid 0): filesystem permissions are not enforced, so this test cannot force "
+		     "purge_backups()/backups_dir_is_empty() to fail by stripping read permission from backups_dir, and "
+		     "the incomplete-purge branch in people_editor_screen::delete_staff goes completely unexercised. "
+		     "Run this test as a non-root user.");
+	}
+
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 

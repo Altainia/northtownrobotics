@@ -320,6 +320,21 @@ TEST_CASE("load surfaces errors when the file on disk cannot be parsed at all", 
 TEST_CASE("a save refuses when the backup cannot be written, leaving the file and the database untouched",
           "[manifest_writer]")
 {
+	// This test's only mechanism for making copy_file() fail inside save()
+	// is stripping write permission from backups_dir, below. Root (uid 0)
+	// does not obey filesystem permissions — CAP_DAC_OVERRIDE bypasses the
+	// write check entirely — so under root the copy would succeed anyway,
+	// result.ok would come back true, and the refusal branch this test
+	// exists to exercise would never run. Fail loudly rather than let a
+	// root CI run certify a refusal path it never took.
+	if(::geteuid() == 0)
+	{
+		FAIL("running as root (uid 0): filesystem permissions are not enforced, so this test cannot force "
+		     "copy_file() to fail by stripping write permission from backups_dir, and the "
+		     "backup-cannot-be-written refusal in manifest_writer::save goes completely unexercised. Run this "
+		     "test as a non-root user.");
+	}
+
 	writer_fixture fixture{"writer-backup-fail"};
 	fixture.write_image("logo.png");
 	fixture.write_manifest(R"({"assets": []})");
