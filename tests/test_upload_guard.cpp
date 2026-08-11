@@ -52,6 +52,33 @@ TEST_CASE("the generated filename comes from the asset key, never from the clien
 	CHECK(media::filename_for("a key with spaces", media::image_kind::jpeg) == "a-key-with-spaces.jpg");
 }
 
+TEST_CASE("a key that slugifies to an empty stem is refused, not turned into a bare extension",
+          "[upload_guard]")
+{
+	// An asset key that is empty or entirely punctuation must not produce
+	// ".png" — a hidden file with no name on disk is not a filename, and
+	// nothing downstream should have to notice that on its own.
+	CHECK_FALSE(media::filename_for("", media::image_kind::png).has_value());
+	CHECK_FALSE(media::filename_for("...", media::image_kind::png).has_value());
+	CHECK_FALSE(media::filename_for("!!!///???", media::image_kind::jpeg).has_value());
+}
+
+TEST_CASE("distinct asset keys can slugify to the same filename", "[upload_guard]")
+{
+	// Pinning the collision this function documents but cannot itself
+	// prevent: it has no view of the manifest, so it cannot tell these two
+	// keys apart. The caller (Task 13) is responsible for checking the
+	// generated path is not already claimed by a DIFFERENT asset key before
+	// writing — otherwise the second upload silently overwrites the first's
+	// image on disk, and an unrelated manifest entry starts rendering
+	// someone else's photograph.
+	const auto first = media::filename_for("robot.tim.hero", media::image_kind::png);
+	const auto second = media::filename_for("robot!tim@hero", media::image_kind::png);
+	REQUIRE(first.has_value());
+	REQUIRE(second.has_value());
+	CHECK(*first == *second);
+}
+
 TEST_CASE("the size cap is a real number and smaller than what Wt will spool", "[upload_guard]")
 {
 	// 8 MB: comfortably above a full-resolution phone photograph and well

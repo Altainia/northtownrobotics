@@ -35,7 +35,7 @@ namespace media
 		return kind == image_kind::png ? ".png" : ".jpg";
 	}
 
-	std::string filename_for(const std::string& asset_key, image_kind kind)
+	std::optional<std::string> filename_for(const std::string& asset_key, image_kind kind)
 	{
 		// Deliberately not paths::slugify: this must not grow a dependency on a
 		// header about URL paths, and the rule here is narrower — every run of
@@ -61,6 +61,16 @@ namespace media
 				pending_hyphen = true;
 			}
 		}
+
+		// An asset key that is empty or entirely punctuation slugifies to an
+		// empty stem. Returning it anyway would produce a bare extension like
+		// ".png" — a hidden file with no name on disk — which is not a
+		// filename, it is a different failure wearing a filename's shape.
+		if(out.empty())
+		{
+			return std::nullopt;
+		}
+
 		return out + extension_for(kind);
 	}
 

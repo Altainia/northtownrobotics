@@ -34,5 +34,17 @@ namespace media
 
 	// Derived from the asset key, never taken from the client. No upload can
 	// name a path, and no upload can name a person.
-	std::string filename_for(const std::string& asset_key, image_kind kind);
+	//
+	// std::nullopt when the slugified stem is empty — an asset key that is
+	// empty or entirely punctuation would otherwise produce a bare extension
+	// like ".png", which is a hidden file with no name on disk, not a refusal.
+	//
+	// Distinct keys can still slugify to the SAME filename ("robot.tim.hero"
+	// and "robot!tim@hero" both become "robot-tim-hero.png"): this function
+	// cannot see the manifest and has no way to detect that collision. The
+	// caller must check the generated path is not already claimed by a
+	// DIFFERENT asset key before writing, or the second upload silently
+	// overwrites the first's image and an unrelated manifest entry starts
+	// rendering someone else's photograph.
+	std::optional<std::string> filename_for(const std::string& asset_key, image_kind kind);
 } // namespace media
