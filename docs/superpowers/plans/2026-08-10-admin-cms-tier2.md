@@ -1179,14 +1179,10 @@ namespace media
 	                                           const std::filesystem::path& media_dir,
 	                                           manifest_document&           accepted);
 
-	// The document as JSON, pretty-printed with stable key ordering so that
-	// hand-diffing a backup against the live file stays readable.
-	//
-	// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the accepted
-	// cost of letting the CMS own writes; README.md says so.
-	std::string serialise_manifest(const manifest_document& document);
 } // namespace media
 ```
+
+`serialise_manifest` is **not** declared here — Task 4 adds its declaration and its definition together. Nothing in this task needs it, and a header declaring a function no translation unit defines either fails to link or invites a stub that does nothing, which is dead code however temporary.
 
 - [ ] **Step 4: Write the implementation**
 
@@ -1506,18 +1502,7 @@ namespace media
 } // namespace media
 ```
 
-`serialise_manifest` is declared in the header by Step 3 but implemented in Task 4. Leaving it undefined would fail to link, so add this stub at the end of the file. Task 4 replaces the body; nothing calls it before then.
-
-```cpp
-namespace media
-{
-	std::string serialise_manifest(const manifest_document&)
-	{
-		// Task 4 implements this. Nothing calls it yet.
-		return {};
-	}
-} // namespace media
-```
+Do **not** add a `serialise_manifest` stub. Task 4 adds its declaration and definition in one step.
 
 - [ ] **Step 5: Rewrite `scan()` on top of the split**
 
@@ -1804,7 +1789,18 @@ Expected: FAIL — the Task 3 stub returns `""`, so `parse_manifest` reports "no
 
 - [ ] **Step 3: Implement**
 
-Replace the stub at the end of `src/media/manifest_document.cpp`. Add these helpers to the anonymous namespace, beside `quote`:
+Declare `serialise_manifest` in `src/media/manifest_document.hpp`, at the end of the `media` namespace:
+
+```cpp
+	// The document as JSON, pretty-printed with stable key ordering so that
+	// hand-diffing a backup against the live file stays readable.
+	//
+	// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the accepted
+	// cost of letting the CMS own writes; README.md says so.
+	std::string serialise_manifest(const manifest_document& document);
+```
+
+Then define it in `src/media/manifest_document.cpp`. Add these helpers to the anonymous namespace, beside `quote`:
 
 ```cpp
 	// One "key": value pair at one indent level, with the trailing comma
@@ -2346,16 +2342,10 @@ namespace media
 		//      screen redraws.
 		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text);
 
-		// Every file in backups/, removed; returns how many.
-		//
-		// Called when a person is deleted — and it purges ALL of them, not only
-		// the ones naming that person. A selective scrub is one missed field
-		// away from an incomplete takedown with nothing to make the failure
-		// visible, whereas a whole-directory purge cannot fail partially. The
-		// cost is real: rollback for unrelated recent edits is discarded too,
-		// and the confirmation dialog says exactly that before the delete
-		// proceeds.
-		int purge_backups();
+		// purge_backups() is Task 6. Do not declare it here and do not stub it:
+		// a member function no translation unit defines is dead weight, and one
+		// that returns 0 while claiming to purge a takedown's backups is worse
+		// than dead weight for the one task it exists across.
 
 		std::filesystem::path backups_dir() const;
 		std::filesystem::path manifest_path() const;
@@ -2638,17 +2628,7 @@ namespace media
 } // namespace media
 ```
 
-`purge_backups` is Task 6. Add this stub so the file links; Task 6 replaces the body:
-
-```cpp
-namespace media
-{
-	int manifest_writer::purge_backups()
-	{
-		return 0; // Task 6.
-	}
-} // namespace media
-```
+Do **not** add a `purge_backups` stub. Task 6 adds its declaration and definition in one step.
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
@@ -2767,7 +2747,22 @@ Expected: the purge case FAILS — the stub returns 0 and the directory still ho
 
 - [ ] **Step 3: Implement**
 
-Replace the stub in `src/media/manifest_writer.cpp`:
+Declare it on the class in `src/media/manifest_writer.hpp`, where Task 5 left the note:
+
+```cpp
+		// Every file in backups/, removed; returns how many.
+		//
+		// Called when a person is deleted — and it purges ALL of them, not only
+		// the ones naming that person. A selective scrub is one missed field
+		// away from an incomplete takedown with nothing to make the failure
+		// visible, whereas a whole-directory purge cannot fail partially. The
+		// cost is real: rollback for unrelated recent edits is discarded too,
+		// and the confirmation dialog says exactly that before the delete
+		// proceeds.
+		int purge_backups();
+```
+
+Then define it in `src/media/manifest_writer.cpp`:
 
 ```cpp
 	int manifest_writer::purge_backups()
@@ -3954,35 +3949,10 @@ namespace media
 	// Derived from the asset key, never taken from the client. No upload can
 	// name a path, and no upload can name a person.
 	std::string filename_for(const std::string& asset_key, image_kind kind);
-
-	struct strip_result
-	{
-		// The re-emitted image. Empty when error is non-empty.
-		std::string bytes;
-		// Non-empty means refused. Names the rule, so a coach can act on it.
-		std::string error;
-	};
-
-	// Re-emit the image from its image-critical segments only, discarding all
-	// metadata.
-	//
-	// Phone photographs carry GPS coordinates, timestamps and camera serial
-	// numbers. Publishing a student's photograph with home-address-precision
-	// GPS attached would be a worse privacy failure than anything the tier
-	// split was built to prevent, and making upload easy makes it likelier.
-	//
-	// Hand-rolled rather than delegated to an image library: libvips or
-	// ImageMagick would strip metadata as a side effect of re-encoding, but
-	// they are heavyweight for a project whose entire dependency list is Wt,
-	// OpenSSL and libcmark, and re-encoding loses quality on every upload. The
-	// cost of hand-rolling is that this parses untrusted binary, which is why
-	// tests/test_upload_guard.cpp covers truncated, malformed and adversarial
-	// inputs at length.
-	strip_result strip_metadata(std::string_view input);
-	strip_result strip_jpeg(std::string_view input);
-	strip_result strip_png(std::string_view input);
 } // namespace media
 ```
+
+`strip_result`, `strip_jpeg`, `strip_png` and `strip_metadata` are **not** declared here. Task 11 adds `strip_result` and `strip_jpeg`; Task 12 adds `strip_png` and the `strip_metadata` dispatcher that calls both. Declaring them now would mean stubs returning "not implemented" — dead code that a reader cannot distinguish from a refusal path, in the one file where a wrong refusal path publishes a student's GPS coordinates.
 
 - [ ] **Step 4: Implement sniffing and naming**
 
@@ -4055,28 +4025,10 @@ namespace media
 		return out + extension_for(kind);
 	}
 
-	strip_result strip_jpeg(std::string_view)
-	{
-		return {{}, "not implemented"}; // Task 11.
-	}
-
-	strip_result strip_png(std::string_view)
-	{
-		return {{}, "not implemented"}; // Task 12.
-	}
-
-	strip_result strip_metadata(std::string_view input)
-	{
-		const auto kind = sniff(input);
-		if(!kind.has_value())
-		{
-			return {{}, "That file is not a JPEG or a PNG. The name it was given does not decide this — the "
-			            "contents do."};
-		}
-		return *kind == image_kind::png ? strip_png(input) : strip_jpeg(input);
-	}
 } // namespace media
 ```
+
+Nothing else. The three stripping functions arrive with their implementations in Tasks 11 and 12.
 
 - [ ] **Step 5: Raise the request-size ceiling**
 
@@ -4320,7 +4272,36 @@ Expected: FAIL — the stub returns "not implemented".
 
 - [ ] **Step 3: Implement**
 
-Replace `strip_jpeg` in `src/media/upload_guard.cpp`:
+First declare the result type and this stripper in `src/media/upload_guard.hpp`:
+
+```cpp
+	struct strip_result
+	{
+		// The re-emitted image. Empty when error is non-empty.
+		std::string bytes;
+		// Non-empty means refused. Names the rule, so a coach can act on it.
+		std::string error;
+	};
+
+	// Re-emit the image from its image-critical segments only, discarding all
+	// metadata.
+	//
+	// Phone photographs carry GPS coordinates, timestamps and camera serial
+	// numbers. Publishing a student's photograph with home-address-precision
+	// GPS attached would be a worse privacy failure than anything the tier
+	// split was built to prevent, and making upload easy makes it likelier.
+	//
+	// Hand-rolled rather than delegated to an image library: libvips or
+	// ImageMagick would strip metadata as a side effect of re-encoding, but
+	// they are heavyweight for a project whose entire dependency list is Wt,
+	// OpenSSL and libcmark, and re-encoding loses quality on every upload. The
+	// cost of hand-rolling is that this parses untrusted binary, which is why
+	// tests/test_upload_guard.cpp covers truncated, malformed and adversarial
+	// inputs at length.
+	strip_result strip_jpeg(std::string_view input);
+```
+
+Then define it in `src/media/upload_guard.cpp`:
 
 ```cpp
 	namespace
@@ -4735,7 +4716,19 @@ Expected: FAIL — the stub returns "not implemented".
 
 - [ ] **Step 3: Implement**
 
-Replace `strip_png` in `src/media/upload_guard.cpp`:
+First declare this stripper and the dispatcher in `src/media/upload_guard.hpp`, beside `strip_jpeg`:
+
+```cpp
+	strip_result strip_png(std::string_view input);
+
+	// Sniffs, then dispatches. The single entry point every caller outside this
+	// file uses: a caller that picked the stripper itself would be a caller
+	// deciding an image's type, and type is decided by magic bytes here and
+	// nowhere else.
+	strip_result strip_metadata(std::string_view input);
+```
+
+Then define both in `src/media/upload_guard.cpp` — first `strip_png`:
 
 ```cpp
 	namespace
@@ -4870,6 +4863,21 @@ Replace `strip_png` in `src/media/upload_guard.cpp`:
 ```
 
 Add `#include <cstdint>`.
+
+Then the dispatcher, which is what every caller outside this file uses:
+
+```cpp
+	strip_result strip_metadata(std::string_view input)
+	{
+		const auto kind = sniff(input);
+		if(!kind.has_value())
+		{
+			return {{}, "That file is not a JPEG or a PNG. The name it was given does not decide this — the "
+			            "contents do."};
+		}
+		return *kind == image_kind::png ? strip_png(input) : strip_jpeg(input);
+	}
+```
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
@@ -5279,8 +5287,39 @@ Four mutations, each restored with `touch` before the next:
 
 1. In `accept_upload`, skip `strip_metadata` and write `file_bytes` directly. Expected: the accepted-upload case FAILS on `GPSLatitude`.
 2. Delete the empty-alt guard. Expected: the alt case FAILS.
-3. Move the manifest save above the file write. Expected: the type-refusal case still passes, so **add** an assertion to the accepted case that the file exists before checking the entry — no: instead, mutate the file write to fail (write to `/proc/nonexistent`) and confirm the manifest is left without an entry. Record what you did.
-4. Make `filename_for` take the client filename — there is no client filename in `accept_upload`'s signature, which is the design. Note that this mutation is unrepresentable and say so.
+3. The write ordering. Reordering the two writes does not fail any case above, because every accepted upload in them succeeds at both — so pin the ordering with a case that makes the *file* write fail while the manifest write would have succeeded. Add it before mutating:
+
+```cpp
+TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-write-fails"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// img/ is where the file must go, so a regular FILE at that path makes
+	// create_directories and the write fail while everything else is fine.
+	std::filesystem::remove_all(fixture.media_root / "img");
+	{
+		std::ofstream blocker{fixture.media_root / "img"};
+		blocker << "not a directory";
+	}
+
+	auto       ctx      = fixture.context();
+	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	CHECK_FALSE(refused.empty());
+	// The file is written BEFORE the manifest entry precisely so this holds: an
+	// entry naming a file that does not exist fails validation for the whole
+	// document, and one invalid entry disables reconciliation for every
+	// category — a broken manifest is a silently disabled takedown.
+	CHECK(fixture.manifest.load().document.assets.empty());
+}
+```
+
+Then move the manifest save above the file write. Expected: this new case FAILS — an entry lands naming a file that was never written.
+
+4. `filename_for` taking a client-supplied filename is **unrepresentable**: `accept_upload` has no such parameter, which is the design rather than an omission. Record that this mutation cannot be performed, rather than reporting it as survived.
 
 ```bash
 git checkout -- src/admin/media_editor.cpp && touch src/admin/media_editor.cpp && cmake --build build -j
