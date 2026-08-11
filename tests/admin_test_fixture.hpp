@@ -9,6 +9,7 @@
 #include <Wt/WWidget.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
@@ -132,6 +133,26 @@ namespace
 		  revisions{db_path.string()},
 		  manifest{media, media_root}
 		{
+			// media_root MUST stay under the system temp directory: the
+			// destructor below recursively deletes it, and media_root's own
+			// construction above is only safe because db_path is built the
+			// same way. Both use operator/ to append onto
+			// temp_directory_path(), and operator/ silently DISCARDS the
+			// left-hand operand whenever the right-hand argument is itself an
+			// absolute path — so a `stem` beginning with '/' would put
+			// media_root anywhere on the filesystem, not under temp, and
+			// remove_all() would follow it there. weakly_canonical resolves
+			// ".." segments first so this cannot be fooled by a stem that
+			// walks back out of the temp directory either. REQUIRE, not an
+			// error return: this is test-only code, and a violation here
+			// means the next line is a way to delete something that matters,
+			// which must stop the run rather than be silently tolerated.
+			const auto canonical_temp  = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path());
+			const auto canonical_media = std::filesystem::weakly_canonical(media_root);
+			const auto mismatch_at =
+			  std::mismatch(canonical_temp.begin(), canonical_temp.end(), canonical_media.begin(), canonical_media.end());
+			REQUIRE(mismatch_at.first == canonical_temp.end());
+
 			// img/ exists from the start: validate_manifest checks that an
 			// asset's file is on disk, and a test that adds an asset should not
 			// have to remember to create the directory first.
