@@ -46,6 +46,7 @@ catch_discover_tests(test_content_entities)
 add_executable(test_media_scanner test_media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_media_scanner PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -83,6 +84,7 @@ add_executable(test_asset_image test_asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Wt::Test supplies WTestEnvironment, without which a widget cannot be
@@ -129,6 +131,7 @@ add_executable(test_alumni_section test_alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -139,6 +142,7 @@ add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_staff_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_staff_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -389,6 +393,7 @@ add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
@@ -423,6 +428,7 @@ add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
@@ -457,6 +463,7 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   # render_admin_screen dispatches /admin/pages and /admin/pages/<slug> into
   # the page editor, and /admin/history into the history view, so the shell no
   # longer links without either.
@@ -504,6 +511,7 @@ add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   # admin_shell.cpp routes /admin/history into the history view; linking one
   # without the other is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
@@ -545,6 +553,7 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
@@ -570,6 +579,7 @@ add_executable(test_inbox_view test_inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
@@ -588,3 +598,11 @@ add_executable(test_inbox_view test_inbox_view.cpp
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_inbox_view)
+
+# test_manifest_document — the manifest as a value: parse, validate, serialise.
+# No database and no writing; this is the validator both startup and the CMS use.
+add_executable(test_manifest_document test_manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
+target_include_directories(test_manifest_document PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_manifest_document PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_manifest_document)

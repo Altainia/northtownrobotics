@@ -34,6 +34,11 @@ namespace media
 	// throws: a malformed manifest, a missing file, or missing alt text is
 	// reported through scan_result::errors so startup can log and continue.
 	//
+	// Parsing and field-level validation live in manifest_document.hpp, so this
+	// is a thin composition: parse, validate, upsert what validated, then
+	// reconcile. That split is what lets the CMS run the identical validator
+	// against a candidate document before it writes one.
+	//
 	// The manifest is the source of truth: on a CLEAN scan (errors.empty()),
 	// any tier-2 row whose identity is no longer present in the manifest is
 	// removed — this is how a takedown request (a mentor or alumnus asking to
