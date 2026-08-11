@@ -253,17 +253,25 @@ newline)";
 	CHECK(parsed.document.assets[0].height == 600);
 
 	REQUIRE(parsed.document.media_items.size() == 1);
+	CHECK(parsed.document.media_items[0].album == item.album);
 	CHECK(parsed.document.media_items[0].caption == item.caption);
+	CHECK(parsed.document.media_items[0].asset_key == item.asset_key);
+	CHECK(parsed.document.media_items[0].year == 2025);
 	CHECK(parsed.document.media_items[0].ordinal == 3);
 
 	REQUIRE(parsed.document.alumni.size() == 1);
 	CHECK(parsed.document.alumni[0].name == alumnus.name);
+	CHECK(parsed.document.alumni[0].team_role == alumnus.team_role);
 	CHECK(parsed.document.alumni[0].note == alumnus.note);
+	CHECK(parsed.document.alumni[0].asset_key == alumnus.asset_key);
 	CHECK(parsed.document.alumni[0].grad_year == 2020);
 	CHECK(parsed.document.alumni[0].published);
 
 	REQUIRE(parsed.document.staff.size() == 1);
+	CHECK(parsed.document.staff[0].name == coach.name);
+	CHECK(parsed.document.staff[0].role == coach.role);
 	CHECK(parsed.document.staff[0].email == coach.email);
+	CHECK(parsed.document.staff[0].ordinal == 1);
 	CHECK_FALSE(parsed.document.staff[0].published);
 }
 

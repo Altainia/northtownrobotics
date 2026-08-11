@@ -376,8 +376,16 @@ namespace media
 		// Written out by hand rather than through Wt::Json::serialize, because
 		// Wt emits an object's members in its own container order and this
 		// file's whole purpose is a stable, hand-diffable one. The key order
-		// below matches the order the fields are declared in asset.hpp, and
-		// matches what scripts/provision-media.sh tells an operator to write.
+		// below is fixed by this function, independent of any struct's
+		// declaration order or any container's iteration order — that is what
+		// "stable" means here. For assets, alumni and staff it happens to
+		// match the field order declared in asset.hpp (and, for assets, what
+		// scripts/provision-media.sh tells an operator to write by hand); for
+		// media_items it does not (asset.hpp declares year, album, caption,
+		// asset_key, ordinal; this emits album, asset_key, caption, year,
+		// ordinal). Do not "fix" that mismatch — the emitted order below is
+		// the file format now, and changing it would rewrite every manifest
+		// on the next save.
 		//
 		// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the
 		// accepted cost of letting the CMS own writes.
