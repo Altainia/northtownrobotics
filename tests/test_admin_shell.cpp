@@ -139,7 +139,7 @@ TEST_CASE("render_admin_screen refuses a path no screen claims")
 	CHECK(admin::render_admin_screen("/members", ctx) == nullptr);
 }
 
-TEST_CASE("render_admin_screen refuses a screen Task 9 has not built")
+TEST_CASE("the people screen answers on its exact path and nowhere else")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -147,16 +147,22 @@ TEST_CASE("render_admin_screen refuses a screen Task 9 has not built")
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
 
-	// The media list itself shipped in this task — /admin/media is covered
-	// by tests/test_media_editor.cpp instead, the same way /admin/inbox
-	// moved to tests/test_inbox_view.cpp once it shipped. The people screen
-	// (/admin/media/people) is Task 9's, and does not exist yet: it is not
-	// one of the `starts_with` editor-path prefixes above, nor an exact
-	// match in admin_screens, so it falls through to nullptr today without
-	// any special-casing — which is exactly what has to keep being true
-	// once Task 9 adds its own routing ahead of find_screen, the same way
-	// /admin/pages/<slug> is matched before the list screen.
-	CHECK(admin::render_admin_screen("/admin/media/people", ctx) == nullptr);
+	// The media list itself shipped before this one — /admin/media is
+	// covered by tests/test_media_editor.cpp instead, the same way
+	// /admin/inbox moved to tests/test_inbox_view.cpp once it shipped. The
+	// people screen (/admin/media/people) is Task 9's: it is matched by an
+	// exact string compare ahead of find_screen, not one of the
+	// `starts_with` editor-path prefixes above and not an entry in
+	// admin_screens, so a coach can reach it but nothing under it exists.
+	const auto people_screen = admin::render_admin_screen("/admin/media/people", ctx);
+	REQUIRE(people_screen != nullptr);
+	CHECK(render(*people_screen).find("Staff") != std::string::npos);
+
+	// Exact match only, the same rule /admin/pages/<slug> follows in the
+	// other direction: a further path segment names no screen, and must
+	// resolve to nullptr — which routing turns into the site's 404 — rather
+	// than quietly falling through to the people screen for any suffix.
+	CHECK(admin::render_admin_screen("/admin/media/people/anything", ctx) == nullptr);
 }
 
 TEST_CASE("the inbox answers on its own paths and nowhere else")

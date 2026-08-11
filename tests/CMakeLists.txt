@@ -387,10 +387,11 @@ catch_discover_tests(test_content_export)
 add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox and the
-  # media screen; linking one without the others is an undefined
-  # reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -428,10 +429,11 @@ catch_discover_tests(test_revision_db)
 add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox and the
-  # media screen; linking one without the others is an undefined
-  # reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -466,10 +468,11 @@ catch_discover_tests(test_history_view)
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox and the
-  # media screen; linking one without the others is an undefined
-  # reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -517,10 +520,11 @@ catch_discover_tests(test_admin_shell)
 add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox and the
-  # media screen; linking one without the others is an undefined
-  # reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -562,10 +566,11 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox and the
-  # media screen; linking one without the others is an undefined
-  # reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -594,10 +599,12 @@ catch_discover_tests(test_entity_editors)
 add_executable(test_inbox_view test_inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp now also routes /admin/media into the media screen;
-  # linking one without the other is an undefined reference, not a
-  # missing screen.
+  # admin_shell.cpp now also routes /admin/media into the media screen
+  # and /admin/media/people into the people screen beneath it; linking
+  # one without the others is an undefined reference, not a missing
+  # screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
@@ -632,6 +639,10 @@ catch_discover_tests(test_inbox_view)
 find_package(Threads REQUIRED)
 add_executable(test_media_editor test_media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # admin_shell.cpp now also routes /admin/media/people into the people
+  # screen beneath the media screen; linking one without the other is an
+  # undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
