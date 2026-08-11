@@ -371,7 +371,17 @@ namespace media
 		std::vector<std::filesystem::path> doomed;
 		for(const auto& entry: std::filesystem::directory_iterator{backups_dir(), ec})
 		{
-			if(entry.is_regular_file())
+			// error_code overload, like every other filesystem call in this
+			// method: the throwing overload can raise filesystem_error for a
+			// real failure (permission denied resolving a symlink target,
+			// say) rather than plain "not found", which would escape
+			// uncaught and abort the loop with the directory partially
+			// purged and the caller told nothing. An entry whose type
+			// cannot be determined is skipped rather than aborting the
+			// whole purge — backups_dir_is_empty() is what makes that skip
+			// visible to a caller, rather than a silently-reported success.
+			std::error_code status_error;
+			if(entry.is_regular_file(status_error) && !status_error)
 			{
 				doomed.push_back(entry.path());
 			}
@@ -390,5 +400,47 @@ namespace media
 			}
 		}
 		return removed;
+	}
+
+	bool manifest_writer::backups_dir_is_empty() const
+	{
+		// Under the same lock as save()/purge_backups(): otherwise a save
+		// running concurrently could create a fresh backup between
+		// purge_backups() returning and this reading the directory, and the
+		// answer would be stale before the caller even acted on it.
+		const std::lock_guard<std::mutex> guard{m_write_lock};
+
+		std::error_code ec;
+		const bool      exists = std::filesystem::exists(backups_dir(), ec);
+		if(ec)
+		{
+			// Could not even determine whether the directory exists. Fail
+			// closed: "I could not tell" and "there is still a backup" must
+			// give the same answer, because the takedown flow acting on
+			// this must err toward reporting the purge incomplete.
+			return false;
+		}
+		if(!exists)
+		{
+			return true;
+		}
+
+		for(const auto& entry: std::filesystem::directory_iterator{backups_dir(), ec})
+		{
+			std::error_code status_error;
+			if(entry.is_regular_file(status_error) || status_error)
+			{
+				// Either a real backup is still there, or its type could not
+				// be determined — the same fail-closed reasoning as above:
+				// an entry this method cannot rule out as harmless is not
+				// grounds to report the directory empty.
+				return false;
+			}
+		}
+		if(ec)
+		{
+			return false;
+		}
+		return true;
 	}
 } // namespace media

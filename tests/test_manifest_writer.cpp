@@ -457,6 +457,10 @@ TEST_CASE("purging removes every backup, not only the ones naming a person", "[m
 	}
 	CHECK(after == 0);
 
+	// The claim the whole-directory design rests on, confirmed directly
+	// rather than inferred from the count purge_backups() returned.
+	CHECK(fixture.writer.backups_dir_is_empty());
+
 	// The live manifest is untouched: purging discards rollback, it does not
 	// undo the takedown that prompted it.
 	CHECK(std::filesystem::exists(fixture.writer.manifest_path()));
@@ -466,4 +470,22 @@ TEST_CASE("purging a store that has never been backed up is not an error", "[man
 {
 	writer_fixture fixture{"writer-purge-empty"};
 	CHECK(fixture.writer.purge_backups() == 0);
+	// No backups/ directory was ever created — still "empty", not "unknown".
+	CHECK(fixture.writer.backups_dir_is_empty());
+}
+
+TEST_CASE("backups_dir_is_empty reports false when a backup is left behind", "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-purge-leftover"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": []})");
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE(fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text).ok);
+
+	// One real backup sitting in backups/, untouched by any purge. This is
+	// the exact case a partially-failed purge would produce: a leftover
+	// file that purge_backups()'s return count alone cannot distinguish
+	// from "there was nothing more to remove".
+	CHECK_FALSE(fixture.writer.backups_dir_is_empty());
 }

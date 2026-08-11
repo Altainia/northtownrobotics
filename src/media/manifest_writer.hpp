@@ -96,12 +96,31 @@ namespace media
 		// proceeds.
 		int purge_backups();
 
+		// True when backups/ holds no regular file — including when the
+		// directory does not exist at all — and false both when it holds one
+		// or more AND when that cannot be determined. The takedown flow calls
+		// this after purge_backups() to confirm the claim the whole-directory
+		// design rests on ("a whole-directory purge cannot fail partially"):
+		// purge_backups() returning a count is not proof of that on its own,
+		// since a failed remove() or an unreadable directory both produce a
+		// smaller-than-expected count indistinguishable from "there were
+		// fewer backups than that". Failing closed matters here — "I could
+		// not tell" and "there is still a backup" must give the same answer
+		// — because a leftover backup is a full copy of every staff contact
+		// and alumni entry, including the person who just asked to be
+		// removed, and the takedown flow must err toward telling the coach
+		// the purge is incomplete rather than toward silence.
+		bool backups_dir_is_empty() const;
+
 		std::filesystem::path backups_dir() const;
 		std::filesystem::path manifest_path() const;
 
 	private:
 		media_db&             m_db;
 		std::filesystem::path m_media_dir;
-		std::mutex            m_write_lock;
+		// mutable: backups_dir_is_empty() is logically read-only but still
+		// takes this lock, so it can be const while staying serialised
+		// against a concurrent save()/purge_backups().
+		mutable std::mutex m_write_lock;
 	};
 } // namespace media
