@@ -429,6 +429,7 @@ add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
@@ -464,6 +465,7 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   # render_admin_screen dispatches /admin/pages and /admin/pages/<slug> into
   # the page editor, and /admin/history into the history view, so the shell no
   # longer links without either.
@@ -512,6 +514,7 @@ add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   # admin_shell.cpp routes /admin/history into the history view; linking one
   # without the other is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
@@ -554,6 +557,7 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
@@ -580,6 +584,7 @@ add_executable(test_inbox_view test_inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp

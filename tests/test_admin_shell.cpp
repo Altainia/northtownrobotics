@@ -519,3 +519,20 @@ TEST_CASE("the dashboard renders rather than 500s when the database cannot be re
 	// And pressing it says so rather than throwing.
 	REQUIRE_NOTHROW(click(*screen, "export-content"));
 }
+
+TEST_CASE("the render context carries the media store's location and its writer", "[admin_shell]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"context-media"};
+	auto           ctx = fixture.context();
+
+	// The tier-2 editors write media/manifest.json, and a widget cannot be
+	// handed a path through a global. Both come through the context for the
+	// reason the struct exists: a renderer that needs nothing new is untouched
+	// when a dependency is added.
+	CHECK(ctx.media_dir == fixture.media_root);
+	CHECK(ctx.manifest.manifest_path() == fixture.media_root / "manifest.json");
+	CHECK(ctx.manifest.backups_dir() == fixture.media_root / "backups");
+}

@@ -12,6 +12,7 @@
 #include "admin/content_export.hpp"
 #include "auth/user_db.hpp"
 #include "content/seed_loader.hpp"
+#include "media/manifest_writer.hpp"
 #include "media/media_resource.hpp"
 #include "media/media_scanner.hpp"
 #include "northtown_app.hpp"
@@ -411,6 +412,17 @@ int main(int argc, char** argv)
 			}
 		}
 
+		// One writer for the whole process, exactly as the rate limiters below
+		// are one instance each: its mutex serialises manifest writes, and a
+		// writer built per session would give every browser tab its own lock,
+		// which is not a lock. Declared here, in the same scope as `server`, so
+		// it outlives every session the server creates — and with its own
+		// media_db connection, separate from the one the startup scan used and
+		// already out of scope, since the writer's re-scan on save needs a
+		// connection that outlives it too.
+		media_db                media_store{db_path};
+		media::manifest_writer  manifest{media_store, media_dir};
+
 		auto media_serving = std::make_shared<media_resource>(media_dir);
 		server.addResource(media_serving, std::string{paths::media_prefix});
 
@@ -426,7 +438,9 @@ int main(int argc, char** argv)
 		}
 
 		server.addEntryPoint(Wt::EntryPointType::Application,
-		                     [db_path](const Wt::WEnvironment& env) { return std::make_unique<northtown_app>(env, db_path); });
+		                     [db_path, &manifest, media_dir](const Wt::WEnvironment& env) {
+			                     return std::make_unique<northtown_app>(env, db_path, manifest, media_dir);
+		                     });
 
 		server.run();
 	}

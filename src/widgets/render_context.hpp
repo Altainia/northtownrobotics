@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <string>
 
@@ -9,6 +10,7 @@
 #include "contact/contact_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/content_db.hpp"
+#include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 
 // Everything a section renderer might need, in one place.
@@ -52,4 +54,18 @@ struct render_context
 
 	// Called on sign-out, so the application can clear the cookie.
 	std::function<void()> on_signed_out;
+
+	// The tier-2 store. media/manifest.json stays authoritative — media::scan
+	// reconciles the database against it on every start, which is what makes a
+	// takedown request actionable — so the editors write the file and let the
+	// scan derive the database, never the other way round.
+	//
+	// APPENDED, not inserted. tests/admin_test_fixture.hpp builds this struct
+	// by aggregate initialisation in declaration order, and three of the
+	// members above share a type: inserting one in the middle rebinds later
+	// references to the wrong object and still compiles. Appending breaks the
+	// fixture at compile time, which is the failure you want. Add the member to
+	// the fixture; never reorder this struct to make it fit.
+	media::manifest_writer& manifest;
+	std::filesystem::path   media_dir;
 };
