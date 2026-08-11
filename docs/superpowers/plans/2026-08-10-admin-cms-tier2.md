@@ -4459,23 +4459,37 @@ cmake --build build -j && ./build/tests/test_upload_guard
 
 Expected: PASS. If the truncation loop hangs, that is a real infinite loop in the parser and the finding is the hang — fix the advance, do not shorten the loop.
 
-- [ ] **Step 5: Run it under a sanitiser**
+- [ ] **Step 5: Run it under BOTH builds — and know what each one can and cannot see**
 
-The truncation section exists to catch reads past the buffer, and a plain build will usually not notice one.
+The truncation section exists to catch reads past the buffer, and neither build alone catches all of them. This was established empirically during Task 10; do not substitute one run for the other.
 
 ```bash
-cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug \
+# The sanitiser build. RelWithDebInfo, not Debug: it defines NDEBUG, matching the
+# Release build the Dockerfile ships, so libstdc++'s own bounds assertions are
+# compiled out and what you are testing is the code as shipped plus instrumentation.
+cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
       -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
 cmake --build build-asan -j --target test_upload_guard
 ./build-asan/tests/test_upload_guard
+
+# The plain build. NOT redundant — see below.
+cmake --build build -j --target test_upload_guard
+./build/tests/test_upload_guard
 ```
 
-Expected: PASS with no sanitiser report. This is not optional: it is the only thing in the plan that would catch a one-byte overread in a parser of attacker-supplied binary.
+Both must pass with no sanitiser report.
 
-`build-asan/` is scratch and **is not currently ignored** — `.gitignore` carries `build/`, which does not match it. Add the line before the first commit in this task:
+**ASan is blind to an overread that stays inside a `std::string`'s small-string buffer.** libstdc++ stores strings of 15 bytes or fewer inline in the object rather than on the heap, so reading one byte past a short literal touches the object's own storage and ASan sees nothing. Verified during Task 10: the identical overread on a `make_unique<char[]>(4)` allocation is caught immediately (`heap-buffer-overflow`, `READ of size 1`, `0 bytes after 4-byte region`), while on a short `std::string` it passes clean.
+
+Two consequences, both binding:
+
+1. **Any fixture whose bounds you want ASan to police must be heap-allocated and comfortably past the SSO threshold** — 16 bytes minimum, and pad generously. A truncation case built from a short string literal is invisible to the sanitiser however correct the test looks. For the truncation loop below, the short prefixes (1–15 bytes) are exactly the ones ASan cannot see.
+2. **The plain build is a second, non-redundant gate**, because it is the one where libstdc++'s bounds assertions are live and therefore the one that catches the short-input SSO cases ASan misses. Run both. A task that runs only the sanitiser build has not checked the short prefixes; one that runs only the plain build has not checked anything in the configuration that ships.
+
+`build-asan/` is scratch and is not covered by `.gitignore`'s `build/` pattern. Task 10 added the line; confirm it is there before your first commit:
 
 ```bash
-printf 'build-asan/\n' >> .gitignore
+git check-ignore -v build-asan/CMakeCache.txt
 ```
 
 - [ ] **Step 6: Verify the tests are not vacuous**
@@ -4893,9 +4907,10 @@ Expected: PASS.
 
 ```bash
 cmake --build build-asan -j --target test_upload_guard && ./build-asan/tests/test_upload_guard
+cmake --build build -j --target test_upload_guard && ./build/tests/test_upload_guard
 ```
 
-Expected: PASS with no sanitiser report.
+Expected: PASS under both, with no sanitiser report. Both are required, for the reason Task 11's Step 5 sets out: ASan cannot see an overread that stays inside a short `std::string`'s inline buffer, and the plain build is where libstdc++'s own bounds assertions catch exactly those. The PNG chunk fixtures here are longer than the SSO threshold, so ASan does police them — but the truncation loop's short prefixes are still ASan-invisible and rely on the plain build.
 
 - [ ] **Step 6: Verify the tests are not vacuous**
 
