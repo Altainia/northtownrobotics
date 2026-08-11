@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <sys/stat.h>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -214,4 +215,197 @@ TEST_CASE("the manifest on disk is never a partial document", "[manifest_writer]
 		}
 	}
 	CHECK(strays == 0);
+}
+
+TEST_CASE("a save refuses when the manifest on disk cannot be parsed, rather than laundering the typo into a takedown",
+          "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-unreadable"};
+	fixture.write_image("logo.png");
+
+	// A clean manifest with a staff member and an alumna, scanned in the way
+	// startup would.
+	media::manifest_document good;
+	asset_entry              asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = "The team logo";
+	good.assets.push_back(asset);
+
+	staff_entry staff;
+	staff.name = "Jane Mentor";
+	staff.role = "Coach";
+	good.staff.push_back(staff);
+
+	alumni_entry alum;
+	alum.name      = "Sam Alum";
+	alum.grad_year = 2020;
+	good.alumni.push_back(alum);
+
+	fixture.write_manifest(media::serialise_manifest(good));
+	const auto initial_scan = media::scan(fixture.db, fixture.root);
+	REQUIRE(initial_scan.errors.empty());
+	REQUIRE(fixture.db.load_staff(false).size() == 1);
+	REQUIRE(fixture.db.load_alumni(false).size() == 1);
+
+	// Someone hand-edits the file and leaves a trailing comma. parse_manifest
+	// drops everything on a syntax error — this is not "a document missing
+	// staff", it is no document at all.
+	fixture.write_manifest(R"({"assets": [], "staff": [],)");
+	const auto broken = fixture.read_manifest();
+
+	const auto loaded = fixture.writer.load();
+	REQUIRE_FALSE(loaded.errors.empty());
+
+	// A coach, unaware the file on disk is broken, adds one asset and saves.
+	// expected_on_disk_text is exactly what load() just read, so a
+	// byte-comparison alone would not catch this — the save must refuse on
+	// its own inability to parse `current`, not on a conflict with the coach's
+	// copy of it.
+	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
+	CHECK_FALSE(result.ok);
+	CHECK(result.unreadable_on_disk);
+	REQUIRE_FALSE(result.errors.empty());
+
+	CHECK(fixture.read_manifest() == broken);
+	// The load-bearing assertion: Jane and Sam are still in the database.
+	// Before the fix, this save's rescan finds no staff/alumni arrays in the
+	// candidate (the coach's edit only touched assets), reconciles cleanly,
+	// and prunes both of them — a hand-edit typo silently taking down two
+	// real people.
+	CHECK(fixture.db.load_staff(false).size() == 1);
+	CHECK(fixture.db.load_alumni(false).size() == 1);
+}
+
+TEST_CASE("load surfaces the parsed document, not just what validated, so a broken row stays visible to repair",
+          "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-load-parsed"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({
+		"assets": [
+			{"key": "logo.bad", "file": "img/logo.png", "alt": "", "credit": "", "width": 0, "height": 0},
+			{"key": "logo.site", "file": "img/logo.png", "alt": "The team logo", "credit": "", "width": 0, "height": 0}
+		]
+	})");
+
+	const auto loaded = fixture.writer.load();
+
+	// Both entries — including the one with no alt text, which
+	// validate_manifest refuses — must reach the editor. Showing only what
+	// validated would make the broken row invisible on the one screen built
+	// to repair it, and the next save would silently drop it rather than the
+	// coach fixing it.
+	CHECK(loaded.document.assets.size() == 2);
+	CHECK_FALSE(loaded.errors.empty());
+}
+
+TEST_CASE("load surfaces errors when the file on disk cannot be parsed at all", "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-load-broken"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": [],)");
+
+	const auto loaded = fixture.writer.load();
+	CHECK(loaded.exists);
+	REQUIRE_FALSE(loaded.errors.empty());
+	CHECK(loaded.document.assets.empty());
+}
+
+TEST_CASE("a save refuses when the backup cannot be written, leaving the file and the database untouched",
+          "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-backup-fail"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": []})");
+	const auto before = fixture.read_manifest();
+
+	const auto loaded = fixture.writer.load();
+
+	// Pre-create backups/ so create_directories is a no-op, then strip write
+	// permission so copy_file fails on its own inside save() — distinct from
+	// a missing backups directory, which create_directories's own guard
+	// already covers, and the specific branch a reviewer found unpinned.
+	std::filesystem::create_directories(fixture.writer.backups_dir());
+	std::filesystem::permissions(fixture.writer.backups_dir(),
+	                              std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+	                              std::filesystem::perm_options::replace);
+
+	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
+
+	// Restore write permission before any assertion below can abort the test
+	// and before the fixture destructor's remove_all() runs over this tree.
+	std::filesystem::permissions(fixture.writer.backups_dir(), std::filesystem::perms::owner_all,
+	                              std::filesystem::perm_options::replace);
+
+	CHECK_FALSE(result.ok);
+	REQUIRE_FALSE(result.errors.empty());
+	// A save that cannot be rolled back is exactly the save someone will
+	// want to roll back — so it never happened at all.
+	CHECK(fixture.read_manifest() == before);
+	CHECK_FALSE(fixture.db.find_asset("logo.site").has_value());
+}
+
+TEST_CASE("a save preserves the manifest's file mode instead of resetting it on every edit", "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-mode"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": []})");
+
+	// An operator tightened the mode by hand at some point.
+	std::filesystem::permissions(fixture.root / "manifest.json",
+	                              std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+	                              std::filesystem::perm_options::replace);
+
+	const auto loaded = fixture.writer.load();
+	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
+	REQUIRE(result.ok);
+
+	struct stat after
+	{
+	};
+	REQUIRE(::stat((fixture.root / "manifest.json").c_str(), &after) == 0);
+	// rename() replaces the inode outright, so nothing about the previous
+	// mode survives unless the writer goes out of its way to carry it over.
+	CHECK((after.st_mode & 07777) == (S_IRUSR | S_IWUSR));
+}
+
+TEST_CASE("saving into a store with no manifest at all creates one that is not world-readable", "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-fresh-mode"};
+	fixture.write_image("logo.png");
+
+	const auto loaded = fixture.writer.load();
+	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
+	REQUIRE(result.ok);
+
+	struct stat after
+	{
+	};
+	REQUIRE(::stat((fixture.root / "manifest.json").c_str(), &after) == 0);
+	// No previous file to preserve the mode of: this is the file that would
+	// otherwise land at whatever the temp file's open() mode defaulted to.
+	CHECK((after.st_mode & 07777) == (S_IRUSR | S_IWUSR));
+}
+
+TEST_CASE("a save creates the backups directory at a private mode", "[manifest_writer]")
+{
+	writer_fixture fixture{"writer-backups-mode"};
+	fixture.write_image("logo.png");
+	fixture.write_manifest(R"({"assets": []})");
+
+	const auto loaded = fixture.writer.load();
+	const auto result = fixture.writer.save(fixture.one_described_asset(), loaded.on_disk_text);
+	REQUIRE(result.ok);
+	REQUIRE_FALSE(result.backup.empty());
+
+	struct stat backups
+	{
+	};
+	REQUIRE(::stat(fixture.writer.backups_dir().c_str(), &backups) == 0);
+	// The backups directory holds full copies of every manifest this store
+	// has ever had — every staff email, every alumni entry — so it gets the
+	// same private mode as the manifest itself, not whatever the umask hands
+	// create_directories.
+	CHECK((backups.st_mode & 07777) == S_IRWXU);
 }

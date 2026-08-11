@@ -1,6 +1,7 @@
 #include "manifest_writer.hpp"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -62,10 +63,36 @@ namespace
 		const auto directory = target.parent_path();
 		const auto temp      = directory / (target.filename().string() + ".tmp-" + std::to_string(::getpid()));
 
-		const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		// rename() replaces the inode outright, so nothing about the file it
+		// replaces — including its mode — survives unless carried over by
+		// hand. An operator who tightened media/manifest.json to 0600 must
+		// not find it back at whatever the temp file's creation mode was
+		// after the next CMS edit. No existing target (first save into a
+		// fresh checkout) gets 0600 rather than a world-readable default:
+		// this file is the site's privacy boundary from the moment it exists.
+		mode_t     mode = S_IRUSR | S_IWUSR;
+		struct stat existing{};
+		if(::stat(target.c_str(), &existing) == 0)
+		{
+			mode = existing.st_mode & 07777;
+		}
+
+		const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
 		if(fd < 0)
 		{
 			return "could not create a temporary file beside " + target.string();
+		}
+
+		// fchmod rather than trusting open()'s mode argument: that argument
+		// is filtered through the process umask, which would not reliably
+		// reproduce 0600 (if the umask is looser) or the target's exact mode
+		// (if it is tighter than the umask allows open() to grant directly).
+		if(::fchmod(fd, mode) != 0)
+		{
+			::close(fd);
+			std::error_code ec;
+			std::filesystem::remove(temp, ec);
+			return "could not set permissions on the temporary file beside " + target.string();
 		}
 
 		std::size_t written = 0;
@@ -173,14 +200,45 @@ namespace media
 
 		save_result result;
 
-		// 1. Re-read and compare. Hand-editing media/manifest.json is
-		// documented and supported, so a change underneath is expected rather
-		// than exotic. The comparison is over the whole file rather than a
-		// timestamp or a size: those are both cheap to fool and this is the
-		// check standing between the CMS and someone else's edit.
+		// 1. Re-read what is on disk now.
 		std::error_code ec;
 		const bool      exists = std::filesystem::exists(manifest_path(), ec) && !ec;
 		const std::string current = exists ? read_file(manifest_path()) : std::string{};
+
+		// 1a. It must parse. parse_manifest DROPS what it cannot parse: a
+		// syntax error discards the whole document, a non-array category
+		// discards that whole category. The byte-comparison in 1b cannot
+		// substitute for this — a coach who loaded this exact broken file has
+		// expected_on_disk_text == current, so the comparison would pass
+		// straight through, and the save below would write a document
+		// missing everything the parse error silently dropped, then re-scan
+		// cleanly and prune every row the parser never saw. Hand-editing the
+		// manifest is documented and supported, so this precondition is
+		// expected, not exotic — it is exactly what a stray trailing comma
+		// produces.
+		if(exists)
+		{
+			auto current_parsed = parse_manifest(current, manifest_path().string());
+			if(!current_parsed.errors.empty())
+			{
+				result.unreadable_on_disk = true;
+				result.errors.push_back(
+				  "The media manifest on disk cannot be read, so saving would discard whatever it currently "
+				  "contains. Nothing was written. Repair the file by hand, then reload this screen.");
+				for(auto& error: current_parsed.errors)
+				{
+					result.errors.push_back(std::move(error));
+				}
+				return result;
+			}
+		}
+
+		// 1b. Compare against what the caller loaded. Hand-editing
+		// media/manifest.json is documented and supported, so a change
+		// underneath is expected rather than exotic. The comparison is over
+		// the whole file rather than a timestamp or a size: those are both
+		// cheap to fool and this is the check standing between the CMS and
+		// someone else's edit.
 		if(current != expected_on_disk_text)
 		{
 			result.changed_on_disk = true;
@@ -203,10 +261,13 @@ namespace media
 
 		const auto text = serialise_manifest(candidate);
 
-		// Belt and braces, and cheap: re-parse and re-validate what is about to
-		// be written. validate_manifest saw the in-memory document; this sees
-		// the bytes. A serialiser bug that produced unparseable output would
-		// otherwise be discovered by the next server start.
+		// Belt and braces, and cheap: re-parse and re-validate what is about
+		// to be written. validate_manifest above saw the in-memory candidate;
+		// this sees the actual bytes serialise_manifest produced from it. A
+		// serialiser bug that dropped a field (emitting valid JSON with, say,
+		// alt text silently blanked) would pass a re-parse but not a
+		// re-validate, and would otherwise be discovered by the next server
+		// start rather than here.
 		auto round_trip = parse_manifest(text, "the manifest about to be written");
 		if(!round_trip.errors.empty())
 		{
@@ -214,15 +275,44 @@ namespace media
 			return result;
 		}
 
+		manifest_document round_trip_accepted;
+		auto              round_trip_errors = validate_manifest(round_trip.document, m_media_dir, round_trip_accepted);
+		if(!round_trip_errors.empty())
+		{
+			result.errors = std::move(round_trip_errors);
+			return result;
+		}
+
 		// 3. Back up.
 		if(exists)
 		{
-			std::filesystem::create_directories(backups_dir(), ec);
+			// The bool return is true only when create_directories actually
+			// made a new directory, which is the one time this sets a mode:
+			// a directory a save finds already sitting there — including one
+			// left over from before this guard existed — is left at whatever
+			// permission it already has rather than being silently rewritten
+			// underneath whoever set it. This directory holds a full copy of
+			// every manifest this store has ever had — every staff email,
+			// every alumni entry — so a freshly created one gets the same
+			// private mode as the manifest itself, not whatever the umask
+			// hands create_directories.
+			const bool created_backups_dir = std::filesystem::create_directories(backups_dir(), ec);
 			if(ec)
 			{
 				result.errors.push_back("Could not create " + backups_dir().string() + ": " + ec.message() +
 				                        ". Nothing was written.");
 				return result;
+			}
+			if(created_backups_dir)
+			{
+				std::filesystem::permissions(backups_dir(), std::filesystem::perms::owner_all,
+				                             std::filesystem::perm_options::replace, ec);
+				if(ec)
+				{
+					result.errors.push_back("Could not set permissions on " + backups_dir().string() + ": " +
+					                        ec.message() + ". Nothing was written.");
+					return result;
+				}
 			}
 
 			const auto backup = unused_backup_path(backups_dir());

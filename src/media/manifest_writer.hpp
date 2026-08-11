@@ -28,6 +28,14 @@ namespace media
 		// Separate from errors because the screen offers a reload for it and
 		// nothing else.
 		bool                     changed_on_disk{false};
+		// True when the refusal was specifically "the file on disk cannot be
+		// parsed at all". Distinct from changed_on_disk: a coach who loaded
+		// this exact broken file has expected_on_disk_text == current, so the
+		// byte comparison alone would pass it straight through to a write
+		// that discards everything the parse error dropped. The remedy is
+		// also different — there is nothing to reload to, the file itself
+		// needs a hand fix first.
+		bool                     unreadable_on_disk{false};
 		std::vector<std::string> errors;
 		scan_result              rescan;
 		// Empty when there was nothing to back up.
@@ -59,16 +67,21 @@ namespace media
 		loaded_manifest load();
 
 		// The write sequence, in order:
-		//   1. Re-read and compare against expected_on_disk_text. Hand-editing
-		//      is documented, so a change underneath is expected rather than
+		//   1. Re-read what is on disk now. If it fails to parse, refuse with
+		//      unreadable_on_disk: parse_manifest DROPS what it cannot parse,
+		//      so a stale byte-identical copy of the same broken file would
+		//      otherwise sail past step 2 and get overwritten with a document
+		//      missing everything the parse error silently dropped.
+		//   2. Compare against expected_on_disk_text. Hand-editing is
+		//      documented, so a change underneath is expected rather than
 		//      exotic. Refuse and offer a reload; never clobber an edit made
 		//      outside the CMS.
-		//   2. Validate the candidate in memory. Refuse with field-level errors.
-		//   3. Back up the current file to backups/manifest-<timestamp>.json.
-		//   4. Write atomically: temp file in the same directory, fsync,
+		//   3. Validate the candidate in memory. Refuse with field-level errors.
+		//   4. Back up the current file to backups/manifest-<timestamp>.json.
+		//   5. Write atomically: temp file in the same directory, fsync,
 		//      rename over the target. A crash mid-write leaves the old
 		//      manifest, never a truncated one.
-		//   5. Re-scan, so the derived database and the editor agree before the
+		//   6. Re-scan, so the derived database and the editor agree before the
 		//      screen redraws.
 		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text);
 
