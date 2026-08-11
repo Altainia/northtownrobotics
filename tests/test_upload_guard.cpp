@@ -232,8 +232,19 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 
 	SECTION("no scan at all")
 	{
-		std::string headers_only{"\xFF\xD8", 2};
-		const auto  result = media::strip_jpeg(headers_only);
+		// Deliberately NOT a bare 2-byte "\xFF\xD8": that is refused by
+		// sniff() for being too short to carry a signature at all (it needs
+		// 4 bytes), which exercises nothing about scan detection. This
+		// builds a JPEG with a valid signature and well-formed header
+		// segments — DQT, SOF0, DHT, all present and correct — but goes
+		// straight to EOI without ever emitting SOS, so the only thing that
+		// can refuse it is the check that no scan was seen.
+		jpeg_builder builder;
+		builder.segment(0xDB, std::string(64, '\x10'));
+		builder.segment(0xC0, std::string(15, '\x08'));
+		builder.segment(0xC4, std::string(20, '\x00'));
+		builder.bytes += std::string{"\xFF\xD9", 2}; // EOI, no SOS beforehand
+		const auto result = media::strip_jpeg(builder.bytes);
 		// A JPEG with no image data is not an image. Refusing means an upload
 		// cannot produce a zero-byte asset that renders as a broken icon.
 		CHECK_FALSE(result.error.empty());
