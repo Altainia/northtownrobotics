@@ -1660,7 +1660,7 @@ git commit -m "refactor(media): make the manifest a value with one shared valida
 ## Task 4: Serialise a manifest with stable key ordering
 
 **Files:**
-- Modify: `src/media/manifest_document.cpp` (replace the Task 3 stub)
+- Modify: `src/media/manifest_document.hpp`, `src/media/manifest_document.cpp`
 - Test: `tests/test_manifest_document.cpp`
 
 **Interfaces:**
@@ -1785,7 +1785,7 @@ TEST_CASE("an empty manifest serialises to something that parses", "[manifest]")
 cmake --build build -j && ctest --test-dir build --output-on-failure -R manifest_document
 ```
 
-Expected: FAIL — the Task 3 stub returns `""`, so `parse_manifest` reports "not valid JSON".
+Expected: compilation FAILS — `serialise_manifest` is not declared. Task 3 deliberately left it out so that its declaration and definition land together.
 
 - [ ] **Step 3: Implement**
 
@@ -2671,7 +2671,7 @@ and the re-scan."
 ## Task 6: Purging backups, and why a takedown does it
 
 **Files:**
-- Modify: `src/media/manifest_writer.cpp` (replace the Task 5 stub)
+- Modify: `src/media/manifest_writer.hpp`, `src/media/manifest_writer.cpp`
 - Test: `tests/test_manifest_writer.cpp`
 
 **Interfaces:**
@@ -2743,7 +2743,7 @@ TEST_CASE("purging a store that has never been backed up is not an error", "[man
 cmake --build build -j && ctest --test-dir build --output-on-failure -R manifest_writer
 ```
 
-Expected: the purge case FAILS — the stub returns 0 and the directory still holds three files.
+Expected: compilation FAILS — `purge_backups` is not a member of `manifest_writer`. Task 5 deliberately left it undeclared.
 
 - [ ] **Step 3: Implement**
 
@@ -3956,7 +3956,7 @@ namespace media
 
 - [ ] **Step 4: Implement sniffing and naming**
 
-Create `src/media/upload_guard.cpp` with everything except the two strippers (Tasks 11 and 12), which get stubs returning an error:
+Create `src/media/upload_guard.cpp` with everything except the strippers, which Tasks 11 and 12 add:
 
 ```cpp
 #include "upload_guard.hpp"
@@ -4083,7 +4083,7 @@ git commit -m "feat(media): sniff upload types by magic bytes and name files our
 ## Task 11: Strip metadata from JPEG
 
 **Files:**
-- Modify: `src/media/upload_guard.cpp` (replace the Task 10 stub)
+- Modify: `src/media/upload_guard.hpp`, `src/media/upload_guard.cpp`
 - Test: `tests/test_upload_guard.cpp`
 
 **Interfaces:**
@@ -4268,7 +4268,7 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 cmake --build build -j && ctest --test-dir build --output-on-failure -R "upload_guard.*jpeg"
 ```
 
-Expected: FAIL — the stub returns "not implemented".
+Expected: compilation FAILS — the function is not declared. Task 10 deliberately left the strippers out so each lands with its implementation.
 
 - [ ] **Step 3: Implement**
 
@@ -4501,7 +4501,7 @@ git commit -m "feat(media): re-emit JPEGs without Exif, GPS or any other APPn"
 ## Task 12: Strip metadata from PNG
 
 **Files:**
-- Modify: `src/media/upload_guard.cpp` (replace the Task 10 stub)
+- Modify: `src/media/upload_guard.hpp`, `src/media/upload_guard.cpp`
 - Test: `tests/test_upload_guard.cpp`
 
 **Interfaces:**
@@ -4712,7 +4712,7 @@ TEST_CASE("stripping refuses malformed and adversarial PNGs", "[upload_guard][pn
 cmake --build build -j && ctest --test-dir build --output-on-failure -R "upload_guard.*png"
 ```
 
-Expected: FAIL — the stub returns "not implemented".
+Expected: compilation FAILS — the function is not declared. Task 10 deliberately left the strippers out so each lands with its implementation.
 
 - [ ] **Step 3: Implement**
 
