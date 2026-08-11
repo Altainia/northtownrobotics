@@ -48,11 +48,30 @@ namespace admin
 			// refuse every save after someone else touched the file once.
 			// Reloading means the conflict check catches a real concurrent
 			// edit, not merely an old screen.
-			template<class Mutate>
-			void apply(Mutate mutate, const std::string& confirmation);
+			//
+			// `mutate` returns false when it found nothing to do — the row
+			// being edited was removed by someone else between this screen's
+			// render and this click — and is responsible for calling report()
+			// itself before returning false, so the message names the actual
+			// reason. `confirm` is a callable rather than a plain string
+			// because it runs AFTER mutate, so a confirmation that depends on
+			// something only the freshly reloaded document knows (how many
+			// gallery entries a delete actually removed, say) reads real
+			// numbers instead of ones this screen was showing when it
+			// rendered.
+			template<class Mutate, class Confirm>
+			void apply(Mutate mutate, Confirm confirm);
 
 			void report(const std::string& message);
 			void announce(const std::string& message);
+			// Both of apply()'s "the file cannot be parsed at all" refusals —
+			// its own reload at the top, and save()'s unreadable_on_disk —
+			// are the same failure caught at two different moments, and both
+			// need the same guidance: a reload will not fix this, the file
+			// itself needs a hand repair. A coach seeing two different
+			// messages for the same underlying problem would reasonably infer
+			// two different remedies.
+			void report_needs_hand_repair(const std::vector<std::string>& detail);
 
 			media::manifest_writer& m_manifest;
 
@@ -86,6 +105,12 @@ namespace admin
 			// happened must survive the rebuild it triggered.
 			m_summary = add_error_summary(body(), "media-editor-summary");
 			m_live    = add_live_region(body());
+			// Unlike the error summary, add_live_region takes no id — nothing
+			// before this screen needed to assert on a confirmation's exact
+			// wording. This one does: the gallery-count regression test below
+			// checks the number in the announced text, not just that some
+			// text appeared.
+			m_live->setId("media-editor-live");
 
 			m_host = body()->addNew<Wt::WContainerWidget>();
 			build();
@@ -102,6 +127,19 @@ namespace admin
 		{
 			m_summary->hide();
 			set_plain_text(m_live, message);
+		}
+
+		void media_editor_screen::report_needs_hand_repair(const std::vector<std::string>& detail)
+		{
+			std::string joined;
+			for(const auto& error: detail)
+			{
+				joined += joined.empty() ? "" : " ";
+				joined += error;
+			}
+			report("The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will not "
+			       "help — the file itself needs a hand repair before anything here can save again." +
+			       (joined.empty() ? std::string{} : " " + joined));
 		}
 
 		void media_editor_screen::build()
@@ -273,7 +311,7 @@ namespace admin
 			const auto credit = trim(credit_it->second.control->valueText().toUTF8());
 
 			apply(
-			  [key, alt, credit](media::manifest_document& document)
+			  [this, key, alt, credit](media::manifest_document& document) -> bool
 			  {
 				  for(auto& a: document.assets)
 				  {
@@ -281,36 +319,32 @@ namespace admin
 					  {
 						  a.alt_text = alt;
 						  a.credit   = credit;
-						  break;
+						  return true;
 					  }
 				  }
+				  // Someone else deleted this asset between this screen's
+				  // render and this click. Saying so, honestly, rather than
+				  // announcing a save that did not happen — the coach typed
+				  // an edit for something that is no longer there to edit.
+				  report("This image is no longer in the media store — someone else removed it while this screen "
+				         "was open, and nothing was saved.");
+				  return false;
 			  },
-			  "Saved the alt text and credit for " + key + ".");
+			  [key] { return "Saved the alt text and credit for " + key + "."; });
 		}
 
 		void media_editor_screen::delete_asset(const std::string& key)
 		{
-			// Counted from the document the screen is showing, which is what a
-			// coach clicking Delete is looking at. apply() re-loads before it
-			// mutates, so a genuinely concurrent edit would see the writer's
-			// own count instead — this is the number that explains what THIS
-			// click is about to do.
+			// Filled in by the mutate lambda below, against the FRESHLY
+			// reloaded document rather than m_document (what this screen
+			// happened to be showing when it rendered) — someone else may
+			// have added or removed gallery entries for this asset in the
+			// meantime, and the confirmation must name what was actually
+			// just deleted, not what this render's snapshot predicted.
 			int items_using_it = 0;
-			for(const auto& item: m_document.media_items)
-			{
-				if(item.asset_key == key)
-				{
-					++items_using_it;
-				}
-			}
-
-			std::string confirmation = "Deleted " + key + ", and the " + std::to_string(items_using_it) +
-			                           (items_using_it == 1 ? " gallery entry" : " gallery entries") +
-			                           " that used it. The image file is still in the media store — delete it "
-			                           "from the server if it must not exist at all.";
 
 			apply(
-			  [key](media::manifest_document& document)
+			  [key, &items_using_it](media::manifest_document& document) -> bool
 			  {
 				  auto& assets = document.assets;
 				  assets.erase(std::remove_if(assets.begin(), assets.end(),
@@ -322,11 +356,25 @@ namespace admin
 				  // renders as a gap — so the item goes with the asset, not
 				  // left dangling.
 				  auto& items = document.media_items;
+				  items_using_it = static_cast<int>(std::count_if(
+				    items.begin(), items.end(), [&key](const media_item_entry& item) { return item.asset_key == key; }));
 				  items.erase(std::remove_if(items.begin(), items.end(),
 				                             [&key](const media_item_entry& item) { return item.asset_key == key; }),
 				              items.end());
+				  // A delete is idempotent even if the asset was already gone
+				  // by the time this reload ran: the erase above is a no-op
+				  // in that case, and the confirmation below correctly says
+				  // zero gallery entries rather than lying about a save that
+				  // did not happen the way Finding 3 describes for saves.
+				  return true;
 			  },
-			  confirmation);
+			  [key, &items_using_it]
+			  {
+				  return "Deleted " + key + ", and the " + std::to_string(items_using_it) +
+				         (items_using_it == 1 ? " gallery entry" : " gallery entries") +
+				         " that used it. The image file is still in the media store — delete it from the server "
+				         "if it must not exist at all.";
+			  });
 		}
 
 		void media_editor_screen::save_item(const std::string& asset_key, Wt::WFormWidget* album_control,
@@ -338,28 +386,17 @@ namespace admin
 				return;
 			}
 
-			const auto caption = trim(caption_it->second.control->valueText().toUTF8());
-			const auto album   = trim(album_control->valueText().toUTF8());
-
-			// The existing values to fall back on: a malformed number must
-			// leave the stored value alone, never silently zero it.
-			int existing_year    = 0;
-			int existing_ordinal = 0;
-			for(const auto& item: m_document.media_items)
-			{
-				if(item.asset_key == asset_key)
-				{
-					existing_year    = item.year;
-					existing_ordinal = item.ordinal;
-					break;
-				}
-			}
-
-			const auto year    = parse_int(year_control->valueText().toUTF8(), existing_year);
-			const auto ordinal = parse_int(ordinal_control->valueText().toUTF8(), existing_ordinal);
+			const auto caption      = trim(caption_it->second.control->valueText().toUTF8());
+			const auto album        = trim(album_control->valueText().toUTF8());
+			// Read as raw text here, not parsed yet: parse_int's fallback has
+			// to be the value actually on disk at save time, not the one
+			// this screen rendered with, so parsing waits until the freshly
+			// reloaded item is in hand inside the mutate lambda below.
+			const auto year_text    = year_control->valueText().toUTF8();
+			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 
 			apply(
-			  [asset_key, caption, album, year, ordinal](media::manifest_document& document)
+			  [this, asset_key, caption, album, year_text, ordinal_text](media::manifest_document& document) -> bool
 			  {
 				  for(auto& item: document.media_items)
 				  {
@@ -367,40 +404,69 @@ namespace admin
 					  {
 						  item.caption = caption;
 						  item.album   = album;
-						  item.year    = year;
-						  item.ordinal = ordinal;
-						  break;
+						  // A malformed number must leave the stored value
+						  // alone, never silently zero it — and "the stored
+						  // value" means THIS item, freshly reloaded, not
+						  // whatever this screen was showing when it
+						  // rendered.
+						  item.year    = parse_int(year_text, item.year);
+						  item.ordinal = parse_int(ordinal_text, item.ordinal);
+						  return true;
 					  }
 				  }
+				  // Someone else deleted this gallery entry between this
+				  // screen's render and this click.
+				  report("This gallery entry is no longer in the media store — someone else removed it while "
+				         "this screen was open, and nothing was saved.");
+				  return false;
 			  },
-			  "Saved the gallery entry for " + asset_key + ".");
+			  [asset_key] { return "Saved the gallery entry for " + asset_key + "."; });
 		}
 
 		void media_editor_screen::delete_item(const std::string& asset_key)
 		{
 			apply(
-			  [asset_key](media::manifest_document& document)
+			  [asset_key](media::manifest_document& document) -> bool
 			  {
 				  auto& items = document.media_items;
 				  items.erase(std::remove_if(items.begin(), items.end(),
 				                             [&asset_key](const media_item_entry& item)
 				                             { return item.asset_key == asset_key; }),
 				              items.end());
+				  // Idempotent, same as delete_asset: an entry already gone by
+				  // the time this reload ran is not a dishonest "delete", it
+				  // is simply already done.
+				  return true;
 			  },
-			  "Deleted the gallery entry for " + asset_key + ".");
+			  [asset_key] { return "Deleted the gallery entry for " + asset_key + "."; });
 		}
 
-		template<class Mutate>
-		void media_editor_screen::apply(Mutate mutate, const std::string& confirmation)
+		template<class Mutate, class Confirm>
+		void media_editor_screen::apply(Mutate mutate, Confirm confirm)
 		{
 			auto loaded = m_manifest.load();
 			if(!loaded.errors.empty())
 			{
-				report("The media manifest could not be read, so nothing was saved: " + loaded.errors.front());
+				// The same failure save() can hit below (unreadable_on_disk),
+				// just caught one call earlier: the file went bad sometime
+				// between this screen's last render and this click. Same
+				// message, because it is the same remedy — a reload will not
+				// fix it either way.
+				report_needs_hand_repair(loaded.errors);
 				return;
 			}
 
-			mutate(loaded.document);
+			if(!mutate(loaded.document))
+			{
+				// mutate() has already reported why, honestly — typically
+				// that the row being edited is no longer there. Refresh from
+				// what was just read so the screen matches reality (the
+				// vanished row drops out of the rebuild) without writing
+				// anything: there is nothing honest to save.
+				m_document = std::move(loaded.document);
+				build();
+				return;
+			}
 
 			const auto result = m_manifest.save(loaded.document, loaded.on_disk_text);
 			if(!result.ok)
@@ -410,8 +476,7 @@ namespace admin
 				// applies.
 				if(result.unreadable_on_disk)
 				{
-					report("The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will "
-					       "not help — the file itself needs a hand repair before anything here can save again.");
+					report_needs_hand_repair(result.errors);
 				}
 				else if(result.changed_on_disk)
 				{
@@ -433,7 +498,7 @@ namespace admin
 			}
 
 			m_document = std::move(loaded.document);
-			announce(confirmation);
+			announce(confirm());
 			build();
 		}
 	} // namespace

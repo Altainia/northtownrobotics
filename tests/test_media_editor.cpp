@@ -181,6 +181,12 @@ TEST_CASE("the editor says so when the manifest on disk is already broken", "[me
 	// A broken manifest means reconciliation is disabled for every category —
 	// a takedown processed in this state did not apply.
 	CHECK(html.find("could not be read") != std::string::npos);
+	// The message alone is not the rule: rule 1 is that NO editing controls
+	// render at all. A regression that kept this message but dropped the
+	// early return would still pass the check above while quietly bringing
+	// back a takedown-eligible screen that looks safe to use.
+	CHECK(html.find("asset-save-") == std::string::npos);
+	CHECK(html.find("media-people-link") == std::string::npos);
 }
 
 // ── Added beyond the brief's list ───────────────────────────────────────
@@ -239,6 +245,205 @@ TEST_CASE("editing an asset does not touch staff or alumni entries", "[media_edi
 	// pruned them had the document sent to save() been assets-only.
 	CHECK(fixture.media.load_staff(false).size() == 1);
 	CHECK(fixture.media.load_alumni(false).size() == 1);
+}
+
+// ── Review findings (post-approval) ─────────────────────────────────────
+//
+// Two coaches editing the media store during the same meeting is the
+// documented usage pattern (known-issues.md calls last-write-wins a real
+// risk, not a hypothetical), so these drive the "someone else changed
+// something between this screen's render and this click" shape directly —
+// by writing straight through fixture.manifest, no threads needed, since
+// the point here is staleness of a display snapshot, not a genuine write
+// race (that shape is what the test below this block covers).
+
+TEST_CASE("deleting an asset announces the gallery count actually on disk, not the stale render", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete-count"};
+	fixture.write_media_file("img/logo.png");
+
+	auto document = with_one_asset();
+	media_item_entry item_a;
+	item_a.album     = "2025";
+	item_a.asset_key = "logo.site";
+	item_a.caption   = "At the regional";
+	item_a.year      = 2025;
+	item_a.ordinal   = 1;
+	media_item_entry item_b = item_a;
+	item_b.caption           = "At the state championship";
+	item_b.ordinal           = 2;
+	document.media_items.push_back(item_a);
+	document.media_items.push_back(item_b);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Someone else removes one of the two gallery entries after this screen
+	// rendered (with both), before the coach clicks Delete.
+	auto reduced = document;
+	reduced.media_items.pop_back();
+	REQUIRE(fixture.manifest.save(reduced, fixture.manifest.load().on_disk_text).ok);
+
+	click(*widget, "asset-delete-logo.site");
+
+	// The confirmation has to name what the fresh reload actually found
+	// (one entry) at the moment of deletion, not what this screen was
+	// showing when it rendered (two).
+	const auto confirmation = text_of(*widget, "media-editor-live");
+	CHECK(confirmation.find("1 gallery entry") != std::string::npos);
+	CHECK(confirmation.find("2 gallery entries") == std::string::npos);
+
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.assets.empty());
+	CHECK(reloaded.document.media_items.empty());
+}
+
+TEST_CASE("a malformed gallery number falls back to what is on disk now, not what this screen last rendered",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-item-fallback"};
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Someone else changes the ordinal after this screen rendered (with 1).
+	auto updated                   = document;
+	updated.media_items[0].ordinal = 5;
+	REQUIRE(fixture.manifest.save(updated, fixture.manifest.load().on_disk_text).ok);
+
+	// A malformed value: parse_int must fall back rather than zero it, and
+	// the fallback has to be the value actually on disk (5) at save time,
+	// not the one this screen was showing when it rendered (1).
+	type_into(*widget, "item-ordinal-logo.site", "not a number");
+	click(*widget, "item-save-logo.site");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.media_items.size() == 1);
+	CHECK(reloaded.document.media_items[0].ordinal == 5);
+}
+
+TEST_CASE("saving an asset that was deleted by someone else is reported honestly, not announced as saved",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-save-vanished"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "asset-alt-logo.site", "An edit aimed at something about to vanish");
+
+	// Someone else deletes the asset entirely between render and this click.
+	media::manifest_document emptied;
+	REQUIRE(fixture.manifest.save(emptied, fixture.manifest.load().on_disk_text).ok);
+
+	click(*widget, "asset-save-logo.site");
+
+	const auto summary = text_of(*widget, "media-editor-summary");
+	CHECK_FALSE(summary.empty());
+	CHECK(summary.find("no longer") != std::string::npos);
+
+	// Nothing was written back into existence: the manifest still has zero
+	// assets, the same state the concurrent delete left it in.
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.assets.empty());
+}
+
+TEST_CASE("saving a gallery entry that was deleted by someone else is reported honestly, not announced as saved",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-item-vanished"};
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "item-caption-logo.site", "An edit aimed at something about to vanish");
+
+	// Someone else deletes the gallery entry (but not the asset) between
+	// render and this click.
+	auto without_item = with_one_asset();
+	REQUIRE(fixture.manifest.save(without_item, fixture.manifest.load().on_disk_text).ok);
+
+	click(*widget, "item-save-logo.site");
+
+	const auto summary = text_of(*widget, "media-editor-summary");
+	CHECK_FALSE(summary.empty());
+	CHECK(summary.find("no longer") != std::string::npos);
+
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.media_items.empty());
+}
+
+TEST_CASE("a manifest broken mid-session gets the same hand-repair guidance as one broken on save",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-breaks-midsession"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "asset-alt-logo.site", "An edit typed before the file broke");
+
+	// The manifest becomes unreadable after this screen already rendered it
+	// cleanly — a hand edit gone wrong, not a conflict with a valid
+	// concurrent save. apply()'s OWN reload hits this before save() is ever
+	// called, and it has to say the same "hand repair" thing save()'s own
+	// unreadable_on_disk refusal says, not a bare, unguided error dump.
+	{
+		std::ofstream out{fixture.media_root / "manifest.json"};
+		out << "{ not json at all";
+	}
+
+	click(*widget, "asset-save-logo.site");
+
+	const auto summary = text_of(*widget, "media-editor-summary");
+	CHECK_FALSE(summary.empty());
+	CHECK(summary.find("hand repair") != std::string::npos);
+	CHECK(summary.find("reload will not help") != std::string::npos);
 }
 
 // A save that loses the race against a hand-edit (or another coach's tab)
