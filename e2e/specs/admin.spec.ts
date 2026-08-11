@@ -769,9 +769,14 @@ test.describe('accessibility across the admin surface', () => {
     await context.close();
   });
 
-  // Every implemented admin route. /admin/media and /admin/inbox are declared in
-  // admin_routes.hpp with implemented:false and are deliberately absent from the
-  // sub-nav, so they are not here either.
+  // Every implemented admin route that this sweep can populate on its own.
+  // /admin/media is declared in admin_routes.hpp with implemented:false and is
+  // absent from the sub-nav, so it is not here either. /admin/inbox now exists
+  // (tier-2 task 2), but a scan of it here would hit an empty inbox — this
+  // group has no fixture that submits a contact-form message, and the same
+  // "a scan of an empty table proves close to nothing" reasoning below applies
+  // to it as much as to any other screen. Tier-2 task 18 adds it to this list
+  // once there is a fixture submission to populate it with.
   const adminRoutes = [
     '/admin',
     '/admin/pages',

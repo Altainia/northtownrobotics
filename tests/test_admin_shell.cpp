@@ -156,6 +156,47 @@ TEST_CASE("render_admin_screen refuses a screen Part B has not built")
 	CHECK(admin::render_admin_screen("/admin/media", ctx) == nullptr);
 }
 
+TEST_CASE("the inbox answers on its own paths and nowhere else")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture            fixture;
+	contact_submission_entry  submission;
+	submission.name        = "A Parent";
+	submission.email       = "parent@example.com";
+	submission.subject     = "Question";
+	submission.body        = "text";
+	submission.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
+	submission.source_ip   = "203.0.113.7";
+	const auto id           = fixture.contact_store.record(submission);
+
+	auto ctx = fixture.context();
+
+	// admin_shell.cpp's /admin/inbox/ prefix match and its switch case are
+	// the actual production dispatch path — test_inbox_view.cpp calls
+	// make_inbox_list/make_inbox_detail directly and would not notice a
+	// typo'd prefix match or a swapped switch arm. render() distinguishes
+	// the two screens rather than just checking non-null, since a swap of
+	// list and detail would still return a non-null widget from both.
+	const auto list_screen = admin::render_admin_screen("/admin/inbox", ctx);
+	REQUIRE(list_screen != nullptr);
+	CHECK(render(*list_screen).find("Contact submissions") != std::string::npos);
+
+	const auto detail_screen = admin::render_admin_screen("/admin/inbox/" + std::to_string(id), ctx);
+	REQUIRE(detail_screen != nullptr);
+	CHECK(render(*detail_screen).find("inbox-mark-handled") != std::string::npos);
+
+	// Everything that is not exactly an existing id resolves to nothing,
+	// which routing turns into the site's 404 — the same cases
+	// test_entity_editors.cpp pins for the three entity editors.
+	CHECK(admin::render_admin_screen("/admin/inbox/9999999", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/abc", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/" + std::to_string(id) + "x", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/" + std::to_string(id) + "/edit", ctx) == nullptr);
+}
+
 TEST_CASE("an unpublished page previewed by an administrator says so")
 {
 	Wt::Test::WTestEnvironment env;
