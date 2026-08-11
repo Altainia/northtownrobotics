@@ -262,10 +262,16 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	// Two different but both-valid manifest bodies to alternate between, so
-	// whichever one lands mid-save is still a complete, parseable document —
-	// the point is to win the timing race against the writer's own re-read,
-	// not to additionally exercise the unparseable-file path.
+	// Two different but both-valid manifest bodies to alternate between.
+	// Swapped in with a rename rather than a truncating overwrite: a
+	// concurrent load() reading a half-written truncate would see a torn,
+	// unparseable file and be caught by apply()'s FIRST guard clause
+	// (loaded.errors) — a real bug worth having a test for, but a different
+	// code path from the one this test exists to pin. rename() is atomic on
+	// the same filesystem, so every read sees one complete variant or the
+	// other, and the only way a refusal can happen is manifest_writer::save()
+	// noticing its own fresh re-read no longer matches what apply() read a
+	// moment before.
 	auto variant_b             = with_one_asset();
 	variant_b.assets[0].credit = "Changed by someone else";
 	const auto text_a          = media::serialise_manifest(with_one_asset());
@@ -275,11 +281,17 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 	std::atomic<bool> stop{false};
 	std::thread        hammer{[&]
 	{
-		bool toggle = false;
+		bool        toggle  = false;
+		long long   counter = 0;
 		while(!stop.load())
 		{
-			std::ofstream out{manifest_path, std::ios::binary | std::ios::trunc};
-			out << (toggle ? text_b : text_a);
+			const auto temp = fixture.media_root / ("manifest.json.hammer-" + std::to_string(counter++));
+			{
+				std::ofstream out{temp, std::ios::binary | std::ios::trunc};
+				out << (toggle ? text_b : text_a);
+			}
+			std::error_code ec;
+			std::filesystem::rename(temp, manifest_path, ec);
 			toggle = !toggle;
 		}
 	}};
