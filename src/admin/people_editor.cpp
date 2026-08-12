@@ -165,6 +165,7 @@ namespace admin
 			auto* const warning = m_host->addNew<Wt::WContainerWidget>();
 			warning->setHtmlTagName("p");
 			warning->setId("people-delete-warning");
+			warning->setStyleClass("delete-warning");
 
 			auto* const warning_lead = warning->addNew<Wt::WText>();
 			set_plain_text(warning_lead,

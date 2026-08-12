@@ -167,3 +167,36 @@
   color: v.$text-warning;
   font-weight: 600;
 }
+
+// The people editor's "deleting cannot be undone, and destroys every
+// manifest backup" paragraph, above every delete control on that screen.
+// The words already carry the warning ("cannot be undone" is a real
+// <strong>, set in the C++); this reuses the exact amber pair
+// .draft-banner uses so the admin CMS has one warning treatment, not two,
+// rather than encoding the warning in hue alone.
+.delete-warning {
+  padding: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-lg;
+  border-left: 4px solid v.$warning-ink;
+  background: v.$bg-warning;
+  color: v.$text-warning;
+  font-weight: 600;
+}
+
+// The contact submission's message body. A <pre>, so a person's line
+// breaks survive — but this is the only attacker-controlled long-form text
+// in the admin CMS, so it must wrap rather than force the whole page to
+// scroll sideways. pre-wrap alone only breaks at existing whitespace;
+// overflow-wrap/word-break also break a single "word" with no spaces at
+// all (a long URL, a wall of repeated characters) that is still wider than
+// the line — the case a hostile submitter controls directly.
+.inbox-body {
+  padding: v.$space-md;
+  background: v.$surface;
+  color: v.$text-body-surface;
+  border-radius: 4px;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
