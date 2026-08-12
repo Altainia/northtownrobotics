@@ -708,9 +708,15 @@ TEST_CASE("an upload refuses a filename collision with a different asset's key",
 
 // Step 8's third mutation: reordering the file write and the manifest save
 // does not fail either of the two cases above, because every accepted
-// upload in them succeeds at both writes — so this pins the ordering with a
-// case that makes the FILE write fail while the manifest write would have
-// succeeded.
+// upload in them succeeds at both writes.
+//
+// It also does not fail on ITS OWN if the failure is "the directory could
+// not be created" the way this case constructs it: under a save-before-
+// write mutant, validate_manifest's own "does the file referenced by this
+// entry exist on disk" check would refuse the candidate anyway, since
+// nothing has created img/logo-new.png yet either way — so this case alone
+// cannot tell correct code from a reordered mutant apart. It is still worth
+// keeping: create_directories failing is a real failure mode.
 TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor][upload]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -735,4 +741,45 @@ TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor]
 	// document, and one invalid entry disables reconciliation for every
 	// category — a broken manifest is a silently disabled takedown.
 	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+// The case above cannot distinguish correct ordering from a save-before-
+// write mutant, because validate_manifest's own existence check refuses the
+// candidate either way when the target path is empty. This closes that gap:
+// a STALE file already occupies the exact path filename_for would generate
+// — so validate_manifest's existence check has something to find and
+// cannot save the day — and the write is made to fail by permissions
+// (read-only) rather than a missing directory, so a mutant that ran
+// manifest.save() first would find the path already "exists", validate
+// cleanly against the stale bytes, and leave a manifest entry behind even
+// though accept_upload's own write never actually ran.
+TEST_CASE("a failed file write leaves no manifest entry behind, even with a stale file already at the path",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-write-fails-stale"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// The exact path filename_for("logo.new", image_kind::png) generates.
+	const auto target = fixture.media_root / "img" / "logo-new.png";
+	{
+		std::ofstream stale{target, std::ios::binary};
+		stale << "stale content from an unrelated earlier file";
+	}
+	std::filesystem::permissions(target, std::filesystem::perms::owner_read,
+	                             std::filesystem::perm_options::replace);
+
+	auto       ctx      = fixture.context();
+	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+
+	// The stale file itself is untouched: accept_upload never got far enough
+	// to overwrite it.
+	std::ifstream     in{target, std::ios::binary};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str() == "stale content from an unrelated earlier file");
 }
