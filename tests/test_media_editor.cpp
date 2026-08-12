@@ -5,11 +5,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
 
 #include "admin/media_editor.hpp"
 #include "admin_test_fixture.hpp"
+#include "media/upload_guard.hpp"
+#include "png_fixtures.hpp"
 
 namespace
 {
@@ -23,6 +26,33 @@ namespace
 		asset.credit   = "A photographer";
 		document.assets.push_back(asset);
 		return document;
+	}
+
+	// The smallest CRC-correct PNG: a header, one byte of "compressed" image
+	// data, and the terminator. Built from the shared png_builder rather than
+	// a hand-written byte string, so its chunks carry CRCs strip_png's own
+	// verification actually accepts.
+	std::string valid_png()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
+	}
+
+	// The same image, carrying an eXIf chunk with something that looks
+	// exactly like what a phone puts there — this is the payload
+	// strip_metadata exists to remove, and the accepted-upload test below
+	// checks it is gone from the file that lands on disk.
+	std::string png_with_exif()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("eXIf", "GPSLatitude 41.8781");
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
 	}
 } // namespace
 
@@ -531,4 +561,178 @@ TEST_CASE("a save that loses the race against a concurrent edit is not treated a
 		REQUIRE(reloaded.document.assets.size() == 1);
 		CHECK(reloaded.document.assets[0].alt_text != "Attempted through a race");
 	}
+}
+
+// ── Task 13: upload, and the orphan report ──────────────────────────────
+
+TEST_CASE("an upload refuses a file whose contents are not an image", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-type"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// A .png that is not a PNG. The extension does not decide this.
+	const auto refused = admin::accept_upload(ctx, "logo.new", "The team logo", "<?php echo 1; ?>");
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+	// No file written, so a refusal cannot leave an orphan either.
+	CHECK(admin::find_orphan_files(fixture.media, fixture.media_root).empty());
+}
+
+TEST_CASE("an upload refuses empty alt text before it writes anything", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-alt"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+	// NOT NULL accepts "", and an empty alt is refused at startup by the scan.
+	// Requiring it at the point of entry means the accessibility gate is never
+	// the thing that discovers the problem.
+	const auto refused = admin::accept_upload(ctx, "logo.new", "   ", valid_png());
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK(admin::find_orphan_files(fixture.media, fixture.media_root).empty());
+}
+
+TEST_CASE("an upload refuses a file over the size cap", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-size"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto        ctx  = fixture.context();
+	std::string huge = valid_png();
+	huge.resize(media::max_upload_bytes + 1, 'x');
+	const auto refused = admin::accept_upload(ctx, "logo.new", "Described", huge);
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+TEST_CASE("an accepted upload writes a stripped file and then the manifest entry", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-accept"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto       ctx      = fixture.context();
+	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", png_with_exif());
+	CHECK(rejected.empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
+	// The filename is generated from the asset key, never taken from the client.
+	CHECK(reloaded.document.assets[0].path == "img/robot-tim-hero.png");
+	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
+
+	// The file is on disk and no longer carries what the camera put there.
+	const auto written = fixture.media_root / reloaded.document.assets[0].path;
+	REQUIRE(std::filesystem::exists(written));
+	std::ifstream     in{written, std::ios::binary};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str().find("GPSLatitude") == std::string::npos);
+
+	// And the scan the writer performs put it in the database, so the image
+	// renders without a restart.
+	CHECK(fixture.media.find_asset("robot.tim.hero").has_value());
+}
+
+TEST_CASE("a file with no manifest entry is reported as an orphan", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-orphan"};
+	fixture.write_media_file("img/stray.png");
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// Harmless — nothing serves it, because nothing names it — but a coach
+	// who uploaded something and then hit a refusal deserves to know the file
+	// is still there.
+	const auto orphans = admin::find_orphan_files(fixture.media, fixture.media_root);
+	REQUIRE(orphans.size() == 1);
+	CHECK(orphans[0] == "img/stray.png");
+}
+
+// Beyond the brief's own list: pins contract 2 (filename_for cannot see the
+// manifest, so accept_upload must check the generated path is not already
+// claimed by a DIFFERENT asset key before writing). Without this check the
+// second upload here would silently overwrite the first's file on disk, and
+// the first manifest entry would then render someone else's photograph.
+TEST_CASE("an upload refuses a filename collision with a different asset's key", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-collision"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+
+	const auto first = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	CHECK(first.empty());
+
+	// A different key that slugifies to the identical filename — the exact
+	// collision upload_guard.hpp documents filename_for cannot itself detect.
+	const auto second = admin::accept_upload(ctx, "robot!tim@hero", "A different Tim entirely", png_with_exif());
+	CHECK_FALSE(second.empty());
+	// Names both keys, so a coach reading the refusal knows which existing
+	// entry is in the way and which key they just typed.
+	CHECK(second.find("robot.tim.hero") != std::string::npos);
+	CHECK(second.find("robot!tim@hero") != std::string::npos);
+
+	// The original entry, and the file it names, are untouched.
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
+	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
+	std::ifstream     in{fixture.media_root / "img/robot-tim-hero.png", std::ios::binary};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str().find("GPSLatitude") == std::string::npos);
+}
+
+// Step 8's third mutation: reordering the file write and the manifest save
+// does not fail either of the two cases above, because every accepted
+// upload in them succeeds at both writes — so this pins the ordering with a
+// case that makes the FILE write fail while the manifest write would have
+// succeeded.
+TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-write-fails"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// img/ is where the file must go, so a regular FILE at that path makes
+	// create_directories and the write fail while everything else is fine.
+	std::filesystem::remove_all(fixture.media_root / "img");
+	{
+		std::ofstream blocker{fixture.media_root / "img"};
+		blocker << "not a directory";
+	}
+
+	auto       ctx      = fixture.context();
+	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	CHECK_FALSE(refused.empty());
+	// The file is written BEFORE the manifest entry precisely so this holds: an
+	// entry naming a file that does not exist fails validation for the whole
+	// document, and one invalid entry disables reconciliation for every
+	// category — a broken manifest is a silently disabled takedown.
+	CHECK(fixture.manifest.load().document.assets.empty());
 }

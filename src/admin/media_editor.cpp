@@ -1,6 +1,7 @@
 #include "media_editor.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WFileUpload.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
@@ -8,13 +9,19 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <set>
+#include <sstream>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
+#include "media/upload_guard.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
 
@@ -29,8 +36,16 @@ namespace admin
 
 		private:
 			void build();
+			void build_upload_section();
 			void build_assets();
 			void build_items();
+
+			// Fires when WFileUpload finishes spooling the file — whether or
+			// not the Upload button's own click called upload(), since with
+			// JavaScript off the browser has already posted the whole form
+			// by the time a click event reaches the server at all.
+			void handle_uploaded(Wt::WFormWidget* key_control, Wt::WFormWidget* alt_control,
+			                    Wt::WFileUpload* file_upload);
 
 			void save_asset(const std::string& key);
 			void delete_asset(const std::string& key);
@@ -73,6 +88,19 @@ namespace admin
 			// two different remedies.
 			void report_needs_hand_repair(const std::vector<std::string>& detail);
 
+			// A COPY, never a reference: render_context is built on the stack
+			// by the page controller for the duration of one render, exactly
+			// as dashboard_screen's own m_content/m_media/etc. comment
+			// explains — but accept_upload's declared signature takes the
+			// whole bundle, and the upload button's handler fires long after
+			// construction returns. Copying is safe where holding a
+			// reference to the original struct would dangle: every member
+			// inside the copy is either a reference bound to the same
+			// session-scoped store the original pointed at, or a plain value
+			// (media_dir, the callables) — nothing here is a reference to
+			// the render_context struct's own now-gone stack storage.
+			render_context m_ctx;
+
 			media::manifest_writer& m_manifest;
 
 			Wt::WText*            m_summary{nullptr};
@@ -92,7 +120,7 @@ namespace admin
 		};
 
 		media_editor_screen::media_editor_screen(const render_context& ctx):
-		  admin_shell{screen::media, "Media"}, m_manifest{ctx.manifest}
+		  admin_shell{screen::media, "Media"}, m_ctx{ctx}, m_manifest{ctx.manifest}
 		{
 			// Loaded ONCE, here, for the initial render. Every mutation below
 			// goes through apply(), which reloads fresh rather than trusting
@@ -173,8 +201,102 @@ namespace admin
 			people_link->setTextFormat(Wt::TextFormat::Plain);
 			people_link->setText("Staff and alumni — the people on the site");
 
+			build_upload_section();
 			build_assets();
 			build_items();
+		}
+
+		void media_editor_screen::build_upload_section()
+		{
+			add_heading(m_host, "h2", "Add an image");
+
+			add_paragraph(m_host,
+			              "JPEG or PNG, up to 8 MB. The file is renamed after the key you give it, and every "
+			              "camera detail it carries — location, date, camera serial number — is removed before it "
+			              "is stored. Review every photograph of a student before uploading it.");
+
+			// WFileUpload needs JavaScript to upload without a full page
+			// submit, so this control is the one exception to the screen's
+			// otherwise no-JS rule. Said here rather than left to be
+			// discovered: a coach without JavaScript needs the manual
+			// alternative, not a button that silently does nothing.
+			auto* const nojs = add_paragraph(
+			  m_host,
+			  "Adding an image needs JavaScript. Everything else on this screen works without it. Without "
+			  "JavaScript, add the image to media/img/ on the server and add its entry to media/manifest.json "
+			  "by hand — the site will pick it up, and this screen will show it.");
+			nojs->setId("upload-nojs");
+
+			auto* const form_host = m_host->addNew<Wt::WContainerWidget>();
+			form_host->setStyleClass("admin-form");
+
+			auto key_field = add_form_field(form_host, "upload-key", "Key for the new image",
+			                                std::make_unique<Wt::WLineEdit>(), true);
+			auto alt_field = add_form_field(form_host, "upload-alt", "Alt text for the new image",
+			                                std::make_unique<Wt::WLineEdit>(), true);
+
+			// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
+			// through add_form_field's setBuddy() wiring — the <label> is
+			// built by hand instead, pointing at the same id the control is
+			// given below.
+			auto* const file_group = form_host->addNew<Wt::WContainerWidget>();
+			file_group->setStyleClass("field");
+			auto* const file_label = file_group->addNew<Wt::WText>("Image file");
+			file_label->setHtmlTagName("label");
+			file_label->setAttributeValue("for", "upload-file");
+			auto* const file_upload = file_group->addNew<Wt::WFileUpload>();
+			file_upload->setId("upload-file");
+
+			auto* const submit = form_host->addNew<Wt::WPushButton>("Upload");
+			submit->setId("upload-submit");
+			submit->setStyleClass("button button-primary");
+
+			auto* const key_control = key_field.control;
+			auto* const alt_control = alt_field.control;
+
+			// upload() only actually starts an asynchronous upload when
+			// JavaScript is present (canUpload()); without it, the browser's
+			// own form submit has already delivered the file by the time
+			// this click event reaches the server, and upload() is a no-op.
+			// Either way, uploaded() is what fires next.
+			submit->clicked().connect([file_upload] { file_upload->upload(); });
+			file_upload->uploaded().connect(
+			  [this, key_control, alt_control, file_upload] { handle_uploaded(key_control, alt_control, file_upload); });
+		}
+
+		void media_editor_screen::handle_uploaded(Wt::WFormWidget* key_control, Wt::WFormWidget* alt_control,
+		                                          Wt::WFileUpload* file_upload)
+		{
+			if(file_upload->empty())
+			{
+				report("No file was received. Nothing was uploaded.");
+				return;
+			}
+
+			const auto key = key_control->valueText().toUTF8();
+			const auto alt = alt_control->valueText().toUTF8();
+
+			std::ifstream     in{file_upload->spoolFileName(), std::ios::binary};
+			std::stringstream buffer;
+			buffer << in.rdbuf();
+
+			const auto error = accept_upload(m_ctx, key, alt, buffer.str());
+			if(!error.empty())
+			{
+				report(error);
+				return;
+			}
+
+			// Through the file, exactly as apply() re-reads after every other
+			// mutation on this screen: accept_upload already wrote the
+			// manifest, so this reload is what makes the new asset appear in
+			// the list below without a page refresh.
+			const auto loaded = m_ctx.manifest.load();
+			m_document         = loaded.document;
+			m_load_errors      = loaded.errors;
+
+			announce("Uploaded the image for " + trim(key) + ".");
+			build();
 		}
 
 		void media_editor_screen::build_assets()
@@ -506,5 +628,215 @@ namespace admin
 	std::unique_ptr<Wt::WWidget> make_media_editor(const render_context& ctx)
 	{
 		return std::make_unique<media_editor_screen>(ctx);
+	}
+
+	std::string accept_upload(const render_context& ctx, const std::string& asset_key, const std::string& alt_text,
+	                          const std::string& file_bytes)
+	{
+		const auto key = trim(asset_key);
+		if(key.empty())
+		{
+			return "Give the image a key — a short name like robot.tim.hero that the page content refers to.";
+		}
+
+		// Before anything is read or written. An empty alt is refused at
+		// startup by the scan, and requiring it here means the accessibility
+		// gate is never the thing that discovers the problem. Note that
+		// asset_entry::alt_text is NOT NULL and NOT NULL accepts "", so the
+		// column is not this check.
+		const auto description = trim(alt_text);
+		if(description.empty())
+		{
+			return "Every image needs alt text — a sentence describing what is in it, for anyone who cannot see "
+			       "it. An image without it is refused when the site starts.";
+		}
+
+		if(file_bytes.size() > media::max_upload_bytes)
+		{
+			return "That file is larger than 8 MB. Nothing was uploaded.";
+		}
+
+		const auto kind = media::sniff(file_bytes);
+		if(!kind.has_value())
+		{
+			return "That file is not a JPEG or a PNG. The name it was given does not decide this — the contents "
+			       "do.";
+		}
+
+		// strip_metadata, never strip_jpeg or strip_png directly: it sniffs
+		// again internally and dispatches, so type is decided by magic bytes
+		// in exactly one place. It does not itself enforce max_upload_bytes,
+		// which is why the size check above runs first, before anything here
+		// is written.
+		const auto stripped = media::strip_metadata(file_bytes);
+		if(!stripped.error.empty())
+		{
+			// The partial file is never written, so there is nothing to
+			// remove.
+			return stripped.error;
+		}
+
+		const auto filename = media::filename_for(key, *kind);
+		if(!filename.has_value())
+		{
+			// The key slugifies to nothing — empty or entirely punctuation.
+			// filename_for refuses rather than hand back a bare ".png", which
+			// would be a hidden file with no name on disk.
+			return "That key does not produce a usable filename — it needs at least one letter or digit in it.";
+		}
+		const auto relative = std::string{"img/"} + *filename;
+
+		{
+			// A collision check against a FRESH load, before anything is
+			// written. filename_for documents but cannot itself detect this:
+			// two different asset keys can slugify to the same filename
+			// ("robot.tim.hero" and "robot!tim@hero" both give
+			// "robot-tim-hero.png"). Without this check, the second upload
+			// would silently overwrite the first's file on disk, and the
+			// first manifest entry would then render someone else's
+			// photograph — on a site whose images are of students.
+			const auto collision_check = ctx.manifest.load();
+			if(!collision_check.errors.empty())
+			{
+				return "The media manifest could not be read, so the image was not added: " +
+				       collision_check.errors.front();
+			}
+			for(const auto& asset: collision_check.document.assets)
+			{
+				if(asset.path == relative && asset.key != key)
+				{
+					return "The filename generated for \"" + key + "\" (" + relative + ") is already used by \"" +
+					       asset.key + "\". Choose a different key.";
+				}
+			}
+		}
+
+		const auto target = ctx.media_dir / relative;
+
+		std::error_code ec;
+		std::filesystem::create_directories(ctx.media_dir / "img", ec);
+		if(ec)
+		{
+			return "Could not create " + (ctx.media_dir / "img").string() + ": " + ec.message();
+		}
+
+		{
+			// THE FILE FIRST. A manifest entry naming a file that does not
+			// exist fails validation for the WHOLE document, which disables
+			// reconciliation for every category — a broken manifest is a
+			// silently disabled takedown. A file with no entry is harmless
+			// and is reported on the dashboard instead.
+			std::ofstream out{target, std::ios::binary | std::ios::trunc};
+			if(!out)
+			{
+				return "Could not write " + target.string() + ". Nothing was uploaded.";
+			}
+			out.write(stripped.bytes.data(), static_cast<std::streamsize>(stripped.bytes.size()));
+			if(!out)
+			{
+				out.close();
+				std::filesystem::remove(target, ec);
+				return "Could not write " + target.string() + ". Nothing was uploaded.";
+			}
+		}
+
+		// Loaded FRESH, here, rather than reusing collision_check above: the
+		// document handed to save() below must be the whole document as it
+		// exists right now, staff and alumni and every other asset included
+		// — media_editor_screen::apply() follows the same reload-immediately-
+		// before-mutating shape for the same reason. Building a document from
+		// only what this function itself knows about would silently delete
+		// every person on the site.
+		auto loaded = ctx.manifest.load();
+		if(!loaded.errors.empty())
+		{
+			// The file is already on disk at this point and stays there: it
+			// is harmless with no manifest entry naming it, and the orphan
+			// report on the dashboard is what surfaces it.
+			return "The media manifest could not be read, so the image was not added: " + loaded.errors.front();
+		}
+
+		// Replace an existing entry with the same key rather than adding a
+		// second: two assets with one key is a state validate_manifest
+		// accepts and media_db::upsert_asset then resolves arbitrarily.
+		auto&      assets = loaded.document.assets;
+		const auto existing =
+		  std::find_if(assets.begin(), assets.end(), [&key](const asset_entry& e) { return e.key == key; });
+
+		asset_entry entry;
+		entry.key      = key;
+		entry.path     = relative;
+		entry.alt_text = description;
+		if(existing != assets.end())
+		{
+			// Credit is not part of this form; a re-upload through this
+			// screen must not silently blank out a photographer's credit
+			// that was set through the asset row below.
+			entry.credit = existing->credit;
+			*existing    = entry;
+		}
+		else
+		{
+			assets.push_back(entry);
+		}
+
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		if(!result.ok)
+		{
+			// The file stays. Removing it here would be right in the common
+			// case and wrong in the one that matters: if the save refused
+			// because someone else edited the manifest, that edit may
+			// already name this file.
+			std::string joined = "The image file was written, but the manifest was not updated, so it is not on "
+			                     "the site yet. ";
+			for(const auto& error: result.errors)
+			{
+				joined += error + " ";
+			}
+			return joined;
+		}
+
+		return {};
+	}
+
+	std::vector<std::string> find_orphan_files(media_db& db, const std::filesystem::path& media_dir)
+	{
+		std::set<std::string> named;
+		for(const auto& path: db.load_asset_paths())
+		{
+			named.insert(path);
+		}
+
+		std::vector<std::string> orphans;
+		std::error_code          ec;
+		const auto               img = media_dir / "img";
+		if(!std::filesystem::exists(img, ec) || ec)
+		{
+			return orphans;
+		}
+
+		for(const auto& entry: std::filesystem::recursive_directory_iterator{img, ec})
+		{
+			if(ec)
+			{
+				break;
+			}
+			if(!entry.is_regular_file())
+			{
+				continue;
+			}
+			// Relative to the media directory, which is the form
+			// asset_entry stores and therefore the form a coach can match
+			// against.
+			const auto relative = std::filesystem::relative(entry.path(), media_dir, ec).generic_string();
+			if(ec || named.count(relative) != 0)
+			{
+				continue;
+			}
+			orphans.push_back(relative);
+		}
+
+		std::sort(orphans.begin(), orphans.end());
+		return orphans;
 	}
 } // namespace admin

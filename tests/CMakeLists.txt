@@ -391,6 +391,10 @@ add_executable(test_revision_db test_revision_db.cpp
   # media screen and the people screen beneath it; linking one without
   # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -433,6 +437,10 @@ add_executable(test_history_view test_history_view.cpp
   # media screen and the people screen beneath it; linking one without
   # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -472,6 +480,10 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # media screen and the people screen beneath it; linking one without
   # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -524,6 +536,10 @@ add_executable(test_page_editor test_page_editor.cpp
   # media screen and the people screen beneath it; linking one without
   # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -570,6 +586,10 @@ add_executable(test_entity_editors test_entity_editors.cpp
   # media screen and the people screen beneath it; linking one without
   # the others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -604,6 +624,10 @@ add_executable(test_inbox_view test_inbox_view.cpp
   # one without the others is an undefined reference, not a missing
   # screen.
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -639,6 +663,10 @@ catch_discover_tests(test_inbox_view)
 find_package(Threads REQUIRED)
 add_executable(test_media_editor test_media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   # admin_shell.cpp now also routes /admin/media/people into the people
   # screen beneath the media screen; linking one without the other is an
   # undefined reference, not a missing screen.
@@ -677,6 +705,10 @@ catch_discover_tests(test_media_editor)
 add_executable(test_people_editor test_people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp

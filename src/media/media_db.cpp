@@ -243,6 +243,19 @@ std::vector<std::string> media_db::load_album_names()
 	return out;
 }
 
+std::vector<std::string> media_db::load_asset_paths()
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	const auto           results = m_dbo.find<asset_record>().resultList();
+
+	std::vector<std::string> out;
+	for(const auto& r: results)
+	{
+		out.push_back(r->path);
+	}
+	return out;
+}
+
 std::vector<alumni_entry> media_db::load_alumni(bool published_only)
 {
 	Wt::Dbo::Transaction t{m_dbo};

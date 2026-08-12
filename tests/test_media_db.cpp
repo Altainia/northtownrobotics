@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <string>
 
@@ -134,4 +135,27 @@ TEST_CASE("pruning an empty keep list removes everything")
 
 	REQUIRE(db.prune_staff({}) == 1);
 	REQUIRE(db.load_staff(false).empty());
+}
+
+TEST_CASE("load_asset_paths returns every asset's path")
+{
+	// Backs the orphan-file report on the dashboard: a file under img/ that
+	// appears in none of these paths is served by nothing and named by
+	// nothing.
+	media_db db{":memory:"};
+
+	asset_entry first;
+	first.key  = "logo.one";
+	first.path = "img/one.png";
+	db.upsert_asset(first);
+
+	asset_entry second;
+	second.key  = "logo.two";
+	second.path = "img/two.png";
+	db.upsert_asset(second);
+
+	const auto paths = db.load_asset_paths();
+	REQUIRE(paths.size() == 2);
+	CHECK(std::find(paths.begin(), paths.end(), "img/one.png") != paths.end());
+	CHECK(std::find(paths.begin(), paths.end(), "img/two.png") != paths.end());
 }

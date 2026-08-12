@@ -474,9 +474,9 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	// count the way test_entity_editors' equivalent is.
 	const auto header_cells = count_of(html, "<th ") + count_of(html, "<th>");
 	CHECK(header_cells == count_of(html, "scope=\"col\"") + count_of(html, "scope=\"row\""));
-	// Six content counts plus the inbox's unhandled-message count this task
-	// added.
-	CHECK(count_of(html, "scope=\"row\"") == 7);
+	// Six content counts, the inbox's unhandled-message count, and the
+	// orphan-file count Task 13 added.
+	CHECK(count_of(html, "scope=\"row\"") == 8);
 
 	// Both tables are announced by name. A table with no <caption> is read out
 	// only as "table with two columns".
