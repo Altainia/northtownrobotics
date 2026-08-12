@@ -221,6 +221,22 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 		CHECK_FALSE(result.error.empty());
 	}
 
+	SECTION("a segment payload that ends in FF D9 is not mistaken for a real EOI")
+	{
+		// The completeness check used to infer "we saw EOI" from the last two
+		// bytes of the re-emitted output, which can be attacker-controlled
+		// segment payload rather than an actual marker the parser walked
+		// past. This is an SOS segment whose declared length reaches exactly
+		// to EOF and whose last two payload bytes happen to be FF D9 — there
+		// is no real EOI marker anywhere in this file, and no scan data
+		// either, since the "payload" IS the length field plus two bytes
+		// that only look like EOI.
+		std::string spoofed{"\xFF\xD8", 2};
+		spoofed += std::string{"\xFF\xDA\x00\x04\xFF\xD9", 6};
+		const auto result = media::strip_jpeg(spoofed);
+		CHECK_FALSE(result.error.empty());
+	}
+
 	SECTION("a segment length below the two bytes it counts itself")
 	{
 		std::string hostile{"\xFF\xD8", 2};
@@ -228,6 +244,23 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 		hostile += "data";
 		const auto result = media::strip_jpeg(hostile);
 		CHECK_FALSE(result.error.empty());
+
+		// The APP1 fixture above takes the fall-through path, where the very
+		// next iteration's "at(pos) != 0xFF" marker check happens to catch a
+		// too-small length as a side effect (its high byte is always 0x00,
+		// which is never 0xFF). The SOS branch has no such safety net: it
+		// commits to saw_scan and `continue`s immediately, before any
+		// next-iteration marker check runs, so an impossible length there is
+		// caught only by the length<2 guard itself. SOI, then FF DA with a
+		// declared length of 0 — impossible, since the length field must
+		// count at least its own 2 bytes — then plausible entropy data, then
+		// a real EOI.
+		std::string sos_hostile{"\xFF\xD8", 2};
+		sos_hostile += std::string{"\xFF\xDA\x00\x00", 4}; // length 0: impossible
+		sos_hostile += "entropy data here";
+		sos_hostile += std::string{"\xFF\xD9", 2};
+		const auto sos_result = media::strip_jpeg(sos_hostile);
+		CHECK_FALSE(sos_result.error.empty());
 	}
 
 	SECTION("no scan at all")

@@ -120,6 +120,7 @@ namespace media
 		std::string out{"\xFF\xD8", 2};
 		std::size_t pos      = 2; // past SOI
 		bool        saw_scan = false;
+		bool        saw_eoi  = false;
 
 		while(pos < input.size())
 		{
@@ -143,6 +144,7 @@ namespace media
 			if(marker == 0xD9) // EOI
 			{
 				out += std::string{"\xFF\xD9", 2};
+				saw_eoi = true;
 				// Anything after EOI is trailing junk — a favourite place to
 				// hide a payload — and is discarded with everything else.
 				break;
@@ -208,7 +210,7 @@ namespace media
 		{
 			return {{}, "That file has no image data in it and was not uploaded."};
 		}
-		if(out.size() < 2 || out.compare(out.size() - 2, 2, std::string{"\xFF\xD9", 2}) != 0)
+		if(!saw_eoi)
 		{
 			// A file that ran out before EOI. Refuse rather than close it
 			// ourselves: an image we had to repair is an image we do not
