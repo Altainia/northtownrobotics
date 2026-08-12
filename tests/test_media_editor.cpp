@@ -783,3 +783,194 @@ TEST_CASE("a failed file write leaves no manifest entry behind, even with a stal
 	buffer << in.rdbuf();
 	CHECK(buffer.str() == "stale content from an unrelated earlier file");
 }
+
+// ── Review findings (round 2) ───────────────────────────────────────────
+
+// Closes two mutants the collision-check test above cannot: changing
+// `asset.key != key` to always compare true (refusing every re-upload, not
+// only a genuine collision), and deleting the add-or-replace branch
+// entirely so a same-key upload always push_back's a duplicate — the exact
+// state the code's own comment says validate_manifest accepts and
+// media_db::upsert_asset then resolves arbitrarily.
+TEST_CASE("re-uploading under the same key replaces the entry rather than duplicating it, and keeps its credit",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-reupload"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+
+	const auto first = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	CHECK(first.empty());
+
+	// A credit set through the asset row this upload form does not edit —
+	// exactly as a coach would after the first upload landed.
+	auto with_credit = fixture.manifest.load();
+	REQUIRE(with_credit.errors.empty());
+	REQUIRE(with_credit.document.assets.size() == 1);
+	with_credit.document.assets[0].credit = "A parent photographer";
+	REQUIRE(fixture.manifest.save(with_credit.document, with_credit.on_disk_text).ok);
+
+	// Re-uploading under the SAME key is not a collision — it is the same
+	// asset being replaced — so this must be accepted, leave exactly one
+	// entry, and not silently blank the credit this form never touches.
+	const auto second = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field, cropped", png_with_exif());
+	CHECK(second.empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
+	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field, cropped");
+	CHECK(reloaded.document.assets[0].credit == "A parent photographer");
+}
+
+// Every other [upload] case seeds an empty document, so none of them can
+// tell a correct load-mutate-save from accept_upload quietly building a
+// document out of only what it itself knows about — the screen's own path
+// has an equivalent test ("editing an asset does not touch staff or alumni
+// entries"); this one is the same contract for accept_upload.
+TEST_CASE("an upload sends back the whole manifest document, not just the asset it adds", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-preserves-people"};
+	fixture.write_media_file("img/logo.png");
+
+	media::manifest_document seeded;
+
+	asset_entry existing_asset;
+	existing_asset.key      = "logo.site";
+	existing_asset.path     = "img/logo.png";
+	existing_asset.alt_text = "The team logo";
+	seeded.assets.push_back(existing_asset);
+
+	staff_entry coach;
+	coach.name      = "A Coach";
+	coach.role      = "Lead mentor";
+	coach.email     = "coach@example.org";
+	coach.ordinal   = 1;
+	coach.published = true;
+	seeded.staff.push_back(coach);
+
+	alumni_entry grad;
+	grad.name      = "A Graduate";
+	grad.grad_year = 2020;
+	grad.team_role = "Captain";
+	grad.published = true;
+	seeded.alumni.push_back(grad);
+
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	seeded.media_items.push_back(item);
+
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+	REQUIRE(fixture.media.load_staff(false).size() == 1);
+	REQUIRE(fixture.media.load_alumni(false).size() == 1);
+
+	auto       ctx      = fixture.context();
+	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	CHECK(rejected.empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	REQUIRE(reloaded.document.alumni.size() == 1);
+	REQUIRE(reloaded.document.media_items.size() == 1);
+	CHECK(reloaded.document.staff[0].name == "A Coach");
+	CHECK(reloaded.document.alumni[0].name == "A Graduate");
+	CHECK(reloaded.document.media_items[0].asset_key == "logo.site");
+	// The pre-existing asset survives alongside the one this upload added.
+	CHECK(reloaded.document.assets.size() == 2);
+
+	// And derived back into the database by the same rescan that would have
+	// pruned them had the document sent to save() been built from only
+	// what accept_upload itself knows about.
+	CHECK(fixture.media.load_staff(false).size() == 1);
+	CHECK(fixture.media.load_alumni(false).size() == 1);
+}
+
+// find_orphan_files itself, beyond the single-orphan case above: a NAMED
+// file must not be reported, and a media directory that does not exist at
+// all (not merely an empty img/) must not crash or throw.
+TEST_CASE("find_orphan_files excludes a file a manifest entry names, and is safe with no media directory",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-orphan-mixed"};
+	fixture.write_media_file("img/logo.png");
+	fixture.write_media_file("img/stray.png");
+
+	media::manifest_document document;
+	asset_entry               asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = "The team logo";
+	document.assets.push_back(asset);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	const auto orphans = admin::find_orphan_files(fixture.media, fixture.media_root);
+	REQUIRE(orphans.size() == 1);
+	CHECK(orphans[0] == "img/stray.png");
+
+	const auto missing_dir = fixture.media_root / "does-not-exist-at-all";
+	CHECK(admin::find_orphan_files(fixture.media, missing_dir).empty());
+}
+
+// Finding 1: WFileUpload renders a <form> wrapping the real <input
+// type=file> under Ajax, and that <form>'s own id is the widget's id — a
+// for="upload-file" pointing at it resolves to a non-labelable element, so
+// the input would have no accessible name at all in the one mode uploading
+// actually works. This pins the fix: the label WRAPS the control, so the
+// association is implicit and holds regardless of what WFileUpload renders
+// its <input> inside of.
+TEST_CASE("the upload file control is nested inside its own label, not pointed at by a for=",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-label"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	// Every <label>...</label> block on the screen — there are several,
+	// from add_form_field's setBuddy() wiring on the other fields — so the
+	// one that matters is found by content, not by position.
+	std::vector<std::string> label_blocks;
+	std::size_t              pos = 0;
+	while(true)
+	{
+		const auto start = html.find("<label", pos);
+		if(start == std::string::npos)
+		{
+			break;
+		}
+		const auto end = html.find("</label>", start);
+		REQUIRE(end != std::string::npos);
+		label_blocks.push_back(html.substr(start, end - start));
+		pos = end + 8;
+	}
+
+	const auto file_label =
+	  std::find_if(label_blocks.begin(), label_blocks.end(),
+	               [](const std::string& block) { return block.find("upload-file") != std::string::npos; });
+	REQUIRE(file_label != label_blocks.end());
+
+	CHECK(file_label->find("Image file") != std::string::npos);
+	CHECK(file_label->find("type=\"file\"") != std::string::npos);
+	// No for= on this label: the association is by nesting, not by id.
+	CHECK(file_label->find(" for=") == std::string::npos);
+}

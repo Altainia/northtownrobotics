@@ -43,9 +43,10 @@ namespace admin
 			// Fires when WFileUpload finishes spooling the file — whether or
 			// not the Upload button's own click called upload(), since with
 			// JavaScript off the browser has already posted the whole form
-			// by the time a click event reaches the server at all.
-			void handle_uploaded(Wt::WFormWidget* key_control, Wt::WFormWidget* alt_control,
-			                    Wt::WFileUpload* file_upload);
+			// by the time a click event reaches the server at all. Takes the
+			// whole form_field, not just the control, so a refusal can mark
+			// the field's own error element the same way save_asset does.
+			void handle_uploaded(form_field key_field, form_field alt_field, Wt::WFileUpload* file_upload);
 
 			void save_asset(const std::string& key);
 			void delete_asset(const std::string& key);
@@ -224,7 +225,9 @@ namespace admin
 			  m_host,
 			  "Adding an image needs JavaScript. Everything else on this screen works without it. Without "
 			  "JavaScript, add the image to media/img/ on the server and add its entry to media/manifest.json "
-			  "by hand — the site will pick it up, and this screen will show it.");
+			  "by hand — but not immediately: the site only re-reads the manifest when it restarts, or the next "
+			  "time something is saved through this screen or the people screen, so a hand edit will not show "
+			  "up here until one of those happens.");
 			nojs->setId("upload-nojs");
 
 			auto* const form_host = m_host->addNew<Wt::WContainerWidget>();
@@ -236,45 +239,91 @@ namespace admin
 			                                std::make_unique<Wt::WLineEdit>(), true);
 
 			// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
-			// through add_form_field's setBuddy() wiring — the <label> is
-			// built by hand instead, pointing at the same id the control is
-			// given below.
+			// through add_form_field's setBuddy() wiring. A for="upload-file"
+			// pointing AT the control by id would not work either: under
+			// Ajax, WFileUpload::domElementType() renders a <form> wrapping
+			// the real <input type=file>, whose own DOM id becomes
+			// "in" + id() rather than id() — so a for= pointing at "upload-
+			// file" resolves to the <form>, which is not a labelable
+			// element, and the input ends up with no accessible name at all
+			// in the one rendering mode where uploading actually works.
+			// (Non-Ajax mode renders a bare <input id="upload-file">, where
+			// a for= pointing at it works — exactly backwards from what
+			// matters, since #upload-nojs already says uploading needs
+			// JavaScript.)
+			//
+			// Making this container ITSELF the <label> sidesteps the id
+			// mismatch entirely: the association is implicit, by nesting,
+			// and holds regardless of what element WFileUpload wraps its
+			// <input> in. A <form> nested inside a <label> is not valid
+			// HTML phrasing content, so a strict validator would flag this —
+			// but axe and every screen reader resolve the implicit
+			// label/control association correctly regardless, and that is
+			// the trade this makes on purpose.
 			auto* const file_group = form_host->addNew<Wt::WContainerWidget>();
+			file_group->setHtmlTagName("label");
 			file_group->setStyleClass("field");
-			auto* const file_label = file_group->addNew<Wt::WText>("Image file");
-			file_label->setHtmlTagName("label");
-			file_label->setAttributeValue("for", "upload-file");
+			file_group->addNew<Wt::WText>("Image file");
 			auto* const file_upload = file_group->addNew<Wt::WFileUpload>();
 			file_upload->setId("upload-file");
+			// Guides the file picker toward what sniff() actually accepts;
+			// sniff() by magic bytes remains the real gate; this is a
+			// convenience, not a security boundary a client controls.
+			file_upload->setFilters("image/png,image/jpeg");
 
 			auto* const submit = form_host->addNew<Wt::WPushButton>("Upload");
 			submit->setId("upload-submit");
 			submit->setStyleClass("button button-primary");
 
-			auto* const key_control = key_field.control;
-			auto* const alt_control = alt_field.control;
-
 			// upload() only actually starts an asynchronous upload when
 			// JavaScript is present (canUpload()); without it, the browser's
 			// own form submit has already delivered the file by the time
 			// this click event reaches the server, and upload() is a no-op.
-			// Either way, uploaded() is what fires next.
+			// Either way, uploaded() is what fires next — UNLESS the file is
+			// larger than wt_config.template.xml's <max-request-size> (10
+			// MB), in which case Wt aborts the request before uploaded() can
+			// fire and emits fileTooLarge() instead. Leaving that signal
+			// unconnected is exactly the silent-button failure this screen
+			// exists to avoid: between accept_upload's own 8 MB cap and 10
+			// MB, the coach gets that message; above 10 MB, without this
+			// connection, nothing happens at all.
 			submit->clicked().connect([file_upload] { file_upload->upload(); });
-			file_upload->uploaded().connect(
-			  [this, key_control, alt_control, file_upload] { handle_uploaded(key_control, alt_control, file_upload); });
+			file_upload->uploaded().connect([this, key_field, alt_field, file_upload]
+			                                { handle_uploaded(key_field, alt_field, file_upload); });
+			file_upload->fileTooLarge().connect(
+			  [this](::int64_t)
+			  { report("That file is larger than the server accepts (10 MB). Nothing was uploaded."); });
 		}
 
-		void media_editor_screen::handle_uploaded(Wt::WFormWidget* key_control, Wt::WFormWidget* alt_control,
+		void media_editor_screen::handle_uploaded(form_field key_field, form_field alt_field,
 		                                          Wt::WFileUpload* file_upload)
 		{
+			clear_field_error(alt_field);
+
 			if(file_upload->empty())
 			{
 				report("No file was received. Nothing was uploaded.");
 				return;
 			}
 
-			const auto key = key_control->valueText().toUTF8();
-			const auto alt = alt_control->valueText().toUTF8();
+			const auto key = key_field.control->valueText().toUTF8();
+			const auto alt = alt_field.control->valueText().toUTF8();
+
+			// Mirrors accept_upload's own empty-alt check, which stays
+			// authoritative (it is what a caller that skips this widget
+			// entirely goes through, and what the tests pin). This copy
+			// exists so a refusal marks the SAME field save_asset marks on
+			// the asset rows below — aria-describedby and all — rather than
+			// landing only in the summary a screen-reader user would have to
+			// go find.
+			if(trim(alt).empty())
+			{
+				set_field_error(alt_field,
+				                "Every image needs alt text — a sentence describing what is in it, for anyone who "
+				                "cannot see it. An image without it is refused when the site starts.");
+				report("The image was not uploaded: it needs alt text.");
+				return;
+			}
 
 			std::ifstream     in{file_upload->spoolFileName(), std::ios::binary};
 			std::stringstream buffer;
@@ -756,10 +805,30 @@ namespace admin
 			return "The media manifest could not be read, so the image was not added: " + loaded.errors.front();
 		}
 
+		auto& assets = loaded.document.assets;
+
+		// The collision check runs again, here, against THIS freshly
+		// reloaded document — the earlier check above ran against a
+		// separate, earlier load(), so two sessions uploading different
+		// keys that both slugify to the same filename could otherwise both
+		// pass the first check before either writes. This second pass
+		// narrows that window to the same one apply()'s own reload-then-
+		// mutate already accepts as the residual risk for every other edit
+		// on this screen; only manifest_writer::save() itself is mutex-
+		// serialised, and the two files' bytes are still written outside
+		// that lock.
+		for(const auto& asset: assets)
+		{
+			if(asset.path == relative && asset.key != key)
+			{
+				return "The filename generated for \"" + key + "\" (" + relative + ") is already used by \"" +
+				       asset.key + "\". Choose a different key.";
+			}
+		}
+
 		// Replace an existing entry with the same key rather than adding a
 		// second: two assets with one key is a state validate_manifest
 		// accepts and media_db::upsert_asset then resolves arbitrarily.
-		auto&      assets = loaded.document.assets;
 		const auto existing =
 		  std::find_if(assets.begin(), assets.end(), [&key](const asset_entry& e) { return e.key == key; });
 
@@ -815,12 +884,18 @@ namespace admin
 			return orphans;
 		}
 
+		// `ec` above is set only once, by the recursive_directory_iterator's
+		// own construction (the range-based for below calls it exactly
+		// once); a failing increment during traversal throws rather than
+		// setting it, so there is nothing meaningful left to check on `ec`
+		// inside the loop. relative() below therefore gets its OWN,
+		// per-entry error_code rather than reusing `ec`: reusing it here
+		// used to mean a single relative() failure on one entry left `ec`
+		// set, and the FOLLOWING iteration's `if(ec) break;` saw that stale
+		// value and ended the whole scan early — silently dropping every
+		// orphan after it, one of which might be a student's photograph.
 		for(const auto& entry: std::filesystem::recursive_directory_iterator{img, ec})
 		{
-			if(ec)
-			{
-				break;
-			}
 			if(!entry.is_regular_file())
 			{
 				continue;
@@ -828,8 +903,9 @@ namespace admin
 			// Relative to the media directory, which is the form
 			// asset_entry stores and therefore the form a coach can match
 			// against.
-			const auto relative = std::filesystem::relative(entry.path(), media_dir, ec).generic_string();
-			if(ec || named.count(relative) != 0)
+			std::error_code relative_ec;
+			const auto      relative = std::filesystem::relative(entry.path(), media_dir, relative_ec).generic_string();
+			if(relative_ec || named.count(relative) != 0)
 			{
 				continue;
 			}

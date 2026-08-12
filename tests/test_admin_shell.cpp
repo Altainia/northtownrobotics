@@ -301,6 +301,38 @@ TEST_CASE("the dashboard counts what the site holds and what it is still missing
 	CHECK(text_of(*screen, "dashboard-unresolved").find("robot.tim-2020.hero") != std::string::npos);
 }
 
+// The dashboard's own wiring of find_orphan_files — the report's caller,
+// not find_orphan_files itself (test_media_editor.cpp already covers the
+// function directly). Pins the count row and the paragraph naming the
+// orphan, and that a file a manifest entry DOES name is not listed as one.
+TEST_CASE("the dashboard reports image files that no manifest entry names")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/logo.png");
+	fixture.write_media_file("img/stray.png");
+
+	media::manifest_document document;
+	asset_entry               asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = "The team logo";
+	document.assets.push_back(asset);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(text_of(*screen, "count-orphans") == "1");
+	const auto orphan_text = text_of(*screen, "dashboard-orphans");
+	CHECK(orphan_text.find("img/stray.png") != std::string::npos);
+	// The named asset's own file must not appear as an orphan.
+	CHECK(orphan_text.find("img/logo.png") == std::string::npos);
+}
+
 TEST_CASE("the dashboard's export button writes fixtures under the app root")
 {
 	Wt::Test::WTestEnvironment env;
