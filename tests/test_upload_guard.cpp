@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "media/upload_guard.hpp"
@@ -504,5 +505,106 @@ TEST_CASE("stripping refuses malformed and adversarial PNGs", "[upload_guard][pn
 		CHECK_FALSE(media::strip_png("").error.empty());
 		CHECK_FALSE(media::strip_png("plain text").error.empty());
 		CHECK_FALSE(media::strip_png(std::string(1000, '\x00')).error.empty());
+	}
+}
+
+TEST_CASE("strip_png is safe to call from several threads at once", "[upload_guard][png][concurrency]")
+{
+	// Wt serves sessions from a thread pool: two coaches uploading at the same
+	// moment is the ordinary case, not an edge case. crc32_png's lazily-built
+	// table used to be a non-atomic `static bool built` guarding a
+	// `static uint32_t table[256]` — a thread could observe `built == true`
+	// against a table another thread had only partially written, compute a
+	// wrong CRC from it, and refuse a perfectly good photograph as "damaged".
+	// That race is invisible single-threaded; it needs several threads
+	// hammering strip_png on a shared, valid PNG at once, under TSan, to be
+	// caught at all.
+	png_builder builder;
+	builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+	builder.chunk("IDAT", "compressed image data");
+	builder.chunk("IEND", "");
+
+	constexpr int             thread_count = 8;
+	std::vector<std::thread>  threads;
+	std::vector<int>          succeeded(thread_count, 0);
+	for(int i = 0; i < thread_count; ++i)
+	{
+		threads.emplace_back(
+		  [&builder, &succeeded, i]
+		  {
+			  const auto result = media::strip_png(builder.bytes);
+			  succeeded[static_cast<std::size_t>(i)] = result.error.empty() ? 1 : 0;
+		  });
+	}
+	for(auto& t: threads)
+	{
+		t.join();
+	}
+	for(const int result_ok: succeeded)
+	{
+		CHECK(result_ok == 1);
+	}
+}
+
+TEST_CASE("strip_metadata sniffs, then dispatches, and refuses whatever is neither PNG nor JPEG",
+          "[upload_guard][dispatch]")
+{
+	SECTION("a PNG routes to strip_png")
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("eXIf", "GPSLatitude 41.8781 GPSLongitude -87.6298");
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+
+		const auto result = media::strip_metadata(builder.bytes);
+		REQUIRE(result.error.empty());
+		CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+		CHECK(result.bytes.substr(0, 8) == std::string{"\x89PNG\r\n\x1a\n", 8});
+	}
+
+	SECTION("a JPEG routes to strip_jpeg")
+	{
+		jpeg_builder builder;
+		builder.segment(0xE1, std::string{"Exif\0\0", 6} + "GPSLatitude 41.8781 GPSLongitude -87.6298");
+		builder.segment(0xDB, std::string(64, '\x10'));
+		builder.segment(0xC0, std::string(15, '\x08'));
+		builder.segment(0xC4, std::string(20, '\x00'));
+		builder.scan("entropy coded scan data");
+
+		const auto result = media::strip_metadata(builder.bytes);
+		REQUIRE(result.error.empty());
+		CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+		CHECK(result.bytes.substr(0, 2) == std::string{"\xFF\xD8", 2});
+	}
+
+	// Each of these is refused with the message naming the rule: the contents
+	// decide the type, never the name it was given.
+	SECTION("an SVG is refused")
+	{
+		const auto result = media::strip_metadata("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>");
+		CHECK_FALSE(result.error.empty());
+		CHECK(contains(result.error, "does not decide this"));
+	}
+
+	SECTION("a GIF is refused")
+	{
+		const auto result = media::strip_metadata("GIF89a...");
+		CHECK_FALSE(result.error.empty());
+		CHECK(contains(result.error, "does not decide this"));
+	}
+
+	SECTION("plain text is refused")
+	{
+		const auto result = media::strip_metadata("plain text");
+		CHECK_FALSE(result.error.empty());
+		CHECK(contains(result.error, "does not decide this"));
+	}
+
+	SECTION("empty input is refused")
+	{
+		const auto result = media::strip_metadata("");
+		CHECK_FALSE(result.error.empty());
+		CHECK(contains(result.error, "does not decide this"));
 	}
 }

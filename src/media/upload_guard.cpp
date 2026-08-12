@@ -1,5 +1,6 @@
 #include "upload_guard.hpp"
 
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -225,10 +226,21 @@ namespace media
 	{
 		std::uint32_t crc32_png(const char* data, std::size_t size)
 		{
-			static std::uint32_t table[256];
-			static bool          built = false;
-			if(!built)
+			// Wt serves sessions from a thread pool, so two coaches uploading
+			// at the same time is the ordinary case, not an edge case. A
+			// `static bool built` guarding a `static uint32_t table[256]` is a
+			// non-atomic check-then-set: one thread can observe `built == true`
+			// against a table another thread has only partially written,
+			// compute a wrong CRC from it, and refuse a perfectly good
+			// photograph as "damaged" — quietly, with no crash to point at it.
+			// A function-local `static const` initialised by an
+			// immediately-invoked lambda is a magic static: the standard
+			// guarantees its initialisation is thread-safe and happens
+			// exactly once, which removes the flag entirely rather than
+			// trying to guard it.
+			static const std::array<std::uint32_t, 256> table = []
 			{
+				std::array<std::uint32_t, 256> built{};
 				for(std::uint32_t n = 0; n < 256; ++n)
 				{
 					std::uint32_t c = n;
@@ -236,10 +248,10 @@ namespace media
 					{
 						c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
 					}
-					table[n] = c;
+					built[n] = c;
 				}
-				built = true;
-			}
+				return built;
+			}();
 
 			std::uint32_t crc = 0xFFFFFFFFu;
 			for(std::size_t i = 0; i < size; ++i)
@@ -298,8 +310,14 @@ namespace media
 				return {{}, "That PNG's internal lengths do not add up and was not uploaded."};
 			}
 
+			// Cast before adding: length is uint32_t, and 4 + length or
+			// 8 + length + 4 done in uint32_t arithmetic wraps at
+			// length >= 0xFFFFFFF8, at a different threshold for body_size
+			// than for the copy below, so the CRC'd range and the copied
+			// range would silently disagree. Unreachable against the 8 MiB
+			// upload cap, but casting removes the class of bug for nothing.
 			const std::size_t      body_start = pos + 4; // type, then data
-			const std::size_t      body_size  = 4 + length;
+			const std::size_t      body_size  = 4 + static_cast<std::size_t>(length);
 			const std::string_view type       = input.substr(body_start, 4);
 			const std::size_t      crc_at     = body_start + body_size;
 
@@ -327,7 +345,7 @@ namespace media
 
 			if(is_image_critical_png_chunk(type))
 			{
-				out += input.substr(pos, 8 + length + 4);
+				out += input.substr(pos, 8 + static_cast<std::size_t>(length) + 4);
 			}
 
 			pos = crc_at + 4;

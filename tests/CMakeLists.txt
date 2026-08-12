@@ -726,9 +726,12 @@ catch_discover_tests(test_manifest_writer)
 
 # test_upload_guard — sniffing, the size cap, and metadata stripping. This
 # parses untrusted binary; per the spec it is the most important test group in
-# the sub-project.
+# the sub-project. Threads::Threads is needed for the concurrent-CRC-table
+# regression test — Wt serves sessions from a thread pool, so several coaches
+# calling strip_png at once is the ordinary case this guards against, not an
+# edge case.
 add_executable(test_upload_guard test_upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp)
 target_include_directories(test_upload_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain)
+target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
 catch_discover_tests(test_upload_guard)
