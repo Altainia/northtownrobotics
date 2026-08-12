@@ -26,17 +26,25 @@ namespace
 
 TEST_CASE("every role picker names the person it changes")
 {
-	// A real regression axe caught during sub-project 2 review (see
+	// Commit 7bc5425 fixed two axe-found violations in the same pass (see
 	// docs/known-issues.md): a roster of fifteen accounts renders fifteen
 	// <select> elements all announced identically as "Role" to a screen
-	// reader, which cannot tell them apart. Until now the only thing pinning
-	// the per-row aria-label was a full Playwright run.
+	// reader, which cannot tell them apart; and this widget's own "Accounts"
+	// heading was an <h3> with nothing above it at an <h2> (members_gate's
+	// own heading is always empty in production — see the comment on
+	// members_section.cpp's sibling "Sign-in methods" heading, which the same
+	// commit fixed for the same reason). Until now the only thing pinning
+	// either fix was a full Playwright run.
 	//
-	// Asserted per-row on two distinctly-named accounts rather than with a
-	// single find() on the whole document: a single-user test would pass
-	// against a shared, non-per-row label just as easily as against the real
-	// fix, and this branch has already caught tests satisfied by the wrong
-	// part of a rendered page.
+	// The aria-label is asserted per-row on two distinctly-named accounts
+	// rather than with a single find() on the whole document: a single-user
+	// test would pass against a shared, non-per-row label just as easily as
+	// against the real fix, and this branch has already caught tests
+	// satisfied by the wrong part of a rendered page. This render already
+	// includes the "Accounts" heading — the acting session holds
+	// manage_users, which is what makes the role/aria-label assertions below
+	// possible in the first place — so the heading check rides along rather
+	// than needing a fixture of its own.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
@@ -63,4 +71,12 @@ TEST_CASE("every role picker names the person it changes")
 
 	CHECK(html.find("aria-label=\"Role for first.member\"") != std::string::npos);
 	CHECK(html.find("aria-label=\"Role for second.member\"") != std::string::npos);
+
+	// The other half of 7bc5425: "Accounts" is an <h2>, and — same reasoning
+	// as members_section.cpp's equivalent check — presence alone would be
+	// satisfied by a regression that added an h2 elsewhere while this
+	// widget's own heading stayed broken, so absence of any <h3> is asserted
+	// too.
+	CHECK(html.find("<h2") != std::string::npos);
+	CHECK(html.find("<h3") == std::string::npos);
 }
