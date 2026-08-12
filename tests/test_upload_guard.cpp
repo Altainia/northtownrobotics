@@ -310,3 +310,199 @@ TEST_CASE("stripping refuses malformed and adversarial JPEGs", "[upload_guard][j
 		CHECK_FALSE(media::strip_jpeg(std::string(1000, '\xFF')).error.empty());
 	}
 }
+
+namespace
+{
+	// The CRC-32 PNG uses, so a test can build chunks a strict parser accepts.
+	std::uint32_t png_crc(const std::string& type_and_data)
+	{
+		static std::uint32_t table[256];
+		static bool          built = false;
+		if(!built)
+		{
+			for(std::uint32_t n = 0; n < 256; ++n)
+			{
+				std::uint32_t c = n;
+				for(int k = 0; k < 8; ++k)
+				{
+					c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+				}
+				table[n] = c;
+			}
+			built = true;
+		}
+
+		std::uint32_t crc = 0xFFFFFFFFu;
+		for(const unsigned char byte: type_and_data)
+		{
+			crc = table[(crc ^ byte) & 0xFF] ^ (crc >> 8);
+		}
+		return crc ^ 0xFFFFFFFFu;
+	}
+
+	std::string be32(std::uint32_t value)
+	{
+		std::string out(4, '\0');
+		out[0] = static_cast<char>((value >> 24) & 0xFF);
+		out[1] = static_cast<char>((value >> 16) & 0xFF);
+		out[2] = static_cast<char>((value >> 8) & 0xFF);
+		out[3] = static_cast<char>(value & 0xFF);
+		return out;
+	}
+
+	std::string png_chunk(const std::string& type, const std::string& data)
+	{
+		const auto body = type + data;
+		return be32(static_cast<std::uint32_t>(data.size())) + body + be32(png_crc(body));
+	}
+
+	struct png_builder
+	{
+		std::string bytes{"\x89PNG\r\n\x1a\n", 8};
+
+		png_builder& chunk(const std::string& type, const std::string& data)
+		{
+			bytes += png_chunk(type, data);
+			return *this;
+		}
+	};
+} // namespace
+
+TEST_CASE("stripping a PNG drops text and Exif chunks and keeps the image", "[upload_guard][png]")
+{
+	png_builder builder;
+	builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+	builder.chunk("eXIf", "GPSLatitude 41.8781 GPSLongitude -87.6298");
+	builder.chunk("tEXt", std::string{"Software\0Some Phone Camera 12.3", 31});
+	builder.chunk("tIME", std::string{"\x07\xE9\x08\x0A\x0C\x00\x00", 7});
+	builder.chunk("PLTE", std::string(3, '\x00'));
+	builder.chunk("tRNS", std::string(1, '\x00'));
+	builder.chunk("IDAT", "compressed image data");
+	builder.chunk("IEND", "");
+
+	const auto result = media::strip_png(builder.bytes);
+	REQUIRE(result.error.empty());
+
+	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+	CHECK_FALSE(contains(result.bytes, "eXIf"));
+	CHECK_FALSE(contains(result.bytes, "Some Phone Camera"));
+	CHECK_FALSE(contains(result.bytes, "tEXt"));
+	CHECK_FALSE(contains(result.bytes, "tIME"));
+
+	CHECK(result.bytes.substr(0, 8) == std::string{"\x89PNG\r\n\x1a\n", 8});
+	CHECK(contains(result.bytes, "IHDR"));
+	CHECK(contains(result.bytes, "PLTE"));
+	CHECK(contains(result.bytes, "IDAT"));
+	CHECK(contains(result.bytes, "compressed image data"));
+	CHECK(contains(result.bytes, "IEND"));
+	// tRNS carries transparency for palette images, not metadata: dropping it
+	// visibly changes the picture, so it is image-critical by the same rule
+	// that keeps DRI in a JPEG.
+	CHECK(contains(result.bytes, "tRNS"));
+	CHECK(result.bytes.size() < builder.bytes.size());
+}
+
+TEST_CASE("multiple IDAT chunks all survive and stay in order", "[upload_guard][png]")
+{
+	// Real encoders split image data across many IDATs. Keeping only the first
+	// produces a file that decodes to a truncated image rather than failing —
+	// the worst kind of wrong.
+	png_builder builder;
+	builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+	builder.chunk("IDAT", "first part ");
+	builder.chunk("tEXt", std::string{"Comment\0dropped", 15});
+	builder.chunk("IDAT", "second part");
+	builder.chunk("IEND", "");
+
+	const auto result = media::strip_png(builder.bytes);
+	REQUIRE(result.error.empty());
+	CHECK(contains(result.bytes, "first part "));
+	CHECK(contains(result.bytes, "second part"));
+	CHECK(result.bytes.find("first part ") < result.bytes.find("second part"));
+	CHECK_FALSE(contains(result.bytes, "dropped"));
+}
+
+TEST_CASE("stripping refuses malformed and adversarial PNGs", "[upload_guard][png]")
+{
+	png_builder valid;
+	valid.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+	valid.chunk("IDAT", "compressed image data");
+	valid.chunk("IEND", "");
+
+	SECTION("truncated at every length")
+	{
+		// Every prefix short of the whole file is incomplete, so every one
+		// must be refused — unlike JPEG, where a prefix ending at EOI is
+		// legitimately complete.
+		//
+		// Deliberately NOT std::string_view{valid.bytes}.substr(0, length):
+		// that keeps the full buffer alive behind every prefix, so a
+		// one-byte overread past `length` reads valid data that is still
+		// there — neither ASan nor libstdc++'s bounds assertions see
+		// anything wrong. Each prefix is instead copied into its own heap
+		// allocation sized exactly to its length, so an overread lands past
+		// a real heap boundary.
+		for(std::size_t length = 1; length < valid.bytes.size(); ++length)
+		{
+			const std::vector<char> buffer(valid.bytes.begin(), valid.bytes.begin() + static_cast<long>(length));
+			const auto result = media::strip_png(std::string_view{buffer.data(), buffer.size()});
+			CHECK_FALSE(result.error.empty());
+		}
+	}
+
+	SECTION("a chunk length claiming more than the file holds")
+	{
+		std::string hostile{"\x89PNG\r\n\x1a\n", 8};
+		hostile += be32(0xFFFFFFF0u) + "IDAT" + "short";
+		CHECK_FALSE(media::strip_png(hostile).error.empty());
+	}
+
+	SECTION("a chunk whose CRC does not match its contents")
+	{
+		std::string corrupt{"\x89PNG\r\n\x1a\n", 8};
+		corrupt += png_chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		// A valid IDAT whose data is then altered, leaving the CRC stale.
+		auto idat = png_chunk("IDAT", "compressed image data");
+		idat[idat.size() - 5] = static_cast<char>(idat[idat.size() - 5] ^ 0xFF);
+		corrupt += idat;
+		corrupt += png_chunk("IEND", "");
+		// Verified, not recomputed. Copying a chunk with a stale CRC would
+		// produce a file every decoder rejects, discovered by a visitor
+		// rather than at upload.
+		CHECK_FALSE(media::strip_png(corrupt).error.empty());
+	}
+
+	SECTION("no IHDR")
+	{
+		std::string headerless{"\x89PNG\r\n\x1a\n", 8};
+		headerless += png_chunk("IDAT", "data");
+		headerless += png_chunk("IEND", "");
+		CHECK_FALSE(media::strip_png(headerless).error.empty());
+	}
+
+	SECTION("no IDAT")
+	{
+		std::string imageless{"\x89PNG\r\n\x1a\n", 8};
+		imageless += png_chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		imageless += png_chunk("IEND", "");
+		CHECK_FALSE(media::strip_png(imageless).error.empty());
+	}
+
+	SECTION("trailing bytes after IEND")
+	{
+		// A favourite place to hide a payload. Dropped with everything else,
+		// and the file is still accepted, because the image itself is intact.
+		auto padded = valid.bytes;
+		padded += "a hidden appendix";
+		const auto result = media::strip_png(padded);
+		REQUIRE(result.error.empty());
+		CHECK_FALSE(contains(result.bytes, "a hidden appendix"));
+	}
+
+	SECTION("not a PNG at all")
+	{
+		CHECK_FALSE(media::strip_png("").error.empty());
+		CHECK_FALSE(media::strip_png("plain text").error.empty());
+		CHECK_FALSE(media::strip_png(std::string(1000, '\x00')).error.empty());
+	}
+}

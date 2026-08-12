@@ -72,4 +72,12 @@ namespace media
 	// tests/test_upload_guard.cpp covers truncated, malformed and adversarial
 	// inputs at length.
 	strip_result strip_jpeg(std::string_view input);
+
+	strip_result strip_png(std::string_view input);
+
+	// Sniffs, then dispatches. The single entry point every caller outside this
+	// file uses: a caller that picked the stripper itself would be a caller
+	// deciding an image's type, and type is decided by magic bytes here and
+	// nowhere else.
+	strip_result strip_metadata(std::string_view input);
 } // namespace media

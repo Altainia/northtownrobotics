@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace media
@@ -218,6 +219,152 @@ namespace media
 			return {{}, "That JPEG is incomplete and was not uploaded."};
 		}
 		return {out, {}};
+	}
+
+	namespace
+	{
+		std::uint32_t crc32_png(const char* data, std::size_t size)
+		{
+			static std::uint32_t table[256];
+			static bool          built = false;
+			if(!built)
+			{
+				for(std::uint32_t n = 0; n < 256; ++n)
+				{
+					std::uint32_t c = n;
+					for(int k = 0; k < 8; ++k)
+					{
+						c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+					}
+					table[n] = c;
+				}
+				built = true;
+			}
+
+			std::uint32_t crc = 0xFFFFFFFFu;
+			for(std::size_t i = 0; i < size; ++i)
+			{
+				crc = table[(crc ^ static_cast<unsigned char>(data[i])) & 0xFF] ^ (crc >> 8);
+			}
+			return crc ^ 0xFFFFFFFFu;
+		}
+
+		// Kept because dropping it changes the picture. Everything else is
+		// metadata by elimination, which is the safe direction to be wrong in:
+		// a chunk type invented tomorrow is dropped by default.
+		bool is_image_critical_png_chunk(std::string_view type)
+		{
+			return type == "IHDR" || type == "PLTE" || type == "IDAT" || type == "IEND" || type == "tRNS";
+		}
+	} // namespace
+
+	strip_result strip_png(std::string_view input)
+	{
+		if(sniff(input) != image_kind::png)
+		{
+			return {{}, "That file is not a PNG."};
+		}
+
+		std::string out{"\x89PNG\r\n\x1a\n", 8};
+		std::size_t pos      = 8;
+		bool        saw_ihdr = false;
+		bool        saw_idat = false;
+		bool        saw_iend = false;
+
+		while(pos < input.size())
+		{
+			// length:4 | type:4 | data:length | crc:4
+			if(pos + 8 > input.size())
+			{
+				return {{}, "That PNG ends in the middle of a chunk and was not uploaded."};
+			}
+
+			const auto at = [input](std::size_t index) -> std::uint32_t
+			{
+				return static_cast<unsigned char>(input[index]);
+			};
+			const std::uint32_t length = (at(pos) << 24) | (at(pos + 1) << 16) | (at(pos + 2) << 8) | at(pos + 3);
+
+			// A chunk needs length(4) + type(4) + data(length) + crc(4) bytes
+			// from pos — 12 + length, not 8 + length. Checked as two steps,
+			// both before anything is added: `pos + 8 <= input.size()` is
+			// already known from the guard above, but input.size() - pos could
+			// still be under 12 (a file truncated inside what would be the
+			// trailing CRC), and subtracting 12 from that directly would wrap
+			// around and produce a small, passing sum, just as a near-maximal
+			// length would against an unguarded addition.
+			if(input.size() - pos < 12 || length > input.size() - pos - 12)
+			{
+				return {{}, "That PNG's internal lengths do not add up and was not uploaded."};
+			}
+
+			const std::size_t      body_start = pos + 4; // type, then data
+			const std::size_t      body_size  = 4 + length;
+			const std::string_view type       = input.substr(body_start, 4);
+			const std::size_t      crc_at     = body_start + body_size;
+
+			const std::uint32_t declared =
+			  (at(crc_at) << 24) | (at(crc_at + 1) << 16) | (at(crc_at + 2) << 8) | at(crc_at + 3);
+			// Verified, not recomputed: chunks are copied whole, including
+			// their CRC, so the bytes stay valid. Verifying is what makes
+			// "a malformed image is refused" real — a chunk copied with a
+			// stale CRC produces a file every decoder rejects, discovered by a
+			// visitor rather than at upload.
+			if(crc32_png(input.data() + body_start, body_size) != declared)
+			{
+				return {{}, "That PNG is damaged — one of its internal checksums does not match — and was not "
+				            "uploaded."};
+			}
+
+			if(type == "IHDR")
+			{
+				saw_ihdr = true;
+			}
+			else if(type == "IDAT")
+			{
+				saw_idat = true;
+			}
+
+			if(is_image_critical_png_chunk(type))
+			{
+				out += input.substr(pos, 8 + length + 4);
+			}
+
+			pos = crc_at + 4;
+
+			if(type == "IEND")
+			{
+				saw_iend = true;
+				// Anything after IEND is trailing junk — a favourite place to
+				// hide a payload — and is discarded with everything else.
+				break;
+			}
+		}
+
+		if(!saw_ihdr)
+		{
+			return {{}, "That PNG has no header chunk and was not uploaded."};
+		}
+		if(!saw_idat)
+		{
+			return {{}, "That file has no image data in it and was not uploaded."};
+		}
+		if(!saw_iend)
+		{
+			return {{}, "That PNG is incomplete and was not uploaded."};
+		}
+		return {out, {}};
+	}
+
+	strip_result strip_metadata(std::string_view input)
+	{
+		const auto kind = sniff(input);
+		if(!kind.has_value())
+		{
+			return {{}, "That file is not a JPEG or a PNG. The name it was given does not decide this — the "
+			            "contents do."};
+		}
+		return *kind == image_kind::png ? strip_png(input) : strip_jpeg(input);
 	}
 
 } // namespace media
