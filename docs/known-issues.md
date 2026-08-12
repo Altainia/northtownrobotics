@@ -206,13 +206,20 @@ and see that line, the takedown did not apply.** Fix the error and restart.
 step.** The media store accepts uploaded SVG and keeps serving it — sanitising untrusted SVG
 XML against a script vector is the well-known way to be almost right, so it is made inert
 instead: `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`
-plus `X-Content-Type-Options: nosniff` on every media response, not only SVG ones. In
-development `src/media/media_resource.cpp` sets both headers directly. In production Caddy
-serves `/asset/img/*` straight from disk — the request never reaches `media_resource` — so
-the `Caddyfile`'s `handle_path /asset/img/*` block carries an identical copy. A `Caddyfile`
-that ships without it turns an uploaded SVG into a stored XSS vector on the live domain, the
-moment someone navigates to `/asset/img/<key>.svg` as a top-level document rather than
-loading it through `<img src>`. **Not verified by any C++ unit test**: `Wt::Http::Response`
+plus `X-Content-Type-Options: nosniff` on every media response — not only SVG ones, and not
+only 200s. In development `src/media/media_resource.cpp` sets both headers as the first two
+statements in `handleRequest`, before either of its two 404 early returns, precisely so that
+"every response" includes the not-found path too; an earlier draft of this fix set them only
+on the success path, which was safe only because the 404 body is the fixed literal
+"Not found" and never reflects request input, and would have silently reopened the moment
+that body became more informative. In production Caddy serves `/asset/img/*` straight from
+disk — the request never reaches `media_resource` — so the `Caddyfile`'s
+`handle_path /asset/img/*` block carries an identical copy, and Caddy's `header` directives
+already apply regardless of status, so the file-served 404 was never affected by this gap.
+A `Caddyfile` that ships without its copy turns an uploaded SVG into a stored XSS vector on
+the live domain, the moment someone navigates to `/asset/img/<key>.svg` as a top-level
+document rather than loading it through `<img src>`. **Not verified by any C++ unit test**:
+`Wt::Http::Response`
 in 4.13.1 exposes `addHeader()` but no reader, and its constructor is private and friended
 only to `Wt::WResource` and `Wt::WebSession` — not to subclasses — so test code cannot even
 construct one to inspect. `Wt::Test::WTestEnvironment` only fakes *incoming* request state
