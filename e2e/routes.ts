@@ -24,9 +24,15 @@ export const routes: Route[] = [
   // page's title must be "Contact" for the heading assertion to hold.
   { path: '/contact', heading: 'Contact', published: true, inNav: true },
 
-  // Ship dark until the team decides to use them.
-  { path: '/schedule', heading: null, published: false, inNav: false },
-  { path: '/alumni', heading: null, published: false, inNav: false },
+  // Ship published:false; global-setup publishes them in the test content copy
+  // so the tier-2 renderers they are built from are finally scanned by axe.
+  // published/inNav here describe what the TEST server renders.
+  { path: '/schedule', heading: 'Season Schedule', published: true, inNav: true },
+  { path: '/alumni', heading: 'Alumni', published: true, inNav: true },
+
+  // Exists only in the test content copy, and only so the unpublished gate has
+  // something to gate. Do not publish it.
+  { path: '/e2e-draft-gate', heading: null, published: false, inNav: false },
 
   // Reachable by URL, deliberately absent from the nav.
   { path: '/robots/unnamed-robot-2025', heading: 'Unnamed Robot (2025)', published: true, inNav: false },
