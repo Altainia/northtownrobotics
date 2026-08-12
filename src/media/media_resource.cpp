@@ -136,5 +136,22 @@ void media_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::R
 
 	response.setMimeType(media_resource::mime_for(*resolved));
 	response.addHeader("Cache-Control", "public, max-age=3600");
+
+	// On every response, not only SVG ones — a header applied by content type
+	// stops applying the moment someone adds a type to mime_for().
+	//
+	// SVG is servable and is made inert here rather than sanitised or
+	// rejected: asset_image renders SVG through <img src>, which does not
+	// execute script in any current browser, so the real vector is a direct
+	// navigation to /asset/img/<key>.svg as a top-level document. 'sandbox'
+	// with no allow-list gives that document a unique origin and no script.
+	//
+	// THIS IS HALF THE FIX. In production Caddy serves /asset/img/* straight
+	// from disk and the request never reaches this code, so the same headers
+	// are set in the Caddyfile. A Caddyfile that ships without them turns an
+	// uploaded SVG into a stored XSS vector on the live domain —
+	// docs/known-issues.md records it as a cutover blocker.
+	response.addHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+	response.addHeader("X-Content-Type-Options", "nosniff");
 	response.out() << file.rdbuf();
 }

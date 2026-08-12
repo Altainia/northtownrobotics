@@ -202,6 +202,23 @@ mistaken for "everything was removed". The server prints an explicit
 `reconciliation SKIPPED …` line when this happens. **If you are processing a takedown request
 and see that line, the takedown did not apply.** Fix the error and restart.
 
+**CUTOVER BLOCKER: the media CSP/nosniff headers are set in two places and must stay in
+step.** The media store accepts uploaded SVG and keeps serving it — sanitising untrusted SVG
+XML against a script vector is the well-known way to be almost right, so it is made inert
+instead: `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`
+plus `X-Content-Type-Options: nosniff` on every media response, not only SVG ones. In
+development `src/media/media_resource.cpp` sets both headers directly. In production Caddy
+serves `/asset/img/*` straight from disk — the request never reaches `media_resource` — so
+the `Caddyfile`'s `handle_path /asset/img/*` block carries an identical copy. A `Caddyfile`
+that ships without it turns an uploaded SVG into a stored XSS vector on the live domain, the
+moment someone navigates to `/asset/img/<key>.svg` as a top-level document rather than
+loading it through `<img src>`. **Not verified by any C++ unit test**: `Wt::Http::Response`
+in 4.13.1 exposes `addHeader()` but no reader, and its constructor is private and friended
+only to `Wt::WResource` and `Wt::WebSession` — not to subclasses — so test code cannot even
+construct one to inspect. `Wt::Test::WTestEnvironment` only fakes *incoming* request state
+for widget tests, not outgoing resource headers. The application-side header is therefore
+pinned only at the end-to-end layer; confirm both copies by hand after touching either file.
+
 **The Dockerfile is unverified.** It was written and reviewed but never successfully built —
 the image compiles Wt 4.13.1 from source and exceeded the time available. Treat it as a
 starting point, not a working artifact. In particular, confirm it populates

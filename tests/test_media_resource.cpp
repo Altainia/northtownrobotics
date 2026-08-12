@@ -166,3 +166,19 @@ TEST_CASE("mime_for is case-insensitive on the extension")
 	REQUIRE(media_resource::mime_for("photo.svg") == "image/svg+xml");
 	REQUIRE(media_resource::mime_for("photo.unknown") == "application/octet-stream");
 }
+
+// No test case here drives handleRequest() to check the Content-Security-Policy
+// and X-Content-Type-Options headers it now sets on every response (see
+// media_resource.cpp). That is deliberate, not an oversight: Wt::Http::Response
+// in 4.13.1 has addHeader()/insertHeader() but no reader, and its constructors
+// are `private`, friended only to `Wt::WResource` and `Wt::WebSession` — not to
+// subclasses — so nothing outside Wt itself can even construct one to hand to
+// handleRequest(). Confirmed by trying: `Wt::Http::Response r{...}` from a
+// standalone translation unit fails with "is private within this context" on
+// the two-argument constructor, and there is no accessor to read a header back
+// even when a Response does exist. Wt::Test::WTestEnvironment does not help
+// either — it fakes *incoming* request state for widget tests, not outgoing
+// resource headers. So this header pair is pinned only at the e2e layer, not
+// here. See docs/known-issues.md ("CUTOVER BLOCKER: the media CSP/nosniff
+// headers...") for the full note, including why both media_resource.cpp and
+// the Caddyfile must be kept in step by hand.
