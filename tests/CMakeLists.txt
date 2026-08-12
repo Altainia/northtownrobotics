@@ -238,6 +238,20 @@ target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_members_section)
 
+# test_user_admin_widget — attribute-presence facts (per-row aria-label) that
+# axe found only by rendering a real logged-in roster. Source and link lists
+# are test_members_section's, minus contact_guard.cpp: this widget has no
+# rate-limiter dependency of its own.
+add_executable(test_user_admin_widget test_user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_user_admin_widget PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_user_admin_widget PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_user_admin_widget)
+
 # test_claim_page — the page's three states, each of which must carry exactly
 # one <h1>. The e2e axe sweep can only reach a live token, so the states that
 # only appear after a rebuild are pinned here.
