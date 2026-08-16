@@ -59,8 +59,14 @@ namespace admin
 				return;
 			}
 
+			// "Actions", not "": the first time this table was scanned
+			// populated (it has no seeded fixture, so no earlier axe sweep
+			// ever saw a real row here), axe flagged the empty trailing
+			// header as "Table header text should not be empty" —
+			// history_view.cpp's own action column already uses a real
+			// label ("Restore") for the identical reason.
 			auto* const rows =
-			  add_table(m_rows_host, "Contact submissions", {"Received", "From", "Subject", "Status", ""});
+			  add_table(m_rows_host, "Contact submissions", {"Received", "From", "Subject", "Status", "Actions"});
 
 			for(const auto& submission: submissions)
 			{

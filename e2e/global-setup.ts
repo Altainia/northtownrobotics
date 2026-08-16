@@ -104,6 +104,26 @@ export default function globalSetup() {
       ]
     : [];
 
+  // A one-line SVG asset, not derived from any content asset_key, so
+  // assets.spec.ts can assert the CSP/nosniff headers on a real SVG
+  // response — the file type that becomes script the moment a browser is
+  // allowed to treat it as a document, and the one media_resource.cpp makes
+  // inert. Real alt text: an asset with empty alt text is refused at
+  // startup, and this asset going through that same startup scan is what
+  // proves the fixture itself is well-formed, not just convenient.
+  const svgFile = 'img/fixture.svg';
+  writeFileSync(
+    join(mediaScratch, svgFile),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>',
+  );
+  assets.push({
+    key: 'fixture.svg',
+    file: svgFile,
+    alt: 'A fixture image used only to test that media responses carry the CSP and nosniff headers.',
+    width: 4,
+    height: 4,
+  });
+
   writeFileSync(
     join(mediaScratch, 'manifest.json'),
     JSON.stringify({ assets, media_items: mediaItems, alumni, staff }, null, 2),

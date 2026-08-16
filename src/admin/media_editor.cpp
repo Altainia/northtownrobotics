@@ -1,6 +1,7 @@
 #include "media_editor.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
 #include <Wt/WFileUpload.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
@@ -270,6 +271,63 @@ namespace admin
 			// sniff() by magic bytes remains the real gate; this is a
 			// convenience, not a security boundary a client controls.
 			file_upload->setFilters("image/png,image/jpeg");
+
+			// Under Ajax, WFileUpload wraps a second element nobody is meant to
+			// perceive: a hidden <iframe> that receives the multipart upload's
+			// response (see WFileUpload.C's createDomElement — it is built
+			// entirely inside the Wt library). Found as a real axe violation
+			// ("Frames must have an accessible name") the first time
+			// /admin/media was scanned populated — this screen was previously
+			// absent from the sweep entirely, so nothing had ever rendered
+			// this control under axe before.
+			//
+			// Wt exposes no signal or override point for "this widget's Ajax
+			// markup just landed" — WFileUpload has no rendered()/loaded()
+			// hook, and enableAjax() (where the iframe is actually built) is
+			// a library-internal call the bootstrap upgrade makes on its own
+			// schedule, not something application code is notified of. So a
+			// one-shot doJavaScript() querySelector, issued here at
+			// construction time, runs during the FIRST, plain-HTML render —
+			// before the Ajax upgrade has swapped in the iframe at all — and
+			// silently finds nothing. (Measured, not assumed: the one-shot
+			// version shipped first and the axe violation was still present
+			// after it, unattached to the iframe on inspection.)
+			//
+			// A MutationObserver sidesteps the timing question by waiting
+			// for the iframe to actually exist, however long that takes —
+			// but the node it watches matters. WFileUpload's own root DOM
+			// node is what the ajax upgrade REPLACES wholesale (an <input>
+			// swapped for a <form>, see getDomChanges()'s replaceWith), so a
+			// reference captured once via file_upload->jsRef() would end up
+			// pointing at the detached, pre-upgrade <input> and would never
+			// observe anything again. Observing file_group instead — the
+			// stable <label> wrapper one level up, which the upgrade only
+			// ever mutates a CHILD of rather than replacing itself — and
+			// re-querying by id inside patch() rather than trusting a
+			// cached reference is what makes this correct across that swap.
+			// Disconnects itself once it has applied the attributes, so it
+			// does not run for the rest of the session.
+			//
+			// aria-hidden plus tabindex="-1" rather than a title, because
+			// the iframe carries no content a screen reader should ever
+			// announce — the same treatment the contact form gives its
+			// honeypot field.
+			Wt::WApplication::instance()->doJavaScript(
+			  "(function(){"
+			  "var container=" + file_group->jsRef() + ";"
+			  "if(!container)return;"
+			  "var patch=function(){"
+			  "var e=document.getElementById('" + file_upload->id() + "');"
+			  "var f=e&&e.querySelector&&e.querySelector('iframe');"
+			  "if(!f)return false;"
+			  "f.setAttribute('aria-hidden','true');"
+			  "f.setAttribute('tabindex','-1');"
+			  "return true;"
+			  "};"
+			  "if(patch())return;"
+			  "var obs=new MutationObserver(function(){if(patch())obs.disconnect();});"
+			  "obs.observe(container,{childList:true,subtree:true});"
+			  "})();");
 
 			auto* const submit = form_host->addNew<Wt::WPushButton>("Upload");
 			submit->setId("upload-submit");

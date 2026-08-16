@@ -44,8 +44,13 @@ import { claimAccount } from '../claim-flow';
 // contention two tests here exceeded it while doing nothing wrong, which turned
 // a rare wrong answer into a common false alarm. Raised for this file only, so
 // the rest of the suite keeps the tighter budget.
+//
+// 120s rather than the original 90s: submitContactMessage's own retry budget
+// (see its comment) is 75s in the worst case, for the same CPU-load reason
+// contact.spec.ts:67 is documented to flake — and a test that calls it still
+// has real work to do afterward.
 test.beforeEach(() => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
 });
 
 const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
@@ -177,6 +182,53 @@ async function adminLinkTargets(page: Page): Promise<string[]> {
   );
 }
 
+// Submits the public contact form and waits for the confirmation, so a test
+// that needs a submission in the inbox does not repeat contact.spec.ts's own
+// six-line round trip at every call site. Waits past the honeypot timer
+// itself — contact::validate's too_fast check fires on ANY submission this
+// close to load, coach or stranger, scripted or not.
+//
+// Deliberately a plain page.goto(), NOT gotoSettled — measured, not guessed.
+// gotoSettled's networkidle wait left the email field specifically empty at
+// submit time (contact::validate's missing_required flagging JUST
+// contact-email, every time, reproduced in total isolation with no other
+// test running and no CPU contention). Bisected by removing gotoSettled's
+// three waits one at a time: waiting for Wt's fallback form to disappear
+// was harmless on its own; adding the networkidle wait on top of it broke
+// this specific field deterministically. Plain page.goto is exactly
+// contact.spec.ts's own already-reliable pattern for this page, so this
+// helper follows that instead of the CMS-navigation helper, which was
+// written for /admin's Ajax-heavy screens and does not fit this one.
+//
+// Still wrapped in a retry — for the DIFFERENT, genuinely-documented hazard
+// at contact.spec.ts:67, where a valid submission can fail to confirm under
+// CPU load. Retrying is safe because a rejected submission never reaches
+// store.record() (see contact_form_section.cpp), so nothing here can
+// double-file a message — and following claim-flow.ts's own hard-won
+// lesson, each attempt reloads /contact from scratch rather than retyping
+// into whatever the previous attempt left on screen.
+async function submitContactMessage(page: Page, fields: { name: string; email: string; body: string }) {
+  await expect(async () => {
+    await page.goto('/contact');
+    await page.fill('#contact-name', fields.name);
+    await page.fill('#contact-email', fields.email);
+    await page.fill('#contact-body', fields.body);
+    await page.waitForTimeout(3500);
+    await page.locator('.button-primary').click();
+    await expect(page.locator('.form-success')).toContainText('received', { timeout: 8_000 });
+  }).toPass({ timeout: 75_000, intervals: [1_000, 2_000, 4_000, 8_000] });
+}
+
+// A 1x1 transparent PNG carrying nothing but IHDR, IDAT and IEND — the same
+// fixture global-setup.ts writes straight into the scratch media directory
+// for its placeholder assets. Uploaded here through the real form instead,
+// so this exercises accept_upload's sniff/strip_metadata path end to end
+// rather than bypassing it.
+const UPLOAD_FIXTURE_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 async function signIn(page: Page, who: Credentials) {
   await gotoSettled(page, '/members');
   await submitForm(
@@ -210,8 +262,13 @@ async function coachBrowser(
 //
 // Every test here works on a page it made itself rather than on one of the
 // seeded fixtures. The suite runs three workers against ONE server and ONE
-// database, so a spec that published /schedule would break routes.spec.ts's
-// published:false gate in another worker, intermittently and confusingly.
+// database, so a spec that changed a seeded page's published state would
+// affect what another worker sees, intermittently and confusingly. (This
+// comment used to warn specifically about /schedule breaking
+// routes.spec.ts's unpublished gate — Task 17 published /schedule and
+// /alumni in the test content copy by design and moved that gate to its own
+// dedicated fixture, /e2e-draft-gate, so the specific claim is stale; the
+// general reason to keep hands off the seeded pages still holds.)
 async function createPage(
   page: Page,
   fields: { slug: string; title: string; published: boolean },
@@ -357,8 +414,12 @@ test.describe('the admin surface as a stranger sees it', () => {
     expect(body).not.toMatch(/Site administration|administer|permission|not authorised|not authorized|forbidden/i);
 
     // The sub-paths too: a 404 on /admin alone would be worth very little if
-    // /admin/pages answered anything else.
-    for (const path of ['/admin/pages', '/admin/robots', '/admin/history']) {
+    // /admin/pages answered anything else. /admin/inbox, /admin/media and
+    // /admin/media/people joined the implemented set in Part B and get the
+    // identical check — a 404 on the six original screens and a live
+    // sign-in prompt on these three would disclose exactly as much as no
+    // gate at all.
+    for (const path of ['/admin/pages', '/admin/robots', '/admin/history', '/admin/inbox', '/admin/media', '/admin/media/people']) {
       const sub = await gotoSettled(page, path);
       expect(sub?.status(), `${path} should answer 404 to a stranger`).toBe(404);
       await expect(page.locator('main h1')).toContainText('Page not found');
@@ -518,7 +579,15 @@ test.describe('the authorization boundary, with a session', () => {
     await gotoSettled(page, '/members');
     await expect(page.locator('.account-panel')).toBeVisible();
 
-    for (const path of ['/admin/pages', '/admin/pages/frc', '/admin/events', '/admin/history']) {
+    for (const path of [
+      '/admin/pages',
+      '/admin/pages/frc',
+      '/admin/events',
+      '/admin/history',
+      '/admin/inbox',
+      '/admin/media',
+      '/admin/media/people',
+    ]) {
       const sub = await gotoSettled(page, path);
       expect(sub?.status(), `${path} should answer 404 to a signed-in mentor`).toBe(404);
       await expect(page.locator('main h1')).toContainText('Page not found');
@@ -732,6 +801,219 @@ test.describe('the editing cycle', () => {
     await coach.close();
   });
 
+  // ── Inbox, media and people (Part B) ─────────────────────────────────────
+
+  test('the inbox renders a submission and marks it handled, confirmed from a fresh load', async ({
+    browser,
+  }) => {
+    const name = 'E2E Inbox Fixture';
+
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, {
+      name,
+      email: 'inbox-fixture@example.invalid',
+      body: 'Please confirm this reaches the inbox and can be marked handled.',
+    });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    await gotoSettled(page, '/admin/inbox');
+    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }));
+    await expect(page.locator('#inbox-status')).toHaveText('Needs a reply');
+
+    await clickSettled(page, '#inbox-mark-handled');
+    // The button's own label flipping is the rebuild landing, not the proof
+    // this test exists to make — see the fresh reload below for that.
+    await expect(page.locator('#inbox-mark-handled')).toHaveText('Mark as needing a reply');
+
+    // Read back from a FRESH load, never the screen this click just
+    // rebuilt — the identical discipline saveForm's own comment explains
+    // for the page editor: a rebuilt form still on screen is not proof the
+    // server actually stored anything, only that the client thinks it did.
+    await gotoSettled(page, '/admin/inbox');
+    const row = page.locator('tr').filter({
+      has: page.getByRole('link', { name: `Read the message from ${name}` }),
+    });
+    // Received, From, Subject, Status, Action — see inbox_view.cpp's
+    // add_table call for the column order this indexes into.
+    await expect(row.locator('td').nth(3)).toHaveText('Handled');
+
+    await coach.close();
+  });
+
+  test('the inbox escapes a hostile submission rather than executing it', async ({ browser }) => {
+    const name = 'E2E Hostile Sender';
+    const hostileBody = "<script>window.__pwned = true</script>";
+
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, { name, email: 'hostile@example.invalid', body: hostileBody });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    await gotoSettled(page, '/admin/inbox');
+    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }));
+
+    // Rendered as literal text, never executed: inbox_view.cpp routes every
+    // field of a submission through set_plain_text, which is
+    // Wt::TextFormat::Plain — this is the assertion that fails if that ever
+    // regresses to XHTML. Visible verbatim AND inert, both asserted, because
+    // either alone would pass on the wrong fix (escaped-but-hidden, or
+    // visible-but-somehow-still-executed).
+    await expect(page.locator('#inbox-body')).toHaveText(hostileBody);
+    expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+
+    await coach.close();
+  });
+
+  test('an image uploaded through /admin/media renders on a public page', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+
+    const key = 'e2e-cms-upload';
+    const alt = 'An e2e fixture image uploaded through the admin media screen';
+
+    await gotoSettled(page, '/admin/media');
+    await page.locator('#upload-key').fill(key);
+    await page.locator('#upload-alt').fill(alt);
+    // The real <input type=file>, whichever element WFileUpload wraps it in
+    // under Ajax — see media_editor.cpp's comment on why the id it renders
+    // is not simply "upload-file" and why this screen does not rely on it.
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'fixture.png',
+      mimeType: 'image/png',
+      buffer: UPLOAD_FIXTURE_PNG,
+    });
+    await clickSettled(page, '#upload-submit');
+    await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+
+    await createPage(page, { slug: 'e2e-cms-media-upload', title: 'E2E Media Upload', published: true });
+    await clickSettled(page, '#add-section');
+    const ordinals = page.locator('input[id^="section-"][id$="-ordinal"]');
+    await expect(ordinals).toHaveCount(1);
+    // Reloaded before it is touched, for the reason createPage's own comment
+    // records: the "Add section" response reports and rebuilds in one
+    // message, and navigating away from the half-applied update is what
+    // escapes it.
+    await openPageEditor(page, 'e2e-cms-media-upload', 'E2E Media Upload');
+
+    const ordinalIds = await ordinals.evaluateAll((nodes) => nodes.map((n) => n.id));
+    const [sectionPrefix] = ordinalIds.map((id) => id.replace(/-ordinal$/, ''));
+
+    // A freshly added section defaults to type "hero"
+    // (content::section_types.front()), which uses asset_key — so nothing
+    // here has to touch the type picker.
+    await saveForm(
+      page,
+      [
+        [`#${sectionPrefix}-heading`, 'Uploaded image'],
+        [`#${sectionPrefix}-asset-key`, key],
+      ],
+      '#save-page',
+    );
+
+    const anonymous = await browser.newContext();
+    const visitor = await anonymous.newPage();
+    await gotoSettled(visitor, '/e2e-cms-media-upload');
+    const img = visitor.locator(`main img[alt="${alt}"]`);
+    await expect(img).toBeVisible();
+    await expect
+      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 10_000 })
+      .toBeGreaterThan(0);
+
+    await anonymous.close();
+    await coach.close();
+  });
+
+  test('deleting a staff member through /admin/media/people removes them from the public site without a restart', async ({
+    browser,
+  }) => {
+    // Fixture Mentor, not Fixture Coach: routes.spec.ts asserts Fixture
+    // Coach is visible on /frc as its own proof that the tier-2 fixtures
+    // actually rendered, and this suite runs three workers against ONE
+    // shared server — permanently deleting the person that assertion
+    // depends on would make routes.spec.ts fail or pass depending on
+    // scheduling luck. Fixture Mentor is the same shape of fixture and
+    // nothing else in the suite names it, so the takedown is real without
+    // being destructive to a different spec file.
+    const anonymous = await browser.newContext();
+    const visitor = await anonymous.newPage();
+    await gotoSettled(visitor, '/frc');
+    await expect(visitor.getByText('Fixture Mentor')).toBeVisible();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    await gotoSettled(page, '/admin/media/people');
+    // Index 1: global-setup.ts writes staff as [Fixture Coach, Fixture
+    // Mentor] in that order, manifest_document.cpp parses the JSON array in
+    // file order, and nothing before this test adds or removes a staff row.
+    await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
+    await clickSettled(page, '#staff-delete-1');
+    await expect(page.locator('.form-success')).toContainText('Removed');
+
+    // No restart: the same running server, re-reading the manifest it
+    // already reloaded as part of this save. media::scan's survives-a-
+    // restart half is covered at the unit level instead — see the plan.
+    await gotoSettled(visitor, '/frc');
+    await expect(visitor.getByText('Fixture Mentor')).toHaveCount(0);
+
+    await anonymous.close();
+    await coach.close();
+  });
+
+  test('the core editing flow works with JavaScript disabled, and the media screen explains why upload does not', async ({
+    browser,
+  }) => {
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+
+    // Reuses whatever row the "handled"/"hostile" tests above already left
+    // in the inbox rather than always filing its own — see the
+    // accessibility group's beforeAll for why: contact::rate_limiter is one
+    // shared, process-wide 5-per-hour bucket for the WHOLE suite, and this
+    // file alone already spends most of it (contact.spec.ts and
+    // routes.spec.ts each spend one more of their own). Falling back to a
+    // fresh submission only when the inbox is genuinely empty — this test
+    // run standalone via --grep, say — keeps it working in isolation without
+    // spending a budget slot redundantly on every full run.
+    await gotoSettled(page, '/admin/inbox');
+    let openLink = page.getByRole('link', { name: /^Read the message from / }).first();
+    if ((await openLink.count()) === 0) {
+      await submitContactMessage(page, {
+        name: 'E2E NoJS Inbox',
+        email: 'nojs-inbox@example.invalid',
+        body: 'Filed without JavaScript, same as the contact.spec.ts pattern this follows.',
+      });
+      await gotoSettled(page, '/admin/inbox');
+      openLink = page.getByRole('link', { name: /^Read the message from / }).first();
+    }
+    await clickSettled(page, openLink);
+
+    // Whichever message this is and whatever an earlier test already left
+    // its status as, the no-JS control still has to flip it — so the
+    // assertion is a state TRANSITION rather than an assumed starting
+    // point. inbox_view.cpp gives #inbox-mark-handled the same id either
+    // way; only its label and the resulting status word depend on which
+    // state the row was already in.
+    const before = ((await page.locator('#inbox-status').textContent()) ?? '').trim();
+    const after = before === 'Handled' ? 'Needs a reply' : 'Handled';
+    await clickSettled(page, '#inbox-mark-handled');
+    await expect(page.locator('#inbox-status')).toHaveText(after);
+
+    // The people editor: a plain form post, same as every other admin
+    // control's no-JS path. Fixture Coach's row (index 0, see the takedown
+    // test above for why the index is stable) rather than Fixture Mentor's,
+    // so this and the takedown test never touch the same row.
+    await gotoSettled(page, '/admin/media/people');
+    await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+    await saveForm(page, [['#staff-role-0', 'Head coach (edited without JavaScript)']], '#staff-save-0');
+
+    // Upload is excluded, and the screen says so — this is what would have
+    // caught Task 13's label defect had it been on the axe sweep from the
+    // start: the finding this task exists to close.
+    await gotoSettled(page, '/admin/media');
+    await expect(page.locator('#upload-nojs')).toBeVisible();
+
+    await context.close();
+  });
 });
 
 // ── Accessibility ───────────────────────────────────────────────────────────
@@ -766,17 +1048,53 @@ test.describe('accessibility across the admin surface', () => {
     // content/events.json ships EMPTY, so nothing else would put a row on
     // /admin/events.
     await createEvent(page, 'E2E A11y Fixture Event');
+    // /admin/inbox needs at least one row. contact::rate_limiter (5 per IP
+    // per hour, northtown_app.cpp's shared_limiter()) is ONE process-wide
+    // bucket for the WHOLE suite, not per file or per test: contact.spec.ts
+    // and routes.spec.ts each spend a slot of their own on a valid
+    // submission, and "the editing cycle" group below files three more (the
+    // handled/hostile/no-JS inbox tests) — six real submissions against a
+    // budget of five, which is a deterministic rejection on whichever one
+    // runs last, not a flake, and no amount of retrying fixes a budget that
+    // will not reset inside one test run. Measured, not guessed: this is
+    // exactly what a three-run full-suite pass surfaced before this check
+    // was added.
+    //
+    // So this checks first and only submits its own message if the screen
+    // is still empty. That keeps the group's independence for the case it
+    // actually protects — this describe block run on its own (e.g. via
+    // --grep), where nothing upstream has populated the inbox — without
+    // spending a budget slot redundantly on every full run, where "the
+    // editing cycle" group's tests already run first in this file's
+    // single-worker execution order and have already put rows here by the
+    // time this hook runs.
+    await gotoSettled(page, '/admin/inbox');
+    const inboxPopulated = (await page.locator('table.admin-table tbody tr').count()) > 0;
+    if (!inboxPopulated) {
+      await submitContactMessage(page, {
+        name: 'E2E A11y Inbox Fixture',
+        email: 'a11y-inbox@example.invalid',
+        body: 'A fixture message so /admin/inbox is scanned populated, not empty.',
+      });
+    }
     await context.close();
   });
 
   // Every implemented admin route that this sweep can populate on its own.
-  // /admin/media is declared in admin_routes.hpp with implemented:false and is
-  // absent from the sub-nav, so it is not here either. /admin/inbox now exists
-  // (tier-2 task 2), but a scan of it here would hit an empty inbox — this
-  // group has no fixture that submits a contact-form message, and the same
-  // "a scan of an empty table proves close to nothing" reasoning below applies
-  // to it as much as to any other screen. Tier-2 task 18 adds it to this list
-  // once there is a fixture submission to populate it with.
+  // /admin/media, /admin/media/people and /admin/inbox all shipped in Part B
+  // and are implemented:true in admin_routes.hpp — the earlier comment here
+  // claiming otherwise was stale the moment those screens landed. /admin/media
+  // and /admin/media/people are populated by global-setup.ts's own tier-2
+  // fixtures (the assets, the gallery entry, the staff and the alumni) —
+  // nothing in THIS group needs to create them, the same way the pages,
+  // robots and sponsors lists below are already populated by the seeded
+  // fixtures rather than by this beforeAll. /admin/inbox is the one screen
+  // whose population is real runtime data rather than a fixture file, so
+  // this group's beforeAll files a contact-form submission for it above.
+  //
+  // This is what closes the finding Task 17 fixed for the public tier-2
+  // pages: an admin screen scanned in its empty state proves close to
+  // nothing, and until now these three were scanned not at all.
   const adminRoutes = [
     '/admin',
     '/admin/pages',
@@ -788,6 +1106,9 @@ test.describe('accessibility across the admin surface', () => {
     '/admin/sponsors',
     '/admin/events',
     '/admin/history',
+    '/admin/media',
+    '/admin/media/people',
+    '/admin/inbox',
   ];
 
   for (const route of adminRoutes) {
@@ -804,7 +1125,28 @@ test.describe('accessibility across the admin surface', () => {
       // empty table proves close to nothing, the same lesson
       // docs/known-issues.md records about the tier-2 renderers.
       await expect(page.locator('main h1')).toHaveCount(1);
-      if (route !== '/admin' && !route.startsWith('/admin/pages/')) {
+      // /admin/media and /admin/media/people render rows as plain
+      // "admin-form" blocks, never a <table> — media_editor.cpp and
+      // people_editor.cpp neither one calls add_table — so the generic
+      // table-row check below does not apply to them; row classes stand in
+      // for it instead.
+      if (route === '/admin/media') {
+        await expect(page.locator('.media-asset-row')).not.toHaveCount(0);
+        await expect(page.locator('.media-item-row')).not.toHaveCount(0);
+
+        // Direct evidence that media_editor.cpp's MutationObserver patch
+        // actually ran, not an inference from "axe found nothing" — a
+        // violation that disappears because the scan ran before the patch
+        // landed would look identical to one that was genuinely fixed. This
+        // targets the exact element the first populated scan flagged
+        // ("Frames must have an accessible name"): WFileUpload's hidden
+        // upload-response iframe.
+        const uploadIframe = page.locator('#upload-file iframe, form#upload-file iframe');
+        await expect(uploadIframe).toHaveAttribute('aria-hidden', 'true', { timeout: 15_000 });
+        await expect(uploadIframe).toHaveAttribute('tabindex', '-1');
+      } else if (route === '/admin/media/people') {
+        await expect(page.locator('.people-row')).not.toHaveCount(0);
+      } else if (route !== '/admin' && !route.startsWith('/admin/pages/')) {
         await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
       }
 
