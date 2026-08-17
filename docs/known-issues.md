@@ -392,9 +392,17 @@ built from the executable's own name — matches nothing, prints `Total Tests: 0
 verification step written that way reports success having run nothing: the same false-green the
 mtime trap above produces, by a different route. Run the binary directly
 (`./build/tests/test_contact_db`, optionally with a Catch2 tag filter) or run the whole suite
-with a bare `ctest`. The sole exception is `contrast_css`, which is an explicit
-`add_test(NAME contrast_css ...)` rather than a `catch_discover_tests` registration, so
-`ctest -R contrast_css` works exactly as it looks like it should.
+with a bare `ctest`. **The trap is not that `-R` never works — it's that `-R` with a
+test-binary's name silently matches nothing.** A handful of tests are registered a different
+way, with an explicit `add_test(NAME ...)` rather than through `catch_discover_tests`, and
+`-R` with *their* name works exactly as it looks like it should: `contrast_css`, plus four
+export-guard tests in `tests/CMakeLists.txt` — `export_guard_reset`,
+`export_guard_make_approot`, `export_content_refuses_a_missing_database`, and
+`export_content_refuses_a_missing_database_with_a_failing_exit_code` (lines 327, 333, 342 and
+358 respectively). None of those five happens to collide with a Catch2 binary name, so the
+specific "guess the binary name, get zero results" failure this entry warns about doesn't fire
+on them in practice — but they are not evidence against the trap, they're just outside it,
+registered a different way.
 
 **Every `Wt::Test`-based executable aborts under ASan, and it is Wt's own defect, not this
 branch's.** `new-delete-type-mismatch`: allocation at `WebSession::WebSession`
