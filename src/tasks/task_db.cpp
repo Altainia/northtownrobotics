@@ -171,7 +171,16 @@ namespace tasks
 		event->actor_id    = actor_id;
 		event->event_type  = event_type;
 		event->occurred_at = Wt::WDateTime::currentDateTime();
-		return m_dbo.add(std::move(event)).id();
+		const auto p = m_dbo.add(std::move(event));
+		// flush() runs the pending INSERT so the auto-generated id is
+		// populated on p before id() is read — see create_task's identical
+		// comment. Without it, callers that pass this id straight into
+		// record_changes_locked() (update_task, move_task) bind the
+		// resulting task_field_change rows to the still-unset sentinel
+		// instead of the real event id, so events_for()'s join on
+		// event_id silently returns no changes for an event that has them.
+		m_dbo.flush();
+		return p.id();
 	}
 
 	long long task_db::create_task(const create_fields& fields, long long actor_id)
@@ -436,6 +445,12 @@ namespace tasks
 		};
 		note("title", before.title, fields.title);
 		note("description", before.description, fields.description);
+		// Stored as a bare id ("3" -> "5"), never the type's name: this
+		// project's rule for audit rows is ids only, because a type can be
+		// renamed or deleted (delete_type) and history must not be rewritten
+		// by that. A reader showing "3 -> 5" to a coach is useless on its
+		// own — resolving the id to a name at render time is the display
+		// layer's job (Task 8's history panel), not this function's.
 		note("type_id", std::to_string(before.type_id), std::to_string(fields.type_id));
 		note("start_date", date_text(before.start_date), date_text(fields.start_date));
 		note("end_date", date_text(before.end_date), date_text(fields.end_date));
@@ -554,8 +569,42 @@ namespace tasks
 		return after;
 	}
 
-	// Implemented in Task 4.
-	std::vector<task_event_entry> task_db::events_for(long long) { return {}; }
+	std::vector<task_event_entry> task_db::events_for(long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto rows = m_dbo.find<task_event_record>()
+		              .where("task_id = ?")
+		              .bind(task_id)
+		              .orderBy("occurred_at, id")
+		              .resultList();
+
+		std::vector<task_event_entry> out;
+		for(const auto& row: rows)
+		{
+			task_event_entry e;
+			e.id          = row.id();
+			e.task_id     = row->task_id;
+			e.actor_id    = row->actor_id;
+			e.event_type  = row->event_type;
+			e.occurred_at = row->occurred_at;
+
+			auto changes = m_dbo.find<task_field_change_record>()
+			                 .where("event_id = ?")
+			                 .bind(row.id())
+			                 .orderBy("id")
+			                 .resultList();
+			for(const auto& c: changes)
+			{
+				e.changes.push_back(field_change_entry{c->field_name, c->old_value, c->new_value});
+			}
+			out.push_back(std::move(e));
+		}
+
+		t.commit();
+		return out;
+	}
+
 	// Implemented in Task 5.
 	settings_entry                task_db::settings() { return {}; }
 } // namespace tasks

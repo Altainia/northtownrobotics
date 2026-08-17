@@ -114,3 +114,89 @@ TEST_CASE("status round-trips through its string form")
 	}
 	CHECK_FALSE(tasks::status_from_string("not-a-status").has_value());
 }
+
+TEST_CASE("history records creation, edits and moves, oldest first")
+{
+	temp_db        file{"tasks-history"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Original title"), /*actor_id=*/5);
+	const auto loaded = db.find_task(id).value();
+
+	tasks::update_fields edit;
+	edit.title = "Renamed";
+	const auto edited = db.update_task(id, edit, loaded.version, /*actor_id=*/6);
+	REQUIRE(edited.has_value());
+
+	REQUIRE(db.move_task(id, tasks::status::done, 0, edited->version, /*actor_id=*/7).has_value());
+
+	const auto events = db.events_for(id);
+	REQUIRE(events.size() == 3);
+
+	CHECK(events[0].event_type == "created");
+	CHECK(events[0].actor_id == 5);
+
+	CHECK(events[1].event_type == "edited");
+	CHECK(events[1].actor_id == 6);
+	REQUIRE(events[1].changes.size() == 1);
+	CHECK(events[1].changes[0].field_name == "title");
+	CHECK(events[1].changes[0].old_value == "Original title");
+	CHECK(events[1].changes[0].new_value == "Renamed");
+
+	CHECK(events[2].event_type == "moved");
+	CHECK(events[2].actor_id == 7);
+	REQUIRE(events[2].changes.size() == 1);
+	CHECK(events[2].changes[0].field_name == "status");
+	CHECK(events[2].changes[0].old_value == "todo");
+	CHECK(events[2].changes[0].new_value == "done");
+}
+
+TEST_CASE("a save that changes nothing records no event")
+{
+	temp_db        file{"tasks-noop-edit"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Unchanged"), 1);
+	const auto loaded = db.find_task(id).value();
+
+	tasks::update_fields same;
+	same.title = "Unchanged";
+	REQUIRE(db.update_task(id, same, loaded.version, 1).has_value());
+
+	// Only "created". A history that logs every save button press is a
+	// history nobody reads.
+	CHECK(db.events_for(id).size() == 1);
+}
+
+TEST_CASE("a purge removes the assignment but leaves the actor id in history")
+{
+	// Deferred from Task 3: that test asserted on events_for() before this
+	// task made it a real read. The design rule is the same one auth_event
+	// and revision_record follow — current state loses the person, history
+	// keeps the anonymous id — so both halves are checked here, not just
+	// the assignment's removal.
+	temp_db        file{"tasks-purge-history"};
+	tasks::task_db db{file.path()};
+
+	const long long user_id = 42;
+
+	auto fields          = minimal_task("Assigned to the purged user");
+	fields.assignee_ids  = {user_id};
+	// This user is also the actor on the creation event, so purging them
+	// exercises both task_assignee (current state) and task_event
+	// (history) rows for the same id in one call.
+	const auto id = db.create_task(fields, /*actor_id=*/user_id);
+
+	const auto before = db.find_task(id).value();
+	REQUIRE(before.assignee_ids == std::vector<long long>{user_id});
+
+	CHECK(db.purge_assignments_for_user(user_id) == 1);
+
+	const auto after = db.find_task(id).value();
+	CHECK(after.assignee_ids.empty());
+
+	const auto events = db.events_for(id);
+	REQUIRE(events.size() == 1);
+	CHECK(events[0].event_type == "created");
+	CHECK(events[0].actor_id == user_id);
+}
