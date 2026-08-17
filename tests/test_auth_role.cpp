@@ -17,11 +17,20 @@ TEST_CASE("only coach and admin can manage users")
 	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::parent), auth::capability::manage_users));
 }
 
-TEST_CASE("student, parent and mentor hold no capabilities at all")
+TEST_CASE("parent holds no capabilities at all")
 {
-	for(const auto r: {auth::role::student, auth::role::parent, auth::role::mentor})
+	CHECK(auth::capabilities_for(auth::role::parent) == 0);
+}
+
+TEST_CASE("student and mentor hold use_task_board and nothing else")
+{
+	// sub-project 4 gives these two roles their first capability ever.
+	// Rewritten from the old "student, parent and mentor hold nothing" case,
+	// which this would otherwise falsify for exactly these two roles.
+	for(const auto r: {auth::role::student, auth::role::mentor})
 	{
-		CHECK(auth::capabilities_for(r) == 0);
+		const auto caps = auth::capabilities_for(r);
+		CHECK(caps == auth::to_set(auth::capability::use_task_board));
 	}
 }
 
@@ -69,10 +78,11 @@ TEST_CASE("only coach and admin can administer the site")
 	CHECK(auth::can(auth::capabilities_for(auth::role::coach), auth::capability::administer_site));
 	CHECK(auth::can(auth::capabilities_for(auth::role::admin), auth::capability::administer_site));
 
-	// Mentors still hold nothing. Sub-project 2 kept manage_users away from
-	// them on the grounds that being a mentor is not itself grounds for
-	// administering forty students' accounts; the same argument applies to
-	// changing what the public sees.
+	// Mentors still hold nothing HERE — sub-project 4 gave them
+	// use_task_board, not administer_site. Sub-project 2 kept manage_users
+	// away from them on the grounds that being a mentor is not itself
+	// grounds for administering forty students' accounts; the same argument
+	// applies to changing what the public sees.
 	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::mentor), auth::capability::administer_site));
 	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::student), auth::capability::administer_site));
 	CHECK_FALSE(auth::can(auth::capabilities_for(auth::role::parent), auth::capability::administer_site));
@@ -83,4 +93,30 @@ TEST_CASE("the two capability bits are distinct")
 	// A single-bit typo — two enumerators sharing a value — would make every
 	// can() check pass for both, and no behavioural test would notice.
 	CHECK(auth::to_set(auth::capability::manage_users) != auth::to_set(auth::capability::administer_site));
+}
+
+TEST_CASE("students and mentors hold the board capability and nothing else")
+{
+	for(const auto role: {auth::role::student, auth::role::mentor})
+	{
+		const auto caps = auth::capabilities_for(role);
+		CHECK(auth::can(caps, auth::capability::use_task_board));
+		CHECK_FALSE(auth::can(caps, auth::capability::manage_tasks));
+		CHECK_FALSE(auth::can(caps, auth::capability::manage_users));
+		CHECK_FALSE(auth::can(caps, auth::capability::administer_site));
+	}
+}
+
+TEST_CASE("parents still hold nothing at all")
+{
+	CHECK(auth::capabilities_for(auth::role::parent) == 0);
+}
+
+TEST_CASE("coach and admin remain capability-identical after sub-project 4")
+{
+	// Recorded, not glossed: role.hpp predicted these would diverge here, but
+	// that prediction is attendance administration's and attendance is
+	// deferred. If a later sub-project makes them differ, this is the test
+	// that should be deleted deliberately rather than discovered failing.
+	CHECK(auth::capabilities_for(auth::role::coach) == auth::capabilities_for(auth::role::admin));
 }

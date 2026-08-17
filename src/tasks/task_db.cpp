@@ -613,6 +613,135 @@ namespace tasks
 		return out;
 	}
 
-	// Implemented in Task 5.
-	settings_entry                task_db::settings() { return {}; }
+	namespace
+	{
+		std::string bool_text(bool v) { return v ? "1" : "0"; }
+	} // namespace
+
+	settings_entry task_db::settings()
+	{
+		// Deliberately never writes, even though the row may not exist yet.
+		// The brief this shipped from had this find-or-create like
+		// update_settings() below, but settings() runs on every board
+		// render, under a plain deferred transaction — the read
+		// (m_dbo.find<...>()) does not see the row, and would then insert
+		// one. Two connections calling this for the very first time can each
+		// see no row, each decide to insert, and both succeed under a
+		// deferred BEGIN, because a SHARED read lock does not block another
+		// connection's own SHARED read: this is exactly the check-then-write
+		// race db/immediate_sqlite3.hpp exists to warn about, and it breaks
+		// "one row, enforced single by construction" the moment it happens.
+		// So: return the all-permissive defaults when absent, and leave
+		// materialising the row to update_settings(), the one place that
+		// already has to pay for BEGIN IMMEDIATE because it is a genuine
+		// read-then-write.
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_settings_record>().orderBy("id").limit(1).resultValue();
+		if(!row)
+		{
+			t.commit();
+			return settings_entry{};
+		}
+
+		settings_entry s;
+		s.allow_member_move_columns    = row->allow_member_move_columns;
+		s.allow_self_assign_unassigned = row->allow_self_assign_unassigned;
+		s.allow_self_assign_assigned   = row->allow_self_assign_assigned;
+		s.allow_abandon                = row->allow_abandon;
+		s.allow_member_edit_details    = row->allow_member_edit_details;
+
+		t.commit();
+		return s;
+	}
+
+	std::size_t task_db::update_settings(const settings_entry& next, long long actor_id)
+	{
+		// Read-then-write: find the single row (or decide there isn't one
+		// yet) and then write it, so — like delete_type() — it takes
+		// BEGIN IMMEDIATE before its read and refuses if the caller already
+		// holds a transaction, rather than run that guard unprotected: two
+		// callers racing to materialise the row for the first time under a
+		// plain deferred transaction could each see no row and each insert
+		// one.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return 0;
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_settings_record>().orderBy("id").limit(1).resultValue();
+		if(!row)
+		{
+			row = m_dbo.add(std::make_unique<task_settings_record>());
+		}
+
+		std::size_t changed = 0;
+		// Appends one settings_event row and bumps `changed`. Does NOT touch
+		// `row` — every write below is its own `row.modify()->field = …;`
+		// temporary, per the rule at update_task's mutator comment above:
+		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy whose
+		// destructor calls setDirty(), and binding that return value to a
+		// name (as an earlier version of THIS function did, matching the
+		// bug that cost update_task a Critical) lets it outlive t.commit()
+		// and re-dirty the row after its own transaction has already
+		// closed, so the next query on this session silently re-runs the
+		// write outside any caller's knowledge.
+		const auto record = [&](const char* name, bool was, bool wanted) {
+			auto event         = std::make_unique<task_settings_event_record>();
+			event->actor_id    = actor_id;
+			event->field_name  = name;
+			event->old_value   = bool_text(was);
+			event->new_value   = bool_text(wanted);
+			event->occurred_at = Wt::WDateTime::currentDateTime();
+			m_dbo.add(std::move(event));
+			++changed;
+		};
+
+		if(row->allow_member_move_columns != next.allow_member_move_columns)
+		{
+			record("allow_member_move_columns", row->allow_member_move_columns, next.allow_member_move_columns);
+			row.modify()->allow_member_move_columns = next.allow_member_move_columns;
+		}
+		if(row->allow_self_assign_unassigned != next.allow_self_assign_unassigned)
+		{
+			record("allow_self_assign_unassigned",
+			       row->allow_self_assign_unassigned,
+			       next.allow_self_assign_unassigned);
+			row.modify()->allow_self_assign_unassigned = next.allow_self_assign_unassigned;
+		}
+		if(row->allow_self_assign_assigned != next.allow_self_assign_assigned)
+		{
+			record("allow_self_assign_assigned", row->allow_self_assign_assigned, next.allow_self_assign_assigned);
+			row.modify()->allow_self_assign_assigned = next.allow_self_assign_assigned;
+		}
+		if(row->allow_abandon != next.allow_abandon)
+		{
+			record("allow_abandon", row->allow_abandon, next.allow_abandon);
+			row.modify()->allow_abandon = next.allow_abandon;
+		}
+		if(row->allow_member_edit_details != next.allow_member_edit_details)
+		{
+			record("allow_member_edit_details", row->allow_member_edit_details, next.allow_member_edit_details);
+			row.modify()->allow_member_edit_details = next.allow_member_edit_details;
+		}
+
+		t.commit();
+		return changed;
+	}
+
+	std::vector<task_db::settings_event_entry> task_db::settings_events()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto rows = m_dbo.find<task_settings_event_record>().orderBy("id").resultList();
+
+		std::vector<settings_event_entry> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(settings_event_entry{
+			  row->actor_id, row->field_name, row->old_value, row->new_value, row->occurred_at});
+		}
+		t.commit();
+		return out;
+	}
 } // namespace tasks

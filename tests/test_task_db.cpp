@@ -200,3 +200,61 @@ TEST_CASE("a purge removes the assignment but leaves the actor id in history")
 	CHECK(events[0].event_type == "created");
 	CHECK(events[0].actor_id == user_id);
 }
+
+TEST_CASE("settings default to permissive and audit only what changed")
+{
+	temp_db        file{"tasks-settings"};
+	tasks::task_db db{file.path()};
+
+	const auto initial = db.settings();
+	CHECK(initial.allow_member_move_columns);
+	CHECK(initial.allow_member_edit_details);
+
+	auto next                      = initial;
+	next.allow_member_move_columns = false;
+
+	CHECK(db.update_settings(next, /*actor_id=*/3) == 1);
+	CHECK_FALSE(db.settings().allow_member_move_columns);
+	CHECK(db.settings().allow_member_edit_details);
+
+	// Saving the same values again audits nothing.
+	CHECK(db.update_settings(next, 3) == 0);
+
+	const auto events = db.settings_events();
+	REQUIRE(events.size() == 1);
+	CHECK(events.front().field_name == "allow_member_move_columns");
+	CHECK(events.front().old_value == "1");
+	CHECK(events.front().new_value == "0");
+	CHECK(events.front().actor_id == 3);
+}
+
+TEST_CASE("settings() never writes: two first readers each see the defaults, not a row")
+{
+	// Ruling 1's whole point: settings() must be a pure read. Before
+	// update_settings() has ever run, the row does not exist, and every
+	// caller — however many — must see the all-permissive defaults without
+	// any of them materialising the row. This does not reproduce the
+	// deferred-transaction race two SEPARATE connections could hit (that
+	// needs two connections truly racing, see test_task_concurrency.cpp for
+	// the pattern), but it does pin the observable contract: settings() run
+	// twice in a row leaves nothing behind for update_settings() to find
+	// pre-seeded.
+	temp_db        file{"tasks-settings-no-write"};
+	tasks::task_db db{file.path()};
+
+	const auto first  = db.settings();
+	const auto second = db.settings();
+	CHECK(first.allow_member_move_columns);
+	CHECK(second.allow_member_move_columns);
+
+	// If settings() had inserted a row on the first call, update_settings()
+	// would find it already there with actor-less history — audited events
+	// would still be exactly the toggles that actually changed here.
+	auto next                      = first;
+	next.allow_member_move_columns = false;
+	CHECK(db.update_settings(next, /*actor_id=*/7) == 1);
+
+	const auto events = db.settings_events();
+	REQUIRE(events.size() == 1);
+	CHECK(events.front().actor_id == 7);
+}

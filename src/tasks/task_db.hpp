@@ -48,7 +48,21 @@ namespace tasks
 		std::vector<task_entry>      list_tasks(bool include_archived);
 		std::vector<task_type_entry> list_types();
 		std::vector<task_event_entry> events_for(long long task_id); // oldest first
-		settings_entry               settings();
+
+		// The single settings row's current values — the all-permissive
+		// defaults if the row does not exist yet. Deliberately never writes:
+		// see update_settings() for why a find-or-create belongs only there.
+		settings_entry settings();
+
+		struct settings_event_entry
+		{
+			long long     actor_id{0};
+			std::string   field_name;
+			std::string   old_value;
+			std::string   new_value;
+			Wt::WDateTime occurred_at;
+		};
+		std::vector<settings_event_entry> settings_events(); // oldest first
 
 		// ── Writes ────────────────────────────────────────────────────────
 		long long create_task(const create_fields& fields, long long actor_id);
@@ -65,6 +79,18 @@ namespace tasks
 		// read and the commit and be left pointing at the row this call is
 		// about to remove.
 		bool      delete_type(long long id);
+
+		// Applies every field in `next` to the single settings row, creating
+		// it first if absent, and appends one settings_event row per field
+		// that actually changed. Returns how many changed.
+		//
+		// Unlike settings() above, this DOES find-or-create — it must, to
+		// have a row to compare against and write to — so it takes
+		// BEGIN IMMEDIATE before its read for the same reason delete_type()
+		// does: two callers racing to materialise the row for the first time
+		// under a plain deferred transaction could each see no row and each
+		// insert one, leaving two "the single settings row" rows behind.
+		std::size_t update_settings(const settings_entry& next, long long actor_id);
 
 		// Every assignment row for this user, deleted through THIS task_db's
 		// own connection and transaction. For a direct caller that already
