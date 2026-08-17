@@ -335,12 +335,19 @@ rather than Wt's opaque request-too-large behaviour. "Applied to the stream, bef
 written" is not achievable through `WFileUpload` at all — both checks are necessarily
 after-the-fact.
 
-**Uploading an image needs JavaScript — the one admin flow that does.** `WFileUpload`'s no-JS
-fallback posts a plain multipart form, but this screen's collision check and metadata stripping
-are client-triggered; without JavaScript the button silently cannot complete an upload, so
-`/admin/media` says so directly (`#upload-nojs`) and gives the manual alternative: add the file
-to `media/img/` and the matching entry to `media/manifest.json` by hand, which the next restart
-picks up via the ordinary scan. Every other admin screen works with JavaScript off.
+**Uploading an image needs JavaScript — the one admin flow that does — but not because the
+collision check and metadata stripping are client-triggered. They aren't; both are plain
+server-side C++ inside `accept_upload`.** With JavaScript disabled, `WFileUpload`'s fallback
+(`WFileUpload.C:184`'s `setFormObject(!fileUploadTarget_)`) still posts the control as part of
+the ordinary form submit, `uploaded()` still fires, and `accept_upload` still runs — the server
+demonstrably receives the key and the file. What actually happens is that the upload is refused
+with "Give the image a key…", even though the coach supplied one, and a second attempt renders a
+blank page. Why the key is lost across the non-Ajax post is not established — this is recorded
+as what happens, not why, until someone traces it further. `/admin/media` says as much as is
+known (`#upload-nojs`) and gives the manual alternative: add the file to `media/img/` and the
+matching entry to `media/manifest.json` by hand, which the next restart — or the next save
+through either editor screen — picks up via the ordinary scan. Every other admin screen works
+with JavaScript off.
 
 **The upload iframe's accessibility fix reaches into DOM that Wt builds and never exposes.**
 `WFileUpload` under Ajax constructs a hidden `<iframe>` to receive the multipart response, with

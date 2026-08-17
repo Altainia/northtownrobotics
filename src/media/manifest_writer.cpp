@@ -9,6 +9,7 @@
 #include <ctime>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 #include <utility>
 
@@ -347,7 +348,29 @@ namespace media
 		// screen redraws. This is what makes a takedown take effect without a
 		// restart.
 		result.rescan = scan(m_db, m_media_dir);
-		result.ok     = true;
+
+		// INVARIANT: the text just written passed validate_manifest twice
+		// above — once against the in-memory candidate, once against the
+		// round trip through serialise_manifest/parse_manifest — so this
+		// rescan of the very file this call just wrote must never come back
+		// with reconciliation_skipped. That only happens when scan()'s own
+		// parse+validate rejects something save() already accepted, which
+		// means the two have quietly diverged. Nothing else guards this, and
+		// it matters more than it looks: every "gone from the site" claim a
+		// caller makes after ok=true — delete_staff/delete_alumni's takedown
+		// wording among them — rests on the rescan having actually pruned
+		// what the write removed. Refusing loudly here, the same way
+		// revision_db::record refuses a call from inside an existing
+		// transaction, is safer than silently returning ok=true on a
+		// takedown that did not take.
+		if(result.rescan.reconciliation_skipped)
+		{
+			throw std::logic_error{
+			  "manifest_writer::save: the rescan of a manifest this save just validated and wrote came back "
+			  "with reconciliation skipped — validate_manifest and scan()'s own validation have diverged"};
+		}
+
+		result.ok = true;
 		return result;
 	}
 

@@ -26,5 +26,16 @@ namespace admin
 	//
 	//   UNPUBLISHING IS THE OTHER ANSWER, and stays available unchanged, for
 	//   the case where the data may be wanted again.
+	//
+	//   ROWS ARE ADDRESSED BY IDENTITY, NOT POSITION. A row's index shifts
+	//   whenever another admin adds or removes a person between this screen's
+	//   render and a click — reloading the manifest fresh before mutating (as
+	//   every write path here does) fixes the document but not the index, so
+	//   an index alone can silently rebind a save or a delete to whoever now
+	//   occupies that slot. Every write path here captures the row's identity
+	//   at render time instead — (name, role) for staff, (name, grad_year)
+	//   for alumni, the same pairs media_scanner.cpp already treats as
+	//   reconciliation identities — and refuses unless the freshly reloaded
+	//   row at that index still carries it.
 	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx);
 } // namespace admin

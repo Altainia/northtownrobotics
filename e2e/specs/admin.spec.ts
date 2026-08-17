@@ -1006,7 +1006,11 @@ test.describe('the editing cycle', () => {
     await coach.close();
   });
 
-  test('the core editing flow works with JavaScript disabled, and the media screen explains why upload does not', async ({
+  // Renamed from "...and the media screen explains why upload does not": the
+  // body below only asserts #upload-nojs is visible, never what it says or
+  // that upload itself is unavailable — a name claiming more than the test
+  // checks.
+  test("the core editing flow works with JavaScript disabled, and the media screen's no-JS upload notice is visible", async ({
     browser,
   }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });

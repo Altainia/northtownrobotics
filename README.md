@@ -172,8 +172,9 @@ that reconciliation, not `/admin/history`, is what makes an edit or a takedown d
 
 ### Uploading an image
 
-`/admin/media` lists every asset the site can show. Each row has an **Upload** control next to
-it, and there's one at the top for adding a new asset entirely:
+`/admin/media` lists every asset the site can show, with **Alt text**, **Credit**, **Save** and
+**Delete** on each row. There is one upload control on the whole screen, at the top, for adding
+an image — not a per-row Upload button:
 
 - **The key** identifies the asset — the same key `content/*.json` or `media/manifest.json`
   references it by. Uploading against an existing key replaces that asset's file; the key is
@@ -185,10 +186,11 @@ it, and there's one at the top for adding a new asset entirely:
   served (existing logos keep working) but cannot be uploaded through this screen; see
   `docs/known-issues.md` for why.
 - **Every camera detail is stripped** — GPS coordinates, timestamps, camera make/model/serial,
-  all of it — by re-emitting the image from its pixel data outward rather than trusting an
-  external tool to scrub it. One consequence of stripping GPS this way: Exif *Orientation* goes
-  with it too, so a portrait photo taken sideways can render sideways after upload even though
-  it looked upright on the phone. `docs/known-issues.md` has the detail.
+  all of it — by copying only the image-critical segments and chunks verbatim into a new file and
+  discarding everything else, rather than re-encoding the image or trusting an external tool to
+  scrub it. One consequence of stripping GPS this way: Exif *Orientation* goes with it too, so a
+  portrait photo taken sideways can render sideways after upload even though it looked upright on
+  the phone. `docs/known-issues.md` has the detail.
 - **Uploading needs JavaScript.** It's the one admin flow that does, and the screen says so
   (`#upload-nojs`) with the manual alternative: drop the file in `media/img/` and add the
   matching line to `media/manifest.json` by hand — the next restart's scan picks it up like any

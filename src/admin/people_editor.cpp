@@ -20,10 +20,21 @@ namespace admin
 	{
 		// /admin/media/people. Follows media_editor_screen's load-mutate-save-
 		// report-rebuild shape exactly (see apply() below), with the
-		// differences tier 2 requires: rows keyed by index rather than by
-		// name (a name is person-identifying and changes), a takedown that
-		// purges every manifest backup rather than saving one row, and no
-		// revision history recorded on any path.
+		// differences tier 2 requires: rows addressed by an index rather than a
+		// stable key the way media_editor's asset rows are (a name is
+		// person-identifying and changes, so it cannot serve as the key an
+		// asset's key does) — but an index alone is not safe to mutate against:
+		// it can silently rebind to whoever now occupies that position after a
+		// concurrent edit, even against the freshly reloaded document apply()
+		// always mutates. Every write path below therefore also captures the
+		// row's IDENTITY at render time — (name, role) for staff, (name,
+		// grad_year) for alumni, the same pairs media_scanner.cpp already
+		// treats as reconciliation identities — and staff_matches()/
+		// alumni_matches() below verify it against the freshly reloaded
+		// document before anything is mutated. See people_editor.hpp for why
+		// this is one of the rules the header lists. This screen also has a
+		// takedown that purges every manifest backup rather than saving one
+		// row, and no revision history recorded on any path.
 		class people_editor_screen: public admin_shell
 		{
 		public:
@@ -34,16 +45,22 @@ namespace admin
 			void build_staff();
 			void build_alumni();
 
-			void save_staff(std::size_t index, form_field name_field, Wt::WFormWidget* role_control,
-			                Wt::WFormWidget* email_control, Wt::WFormWidget* ordinal_control);
-			void set_staff_published(std::size_t index, bool published);
-			void delete_staff(std::size_t index);
+			// identity_name/identity_role and identity_name/identity_grad_year
+			// below are the row's identity captured at render time — see the
+			// class-level comment and staff_matches()/alumni_matches() above.
+			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
+			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
+			                Wt::WFormWidget* ordinal_control);
+			void set_staff_published(std::size_t index, std::string identity_name, std::string identity_role,
+			                         bool published);
+			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role);
 
-			void save_alumni(std::size_t index, form_field name_field, Wt::WFormWidget* year_control,
-			                 Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
-			                 Wt::WFormWidget* asset_control);
-			void set_alumni_published(std::size_t index, bool published);
-			void delete_alumni(std::size_t index);
+			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
+			                 form_field name_field, Wt::WFormWidget* year_control, Wt::WFormWidget* role_control,
+			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control);
+			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
+			                          bool published);
+			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year);
 
 			// The same load-mutate-save-report sequence as
 			// media_editor_screen::apply, with one addition: it reports
@@ -84,6 +101,44 @@ namespace admin
 			media::manifest_document m_document;
 			std::vector<std::string> m_load_errors;
 		};
+
+		// A row's identity, captured when a screen is built and checked again
+		// against the freshly reloaded document before that row is mutated.
+		// Neither pair is unique in general (two coaches can share a name and
+		// role; the manifest has no constraint stopping it) — but that is the
+		// same bound media_scanner.cpp already accepts for these exact pairs as
+		// reconciliation identities, and it only matters here as a false
+		// negative: a coincidental collision at worst refuses a save/delete
+		// that would have been safe, never mutates the wrong row silently. An
+		// out-of-range index is also "no match" here, not "already done" —
+		// unlike media_editor's key-addressed rows, an index cannot tell an
+		// already-deleted row apart from a different row that now sits where
+		// this one used to.
+		bool staff_matches(const media::manifest_document& document, std::size_t index, const std::string& name,
+		                   const std::string& role)
+		{
+			return index < document.staff.size() && document.staff[index].name == name &&
+			       document.staff[index].role == role;
+		}
+
+		bool alumni_matches(const media::manifest_document& document, std::size_t index, const std::string& name,
+		                    int grad_year)
+		{
+			return index < document.alumni.size() && document.alumni[index].name == name &&
+			       document.alumni[index].grad_year == grad_year;
+		}
+
+		// Shared by save_staff/set_staff_published/delete_staff and their
+		// alumni counterparts: the identity mismatch/out-of-range case always
+		// gets the same explanation, because it is always the same underlying
+		// event — someone else's edit landed between this screen's render and
+		// this click — regardless of which action was in flight when it was
+		// discovered.
+		std::string identity_mismatch_message(const std::string& outcome)
+		{
+			return "This person is no longer listed the way this screen showed them — someone else changed the "
+			       "media manifest while this screen was open, and " + outcome + ".";
+		}
 
 		people_editor_screen::people_editor_screen(const render_context& ctx):
 		  admin_shell{screen::media, "Staff and alumni"}, m_manifest{ctx.manifest}
@@ -202,6 +257,12 @@ namespace admin
 				const auto& person    = m_document.staff[i];
 				const auto  index_text = std::to_string(i);
 				const auto  row_label  = "staff row " + std::to_string(i + 1);
+				// Captured now, as this row is rendered, and carried into every
+				// control below: the identity a mutation must still find at
+				// this index when its click lands, not merely an index that
+				// happened to be free.
+				const auto identity_name = person.name;
+				const auto identity_role = person.role;
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form people-row");
@@ -237,8 +298,12 @@ namespace admin
 				auto* const email_control   = email_field.control;
 				auto* const ordinal_control = ordinal_field.control;
 				save_button->clicked().connect(
-				  [this, index = i, name_field, role_control, email_control, ordinal_control]
-				  { save_staff(index, name_field, role_control, email_control, ordinal_control); });
+				  [this, index = i, identity_name, identity_role, name_field, role_control, email_control,
+				   ordinal_control]
+				  {
+					  save_staff(index, identity_name, identity_role, name_field, role_control, email_control,
+					             ordinal_control);
+				  });
 
 				// Published toggles both ways through the one button: its id
 				// and label follow the row's current state, so "Unpublish"
@@ -247,13 +312,15 @@ namespace admin
 				auto* const publish_button   = actions->addNew<Wt::WPushButton>(person.published ? "Unpublish" : "Publish");
 				publish_button->setId((person.published ? "staff-unpublish-" : "staff-publish-") + index_text);
 				publish_button->setStyleClass("button");
-				publish_button->clicked().connect([this, index = i, next_published]
-				                                   { set_staff_published(index, next_published); });
+				publish_button->clicked().connect(
+				  [this, index = i, identity_name, identity_role, next_published]
+				  { set_staff_published(index, identity_name, identity_role, next_published); });
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("staff-delete-" + index_text);
 				delete_button->setStyleClass("button button-danger");
-				delete_button->clicked().connect([this, index = i] { delete_staff(index); });
+				delete_button->clicked().connect([this, index = i, identity_name, identity_role]
+				                                  { delete_staff(index, identity_name, identity_role); });
 			}
 		}
 
@@ -266,6 +333,9 @@ namespace admin
 				const auto& person    = m_document.alumni[i];
 				const auto  index_text = std::to_string(i);
 				const auto  row_label  = "alumni row " + std::to_string(i + 1);
+				// Same reasoning as build_staff's identity_name/identity_role.
+				const auto identity_name      = person.name;
+				const auto identity_grad_year = person.grad_year;
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form people-row");
@@ -305,24 +375,31 @@ namespace admin
 				auto* const note_control  = note_field.control;
 				auto* const asset_control = asset_field.control;
 				save_button->clicked().connect(
-				  [this, index = i, name_field, year_control, role_control, note_control, asset_control]
-				  { save_alumni(index, name_field, year_control, role_control, note_control, asset_control); });
+				  [this, index = i, identity_name, identity_grad_year, name_field, year_control, role_control,
+				   note_control, asset_control]
+				  {
+					  save_alumni(index, identity_name, identity_grad_year, name_field, year_control, role_control,
+					              note_control, asset_control);
+				  });
 
 				const auto  next_published = !person.published;
 				auto* const publish_button = actions->addNew<Wt::WPushButton>(person.published ? "Unpublish" : "Publish");
 				publish_button->setId((person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
 				publish_button->setStyleClass("button");
-				publish_button->clicked().connect([this, index = i, next_published]
-				                                   { set_alumni_published(index, next_published); });
+				publish_button->clicked().connect(
+				  [this, index = i, identity_name, identity_grad_year, next_published]
+				  { set_alumni_published(index, identity_name, identity_grad_year, next_published); });
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("alumni-delete-" + index_text);
 				delete_button->setStyleClass("button button-danger");
-				delete_button->clicked().connect([this, index = i] { delete_alumni(index); });
+				delete_button->clicked().connect([this, index = i, identity_name, identity_grad_year]
+				                                  { delete_alumni(index, identity_name, identity_grad_year); });
 			}
 		}
 
-		void people_editor_screen::save_staff(std::size_t index, form_field name_field, Wt::WFormWidget* role_control,
+		void people_editor_screen::save_staff(std::size_t index, std::string identity_name, std::string identity_role,
+		                                      form_field name_field, Wt::WFormWidget* role_control,
 		                                      Wt::WFormWidget* email_control, Wt::WFormWidget* ordinal_control)
 		{
 			clear_field_error(name_field);
@@ -344,14 +421,17 @@ namespace admin
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 
 			apply(
-			  [this, index, name, role, email, ordinal_text](media::manifest_document& document) -> bool
+			  [this, index, identity_name, identity_role, name, role, email,
+			   ordinal_text](media::manifest_document& document) -> bool
 			  {
-				  if(index >= document.staff.size())
+				  if(!staff_matches(document, index, identity_name, identity_role))
 				  {
-					  // Someone else deleted this person between this
-					  // screen's render and this click.
-					  report("This person is no longer in the media store — someone else removed them while "
-					         "this screen was open, and nothing was saved.");
+					  // Someone else's edit moved or removed this row between this
+					  // screen's render and this click — checked by identity, not
+					  // merely by whether the index is still in range, because an
+					  // in-range index can just as easily now belong to a
+					  // different person.
+					  report(identity_mismatch_message("nothing was saved"));
 					  return false;
 				  }
 				  auto& person   = document.staff[index];
@@ -364,15 +444,15 @@ namespace admin
 			  [] { return std::string{"Saved."}; });
 		}
 
-		void people_editor_screen::set_staff_published(std::size_t index, bool published)
+		void people_editor_screen::set_staff_published(std::size_t index, std::string identity_name,
+		                                               std::string identity_role, bool published)
 		{
 			apply(
-			  [this, index, published](media::manifest_document& document) -> bool
+			  [this, index, identity_name, identity_role, published](media::manifest_document& document) -> bool
 			  {
-				  if(index >= document.staff.size())
+				  if(!staff_matches(document, index, identity_name, identity_role))
 				  {
-					  report("This person is no longer in the media store — someone else removed them while "
-					         "this screen was open, and nothing changed.");
+					  report(identity_mismatch_message("nothing changed"));
 					  return false;
 				  }
 				  document.staff[index].published = published;
@@ -385,27 +465,35 @@ namespace admin
 			  });
 		}
 
-		void people_editor_screen::delete_staff(std::size_t index)
+		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role)
 		{
 			const auto saved = apply(
-			  [index](media::manifest_document& document) -> bool
+			  [this, index, identity_name, identity_role](media::manifest_document& document) -> bool
 			  {
-				  if(index < document.staff.size())
+				  // Unlike media_editor_screen::delete_asset, a missing/mismatched
+				  // row here is NEVER treated as "already done" — an index cannot
+				  // tell an already-deleted row apart from a different row that now
+				  // occupies that position, and returning true for the latter would
+				  // both delete the wrong person AND let purge_backups() run below
+				  // on a save that did not do what it claimed.
+				  if(!staff_matches(document, index, identity_name, identity_role))
 				  {
-					  document.staff.erase(document.staff.begin() + static_cast<std::ptrdiff_t>(index));
+					  report(identity_mismatch_message("nothing was removed"));
+					  return false;
 				  }
-				  // Idempotent, same as media_editor_screen::delete_asset: a
-				  // row already gone by the time this reload ran is not a
-				  // dishonest "delete", it is simply already done.
+				  document.staff.erase(document.staff.begin() + static_cast<std::ptrdiff_t>(index));
 				  return true;
 			  },
 			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
 
 			if(!saved)
 			{
-				// apply() has already reported why — a broken manifest or a
-				// refused save. Purging now would discard the rollback for a
-				// save that never took.
+				// apply() has already reported why — a broken manifest (via
+				// report_needs_hand_repair) or the identity mismatch reported
+				// by the mutate lambda above. Either way, stop here: purging
+				// now would discard the rollback for a delete that never took,
+				// for someone who is — as far as this click can tell — still
+				// on the site.
 				return;
 			}
 
@@ -420,12 +508,19 @@ namespace admin
 				// backups_dir_is_empty() fails closed for the same reason —
 				// so "I could not tell" and "there is still a backup" read
 				// the same to whoever is watching this screen.
+				//
+				// The live region already announced "gone from ... every
+				// backup" inside apply() above, before this purge ran — cleared
+				// here so it does not keep saying that alongside the summary
+				// below now saying the opposite.
+				set_plain_text(m_live, "");
 				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
 				       " and the takedown is not complete. Check that directory by hand.");
 			}
 		}
 
-		void people_editor_screen::save_alumni(std::size_t index, form_field name_field, Wt::WFormWidget* year_control,
+		void people_editor_screen::save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
+		                                       form_field name_field, Wt::WFormWidget* year_control,
 		                                       Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
 		                                       Wt::WFormWidget* asset_control)
 		{
@@ -445,12 +540,12 @@ namespace admin
 			const auto asset_key = trim(asset_control->valueText().toUTF8());
 
 			apply(
-			  [this, index, name, year_text, role, note, asset_key](media::manifest_document& document) -> bool
+			  [this, index, identity_name, identity_grad_year, name, year_text, role, note,
+			   asset_key](media::manifest_document& document) -> bool
 			  {
-				  if(index >= document.alumni.size())
+				  if(!alumni_matches(document, index, identity_name, identity_grad_year))
 				  {
-					  report("This person is no longer in the media store — someone else removed them while "
-					         "this screen was open, and nothing was saved.");
+					  report(identity_mismatch_message("nothing was saved"));
 					  return false;
 				  }
 				  auto& person     = document.alumni[index];
@@ -464,15 +559,15 @@ namespace admin
 			  [] { return std::string{"Saved."}; });
 		}
 
-		void people_editor_screen::set_alumni_published(std::size_t index, bool published)
+		void people_editor_screen::set_alumni_published(std::size_t index, std::string identity_name,
+		                                                int identity_grad_year, bool published)
 		{
 			apply(
-			  [this, index, published](media::manifest_document& document) -> bool
+			  [this, index, identity_name, identity_grad_year, published](media::manifest_document& document) -> bool
 			  {
-				  if(index >= document.alumni.size())
+				  if(!alumni_matches(document, index, identity_name, identity_grad_year))
 				  {
-					  report("This person is no longer in the media store — someone else removed them while "
-					         "this screen was open, and nothing changed.");
+					  report(identity_mismatch_message("nothing changed"));
 					  return false;
 				  }
 				  document.alumni[index].published = published;
@@ -485,27 +580,34 @@ namespace admin
 			  });
 		}
 
-		void people_editor_screen::delete_alumni(std::size_t index)
+		void people_editor_screen::delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year)
 		{
 			const auto saved = apply(
-			  [index](media::manifest_document& document) -> bool
+			  [this, index, identity_name, identity_grad_year](media::manifest_document& document) -> bool
 			  {
-				  if(index < document.alumni.size())
+				  // See delete_staff's comment: a mismatch here is refused, never
+				  // treated as an already-completed delete.
+				  if(!alumni_matches(document, index, identity_name, identity_grad_year))
 				  {
-					  document.alumni.erase(document.alumni.begin() + static_cast<std::ptrdiff_t>(index));
+					  report(identity_mismatch_message("nothing was removed"));
+					  return false;
 				  }
+				  document.alumni.erase(document.alumni.begin() + static_cast<std::ptrdiff_t>(index));
 				  return true;
 			  },
 			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
 
 			if(!saved)
 			{
+				// See delete_staff's comment on this same check.
 				return;
 			}
 
 			m_manifest.purge_backups();
 			if(!m_manifest.backups_dir_is_empty())
 			{
+				// See delete_staff's comment on this same pair of calls.
+				set_plain_text(m_live, "");
 				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
 				       " and the takedown is not complete. Check that directory by hand.");
 			}
