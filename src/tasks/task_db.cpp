@@ -573,10 +573,18 @@ namespace tasks
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
+		// Ordered by insertion order (id), not by timestamp: id is monotonic
+		// by construction, but occurred_at is a wall-clock read and a wall
+		// clock can step backwards — an NTP correction, a VM resume, a
+		// manual fix. The two only disagree when that has happened, which is
+		// exactly when insertion order is the more trustworthy of the two.
+		// Matches the sibling precedent, auth::user_db::events_for
+		// (src/auth/user_db.cpp), which orders by id alone for the same
+		// reason.
 		auto rows = m_dbo.find<task_event_record>()
 		              .where("task_id = ?")
 		              .bind(task_id)
-		              .orderBy("occurred_at, id")
+		              .orderBy("id")
 		              .resultList();
 
 		std::vector<task_event_entry> out;
