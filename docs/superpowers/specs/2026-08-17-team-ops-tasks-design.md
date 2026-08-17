@@ -55,6 +55,8 @@ contract the hardware cannot satisfy. Sub-project 2's deferral of API tokens
 - Configurable member authority, so a coach can tighten the board mid-season without a
   rebuild.
 - An audit trail sufficient to answer "who moved this to done, and when".
+- No write silently discards another. A contended edit or move is refused and explained, never
+  merged behind someone's back.
 
 ## The A/B split
 
@@ -384,14 +386,51 @@ Three things here are outside what axe can check, and are therefore Playwright's
 2. The live-region announcement of a completed move.
 3. Task type conveyed as text and not by colour alone (WCAG 1.4.1).
 
+### Concurrency: optimistic, not last-write-wins
+
+**A write that silently discards someone else's is the one failure mode this design refuses
+to ship.** It is rare on a team this size, and that is exactly what makes it dangerous: nobody
+is watching for it, so the loser of the race finds out days later or never.
+
+Every write to a task is therefore conditional on the version the writer was looking at.
+
+**The mechanism already exists.** `Wt::Dbo::dbo_traits<C>::versionField()` defaults to
+`"version"`, so every table `createTables()` builds in this project already carries a version
+column, and `Wt::Dbo::ptr<C>::version()` exposes it. No new column, no hand-rolled counter.
+Nothing in `src/` catches `Wt::Dbo::StaleObjectException` today; this sub-project is the first
+that needs to.
+
+Dbo's built-in versioning guards a `ptr` held across a session's object lifetime. That is not
+our situation: the editor loads a task in one request and saves it in another, with a fresh
+read in between, so the check has to be explicit.
+
+- The editor carries the loaded `version()` through the form round-trip.
+- `task_db::update_task(id, fields, expected_version, actor_id)` runs inside a `BEGIN
+  IMMEDIATE` transaction: read the row, compare its version to `expected_version`, refuse if
+  they differ, otherwise `modify()` — which bumps the version itself. Read-compare-write is
+  atomic because the transaction holds the write lock from the start.
+- It returns `std::expected<…, task_error>` with a `stale` code, matching `user_db`'s
+  established `std::expected` + error-enum style rather than inventing a second convention.
+
+**Moves are version-checked too**, on the same reasoning: a move's entire content is which
+column the card is in, so a stale board silently reverting someone else's move loses exactly
+as much as a clobbered description does. The cost is one refused move on a genuinely contended
+card — versions only differ for cards that actually changed, so a board left open all evening
+refuses nothing except where a refusal is the correct answer.
+
+Recovery differs by surface, because the stakes differ:
+
+- **Editor conflict:** refuse the save, keep everything the person typed, and show which
+  fields changed and when beneath the form. They choose: overwrite deliberately, or reload and
+  reapply. Nothing they wrote is discarded on their behalf.
+- **Move conflict:** refuse, re-render the board, and announce the *actual* current state
+  through the live region — "Chassis mount is now in Done." A move carries nothing that needs
+  preserving, so showing the truth and letting them retry is the whole recovery.
+
 ### Error handling
 
-- **Two people move the same card.** Last write wins. The `sort_order` renumber happens inside
-  the transaction, so the resulting order never depends on read timing.
-- **Two people edit one task.** Last write wins, and the per-field history makes the overwrite
-  visible after the fact. This is why history is Part A and not Part B. Optimistic concurrency
-  is deliberately not built: for a team this size it costs more in confusing refusals than it
-  saves in lost edits.
+- **The `sort_order` renumber** happens inside the move's transaction, so the resulting order
+  never depends on read timing.
 - **Settings tightened while a member's board is open.** Their move is refused server-side,
   because permissions are re-derived at write time.
 - **A member removed while their assignment is open.** The assignment is already purged; the
@@ -418,6 +457,16 @@ Specific targets:
   either alone passes for the wrong reason.
 - **`markdown_to_html` suppresses raw HTML and dangerous schemes** — the regression test that
   keeps the description field safe.
+- **A stale save is refused, and a fresh one succeeds.** Both halves: a test that only asserts
+  the refusal passes just as well against an implementation that refuses *everything*, which
+  is the exact class of false-passing test `CLAUDE.md` warns this project has shipped before.
+- **A stale move is refused and the board reports the true current column** — not merely that
+  the move failed.
+- **The refused save preserves what the person typed.** The whole point of refusing rather
+  than clobbering is that nothing is lost; a conflict path that drops the user's input on the
+  floor has reimplemented the bug at a different address.
+- **`version` actually increments on move as well as on edit.** If a move did not bump it, an
+  editor open across that move would save over it and every other test here would still pass.
 - **Keyboard move and focus restoration**, in Playwright: tab to a card's Move button, move
   it, assert focus lands on that card's Move button in its new column and that the live region
   announced.
@@ -434,8 +483,9 @@ archived and not, and at least one with a markdown description containing a link
 ## Documentation deliverables
 
 - `README.md` — a section on the board, mirroring "Administering the site".
-- `docs/known-issues.md` — the deferrals this spec makes (attendance, external images,
-  optimistic concurrency), and the operational notes below.
+- `docs/known-issues.md` — the deferrals this spec makes (attendance, external images), the
+  fact that a contended move or save is refused rather than merged, and the operational notes
+  below.
 - `CLAUDE.md` — the `/tasks` prefix, and a strengthened `northtown.db` warning.
 
 **`northtown.db` now holds the team's entire task history** alongside the contact submissions.
@@ -446,11 +496,13 @@ expensive to ignore, and should say so.
 
 **Part A**
 
-1. Schema, `task_db`, the `tasks` migrator domain.
+1. Schema, `task_db`, the `tasks` migrator domain, and version-checked writes returning
+   `std::expected<…, task_error>`.
 2. `permissions_for()`, the two capabilities, the settings row and its audit.
 3. `/tasks` routing, `tasks_shell`, `claimed_prefixes`.
-4. The board with its move menu, live region and focus restoration.
-5. The task editor, with CommonMark descriptions and the per-field history panel.
+4. The board with its move menu, live region, focus restoration, and the stale-move refusal.
+5. The task editor, with CommonMark descriptions, the per-field history panel, and the
+   conflict recovery UI.
 6. The timeline.
 7. The settings screen with task-type CRUD.
 8. `remove_user` purge, and its cross-sub-project test.
@@ -485,5 +537,6 @@ None blocking. Two deliberately left to implementation:
 | CommonMark descriptions | Links to CAD files and photos, with a renderer that is already safe |
 | External images stay blocked | Widening `img-src` weakens the CSP on every page to serve one field |
 | Assignments purged on user removal, events kept | Current state must not name someone who is gone; history keeps ids, as `auth_event` does |
-| Last-write-wins, no optimistic concurrency | Per-field history makes overwrites visible; refusals cost more than they save at this size |
+| Optimistic concurrency on every task write | A silently discarded edit is rare, and rarity is what makes it dangerous — nobody is watching for it. Wt::Dbo's version field already exists |
+| Moves version-checked, not just edits | A move's entire content is which column it is in; a stale board reverting one loses as much as a clobbered description |
 | `coach` and `admin` still identical | The divergence `role.hpp` predicts is attendance's, and attendance is deferred |
