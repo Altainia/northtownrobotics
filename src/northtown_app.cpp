@@ -10,6 +10,8 @@
 #include "pages/not_found_page.hpp"
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
+#include "tasks/tasks_routes.hpp"
+#include "tasks/tasks_shell.hpp"
 #include "widgets/nav_model.hpp"
 
 namespace
@@ -50,6 +52,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
                                                                                        m_users{std::make_unique<auth::user_db>(db_path)},
                                                                                        m_revisions{std::make_unique<admin::revision_db>(db_path)},
+                                                                                       m_tasks{std::make_unique<tasks::task_db>(db_path)},
                                                                                        m_manifest{manifest},
                                                                                        m_media_dir{std::move(media_dir)},
                                                                                        m_source_ip{env.clientAddress()},
@@ -57,6 +60,21 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 {
 	setTitle("Northtown Robotics");
 	useStyleSheet("/css/northtown.css?v=" BUILD_VERSION);
+
+	// Installed so a removed account's task assignments do not outlive the
+	// account. The hook fires from inside remove_user's own transaction, on
+	// m_users' own connection, which already holds that connection's write
+	// lock (BEGIN IMMEDIATE) on the one database file every class here
+	// shares in production. It must run purge_assignments_on() against the
+	// session it is handed — NOT open a task_db of its own, which would be a
+	// second connection to that same file: the second connection's read
+	// would succeed, but its write would need to promote a SHARED lock to
+	// RESERVED while the first connection still holds RESERVED, and SQLite
+	// refuses that promotion immediately rather than waiting out the busy
+	// timeout. See tasks::purge_assignments_on's comment for the full
+	// mechanism; this deadlock was found and fixed in the tasks work itself.
+	m_users->set_assignment_purge_hook(
+	  [](long long user_id, Wt::Dbo::Session& session) { tasks::purge_assignments_on(session, user_id); });
 
 	// Restore before anything renders. Progressive bootstrap means the first
 	// response is plain server-side HTML, so a session restored after the shell
@@ -92,6 +110,11 @@ void northtown_app::handle_path(const std::string& path)
 	}
 
 	if(try_admin_path(path))
+	{
+		return;
+	}
+
+	if(try_tasks_path(path))
 	{
 		return;
 	}
@@ -185,7 +208,8 @@ render_context northtown_app::make_render_context()
 		                      removeCookie(auth::make_removal_cookie());
 	                      },
 	                      m_manifest,
-	                      m_media_dir};
+	                      m_media_dir,
+	                      *m_tasks};
 }
 
 void northtown_app::show_not_found()
@@ -281,6 +305,44 @@ bool northtown_app::try_admin_path(const std::string& path)
 		// reasons: every sibling route here does it, so its absence would read
 		// as an oversight rather than a decision; and it is what keeps this
 		// route correct if anyone ever calls setInternalPathDefaultValid(false).
+		setInternalPathValid(true);
+		m_shell->content()->addWidget(std::move(screen));
+		m_shell->set_active("");
+		return true;
+	}
+
+	show_not_found();
+	return true;
+}
+
+bool northtown_app::try_tasks_path(const std::string& path)
+{
+	if(path != paths::tasks_path && !path.starts_with(paths::tasks_prefix))
+	{
+		return false;
+	}
+
+	// A viewer without the capability gets the site's 404 — not a 403, and
+	// not a sign-in prompt. Both of those disclose that the surface exists,
+	// exactly as try_admin_path and the claim page already establish.
+	//
+	// Returning true rather than false matters: falling through would let a
+	// page slugged "tasks" answer instead, and paths::claimed_prefixes
+	// reserves that slug precisely so no such page can exist.
+	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
+	{
+		show_not_found();
+		return true;
+	}
+
+	auto ctx = make_render_context();
+	if(auto screen = tasks::render_tasks_screen(path, ctx); screen)
+	{
+		// Load-bearing for the same reason try_admin_path's is: the refusal
+		// branch above runs in this same session for anyone who opens /tasks
+		// before signing in, and without this the board would render under
+		// show_not_found()'s "Page not found" title.
+		setTitle("Task board | Northtown Robotics");
 		setInternalPathValid(true);
 		m_shell->content()->addWidget(std::move(screen));
 		m_shell->set_active("");

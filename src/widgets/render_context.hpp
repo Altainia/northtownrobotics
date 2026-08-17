@@ -12,6 +12,7 @@
 #include "content/content_db.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
+#include "tasks/task_db.hpp"
 
 // Everything a section renderer might need, in one place.
 //
@@ -68,4 +69,11 @@ struct render_context
 	// the fixture; never reorder this struct to make it fit.
 	media::manifest_writer& manifest;
 	std::filesystem::path   media_dir;
+
+	// APPENDED, as the comment above media_dir requires: the struct is built
+	// by aggregate initialisation in declaration order in
+	// tests/admin_test_fixture.hpp, and inserting a member ahead of a
+	// same-typed one rebinds later references to the wrong object and still
+	// compiles.
+	tasks::task_db&         tasks_store;
 };

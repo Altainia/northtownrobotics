@@ -22,6 +22,7 @@
 #include "admin/page_editor.hpp"
 #include "admin/revision_db.hpp"
 #include "media/manifest_writer.hpp"
+#include "tasks/task_db.hpp"
 #include "widgets/render_context.hpp"
 
 namespace
@@ -114,6 +115,7 @@ namespace
 		auth::user_db          users;
 		admin::revision_db     revisions;
 		media::manifest_writer manifest;
+		tasks::task_db         tasks_store;
 		contact::rate_limiter  contact_limiter{10};
 		contact::rate_limiter  login_ip_limiter{100};
 		contact::rate_limiter  login_username_limiter{10};
@@ -131,7 +133,8 @@ namespace
 		  contact_store{db_path.string()},
 		  users{db_path.string()},
 		  revisions{db_path.string()},
-		  manifest{media, media_root}
+		  manifest{media, media_root},
+		  tasks_store{db_path.string()}
 		{
 			// media_root MUST stay under the system temp directory: the
 			// destructor below recursively deletes it, and media_root's own
@@ -193,7 +196,8 @@ namespace
 			                      [](const std::string&) {},
 			                      [] {},
 			                      manifest,
-			                      media_root};
+			                      media_root,
+			                      tasks_store};
 		}
 
 		// An image file on disk, so validate_manifest accepts an asset naming
