@@ -513,9 +513,18 @@ TEST_CASE("update_task and move_task refuse inside a caller's own transaction, r
 		tasks::task_db::transaction_scope outer{db};
 		REQUIRE(db.in_transaction());
 
-		CHECK(db.update_task(id, fields, loaded.version, 1).error() == tasks::task_error::nested_transaction);
-		CHECK(db.move_task(id, tasks::status::review, 0, loaded.version, 1).error() ==
-		      tasks::task_error::nested_transaction);
+		// .error() on an engaged std::expected is UB, so has_value() is
+		// checked first, explicitly, rather than folded into one CHECK: if
+		// the nested_transaction guard ever regressed to returning a value,
+		// a CHECK straight through to .error() could not be relied on to
+		// fail loudly instead of reading garbage.
+		const auto update_result = db.update_task(id, fields, loaded.version, 1);
+		REQUIRE_FALSE(update_result.has_value());
+		CHECK(update_result.error() == tasks::task_error::nested_transaction);
+
+		const auto move_result = db.move_task(id, tasks::status::review, 0, loaded.version, 1);
+		REQUIRE_FALSE(move_result.has_value());
+		CHECK(move_result.error() == tasks::task_error::nested_transaction);
 	}
 
 	// Refused means refused: neither call wrote anything, even though both
@@ -524,4 +533,53 @@ TEST_CASE("update_task and move_task refuse inside a caller's own transaction, r
 	CHECK(after.title == "Card");
 	CHECK(after.task_status == tasks::status::todo);
 	CHECK(after.version == loaded.version);
+}
+
+// ── A refusal must not silently re-flush an earlier success ────────────────
+
+TEST_CASE("a stale refusal after a successful update does not silently re-write the successful one")
+{
+	// The specific shape Task 7's board_view::perform_move exercises: one
+	// long-lived task_db handles a successful write, then later a refused
+	// one, then reads the row back on that SAME connection to report the
+	// truth -- exactly current_state()'s documented purpose. If
+	// update_task()'s successful branch left anything dirty behind after
+	// its own transaction closed, the read below (or the refusal's own
+	// query) would flush it a second time, silently, outside any version
+	// check -- advancing the stored version past what the successful call
+	// already returned, or reviving a field the caller never asked to
+	// change again.
+	temp_db        file{"tasks-no-leftover-dirty"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Original"), 1);
+	const auto loaded = db.find_task(id).value();
+
+	auto good_fields   = fields_from(loaded);
+	good_fields.title  = "Good";
+	const auto good_result = db.update_task(id, good_fields, loaded.version, 1);
+	REQUIRE(good_result.has_value());
+
+	// A second write, on the SAME connection, holding the version from
+	// BEFORE the successful write above -- guaranteed stale.
+	auto stale_fields  = fields_from(loaded);
+	stale_fields.title = "Should never land";
+	const auto stale_result = db.update_task(id, stale_fields, loaded.version, 2);
+	REQUIRE_FALSE(stale_result.has_value());
+	CHECK(stale_result.error() == tasks::task_error::stale);
+
+	// The read that would expose a leftover: if the successful write's
+	// mutator proxy had outlived its own transaction, this find_task() call
+	// (Query::resultValue() flushes first) would silently re-run that
+	// write's UPDATE a second time before returning anything.
+	const auto final_state = db.find_task(id).value();
+
+	// Title must be exactly the successful write's, never the refused
+	// write's and never reverted.
+	CHECK(final_state.title == "Good");
+
+	// The version must be exactly what the successful call already
+	// returned -- not one further, which a silent re-flush would produce,
+	// and not the pre-write version, which a lost update would leave.
+	CHECK(final_state.version == good_result->version);
 }

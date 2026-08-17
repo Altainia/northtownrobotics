@@ -351,14 +351,25 @@ namespace tasks
 		note("end_date", date_text(before.end_date), date_text(fields.end_date));
 		note("assignees", ids_text(before.assignee_ids), ids_text(fields.assignee_ids));
 
-		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy with
-		// operator->, not a raw pointer — `auto`, not `auto*`.
-		auto mutable_row         = row.modify();
-		mutable_row->title       = fields.title;
-		mutable_row->description = fields.description;
-		mutable_row->type_id     = fields.type_id;
-		mutable_row->start_date  = fields.start_date;
-		mutable_row->end_date    = fields.end_date;
+		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy whose
+		// destructor calls setDirty() (ptr_impl.h). An earlier version of
+		// this code bound it to a named local (`auto mutable_row =
+		// row.modify();`) that outlived t.commit() below, so the row was
+		// marked dirty again AFTER its own transaction had already closed —
+		// nothing here could flush it, but the NEXT query on this session
+		// (Query::resultValue/resultList flush first) silently would,
+		// re-running this row's UPDATE a second time outside any caller's
+		// knowledge: a "stale"-refused update_task() or even a plain
+		// current_state() read would flush this leftover and advance the
+		// version again. Every other write in this file uses the temporary
+		// form below — `row.modify()->x = …` — whose mutator is destroyed,
+		// and therefore marks dirty, inside THIS statement, well before
+		// commit(). Never rebind row.modify()'s return value to a name.
+		row.modify()->title       = fields.title;
+		row.modify()->description = fields.description;
+		row.modify()->type_id     = fields.type_id;
+		row.modify()->start_date  = fields.start_date;
+		row.modify()->end_date    = fields.end_date;
 
 		// Assignments are replaced wholesale rather than diffed: the set is
 		// small and a partial diff has more ways to be wrong than to be right.
