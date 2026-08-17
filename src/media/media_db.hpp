@@ -33,6 +33,10 @@ public:
 	std::optional<asset_entry>    find_asset(const std::string& key);
 	std::vector<media_item_entry> load_album(const std::string& album);
 	std::vector<std::string>      load_album_names(); // newest year first
+	// Every asset's path, in no particular order. Backs the orphan-file
+	// report: a file under img/ that appears in none of these is served by
+	// nothing and named by nothing.
+	std::vector<std::string> load_asset_paths();
 	std::vector<alumni_entry>     load_alumni(bool published_only);
 	std::vector<staff_entry>      load_staff(bool published_only); // ordered by ordinal, name
 

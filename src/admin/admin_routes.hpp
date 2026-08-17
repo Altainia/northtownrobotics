@@ -38,8 +38,8 @@ namespace admin
 	  {screen::sponsors, "/admin/sponsors", "Sponsors", true},
 	  {screen::events, "/admin/events", "Events", true},
 	  {screen::history, "/admin/history", "History", true},
-	  {screen::media, "/admin/media", "Media", false},
-	  {screen::inbox, "/admin/inbox", "Inbox", false},
+	  {screen::media, "/admin/media", "Media", true},
+	  {screen::inbox, "/admin/inbox", "Inbox", true},
 	}};
 
 	// Exact match only. Editors that take an identifier (/admin/pages/frc)

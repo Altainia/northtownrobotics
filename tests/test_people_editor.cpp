@@ -1,0 +1,967 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <string>
+#include <system_error>
+#include <unistd.h>
+
+#include "admin/people_editor.hpp"
+#include "admin_test_fixture.hpp"
+
+namespace
+{
+	media::manifest_document with_one_of_each()
+	{
+		media::manifest_document document;
+
+		staff_entry coach;
+		coach.name      = "A Coach";
+		coach.role      = "Head coach";
+		coach.email     = "coach@example.edu";
+		coach.ordinal   = 1;
+		coach.published = true;
+		document.staff.push_back(coach);
+
+		alumni_entry alumnus;
+		alumnus.name      = "A Graduate";
+		alumnus.grad_year = 2020;
+		alumnus.team_role = "Driver";
+		alumnus.note      = "Studying engineering";
+		alumnus.published = true;
+		document.alumni.push_back(alumnus);
+
+		return document;
+	}
+
+	// A manifest with one of everything: an asset and a media item besides
+	// the staff and alumni entry, so a test can assert that mutating people
+	// leaves the rest of the document untouched. See manifest_writer::save:
+	// it writes what it is handed, and the rescan then prunes everything
+	// absent from it — so an editor that reconstructs a fresh document from
+	// only the fields it renders would silently delete every asset and every
+	// gallery entry on its first save.
+	media::manifest_document with_one_of_everything()
+	{
+		media::manifest_document document = with_one_of_each();
+
+		asset_entry asset;
+		asset.key      = "team.photo";
+		asset.path     = "img/team.jpg";
+		asset.alt_text = "The team, posed in the shop";
+		asset.credit   = "A parent volunteer";
+		document.assets.push_back(asset);
+
+		media_item_entry item;
+		item.year      = 2025;
+		item.album     = "Build season";
+		item.caption   = "Assembling the drivetrain";
+		item.asset_key = "team.photo";
+		item.ordinal   = 1;
+		document.media_items.push_back(item);
+
+		return document;
+	}
+
+	// Three staff, each with a distinct (name, role) identity — the pair
+	// staff_matches() checks a row against before a save/publish/delete is
+	// allowed to touch it. Used by the concurrent-edit tests below: an
+	// out-of-band write removes one of these three while a screen already
+	// built from all three is still open.
+	media::manifest_document with_three_staff()
+	{
+		media::manifest_document document;
+
+		staff_entry alice;
+		alice.name      = "Alice Coach";
+		alice.role      = "Head coach";
+		alice.email     = "alice@example.edu";
+		alice.ordinal   = 1;
+		alice.published = true;
+		document.staff.push_back(alice);
+
+		staff_entry bob;
+		bob.name      = "Bob Mentor";
+		bob.role      = "Build mentor";
+		bob.email     = "bob@example.edu";
+		bob.ordinal   = 2;
+		bob.published = true;
+		document.staff.push_back(bob);
+
+		staff_entry carol;
+		carol.name      = "Carol Mentor";
+		carol.role      = "Electrical mentor";
+		carol.email     = "carol@example.edu";
+		carol.ordinal   = 3;
+		carol.published = true;
+		document.staff.push_back(carol);
+
+		return document;
+	}
+
+	// Same shape as with_three_staff, for alumni's (name, grad_year)
+	// identity instead of staff's (name, role).
+	media::manifest_document with_three_alumni()
+	{
+		media::manifest_document document;
+
+		alumni_entry first;
+		first.name      = "Grad One";
+		first.grad_year = 2018;
+		first.team_role = "Driver";
+		first.note      = "Original note for Grad One";
+		first.published = true;
+		document.alumni.push_back(first);
+
+		alumni_entry second;
+		second.name      = "Grad Two";
+		second.grad_year = 2019;
+		second.team_role = "Programmer";
+		second.note      = "Original note for Grad Two";
+		second.published = true;
+		document.alumni.push_back(second);
+
+		alumni_entry third;
+		third.name      = "Grad Three";
+		third.grad_year = 2020;
+		third.team_role = "Mechanical";
+		third.note      = "Original note for Grad Three";
+		third.published = true;
+		document.alumni.push_back(third);
+
+		return document;
+	}
+
+	// Two alumni sharing a (name, grad_year) identity, plus one that doesn't.
+	// validate_manifest has no duplicate rule for alumni (unlike staff), so
+	// this document saves and scans cleanly on its own — the ambiguity is
+	// only a problem for alumni_matches() to catch, which is exactly what
+	// the tests below exercise. Modelled on the reproduction that found
+	// this: two people who share a name and a graduation year are not an
+	// edge case here, they are the natural result of the only way this
+	// screen lets a coach add an alumnus — there is no "Add alumni"
+	// control, so a new entry starts life as a hand-edited copy of an
+	// existing row in media/manifest.json, and a half-edited copy (name and
+	// year copied, note not yet changed) IS a duplicate identity.
+	media::manifest_document with_duplicate_alumni_identity()
+	{
+		media::manifest_document document;
+
+		alumni_entry jane_a;
+		jane_a.name      = "Jane Doe";
+		jane_a.grad_year = 2019;
+		jane_a.team_role = "Driver";
+		jane_a.note      = "Jane A's note";
+		jane_a.published = true;
+		document.alumni.push_back(jane_a);
+
+		alumni_entry jane_b;
+		jane_b.name      = "Jane Doe";
+		jane_b.grad_year = 2019;
+		jane_b.team_role = "Driver";
+		jane_b.note      = "Jane B's note";
+		jane_b.published = true;
+		document.alumni.push_back(jane_b);
+
+		alumni_entry bob;
+		bob.name      = "Bob Other";
+		bob.grad_year = 2020;
+		bob.team_role = "Programmer";
+		bob.note      = "Bob's note";
+		bob.published = true;
+		document.alumni.push_back(bob);
+
+		return document;
+	}
+
+	int count_files(const std::filesystem::path& directory)
+	{
+		if(!std::filesystem::exists(directory))
+		{
+			return 0;
+		}
+		int found = 0;
+		for(const auto& entry: std::filesystem::directory_iterator{directory})
+		{
+			if(entry.is_regular_file())
+			{
+				++found;
+			}
+		}
+		return found;
+	}
+
+	// Restores backups_dir to owner_all in its destructor, regardless of how
+	// the enclosing test case exits. A REQUIRE between stripping permissions
+	// and manually restoring them throws to unwind the stack immediately —
+	// skipping a hand-written restore at the bottom of the test — and leaves
+	// backups_dir unreadable for every test afterward, including the
+	// fixture's own remove_all() teardown. The error_code overload used here
+	// cannot itself throw, so this is safe to run during an unwind that is
+	// already in progress.
+	struct permission_restorer
+	{
+		std::filesystem::path dir;
+
+		~permission_restorer()
+		{
+			std::error_code ec;
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_all,
+			                             std::filesystem::perm_options::replace, ec);
+		}
+	};
+
+	// Overrides manifest_writer's protected test-only seam (see its
+	// declaration in manifest_writer.hpp) to delete a file at the exact
+	// point save() calls it: after the manifest is durably on disk, before
+	// the rescan that re-validates it. Lets a test force
+	// save_result::rescan_incomplete DETERMINISTICALLY — the same outcome a
+	// concurrent hand-edit or cleanup touching media/img/ in that exact
+	// window would produce — without racing a real thread against this
+	// synchronous, single-threaded call. Same shape as
+	// tests/test_manifest_writer.cpp's writer_with_delete_hook; duplicated
+	// rather than shared, since the two test binaries do not share a
+	// header for test-only fixtures and this is the only place either
+	// needs it.
+	struct probe_writer: media::manifest_writer
+	{
+		std::filesystem::path to_delete_before_rescan;
+
+		using media::manifest_writer::manifest_writer;
+
+		void after_write_before_rescan() override
+		{
+			if(!to_delete_before_rescan.empty())
+			{
+				std::error_code ec;
+				std::filesystem::remove(to_delete_before_rescan, ec);
+			}
+		}
+	};
+
+	// A hand-built render_context pointing at `writer` instead of
+	// fixture.manifest, otherwise identical to editor_fixture::context().
+	// Needed because editor_fixture's own `manifest` member has the
+	// concrete type media::manifest_writer, constructed by value — there is
+	// no way to swap in a probe_writer through it, so this reuses every
+	// OTHER piece of the fixture and substitutes only the writer and the
+	// one field derived from it.
+	render_context context_with_writer(editor_fixture& fixture, media::manifest_writer& writer)
+	{
+		return render_context{fixture.content,
+		                      fixture.media,
+		                      fixture.contact_store,
+		                      fixture.contact_limiter,
+		                      fixture.users,
+		                      fixture.session,
+		                      fixture.revisions,
+		                      fixture.login_ip_limiter,
+		                      fixture.login_username_limiter,
+		                      "127.0.0.1",
+		                      [](const std::string&) {},
+		                      [] {},
+		                      writer,
+		                      fixture.media_root};
+	}
+} // namespace
+
+TEST_CASE("the people editor lists staff and alumni", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-list"};
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	CHECK(html.find("A Coach") != std::string::npos);
+	CHECK(html.find("A Graduate") != std::string::npos);
+}
+
+TEST_CASE("unpublishing hides someone without deleting them", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-unpublish"};
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-unpublish-0");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	// Still there, not shown. This stays available and unchanged for the case
+	// where the data may be wanted again.
+	CHECK_FALSE(reloaded.document.staff[0].published);
+	CHECK(fixture.media.load_staff(true).empty());
+	CHECK(fixture.media.load_staff(false).size() == 1);
+}
+
+TEST_CASE("deleting a person removes them from the manifest and from the store", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-delete"};
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+	REQUIRE(fixture.media.load_staff(false).size() == 1);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-delete-0");
+
+	// The full takedown sequence: rewrite the manifest without the entry, then
+	// re-scan, which prunes their database rows. No restart.
+	CHECK(fixture.manifest.load().document.staff.empty());
+	CHECK(fixture.media.load_staff(false).empty());
+}
+
+TEST_CASE("deleting a person purges every manifest backup", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-purge"};
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	// A second save, so there is a backup naming nobody in particular as well
+	// as one naming the person about to be removed.
+	auto second = with_one_of_each();
+	second.alumni[0].note = "A different note";
+	REQUIRE(fixture.seed_manifest(second).ok);
+	REQUIRE(count_files(fixture.manifest.backups_dir()) >= 1);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-delete-0");
+
+	// ALL of them. A backup is a copy of the manifest, and a manifest that
+	// still names someone who asked to be removed is a retained record of
+	// exactly what they asked to have removed. A selective scrub is one missed
+	// field away from an incomplete takedown with nothing to make the failure
+	// visible.
+	CHECK(count_files(fixture.manifest.backups_dir()) == 0);
+}
+
+TEST_CASE("the delete control says what it will destroy before it is pressed", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-warning"};
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	// The cost of the whole-directory purge is real — rollback for unrelated
+	// recent edits is discarded too — so the screen says so before the delete
+	// proceeds rather than after.
+	CHECK(html.find("cannot be undone") != std::string::npos);
+	CHECK(html.find("every backup") != std::string::npos);
+}
+
+TEST_CASE("no tier-2 edit records a revision", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-no-history"};
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-unpublish-0");
+	click(*widget, "alumni-delete-0");
+
+	// Tier-2 gets NO revision history. A revision retains what a row used to
+	// say, which for tier-2 means retaining a student's name or an alumni entry
+	// after they have asked to be removed — quietly breaking the guarantee
+	// README.md makes in as many words. The timestamped manifest backups are
+	// the rollback mechanism, and a takedown purges those.
+	CHECK(fixture.revisions.recent(50).empty());
+}
+
+TEST_CASE("editing a staff member saves the whole document, not just the people slice", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-whole-doc-edit"};
+	fixture.write_media_file("img/team.jpg");
+	REQUIRE(fixture.seed_manifest(with_one_of_everything()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-role-0", "Assistant coach");
+	click(*widget, "staff-save-0");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	CHECK(reloaded.document.staff[0].role == "Assistant coach");
+	// The asset and the gallery entry this screen never rendered must
+	// survive untouched. manifest_writer::save() has no merge: it writes
+	// what it is handed, and the rescan prunes everything absent from it.
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "team.photo");
+	REQUIRE(reloaded.document.media_items.size() == 1);
+	CHECK(reloaded.document.media_items[0].asset_key == "team.photo");
+	CHECK(fixture.media.find_asset("team.photo").has_value());
+}
+
+TEST_CASE("deleting a staff member saves the whole document, not just the people slice", "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-whole-doc-delete"};
+	fixture.write_media_file("img/team.jpg");
+	REQUIRE(fixture.seed_manifest(with_one_of_everything()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-delete-0");
+
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.staff.empty());
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "team.photo");
+	REQUIRE(reloaded.document.media_items.size() == 1);
+	CHECK(reloaded.document.media_items[0].asset_key == "team.photo");
+	CHECK(fixture.media.find_asset("team.photo").has_value());
+}
+
+TEST_CASE("a takedown reports when a manifest backup could not be confirmed purged", "[people_editor]")
+{
+	// This test's only mechanism for making purge_backups()/
+	// backups_dir_is_empty() fail is stripping read permission from
+	// backups_dir, below. Root (uid 0) does not obey filesystem
+	// permissions — CAP_DAC_OVERRIDE bypasses the read check entirely — so
+	// under root the directory_iterator calls this test depends on would
+	// both succeed anyway, the purge would actually go through to
+	// completion, and the "not confirmed empty" branch this test exists to
+	// exercise would never run at all. A skip would let that happen
+	// silently; failing loudly here means a root CI run cannot certify a
+	// takedown safety-net test that never touched the code it is meant to
+	// verify.
+	if(::geteuid() == 0)
+	{
+		FAIL("running as root (uid 0): filesystem permissions are not enforced, so this test cannot force "
+		     "purge_backups()/backups_dir_is_empty() to fail by stripping read permission from backups_dir, and "
+		     "the incomplete-purge branch in people_editor_screen::delete_staff goes completely unexercised. "
+		     "Run this test as a non-root user.");
+	}
+
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-purge-incomplete"};
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+	// A second save so backups_dir actually gets created (the first save has
+	// no prior on-disk manifest to back up) and owner_all-permissioned by
+	// manifest_writer itself.
+	auto second            = with_one_of_each();
+	second.alumni[0].note = "A different note";
+	REQUIRE(fixture.seed_manifest(second).ok);
+
+	const auto backups_dir = fixture.manifest.backups_dir();
+	REQUIRE(std::filesystem::exists(backups_dir));
+
+	// Strip read permission from backups_dir, keeping write+execute. A stat
+	// on a path inside it (what unused_backup_path's exists() check and
+	// copy_file's open-by-name both do) needs only search (x) on the
+	// directory, so the delete's own save() can still write its rollback
+	// backup — but listing the directory's contents (what purge_backups()
+	// and backups_dir_is_empty() both do via directory_iterator) needs read
+	// (r), which is now denied. That reproduces the exact case
+	// backups_dir_is_empty() exists to catch: the purge cannot even tell
+	// whether it worked, and fails closed by reporting "not confirmed empty"
+	// rather than staying silent.
+	std::error_code perm_error;
+	std::filesystem::permissions(backups_dir,
+	                             std::filesystem::perms::owner_write | std::filesystem::perms::owner_exec,
+	                             std::filesystem::perm_options::replace, perm_error);
+	CHECK_FALSE(perm_error);
+	// From here on, ANY assertion failure — CHECK or REQUIRE — must not
+	// leave backups_dir unreadable. This guard's destructor runs the
+	// restore unconditionally, including when a REQUIRE below throws to
+	// unwind the stack.
+	const permission_restorer restore_guard{backups_dir};
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-delete-0");
+
+	CHECK_FALSE(fixture.manifest.backups_dir_is_empty());
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("backups may remain") != std::string::npos);
+	CHECK(summary.find(backups_dir.string()) != std::string::npos);
+}
+
+// The four tests below pin the CRITICAL finding: people_editor's write paths
+// used to capture only an index at render time and re-resolve it against a
+// freshly reloaded document, with no check that the row still at that index
+// was the row a coach actually clicked. All four fail against the pre-fix
+// code and pass against staff_matches()/alumni_matches() in
+// src/admin/people_editor.cpp.
+
+TEST_CASE("a concurrent removal invalidates a stale row's identity, refusing a delete rather than misdirecting it",
+          "[people_editor]")
+{
+	// Reproduces the finding's first scenario directly: staff [Alice, Bob,
+	// Carol]; another session deletes Alice while this screen still shows
+	// all three rows at their original indices, so "Staff row 2" here is
+	// still index 1, captured with Bob's identity when it was built. In the
+	// freshly reloaded (2-person) document, index 1 is now Carol, not Bob.
+	// Before the fix, an index-only delete removed whichever row is at
+	// index 1 NOW — Carol — while Bob, who the coach actually clicked
+	// delete next to, silently survived. The fix must refuse instead.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-identity-delete-refused"};
+	const auto     seeded = with_three_staff();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Alice — "the first" — removed out of band: the intended target of
+	// THIS write is gone, while this screen's rendered rows still reflect
+	// the three-person document it loaded.
+	auto without_alice = seeded;
+	without_alice.staff.erase(without_alice.staff.begin());
+	REQUIRE(fixture.seed_manifest(without_alice).ok);
+
+	// "Staff row 2" as this screen still shows it.
+	click(*widget, "staff-delete-1");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 2);
+	// Bob and Carol both survive: neither the person the coach actually
+	// clicked (Bob, correctly refused rather than silently deleted from the
+	// wrong slot) nor the person the pre-fix bug actually deleted (Carol).
+	CHECK(reloaded.document.staff[0].name == "Bob Mentor");
+	CHECK(reloaded.document.staff[1].name == "Carol Mentor");
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("no longer listed") != std::string::npos);
+}
+
+TEST_CASE("a concurrent removal that makes the target index out of range is refused, not treated as already done, "
+          "and the backups directory is left alone",
+          "[people_editor]")
+{
+	// Reproduces the finding's second scenario: after Alice is removed out
+	// of band, "Staff row 3" (Carol, index 2) is out of range against the
+	// freshly reloaded 2-person document. Before the fix, an out-of-range
+	// index was treated as "the delete is simply already done" — the
+	// mutate lambda returned true on a no-op, save() reported ok=true
+	// (document unchanged, bytes match), and delete_staff() then purged
+	// EVERY manifest backup unconditionally, even though Carol was never
+	// touched and is still on the site. The fix must refuse, and a refusal
+	// must never purge.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-identity-delete-out-of-range"};
+	const auto     seeded = with_three_staff();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	auto without_alice = seeded;
+	without_alice.staff.erase(without_alice.staff.begin());
+	// This second save is what leaves a real backup behind — the first
+	// save above had no prior on-disk manifest to back up.
+	REQUIRE(fixture.seed_manifest(without_alice).ok);
+	REQUIRE(count_files(fixture.manifest.backups_dir()) >= 1);
+
+	// "Staff row 3" as this screen still shows it: index 2, out of range
+	// against the freshly reloaded 2-person document.
+	click(*widget, "staff-delete-2");
+
+	const auto reloaded = fixture.manifest.load();
+	// Nobody removed by this click: Bob and Carol, the two people the
+	// out-of-band edit left behind, are both still there.
+	REQUIRE(reloaded.document.staff.size() == 2);
+	CHECK(reloaded.document.staff[0].name == "Bob Mentor");
+	CHECK(reloaded.document.staff[1].name == "Carol Mentor");
+
+	// The point of the fix: a refused delete must never purge.
+	CHECK(count_files(fixture.manifest.backups_dir()) >= 1);
+}
+
+TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a different graduate",
+          "[people_editor]")
+{
+	// Reproduces the finding's alumni scenario: alumni has no uniqueness
+	// rule at all, so before the fix a stale index-only save silently
+	// replaced whatever alumni row now occupies that index — name, grad
+	// year, team role, note and asset key all overwritten, with no error
+	// and a "Saved." confirmation. Tier-2 has no revision history, so
+	// nothing would have recovered it.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-identity-alumni-save-refused"};
+	const auto     seeded = with_three_alumni();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Another session removes the first graduate while this screen still
+	// shows all three rows at their original indices.
+	auto without_first = seeded;
+	without_first.alumni.erase(without_first.alumni.begin());
+	REQUIRE(fixture.seed_manifest(without_first).ok);
+
+	// "Alumni row 2" as this screen still shows it: index 1, captured with
+	// Grad Two's identity when it was built. In the freshly reloaded
+	// (2-entry) document, index 1 now belongs to Grad Three.
+	type_into(*widget, "alumni-note-1", "A note meant for Grad Two");
+	click(*widget, "alumni-save-1");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.alumni.size() == 2);
+	// Grad Three's own record is untouched — not silently overwritten with
+	// a note meant for someone else.
+	CHECK(reloaded.document.alumni[1].name == "Grad Three");
+	CHECK(reloaded.document.alumni[1].note == "Original note for Grad Three");
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("no longer listed") != std::string::npos);
+}
+
+TEST_CASE("a save whose identity still matches the freshly reloaded row still succeeds", "[people_editor]")
+{
+	// The identity guard must not simply refuse everything: an ordinary,
+	// uncontested save — the overwhelming majority of clicks this screen
+	// ever sees — has to keep working exactly as before.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-identity-save-still-works"};
+	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-role-1", "Assistant coach");
+	click(*widget, "staff-save-1");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 3);
+	CHECK(reloaded.document.staff[1].name == "Bob Mentor");
+	CHECK(reloaded.document.staff[1].role == "Assistant coach");
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.empty());
+}
+
+// The three tests below pin the second CRITICAL finding from the re-review:
+// staff_matches()/alumni_matches() checking identity ONLY at the captured
+// index — the first wave's fix — is not enough, because validate_manifest
+// has no duplicate rule for alumni. Two alumni sharing (name, grad_year)
+// save and scan cleanly, and a check that only asks "does the row AT THIS
+// INDEX carry this identity" cannot tell the two apart: after a concurrent
+// edit removes one of them, the survivor slides into the vacated index and
+// matches the captured identity by coincidence, not because it is the same
+// row. All three fail against a version of staff_matches()/alumni_matches()
+// that checks only `fresh` (the reloaded document) and not also `rendered`
+// (m_document, this screen's own snapshot) for uniqueness.
+
+TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a delete onto the wrong graduate",
+          "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-delete"};
+	const auto     seeded = with_duplicate_alumni_identity();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Jane A — "the first" of the two duplicates — removed out of band.
+	// This second save is also what leaves a real backup behind: the first
+	// seed above had no prior on-disk manifest to back up.
+	auto without_jane_a = seeded;
+	without_jane_a.alumni.erase(without_jane_a.alumni.begin());
+	REQUIRE(fixture.seed_manifest(without_jane_a).ok);
+	const auto backups_before = count_files(fixture.manifest.backups_dir());
+	REQUIRE(backups_before >= 1);
+
+	// "Alumni row 1" as this screen still shows it: index 0, captured with
+	// Jane A's identity — which is ALSO Jane B's identity. In the freshly
+	// reloaded (2-entry) document, index 0 now belongs to Jane B.
+	click(*widget, "alumni-delete-0");
+
+	const auto reloaded = fixture.manifest.load();
+	// Nobody removed: Jane B and Bob, the two people the out-of-band edit
+	// left behind, are both still there — Jane B specifically, not
+	// silently deleted in Jane A's place.
+	REQUIRE(reloaded.document.alumni.size() == 2);
+	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
+	CHECK(reloaded.document.alumni[1].name == "Bob Other");
+
+	// The point of the fix: a refused delete must never purge.
+	CHECK(count_files(fixture.manifest.backups_dir()) == backups_before);
+
+	// The AMBIGUOUS-identity message, not the generic "someone else changed
+	// the manifest" one: this screen's own m_document had two Janes the
+	// moment it was built, before the out-of-band removal above ever
+	// happened, so the refusal reason is the collision itself, not a
+	// concurrent edit — and the message must say so rather than blame an
+	// editor who was not actually involved.
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("cannot tell them apart") != std::string::npos);
+	CHECK(summary.find("someone else changed") == std::string::npos);
+}
+
+TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wrong graduate's note on save",
+          "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-save"};
+	const auto     seeded = with_duplicate_alumni_identity();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	auto without_jane_a = seeded;
+	without_jane_a.alumni.erase(without_jane_a.alumni.begin());
+	REQUIRE(fixture.seed_manifest(without_jane_a).ok);
+
+	// "Alumni row 1" as this screen still shows it: index 0, captured with
+	// Jane A's (== Jane B's) identity. In the freshly reloaded document,
+	// index 0 now belongs to Jane B.
+	type_into(*widget, "alumni-note-0", "A note meant for Jane A");
+	click(*widget, "alumni-save-0");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.alumni.size() == 2);
+	// Jane B's own record is untouched — not silently overwritten with a
+	// note meant for a different person who happens to share her name and
+	// graduation year.
+	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("cannot tell them apart") != std::string::npos);
+	CHECK(summary.find("someone else changed") == std::string::npos);
+}
+
+TEST_CASE("the ambiguous-identity message names the real cause and remedy, not a concurrent edit that never "
+          "happened",
+          "[people_editor]")
+{
+	// I2 from the second re-review, reproduced with NO concurrency at all —
+	// the two tests above still involve an out-of-band edit, which is
+	// enough to make the reason for refusal ambiguous on its own (was it
+	// the collision, or the edit?). This one seeds the duplicate, touches
+	// nothing else, and deletes straight away: the only possible cause is
+	// the collision itself, so the message had better say that and not
+	// blame an editor who was never there.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-no-concurrency"};
+	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "alumni-delete-0");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.alumni.size() == 3);
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	// Names the real cause...
+	CHECK(summary.find("share this name and graduation year") != std::string::npos);
+	// ...and the actual remedy, which is a hand edit, not a reload.
+	CHECK(summary.find("media/manifest.json") != std::string::npos);
+	// ...and does NOT claim a concurrent edit that did not happen.
+	CHECK(summary.find("someone else changed") == std::string::npos);
+}
+
+TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists elsewhere in the document",
+          "[people_editor]")
+{
+	// The uniqueness guard must not simply refuse the whole screen because
+	// SOME row somewhere is ambiguous: Bob's identity is unique even
+	// alongside the two Janes, and deleting him has to keep working — no
+	// concurrent edit at all here, just the duplicate the document already
+	// contains.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-unambiguous-still-works"};
+	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "alumni-delete-2");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.alumni.size() == 2);
+	// Both Janes — the ambiguous pair this click never touched — survive
+	// untouched.
+	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[0].note == "Jane A's note");
+	CHECK(reloaded.document.alumni[1].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[1].note == "Jane B's note");
+
+	// A real success, not a refusal: the summary stays empty and the live
+	// region announces the takedown.
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.empty());
+	const auto live = text_of(*widget, "people-editor-live");
+	CHECK(live.find("Removed") != std::string::npos);
+}
+
+TEST_CASE("a rename whose own rescan comes back incomplete does not silently report success", "[people_editor]")
+{
+	// I1 from the second re-review: apply() unconditionally announced
+	// confirm() ("Saved.") even when result.rescan_incomplete came back
+	// set. media_editor's equivalent path already had this caveat;
+	// people_editor did not. The gap matters specifically for a RENAME
+	// (unlike publish/unpublish, which changes no identity): scan()'s own
+	// reconciliation upserts the new row unconditionally but only PRUNES
+	// the old one on a clean rescan, so an incomplete rescan here can leave
+	// the old name live on the site right alongside the new one while this
+	// screen announces a plain, uncaveated "Saved."
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-rescan-incomplete-save"};
+	fixture.write_media_file("img/team.jpg");
+	REQUIRE(fixture.seed_manifest(with_one_of_everything()).ok);
+	REQUIRE(fixture.media.load_staff(false).size() == 1);
+
+	// Forces the rescan this very save triggers to disagree with the
+	// checks the same save already ran: the asset's file exists at every
+	// check save() makes before writing, and vanishes only in the hook, at
+	// the exact point between the write and the rescan.
+	probe_writer writer{fixture.media, fixture.media_root};
+	writer.to_delete_before_rescan = fixture.media_root / "img" / "team.jpg";
+
+	auto ctx    = context_with_writer(fixture, writer);
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-name-0", "Renamed Person");
+	click(*widget, "staff-save-0");
+
+	// The manifest write itself is real and correct.
+	const auto reloaded = writer.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	CHECK(reloaded.document.staff[0].name == "Renamed Person");
+
+	// The artifact the caveat exists to warn about: the derived database —
+	// what the live site actually reads — still has BOTH names, because
+	// the upsert of "Renamed Person" ran unconditionally but the prune of
+	// "A Coach" needed the rescan that just failed to confirm.
+	CHECK(fixture.media.load_staff(false).size() == 2);
+
+	// The point of the fix: not a bare "Saved." — the coach is told the
+	// site's own copy may not reflect this yet.
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("may not appear") != std::string::npos);
+	const auto live = text_of(*widget, "people-editor-live");
+	CHECK(live.empty());
+}
+
+TEST_CASE("a delete whose own rescan comes back incomplete does not purge backups", "[people_editor]")
+{
+	// I3 from the second re-review: the branch in delete_staff that decides
+	// whether every manifest backup survives an incomplete takedown had no
+	// test at all — deleting the whole `if(outcome.rescan_incomplete)`
+	// block left every other test green. Forces the condition
+	// deterministically via probe_writer rather than racing a thread, and
+	// asserts the two things that branch exists to guarantee: purge_backups()
+	// does not run, and the coach is told the takedown is not complete
+	// rather than that it succeeded.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-rescan-incomplete-delete"};
+	fixture.write_media_file("img/team.jpg");
+	const auto seeded = with_one_of_everything();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	// A second save so backups_dir actually holds something to protect —
+	// the first save above had no prior on-disk manifest to back up.
+	auto second            = seeded;
+	second.staff[0].email = "changed@example.edu";
+	REQUIRE(fixture.seed_manifest(second).ok);
+	const auto backups_before = count_files(fixture.manifest.backups_dir());
+	REQUIRE(backups_before >= 1);
+
+	probe_writer writer{fixture.media, fixture.media_root};
+	writer.to_delete_before_rescan = fixture.media_root / "img" / "team.jpg";
+
+	auto ctx    = context_with_writer(fixture, writer);
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-delete-0");
+
+	// The write is real: the person is gone from the manifest text on disk.
+	const auto reloaded = writer.load();
+	CHECK(reloaded.document.staff.empty());
+
+	// The point of the branch under test: an incomplete rescan must never
+	// purge — "gone from the site" is not yet true, so destroying the
+	// rollback now would be exactly the premature purge this branch exists
+	// to prevent. One MORE backup than before is expected and correct: this
+	// click's own successful write backs up the pre-delete manifest, same
+	// as any other save. What must NOT happen is purge_backups() running
+	// afterward and taking the count back down — to 0, or even back to
+	// backups_before — which is exactly what the deleted `if` block would
+	// have let through.
+	CHECK(count_files(writer.backups_dir()) == backups_before + 1);
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("takedown is not complete yet") != std::string::npos);
+}

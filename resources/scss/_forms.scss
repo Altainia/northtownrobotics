@@ -35,6 +35,29 @@
   min-height: 8rem;
 }
 
+// WFileUpload cannot use the <div class="field"><label> shape above (see
+// media_editor.cpp's own comment on file_group: a for= pointing at its
+// control does not survive Wt's Ajax-mode DOM id rewriting, so the whole
+// .field element is made the <label> itself, wrapping its text and the
+// control by nesting instead). It still needs the same block layout and
+// label weight every other field gets from ".field label" — stated
+// directly against the tag here, since there is no nested <label> for
+// that rule to match.
+// Deliberately no margin-bottom here: ".field" above already supplies the
+// group's outer spacing (space-md), and overriding it on the more-specific
+// "label.field" would shrink the gap before the Upload button to
+// space-xs, out of step with every other field row on the screen.
+label.field {
+  display: block;
+  font-weight: 600;
+}
+
+label.field input[type='file'] {
+  display: block;
+  margin-top: v.$space-xs;
+  font: inherit;
+}
+
 // Errors are never signalled by color alone: the border thickens, the message
 // is text, and aria-invalid is set.
 .field .has-error {

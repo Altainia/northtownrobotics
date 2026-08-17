@@ -160,6 +160,22 @@ test('the mobile nav opens and closes by keyboard', async ({ page }) => {
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('the tier-2 fixtures actually rendered, so the axe sweep saw something', async ({ page }) => {
+  // Without this the suite provisions fixtures, the seed loader ignores them,
+  // every renderer emits its empty state, and the axe sweep passes having
+  // scanned nothing — which is the exact failure this fixture work exists to
+  // end, wearing a green tick.
+  await page.goto('/frc');
+  await expect(page.getByText('Fixture Coach')).toBeVisible();
+
+  await page.goto('/alumni');
+  await expect(page.getByText('Fixture Graduate')).toBeVisible();
+
+  await page.goto('/schedule');
+  await expect(page.getByText('Fixture Regional')).toBeVisible();
+  await expect(page.locator('time[datetime]').first()).toBeVisible();
+});
+
 test('the skip link is the first focusable element and moves focus to main', async ({ page }) => {
   await page.goto('/');
   await page.keyboard.press('Tab');

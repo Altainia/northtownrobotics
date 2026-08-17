@@ -12,7 +12,10 @@
 #include "admin/dashboard_view.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
+#include "admin/inbox_view.hpp"
+#include "admin/media_editor.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/people_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
 
@@ -159,6 +162,22 @@ namespace admin
 			return id.has_value() ? make_event_editor(*id, ctx) : nullptr;
 		}
 
+		if(path.starts_with("/admin/inbox/"))
+		{
+			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/inbox/"}.size()));
+			return id.has_value() ? make_inbox_detail(*id, ctx) : nullptr;
+		}
+
+		// Before find_screen, which matches exactly: /admin/media/people
+		// claims no screen of its own and the media screen it sits under
+		// would otherwise never see it. Exact rather than a prefix, so
+		// /admin/media/people/anything resolves to nothing and becomes a
+		// 404.
+		if(path == "/admin/media/people")
+		{
+			return make_people_editor(ctx);
+		}
+
 		const auto* const info = find_screen(path);
 		if(info == nullptr || !info->implemented)
 		{
@@ -191,12 +210,20 @@ namespace admin
 			{
 				return make_history_view(ctx);
 			}
+			case screen::media:
+			{
+				return make_media_editor(ctx);
+			}
+			case screen::inbox:
+			{
+				return make_inbox_list(ctx);
+			}
 			default:
-				// Part B adds the media and inbox screens here. Until then a
-				// declared-but-unbuilt screen resolves to nothing, which
-				// routing turns into the site's 404 — the same answer a
-				// typo gets, rather than an empty frame that looks like a
-				// working screen.
+				// Every screen enum value is handled above; this is a
+				// defensive fallback rather than a reachable case. Resolves
+				// to nothing, which routing turns into the site's 404 — the
+				// same answer a typo gets, rather than an empty frame that
+				// looks like a working screen.
 				return nullptr;
 		}
 	}

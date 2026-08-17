@@ -46,6 +46,7 @@ catch_discover_tests(test_content_entities)
 add_executable(test_media_scanner test_media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_media_scanner PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -83,6 +84,7 @@ add_executable(test_asset_image test_asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Wt::Test supplies WTestEnvironment, without which a widget cannot be
@@ -129,6 +131,7 @@ add_executable(test_alumni_section test_alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -139,6 +142,7 @@ add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_staff_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_staff_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -233,6 +237,20 @@ add_executable(test_members_section test_members_section.cpp
 target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_members_section)
+
+# test_user_admin_widget — attribute-presence facts (per-row aria-label) that
+# axe found only by rendering a real logged-in roster. Source and link lists
+# are test_members_section's, minus contact_guard.cpp: this widget has no
+# rate-limiter dependency of its own.
+add_executable(test_user_admin_widget test_user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_user_admin_widget PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_user_admin_widget PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_user_admin_widget)
 
 # test_claim_page — the page's three states, each of which must carry exactly
 # one <h1>. The e2e axe sweep can only reach a live token, so the states that
@@ -383,12 +401,24 @@ catch_discover_tests(test_content_export)
 add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  # media_editor.cpp now calls into manifest_writer, which media_scanner.cpp
+  # and manifest_document.cpp alone do not provide — an undefined reference,
+  # not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
@@ -399,6 +429,11 @@ add_executable(test_revision_db test_revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  # dashboard_view.cpp now reads the inbox's unhandled count, so its object
+  # file references contact_db's member functions whether or not this file's
+  # tests exercise that path — an undefined reference at link time, not a
+  # missing screen.
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -412,12 +447,21 @@ catch_discover_tests(test_revision_db)
 add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
@@ -446,12 +490,21 @@ catch_discover_tests(test_history_view)
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   # render_admin_screen dispatches /admin/pages and /admin/pages/<slug> into
   # the page editor, and /admin/history into the history view, so the shell no
   # longer links without either.
@@ -493,12 +546,21 @@ catch_discover_tests(test_admin_shell)
 add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   # admin_shell.cpp routes /admin/history into the history view; linking one
   # without the other is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
@@ -534,12 +596,21 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, which exports the
-  # database and counts unresolved asset keys; linking one without the
-  # others is an undefined reference, not a missing screen.
+  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
+  # media screen and the people screen beneath it; linking one without
+  # the others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
@@ -554,3 +625,159 @@ add_executable(test_entity_editors test_entity_editors.cpp
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_entity_editors)
+
+# test_inbox_view — the contact inbox, including its plain-text rendering rule.
+# Source and link lists copied from test_page_editor: admin_shell.cpp routes
+# into the dashboard and history view, so linking one without the others is an
+# undefined reference, not a missing screen.
+add_executable(test_inbox_view test_inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  # admin_shell.cpp now also routes /admin/media into the media screen
+  # and /admin/media/people into the people screen beneath it; linking
+  # one without the others is an undefined reference, not a missing
+  # screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_inbox_view)
+
+# test_media_editor — the assets and media items screen. Source and link
+# lists copied from test_inbox_view: admin_shell.cpp routes into the
+# dashboard and history view, so linking one without the others is an
+# undefined reference, not a missing screen. Threads::Threads is needed for
+# the concurrent-save race test, which races a background file-rewriter
+# against manifest_writer::save()'s own reload-then-write window — the only
+# way to make that refusal fire deterministically from outside.
+find_package(Threads REQUIRED)
+add_executable(test_media_editor test_media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  # admin_shell.cpp now also routes /admin/media/people into the people
+  # screen beneath the media screen; linking one without the other is an
+  # undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_media_editor)
+
+# test_people_editor — the staff and alumni screen, and the takedown. Source
+# and link lists copied from test_media_editor: admin_shell.cpp routes into
+# the same screens either way, so linking one without the others is an
+# undefined reference, not a missing screen. Threads::Threads is unused here
+# but kept for parity with the list it was copied from.
+add_executable(test_people_editor test_people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_people_editor)
+
+# test_manifest_document — the manifest as a value: parse, validate, serialise.
+# No database and no writing; this is the validator both startup and the CMS use.
+add_executable(test_manifest_document test_manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
+target_include_directories(test_manifest_document PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_manifest_document PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_manifest_document)
+
+# test_manifest_writer — the ONLY writer of media/manifest.json. Refusal,
+# backup, atomic replace and re-scan. A test that passes against a broken
+# writer costs a privacy guarantee, not a bug.
+add_executable(test_manifest_writer test_manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_manifest_writer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_manifest_writer PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_manifest_writer)
+
+# test_upload_guard — sniffing, the size cap, and metadata stripping. This
+# parses untrusted binary; per the spec it is the most important test group in
+# the sub-project. Threads::Threads is needed for the concurrent-CRC-table
+# regression test — Wt serves sessions from a thread pool, so several coaches
+# calling strip_png at once is the ordinary case this guards against, not an
+# edge case.
+add_executable(test_upload_guard test_upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp)
+target_include_directories(test_upload_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
+catch_discover_tests(test_upload_guard)

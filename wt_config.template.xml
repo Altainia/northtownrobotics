@@ -22,7 +22,13 @@
         <proxy>172.16.0.0/12</proxy>
       </trusted-proxies>
     </trusted-proxy-config>
-    <max-request-size>1024</max-request-size>
+    <!-- Kilobytes. Raised from 1024 for image upload: a full-resolution phone
+         photograph routinely exceeds 1 MB, and Wt refuses the whole request
+         before any application code sees it, so the old ceiling made upload
+         fail with a message nothing in this codebase could improve on.
+         media::max_upload_bytes is 8 MB, deliberately below this, so the
+         refusal a coach actually hits is the one that can explain itself. -->
+    <max-request-size>10240</max-request-size>
     <!-- Wt serves its own bundled CSS/JS (theme stylesheets, the
          CSS3-transitions detection stylesheet WApplication always requests)
          at a fixed URL prefix, "resources/" by default. This site has a

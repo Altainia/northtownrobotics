@@ -10,6 +10,7 @@
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 #include <string>
 
 #include "auth/user_db.hpp"
@@ -18,6 +19,17 @@
 
 namespace
 {
+	// Raw rendered markup. Used only where the property under test is a tag
+	// name rather than a discoverable widget property (heading level has no
+	// getter of its own — WText only exposes htmlTagName() on the object that
+	// set it, and this needs to see what actually serialises).
+	std::string render(Wt::WWidget& widget)
+	{
+		std::stringstream out;
+		widget.htmlText(out);
+		return out.str();
+	}
+
 	Wt::WWidget* find_by_id(Wt::WWidget* widget, const std::string& id)
 	{
 		if(widget->id() == id)
@@ -256,6 +268,38 @@ TEST_CASE("the account panel lists sign-in methods")
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
 
 	REQUIRE(find_by_style_class(widget.get(), "signin-methods") != nullptr);
+}
+
+TEST_CASE("the account panel's sign-in methods heading is an h2, not an h3")
+{
+	// A real regression axe caught during sub-project 2 review (see
+	// docs/known-issues.md), and until now the only thing standing between a
+	// revert and shipping it again was a full Playwright run. In production
+	// section.heading is always empty for members_gate (content/pages.json —
+	// the page's own <h1> already says "Members"), so nothing renders an h2
+	// above "Sign-in methods" in the signed-in panel; an h3 there skips a
+	// level, and a screen reader's heading list is the document outline. This
+	// test's own members_gate_section() helper gives the section a non-empty
+	// heading (so the top-level h2 renders too), which is fine: the property
+	// pinned here is that no <h3> appears anywhere in the signed-in render,
+	// not that exactly one h2 does.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {});
+
+	const auto html = render(*widget);
+	CHECK(html.find("<h2") != std::string::npos);
+	CHECK(html.find("<h3") == std::string::npos);
 }
 
 TEST_CASE("removing a password is never offered while it is the only credential")

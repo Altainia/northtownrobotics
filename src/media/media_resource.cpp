@@ -116,6 +116,29 @@ std::optional<std::filesystem::path> media_resource::safe_resolve(const std::fil
 
 void media_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
+	// Set before any branch below — including the two 404 returns — so that
+	// "on every media response" stays true for paths that never resolve to a
+	// file, not only for the success path. A header set only after a
+	// resolved-file check is the same mistake as one gated on content type:
+	// safe today only because the 404 body is the fixed literal "Not found"
+	// and never reflects request input, but silently reopened the moment
+	// someone makes that body more informative — echoing the requested path,
+	// say — on a response that would then carry neither header.
+	//
+	// SVG is servable and is made inert here rather than sanitised or
+	// rejected: asset_image renders SVG through <img src>, which does not
+	// execute script in any current browser, so the real vector is a direct
+	// navigation to /asset/img/<key>.svg as a top-level document. 'sandbox'
+	// with no allow-list gives that document a unique origin and no script.
+	//
+	// THIS IS HALF THE FIX. In production Caddy serves /asset/img/* straight
+	// from disk and the request never reaches this code, so the same headers
+	// are set in the Caddyfile. A Caddyfile that ships without them turns an
+	// uploaded SVG into a stored XSS vector on the live domain —
+	// docs/known-issues.md records it as a cutover blocker.
+	response.addHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+	response.addHeader("X-Content-Type-Options", "nosniff");
+
 	const auto resolved = safe_resolve(m_media_dir, request.pathInfo());
 	if(!resolved.has_value())
 	{

@@ -9,8 +9,10 @@ rediscover any of it.
 
 Entries are retired when the thing is actually fixed, not when it is planned to be. Three
 retired in sub-project 3 Part A: the hand-maintained reserved-slug list, the non-reentrant
-`BEGIN IMMEDIATE` guard, and "delete `northtown.db` to re-seed". The tier-2 axe hole below
-stays open, because it is Part B and it is not closed yet.
+`BEGIN IMMEDIATE` guard, and "delete `northtown.db` to re-seed". Sub-project 3 Part B retires
+three more: the tier-2 axe-coverage hole and the two axe-only-pinned fixes it names, and
+"contact submissions have no admin view" — each is rewritten in place below to say what closed
+it, rather than deleted silently.
 
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
@@ -54,57 +56,72 @@ A `color: #957acc` written directly into a component rule tomorrow would be invi
 **Gate 3 — axe-core across every route in the e2e suite.** This is what closes the raw-hex
 gap and the wrong-text-size gap, because it inspects rendered, computed colour.
 
-### The hole in gate 3, and it is the significant one
+### The tier-2 axe-coverage hole — CLOSED by Task 17 (sub-project 3 Part B)
 
-**Tier-2 rendering paths have never been through axe.** Tier-2 data — alumni, staff, media
-items — cannot exist in CI, because keeping it out of version control is the entire point of
-the tier split. So `e2e/global-setup.ts` provisions placeholder assets but no people and no
-events, and every tier-2 renderer therefore renders its *empty state* during the suite:
+**Tier-2 rendering paths are now scanned axe-populated.** Tier-2 data — alumni, staff, media
+items, events — still cannot exist in a *committed* fixture, because keeping it out of version
+control is the entire point of the tier split; what changed is that `e2e/global-setup.ts` now
+provisions fixture staff, alumni, media items and events into the scratch database each test
+run builds, and separately stamps a published test-content copy in which `/contact`,
+`/schedule` and `/alumni` are `"published": true` for that run only — the pattern this section
+used to recommend, applied. Every renderer that used to scan empty now scans populated:
 
-- the staff cards on `/frc` (`<h3>`, role, `mailto:` link) — never scanned
-- the alumni cards — never scanned
-- the event list, its `<time datetime>`, and the h3/h4 season nesting — never scanned
-- gallery `<figure>` / `<figcaption>` — never scanned
+- the staff cards on `/frc` (`<h3>`, role, `mailto:` link)
+- the alumni cards
+- the event list, its `<time datetime>`, and the h3/h4 season nesting
+- gallery `<figure>` / `<figcaption>`
 
-`/schedule` and `/alumni` ship `published: false`, so they are excluded from the published
-route sweep entirely and have **zero** axe coverage — and they are built almost entirely from
-the renderers above.
+`/schedule` and `/alumni` went from **zero** axe coverage to covered. **Zero violations were
+found** once these renderers ran populated — the gap was coverage, not a defect that had been
+hiding behind it.
 
-The privacy guarantee and the accessibility guarantee are in genuine tension here. Both are
-correct decisions; the cost is this gap.
+**This closes the test-suite gap. It does not publish these pages.** The *committed*
+`content/pages.json` still ships `/schedule`, `/alumni` and `/contact` with
+`"published": false` (verified directly against the file as committed). The published state
+axe scans exists only in the scratch content copy `global-setup.ts` writes under a temporary
+`--approot` for the test run, discarded with the test database afterward. Whether to actually
+publish `/schedule` and `/alumni` on the live site is still a content decision nobody has made.
+`routes.spec.ts`'s unpublished-route assertion did not lose its subject when `/schedule` and
+`/alumni` moved into the published sweep: a fixture page `e2e-draft-gate`, seeded
+`"published": false` and used nowhere else, took over that role.
 
-**This does not extend to the auth UI added in sub-project 2.** The account panel, the
-per-row role picker, and the claim page all render real, populated markup under axe — not an
-empty state — because the accounts that drive them (a claimed member, a coach) are test
-fixtures created for the suite, not real people, so nothing about them is tier-2 data.
-`e2e/specs/members.spec.ts` signs in and scans those signed-in states directly. That closes
-the gap for auth, specifically; it does nothing for the tier-2 renderers above, which are
-still, and will remain, scanned only in their empty state until the fix below happens.
+**One thing axe does not, and cannot, flag: `staff_section.cpp`'s `mailto:` link text is the
+raw email address, not the person's name.** Found while populating these renderers for the
+first time, and left deliberately — axe's `link-name` rule is satisfied by any non-empty link
+text, so this is invisible to gate 3, and the rule for this task was to fix what axe flags
+rather than expand scope. Still a real UX smell, listed here so it isn't rediscovered as new.
 
-**Nor does it extend to the admin CMS added in sub-project 3 Part A.** All seven admin
-routes are scanned populated, by `e2e/specs/admin.spec.ts`, for the same reason: the pages,
-robots, sponsors and events an admin screen lists are tier-1 editorial content, which exists
-in CI by design. The one admin screen that *would* render tier-2 data is `/admin/media`, and
-it is not built — so the gap below is exactly as wide as it was, and Part B will widen the
-part of it that matters when it builds that screen.
+**Partial mitigation, unaffected by this closure:** `tests/test_staff_section.cpp`,
+`test_alumni_section.cpp`, `test_sponsors_section.cpp` and `test_schedule_section.cpp` still
+pin heading levels, ordering and link rendering at the C++ level, using
+`Wt::Test::WTestEnvironment`. They still cannot see contrast, computed colour, or ARIA
+validity — that is what the axe sweep is for, and it now reaches this code too.
 
-**Partial mitigation that already exists:** `tests/test_staff_section.cpp`,
-`test_alumni_section.cpp`, `test_sponsors_section.cpp` and `test_schedule_section.cpp` pin
-heading levels, ordering and link rendering at the C++ level, using
-`Wt::Test::WTestEnvironment`. That covers the most likely structural regression. It cannot see
-contrast, computed colour, or ARIA validity.
+**This does not extend to the auth UI**, unchanged from before: the account panel, the
+per-row role picker, and the claim page render real, populated markup under axe because the
+accounts that drive them (a claimed member, a coach) are test fixtures created for the suite,
+not tier-2 data. `e2e/specs/members.spec.ts` signs in and scans those signed-in states
+directly.
 
-**Two of the fixes gate 3 itself found are pinned only by gate 3.** The `members_gate`
-heading-order fix (its section heading promoted from h3 to h2) and the per-row `aria-label` on
-the admin role `<select>` are real regressions axe caught during review — but neither has a
-C++-level test that would fail if it regressed again, even though both are markup-shape and
-attribute-presence facts a `Wt::Test::WTestEnvironment` test could check directly. Today the
-only thing standing between a revert and a shipped regression is a full Playwright run.
+**Nor did it, until now, extend to the admin CMS.** `/admin/media`, `/admin/media/people` and
+`/admin/inbox` are all now in `e2e/specs/admin.spec.ts`'s axe sweep too, scanned populated by
+the same fixtures — a filed submission for the inbox, the tier-2 fixtures for the two media
+screens. Adding `/admin/media` found a real violation on first scan: see the upload-iframe
+entry under [Tier-2 editing and media upload](#tier-2-editing-and-media-upload-sub-project-3-part-b)
+below.
 
-**Fix, when you want it:** have `global-setup.ts` provision two fixture alumni, two staff and
-two events, and add `/schedule` and `/alumni` to the axe sweep via a published test-content
-copy — exactly the pattern already used for `/contact`, and justified there in a comment that
-applies verbatim. Do this before publishing `/alumni`.
+**The two axe-only-pinned fixes — CLOSED by Task 16.** Commit `7bc5425` promoted two sibling
+headings from `<h3>` to `<h2>` — "Sign-in methods" in `members_section.cpp` and "Accounts" in
+`user_admin_widget.cpp` — and a per-row `aria-label` was added to the admin role `<select>` in
+the same widget. All three were real regressions axe caught during review, with no C++-level
+test that would fail if any of them regressed again. All three are now pinned:
+`tests/test_members_section.cpp` ("the account panel's sign-in methods heading is an h2, not
+an h3") covers the first heading; `tests/test_user_admin_widget.cpp` covers both the second
+heading and the `aria-label`. Each heading assertion checks that an `<h2>` is present *and*
+that no `<h3>` appears anywhere in the render, not merely that some `<h2>` exists somewhere
+else on the page. This entry stayed open until every half was pinned, deliberately — retiring
+it after only one of the two headings was covered would have converted a known gap into an
+unknown one.
 
 ---
 
@@ -202,6 +219,35 @@ mistaken for "everything was removed". The server prints an explicit
 `reconciliation SKIPPED …` line when this happens. **If you are processing a takedown request
 and see that line, the takedown did not apply.** Fix the error and restart.
 
+**CUTOVER BLOCKER: the media CSP/nosniff headers are set in two places and must stay in
+step.** The media store accepts uploaded SVG and keeps serving it — sanitising untrusted SVG
+XML against a script vector is the well-known way to be almost right, so it is made inert
+instead: `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`
+plus `X-Content-Type-Options: nosniff` on every media response — not only SVG ones, and not
+only 200s. In development `src/media/media_resource.cpp` sets both headers as the first two
+statements in `handleRequest`, before either of its two 404 early returns, precisely so that
+"every response" includes the not-found path too; an earlier draft of this fix set them only
+on the success path, which was safe only because the 404 body is the fixed literal
+"Not found" and never reflects request input, and would have silently reopened the moment
+that body became more informative. In production Caddy serves `/asset/img/*` straight from
+disk — the request never reaches `media_resource` — so the `Caddyfile`'s
+`handle_path /asset/img/*` block carries an identical copy, and Caddy's `header` directives
+already apply regardless of status, so the file-served 404 was never affected by this gap.
+A `Caddyfile` that ships without its copy turns an uploaded SVG into a stored XSS vector on
+the live domain, the moment someone navigates to `/asset/img/<key>.svg` as a top-level
+document rather than loading it through `<img src>`. **Not verified by any C++ unit test**:
+`Wt::Http::Response`
+in 4.13.1 exposes `addHeader()` but no reader, and its constructor is private and friended
+only to `Wt::WResource` and `Wt::WebSession` — not to subclasses — so test code cannot even
+construct one to inspect. `Wt::Test::WTestEnvironment` only fakes *incoming* request state
+for widget tests, not outgoing resource headers. The application-side header is pinned at the
+end-to-end layer instead: `e2e/specs/assets.spec.ts` asserts both headers, with their exact
+values, on a real SVG **200 and a 404** — the 404 case exists specifically because an earlier
+draft of the app-side fix set the headers only on the success path. **The `Caddyfile` copy has
+no automated coverage at all** — Caddy is never started anywhere in this project's test suite
+— so confirm it by hand after touching either file, and treat any change to the CSP string as
+a change to both files in the same commit.
+
 **The Dockerfile is unverified.** It was written and reviewed but never successfully built —
 the image compiles Wt 4.13.1 from source and exceeded the time available. Treat it as a
 starting point, not a working artifact. In particular, confirm it populates
@@ -221,6 +267,145 @@ that path: a corrupted hash fails fast, at native `verify()` speed, rather than 
 dummy hash's bcrypt cost like every other failure. Only reachable by someone who already has
 write access to the database file, so not a remote oracle — worth knowing before you conclude
 a slow sign-in response means something it doesn't.
+
+---
+
+## Tier-2 editing and media upload (sub-project 3 Part B)
+
+**Deleting a person purges every manifest backup, not only backups that mention them.** The
+takedown flow in `people_editor` calls `manifest_writer::purge_backups()`, which empties the
+whole `backups/` directory — including backups of unrelated edits saved minutes earlier by
+someone else. Deliberate: a selective scrub (find and remove only the backups that reference
+this person) is one missed field away from an invisible, incomplete takedown, and there would
+be no way to prove after the fact that a selective scrub actually found everything. The
+whole-directory purge fails closed and is checked (`backups_dir_is_empty()`, called after every
+purge) so an incomplete purge is at least reported rather than silently assumed complete — but
+the tradeoff is real: a takedown destroys the rollback for anything else recently edited too.
+
+**Hand-editing `media/manifest.json` still works, and the CMS detects the edit rather than
+clobbering it — but it does not merge.** `manifest_writer::save()` re-reads the file at write
+time and compares it, whole-file, against what the screen loaded. If it changed underneath —
+someone edited it by hand, or another admin saved first — the save is refused with a message
+naming the conflict, not silently overwritten and not merged. Whoever loses reloads and
+reapplies their edit by hand. **Formatting from a hand edit is lost on the next CMS save
+regardless of whether a conflict was detected**: every successful save re-emits the *whole*
+document through the writer's own pretty-printer, with its own key order, so a hand edit's
+formatting survives only until the next time anyone saves through the CMS.
+
+**That whole-file guard does not catch a concurrent edit to a field you are not looking at, on
+either tier-2 editor screen.** `manifest_writer::save()`'s conflict check compares the file
+against `expected_on_disk_text` — but `people_editor`'s and `media_editor`'s `apply()` both
+reload the manifest fresh at the START of every click and hand that same-instant read straight
+back as `expected_on_disk_text`, moments before `save()` re-reads and compares it again. The two
+reads are microseconds apart, so the comparison almost never disagrees — which defeats the guard
+for the exact case a coach would expect it to catch. Concretely: another admin corrects a staff
+member's email; this coach, with that person's row already open, edits only the role and saves.
+The mutate lambda writes every field of that row back from this coach's own (now-stale) form
+controls, including the email field neither this coach nor this click ever touched, silently
+reverting the other admin's correction — and reports "Saved.", as if nothing were lost. The same
+shape exists on `media_editor`'s asset rows (alt text and credit are both written back
+unconditionally the same way). Catching this needs a PER-ROW baseline — what did this specific
+row look like when this screen last rendered it, not what does the whole file look like right
+now — which is a real design change, not a one-line fix, so it is recorded here rather than
+patched.
+
+**A duplicate alumni identity is uneditable and undeletable through `/admin/media/people` until
+corrected by hand — and this is the *expected* way a coach reaches that state, not a rare
+misuse.** `validate_manifest` has no uniqueness rule for alumni the way it does for staff, so two
+rows sharing `(name, grad_year)` save and scan cleanly. `people_editor` refuses to act on either
+row once that happens — deliberately; guessing which of two identical-looking rows a coach meant
+would risk silently mutating the wrong one, the exact failure this refusal exists to prevent — and
+says so plainly, naming the real cause (two entries share this name and graduation year) rather
+than blaming a concurrent edit that did not happen. A coach can also reach this through the CMS
+alone, by editing one alumnus's name and graduation year to match another's — that save is not
+refused, because the guard checks the identity the row had when the screen rendered (which was
+still unique), not the one it is being changed to, and it locks both rows immediately once the
+save lands. There is also no "Add alumni" control on the screen at all: the only way to add an
+alumnus is to hand-edit `media/manifest.json`, and the natural way to do that is to copy an
+existing row and edit the copy — which, for as long as the name and graduation year haven't been
+changed yet, *is* a duplicate identity. **The consequence that matters**: if one
+of the two graduates involved later asks to be removed, that takedown cannot be completed through
+`/admin/media/people` at all — the one screen built to honour exactly that request. The remedy is
+the same hand edit that (usually accidentally) created the collision: open `media/manifest.json`
+and change the name or the graduation year on one of the two rows to make them distinguishable,
+then use the CMS normally from there.
+
+**SVG is servable but not uploadable, on purpose.** `media::sniff()` recognises only JPEG and
+PNG magic bytes; there is no `strip_svg`. Stripping metadata from SVG means parsing untrusted
+XML, and an XML sanitiser standing between untrusted input and a script vector is a well-known
+way to be almost right rather than actually right. Existing SVGs already in the store (team
+logos) keep being served, made inert by the CSP/`sandbox` header above instead of being
+sanitised.
+
+**`strip_jpeg`/`strip_png` are metadata strippers, not covert-channel guards.** Both re-emit an
+image from its image-critical segments only, discarding markers/chunks that carry metadata —
+but a byte smuggled inside JPEG's entropy-coded scan data, or inside a chunk that is *kept*,
+survives verbatim. Nothing here inspects pixel or scan data for a hidden payload, and nothing
+claims to. JPEG's DAC, DNL, DHP and EXP markers are dropped silently along with everything else
+non-essential rather than causing a refusal — refusing every JPEG carrying an obscure legal
+marker would refuse real photographs for no privacy benefit, so this is a deliberate choice,
+recorded here so "dropped silently" isn't later mistaken for "inspected and rejected."
+
+**Stripping JPEG metadata strips Exif Orientation along with GPS — a coach will hit this.** A
+phone held sideways records the true orientation in the Exif APP1 segment and stores pixels in
+landscape regardless; a viewer reads the Orientation tag (values 3, 6 and 8 are the
+sideways/upside-down cases) and rotates the *display* accordingly. `strip_jpeg` drops APP1
+entirely, by design, in order to remove GPS — there is no way to keep Orientation without
+keeping the rest of Exif. A portrait photo that looks upright everywhere else will render
+sideways once it goes through `/admin/media`. No workaround exists today beyond rotating the
+photo before upload.
+
+**The manifest write's atomicity is implemented but not proven by any test.**
+`manifest_writer` writes to a temp file, `fsync`s it, and renames it over the live manifest —
+the standard crash-safe pattern — but proving that matters means killing the process between
+the write and the rename, which nothing in the suite does. Mutating the atomic write down to a
+plain `ofstream` over the live path leaves every existing test green: nothing currently
+distinguishes "atomic" from "not atomic" except reading the code.
+
+**The upload size cap is enforced twice, and neither enforcement is a stream cap.**
+`Wt::WFileUpload` spools an upload's entire body to a temp file before any application code
+sees it, so there is no hook to reject an oversized upload mid-stream. `<max-request-size>` in
+`wt_config.template.xml` (`10240`, i.e. 10 MB) is what actually stops an oversized request —
+Wt refuses it before the spooled file is handed to the app at all. `media::max_upload_bytes`
+(`8u * 1024u * 1024u`, 8 MB) is a second, independent check against the already-spooled file,
+deliberately set under the Wt limit so a coach hits this project's own explaining message
+rather than Wt's opaque request-too-large behaviour. "Applied to the stream, before the file is
+written" is not achievable through `WFileUpload` at all — both checks are necessarily
+after-the-fact.
+
+**Uploading an image needs JavaScript — the one admin flow that does — but not because the
+collision check and metadata stripping are client-triggered. They aren't; both are plain
+server-side C++ inside `accept_upload`.** With JavaScript disabled, `WFileUpload`'s fallback
+(`WFileUpload.C:184`'s `setFormObject(!fileUploadTarget_)`) still posts the control as part of
+the ordinary form submit, `uploaded()` still fires, and `accept_upload` still runs — the server
+demonstrably receives the key and the file, observed two ways rather than assumed: the file,
+because the refusal is `accept_upload`'s own "Give the image a key…" and not
+`handle_uploaded()`'s earlier `file_upload->empty()` guard, which is the only thing standing
+between an unspooled upload and that later check ever running at all; the key, because under
+non-Ajax rendering `WFileUpload` renders a bare `<input>` inside the page's single outer `<form>`
+rather than wrapping it in a nested `<form>` of its own the way the Ajax iframe path does (see
+`file_group`'s comment in `media_editor.cpp` for the same distinction), so one ordinary browser
+submit carries the key and alt fields in the same POST body as the file — there is no separate
+request for the file that could deliver it without the rest of the form. What actually happens is
+that the upload is refused
+with "Give the image a key…", even though the coach supplied one, and a second attempt renders a
+blank page. Why the key is lost across the non-Ajax post is not established — this is recorded
+as what happens, not why, until someone traces it further. `/admin/media` says as much as is
+known (`#upload-nojs`) and gives the manual alternative: add the file to `media/img/` and the
+matching entry to `media/manifest.json` by hand, which the next restart — or the next save
+through either editor screen — picks up via the ordinary scan. Every other admin screen works
+with JavaScript off.
+
+**The upload iframe's accessibility fix reaches into DOM that Wt builds and never exposes.**
+`WFileUpload` under Ajax constructs a hidden `<iframe>` to receive the multipart response, with
+no public API to set attributes on it — axe flagged it ("Frames must have an accessible name")
+the first time `/admin/media` was added to the sweep (see the axe-hole entry above). The fix is
+a `MutationObserver` scoped to the widget's own root, applying `aria-hidden` and
+`tabindex="-1"` once the iframe actually appears (it doesn't exist at construction time; Wt's
+async ajax-upgrade builds it afterward) and disconnecting once applied. This is inherently
+brittle — it depends on markup shape Wt does not document or guarantee across versions — but it
+is directly asserted rather than inferred from a passing axe run: the test strips the
+`setAttribute` calls out of the observer and confirms the assertion fails before trusting it.
 
 ---
 
@@ -253,6 +438,59 @@ git checkout -- src/whatever.cpp && touch src/whatever.cpp && cmake --build buil
 `git status` is not evidence here and neither is a green `ctest`. The only thing that
 settles it is a build that actually recompiled the file.
 
+**`ctest -R <name>` silently matches zero tests when `<name>` is an executable name rather
+than a Catch2 case name — and exits 0.** `catch_discover_tests` registers every CTest test
+under its Catch2 *test-case name* (the string literal inside `TEST_CASE(...)`), not the name of
+the binary that contains it. So `ctest -R test_contact_db`, or `ctest -R contact_db` — anything
+built from the executable's own name — matches nothing, prints `Total Tests: 0`, and exits 0. A
+verification step written that way reports success having run nothing: the same false-green the
+mtime trap above produces, by a different route. Run the binary directly
+(`./build/tests/test_contact_db`, optionally with a Catch2 tag filter) or run the whole suite
+with a bare `ctest`. **The trap is not that `-R` never works — it's that `-R` with a
+test-binary's name silently matches nothing.** A handful of tests are registered a different
+way, with an explicit `add_test(NAME ...)` rather than through `catch_discover_tests`, and
+`-R` with *their* name works exactly as it looks like it should: `contrast_css`, plus four
+export-guard tests in `tests/CMakeLists.txt` — `export_guard_reset`,
+`export_guard_make_approot`, `export_content_refuses_a_missing_database`, and
+`export_content_refuses_a_missing_database_with_a_failing_exit_code` (lines 327, 333, 342 and
+358 respectively). None of those five happens to collide with a Catch2 binary name, so the
+specific "guess the binary name, get zero results" failure this entry warns about doesn't fire
+on them in practice — but they are not evidence against the trap, they're just outside it,
+registered a different way.
+
+**Every `Wt::Test`-based executable aborts under ASan, and it is Wt's own defect, not this
+branch's.** `new-delete-type-mismatch`: allocation at `WebSession::WebSession`
+(`make_unique<WUrlFavicon>`, 48 bytes, `WebSession.C:108`), deallocation at
+`WebSession::~WebSession` through `unique_ptr<WFavicon>` (16 bytes, `WebSession.C:294`) — both
+frames inside Wt 4.13.1's own source, fired from `WTestEnvironment`'s destructor. Confirmed
+reproducible on an unmodified test executable, so it predates this branch. Workaround:
+`ASAN_OPTIONS=new_delete_type_mismatch=0` on any sanitiser run of a `Wt::Test`-linked target.
+Treat this as a documented caveat on the ASan gate for those targets, not as evidence of a
+defect in the code under test.
+
+**ASan cannot see an overread inside a `std::string`'s small-string buffer, and the plain build
+is a required second gate for that reason, not an alternative to running ASan.** libstdc++
+stores strings of 15 bytes or fewer inline (small-string optimisation); a one-byte overread
+past such a string touches the object's own storage, which ASan has no way to flag — it only
+tracks heap allocations. The identical overread against a heap-allocated buffer
+(`make_unique<char[]>(4)`, say) is caught immediately. Every truncation fixture in
+`tests/test_upload_guard.cpp` and its JPEG/PNG counterparts is 2–8 bytes — squarely inside the
+blind spot — so an ASan run alone is not evidence that a bounds check holds on the inputs these
+tests actually use; a fixture whose bounds ASan should police needs to be heap-allocated and
+past the 15-byte threshold. Separately, the *plain* build (no `-DNDEBUG`) is where libstdc++'s
+own `_GLIBCXX_ASSERTIONS` are live — confirmed on by default in this toolchain — and it is the
+only build that catches the short-prefix cases a truncation loop over a binary parser is made
+of, so it is a required second gate, not a fallback for when ASan isn't available. The validated
+sanitiser configuration:
+
+```bash
+cmake -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+```
+
+`RelWithDebInfo` defines `NDEBUG` (so this build cannot double as the plain-build gate above)
+while keeping enough symbol information for a readable ASan report.
+
 **`e2e/specs/contact.spec.ts:67` fails under CPU load.** Pre-existing, unrelated to the CMS
 work, and deliberately left alone by it. It is the valid-submission test, which sits on a
 `waitForTimeout(3500)` to clear the contact form's minimum-fill-time guard; under enough
@@ -284,6 +522,21 @@ already refused once does not deliver the value; only a fresh page does. The rea
 a reload "re-enters the bootstrap race and must therefore be riskier" is exactly backwards.
 The full note lives at the top of `claimAccount` in `e2e/claim-flow.ts` so nobody removes
 the reload without reading it.
+
+**The e2e contact rate limiter is a shared budget the suite runs close to, and a
+slow-confirmation retry can double-file a submission.** `contact::rate_limiter` defaults to 5
+submissions per IP per hour (`max_per_ip_per_hour`); in a representative full-suite run the
+contact-related tests were already at 4 of that 5 before the admin-inbox tests, which file
+additional submissions of their own, had run at all. Separately, `submitContactMessage`'s retry
+logic can genuinely double-file: `store.record()` and the limiter's `allow()` both run
+synchronously in the click handler, before the confirmation text is set, so a slow confirmation
+makes an already-accepted submission look like it needs retrying, and the retry files a second
+row. The helper's own comment claims safety "because a rejected submission never reaches
+`store.record()`" — true for a rejection, silent on the accepted-but-slow case that is the only
+reason the retry exists at all. Tests that read a submission back by name use `.first()`
+deliberately, tolerating a duplicate rather than being protected from producing one. Not a fix,
+and not intended as one: raising the limit or adding a read-before-write path would blunt a real
+abuse control for a testing convenience.
 
 ---
 
@@ -329,9 +582,11 @@ Small, none urgent, roughly in order of how likely they are to matter.
   cache-busting query on `northtown.css` and `nav.js`, so a plain `cmake --build` after a CSS
   edit reuses the old value and returning visitors may get stale CSS. Reconfigure after
   changing styles, or move it to build time.
-- **Contact submissions have no admin view.** They are stored and readable only via the
-  database until sub-project 3. No outbound email either — deliberately, because a form that
-  silently fails to deliver is worse than one that visibly stores.
+- ~~Contact submissions have no admin view.~~ **CLOSED by sub-project 3 Part B.**
+  `/admin/inbox` lists every submission, marks one handled, and can hard-delete it
+  (`admin::inbox_view`) — see [Administering the site](../README.md#administering-the-site).
+  What's still true, unchanged: no outbound email, deliberately, because a form that silently
+  fails to deliver is worse than one that visibly stores.
 - **Robot slugs were cleaned** (`tim-v2-2019`, not `tim-v2-19-1`). All 11 retired URLs return
   a real 301 with a `Location` header, verified at the HTTP layer. If you add a robot, add its
   entry to `content/robots.json` and to `e2e/routes.ts`; if you ever retire a URL, add it to

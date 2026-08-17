@@ -78,21 +78,71 @@ export default function globalSetup() {
     assets.push({ key, file, alt: `Placeholder for ${key}`, width: 1, height: 1 });
   }
 
+  // Fixture staff and alumni, so the tier-2 renderers are scanned POPULATED
+  // rather than in their empty state. docs/known-issues.md calls this the
+  // significant hole in the axe coverage: staff cards, alumni cards and the
+  // gallery figure/figcaption have never been through axe, because real tier-2
+  // data cannot exist in CI — which is the entire point of the tier split.
+  //
+  // These are not real people. They are invented for this suite, exactly as the
+  // coach and member accounts in the auth specs are, so nothing here is tier-2
+  // data in the sense the privacy guarantee means.
+  const staff = [
+    { name: 'Fixture Coach', role: 'Head coach', email: 'coach@example.invalid', ordinal: 1, published: true },
+    { name: 'Fixture Mentor', role: 'Mentor', email: 'mentor@example.invalid', ordinal: 2, published: true },
+  ];
+  const alumni = [
+    { name: 'Fixture Graduate', grad_year: 2020, team_role: 'Driver', note: 'Studying engineering.', asset_key: '', published: true },
+    { name: 'Second Graduate', grad_year: 2019, team_role: 'Programmer', note: 'Now a mentor.', asset_key: '', published: true },
+  ];
+
+  // A gallery album, so figure/figcaption is scanned too.
+  const galleryKey = assets.length > 0 ? assets[0].key : '';
+  const mediaItems = galleryKey
+    ? [
+        { album: '2025', asset_key: galleryKey, caption: 'A fixture photograph', year: 2025, ordinal: 1 },
+      ]
+    : [];
+
+  // A one-line SVG asset, not derived from any content asset_key, so
+  // assets.spec.ts can assert the CSP/nosniff headers on a real SVG
+  // response — the file type that becomes script the moment a browser is
+  // allowed to treat it as a document, and the one media_resource.cpp makes
+  // inert. Real alt text: an asset with empty alt text is refused at
+  // startup, and this asset going through that same startup scan is what
+  // proves the fixture itself is well-formed, not just convenient.
+  const svgFile = 'img/fixture.svg';
+  writeFileSync(
+    join(mediaScratch, svgFile),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>',
+  );
+  assets.push({
+    key: 'fixture.svg',
+    file: svgFile,
+    alt: 'A fixture image used only to test that media responses carry the CSP and nosniff headers.',
+    width: 4,
+    height: 4,
+  });
+
   writeFileSync(
     join(mediaScratch, 'manifest.json'),
-    JSON.stringify({ assets, media_items: [], alumni: [] }, null, 2),
+    JSON.stringify({ assets, media_items: mediaItems, alumni, staff }, null, 2),
   );
 
   publishDirectory(mediaScratch, mediaDir);
 
   console.log(`e2e: provisioned ${assets.length} fixture assets`);
 
-  // Build a content copy in which /contact is published.
+  // Build a content copy in which /contact, /schedule and /alumni are
+  // published.
   //
   // /contact ships published:false, but a spec that skips itself is a spec
   // that never runs — and the abuse controls and focus management are exactly
-  // the parts that break silently. The committed fixtures are untouched;
-  // only the test server sees this copy.
+  // the parts that break silently. /schedule and /alumni ship published:false
+  // too, and are the significant hole in the axe sweep: their renderers have
+  // never been scanned populated, because real tier-2 data cannot exist in
+  // CI. The committed fixtures are untouched; only the test server sees this
+  // copy.
   const contentSrc = join(__dirname, '..', 'content');
   const contentDst = join(__dirname, '.content');
   const contentScratch = `${contentDst}.tmp-${process.pid}-${Date.now()}`;
@@ -106,18 +156,77 @@ export default function globalSetup() {
     throw new Error('e2e: no /contact page in content/pages.json — contact specs cannot run');
   }
   contact.published = true;
-  writeFileSync(pagesPath, JSON.stringify(pages, null, 2));
 
-  // /schedule and /alumni stay dark, so routes.spec.ts still covers the
-  // published:false gate.
+  // Events, so the schedule's <time datetime> and its h3/h4 season nesting are
+  // scanned. content/events.json ships empty because the live site had no
+  // future events to transcribe.
+  //
+  // Field names and types must match src/content/seed_loader.cpp exactly: the
+  // loader reads title/starts_at/ends_at/location/description/season/kind, not
+  // name/starts_on/ends_on/note, and season is a JSON number, not a string —
+  // get_int() on a string value comes back 0, which would silently collapse
+  // both fixture events into the same "0 Season" group instead of "2026".
+  // starts_at/ends_at parse with Wt::WDateTime::fromString(text,
+  // "yyyy-MM-ddTHH:mm"), so the fixture times are spelled that way too.
+  const eventsPath = join(contentScratch, 'events.json');
+  writeFileSync(
+    eventsPath,
+    JSON.stringify(
+      {
+        events: [
+          {
+            title: 'Fixture Regional',
+            location: 'Fixture High School',
+            starts_at: '2026-03-14T09:00',
+            ends_at: '2026-03-16T17:00',
+            season: 2026,
+            description: 'A fixture event, so the schedule renders populated.',
+          },
+          {
+            title: 'Fixture Championship',
+            location: 'Fixture Dome',
+            starts_at: '2026-04-22T09:00',
+            ends_at: '2026-04-25T17:00',
+            season: 2026,
+            description: '',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  );
+
+  // Published in the TEST copy only, so axe finally sees the renderers they are
+  // built from. docs/known-issues.md prescribes exactly this — "add the two
+  // pages to the sweep via a published test-content copy, the pattern already
+  // used for /contact" — and says to do it before publishing /alumni for real.
+  // The committed fixtures are untouched.
   for (const slug of ['schedule', 'alumni']) {
     const page = pages.pages.find((p: { slug: string }) => p.slug === slug);
-    if (page?.published) {
-      throw new Error(`e2e: /${slug} must ship unpublished for the gate test to mean anything`);
+    if (!page) {
+      throw new Error(`e2e: no /${slug} page in content/pages.json — the a11y sweep cannot cover it`);
     }
+    page.published = true;
   }
+
+  // A page that stays dark, so routes.spec.ts's unpublished gate still tests
+  // something. Without it that loop would be empty and would pass by having
+  // nothing to check — which is worse than not having the test. Publishing
+  // /schedule and /alumni above emptied that loop of its previous two members.
+  pages.pages.push({
+    slug: 'e2e-draft-gate',
+    title: 'Draft Gate',
+    nav_label: 'Draft Gate',
+    nav_order: 99,
+    published: false,
+    meta_description: '',
+    sections: [],
+  });
+
+  writeFileSync(pagesPath, JSON.stringify(pages, null, 2));
 
   publishDirectory(contentScratch, contentDst);
 
-  console.log('e2e: published /contact in the test content copy');
+  console.log('e2e: published /contact, /schedule and /alumni in the test content copy, with fixture events');
 }

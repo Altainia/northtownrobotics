@@ -2,6 +2,7 @@
 
 #include <Wt/WApplication.h>
 
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -9,6 +10,7 @@
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "content/content_db.hpp"
+#include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
@@ -16,7 +18,8 @@
 class northtown_app: public Wt::WApplication
 {
 public:
-	northtown_app(const Wt::WEnvironment& env, const std::string& db_path);
+	northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
+	              std::filesystem::path media_dir);
 
 private:
 	std::unique_ptr<content_db>         m_content;
@@ -27,6 +30,14 @@ private:
 	// screen. Opened here beside the other databases so make_render_context()
 	// can hand out a reference without any renderer owning a connection.
 	std::unique_ptr<admin::revision_db> m_revisions;
+	// One writer for the whole process, constructed once in main() and handed
+	// in by reference — northtown_app is constructed per session, and a
+	// per-session writer would give every browser tab its own mutex, which is
+	// not a mutex. Held as a reference, not a std::unique_ptr, for the same
+	// reason: owning one here would construct a fresh writer (and a fresh
+	// mutex) on every session.
+	media::manifest_writer&             m_manifest;
+	std::filesystem::path               m_media_dir;
 	auth::session_data                  m_session;
 	std::string                         m_source_ip;
 	site_shell*                         m_shell{nullptr};

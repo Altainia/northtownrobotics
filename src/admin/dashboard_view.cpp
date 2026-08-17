@@ -13,7 +13,9 @@
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/media_editor.hpp"
 #include "admin/revision_db.hpp"
+#include "contact/contact_db.hpp"
 #include "media/media_scanner.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
@@ -81,7 +83,13 @@ namespace admin
 			// handler fires long after it has gone.
 			content_db&  m_content;
 			media_db&    m_media;
+			contact_db&  m_contact;
 			revision_db& m_revisions;
+			// A value, not a reference, for the same reason: find_orphan_files
+			// needs it inside build(), which export_now()'s own handler
+			// pattern shows runs long after the render_context that carried
+			// it has gone. std::filesystem::path is cheap to copy.
+			std::filesystem::path m_media_dir;
 
 			// Both live outside m_body, which build() clears: the sentence
 			// saying what an export just did — or refused to do — must survive
@@ -99,7 +107,9 @@ namespace admin
 		  admin_shell{screen::dashboard, "Site administration"},
 		  m_content{ctx.content},
 		  m_media{ctx.media},
-		  m_revisions{ctx.revisions}
+		  m_contact{ctx.contact_store},
+		  m_revisions{ctx.revisions},
+		  m_media_dir{ctx.media_dir}
 		{
 			m_summary = add_error_summary(body(), "dashboard-summary");
 			m_live    = add_live_region(body());
@@ -150,8 +160,10 @@ namespace admin
 			// out what is wrong, so it has to render something rather than 500.
 			serialised_content       snapshot;
 			std::vector<std::string> unresolved;
+			std::vector<std::string> orphans;
 			std::vector<revision_entry> revisions;
-			int                      markers = 0;
+			int                      markers   = 0;
+			int                      unhandled = 0;
 			std::string              read_error;
 			try
 			{
@@ -173,7 +185,16 @@ namespace admin
 				// reads on a running server. This is where a coach sees it.
 				unresolved = media::find_unresolved(m_media, m_content.referenced_asset_keys());
 
+				// The other direction from unresolved: a file on disk that no
+				// asset names. Harmless — nothing serves it, because nothing
+				// names it — but a coach who uploaded something and then hit a
+				// refusal deserves to know the file is still there, especially
+				// when it might be a photograph of a student.
+				orphans = find_orphan_files(m_media, m_media_dir);
+
 				revisions = m_revisions.recent(dashboard_revision_limit);
+
+				unhandled = static_cast<int>(m_contact.unhandled_count());
 			}
 			catch(const std::exception& e)
 			{
@@ -225,7 +246,9 @@ namespace admin
 			add_count_row("Sponsors", snapshot.sponsors, "count-sponsors");
 			add_count_row("Events", snapshot.events, "count-events");
 			add_count_row("Images referenced but missing", static_cast<int>(unresolved.size()), "count-unresolved");
+			add_count_row("Image files with no manifest entry", static_cast<int>(orphans.size()), "count-orphans");
 			add_count_row("NEEDS-INPUT markers", markers, "count-needs-input");
+			add_count_row("Contact messages needing a reply", unhandled, "count-unhandled");
 
 			if(!unresolved.empty())
 			{
@@ -242,6 +265,24 @@ namespace admin
 				                keys +
 				                ". Add them to media/manifest.json, or remove the reference from the content.")
 				  ->setId("dashboard-unresolved");
+			}
+
+			if(!orphans.empty())
+			{
+				// Named, not just counted, for the same reason as unresolved
+				// above — and because one of these files might be a student's
+				// photograph left over from an upload that was never finished.
+				std::string names;
+				for(const auto& path: orphans)
+				{
+					names += names.empty() ? "" : ", ";
+					names += path;
+				}
+				add_paragraph(m_body,
+				              "These image files are in the media store but no content refers to them: " + names +
+				                ". They are not served and they are harmless, but if one of them is a photograph "
+				                "of a student it is still on the server.")
+				  ->setId("dashboard-orphans");
 			}
 
 			add_heading(m_body, "h2", "Recent changes");

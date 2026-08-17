@@ -22,10 +22,12 @@
 # media_resource (src/media/media_resource.hpp) never becomes the live
 # security boundary for /asset/img/* requests: it exists for local dev, where
 # no reverse proxy sits in front of it. If a future change makes this a proxy
-# instead, the X-Content-Type-Options header below must stay set explicitly
-# on this block — the app's resource serves .svg as image/svg+xml with no
-# nosniff header and no CSP of its own, so an SVG becomes script-executable
-# in a browser that trusts the declared content type.
+# instead, the headers below must stay set explicitly on this block — both
+# this Caddy block and the app's media_resource now set the same
+# Content-Security-Policy and X-Content-Type-Options headers on every media
+# response, and the two must stay in step. Caddy is the layer that actually
+# protects the live domain, since it serves this path directly from disk and
+# the app's copy never runs in production.
 northtownrobotics.com {
 	encode gzip zstd
 
@@ -34,6 +36,13 @@ northtownrobotics.com {
 		file_server
 		header Cache-Control "public, max-age=3600"
 		header X-Content-Type-Options nosniff
+		# Identical to the headers src/media/media_resource.cpp sets. Caddy
+		# serves this path from disk, so the app's copy never runs in
+		# production — this line is the one that actually protects the live
+		# domain. The site's media store accepts SVG, and an SVG opened as a
+		# top-level document executes script unless it is sandboxed.
+		# CUTOVER BLOCKER: do not deploy without this.
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 	}
 
 	handle {

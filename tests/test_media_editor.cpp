@@ -1,0 +1,976 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+
+#include <atomic>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <thread>
+
+#include "admin/media_editor.hpp"
+#include "admin_test_fixture.hpp"
+#include "media/upload_guard.hpp"
+#include "png_fixtures.hpp"
+
+namespace
+{
+	media::manifest_document with_one_asset()
+	{
+		media::manifest_document document;
+		asset_entry              asset;
+		asset.key      = "logo.site";
+		asset.path     = "img/logo.png";
+		asset.alt_text = "The team logo";
+		asset.credit   = "A photographer";
+		document.assets.push_back(asset);
+		return document;
+	}
+
+	// The smallest CRC-correct PNG: a header, one byte of "compressed" image
+	// data, and the terminator. Built from the shared png_builder rather than
+	// a hand-written byte string, so its chunks carry CRCs strip_png's own
+	// verification actually accepts.
+	std::string valid_png()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
+	}
+
+	// The same image, carrying an eXIf chunk with something that looks
+	// exactly like what a phone puts there — this is the payload
+	// strip_metadata exists to remove, and the accepted-upload test below
+	// checks it is gone from the file that lands on disk.
+	std::string png_with_exif()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("eXIf", "GPSLatitude 41.8781");
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
+	}
+} // namespace
+
+TEST_CASE("the media editor lists what the manifest holds", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-list"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	CHECK(html.find("logo.site") != std::string::npos);
+	CHECK(html.find("The team logo") != std::string::npos);
+}
+
+TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-save"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "asset-alt-logo.site", "A better description of the team logo");
+	click(*widget, "asset-save-logo.site");
+
+	// Through the file, not around it. The manifest stays authoritative; the
+	// database is derived from it by the rescan the writer performs.
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].alt_text == "A better description of the team logo");
+	CHECK(fixture.media.find_asset("logo.site").value().alt_text == "A better description of the team logo");
+}
+
+TEST_CASE("an asset cannot be saved with empty alt text", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-alt-required"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "asset-alt-logo.site", "   ");
+	click(*widget, "asset-save-logo.site");
+
+	// Refused at the form, so the accessibility gate is never the thing that
+	// discovers the problem — and the manifest never reaches a state where a
+	// single bad entry disables reconciliation for every category.
+	CHECK_FALSE(text_of(*widget, "asset-alt-error-logo.site").empty());
+	CHECK(fixture.manifest.load().document.assets[0].alt_text == "The team logo");
+}
+
+TEST_CASE("deleting an asset removes it from the manifest and from the store", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete"};
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	// A gallery entry naming the asset that is about to be deleted, so the
+	// case also pins rule 5: a media item pointing at a deleted asset is the
+	// one shape validate_manifest accepts and media_db::load_album then
+	// renders as a gap, so the item has to go with the asset, not be left
+	// dangling.
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	REQUIRE(fixture.media.find_asset("logo.site").has_value());
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "asset-delete-logo.site");
+
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.assets.empty());
+	// The deleted asset's gallery entries must be gone too, not left
+	// dangling with no asset behind them.
+	CHECK(reloaded.document.media_items.empty());
+	// Pruned by the rescan, which is how a takedown takes effect without a
+	// restart.
+	CHECK_FALSE(fixture.media.find_asset("logo.site").has_value());
+	CHECK(fixture.media.load_album("2025").empty());
+}
+
+TEST_CASE("a media item is edited and removed through the same file", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-items"};
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "item-caption-logo.site", "At the state championship");
+	click(*widget, "item-save-logo.site");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.media_items.size() == 1);
+	CHECK(reloaded.document.media_items[0].caption == "At the state championship");
+}
+
+TEST_CASE("the editor says so when the manifest on disk is already broken", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-broken"};
+	{
+		std::ofstream out{fixture.media_root / "manifest.json"};
+		out << "{ not json at all";
+	}
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	// The screen a coach opens to find out what is wrong has to render
+	// something rather than an empty list that reads as "the store is empty".
+	// A broken manifest means reconciliation is disabled for every category —
+	// a takedown processed in this state did not apply.
+	CHECK(html.find("could not be read") != std::string::npos);
+	// The message alone is not the rule: rule 1 is that NO editing controls
+	// render at all. A regression that kept this message but dropped the
+	// early return would still pass the check above while quietly bringing
+	// back a takedown-eligible screen that looks safe to use.
+	CHECK(html.find("asset-save-") == std::string::npos);
+	CHECK(html.find("media-people-link") == std::string::npos);
+}
+
+// ── Added beyond the brief's list ───────────────────────────────────────
+//
+// THE CONTRACT THAT MATTERS MOST: a screen that renders only assets and
+// media items must still send the WHOLE manifest document back to save().
+// manifest_writer::save() has no merge step — reconciliation prunes
+// anything absent from the document handed to it — so a save built from
+// this screen's own fields alone would silently delete every staff member
+// and every alumnus. Verified as vacuous during review: see the report for
+// the mutation that makes this fail.
+TEST_CASE("editing an asset does not touch staff or alumni entries", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-preserves-people"};
+	fixture.write_media_file("img/logo.png");
+
+	auto document = with_one_asset();
+
+	staff_entry coach;
+	coach.name      = "A Coach";
+	coach.role      = "Lead mentor";
+	coach.email     = "coach@example.org";
+	coach.ordinal   = 1;
+	coach.published = true;
+	document.staff.push_back(coach);
+
+	alumni_entry grad;
+	grad.name      = "A Graduate";
+	grad.grad_year = 2020;
+	grad.team_role = "Captain";
+	grad.published = true;
+	document.alumni.push_back(grad);
+
+	REQUIRE(fixture.seed_manifest(document).ok);
+	REQUIRE(fixture.media.load_staff(false).size() == 1);
+	REQUIRE(fixture.media.load_alumni(false).size() == 1);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "asset-alt-logo.site", "A better description of the team logo");
+	click(*widget, "asset-save-logo.site");
+
+	// Through the file: both entries must still be there, not merely absent
+	// from an error somewhere.
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	REQUIRE(reloaded.document.alumni.size() == 1);
+	CHECK(reloaded.document.staff[0].name == "A Coach");
+	CHECK(reloaded.document.alumni[0].name == "A Graduate");
+	// And derived back into the database by the same rescan that would have
+	// pruned them had the document sent to save() been assets-only.
+	CHECK(fixture.media.load_staff(false).size() == 1);
+	CHECK(fixture.media.load_alumni(false).size() == 1);
+}
+
+// ── Review findings (post-approval) ─────────────────────────────────────
+//
+// Two coaches editing the media store during the same meeting is the
+// documented usage pattern (known-issues.md calls last-write-wins a real
+// risk, not a hypothetical), so these drive the "someone else changed
+// something between this screen's render and this click" shape directly —
+// by writing straight through fixture.manifest, no threads needed, since
+// the point here is staleness of a display snapshot, not a genuine write
+// race (that shape is what the test below this block covers).
+
+TEST_CASE("deleting an asset announces the gallery count actually on disk, not the stale render", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete-count"};
+	fixture.write_media_file("img/logo.png");
+
+	auto document = with_one_asset();
+	media_item_entry item_a;
+	item_a.album     = "2025";
+	item_a.asset_key = "logo.site";
+	item_a.caption   = "At the regional";
+	item_a.year      = 2025;
+	item_a.ordinal   = 1;
+	media_item_entry item_b = item_a;
+	item_b.caption           = "At the state championship";
+	item_b.ordinal           = 2;
+	document.media_items.push_back(item_a);
+	document.media_items.push_back(item_b);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Someone else removes one of the two gallery entries after this screen
+	// rendered (with both), before the coach clicks Delete.
+	auto reduced = document;
+	reduced.media_items.pop_back();
+	REQUIRE(fixture.manifest.save(reduced, fixture.manifest.load().on_disk_text).ok);
+
+	click(*widget, "asset-delete-logo.site");
+
+	// The confirmation has to name what the fresh reload actually found
+	// (one entry) at the moment of deletion, not what this screen was
+	// showing when it rendered (two).
+	const auto confirmation = text_of(*widget, "media-editor-live");
+	CHECK(confirmation.find("1 gallery entry") != std::string::npos);
+	CHECK(confirmation.find("2 gallery entries") == std::string::npos);
+
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.assets.empty());
+	CHECK(reloaded.document.media_items.empty());
+}
+
+TEST_CASE("a malformed gallery number falls back to what is on disk now, not what this screen last rendered",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-item-fallback"};
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Someone else changes the ordinal after this screen rendered (with 1).
+	auto updated                   = document;
+	updated.media_items[0].ordinal = 5;
+	REQUIRE(fixture.manifest.save(updated, fixture.manifest.load().on_disk_text).ok);
+
+	// A malformed value: parse_int must fall back rather than zero it, and
+	// the fallback has to be the value actually on disk (5) at save time,
+	// not the one this screen was showing when it rendered (1).
+	type_into(*widget, "item-ordinal-logo.site", "not a number");
+	click(*widget, "item-save-logo.site");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.media_items.size() == 1);
+	CHECK(reloaded.document.media_items[0].ordinal == 5);
+}
+
+TEST_CASE("saving an asset that was deleted by someone else is reported honestly, not announced as saved",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-save-vanished"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "asset-alt-logo.site", "An edit aimed at something about to vanish");
+
+	// Someone else deletes the asset entirely between render and this click.
+	media::manifest_document emptied;
+	REQUIRE(fixture.manifest.save(emptied, fixture.manifest.load().on_disk_text).ok);
+
+	click(*widget, "asset-save-logo.site");
+
+	const auto summary = text_of(*widget, "media-editor-summary");
+	CHECK_FALSE(summary.empty());
+	CHECK(summary.find("no longer") != std::string::npos);
+
+	// Nothing was written back into existence: the manifest still has zero
+	// assets, the same state the concurrent delete left it in.
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.assets.empty());
+}
+
+TEST_CASE("saving a gallery entry that was deleted by someone else is reported honestly, not announced as saved",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-item-vanished"};
+	fixture.write_media_file("img/logo.png");
+	auto document = with_one_asset();
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "item-caption-logo.site", "An edit aimed at something about to vanish");
+
+	// Someone else deletes the gallery entry (but not the asset) between
+	// render and this click.
+	auto without_item = with_one_asset();
+	REQUIRE(fixture.manifest.save(without_item, fixture.manifest.load().on_disk_text).ok);
+
+	click(*widget, "item-save-logo.site");
+
+	const auto summary = text_of(*widget, "media-editor-summary");
+	CHECK_FALSE(summary.empty());
+	CHECK(summary.find("no longer") != std::string::npos);
+
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.document.media_items.empty());
+}
+
+TEST_CASE("a manifest broken mid-session gets the same hand-repair guidance as one broken on save",
+          "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-breaks-midsession"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "asset-alt-logo.site", "An edit typed before the file broke");
+
+	// The manifest becomes unreadable after this screen already rendered it
+	// cleanly — a hand edit gone wrong, not a conflict with a valid
+	// concurrent save. apply()'s OWN reload hits this before save() is ever
+	// called, and it has to say the same "hand repair" thing save()'s own
+	// unreadable_on_disk refusal says, not a bare, unguided error dump.
+	{
+		std::ofstream out{fixture.media_root / "manifest.json"};
+		out << "{ not json at all";
+	}
+
+	click(*widget, "asset-save-logo.site");
+
+	const auto summary = text_of(*widget, "media-editor-summary");
+	CHECK_FALSE(summary.empty());
+	CHECK(summary.find("hand repair") != std::string::npos);
+	CHECK(summary.find("reload will not help") != std::string::npos);
+}
+
+// A save that loses the race against a hand-edit (or another coach's tab)
+// must be refused, not treated as though it landed. apply() reloads the
+// manifest immediately before saving specifically so a screen holding a
+// stale document is never the reason a save is refused — which means the
+// only way to make manifest_writer::save() actually return a conflict is a
+// real race between that reload and the write, which this drives with a
+// background thread that never stops rewriting the file while the save is
+// in flight.
+TEST_CASE("a save that loses the race against a concurrent edit is not treated as a success", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-race"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Two different but both-valid manifest bodies to alternate between.
+	// Swapped in with a rename rather than a truncating overwrite: a
+	// concurrent load() reading a half-written truncate would see a torn,
+	// unparseable file and be caught by apply()'s FIRST guard clause
+	// (loaded.errors) — a real bug worth having a test for, but a different
+	// code path from the one this test exists to pin. rename() is atomic on
+	// the same filesystem, so every read sees one complete variant or the
+	// other, and the only way a refusal can happen is manifest_writer::save()
+	// noticing its own fresh re-read no longer matches what apply() read a
+	// moment before.
+	auto variant_b             = with_one_asset();
+	variant_b.assets[0].credit = "Changed by someone else";
+	const auto text_a          = media::serialise_manifest(with_one_asset());
+	const auto text_b          = media::serialise_manifest(variant_b);
+	const auto manifest_path   = fixture.media_root / "manifest.json";
+
+	std::atomic<bool> stop{false};
+	std::thread        hammer{[&]
+	{
+		bool        toggle  = false;
+		long long   counter = 0;
+		while(!stop.load())
+		{
+			const auto temp = fixture.media_root / ("manifest.json.hammer-" + std::to_string(counter++));
+			{
+				std::ofstream out{temp, std::ios::binary | std::ios::trunc};
+				out << (toggle ? text_b : text_a);
+			}
+			std::error_code ec;
+			std::filesystem::rename(temp, manifest_path, ec);
+			toggle = !toggle;
+		}
+	}};
+
+	// The window apply() opens between its own reload and its save() call is
+	// a handful of file reads wide, so a single click is not guaranteed to
+	// land inside it — the hammer thread above wins the great majority of
+	// individual attempts, but not all. Retrying up to this many times
+	// against a hammer that never stops makes the odds of never once
+	// catching the race astronomically small without pinning the test to a
+	// fixed sleep, which is exactly the kind of timing assumption that goes
+	// stale on a slower machine.
+	bool refused = false;
+	for(int attempt = 0; attempt < 100 && !refused; ++attempt)
+	{
+		type_into(*widget, "asset-alt-logo.site", "Attempted through a race");
+		click(*widget, "asset-save-logo.site");
+		refused = !text_of(*widget, "media-editor-summary").empty();
+	}
+
+	stop.store(true);
+	hammer.join();
+
+	REQUIRE(refused);
+
+	// Whichever refusal fired, the attempted edit did not land on THAT
+	// click: what is on disk is either the racer's content or the original,
+	// never the value typed through this screen.
+	const auto reloaded = fixture.manifest.load();
+	if(reloaded.errors.empty())
+	{
+		REQUIRE(reloaded.document.assets.size() == 1);
+		CHECK(reloaded.document.assets[0].alt_text != "Attempted through a race");
+	}
+}
+
+// ── Task 13: upload, and the orphan report ──────────────────────────────
+
+TEST_CASE("an upload refuses a file whose contents are not an image", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-type"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// A .png that is not a PNG. The extension does not decide this.
+	const auto refused = admin::accept_upload(ctx, "logo.new", "The team logo", "<?php echo 1; ?>");
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+	// No file written, so a refusal cannot leave an orphan either.
+	CHECK(admin::find_orphan_files(fixture.media, fixture.media_root).empty());
+}
+
+TEST_CASE("an upload refuses empty alt text before it writes anything", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-alt"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+	// NOT NULL accepts "", and an empty alt is refused at startup by the scan.
+	// Requiring it at the point of entry means the accessibility gate is never
+	// the thing that discovers the problem.
+	const auto refused = admin::accept_upload(ctx, "logo.new", "   ", valid_png());
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK(admin::find_orphan_files(fixture.media, fixture.media_root).empty());
+}
+
+TEST_CASE("an upload refuses a file over the size cap", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-size"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto        ctx  = fixture.context();
+	std::string huge = valid_png();
+	huge.resize(media::max_upload_bytes + 1, 'x');
+	const auto refused = admin::accept_upload(ctx, "logo.new", "Described", huge);
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+TEST_CASE("an accepted upload writes a stripped file and then the manifest entry", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-accept"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto       ctx      = fixture.context();
+	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", png_with_exif());
+	CHECK(rejected.empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
+	// The filename is generated from the asset key, never taken from the client.
+	CHECK(reloaded.document.assets[0].path == "img/robot-tim-hero.png");
+	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
+
+	// The file is on disk and no longer carries what the camera put there.
+	const auto written = fixture.media_root / reloaded.document.assets[0].path;
+	REQUIRE(std::filesystem::exists(written));
+	std::ifstream     in{written, std::ios::binary};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str().find("GPSLatitude") == std::string::npos);
+
+	// And the scan the writer performs put it in the database, so the image
+	// renders without a restart.
+	CHECK(fixture.media.find_asset("robot.tim.hero").has_value());
+}
+
+TEST_CASE("a file with no manifest entry is reported as an orphan", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-orphan"};
+	fixture.write_media_file("img/stray.png");
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// Harmless — nothing serves it, because nothing names it — but a coach
+	// who uploaded something and then hit a refusal deserves to know the file
+	// is still there.
+	const auto orphans = admin::find_orphan_files(fixture.media, fixture.media_root);
+	REQUIRE(orphans.size() == 1);
+	CHECK(orphans[0] == "img/stray.png");
+}
+
+// Beyond the brief's own list: pins contract 2 (filename_for cannot see the
+// manifest, so accept_upload must check the generated path is not already
+// claimed by a DIFFERENT asset key before writing). Without this check the
+// second upload here would silently overwrite the first's file on disk, and
+// the first manifest entry would then render someone else's photograph.
+TEST_CASE("an upload refuses a filename collision with a different asset's key", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-collision"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+
+	const auto first = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	CHECK(first.empty());
+
+	// A different key that slugifies to the identical filename — the exact
+	// collision upload_guard.hpp documents filename_for cannot itself detect.
+	const auto second = admin::accept_upload(ctx, "robot!tim@hero", "A different Tim entirely", png_with_exif());
+	CHECK_FALSE(second.empty());
+	// Names both keys, so a coach reading the refusal knows which existing
+	// entry is in the way and which key they just typed.
+	CHECK(second.find("robot.tim.hero") != std::string::npos);
+	CHECK(second.find("robot!tim@hero") != std::string::npos);
+
+	// The original entry, and the file it names, are untouched.
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
+	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field");
+	std::ifstream     in{fixture.media_root / "img/robot-tim-hero.png", std::ios::binary};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str().find("GPSLatitude") == std::string::npos);
+}
+
+// Step 8's third mutation: reordering the file write and the manifest save
+// does not fail either of the two cases above, because every accepted
+// upload in them succeeds at both writes.
+//
+// It also does not fail on ITS OWN if the failure is "the directory could
+// not be created" the way this case constructs it: under a save-before-
+// write mutant, validate_manifest's own "does the file referenced by this
+// entry exist on disk" check would refuse the candidate anyway, since
+// nothing has created img/logo-new.png yet either way — so this case alone
+// cannot tell correct code from a reordered mutant apart. It is still worth
+// keeping: create_directories failing is a real failure mode.
+TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-write-fails"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// img/ is where the file must go, so a regular FILE at that path makes
+	// create_directories and the write fail while everything else is fine.
+	std::filesystem::remove_all(fixture.media_root / "img");
+	{
+		std::ofstream blocker{fixture.media_root / "img"};
+		blocker << "not a directory";
+	}
+
+	auto       ctx      = fixture.context();
+	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	CHECK_FALSE(refused.empty());
+	// The file is written BEFORE the manifest entry precisely so this holds: an
+	// entry naming a file that does not exist fails validation for the whole
+	// document, and one invalid entry disables reconciliation for every
+	// category — a broken manifest is a silently disabled takedown.
+	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+// The case above cannot distinguish correct ordering from a save-before-
+// write mutant, because validate_manifest's own existence check refuses the
+// candidate either way when the target path is empty. This closes that gap:
+// a STALE file already occupies the exact path filename_for would generate
+// — so validate_manifest's existence check has something to find and
+// cannot save the day — and the write is made to fail by permissions
+// (read-only) rather than a missing directory, so a mutant that ran
+// manifest.save() first would find the path already "exists", validate
+// cleanly against the stale bytes, and leave a manifest entry behind even
+// though accept_upload's own write never actually ran.
+TEST_CASE("a failed file write leaves no manifest entry behind, even with a stale file already at the path",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-write-fails-stale"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	// The exact path filename_for("logo.new", image_kind::png) generates.
+	const auto target = fixture.media_root / "img" / "logo-new.png";
+	{
+		std::ofstream stale{target, std::ios::binary};
+		stale << "stale content from an unrelated earlier file";
+	}
+	std::filesystem::permissions(target, std::filesystem::perms::owner_read,
+	                             std::filesystem::perm_options::replace);
+
+	auto       ctx      = fixture.context();
+	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	CHECK_FALSE(refused.empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+
+	// The stale file itself is untouched: accept_upload never got far enough
+	// to overwrite it.
+	std::ifstream     in{target, std::ios::binary};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str() == "stale content from an unrelated earlier file");
+}
+
+// ── Review findings (round 2) ───────────────────────────────────────────
+
+// Closes two mutants the collision-check test above cannot: changing
+// `asset.key != key` to always compare true (refusing every re-upload, not
+// only a genuine collision), and deleting the add-or-replace branch
+// entirely so a same-key upload always push_back's a duplicate — the exact
+// state the code's own comment says validate_manifest accepts and
+// media_db::upsert_asset then resolves arbitrarily.
+TEST_CASE("re-uploading under the same key replaces the entry rather than duplicating it, and keeps its credit",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-reupload"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx = fixture.context();
+
+	const auto first = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	CHECK(first.empty());
+
+	// A credit set through the asset row this upload form does not edit —
+	// exactly as a coach would after the first upload landed.
+	auto with_credit = fixture.manifest.load();
+	REQUIRE(with_credit.errors.empty());
+	REQUIRE(with_credit.document.assets.size() == 1);
+	with_credit.document.assets[0].credit = "A parent photographer";
+	REQUIRE(fixture.manifest.save(with_credit.document, with_credit.on_disk_text).ok);
+
+	// Re-uploading under the SAME key is not a collision — it is the same
+	// asset being replaced — so this must be accepted, leave exactly one
+	// entry, and not silently blank the credit this form never touches.
+	const auto second = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field, cropped", png_with_exif());
+	CHECK(second.empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "robot.tim.hero");
+	CHECK(reloaded.document.assets[0].alt_text == "Tim on the field, cropped");
+	CHECK(reloaded.document.assets[0].credit == "A parent photographer");
+}
+
+// Every other [upload] case seeds an empty document, so none of them can
+// tell a correct load-mutate-save from accept_upload quietly building a
+// document out of only what it itself knows about — the screen's own path
+// has an equivalent test ("editing an asset does not touch staff or alumni
+// entries"); this one is the same contract for accept_upload.
+TEST_CASE("an upload sends back the whole manifest document, not just the asset it adds", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-preserves-people"};
+	fixture.write_media_file("img/logo.png");
+
+	media::manifest_document seeded;
+
+	asset_entry existing_asset;
+	existing_asset.key      = "logo.site";
+	existing_asset.path     = "img/logo.png";
+	existing_asset.alt_text = "The team logo";
+	seeded.assets.push_back(existing_asset);
+
+	staff_entry coach;
+	coach.name      = "A Coach";
+	coach.role      = "Lead mentor";
+	coach.email     = "coach@example.org";
+	coach.ordinal   = 1;
+	coach.published = true;
+	seeded.staff.push_back(coach);
+
+	alumni_entry grad;
+	grad.name      = "A Graduate";
+	grad.grad_year = 2020;
+	grad.team_role = "Captain";
+	grad.published = true;
+	seeded.alumni.push_back(grad);
+
+	media_item_entry item;
+	item.album     = "2025";
+	item.asset_key = "logo.site";
+	item.caption   = "At the regional";
+	item.year      = 2025;
+	item.ordinal   = 1;
+	seeded.media_items.push_back(item);
+
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+	REQUIRE(fixture.media.load_staff(false).size() == 1);
+	REQUIRE(fixture.media.load_alumni(false).size() == 1);
+
+	auto       ctx      = fixture.context();
+	const auto rejected = admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png());
+	CHECK(rejected.empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	REQUIRE(reloaded.document.alumni.size() == 1);
+	REQUIRE(reloaded.document.media_items.size() == 1);
+	CHECK(reloaded.document.staff[0].name == "A Coach");
+	CHECK(reloaded.document.alumni[0].name == "A Graduate");
+	CHECK(reloaded.document.media_items[0].asset_key == "logo.site");
+	// The pre-existing asset survives alongside the one this upload added.
+	CHECK(reloaded.document.assets.size() == 2);
+
+	// And derived back into the database by the same rescan that would have
+	// pruned them had the document sent to save() been built from only
+	// what accept_upload itself knows about.
+	CHECK(fixture.media.load_staff(false).size() == 1);
+	CHECK(fixture.media.load_alumni(false).size() == 1);
+}
+
+// find_orphan_files itself, beyond the single-orphan case above: a NAMED
+// file must not be reported, and a media directory that does not exist at
+// all (not merely an empty img/) must not crash or throw.
+TEST_CASE("find_orphan_files excludes a file a manifest entry names, and is safe with no media directory",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-orphan-mixed"};
+	fixture.write_media_file("img/logo.png");
+	fixture.write_media_file("img/stray.png");
+
+	media::manifest_document document;
+	asset_entry               asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = "The team logo";
+	document.assets.push_back(asset);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	const auto orphans = admin::find_orphan_files(fixture.media, fixture.media_root);
+	REQUIRE(orphans.size() == 1);
+	CHECK(orphans[0] == "img/stray.png");
+
+	const auto missing_dir = fixture.media_root / "does-not-exist-at-all";
+	CHECK(admin::find_orphan_files(fixture.media, missing_dir).empty());
+}
+
+// Finding 1: WFileUpload renders a <form> wrapping the real <input
+// type=file> under Ajax, and that <form>'s own id is the widget's id — a
+// for="upload-file" pointing at it resolves to a non-labelable element, so
+// the input would have no accessible name at all in the one mode uploading
+// actually works. This pins the fix: the label WRAPS the control, so the
+// association is implicit and holds regardless of what WFileUpload renders
+// its <input> inside of.
+TEST_CASE("the upload file control is nested inside its own label, not pointed at by a for=",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-label"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	// Every <label>...</label> block on the screen — there are several,
+	// from add_form_field's setBuddy() wiring on the other fields — so the
+	// one that matters is found by content, not by position.
+	std::vector<std::string> label_blocks;
+	std::size_t              pos = 0;
+	while(true)
+	{
+		const auto start = html.find("<label", pos);
+		if(start == std::string::npos)
+		{
+			break;
+		}
+		const auto end = html.find("</label>", start);
+		REQUIRE(end != std::string::npos);
+		label_blocks.push_back(html.substr(start, end - start));
+		pos = end + 8;
+	}
+
+	const auto file_label =
+	  std::find_if(label_blocks.begin(), label_blocks.end(),
+	               [](const std::string& block) { return block.find("upload-file") != std::string::npos; });
+	REQUIRE(file_label != label_blocks.end());
+
+	CHECK(file_label->find("Image file") != std::string::npos);
+	CHECK(file_label->find("type=\"file\"") != std::string::npos);
+	// No for= on this label: the association is by nesting, not by id.
+	CHECK(file_label->find(" for=") == std::string::npos);
+}

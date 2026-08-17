@@ -80,7 +80,7 @@ TEST_CASE("the active screen is marked with aria-current")
 	CHECK(html.find("aria-current=\"page\"") != std::string::npos);
 }
 
-TEST_CASE("unimplemented screens are absent from the sub-nav")
+TEST_CASE("every declared screen appears in the sub-nav")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -88,21 +88,22 @@ TEST_CASE("unimplemented screens are absent from the sub-nav")
 	auto       shell = std::make_unique<admin::admin_shell>(admin::screen::dashboard, "Admin");
 	const auto html  = render(*shell);
 
-	// Part B builds the media and inbox screens. Linking to them now would
-	// give a coach two links that 404, which is worse than not offering
-	// them: the table declares them so routing and Part B agree, and
-	// `implemented` is what keeps them out of the UI until they exist.
+	// The media screen shipped in this task, so `implemented` no longer
+	// hides anything at the top level — every row in admin_screens is now
+	// true. The `implemented` flag itself stays (people_editor's task will
+	// need it again for /admin/media/people), and the mechanism it gates is
+	// still what test_media_editor.cpp exercises for that still-unbuilt path
+	// via render_admin_screen below.
 	//
 	// Matched without the leading slash on purpose. Wt renders an
 	// InternalPath link relative to the deployment path, so the emitted href
 	// is "admin/pages", not "/admin/pages" — and with ugly internal paths it
 	// would be "?_=/admin/pages". The slashless form is the substring common
-	// to every mode; asserting on "/admin/media" would have made the two
-	// absence checks below pass no matter what the shell rendered.
+	// to every mode.
 	CHECK(html.find("admin/pages") != std::string::npos);
 	CHECK(html.find("admin/history") != std::string::npos);
-	CHECK(html.find("admin/inbox") == std::string::npos);
-	CHECK(html.find("admin/media") == std::string::npos);
+	CHECK(html.find("admin/inbox") != std::string::npos);
+	CHECK(html.find("admin/media") != std::string::npos);
 }
 
 TEST_CASE("render_admin_screen answers the bare admin path with the dashboard")
@@ -138,7 +139,7 @@ TEST_CASE("render_admin_screen refuses a path no screen claims")
 	CHECK(admin::render_admin_screen("/members", ctx) == nullptr);
 }
 
-TEST_CASE("render_admin_screen refuses a screen Part B has not built")
+TEST_CASE("the people screen answers on its exact path and nowhere else")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -146,12 +147,63 @@ TEST_CASE("render_admin_screen refuses a screen Part B has not built")
 	editor_fixture fixture;
 	auto           ctx = fixture.context();
 
-	// media and inbox are declared so routing and Part B agree on their paths,
-	// and the shell already omits them from the sub-nav. This is the other
-	// half: reaching one by typing its URL must give the site's 404 too, or
-	// `implemented` would be a cosmetic flag over a live route.
-	CHECK(admin::render_admin_screen("/admin/media", ctx) == nullptr);
-	CHECK(admin::render_admin_screen("/admin/inbox", ctx) == nullptr);
+	// The media list itself shipped before this one — /admin/media is
+	// covered by tests/test_media_editor.cpp instead, the same way
+	// /admin/inbox moved to tests/test_inbox_view.cpp once it shipped. The
+	// people screen (/admin/media/people) is Task 9's: it is matched by an
+	// exact string compare ahead of find_screen, not one of the
+	// `starts_with` editor-path prefixes above and not an entry in
+	// admin_screens, so a coach can reach it but nothing under it exists.
+	const auto people_screen = admin::render_admin_screen("/admin/media/people", ctx);
+	REQUIRE(people_screen != nullptr);
+	CHECK(render(*people_screen).find("Staff") != std::string::npos);
+
+	// Exact match only, the same rule /admin/pages/<slug> follows in the
+	// other direction: a further path segment names no screen, and must
+	// resolve to nullptr — which routing turns into the site's 404 — rather
+	// than quietly falling through to the people screen for any suffix.
+	CHECK(admin::render_admin_screen("/admin/media/people/anything", ctx) == nullptr);
+}
+
+TEST_CASE("the inbox answers on its own paths and nowhere else")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture            fixture;
+	contact_submission_entry  submission;
+	submission.name        = "A Parent";
+	submission.email       = "parent@example.com";
+	submission.subject     = "Question";
+	submission.body        = "text";
+	submission.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
+	submission.source_ip   = "203.0.113.7";
+	const auto id           = fixture.contact_store.record(submission);
+
+	auto ctx = fixture.context();
+
+	// admin_shell.cpp's /admin/inbox/ prefix match and its switch case are
+	// the actual production dispatch path — test_inbox_view.cpp calls
+	// make_inbox_list/make_inbox_detail directly and would not notice a
+	// typo'd prefix match or a swapped switch arm. render() distinguishes
+	// the two screens rather than just checking non-null, since a swap of
+	// list and detail would still return a non-null widget from both.
+	const auto list_screen = admin::render_admin_screen("/admin/inbox", ctx);
+	REQUIRE(list_screen != nullptr);
+	CHECK(render(*list_screen).find("Contact submissions") != std::string::npos);
+
+	const auto detail_screen = admin::render_admin_screen("/admin/inbox/" + std::to_string(id), ctx);
+	REQUIRE(detail_screen != nullptr);
+	CHECK(render(*detail_screen).find("inbox-mark-handled") != std::string::npos);
+
+	// Everything that is not exactly an existing id resolves to nothing,
+	// which routing turns into the site's 404 — the same cases
+	// test_entity_editors.cpp pins for the three entity editors.
+	CHECK(admin::render_admin_screen("/admin/inbox/9999999", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/abc", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/" + std::to_string(id) + "x", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/" + std::to_string(id) + "/edit", ctx) == nullptr);
 }
 
 TEST_CASE("an unpublished page previewed by an administrator says so")
@@ -247,6 +299,38 @@ TEST_CASE("the dashboard counts what the site holds and what it is still missing
 	// this is invisible everywhere except startup's stderr.
 	CHECK(text_of(*screen, "count-unresolved") == "1");
 	CHECK(text_of(*screen, "dashboard-unresolved").find("robot.tim-2020.hero") != std::string::npos);
+}
+
+// The dashboard's own wiring of find_orphan_files — the report's caller,
+// not find_orphan_files itself (test_media_editor.cpp already covers the
+// function directly). Pins the count row and the paragraph naming the
+// orphan, and that a file a manifest entry DOES name is not listed as one.
+TEST_CASE("the dashboard reports image files that no manifest entry names")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/logo.png");
+	fixture.write_media_file("img/stray.png");
+
+	media::manifest_document document;
+	asset_entry               asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = "The team logo";
+	document.assets.push_back(asset);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(text_of(*screen, "count-orphans") == "1");
+	const auto orphan_text = text_of(*screen, "dashboard-orphans");
+	CHECK(orphan_text.find("img/stray.png") != std::string::npos);
+	// The named asset's own file must not appear as an orphan.
+	CHECK(orphan_text.find("img/logo.png") == std::string::npos);
 }
 
 TEST_CASE("the dashboard's export button writes fixtures under the app root")
@@ -422,7 +506,9 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	// count the way test_entity_editors' equivalent is.
 	const auto header_cells = count_of(html, "<th ") + count_of(html, "<th>");
 	CHECK(header_cells == count_of(html, "scope=\"col\"") + count_of(html, "scope=\"row\""));
-	CHECK(count_of(html, "scope=\"row\"") == 6);
+	// Six content counts, the inbox's unhandled-message count, and the
+	// orphan-file count Task 13 added.
+	CHECK(count_of(html, "scope=\"row\"") == 8);
 
 	// Both tables are announced by name. A table with no <caption> is read out
 	// only as "table with two columns".
@@ -473,4 +559,21 @@ TEST_CASE("the dashboard renders rather than 500s when the database cannot be re
 
 	// And pressing it says so rather than throwing.
 	REQUIRE_NOTHROW(click(*screen, "export-content"));
+}
+
+TEST_CASE("the render context carries the media store's location and its writer", "[admin_shell]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"context-media"};
+	auto           ctx = fixture.context();
+
+	// The tier-2 editors write media/manifest.json, and a widget cannot be
+	// handed a path through a global. Both come through the context for the
+	// reason the struct exists: a renderer that needs nothing new is untouched
+	// when a dependency is added.
+	CHECK(ctx.media_dir == fixture.media_root);
+	CHECK(ctx.manifest.manifest_path() == fixture.media_root / "manifest.json");
+	CHECK(ctx.manifest.backups_dir() == fixture.media_root / "backups");
 }

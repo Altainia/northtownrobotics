@@ -1,0 +1,76 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "asset.hpp"
+
+namespace media
+{
+	// media/manifest.json as an in-memory value.
+	//
+	// Split out of media_scanner so there is exactly ONE implementation of
+	// "is this manifest acceptable", usable both at startup (scan) and against
+	// a candidate document the CMS has not written yet (manifest_writer).
+	//
+	// This matters more than it sounds. A single error anywhere in the manifest
+	// disables reconciliation for EVERY category — so a CMS able to write a
+	// manifest that startup then refuses would be a CMS able to silently
+	// disable takedowns. The only way the two can be guaranteed to agree is if
+	// they run the same code, which is why nothing in this file touches a
+	// database or writes a file.
+	struct manifest_document
+	{
+		std::vector<asset_entry>      assets;
+		std::vector<media_item_entry> media_items;
+		std::vector<alumni_entry>     alumni;
+		std::vector<staff_entry>      staff;
+	};
+
+	struct parse_result
+	{
+		manifest_document        document;
+		std::vector<std::string> errors;
+	};
+
+	// Structure only: is this JSON, is each declared array an array, is each
+	// element an object, and is no top-level key (assets/media_items/
+	// alumni/staff) repeated — Wt::Json silently keeps only the last
+	// occurrence of a duplicated key, which would otherwise drop a whole
+	// category with no error at all. Field-level rules are validate_manifest's
+	// job.
+	//
+	// Never throws. Wt::Json's conversion operators throw TypeException on a
+	// type mismatch, and this runs at server startup where one typo'd manifest
+	// must not stop the site from booting, and inside a Wt event handler where
+	// an escaping exception is a 500 rather than a message.
+	//
+	// `source_name` appears in error text so a reader knows which document
+	// failed — a file path at startup, something like "the form you just
+	// submitted" from the CMS.
+	parse_result parse_manifest(const std::string& text, const std::string& source_name);
+
+	// Field-level rules, in the order scan() has always applied them: assets,
+	// then media items, then alumni, then staff.
+	//
+	// Entries that pass are appended to `accepted`; entries that fail are named
+	// in the returned errors and left out. A caller that requires a clean
+	// document (the CMS) checks that the result is empty. A caller that
+	// tolerates a dirty one (startup) upserts `accepted` and skips
+	// reconciliation — which is what keeps a typo from being mistaken for
+	// "everything was removed".
+	//
+	// `media_dir` is consulted only to check that each asset's file exists.
+	std::vector<std::string> validate_manifest(const manifest_document&     candidate,
+	                                           const std::filesystem::path& media_dir,
+	                                           manifest_document&           accepted);
+
+	// The document as JSON, pretty-printed with stable key ordering so that
+	// hand-diffing a backup against the live file stays readable.
+	//
+	// HAND-APPLIED FORMATTING IS LOST when the CMS saves. That is the accepted
+	// cost of letting the CMS own writes; README.md says so.
+	std::string serialise_manifest(const manifest_document& document);
+
+} // namespace media

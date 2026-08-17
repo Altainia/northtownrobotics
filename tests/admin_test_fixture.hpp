@@ -9,9 +9,11 @@
 #include <Wt/WWidget.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -19,6 +21,7 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/revision_db.hpp"
+#include "media/manifest_writer.hpp"
 #include "widgets/render_context.hpp"
 
 namespace
@@ -103,33 +106,68 @@ namespace
 	// baseline — which is the arrangement production actually runs.
 	struct editor_fixture
 	{
-		std::filesystem::path db_path;
-		content_db            content;
-		media_db              media;
-		contact_db            contact_store;
-		auth::user_db         users;
-		admin::revision_db    revisions;
-		contact::rate_limiter contact_limiter{10};
-		contact::rate_limiter login_ip_limiter{100};
-		contact::rate_limiter login_username_limiter{10};
-		auth::session_data    session;
+		std::filesystem::path  db_path;
+		std::filesystem::path  media_root;
+		content_db             content;
+		media_db               media;
+		contact_db             contact_store;
+		auth::user_db          users;
+		admin::revision_db     revisions;
+		media::manifest_writer manifest;
+		contact::rate_limiter  contact_limiter{10};
+		contact::rate_limiter  login_ip_limiter{100};
+		contact::rate_limiter  login_username_limiter{10};
+		auth::session_data     session;
 
 		explicit editor_fixture(const std::string& stem = "admin-test"):
 		  db_path{std::filesystem::temp_directory_path()
 		          / (stem + "-" + std::to_string(::getpid()) + "-" + std::to_string(next_serial())
 		             + ".sqlite3")},
+		  // Beside the database file and named after it, so a leaked directory
+		  // is traceable to the test that leaked it.
+		  media_root{db_path.string() + "-media"},
 		  content{db_path.string()},
 		  media{db_path.string()},
 		  contact_store{db_path.string()},
 		  users{db_path.string()},
-		  revisions{db_path.string()}
+		  revisions{db_path.string()},
+		  manifest{media, media_root}
 		{
+			// media_root MUST stay under the system temp directory: the
+			// destructor below recursively deletes it, and media_root's own
+			// construction above is only safe because db_path is built the
+			// same way. Both use operator/ to append onto
+			// temp_directory_path(), and operator/ silently DISCARDS the
+			// left-hand operand whenever the right-hand argument is itself an
+			// absolute path — so a `stem` beginning with '/' would put
+			// media_root anywhere on the filesystem, not under temp, and
+			// remove_all() would follow it there. weakly_canonical resolves
+			// ".." segments first so this cannot be fooled by a stem that
+			// walks back out of the temp directory either. REQUIRE, not an
+			// error return: this is test-only code, and a violation here
+			// means the next line is a way to delete something that matters,
+			// which must stop the run rather than be silently tolerated.
+			const auto canonical_temp  = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path());
+			const auto canonical_media = std::filesystem::weakly_canonical(media_root);
+			const auto mismatch_at =
+			  std::mismatch(canonical_temp.begin(), canonical_temp.end(), canonical_media.begin(), canonical_media.end());
+			REQUIRE(mismatch_at.first == canonical_temp.end());
+
+			// img/ exists from the start: validate_manifest checks that an
+			// asset's file is on disk, and a test that adds an asset should not
+			// have to remember to create the directory first.
+			std::filesystem::create_directories(media_root / "img");
 		}
 
 		~editor_fixture()
 		{
 			std::error_code ec;
 			std::filesystem::remove(db_path, ec);
+			// NEVER the real media directory. media_root is always under
+			// temp_directory_path() by construction above; if that ever stops
+			// being true, this line becomes a way to delete student
+			// photographs.
+			std::filesystem::remove_all(media_root, ec);
 		}
 
 		editor_fixture(const editor_fixture&)            = delete;
@@ -153,7 +191,25 @@ namespace
 			                      // thing that discovers the fixture left them
 			                      // unset.
 			                      [](const std::string&) {},
-			                      [] {}};
+			                      [] {},
+			                      manifest,
+			                      media_root};
+		}
+
+		// An image file on disk, so validate_manifest accepts an asset naming
+		// it. The bytes are not a real image; nothing in the manifest path
+		// decodes them.
+		void write_media_file(const std::string& relative_to_media_root) const
+		{
+			std::ofstream out{media_root / relative_to_media_root, std::ios::binary};
+			out << "a real file";
+		}
+
+		// Put a manifest on disk and scan it in, so a screen opens onto
+		// something rather than an empty store.
+		media::save_result seed_manifest(const media::manifest_document& document)
+		{
+			return manifest.save(document, manifest.load().on_disk_text);
 		}
 
 		long long add_page(const std::string& slug, bool published)

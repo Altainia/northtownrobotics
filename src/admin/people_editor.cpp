@@ -1,0 +1,923 @@
+#include "people_editor.hpp"
+
+#include <Wt/WFormWidget.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "admin/admin_shell.hpp"
+#include "admin/editor_widgets.hpp"
+#include "widgets/form_field.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		// /admin/media/people. Follows media_editor_screen's load-mutate-save-
+		// report-rebuild shape exactly (see apply() below), with the
+		// differences tier 2 requires: rows addressed by an index rather than a
+		// stable key the way media_editor's asset rows are (a name is
+		// person-identifying and changes, so it cannot serve as the key an
+		// asset's key does) — but an index alone is not safe to mutate against:
+		// it can silently rebind to whoever now occupies that position after a
+		// concurrent edit, even against the freshly reloaded document apply()
+		// always mutates. Every write path below therefore also captures the
+		// row's IDENTITY at render time — (name, role) for staff, (name,
+		// grad_year) for alumni, the same pairs media_scanner.cpp already
+		// treats as reconciliation identities. staff_identity_check()/
+		// alumni_identity_check() below verify it, and refuse whenever it is
+		// not UNIQUE as well as present — validate_manifest refuses a
+		// duplicate (name, role) for staff but has no equivalent rule for
+		// alumni. The staff uniqueness check below is therefore unreachable
+		// through this screen in practice, not merely rare:
+		// validate_manifest's duplicate-staff error makes load().errors
+		// non-empty for a manifest already on disk with two matching staff
+		// rows too, not only for a save attempting to write one, and build()
+		// renders NO rows at all — staff or alumni — when load().errors is
+		// non-empty (see build() below), so a click that would exercise
+		// staff_identity_check()'s ambiguous branch
+		// has no button to originate it from. It stays in the code as
+		// defence in depth against that rule ever being relaxed, verified
+		// by reading rather than by a test that cannot currently reach it.
+		// A duplicate identity is not exotic for ALUMNI, though: with
+		// no "Add alumni" control on this screen, alumni are added by
+		// hand-editing media/manifest.json, and copying an existing row before
+		// editing it is the natural way to do that — a half-edited copy IS a
+		// duplicate identity, if only for as long as it takes to fix the copied
+		// field. See people_editor.hpp for why this is one of the rules the
+		// header lists. This screen also has a takedown that purges every
+		// manifest backup rather than saving one row, and no revision history
+		// recorded on any path.
+		class people_editor_screen: public admin_shell
+		{
+		public:
+			explicit people_editor_screen(const render_context& ctx);
+
+		private:
+			void build();
+			void build_staff();
+			void build_alumni();
+
+			// identity_name/identity_role and identity_name/identity_grad_year
+			// below are the row's identity captured at render time — see the
+			// class-level comment and staff_identity_check()/
+			// alumni_identity_check() above.
+			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
+			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
+			                Wt::WFormWidget* ordinal_control);
+			void set_staff_published(std::size_t index, std::string identity_name, std::string identity_role,
+			                         bool published);
+			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role);
+
+			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
+			                 form_field name_field, Wt::WFormWidget* year_control, Wt::WFormWidget* role_control,
+			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control);
+			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
+			                          bool published);
+			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year);
+
+			// The same load-mutate-save-report sequence as
+			// media_editor_screen::apply, with two additions: it reports
+			// whether the save actually happened, and whether the save's own
+			// rescan came back incomplete. delete_staff/delete_alumni need
+			// `saved` to know it is safe to purge backups — purging before a
+			// save that then failed would discard the rollback for a save
+			// that never took, which is the worst outcome: the person is
+			// still on the site AND the history that could have restored the
+			// previous state is gone. They need `rescan_incomplete` for the
+			// same reason: manifest_writer::save() can write successfully and
+			// still have its OWN rescan come back not fully reconciled (see
+			// save_result::rescan_incomplete) — purging in that case would be
+			// just as premature, because "gone from the site" is not yet true.
+			//
+			// `mutate` returns false when it found nothing to do — the row
+			// being edited was removed by someone else between this screen's
+			// render and this click — and is responsible for calling
+			// report() itself before returning false, so the message names
+			// the actual reason.
+			struct apply_outcome
+			{
+				bool saved{false};
+				bool rescan_incomplete{false};
+			};
+
+			template<class Mutate, class Confirm>
+			apply_outcome apply(Mutate mutate, Confirm confirm);
+
+			void report(const std::string& message);
+			void announce(const std::string& message);
+			// Same wording as media_editor_screen::report_needs_hand_repair.
+			// Both screens hit the same underlying failure — the manifest
+			// cannot be parsed at all — and a coach seeing two different
+			// messages for one problem would reasonably infer two different
+			// remedies.
+			void report_needs_hand_repair(const std::vector<std::string>& detail);
+
+			media::manifest_writer& m_manifest;
+
+			Wt::WText*            m_summary{nullptr};
+			Wt::WText*            m_live{nullptr};
+			Wt::WContainerWidget* m_host{nullptr};
+
+			// The document the controls were built from, for the initial
+			// render and for what a failed mutation reverts to. Every
+			// mutation still goes through apply(), which reloads fresh
+			// rather than trusting this snapshot.
+			media::manifest_document m_document;
+			std::vector<std::string> m_load_errors;
+		};
+
+		// A row's identity, captured when a screen is built and checked again
+		// before that row is mutated. Measured, not assumed, to matter: an
+		// earlier version of this check compared only the FRESHLY RELOADED
+		// document at the captured index, and was reproduced misdirecting a
+		// delete onto the wrong alumni row when two rows shared (name,
+		// grad_year) — validate_manifest has no duplicate rule for alumni (only
+		// for staff), so two rows sharing an identity save and scan cleanly,
+		// and the row that ends up sitting at the captured index after a
+		// concurrent edit removes its duplicate neighbour matches the captured
+		// identity by coincidence, not because it is the same row.
+		//
+		// So this checks identity in TWO documents, not one: `rendered` is
+		// m_document, the snapshot this screen was actually built from (and
+		// therefore what its buttons' captured identities came from); `fresh`
+		// is what apply() just reloaded. The row at `index` in `fresh` must
+		// carry the identity, AND the identity must be unique in `rendered`
+		// (this screen never had grounds to tell two on-screen rows sharing an
+		// identity apart, independent of anything that happens afterward), AND
+		// the identity must be unique in `fresh` (a duplicate introduced or
+		// left behind by a concurrent edit is exactly as unsafe to bind to as
+		// one that was already there). Any of those failing refuses — but NOT
+		// with one message for all of them: an out-of-range index or a changed
+		// row (identity_check::mismatch, below) really is "someone else changed
+		// the manifest while this screen was open", and a reload shows the
+		// current state. An ambiguous identity (identity_check::ambiguous) is a
+		// different failure that message would misdescribe — nobody's edit
+		// moved anything, two rows have shared this identity all along, and no
+		// reload fixes that, only a hand edit giving them different names or
+		// years. Unlike media_editor's key-addressed rows, an index cannot tell
+		// an already-deleted row apart from a different row that now sits where
+		// this one used to, which is why out-of-range is `mismatch` rather than
+		// treated as already done.
+		std::size_t staff_identity_count(const media::manifest_document& document, const std::string& name,
+		                                 const std::string& role)
+		{
+			std::size_t count = 0;
+			for(const auto& person: document.staff)
+			{
+				if(person.name == name && person.role == role)
+				{
+					++count;
+				}
+			}
+			return count;
+		}
+
+		std::size_t alumni_identity_count(const media::manifest_document& document, const std::string& name,
+		                                  int grad_year)
+		{
+			std::size_t count = 0;
+			for(const auto& person: document.alumni)
+			{
+				if(person.name == name && person.grad_year == grad_year)
+				{
+					++count;
+				}
+			}
+			return count;
+		}
+
+		// Two of the three ways staff_identity_check()/alumni_identity_check()
+		// below can fail need two DIFFERENT explanations, not one. `mismatch`
+		// is a genuine concurrent edit: the row this button was built for moved
+		// or was removed, and reloading this screen shows what is there now.
+		// `ambiguous` is a different problem `identity_mismatch_message` below
+		// describes wrongly if reused for it: nobody's edit moved anything —
+		// two rows have shared this identity all along (or a concurrent edit
+		// made them), the screen never had grounds to tell them apart, and
+		// reloading changes nothing, because the ambiguity is still there.
+		// Telling a coach in THAT state "someone else changed the manifest
+		// while this screen was open" is false on top of unhelpful: there is
+		// no reload that fixes it, only a hand edit that gives the two rows
+		// different names or years — and reported this to leave both rows
+		// permanently uneditable through this screen with an explanation that
+		// blames a concurrent editor who may not exist.
+		enum class identity_check
+		{
+			ok,
+			mismatch,
+			ambiguous,
+		};
+
+		identity_check staff_identity_check(const media::manifest_document& rendered,
+		                                    const media::manifest_document& fresh, std::size_t index,
+		                                    const std::string& name, const std::string& role)
+		{
+			// Checked first, ahead of the index/content check below: an
+			// ambiguous identity is refused for the SAME underlying reason
+			// regardless of whether the row at `index` also happens to carry it
+			// right now, so there is no ordering where checking the index first
+			// would produce a more correct answer, only a less honest message.
+			if(staff_identity_count(rendered, name, role) > 1 || staff_identity_count(fresh, name, role) > 1)
+			{
+				return identity_check::ambiguous;
+			}
+			if(index >= fresh.staff.size() || fresh.staff[index].name != name || fresh.staff[index].role != role)
+			{
+				return identity_check::mismatch;
+			}
+			return identity_check::ok;
+		}
+
+		identity_check alumni_identity_check(const media::manifest_document& rendered,
+		                                     const media::manifest_document& fresh, std::size_t index,
+		                                     const std::string& name, int grad_year)
+		{
+			if(alumni_identity_count(rendered, name, grad_year) > 1 || alumni_identity_count(fresh, name, grad_year) > 1)
+			{
+				return identity_check::ambiguous;
+			}
+			if(index >= fresh.alumni.size() || fresh.alumni[index].name != name ||
+			   fresh.alumni[index].grad_year != grad_year)
+			{
+				return identity_check::mismatch;
+			}
+			return identity_check::ok;
+		}
+
+		// The remedy named here is the only one that exists: there is no "Add
+		// alumni"/merge control to resolve a collision through the UI, and no
+		// uniqueness rule in validate_manifest to have refused it at save time
+		// (staff has one; alumni does not — see the class-level comment above).
+		std::string staff_ambiguous_message()
+		{
+			return "Two staff entries share this name and role, so this screen cannot tell them apart, and "
+			       "nothing was changed. Reloading will not help — edit media/manifest.json by hand to make them "
+			       "distinguishable (change the name or the role on one of them), then reload this screen and try "
+			       "again.";
+		}
+
+		std::string alumni_ambiguous_message()
+		{
+			return "Two alumni entries share this name and graduation year, so this screen cannot tell them apart, "
+			       "and nothing was changed. Reloading will not help — edit media/manifest.json by hand to make "
+			       "them distinguishable (change the name or the graduation year on one of them), then reload this "
+			       "screen and try again.";
+		}
+
+		// Shared by save_staff/set_staff_published/delete_staff and their
+		// alumni counterparts: the identity mismatch/out-of-range case always
+		// gets the same explanation, because it is always the same underlying
+		// event — someone else's edit landed between this screen's render and
+		// this click — regardless of which action was in flight when it was
+		// discovered.
+		std::string identity_mismatch_message(const std::string& outcome)
+		{
+			return "This person is no longer listed the way this screen showed them — someone else changed the "
+			       "media manifest while this screen was open, and " + outcome + ".";
+		}
+
+		people_editor_screen::people_editor_screen(const render_context& ctx):
+		  admin_shell{screen::media, "Staff and alumni"}, m_manifest{ctx.manifest}
+		{
+			const auto loaded = ctx.manifest.load();
+			m_document         = loaded.document;
+			m_load_errors      = loaded.errors;
+
+			// Outside m_host, which build() clears: a message about what
+			// just happened must survive the rebuild it triggered.
+			m_summary = add_error_summary(body(), "people-editor-summary");
+			m_live    = add_live_region(body());
+			m_live->setId("people-editor-live");
+
+			m_host = body()->addNew<Wt::WContainerWidget>();
+			build();
+		}
+
+		void people_editor_screen::report(const std::string& message)
+		{
+			set_plain_text(m_summary, message);
+			m_summary->show();
+			m_summary->setFocus();
+		}
+
+		void people_editor_screen::announce(const std::string& message)
+		{
+			m_summary->hide();
+			set_plain_text(m_live, message);
+		}
+
+		void people_editor_screen::report_needs_hand_repair(const std::vector<std::string>& detail)
+		{
+			std::string joined;
+			for(const auto& error: detail)
+			{
+				joined += joined.empty() ? "" : " ";
+				joined += error;
+			}
+			report("The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will not "
+			       "help — the file itself needs a hand repair before anything here can save again." +
+			       (joined.empty() ? std::string{} : " " + joined));
+		}
+
+		void people_editor_screen::build()
+		{
+			m_host->clear();
+
+			if(!m_load_errors.empty())
+			{
+				// Same reasoning as media_editor_screen::build: an empty list
+				// on a broken manifest reads as "the store is empty", and a
+				// takedown processed in that state did not apply — so this
+				// renders the error and nothing else.
+				std::string joined;
+				for(const auto& error: m_load_errors)
+				{
+					joined += joined.empty() ? "" : " ";
+					joined += error;
+				}
+				auto* const message = add_paragraph(
+				  m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
+				message->setId("people-load-error");
+				return;
+			}
+
+			add_paragraph(m_host,
+			              "Everyone who appears on the site by name: staff, mentors and alumni. Deleting someone "
+			              "here is the takedown a person asked for; unpublishing hides them without losing their "
+			              "details.");
+
+			// The confirmation for deleting is on the screen, not in a
+			// dialog: the core admin flow works without JavaScript, so
+			// window.confirm is not the gate. This sits above every delete
+			// control below it. The emphasis is a real <strong> element —
+			// set_plain_text would escape markup inside a plain WText,
+			// correctly, so the emphasised words are their own element
+			// instead.
+			auto* const warning = m_host->addNew<Wt::WContainerWidget>();
+			warning->setHtmlTagName("p");
+			warning->setId("people-delete-warning");
+			warning->setStyleClass("delete-warning");
+
+			auto* const warning_lead = warning->addNew<Wt::WText>();
+			set_plain_text(warning_lead,
+			               "Deleting someone removes their name, role and any note from the site immediately, and ");
+
+			auto* const warning_undo = warning->addNew<Wt::WText>();
+			warning_undo->setHtmlTagName("strong");
+			set_plain_text(warning_undo, "cannot be undone");
+
+			auto* const warning_mid = warning->addNew<Wt::WText>();
+			set_plain_text(warning_mid,
+			               ". It also deletes every backup of the media manifest — including backups of edits "
+			               "that had nothing to do with them — because a backup still naming someone is a copy "
+			               "of exactly what they asked to have removed. If you only want to hide someone for "
+			               "now, use ");
+
+			auto* const warning_unpublish = warning->addNew<Wt::WText>();
+			warning_unpublish->setHtmlTagName("strong");
+			set_plain_text(warning_unpublish, "Unpublish");
+
+			auto* const warning_tail = warning->addNew<Wt::WText>();
+			set_plain_text(warning_tail, " instead.");
+
+			build_staff();
+			build_alumni();
+		}
+
+		void people_editor_screen::build_staff()
+		{
+			add_heading(m_host, "h2", "Staff");
+
+			for(std::size_t i = 0; i < m_document.staff.size(); ++i)
+			{
+				const auto& person    = m_document.staff[i];
+				const auto  index_text = std::to_string(i);
+				const auto  row_label  = "staff row " + std::to_string(i + 1);
+				// Captured now, as this row is rendered, and carried into every
+				// control below: the identity a mutation must still find at
+				// this index when its click lands, not merely an index that
+				// happened to be free.
+				const auto identity_name = person.name;
+				const auto identity_role = person.role;
+
+				auto* const row = m_host->addNew<Wt::WContainerWidget>();
+				row->setStyleClass("admin-form people-row");
+
+				add_heading(row, "h3", "Staff row " + std::to_string(i + 1));
+
+				auto name_field = add_form_field(row, "staff-name-" + index_text, "Name for " + row_label,
+				                                 std::make_unique<Wt::WLineEdit>(), true);
+				name_field.control->setValueText(Wt::WString::fromUTF8(person.name));
+
+				auto role_field = add_form_field(row, "staff-role-" + index_text, "Role for " + row_label,
+				                                 std::make_unique<Wt::WLineEdit>(), false);
+				role_field.control->setValueText(Wt::WString::fromUTF8(person.role));
+
+				auto email_field = add_form_field(row, "staff-email-" + index_text, "Email for " + row_label,
+				                                  std::make_unique<Wt::WLineEdit>(), false);
+				email_field.control->setValueText(Wt::WString::fromUTF8(person.email));
+
+				auto ordinal_field = add_form_field(row, "staff-ordinal-" + index_text, "Order for " + row_label,
+				                                    std::make_unique<Wt::WLineEdit>(), false);
+				ordinal_field.control->setValueText(std::to_string(person.ordinal));
+				// type=number is a native input attribute, so the field
+				// still constrains input with JavaScript off.
+				ordinal_field.control->setAttributeValue("type", "number");
+
+				auto* const actions = row->addNew<Wt::WContainerWidget>();
+				actions->setStyleClass("admin-actions");
+
+				auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
+				save_button->setId("staff-save-" + index_text);
+				save_button->setStyleClass("button button-primary");
+				auto* const role_control    = role_field.control;
+				auto* const email_control   = email_field.control;
+				auto* const ordinal_control = ordinal_field.control;
+				save_button->clicked().connect(
+				  [this, index = i, identity_name, identity_role, name_field, role_control, email_control,
+				   ordinal_control]
+				  {
+					  save_staff(index, identity_name, identity_role, name_field, role_control, email_control,
+					             ordinal_control);
+				  });
+
+				// Published toggles both ways through the one button: its id
+				// and label follow the row's current state, so "Unpublish"
+				// only ever appears on a published row and vice versa.
+				const auto  next_published   = !person.published;
+				auto* const publish_button   = actions->addNew<Wt::WPushButton>(person.published ? "Unpublish" : "Publish");
+				publish_button->setId((person.published ? "staff-unpublish-" : "staff-publish-") + index_text);
+				publish_button->setStyleClass("button");
+				publish_button->clicked().connect(
+				  [this, index = i, identity_name, identity_role, next_published]
+				  { set_staff_published(index, identity_name, identity_role, next_published); });
+
+				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
+				delete_button->setId("staff-delete-" + index_text);
+				delete_button->setStyleClass("button button-danger");
+				delete_button->clicked().connect([this, index = i, identity_name, identity_role]
+				                                  { delete_staff(index, identity_name, identity_role); });
+			}
+		}
+
+		void people_editor_screen::build_alumni()
+		{
+			add_heading(m_host, "h2", "Alumni");
+
+			for(std::size_t i = 0; i < m_document.alumni.size(); ++i)
+			{
+				const auto& person    = m_document.alumni[i];
+				const auto  index_text = std::to_string(i);
+				const auto  row_label  = "alumni row " + std::to_string(i + 1);
+				// Same reasoning as build_staff's identity_name/identity_role.
+				const auto identity_name      = person.name;
+				const auto identity_grad_year = person.grad_year;
+
+				auto* const row = m_host->addNew<Wt::WContainerWidget>();
+				row->setStyleClass("admin-form people-row");
+
+				add_heading(row, "h3", "Alumni row " + std::to_string(i + 1));
+
+				auto name_field = add_form_field(row, "alumni-name-" + index_text, "Name for " + row_label,
+				                                 std::make_unique<Wt::WLineEdit>(), true);
+				name_field.control->setValueText(Wt::WString::fromUTF8(person.name));
+
+				auto year_field =
+				  add_form_field(row, "alumni-year-" + index_text, "Graduation year for " + row_label,
+				                 std::make_unique<Wt::WLineEdit>(), false);
+				year_field.control->setValueText(std::to_string(person.grad_year));
+				year_field.control->setAttributeValue("type", "number");
+
+				auto role_field = add_form_field(row, "alumni-role-" + index_text, "Team role for " + row_label,
+				                                 std::make_unique<Wt::WLineEdit>(), false);
+				role_field.control->setValueText(Wt::WString::fromUTF8(person.team_role));
+
+				auto note_field = add_form_field(row, "alumni-note-" + index_text, "Note for " + row_label,
+				                                 std::make_unique<Wt::WLineEdit>(), false);
+				note_field.control->setValueText(Wt::WString::fromUTF8(person.note));
+
+				auto asset_field = add_form_field(row, "alumni-asset-" + index_text, "Asset key for " + row_label,
+				                                  std::make_unique<Wt::WLineEdit>(), false);
+				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
+
+				auto* const actions = row->addNew<Wt::WContainerWidget>();
+				actions->setStyleClass("admin-actions");
+
+				auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
+				save_button->setId("alumni-save-" + index_text);
+				save_button->setStyleClass("button button-primary");
+				auto* const year_control  = year_field.control;
+				auto* const role_control  = role_field.control;
+				auto* const note_control  = note_field.control;
+				auto* const asset_control = asset_field.control;
+				save_button->clicked().connect(
+				  [this, index = i, identity_name, identity_grad_year, name_field, year_control, role_control,
+				   note_control, asset_control]
+				  {
+					  save_alumni(index, identity_name, identity_grad_year, name_field, year_control, role_control,
+					              note_control, asset_control);
+				  });
+
+				const auto  next_published = !person.published;
+				auto* const publish_button = actions->addNew<Wt::WPushButton>(person.published ? "Unpublish" : "Publish");
+				publish_button->setId((person.published ? "alumni-unpublish-" : "alumni-publish-") + index_text);
+				publish_button->setStyleClass("button");
+				publish_button->clicked().connect(
+				  [this, index = i, identity_name, identity_grad_year, next_published]
+				  { set_alumni_published(index, identity_name, identity_grad_year, next_published); });
+
+				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
+				delete_button->setId("alumni-delete-" + index_text);
+				delete_button->setStyleClass("button button-danger");
+				delete_button->clicked().connect([this, index = i, identity_name, identity_grad_year]
+				                                  { delete_alumni(index, identity_name, identity_grad_year); });
+			}
+		}
+
+		void people_editor_screen::save_staff(std::size_t index, std::string identity_name, std::string identity_role,
+		                                      form_field name_field, Wt::WFormWidget* role_control,
+		                                      Wt::WFormWidget* email_control, Wt::WFormWidget* ordinal_control)
+		{
+			clear_field_error(name_field);
+
+			const auto name = trim(name_field.control->valueText().toUTF8());
+			if(name.empty())
+			{
+				set_field_error(name_field, "A name is required.");
+				report("Not saved: a name is required.");
+				return;
+			}
+
+			const auto role         = trim(role_control->valueText().toUTF8());
+			const auto email        = trim(email_control->valueText().toUTF8());
+			// Read as raw text, not parsed yet: parse_int's fallback has to
+			// be the value actually on disk at save time, not the one this
+			// screen rendered with, so parsing waits until the freshly
+			// reloaded row is in hand inside the mutate lambda below.
+			const auto ordinal_text = ordinal_control->valueText().toUTF8();
+
+			apply(
+			  [this, index, identity_name, identity_role, name, role, email,
+			   ordinal_text](media::manifest_document& document) -> bool
+			  {
+				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
+				  {
+				  case identity_check::ambiguous:
+					  report(staff_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
+					  // Someone else's edit moved or removed this row between this
+					  // screen's render and this click — checked by identity, not
+					  // merely by whether the index is still in range, because an
+					  // in-range index can just as easily now belong to a
+					  // different person.
+					  report(identity_mismatch_message("nothing was saved"));
+					  return false;
+				  case identity_check::ok:
+					  break;
+				  }
+				  auto& person   = document.staff[index];
+				  person.name    = name;
+				  person.role    = role;
+				  person.email   = email;
+				  person.ordinal = parse_int(ordinal_text, person.ordinal);
+				  return true;
+			  },
+			  [] { return std::string{"Saved."}; });
+		}
+
+		void people_editor_screen::set_staff_published(std::size_t index, std::string identity_name,
+		                                               std::string identity_role, bool published)
+		{
+			apply(
+			  [this, index, identity_name, identity_role, published](media::manifest_document& document) -> bool
+			  {
+				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
+				  {
+				  case identity_check::ambiguous:
+					  report(staff_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
+					  report(identity_mismatch_message("nothing changed"));
+					  return false;
+				  case identity_check::ok:
+					  break;
+				  }
+				  document.staff[index].published = published;
+				  return true;
+			  },
+			  [published]
+			  {
+				  return published ? std::string{"Published. They are visible on the site again."}
+				                    : std::string{"Unpublished. They are hidden from the site, but still listed here."};
+			  });
+		}
+
+		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role)
+		{
+			const auto outcome = apply(
+			  [this, index, identity_name, identity_role](media::manifest_document& document) -> bool
+			  {
+				  // Unlike media_editor_screen::delete_asset, a missing/mismatched
+				  // row here is NEVER treated as "already done" — an index cannot
+				  // tell an already-deleted row apart from a different row that now
+				  // occupies that position, and returning true for the latter would
+				  // both delete the wrong person AND let purge_backups() run below
+				  // on a save that did not do what it claimed.
+				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
+				  {
+				  case identity_check::ambiguous:
+					  report(staff_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
+					  report(identity_mismatch_message("nothing was removed"));
+					  return false;
+				  case identity_check::ok:
+					  break;
+				  }
+				  document.staff.erase(document.staff.begin() + static_cast<std::ptrdiff_t>(index));
+				  return true;
+			  },
+			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
+
+			if(!outcome.saved)
+			{
+				// apply() has already reported why — a broken manifest (via
+				// report_needs_hand_repair) or the identity mismatch reported
+				// by the mutate lambda above. Either way, stop here: purging
+				// now would discard the rollback for a delete that never took,
+				// for someone who is — as far as this click can tell — still
+				// on the site.
+				return;
+			}
+
+			if(outcome.rescan_incomplete)
+			{
+				// The manifest was rewritten without this person — the write
+				// itself is a fact — but save()'s own rescan could not
+				// confirm the derived database (what the live site actually
+				// reads) was reconciled against that write. "Gone from the
+				// site" is not yet true, so purging every backup now would be
+				// exactly the premature purge apply()'s own class comment
+				// warns against: the person still live, and the rollback
+				// that could have caught it destroyed anyway. Skip it.
+				//
+				// apply() itself already reported its OWN milder caveat for
+				// this same result — see its rescan_incomplete branch — into
+				// m_summary, not m_live, so there is nothing this click just
+				// wrote into the live region to clear. It is cleared anyway,
+				// because the live region persists across clicks and an
+				// EARLIER click on this same screen may have left a stale
+				// "Removed. Gone from every backup." sitting there from a
+				// takedown that genuinely completed — which must not still
+				// be on screen next to this one's "not complete yet".
+				set_plain_text(m_live, "");
+				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
+				       "is not complete yet — restart the server and check the log.");
+				return;
+			}
+
+			// AFTER the save, and unconditionally once it succeeded. Every
+			// backup, not the ones naming this person — see
+			// people_editor.hpp and manifest_writer::purge_backups.
+			m_manifest.purge_backups();
+			if(!m_manifest.backups_dir_is_empty())
+			{
+				// purge_backups()'s own count cannot distinguish "removed
+				// everything" from "removed most of it", and
+				// backups_dir_is_empty() fails closed for the same reason —
+				// so "I could not tell" and "there is still a backup" read
+				// the same to whoever is watching this screen.
+				//
+				// The live region already announced "gone from ... every
+				// backup" inside apply() above, before this purge ran — cleared
+				// here so it does not keep saying that alongside the summary
+				// below now saying the opposite.
+				set_plain_text(m_live, "");
+				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
+				       " and the takedown is not complete. Check that directory by hand.");
+			}
+		}
+
+		void people_editor_screen::save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
+		                                       form_field name_field, Wt::WFormWidget* year_control,
+		                                       Wt::WFormWidget* role_control, Wt::WFormWidget* note_control,
+		                                       Wt::WFormWidget* asset_control)
+		{
+			clear_field_error(name_field);
+
+			const auto name = trim(name_field.control->valueText().toUTF8());
+			if(name.empty())
+			{
+				set_field_error(name_field, "A name is required.");
+				report("Not saved: a name is required.");
+				return;
+			}
+
+			const auto year_text = year_control->valueText().toUTF8();
+			const auto role      = trim(role_control->valueText().toUTF8());
+			const auto note      = trim(note_control->valueText().toUTF8());
+			const auto asset_key = trim(asset_control->valueText().toUTF8());
+
+			apply(
+			  [this, index, identity_name, identity_grad_year, name, year_text, role, note,
+			   asset_key](media::manifest_document& document) -> bool
+			  {
+				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
+				  {
+				  case identity_check::ambiguous:
+					  report(alumni_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
+					  report(identity_mismatch_message("nothing was saved"));
+					  return false;
+				  case identity_check::ok:
+					  break;
+				  }
+				  auto& person     = document.alumni[index];
+				  person.name      = name;
+				  person.grad_year = parse_int(year_text, person.grad_year);
+				  person.team_role = role;
+				  person.note      = note;
+				  person.asset_key = asset_key;
+				  return true;
+			  },
+			  [] { return std::string{"Saved."}; });
+		}
+
+		void people_editor_screen::set_alumni_published(std::size_t index, std::string identity_name,
+		                                                int identity_grad_year, bool published)
+		{
+			apply(
+			  [this, index, identity_name, identity_grad_year, published](media::manifest_document& document) -> bool
+			  {
+				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
+				  {
+				  case identity_check::ambiguous:
+					  report(alumni_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
+					  report(identity_mismatch_message("nothing changed"));
+					  return false;
+				  case identity_check::ok:
+					  break;
+				  }
+				  document.alumni[index].published = published;
+				  return true;
+			  },
+			  [published]
+			  {
+				  return published ? std::string{"Published. They are visible on the site again."}
+				                    : std::string{"Unpublished. They are hidden from the site, but still listed here."};
+			  });
+		}
+
+		void people_editor_screen::delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year)
+		{
+			const auto outcome = apply(
+			  [this, index, identity_name, identity_grad_year](media::manifest_document& document) -> bool
+			  {
+				  // See delete_staff's comment: a mismatch here is refused, never
+				  // treated as an already-completed delete.
+				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
+				  {
+				  case identity_check::ambiguous:
+					  report(alumni_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
+					  report(identity_mismatch_message("nothing was removed"));
+					  return false;
+				  case identity_check::ok:
+					  break;
+				  }
+				  document.alumni.erase(document.alumni.begin() + static_cast<std::ptrdiff_t>(index));
+				  return true;
+			  },
+			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
+
+			if(!outcome.saved)
+			{
+				// See delete_staff's comment on this same check.
+				return;
+			}
+
+			if(outcome.rescan_incomplete)
+			{
+				// See delete_staff's comment on this same check.
+				set_plain_text(m_live, "");
+				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
+				       "is not complete yet — restart the server and check the log.");
+				return;
+			}
+
+			m_manifest.purge_backups();
+			if(!m_manifest.backups_dir_is_empty())
+			{
+				// See delete_staff's comment on this same pair of calls.
+				set_plain_text(m_live, "");
+				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
+				       " and the takedown is not complete. Check that directory by hand.");
+			}
+		}
+
+		template<class Mutate, class Confirm>
+		people_editor_screen::apply_outcome people_editor_screen::apply(Mutate mutate, Confirm confirm)
+		{
+			auto loaded = m_manifest.load();
+			if(!loaded.errors.empty())
+			{
+				// The same failure save() can hit below (unreadable_on_disk),
+				// just caught one call earlier: the file went bad sometime
+				// between this screen's last render and this click.
+				report_needs_hand_repair(loaded.errors);
+				return {};
+			}
+
+			if(!mutate(loaded.document))
+			{
+				// mutate() has already reported why, honestly. Refresh from
+				// what was just read so the screen matches reality without
+				// writing anything: there is nothing honest to save.
+				m_document = std::move(loaded.document);
+				build();
+				return {};
+			}
+
+			const auto result = m_manifest.save(loaded.document, loaded.on_disk_text);
+			if(!result.ok)
+			{
+				// Three distinct refusals, three distinct next steps —
+				// collapsing them into one string would leave a coach
+				// guessing which one applies.
+				if(result.unreadable_on_disk)
+				{
+					report_needs_hand_repair(result.errors);
+				}
+				else if(result.changed_on_disk)
+				{
+					report("The manifest changed on disk since this screen loaded it — someone edited it by hand, "
+					       "or in another window. Nothing was saved. Reload this screen to see the current file "
+					       "and make the change again.");
+				}
+				else
+				{
+					std::string joined;
+					for(const auto& error: result.errors)
+					{
+						joined += joined.empty() ? "" : " ";
+						joined += error;
+					}
+					report("The change was refused: " + joined);
+				}
+				return {};
+			}
+
+			m_document = std::move(loaded.document);
+			// The write is a fact regardless of what follows: `saved` is
+			// true here even when the rescan below came back incomplete,
+			// because the manifest itself really was rewritten. But
+			// `confirm()`'s wording assumes the whole thing worked, and for
+			// a rename that is not safe to say: scan()'s reconciliation
+			// upserts the new row unconditionally but only PRUNES on a
+			// clean rescan, and a rename is a delete of the old row plus an
+			// insert of the new one — so an incomplete rescan here can
+			// leave the old name live on the site right alongside the new
+			// one while this announces "Saved." Mirrors
+			// media_editor_screen::apply()'s identical branch. Publish/
+			// unpublish does not strictly need this (it changes no
+			// identity, so there is nothing for a skipped prune to leave
+			// behind) but goes through the same shared function and gets
+			// the same honest caveat rather than a claim this code cannot
+			// back up.
+			//
+			// delete_staff/delete_alumni check result.rescan_incomplete
+			// themselves, immediately after this returns, and call report()
+			// again with the more specific takedown-incomplete wording —
+			// deliberately the same call this branch makes, so that is a
+			// plain overwrite of the message below, not a second message
+			// stacked on top of it.
+			if(result.rescan_incomplete)
+			{
+				report("Saved, but the site's own copy could not be refreshed, so it may not appear there "
+				       "until the server is restarted.");
+			}
+			else
+			{
+				announce(confirm());
+			}
+			build();
+			return apply_outcome{true, result.rescan_incomplete};
+		}
+	} // namespace
+
+	std::unique_ptr<Wt::WWidget> make_people_editor(const render_context& ctx)
+	{
+		return std::make_unique<people_editor_screen>(ctx);
+	}
+} // namespace admin

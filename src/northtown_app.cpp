@@ -43,12 +43,15 @@ namespace
 	}
 } // namespace
 
-northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path): Wt::WApplication{env},
+northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
+                             std::filesystem::path media_dir): Wt::WApplication{env},
                                                                                        m_content{std::make_unique<content_db>(db_path)},
                                                                                        m_media{std::make_unique<media_db>(db_path)},
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
                                                                                        m_users{std::make_unique<auth::user_db>(db_path)},
                                                                                        m_revisions{std::make_unique<admin::revision_db>(db_path)},
+                                                                                       m_manifest{manifest},
+                                                                                       m_media_dir{std::move(media_dir)},
                                                                                        m_source_ip{env.clientAddress()},
                                                                                        m_secure_connection{env.urlScheme() == "https"}
 {
@@ -180,7 +183,9 @@ render_context northtown_app::make_render_context()
 		                      m_users->delete_session_token(m_session_token);
 		                      m_session_token.clear();
 		                      removeCookie(auth::make_removal_cookie());
-	                      }};
+	                      },
+	                      m_manifest,
+	                      m_media_dir};
 }
 
 void northtown_app::show_not_found()
