@@ -151,7 +151,7 @@ It is gated on the `administer_site` capability, which `coach` and `admin` hold 
 they get the site's ordinary 404, the same answer the claim page gives an unknown token, so
 the surface does not announce itself.
 
-The sub-nav has six screens (`admin::admin_screens` in `src/admin/admin_routes.hpp` is the
+The sub-nav has eight screens (`admin::admin_screens` in `src/admin/admin_routes.hpp` is the
 single table routing and navigation both read):
 
 | Screen | Path | What it does |
@@ -162,10 +162,68 @@ single table routing and navigation both read):
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier |
 | Events | `/admin/events` | Event entries |
 | History | `/admin/history` | Every recorded change, and Revert where it is possible |
+| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/people` for staff and alumni |
+| Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete |
 
-Two more paths — `/admin/media` and `/admin/inbox` — are declared in that table but marked
-unimplemented, so Part B and routing agree on their URLs while the shell renders no link to
-them. They 404 today.
+**Media and Inbox edit tier-2 data — real people's names, emails and photographs — so unlike
+the tier-1 screens above, neither one gets a revision history.** There is nothing to revert to:
+`media::scan` reconciles the whole store against `media/manifest.json` on every restart, and
+that reconciliation, not `/admin/history`, is what makes an edit or a takedown durable.
+
+### Uploading an image
+
+`/admin/media` lists every asset the site can show. Each row has an **Upload** control next to
+it, and there's one at the top for adding a new asset entirely:
+
+- **The key** identifies the asset — the same key `content/*.json` or `media/manifest.json`
+  references it by. Uploading against an existing key replaces that asset's file; the key is
+  never taken from the uploaded filename.
+- **Alt text is required and cannot be empty.** The same accessibility gate that refuses to
+  start the server on an asset with empty alt text applies here at upload time.
+- **8 MB, JPEG or PNG only.** Type is checked by magic bytes, never by file extension or the
+  browser's claimed content type — a `.png` that isn't actually a PNG is refused. SVG is still
+  served (existing logos keep working) but cannot be uploaded through this screen; see
+  `docs/known-issues.md` for why.
+- **Every camera detail is stripped** — GPS coordinates, timestamps, camera make/model/serial,
+  all of it — by re-emitting the image from its pixel data outward rather than trusting an
+  external tool to scrub it. One consequence of stripping GPS this way: Exif *Orientation* goes
+  with it too, so a portrait photo taken sideways can render sideways after upload even though
+  it looked upright on the phone. `docs/known-issues.md` has the detail.
+- **Uploading needs JavaScript.** It's the one admin flow that does, and the screen says so
+  (`#upload-nojs`) with the manual alternative: drop the file in `media/img/` and add the
+  matching line to `media/manifest.json` by hand — the next restart's scan picks it up like any
+  other manifest change.
+
+### `media/manifest.json` — the CMS and hand-editing coexist
+
+Editing `media/manifest.json` by hand still works exactly as described
+[above](#media-is-not-in-this-repository): the next restart's scan reconciles the database
+against whatever the file says. The CMS does not disable that.
+
+What the CMS adds is a guard, not a lock: every save from `/admin/media` or
+`/admin/media/people` re-reads the manifest file first and compares it, whole-file, against
+what the screen loaded. **If it changed underneath — a hand edit landed while the screen was
+open, or another admin saved first — the CMS refuses the save and says so**, rather than
+silently overwriting the hand edit or trying to merge it. Reload the screen and reapply your
+change.
+
+**What the CMS does not preserve is formatting.** Every save it makes re-emits the *whole*
+manifest through its own pretty-printer, with its own key order. Whatever formatting a hand
+edit used — comments are not valid JSON anyway, but reordered keys, different indentation,
+whatever — is gone the next time anyone saves through the CMS, whether or not that save
+touched the part you hand-edited.
+
+### `media/backups/`
+
+Every successful manifest write backs up the file it's about to replace to
+`media/backups/manifest-<timestamp>.json` first. It's inside the gitignored `media/` store, on
+the same side of the privacy boundary as the manifest itself — a backup is a full copy of every
+staff contact and alumni entry. **Deleting a person from `/admin/media/people` purges the
+entire `backups/` directory as part of the takedown**, not only backups that mention that
+person: a takedown is meant to be complete, and a scrub that tried to be selective about which
+backups to keep is one missed field away from an incomplete one with nothing to make the
+failure visible. That means deleting one person also discards the rollback for any other
+unrelated edit made recently. See `docs/known-issues.md` for the full tradeoff.
 
 **Unpublished pages are previewable at their normal URL** by anyone holding
 `administer_site` — `/schedule` and `/alumni` ship `published: false` and are visible to a
@@ -291,16 +349,19 @@ records archive) and replacing the marker with real content — not guessing.
 
 ## Where this is going
 
-Four sub-projects. 1 (the public site) and 2 (accounts and roles) are complete and merged.
+Four sub-projects. 1 (the public site), 2 (accounts and roles) and 3 (the admin CMS) are
+complete and merged.
 
-**3, the admin CMS, is partially complete.** Part A — tier-1 editing for pages, sections,
-robots, sponsors and events, the revision history and revert, and `--export-content` — is
-merged and is what [Administering the site](#administering-the-site) describes. **Part B is
-not built:** the contact inbox, the tier-2 editors and `manifest_writer`, media upload with
-metadata stripping, the takedown backup purge, the SVG CSP in `media_resource` and the
-`Caddyfile`, and the tier-2 axe fixtures that would close the coverage hole
-`docs/known-issues.md` names. Every one of those is in the spec below; none was silently
-dropped.
+**3, the admin CMS, is complete.** Part A — tier-1 editing for pages, sections, robots,
+sponsors and events, the revision history and revert, and `--export-content` — merged first.
+Part B adds the rest, and it is now merged too: the contact inbox, the tier-2 editors
+(`/admin/media` and `/admin/media/people`) and `manifest_writer`, media upload with metadata
+stripping, the takedown backup purge, the SVG CSP in `media_resource` and the `Caddyfile`, and
+the tier-2 axe fixtures that closed the coverage hole `docs/known-issues.md` used to name.
+[Administering the site](#administering-the-site) now describes both parts. Nothing from the
+spec was silently dropped; what it deliberately defers — outbound email, a consent affirmation
+on upload, thumbnails and re-encoding, revision pruning — is recorded in
+`docs/known-issues.md`.
 
 4, team ops — badge-in attendance and task tracking — has not started. Each gets its own
 spec, plan, and implementation cycle; deployment and cutover happen when the team is ready

@@ -12,20 +12,25 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   this is four sub-projects rather than one
 - `docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md` — sub-project 2, and why
   this does not use the Wt::Auth widget stack
-- `docs/superpowers/specs/2026-08-03-admin-cms-design.md` — sub-project 3, and what Part A
-  (tier-1 editing) covers versus what Part B still owes
+- `docs/superpowers/specs/2026-08-03-admin-cms-design.md` — sub-project 3, and the Part A
+  (tier-1 editing) / Part B (contact inbox, tier-2 editors, media upload) split
 
-Sub-projects 1 (the public site) and 2 (accounts and roles) are complete and merged.
-Sub-project 3 (admin CMS) is in progress: Part A — tier-1 editing, history and export — is
-merged; the contact inbox, tier-2 editors and media upload are Part B. Sub-project 4 (team
-ops) gets its own spec and plan.
+Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
+merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
+inbox, tier-2 editors, and media upload) both. Sub-project 4 (team ops) is next and gets its
+own spec and plan.
 
 ## Project-specific hazards
 
 **`media/` is not in this repository and must not be committed.** It holds student
 photographs, staff contacts, and alumni entries. Nothing renders images until you run
-`./scripts/provision-media.sh media` and write `media/manifest.json` by hand. An asset with
-empty alt text is refused at startup — that is the accessibility gate, not a warning.
+`./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a
+running site, upload through `/admin/media` (JPEG/PNG, 8 MB, alt text required, every camera
+detail stripped) and edit staff/alumni through `/admin/media/people`. An asset with empty alt
+text is refused at startup — that is the accessibility gate, not a warning. `media/backups/`
+exists once the CMS has saved at least once: it holds a timestamped copy of the manifest from
+before each write, and a takedown (deleting a person) purges the whole directory, not only the
+backups that mention them — see `docs/known-issues.md` for the tradeoff.
 
 **Person-identifying text is tier 2, never tier 1.** Names, email addresses and photo
 captions live in the gitignored manifest. `content/*.json` carries editorial copy only. The
