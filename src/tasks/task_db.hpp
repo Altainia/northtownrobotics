@@ -3,6 +3,7 @@
 #include <Wt/Dbo/Session.h>
 #include <Wt/Dbo/Transaction.h>
 
+#include <cstddef>
 #include <expected>
 #include <memory>
 #include <optional>
@@ -52,6 +53,17 @@ namespace tasks
 		// ── Writes ────────────────────────────────────────────────────────
 		long long create_task(const create_fields& fields, long long actor_id);
 		bool      set_archived(long long id, bool archived, long long actor_id);
+
+		long long create_type(const std::string& name, const std::string& color);
+		bool      update_type(long long id, const std::string& name, const std::string& color);
+		// Tasks carrying the type are set back to type_id 0, never deleted.
+		// A cascade here would delete work because someone tidied a dropdown.
+		bool      delete_type(long long id);
+
+		// Every assignment row for this user. Returns how many were removed.
+		// Called from auth::user_db's removal hook, inside that removal's own
+		// transaction, so the account and its assignments go together.
+		std::size_t purge_assignments_for_user(long long user_id);
 
 		// Both writes are conditional on `expected_version` — the version the
 		// caller was looking at when they decided. If the row has moved on,

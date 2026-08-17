@@ -803,3 +803,15 @@ add_executable(test_task_concurrency test_task_concurrency.cpp
 target_include_directories(test_task_concurrency PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_concurrency PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_task_concurrency)
+
+# test_task_people — task types, assignees, and the cross-sub-project purge
+# that keeps a removed account's assignments from outliving the account.
+add_executable(test_task_people test_task_people.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_people PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_people PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_task_people)

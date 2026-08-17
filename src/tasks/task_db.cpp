@@ -240,6 +240,70 @@ namespace tasks
 		return out;
 	}
 
+	long long task_db::create_type(const std::string& name, const std::string& color)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = std::make_unique<task_type_record>();
+		row->name                = name;
+		row->color               = color;
+		const auto p             = m_dbo.add(std::move(row));
+		// flush() runs the pending INSERT so the auto-generated id is
+		// populated on p; without it, id() reads the still-unset sentinel —
+		// see create_task's identical comment.
+		m_dbo.flush();
+		const auto id = p.id();
+		t.commit();
+		return id;
+	}
+
+	bool task_db::update_type(long long id, const std::string& name, const std::string& color)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return false;
+		}
+		row.modify()->name  = name;
+		row.modify()->color = color;
+		t.commit();
+		return true;
+	}
+
+	bool task_db::delete_type(long long id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return false;
+		}
+
+		auto tasks_of_type = m_dbo.find<task_record>().where("type_id = ?").bind(id).resultList();
+		for(auto task: tasks_of_type)
+		{
+			task.modify()->type_id = 0;
+		}
+		row.remove();
+
+		t.commit();
+		return true;
+	}
+
+	std::size_t task_db::purge_assignments_for_user(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto        rows    = m_dbo.find<task_assignee_record>().where("user_id = ?").bind(user_id).resultList();
+		std::size_t removed = 0;
+		for(auto row: rows)
+		{
+			row.remove();
+			++removed;
+		}
+		t.commit();
+		return removed;
+	}
+
 	namespace
 	{
 		std::string date_text(const Wt::WDate& d)

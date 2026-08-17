@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -218,6 +219,17 @@ namespace auth
 		// in one transaction. auth_event rows survive and reference ids only.
 		admin_error remove_user(long long user_id, long long actor_id);
 
+		// Called with a user id inside remove_user's transaction, before the
+		// user row goes. Installed by the application at startup so that
+		// src/auth never depends on src/tasks — auth is the lower layer, and
+		// a cycle would make either module untestable on its own.
+		//
+		// It runs inside the removal's transaction deliberately: an
+		// assignment that outlived its account would point at nobody, and a
+		// purge that ran after a failed removal would strip a live account's
+		// work. Either both happen or neither does.
+		void set_assignment_purge_hook(std::function<void(long long user_id)> hook);
+
 		// Whether a backend transaction is currently open on this
 		// connection.
 		bool in_transaction() const;
@@ -320,6 +332,7 @@ namespace auth
 		// their own transaction, without changing locking behaviour for
 		// every other (read-only) transaction on this connection.
 		db::immediate_sqlite3* m_conn{nullptr};
+		std::function<void(long long)> m_purge_hook;
 	};
 
 	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.

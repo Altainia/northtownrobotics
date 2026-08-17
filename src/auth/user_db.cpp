@@ -832,6 +832,11 @@ namespace auth
 		return admin_error::none;
 	}
 
+	void user_db::set_assignment_purge_hook(std::function<void(long long)> hook)
+	{
+		m_purge_hook = std::move(hook);
+	}
+
 	admin_error user_db::remove_user(long long user_id, long long actor_id)
 	{
 		// Checked before anything else: an admin who deletes themselves takes
@@ -878,6 +883,13 @@ namespace auth
 		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
 		{
 			row.remove();
+		}
+
+		// Before the row goes, so a hook that wants to read the account still
+		// can. Inside this transaction, so a rollback takes the purge with it.
+		if(m_purge_hook)
+		{
+			m_purge_hook(user_id);
 		}
 
 		user.remove();
