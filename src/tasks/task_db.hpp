@@ -1,8 +1,10 @@
 #pragma once
 
 #include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
 
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -73,7 +75,10 @@ namespace tasks
 		                                                long long actor_id);
 
 		// The row as it stands now — what a refused caller shows instead of
-		// their stale copy.
+		// their stale copy. Delegates to find_task(), which opens an ordinary
+		// DEFERRED transaction — so calling this after a guarded write clobbers
+		// last_transaction_was_immediate() for anyone still meaning to inspect
+		// that write's own transaction. Read it before calling current_state().
 		std::optional<task_entry> current_state(long long id) { return find_task(id); }
 
 		int schema_version();
@@ -83,6 +88,41 @@ namespace tasks
 		// is the entire correctness argument for the version guard.
 		bool in_transaction() const;
 		bool last_transaction_was_immediate() const;
+
+		// Opens a transaction on this task_db's own session. For a caller
+		// that must compose several task_db calls atomically — and for the
+		// tests that verify update_task and move_task refuse when one is
+		// already open. Mirrors auth::user_db::transaction_scope; see its
+		// comment for the full reasoning, repeated here only in brief:
+		//
+		//  1. Destroying a scope WITHOUT calling commit() rolls back —
+		//     deliberately the inverse of Wt::Dbo::Transaction, whose
+		//     destructor commits unless an exception is in flight.
+		//  2. The transaction is DEFERRED, so update_task() and move_task()
+		//     refuse with task_error::nested_transaction inside one. It
+		//     composes calls atomically; it does not confer the guarded
+		//     functions' own write-lock-first ordering.
+		//  3. Scopes do NOT nest: the constructor throws std::logic_error if
+		//     a transaction is already open on this connection.
+		class transaction_scope
+		{
+		public:
+			// Throws std::logic_error if db.in_transaction() is already true.
+			explicit transaction_scope(task_db& db);
+			~transaction_scope();
+			transaction_scope(const transaction_scope&)            = delete;
+			transaction_scope& operator=(const transaction_scope&) = delete;
+
+			void commit();
+
+		private:
+			// Runs before m_transaction exists, so the nesting refusal can
+			// throw without a half-built Wt::Dbo::Transaction destructing on
+			// the way out and tearing down the caller's transaction.
+			static std::unique_ptr<Wt::Dbo::Transaction> open_on(task_db& db);
+
+			std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
+		};
 
 	private:
 		Wt::Dbo::Session       m_dbo;

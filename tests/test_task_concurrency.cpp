@@ -1,6 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <atomic>
+#include <chrono>
+#include <memory>
 #include <set>
+#include <thread>
 
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
@@ -17,6 +25,55 @@ namespace
 		f.end_date     = e.end_date;
 		f.assignee_ids = e.assignee_ids;
 		return f;
+	}
+
+	// The outcome of one update_task() call, safe to hand back across a
+	// thread boundary. A regular return value cannot represent "it threw",
+	// and letting the exception itself cross the thread boundary uncaught
+	// is std::terminate for the whole binary, not a failed CHECK for this
+	// case alone — see tests/test_user_db.cpp's change_role_outcome and
+	// tests/test_revision_db.cpp's record_outcome, which this mirrors. A
+	// real SQLITE_BUSY under contention (Sqlite3::init()'s busy timeout) is
+	// exactly the kind of thing that must become a recorded, assertable
+	// outcome, not a crash.
+	struct update_outcome
+	{
+		bool             threw{false};
+		std::string      what;
+		bool             succeeded{false};
+		tasks::task_error error{tasks::task_error::none};
+	};
+
+	update_outcome try_update(tasks::task_db&             db,
+	                          long long                    id,
+	                          const tasks::update_fields& fields,
+	                          int                          expected_version,
+	                          long long                    actor_id)
+	{
+		update_outcome outcome;
+		try
+		{
+			const auto result = db.update_task(id, fields, expected_version, actor_id);
+			if(result.has_value())
+			{
+				outcome.succeeded = true;
+			}
+			else
+			{
+				outcome.error = result.error();
+			}
+		}
+		catch(const std::exception& e)
+		{
+			outcome.threw = true;
+			outcome.what  = e.what();
+		}
+		catch(...)
+		{
+			outcome.threw = true;
+			outcome.what  = "non-std::exception thrown";
+		}
+		return outcome;
 	}
 } // namespace
 
@@ -166,12 +223,20 @@ TEST_CASE("a move renumbers the target column so order never depends on read tim
 	}
 	CHECK(order == std::vector<long long>{c, a, b});
 
-	// Every sort_order in the column is distinct after a move; ties would make
-	// the id tiebreaker load-bearing where it should only be a backstop.
+	// Every sort_order in the (single) affected column is distinct after a
+	// move; ties would make the id tiebreaker load-bearing where it should
+	// only be a backstop. Scoped to the todo column specifically —
+	// sort_order is per-column (renumber_column_locked only ever touches
+	// one), so collecting it board-wide would pass by coincidence whenever a
+	// fixture's cards all happen to share a column, exactly as they do here,
+	// and fail spuriously the first time one does not.
 	std::vector<int> orders;
 	for(const auto& t: db.list_tasks(false))
 	{
-		orders.push_back(t.sort_order);
+		if(t.task_status == tasks::status::todo)
+		{
+			orders.push_back(t.sort_order);
+		}
 	}
 	CHECK(std::set<int>(orders.begin(), orders.end()).size() == orders.size());
 }
@@ -187,4 +252,276 @@ TEST_CASE("writing to an unknown task reports not_found, not stale")
 	const auto result = db.update_task(9999, fields, 0, 1);
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error() == tasks::task_error::not_found);
+}
+
+// ── Genuine two-connection concurrency ──────────────────────────────────────
+//
+// Every case above drives update_task/move_task sequentially on a single
+// connection, so the only thing actually exercised is the version-compare
+// arithmetic. tests/tasks_test_fixture.hpp's own comment on temp_db explains
+// why that is not the property this sub-project's design rests on: "two
+// SEPARATE connections racing the same file" is the scenario BEGIN IMMEDIATE
+// exists for, and :memory: (or one connection reused) cannot reproduce it.
+// These two cases open a second, real connection to the same file and race
+// it against the first, following tests/test_user_db.cpp's and
+// tests/test_revision_db.cpp's established pattern for this rather than
+// inventing a new one.
+
+TEST_CASE("two connections racing an update on the same version: at most one commits, never a blend")
+{
+	// A coarse smoke test, not the proof — see the next test case, which
+	// forces the ordering instead of hoping for it and is where the actual
+	// guarantee is pinned. tests/test_revision_db.cpp's own measurement
+	// applies here too: a single update_task() call is a small enough
+	// critical section (one SELECT, one UPDATE, a couple of small INSERTs)
+	// that two threads racing it unsynchronised may not even overlap on
+	// every pass. This is kept anyway as a realistic-contention check (no
+	// crashes, no blended state, ever) — not as the sole evidence the guard
+	// works.
+	const auto db_path = unique_temp_db_path("ntr-test-task-concurrency-race");
+
+	constexpr int passes = 20;
+
+	// How many passes produced the answer only a working guard can produce:
+	// the loser reading the winner's committed version and refusing with
+	// stale, rather than timing out its BEGIN IMMEDIATE (SQLITE_BUSY,
+	// thrown) -- a liveness limit of polling-based SQLite locking under
+	// load, not a correctness failure. Same reasoning and the same
+	// tolerance as test_user_db.cpp's concurrent-demotion race.
+	int conclusive = 0;
+
+	for(int pass = 0; pass < passes; ++pass)
+	{
+		INFO("pass " << pass);
+		std::filesystem::remove(db_path);
+
+		long long id      = 0;
+		int       version = 0;
+		{
+			tasks::task_db seed{db_path.string()};
+			id      = seed.create_task(minimal_task("Original"), 1);
+			version = seed.find_task(id)->version;
+		}
+
+		tasks::task_db db_a{db_path.string()};
+		tasks::task_db db_b{db_path.string()};
+
+		tasks::update_fields fields_a;
+		fields_a.title = "A";
+		tasks::update_fields fields_b;
+		fields_b.title = "B";
+
+		update_outcome a, b;
+		std::thread    ta{[&] { a = try_update(db_a, id, fields_a, version, 1); }};
+		std::thread    tb{[&] { b = try_update(db_b, id, fields_b, version, 2); }};
+		ta.join();
+		tb.join();
+
+		INFO("a: threw=" << a.threw << " what=\"" << a.what << "\" succeeded=" << a.succeeded
+		                 << " error=" << static_cast<int>(a.error));
+		INFO("b: threw=" << b.threw << " what=\"" << b.what << "\" succeeded=" << b.succeeded
+		                 << " error=" << static_cast<int>(b.error));
+
+		// The invariant this test exists to prove, never relaxed regardless
+		// of scheduling: two writers racing the SAME expected_version must
+		// not both land. That is exactly the lost-update this guard exists
+		// to close.
+		CHECK_FALSE((a.succeeded && b.succeeded));
+
+		tasks::task_db db_verify{db_path.string()};
+		const auto     current = db_verify.find_task(id).value();
+
+		if(a.succeeded || b.succeeded)
+		{
+			// The database must end in the WINNER's exact state, never a
+			// blend of both writers' fields -- what a lost update would
+			// produce if the guard let both through even partially.
+			const std::string winner_title = a.succeeded ? "A" : "B";
+			CHECK(current.title == winner_title);
+
+			const auto& loser = a.succeeded ? b : a;
+			CHECK((loser.threw || loser.error == tasks::task_error::stale));
+
+			if(!loser.threw && loser.error == tasks::task_error::stale)
+			{
+				++conclusive;
+			}
+		}
+		else
+		{
+			// Believed unreachable under SQLite's locking model once BEGIN
+			// IMMEDIATE is in place (whichever connection acquires the
+			// RESERVED lock faces no further contention and should always
+			// finish), but reported rather than silently accepted if it
+			// ever happens.
+			FAIL_CHECK("neither update committed under this pass's scheduling");
+		}
+	}
+
+	std::filesystem::remove(db_path);
+
+	// A floor, not a per-pass requirement, for the same reason
+	// test_user_db.cpp's race gives one: a genuinely loaded machine timing a
+	// pass's loser out must not report a false regression here. At least one
+	// pass must still have produced the answer only a working guard can
+	// produce.
+	INFO("conclusive passes: " << conclusive << " of " << passes);
+	CHECK(conclusive > 0);
+}
+
+TEST_CASE("an update that waits for the write lock reads the version it waited for, and is told stale")
+{
+	// This is the test that actually separates a working BEGIN IMMEDIATE
+	// guard from a deferred-BEGIN one, and it does so without depending on
+	// how two threads happen to interleave -- see the previous test case's
+	// comment on why that could not be relied on alone. Follows
+	// tests/test_user_db.cpp's "a demotion that waits for the write lock..."
+	// and tests/test_revision_db.cpp's "a save that waits for the write
+	// lock..." exactly.
+	//
+	// The setup forces the ordering question to be answered out loud. A
+	// second connection -- "the winner" -- takes the write lock and changes
+	// the task's title, then holds the transaction open without committing.
+	// update_task() is then asked, on its own connection, to save a
+	// DIFFERENT title against the SAME expected_version the winner started
+	// from:
+	//
+	//   * Reading BEFORE taking the lock (a plain deferred BEGIN, i.e. the
+	//     bug) sees only the committed database -- the original title and
+	//     version -- concludes the versions match, and only then tries to
+	//     write. SQLite will not promote a read transaction's SHARED lock to
+	//     a write one while another connection holds RESERVED, and returns
+	//     SQLITE_BUSY without even consulting the busy handler, because
+	//     waiting here could deadlock. The broken version cannot merely race
+	//     to a blend -- it cannot complete this interleaving at all. It
+	//     throws.
+	//   * Taking the lock BEFORE reading (BEGIN IMMEDIATE, the fix) blocks at
+	//     the very first statement, before any read, until the winner
+	//     commits. It then reads a database in which the version has already
+	//     moved on, finds its expected_version stale, and refuses -- no
+	//     promotion, no SQLITE_BUSY, no throw.
+	//
+	// "The call did not throw, and it reported stale" is therefore a signal
+	// only the fixed code can produce.
+	const auto db_path = unique_temp_db_path("ntr-test-task-concurrency-lock-then-read");
+	std::filesystem::remove(db_path);
+
+	long long id            = 0;
+	int       seed_version = 0;
+	{
+		// Seeds through the real API, then closes -- so the winner and the
+		// loser below are each a genuinely independent connection to the
+		// same file, exactly as northtown_app gives two concurrent /tasks
+		// sessions.
+		tasks::task_db seed{db_path.string()};
+		id           = seed.create_task(minimal_task("Original"), 1);
+		seed_version = seed.find_task(id)->version;
+	}
+
+	// The winner: an independent raw connection that takes the write lock
+	// and changes the title. flush() (not commit()) issues the UPDATE now
+	// and leaves the transaction open, so the row is really changed -- and
+	// the write lock is really held -- but not yet visible to anyone else.
+	// That uncommitted state is exactly what a stale read would miss. A raw
+	// Wt::Dbo::Session is used here (not a second task_db) because
+	// task_db::update_task() cannot be paused mid-transaction from outside
+	// it -- the only way to control exactly when the lock is released.
+	Wt::Dbo::Session winner;
+	winner.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+	winner.mapClass<tasks::task_record>("task");
+
+	Wt::Dbo::Transaction t_winner{winner};
+	auto                 winner_row = winner.find<tasks::task_record>().where("id = ?").bind(id).resultValue();
+	REQUIRE(winner_row);
+	winner_row.modify()->title = "Winner";
+	winner.flush();
+
+	tasks::task_db loser_db{db_path.string()};
+	update_outcome outcome;
+	std::atomic<bool> loser_started{false};
+
+	tasks::update_fields loser_fields;
+	loser_fields.title = "Loser";
+
+	// try_update(), not a direct call: an exception escaping a std::thread's
+	// entry function is std::terminate, not a failed CHECK -- see
+	// try_update()'s own comment above.
+	std::thread loser{[&] {
+		loser_started.store(true, std::memory_order_release);
+		outcome = try_update(loser_db, id, loser_fields, seed_version, 1);
+	}};
+
+	// Wait until the losing call is genuinely under way, then give it a
+	// generous head start before releasing the lock. This delay is not what
+	// makes the fixed code pass -- if the winner had committed first, the
+	// fixed code would read the committed state and refuse just the same.
+	// It is what guarantees a BROKEN version is actually exercised: its
+	// stale read has to happen while the winner's write is still
+	// uncommitted, or there is nothing here for this test to catch. 200ms is
+	// far longer than the read needs and still far inside the connection's
+	// busy timeout, so the fixed version has ample budget left to acquire
+	// the lock afterwards.
+	while(!loser_started.load(std::memory_order_acquire))
+	{
+		std::this_thread::yield();
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+	t_winner.commit();
+	loser.join();
+
+	INFO("loser: threw=" << outcome.threw << " what=\"" << outcome.what
+	                     << "\" succeeded=" << outcome.succeeded
+	                     << " error=" << static_cast<int>(outcome.error));
+
+	// A throw here would mean the call ran out of its busy timeout despite
+	// having the whole remainder of it available after the winner committed
+	// -- not the failure this test exists to catch, but still not expected,
+	// so it is checked rather than silently tolerated.
+	CHECK_FALSE(outcome.threw);
+	CHECK_FALSE(outcome.succeeded);
+	CHECK(outcome.error == tasks::task_error::stale);
+
+	// The guard's whole point: the database ends in the winner's state, not
+	// the loser's and not a blend of both.
+	tasks::task_db verify{db_path.string()};
+	CHECK(verify.find_task(id)->title == "Winner");
+
+	std::filesystem::remove(db_path);
+}
+
+// ── nested_transaction ───────────────────────────────────────────────────
+
+TEST_CASE("update_task and move_task refuse inside a caller's own transaction, rather than run the guard unprotected")
+{
+	temp_db        file{"tasks-nested-transaction"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Card"), 1);
+	const auto loaded = db.find_task(id).value();
+
+	tasks::update_fields fields;
+	fields.title = "Attempted from inside";
+
+	{
+		// The shape docs/known-issues.md predicts for this sub-project's
+		// editors: a caller composing several task_db calls already holds a
+		// transaction and calls in. BEGIN IMMEDIATE cannot be slipped in
+		// ahead of a transaction that has already opened deferred, so
+		// acting anyway would run the version guard unprotected -- the
+		// exact race the rest of this file exists to close.
+		tasks::task_db::transaction_scope outer{db};
+		REQUIRE(db.in_transaction());
+
+		CHECK(db.update_task(id, fields, loaded.version, 1).error() == tasks::task_error::nested_transaction);
+		CHECK(db.move_task(id, tasks::status::review, 0, loaded.version, 1).error() ==
+		      tasks::task_error::nested_transaction);
+	}
+
+	// Refused means refused: neither call wrote anything, even though both
+	// were handed a currently-correct expected_version.
+	const auto after = db.find_task(id).value();
+	CHECK(after.title == "Card");
+	CHECK(after.task_status == tasks::status::todo);
+	CHECK(after.version == loaded.version);
 }

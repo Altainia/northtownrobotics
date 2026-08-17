@@ -793,9 +793,13 @@ catch_discover_tests(test_task_db)
 # test_task_concurrency — optimistic concurrency, sort_order renumbering, and
 # the BEGIN IMMEDIATE guard. A silently discarded write is the one failure
 # mode the design refuses to ship; this is the file that proves it.
+# Threads::Threads is needed for the two genuine two-connection race tests,
+# which race real std::thread-driven connections against each other, exactly
+# as test_user_db.cpp's and test_revision_db.cpp's concurrent-write races do.
+find_package(Threads REQUIRED)
 add_executable(test_task_concurrency test_task_concurrency.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_concurrency PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_task_concurrency PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+target_link_libraries(test_task_concurrency PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
 catch_discover_tests(test_task_concurrency)

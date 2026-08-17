@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 #include "db/migrator.hpp"
@@ -46,6 +47,49 @@ namespace tasks
 	{
 		return m_conn->last_transaction_was_immediate();
 	}
+
+	std::unique_ptr<Wt::Dbo::Transaction> task_db::transaction_scope::open_on(task_db& db)
+	{
+		// Scopes do not nest, and this is checked before any Wt::Dbo::Transaction
+		// exists — see auth::user_db::transaction_scope::open_on, which this
+		// mirrors exactly and whose comment explains why: throwing from a
+		// constructor body that had already built m_transaction would unwind
+		// it, destructing a Wt::Dbo::Transaction on the caller's own session —
+		// the precise damage this refusal exists to prevent.
+		if(db.in_transaction())
+		{
+			throw std::logic_error{"tasks: a transaction is already open on this task_db; "
+			                       "transaction_scope does not nest"};
+		}
+
+		auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
+
+		// Forced open immediately, not left to Wt::Dbo's lazy first-statement
+		// open (Transaction::Impl::open()) — a freshly constructed Transaction
+		// has not reached the connection yet, and update_task()/move_task()
+		// called before any query would then see no transaction open and
+		// proceed, which is exactly what this class exists to make detectable.
+		transaction->connection();
+		return transaction;
+	}
+
+	task_db::transaction_scope::transaction_scope(task_db& db): m_transaction{open_on(db)} {}
+
+	task_db::transaction_scope::~transaction_scope()
+	{
+		// Rolled back, not left to Wt::Dbo::Transaction's default of
+		// committing an uncommitted transaction on destruction unless an
+		// exception is in flight — a scope whose owner returned early, or
+		// simply chose not to commit, would otherwise silently persist its
+		// partial work. rollback() on an already-committed transaction is a
+		// no-op (Transaction::rollback() checks isActive()), so this is safe
+		// after commit() too, and safe unconditionally only because open_on()
+		// refuses to nest: for an inner transaction this would tear down the
+		// outer one instead.
+		m_transaction->rollback();
+	}
+
+	void task_db::transaction_scope::commit() { m_transaction->commit(); }
 
 	task_entry task_db::entry_from_locked(const Wt::Dbo::ptr<task_record>& row)
 	{
@@ -381,6 +425,12 @@ namespace tasks
 		const std::string new_name{to_string(new_status)};
 
 		row.modify()->status_name = new_name;
+		// Only the DESTINATION column is renumbered. On a cross-column move
+		// this leaves a gap in the source column's sort_order sequence
+		// (0,1,3,... where the moved card's 2 used to be) rather than closing
+		// it up — harmless, since sort_order is advisory and list_tasks()
+		// falls back to id on a tie, and cheaper than a second renumber pass
+		// for a column nobody is looking at right now.
 		renumber_column_locked(new_status, id, target_index);
 
 		// The event is recorded even when the column is unchanged (a reorder
