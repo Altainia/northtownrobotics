@@ -1,0 +1,283 @@
+#pragma once
+
+#include <Wt/Dbo/Dbo.h>
+#include <Wt/Dbo/WtSqlTraits.h>
+#include <Wt/WDate.h>
+#include <Wt/WDateTime.h>
+
+#include <array>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace tasks
+{
+	// The four board columns. Stored as text, not an integer, for the reason
+	// user_record::role_name records: this database gets read by hand, and
+	// 'in_progress' is legible where 2 is not.
+	enum class status
+	{
+		todo,
+		in_progress,
+		review,
+		done,
+	};
+
+	inline constexpr std::array<status, 4> all_statuses{
+	  status::todo, status::in_progress, status::review, status::done};
+
+	constexpr std::string_view to_string(status s)
+	{
+		switch(s)
+		{
+		case status::todo:
+			return "todo";
+		case status::in_progress:
+			return "in_progress";
+		case status::review:
+			return "review";
+		case status::done:
+			return "done";
+		}
+		return "";
+	}
+
+	constexpr std::string_view status_label(status s)
+	{
+		switch(s)
+		{
+		case status::todo:
+			return "To do";
+		case status::in_progress:
+			return "In progress";
+		case status::review:
+			return "Review";
+		case status::done:
+			return "Done";
+		}
+		return "";
+	}
+
+	// nullopt for anything that is not exactly one of the four. A corrupt or
+	// hand-edited row must not be coerced to a default: silently relocating a
+	// card is worse than refusing to render it.
+	constexpr std::optional<status> status_from_string(std::string_view text)
+	{
+		for(const auto s: all_statuses)
+		{
+			if(to_string(s) == text)
+			{
+				return s;
+			}
+		}
+		return std::nullopt;
+	}
+
+	// ---- Dbo records ----
+	//
+	// No org_id and no team_id: this site has one board. No `assigned_to`
+	// string either — altinf carries one alongside its join table, which is
+	// two sources for one fact. The join table is the only source here.
+
+	struct task_record
+	{
+		std::string   status_name;
+		std::string   title;
+		std::string   description;
+		long long     type_id{0};
+		Wt::WDate     start_date;
+		Wt::WDate     end_date;
+		int           sort_order{0};
+		int           is_archived{0};
+		Wt::WDateTime created_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, status_name, "status");
+			Wt::Dbo::field(a, title, "title");
+			Wt::Dbo::field(a, description, "description");
+			Wt::Dbo::field(a, type_id, "type_id");
+			Wt::Dbo::field(a, start_date, "start_date");
+			Wt::Dbo::field(a, end_date, "end_date");
+			Wt::Dbo::field(a, sort_order, "sort_order");
+			Wt::Dbo::field(a, is_archived, "is_archived");
+			Wt::Dbo::field(a, created_at, "created_at");
+		}
+	};
+
+	struct task_type_record
+	{
+		std::string name;
+		std::string color;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, name, "name");
+			Wt::Dbo::field(a, color, "color");
+		}
+	};
+
+	struct task_assignee_record
+	{
+		long long task_id{0};
+		long long user_id{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, user_id, "user_id");
+		}
+	};
+
+	// One act on one task. actor_id only, never a name — matching auth_event
+	// and revision_record, so a removed account leaves a legible history
+	// without leaving a person's name in the database.
+	struct task_event_record
+	{
+		long long     task_id{0};
+		long long     actor_id{0};
+		std::string   event_type;
+		Wt::WDateTime occurred_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, actor_id, "actor_id");
+			Wt::Dbo::field(a, event_type, "event_type");
+			Wt::Dbo::field(a, occurred_at, "occurred_at");
+		}
+	};
+
+	struct task_field_change_record
+	{
+		long long   event_id{0};
+		std::string field_name;
+		std::string old_value;
+		std::string new_value;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, event_id, "event_id");
+			Wt::Dbo::field(a, field_name, "field_name");
+			Wt::Dbo::field(a, old_value, "old_value");
+			Wt::Dbo::field(a, new_value, "new_value");
+		}
+	};
+
+	// One row, enforced single by task_db. No org_id or team_id: altinf keys
+	// these per team so different teams can have different rules; there is one
+	// board here, so the key would always take the same value.
+	struct task_settings_record
+	{
+		int allow_member_move_columns{1};
+		int allow_self_assign_unassigned{1};
+		int allow_self_assign_assigned{1};
+		int allow_abandon{1};
+		int allow_member_edit_details{1};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, allow_member_move_columns, "allow_member_move_columns");
+			Wt::Dbo::field(a, allow_self_assign_unassigned, "allow_self_assign_unassigned");
+			Wt::Dbo::field(a, allow_self_assign_assigned, "allow_self_assign_assigned");
+			Wt::Dbo::field(a, allow_abandon, "allow_abandon");
+			Wt::Dbo::field(a, allow_member_edit_details, "allow_member_edit_details");
+		}
+	};
+
+	struct task_settings_event_record
+	{
+		long long     actor_id{0};
+		std::string   field_name;
+		std::string   old_value;
+		std::string   new_value;
+		Wt::WDateTime occurred_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, actor_id, "actor_id");
+			Wt::Dbo::field(a, field_name, "field_name");
+			Wt::Dbo::field(a, old_value, "old_value");
+			Wt::Dbo::field(a, new_value, "new_value");
+			Wt::Dbo::field(a, occurred_at, "occurred_at");
+		}
+	};
+
+	// ---- Entry structs (plain data, no Dbo) ----
+
+	struct task_entry
+	{
+		long long              id{0};
+		// Named task_status, not status: `status` is the enum's own name and
+		// a member of that name shadows the type inside member functions.
+		status                 task_status{status::todo};
+		std::string            title;
+		std::string            description;
+		long long              type_id{0};
+		Wt::WDate              start_date;
+		Wt::WDate              end_date;
+		int                    sort_order{0};
+		bool                   is_archived{false};
+		std::vector<long long> assignee_ids;
+		// What a version-checked write must be given back. See task_db.
+		int                    version{-1};
+	};
+
+	struct create_fields
+	{
+		std::string            title;
+		std::string            description;
+		// Fully qualified type AND initializer: an unqualified `status status`
+		// here would declare a member that hides the enum type of its own
+		// name at the point of its own default member initializer (GCC:
+		// "declaration ... changes meaning of 'status'") — the same shadowing
+		// task_entry::task_status's comment above documents, but on a member
+		// the tests require to be named `status`.
+		tasks::status          status{tasks::status::todo};
+		long long              type_id{0};
+		Wt::WDate              start_date;
+		Wt::WDate              end_date;
+		std::vector<long long> assignee_ids;
+	};
+
+	struct task_type_entry
+	{
+		long long   id{0};
+		std::string name;
+		std::string color;
+	};
+
+	struct field_change_entry
+	{
+		std::string field_name;
+		std::string old_value;
+		std::string new_value;
+	};
+
+	struct task_event_entry
+	{
+		long long                       id{0};
+		long long                       task_id{0};
+		long long                       actor_id{0};
+		std::string                     event_type;
+		Wt::WDateTime                   occurred_at;
+		std::vector<field_change_entry> changes;
+	};
+
+	struct settings_entry
+	{
+		bool allow_member_move_columns{true};
+		bool allow_self_assign_unassigned{true};
+		bool allow_self_assign_assigned{true};
+		bool allow_abandon{true};
+		bool allow_member_edit_details{true};
+	};
+} // namespace tasks

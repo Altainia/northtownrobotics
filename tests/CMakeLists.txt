@@ -781,3 +781,11 @@ add_executable(test_upload_guard test_upload_guard.cpp
 target_include_directories(test_upload_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
 catch_discover_tests(test_upload_guard)
+
+# test_task_db — the tasks schema, reads, and status parsing
+add_executable(test_task_db test_task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_db)
