@@ -1,5 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <memory>
+
 #include "db/migrator.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
@@ -61,6 +67,43 @@ TEST_CASE("archived tasks are excluded unless asked for")
 	const auto archived_entry = db.find_task(archived);
 	REQUIRE(archived_entry.has_value());
 	CHECK(archived_entry->is_archived);
+}
+
+TEST_CASE("a task row with an unparseable status still reads back, defaulting to todo")
+{
+	// This project's database is inspected and hand-edited directly in lieu
+	// of an admin UI (docs/known-issues.md), so a status_name that is not one
+	// of the four known values is a real possibility on a real row, not a
+	// hypothetical — the same premise test_user_db.cpp's corrupted-hash case
+	// documents for password_hash.
+	temp_db file{"tasks-corrupt-status"};
+
+	long long id = 0;
+	{
+		tasks::task_db db{file.path()};
+		id = db.create_task(minimal_task("Corrupted"), 1);
+		REQUIRE(id > 0);
+	}
+
+	// A second, independent session touching the same file: the corruption
+	// is written directly against the table, the way a hand-edit would be,
+	// never through task_db's own write paths.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		session.mapClass<tasks::task_record>("task");
+
+		Wt::Dbo::Transaction t{session};
+		auto                 row = session.find<tasks::task_record>().where("id = ?").bind(id).resultValue();
+		REQUIRE(row);
+		row.modify()->status_name = "not-a-real-status";
+		t.commit();
+	}
+
+	tasks::task_db db{file.path()};
+	const auto     found = db.find_task(id);
+	REQUIRE(found.has_value());
+	CHECK(found->task_status == tasks::status::todo);
 }
 
 TEST_CASE("status round-trips through its string form")

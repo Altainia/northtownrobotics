@@ -2,6 +2,7 @@
 
 #include <Wt/Dbo/Transaction.h>
 
+#include <iostream>
 #include <memory>
 #include <utility>
 
@@ -49,17 +50,27 @@ namespace tasks
 	{
 		task_entry e;
 		e.id = row.id();
-		// An unparseable status is left at todo rather than throwing: a board
-		// that refuses to render is worse than one card in the wrong column,
-		// and the card is still openable and fixable.
-		e.task_status  = status_from_string(row->status_name).value_or(status::todo);
+		// A board column is not authority the way a role is: user_db refuses
+		// to render an account at all over an unparseable role, because
+		// coercing it to a default would silently change what that person can
+		// do. Here a wrong guess only misplaces a card, and a misplaced card
+		// is visible and fixable from the board itself — a dropped one is
+		// not. So the fallback stays, but it must not stay silent: logged
+		// below, the same way user_db logs an unparseable role.
+		const auto parsed_status = status_from_string(row->status_name);
+		if(!parsed_status.has_value())
+		{
+			std::cerr << "tasks: task id " << row.id() << " has unparseable status '" << row->status_name
+			          << "'; showing it as todo\n";
+		}
+		e.task_status  = parsed_status.value_or(status::todo);
 		e.title        = row->title;
 		e.description  = row->description;
 		e.type_id      = row->type_id;
 		e.start_date   = row->start_date;
 		e.end_date     = row->end_date;
 		e.sort_order   = row->sort_order;
-		e.is_archived  = row->is_archived != 0;
+		e.is_archived  = row->is_archived;
 		e.version      = row.version();
 
 		auto assignees = m_dbo.find<task_assignee_record>().where("task_id = ?").bind(row.id()).resultList();
@@ -163,7 +174,7 @@ namespace tasks
 		{
 			return false;
 		}
-		row.modify()->is_archived = archived ? 1 : 0;
+		row.modify()->is_archived = archived;
 		record_event_locked(id, actor_id, archived ? "archived" : "unarchived");
 
 		t.commit();

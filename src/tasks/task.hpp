@@ -59,9 +59,11 @@ namespace tasks
 		return "";
 	}
 
-	// nullopt for anything that is not exactly one of the four. A corrupt or
-	// hand-edited row must not be coerced to a default: silently relocating a
-	// card is worse than refusing to render it.
+	// nullopt for anything that is not exactly one of the four. This function
+	// itself never coerces — it is the caller's job to decide what an
+	// unparseable value means for it, and a caller that picks a fallback
+	// instead of propagating the nullopt must say why at its own call site
+	// (see task_db::entry_from_locked, which does).
 	constexpr std::optional<status> status_from_string(std::string_view text)
 	{
 		for(const auto s: all_statuses)
@@ -89,7 +91,7 @@ namespace tasks
 		Wt::WDate     start_date;
 		Wt::WDate     end_date;
 		int           sort_order{0};
-		int           is_archived{0};
+		bool          is_archived{false};
 		Wt::WDateTime created_at;
 
 		template<class Action>
@@ -175,11 +177,11 @@ namespace tasks
 	// board here, so the key would always take the same value.
 	struct task_settings_record
 	{
-		int allow_member_move_columns{1};
-		int allow_self_assign_unassigned{1};
-		int allow_self_assign_assigned{1};
-		int allow_abandon{1};
-		int allow_member_edit_details{1};
+		bool allow_member_move_columns{true};
+		bool allow_self_assign_unassigned{true};
+		bool allow_self_assign_assigned{true};
+		bool allow_abandon{true};
+		bool allow_member_edit_details{true};
 
 		template<class Action>
 		void persist(Action& a)
