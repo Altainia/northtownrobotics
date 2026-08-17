@@ -202,11 +202,40 @@ async function adminLinkTargets(page: Page): Promise<string[]> {
 //
 // Still wrapped in a retry — for the DIFFERENT, genuinely-documented hazard
 // at contact.spec.ts:67, where a valid submission can fail to confirm under
-// CPU load. Retrying is safe because a rejected submission never reaches
-// store.record() (see contact_form_section.cpp), so nothing here can
-// double-file a message — and following claim-flow.ts's own hard-won
-// lesson, each attempt reloads /contact from scratch rather than retyping
-// into whatever the previous attempt left on screen.
+// CPU load. Following claim-flow.ts's own hard-won lesson, each attempt
+// reloads /contact from scratch rather than retyping into whatever the
+// previous attempt left on screen.
+//
+// THIS CAN DOUBLE-FILE, and that is tolerated rather than prevented. A
+// rejected submission never reaches store.record() (see
+// contact_form_section.cpp), so a retry after a genuine REJECTION cannot
+// double-apply anything — but that is not the case this retry exists for.
+// store.record() and the rate limiter's allow() both run synchronously in
+// the same server-side click handler, BEFORE the confirmation text is set —
+// so when the contact.spec.ts:67 flake fires, the submission has already
+// been filed and has already spent a rate-limit slot by the time the
+// client-side assertion below times out. The retry then submits again: a
+// second row, for one logical submission. Every caller of this helper
+// tolerates that (see the .first() on the row lookups in the tests below)
+// rather than this helper reading the inbox back to check for an
+// already-filed duplicate before retrying — the suite is not the place to
+// build that conflict detection, and a duplicate row is harmless to what
+// these tests actually assert.
+//
+// The shared budget this spends against: contact::rate_limiter
+// (northtown_app.cpp's shared_limiter()) allows 5 validated attempts per IP
+// per HOUR, for the whole suite, not per file or per test — and only
+// validated attempts count, so a genuine rejection (too_fast, missing
+// fields, an implausible email) costs nothing. A common full-suite run
+// already spends 4 of the 5 (contact.spec.ts and routes.spec.ts each spend
+// one of their own; "the inbox renders a submission..." and "the inbox
+// escapes a hostile submission..." below spend the other two, with the
+// no-JS test and the accessibility group's beforeAll reusing an existing
+// row rather than filing their own — see those call sites). One double-file
+// spends the spare slot; a second, anywhere, pushes some other valid
+// submission into rate_limited, which surfaces as a test failure that looks
+// like a site bug. Adding another valid-submission spec anywhere in the
+// suite should account for this budget before assuming it has headroom.
 async function submitContactMessage(page: Page, fields: { name: string; email: string; body: string }) {
   await expect(async () => {
     await page.goto('/contact');
@@ -819,7 +848,12 @@ test.describe('the editing cycle', () => {
 
     const { context: coach, page } = await coachBrowser(browser);
     await gotoSettled(page, '/admin/inbox');
-    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }));
+    // .first(): submitContactMessage can file this message twice — see its
+    // own comment for why the retry it wraps is not exclusive with a
+    // submission that already succeeded — so a locator on this exact name
+    // has to tolerate a duplicate row rather than throw a strict-mode
+    // violation on one.
+    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
     await expect(page.locator('#inbox-status')).toHaveText('Needs a reply');
 
     await clickSettled(page, '#inbox-mark-handled');
@@ -832,9 +866,18 @@ test.describe('the editing cycle', () => {
     // for the page editor: a rebuilt form still on screen is not proof the
     // server actually stored anything, only that the client thinks it did.
     await gotoSettled(page, '/admin/inbox');
-    const row = page.locator('tr').filter({
-      has: page.getByRole('link', { name: `Read the message from ${name}` }),
-    });
+    // .first(): same duplicate-tolerance reason as above. If this message
+    // WAS filed twice, only the row this test itself just opened and marked
+    // handled is guaranteed to say so — a second, unopened duplicate would
+    // still say "Needs a reply" and .filter() alone does not pick between
+    // them, so this asserts on whichever one comes first rather than
+    // requiring there to be exactly one.
+    const row = page
+      .locator('tr')
+      .filter({
+        has: page.getByRole('link', { name: `Read the message from ${name}` }),
+      })
+      .first();
     // Received, From, Subject, Status, Action — see inbox_view.cpp's
     // add_table call for the column order this indexes into.
     await expect(row.locator('td').nth(3)).toHaveText('Handled');
@@ -853,7 +896,10 @@ test.describe('the editing cycle', () => {
 
     const { context: coach, page } = await coachBrowser(browser);
     await gotoSettled(page, '/admin/inbox');
-    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }));
+    // .first(): see submitContactMessage's own comment — a slow-to-confirm
+    // submission can be filed twice, and this row lookup has to tolerate
+    // that rather than throw a strict-mode violation on two matching links.
+    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
 
     // Rendered as literal text, never executed: inbox_view.cpp routes every
     // field of a submission through set_plain_text, which is
