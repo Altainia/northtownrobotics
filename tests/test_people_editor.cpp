@@ -211,6 +211,59 @@ namespace
 			                             std::filesystem::perm_options::replace, ec);
 		}
 	};
+
+	// Overrides manifest_writer's protected test-only seam (see its
+	// declaration in manifest_writer.hpp) to delete a file at the exact
+	// point save() calls it: after the manifest is durably on disk, before
+	// the rescan that re-validates it. Lets a test force
+	// save_result::rescan_incomplete DETERMINISTICALLY — the same outcome a
+	// concurrent hand-edit or cleanup touching media/img/ in that exact
+	// window would produce — without racing a real thread against this
+	// synchronous, single-threaded call. Same shape as
+	// tests/test_manifest_writer.cpp's writer_with_delete_hook; duplicated
+	// rather than shared, since the two test binaries do not share a
+	// header for test-only fixtures and this is the only place either
+	// needs it.
+	struct probe_writer: media::manifest_writer
+	{
+		std::filesystem::path to_delete_before_rescan;
+
+		using media::manifest_writer::manifest_writer;
+
+		void after_write_before_rescan() override
+		{
+			if(!to_delete_before_rescan.empty())
+			{
+				std::error_code ec;
+				std::filesystem::remove(to_delete_before_rescan, ec);
+			}
+		}
+	};
+
+	// A hand-built render_context pointing at `writer` instead of
+	// fixture.manifest, otherwise identical to editor_fixture::context().
+	// Needed because editor_fixture's own `manifest` member has the
+	// concrete type media::manifest_writer, constructed by value — there is
+	// no way to swap in a probe_writer through it, so this reuses every
+	// OTHER piece of the fixture and substitutes only the writer and the
+	// one field derived from it.
+	render_context context_with_writer(editor_fixture& fixture, media::manifest_writer& writer)
+	{
+		return render_context{fixture.content,
+		                      fixture.media,
+		                      fixture.contact_store,
+		                      fixture.contact_limiter,
+		                      fixture.users,
+		                      fixture.session,
+		                      fixture.revisions,
+		                      fixture.login_ip_limiter,
+		                      fixture.login_username_limiter,
+		                      "127.0.0.1",
+		                      [](const std::string&) {},
+		                      [] {},
+		                      writer,
+		                      fixture.media_root};
+	}
 } // namespace
 
 TEST_CASE("the people editor lists staff and alumni", "[people_editor]")
@@ -687,8 +740,15 @@ TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a del
 	// The point of the fix: a refused delete must never purge.
 	CHECK(count_files(fixture.manifest.backups_dir()) == backups_before);
 
+	// The AMBIGUOUS-identity message, not the generic "someone else changed
+	// the manifest" one: this screen's own m_document had two Janes the
+	// moment it was built, before the out-of-band removal above ever
+	// happened, so the refusal reason is the collision itself, not a
+	// concurrent edit — and the message must say so rather than blame an
+	// editor who was not actually involved.
 	const auto summary = text_of(*widget, "people-editor-summary");
-	CHECK(summary.find("no longer listed") != std::string::npos);
+	CHECK(summary.find("cannot tell them apart") != std::string::npos);
+	CHECK(summary.find("someone else changed") == std::string::npos);
 }
 
 TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wrong graduate's note on save",
@@ -724,7 +784,43 @@ TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wr
 	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
 
 	const auto summary = text_of(*widget, "people-editor-summary");
-	CHECK(summary.find("no longer listed") != std::string::npos);
+	CHECK(summary.find("cannot tell them apart") != std::string::npos);
+	CHECK(summary.find("someone else changed") == std::string::npos);
+}
+
+TEST_CASE("the ambiguous-identity message names the real cause and remedy, not a concurrent edit that never "
+          "happened",
+          "[people_editor]")
+{
+	// I2 from the second re-review, reproduced with NO concurrency at all —
+	// the two tests above still involve an out-of-band edit, which is
+	// enough to make the reason for refusal ambiguous on its own (was it
+	// the collision, or the edit?). This one seeds the duplicate, touches
+	// nothing else, and deletes straight away: the only possible cause is
+	// the collision itself, so the message had better say that and not
+	// blame an editor who was never there.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-no-concurrency"};
+	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "alumni-delete-0");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.alumni.size() == 3);
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	// Names the real cause...
+	CHECK(summary.find("share this name and graduation year") != std::string::npos);
+	// ...and the actual remedy, which is a hand edit, not a reload.
+	CHECK(summary.find("media/manifest.json") != std::string::npos);
+	// ...and does NOT claim a concurrent edit that did not happen.
+	CHECK(summary.find("someone else changed") == std::string::npos);
 }
 
 TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists elsewhere in the document",
@@ -762,4 +858,110 @@ TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists 
 	CHECK(summary.empty());
 	const auto live = text_of(*widget, "people-editor-live");
 	CHECK(live.find("Removed") != std::string::npos);
+}
+
+TEST_CASE("a rename whose own rescan comes back incomplete does not silently report success", "[people_editor]")
+{
+	// I1 from the second re-review: apply() unconditionally announced
+	// confirm() ("Saved.") even when result.rescan_incomplete came back
+	// set. media_editor's equivalent path already had this caveat;
+	// people_editor did not. The gap matters specifically for a RENAME
+	// (unlike publish/unpublish, which changes no identity): scan()'s own
+	// reconciliation upserts the new row unconditionally but only PRUNES
+	// the old one on a clean rescan, so an incomplete rescan here can leave
+	// the old name live on the site right alongside the new one while this
+	// screen announces a plain, uncaveated "Saved."
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-rescan-incomplete-save"};
+	fixture.write_media_file("img/team.jpg");
+	REQUIRE(fixture.seed_manifest(with_one_of_everything()).ok);
+	REQUIRE(fixture.media.load_staff(false).size() == 1);
+
+	// Forces the rescan this very save triggers to disagree with the
+	// checks the same save already ran: the asset's file exists at every
+	// check save() makes before writing, and vanishes only in the hook, at
+	// the exact point between the write and the rescan.
+	probe_writer writer{fixture.media, fixture.media_root};
+	writer.to_delete_before_rescan = fixture.media_root / "img" / "team.jpg";
+
+	auto ctx    = context_with_writer(fixture, writer);
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "staff-name-0", "Renamed Person");
+	click(*widget, "staff-save-0");
+
+	// The manifest write itself is real and correct.
+	const auto reloaded = writer.load();
+	REQUIRE(reloaded.document.staff.size() == 1);
+	CHECK(reloaded.document.staff[0].name == "Renamed Person");
+
+	// The artifact the caveat exists to warn about: the derived database —
+	// what the live site actually reads — still has BOTH names, because
+	// the upsert of "Renamed Person" ran unconditionally but the prune of
+	// "A Coach" needed the rescan that just failed to confirm.
+	CHECK(fixture.media.load_staff(false).size() == 2);
+
+	// The point of the fix: not a bare "Saved." — the coach is told the
+	// site's own copy may not reflect this yet.
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("may not appear") != std::string::npos);
+	const auto live = text_of(*widget, "people-editor-live");
+	CHECK(live.empty());
+}
+
+TEST_CASE("a delete whose own rescan comes back incomplete does not purge backups", "[people_editor]")
+{
+	// I3 from the second re-review: the branch in delete_staff that decides
+	// whether every manifest backup survives an incomplete takedown had no
+	// test at all — deleting the whole `if(outcome.rescan_incomplete)`
+	// block left every other test green. Forces the condition
+	// deterministically via probe_writer rather than racing a thread, and
+	// asserts the two things that branch exists to guarantee: purge_backups()
+	// does not run, and the coach is told the takedown is not complete
+	// rather than that it succeeded.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-rescan-incomplete-delete"};
+	fixture.write_media_file("img/team.jpg");
+	const auto seeded = with_one_of_everything();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	// A second save so backups_dir actually holds something to protect —
+	// the first save above had no prior on-disk manifest to back up.
+	auto second            = seeded;
+	second.staff[0].email = "changed@example.edu";
+	REQUIRE(fixture.seed_manifest(second).ok);
+	const auto backups_before = count_files(fixture.manifest.backups_dir());
+	REQUIRE(backups_before >= 1);
+
+	probe_writer writer{fixture.media, fixture.media_root};
+	writer.to_delete_before_rescan = fixture.media_root / "img" / "team.jpg";
+
+	auto ctx    = context_with_writer(fixture, writer);
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "staff-delete-0");
+
+	// The write is real: the person is gone from the manifest text on disk.
+	const auto reloaded = writer.load();
+	CHECK(reloaded.document.staff.empty());
+
+	// The point of the branch under test: an incomplete rescan must never
+	// purge — "gone from the site" is not yet true, so destroying the
+	// rollback now would be exactly the premature purge this branch exists
+	// to prevent. One MORE backup than before is expected and correct: this
+	// click's own successful write backs up the pre-delete manifest, same
+	// as any other save. What must NOT happen is purge_backups() running
+	// afterward and taking the count back down — to 0, or even back to
+	// backups_before — which is exactly what the deleted `if` block would
+	// have let through.
+	CHECK(count_files(writer.backups_dir()) == backups_before + 1);
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("takedown is not complete yet") != std::string::npos);
 }

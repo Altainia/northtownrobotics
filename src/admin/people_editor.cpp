@@ -29,12 +29,22 @@ namespace admin
 		// always mutates. Every write path below therefore also captures the
 		// row's IDENTITY at render time — (name, role) for staff, (name,
 		// grad_year) for alumni, the same pairs media_scanner.cpp already
-		// treats as reconciliation identities. staff_matches()/alumni_matches()
-		// below verify it, and refuse whenever it is not UNIQUE as well as
-		// present — validate_manifest refuses a duplicate (name, role) for
-		// staff but has no equivalent rule for alumni, and even the staff rule
-		// does not stop a document already on disk with two matching rows from
-		// being handed to this screen. A duplicate identity is not exotic: with
+		// treats as reconciliation identities. staff_identity_check()/
+		// alumni_identity_check() below verify it, and refuse whenever it is
+		// not UNIQUE as well as present — validate_manifest refuses a
+		// duplicate (name, role) for staff but has no equivalent rule for
+		// alumni. The staff uniqueness check below is therefore unreachable
+		// through this screen in practice, not merely rare:
+		// validate_manifest's duplicate-staff error makes load().errors
+		// non-empty for a manifest already on disk with two matching staff
+		// rows too, not only for a save attempting to write one, and build()
+		// renders NO rows at all — staff or alumni — when load().errors is
+		// non-empty (see build() below), so a click that would exercise
+		// staff_identity_check()'s ambiguous branch
+		// has no button to originate it from. It stays in the code as
+		// defence in depth against that rule ever being relaxed, verified
+		// by reading rather than by a test that cannot currently reach it.
+		// A duplicate identity is not exotic for ALUMNI, though: with
 		// no "Add alumni" control on this screen, alumni are added by
 		// hand-editing media/manifest.json, and copying an existing row before
 		// editing it is the natural way to do that — a half-edited copy IS a
@@ -55,7 +65,8 @@ namespace admin
 
 			// identity_name/identity_role and identity_name/identity_grad_year
 			// below are the row's identity captured at render time — see the
-			// class-level comment and staff_matches()/alumni_matches() above.
+			// class-level comment and staff_identity_check()/
+			// alumni_identity_check() above.
 			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
 			                Wt::WFormWidget* ordinal_control);
@@ -141,12 +152,17 @@ namespace admin
 		// identity apart, independent of anything that happens afterward), AND
 		// the identity must be unique in `fresh` (a duplicate introduced or
 		// left behind by a concurrent edit is exactly as unsafe to bind to as
-		// one that was already there). Any of those failing refuses — an
-		// out-of-range index, a mismatch, or an ambiguous identity all read the
-		// same to the coach: "no longer listed the way this screen showed it".
-		// Unlike media_editor's key-addressed rows, an index cannot tell an
-		// already-deleted row apart from a different row that now sits where
-		// this one used to, which is why out-of-range is refused rather than
+		// one that was already there). Any of those failing refuses — but NOT
+		// with one message for all of them: an out-of-range index or a changed
+		// row (identity_check::mismatch, below) really is "someone else changed
+		// the manifest while this screen was open", and a reload shows the
+		// current state. An ambiguous identity (identity_check::ambiguous) is a
+		// different failure that message would misdescribe — nobody's edit
+		// moved anything, two rows have shared this identity all along, and no
+		// reload fixes that, only a hand edit giving them different names or
+		// years. Unlike media_editor's key-addressed rows, an index cannot tell
+		// an already-deleted row apart from a different row that now sits where
+		// this one used to, which is why out-of-range is `mismatch` rather than
 		// treated as already done.
 		std::size_t staff_identity_count(const media::manifest_document& document, const std::string& name,
 		                                 const std::string& role)
@@ -176,26 +192,82 @@ namespace admin
 			return count;
 		}
 
-		bool staff_matches(const media::manifest_document& rendered, const media::manifest_document& fresh,
-		                   std::size_t index, const std::string& name, const std::string& role)
+		// Two of the three ways staff_identity_check()/alumni_identity_check()
+		// below can fail need two DIFFERENT explanations, not one. `mismatch`
+		// is a genuine concurrent edit: the row this button was built for moved
+		// or was removed, and reloading this screen shows what is there now.
+		// `ambiguous` is a different problem `identity_mismatch_message` below
+		// describes wrongly if reused for it: nobody's edit moved anything —
+		// two rows have shared this identity all along (or a concurrent edit
+		// made them), the screen never had grounds to tell them apart, and
+		// reloading changes nothing, because the ambiguity is still there.
+		// Telling a coach in THAT state "someone else changed the manifest
+		// while this screen was open" is false on top of unhelpful: there is
+		// no reload that fixes it, only a hand edit that gives the two rows
+		// different names or years — and reported this to leave both rows
+		// permanently uneditable through this screen with an explanation that
+		// blames a concurrent editor who may not exist.
+		enum class identity_check
 		{
+			ok,
+			mismatch,
+			ambiguous,
+		};
+
+		identity_check staff_identity_check(const media::manifest_document& rendered,
+		                                    const media::manifest_document& fresh, std::size_t index,
+		                                    const std::string& name, const std::string& role)
+		{
+			// Checked first, ahead of the index/content check below: an
+			// ambiguous identity is refused for the SAME underlying reason
+			// regardless of whether the row at `index` also happens to carry it
+			// right now, so there is no ordering where checking the index first
+			// would produce a more correct answer, only a less honest message.
+			if(staff_identity_count(rendered, name, role) > 1 || staff_identity_count(fresh, name, role) > 1)
+			{
+				return identity_check::ambiguous;
+			}
 			if(index >= fresh.staff.size() || fresh.staff[index].name != name || fresh.staff[index].role != role)
 			{
-				return false;
+				return identity_check::mismatch;
 			}
-			return staff_identity_count(rendered, name, role) == 1 && staff_identity_count(fresh, name, role) == 1;
+			return identity_check::ok;
 		}
 
-		bool alumni_matches(const media::manifest_document& rendered, const media::manifest_document& fresh,
-		                    std::size_t index, const std::string& name, int grad_year)
+		identity_check alumni_identity_check(const media::manifest_document& rendered,
+		                                     const media::manifest_document& fresh, std::size_t index,
+		                                     const std::string& name, int grad_year)
 		{
+			if(alumni_identity_count(rendered, name, grad_year) > 1 || alumni_identity_count(fresh, name, grad_year) > 1)
+			{
+				return identity_check::ambiguous;
+			}
 			if(index >= fresh.alumni.size() || fresh.alumni[index].name != name ||
 			   fresh.alumni[index].grad_year != grad_year)
 			{
-				return false;
+				return identity_check::mismatch;
 			}
-			return alumni_identity_count(rendered, name, grad_year) == 1 &&
-			       alumni_identity_count(fresh, name, grad_year) == 1;
+			return identity_check::ok;
+		}
+
+		// The remedy named here is the only one that exists: there is no "Add
+		// alumni"/merge control to resolve a collision through the UI, and no
+		// uniqueness rule in validate_manifest to have refused it at save time
+		// (staff has one; alumni does not — see the class-level comment above).
+		std::string staff_ambiguous_message()
+		{
+			return "Two staff entries share this name and role, so this screen cannot tell them apart, and "
+			       "nothing was changed. Reloading will not help — edit media/manifest.json by hand to make them "
+			       "distinguishable (change the name or the role on one of them), then reload this screen and try "
+			       "again.";
+		}
+
+		std::string alumni_ambiguous_message()
+		{
+			return "Two alumni entries share this name and graduation year, so this screen cannot tell them apart, "
+			       "and nothing was changed. Reloading will not help — edit media/manifest.json by hand to make "
+			       "them distinguishable (change the name or the graduation year on one of them), then reload this "
+			       "screen and try again.";
 		}
 
 		// Shared by save_staff/set_staff_published/delete_staff and their
@@ -494,8 +566,12 @@ namespace admin
 			  [this, index, identity_name, identity_role, name, role, email,
 			   ordinal_text](media::manifest_document& document) -> bool
 			  {
-				  if(!staff_matches(m_document, document, index, identity_name, identity_role))
+				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
+				  case identity_check::ambiguous:
+					  report(staff_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
 					  // Someone else's edit moved or removed this row between this
 					  // screen's render and this click — checked by identity, not
 					  // merely by whether the index is still in range, because an
@@ -503,6 +579,8 @@ namespace admin
 					  // different person.
 					  report(identity_mismatch_message("nothing was saved"));
 					  return false;
+				  case identity_check::ok:
+					  break;
 				  }
 				  auto& person   = document.staff[index];
 				  person.name    = name;
@@ -520,10 +598,16 @@ namespace admin
 			apply(
 			  [this, index, identity_name, identity_role, published](media::manifest_document& document) -> bool
 			  {
-				  if(!staff_matches(m_document, document, index, identity_name, identity_role))
+				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
+				  case identity_check::ambiguous:
+					  report(staff_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
 					  report(identity_mismatch_message("nothing changed"));
 					  return false;
+				  case identity_check::ok:
+					  break;
 				  }
 				  document.staff[index].published = published;
 				  return true;
@@ -546,10 +630,16 @@ namespace admin
 				  // occupies that position, and returning true for the latter would
 				  // both delete the wrong person AND let purge_backups() run below
 				  // on a save that did not do what it claimed.
-				  if(!staff_matches(m_document, document, index, identity_name, identity_role))
+				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
+				  case identity_check::ambiguous:
+					  report(staff_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
 					  report(identity_mismatch_message("nothing was removed"));
 					  return false;
+				  case identity_check::ok:
+					  break;
 				  }
 				  document.staff.erase(document.staff.begin() + static_cast<std::ptrdiff_t>(index));
 				  return true;
@@ -576,11 +666,17 @@ namespace admin
 				// site" is not yet true, so purging every backup now would be
 				// exactly the premature purge apply()'s own class comment
 				// warns against: the person still live, and the rollback
-				// that could have caught it destroyed anyway. Skip it. The
-				// live region already announced "gone from ... every
-				// backup" inside apply() above — cleared here for the same
-				// reason as the incomplete-purge path below: it is no
-				// longer true, and must not sit next to a message saying so.
+				// that could have caught it destroyed anyway. Skip it.
+				//
+				// apply() itself already reported its OWN milder caveat for
+				// this same result — see its rescan_incomplete branch — into
+				// m_summary, not m_live, so there is nothing this click just
+				// wrote into the live region to clear. It is cleared anyway,
+				// because the live region persists across clicks and an
+				// EARLIER click on this same screen may have left a stale
+				// "Removed. Gone from every backup." sitting there from a
+				// takedown that genuinely completed — which must not still
+				// be on screen next to this one's "not complete yet".
 				set_plain_text(m_live, "");
 				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
 				       "is not complete yet — restart the server and check the log.");
@@ -633,10 +729,16 @@ namespace admin
 			  [this, index, identity_name, identity_grad_year, name, year_text, role, note,
 			   asset_key](media::manifest_document& document) -> bool
 			  {
-				  if(!alumni_matches(m_document, document, index, identity_name, identity_grad_year))
+				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
+				  case identity_check::ambiguous:
+					  report(alumni_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
 					  report(identity_mismatch_message("nothing was saved"));
 					  return false;
+				  case identity_check::ok:
+					  break;
 				  }
 				  auto& person     = document.alumni[index];
 				  person.name      = name;
@@ -655,10 +757,16 @@ namespace admin
 			apply(
 			  [this, index, identity_name, identity_grad_year, published](media::manifest_document& document) -> bool
 			  {
-				  if(!alumni_matches(m_document, document, index, identity_name, identity_grad_year))
+				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
+				  case identity_check::ambiguous:
+					  report(alumni_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
 					  report(identity_mismatch_message("nothing changed"));
 					  return false;
+				  case identity_check::ok:
+					  break;
 				  }
 				  document.alumni[index].published = published;
 				  return true;
@@ -677,10 +785,16 @@ namespace admin
 			  {
 				  // See delete_staff's comment: a mismatch here is refused, never
 				  // treated as an already-completed delete.
-				  if(!alumni_matches(m_document, document, index, identity_name, identity_grad_year))
+				  switch(alumni_identity_check(m_document, document, index, identity_name, identity_grad_year))
 				  {
+				  case identity_check::ambiguous:
+					  report(alumni_ambiguous_message());
+					  return false;
+				  case identity_check::mismatch:
 					  report(identity_mismatch_message("nothing was removed"));
 					  return false;
+				  case identity_check::ok:
+					  break;
 				  }
 				  document.alumni.erase(document.alumni.begin() + static_cast<std::ptrdiff_t>(index));
 				  return true;
@@ -767,13 +881,36 @@ namespace admin
 			m_document = std::move(loaded.document);
 			// The write is a fact regardless of what follows: `saved` is
 			// true here even when the rescan below came back incomplete,
-			// because the manifest itself really was rewritten. What
-			// `confirm()` announces still assumes the whole thing worked —
-			// callers that promise something rescan-dependent (a takedown's
-			// "gone from every backup", chiefly) check rescan_incomplete
-			// themselves and override or withhold that announcement; this
-			// function does not know which callers need to.
-			announce(confirm());
+			// because the manifest itself really was rewritten. But
+			// `confirm()`'s wording assumes the whole thing worked, and for
+			// a rename that is not safe to say: scan()'s reconciliation
+			// upserts the new row unconditionally but only PRUNES on a
+			// clean rescan, and a rename is a delete of the old row plus an
+			// insert of the new one — so an incomplete rescan here can
+			// leave the old name live on the site right alongside the new
+			// one while this announces "Saved." Mirrors
+			// media_editor_screen::apply()'s identical branch. Publish/
+			// unpublish does not strictly need this (it changes no
+			// identity, so there is nothing for a skipped prune to leave
+			// behind) but goes through the same shared function and gets
+			// the same honest caveat rather than a claim this code cannot
+			// back up.
+			//
+			// delete_staff/delete_alumni check result.rescan_incomplete
+			// themselves, immediately after this returns, and call report()
+			// again with the more specific takedown-incomplete wording —
+			// deliberately the same call this branch makes, so that is a
+			// plain overwrite of the message below, not a second message
+			// stacked on top of it.
+			if(result.rescan_incomplete)
+			{
+				report("Saved, but the site's own copy could not be refreshed, so it may not appear there "
+				       "until the server is restarted.");
+			}
+			else
+			{
+				announce(confirm());
+			}
 			build();
 			return apply_outcome{true, result.rescan_incomplete};
 		}

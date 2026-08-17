@@ -309,6 +309,24 @@ row look like when this screen last rendered it, not what does the whole file lo
 now — which is a real design change, not a one-line fix, so it is recorded here rather than
 patched.
 
+**A duplicate alumni identity is uneditable and undeletable through `/admin/media/people` until
+corrected by hand — and this is the *expected* way a coach reaches that state, not a rare
+misuse.** `validate_manifest` has no uniqueness rule for alumni the way it does for staff, so two
+rows sharing `(name, grad_year)` save and scan cleanly. `people_editor` refuses to act on either
+row once that happens — deliberately; guessing which of two identical-looking rows a coach meant
+would risk silently mutating the wrong one, the exact failure this refusal exists to prevent — and
+says so plainly, naming the real cause (two entries share this name and graduation year) rather
+than blaming a concurrent edit that did not happen. There is no way to reach this state by
+accident through the CMS itself, but there is also no "Add alumni" control on the screen at all:
+the only way to add an alumnus is to hand-edit `media/manifest.json`, and the natural way to do
+that is to copy an existing row and edit the copy — which, for as long as the name and graduation
+year haven't been changed yet, *is* a duplicate identity. **The consequence that matters**: if one
+of the two graduates involved later asks to be removed, that takedown cannot be completed through
+`/admin/media/people` at all — the one screen built to honour exactly that request. The remedy is
+the same hand edit that (usually accidentally) created the collision: open `media/manifest.json`
+and change the name or the graduation year on one of the two rows to make them distinguishable,
+then use the CMS normally from there.
+
 **SVG is servable but not uploadable, on purpose.** `media::sniff()` recognises only JPEG and
 PNG magic bytes; there is no `strip_svg`. Stripping metadata from SVG means parsing untrusted
 XML, and an XML sanitiser standing between untrusted input and a script vector is a well-known
