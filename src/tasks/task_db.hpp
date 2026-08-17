@@ -58,11 +58,35 @@ namespace tasks
 		bool      update_type(long long id, const std::string& name, const std::string& color);
 		// Tasks carrying the type are set back to type_id 0, never deleted.
 		// A cascade here would delete work because someone tidied a dropdown.
+		// Read-then-write, so — like update_task() and move_task() — it takes
+		// BEGIN IMMEDIATE before its read and refuses (returns false) if the
+		// caller already holds a transaction, rather than run that guard
+		// unprotected: a task could otherwise be given this type between the
+		// read and the commit and be left pointing at the row this call is
+		// about to remove.
 		bool      delete_type(long long id);
 
-		// Every assignment row for this user. Returns how many were removed.
-		// Called from auth::user_db's removal hook, inside that removal's own
-		// transaction, so the account and its assignments go together.
+		// Every assignment row for this user, deleted through THIS task_db's
+		// own connection and transaction. For a direct caller that already
+		// holds a task_db and has no other transaction to coordinate with.
+		//
+		// This is NOT what auth::user_db's removal hook calls. That hook
+		// fires from inside remove_user's own transaction, on auth::user_db's
+		// OWN connection, which already holds that connection's write lock
+		// (BEGIN IMMEDIATE) on the one database file every class in this
+		// application shares in production (see src/main.cpp). If the hook
+		// opened a task_db here instead — a SECOND connection to that same
+		// file — this function's read would succeed (a SHARED lock coexists
+		// with the other connection's RESERVED one), but the write below
+		// would need to promote that SHARED lock to RESERVED while the first
+		// connection still holds it. SQLite refuses that promotion
+		// immediately rather than waiting out the busy timeout, because it
+		// is a guaranteed deadlock, not a delay: the removal call would throw
+		// instead of returning admin_error, and the whole removal would roll
+		// back. See the free function purge_assignments_on() below, which is
+		// what the hook actually calls: it runs the same delete on the
+		// session the caller already holds the lock on, so there is only
+		// ever one connection involved.
 		std::size_t purge_assignments_for_user(long long user_id);
 
 		// Both writes are conditional on `expected_version` — the version the
@@ -157,4 +181,17 @@ namespace tasks
 		void record_changes_locked(long long                                  event_id,
 		                           const std::vector<field_change_entry>&      changes);
 	};
+
+	// Deletes every task_assignee row for this user, as raw SQL against
+	// `session` directly — NOT through a task_db of its own. It takes a
+	// session, not a task_db, because the caller (currently only
+	// auth::user_db::remove_user, via the hook installed through
+	// set_assignment_purge_hook) already holds that session's connection's
+	// write lock, taken before this runs. A second connection to the same
+	// database file could not acquire that lock without deadlocking — see
+	// task_db::purge_assignments_for_user's comment for the full mechanism.
+	// Running the delete on the session that already holds the lock keeps
+	// this to one connection and one transaction, so either the account and
+	// its assignments both go, or neither does.
+	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id);
 } // namespace tasks

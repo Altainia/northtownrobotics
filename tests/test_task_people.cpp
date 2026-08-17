@@ -61,13 +61,27 @@ TEST_CASE("purging a user's assignments leaves the task and its history")
 
 TEST_CASE("removing an account purges its assignments through the hook")
 {
-	temp_db        auth_file{"tasks-remove-auth"};
-	temp_db        task_file{"tasks-remove-tasks"};
-	auth::user_db  users{auth_file.path()};
-	tasks::task_db db{task_file.path()};
+	// ONE file for both, unlike every other case in this file: this is the
+	// production topology, where every database class is handed the same
+	// northtown.db path (src/main.cpp) and auth::user_db / tasks::task_db
+	// are two SEPARATE connections to it. The isolation two different temp
+	// files would give is exactly what production never has — remove_user
+	// holds this connection's write lock (BEGIN IMMEDIATE) while the hook
+	// runs, and a hook that purged through a second connection to the same
+	// file would try to promote that connection's read lock to a write
+	// lock while this one still held it, which SQLite refuses immediately
+	// rather than waiting out: a deadlock, not a delay. This case is the
+	// one place that would surface it.
+	temp_db        file{"tasks-remove-shared"};
+	auth::user_db  users{file.path()};
+	tasks::task_db db{file.path()};
 
-	users.set_assignment_purge_hook([&db](long long user_id) {
-		db.purge_assignments_for_user(user_id);
+	// The hook runs tasks::purge_assignments_on() on the SESSION it is
+	// handed — auth::user_db's own m_dbo, reached through remove_user —
+	// not through `db` (a second connection). `db` above exists only to
+	// create the task and, once removal is over, to read the result back.
+	users.set_assignment_purge_hook([](long long user_id, Wt::Dbo::Session& session) {
+		tasks::purge_assignments_on(session, user_id);
 	});
 
 	const auto admin = users.create_user("coach", "Coach", auth::role::admin, 0);

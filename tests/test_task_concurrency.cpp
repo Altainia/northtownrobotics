@@ -497,8 +497,9 @@ TEST_CASE("update_task and move_task refuse inside a caller's own transaction, r
 	temp_db        file{"tasks-nested-transaction"};
 	tasks::task_db db{file.path()};
 
-	const auto id     = db.create_task(minimal_task("Card"), 1);
-	const auto loaded = db.find_task(id).value();
+	const auto id      = db.create_task(minimal_task("Card"), 1);
+	const auto loaded  = db.find_task(id).value();
+	const auto type_id = db.create_type("Mechanical", "#c8102e");
 
 	tasks::update_fields fields;
 	fields.title = "Attempted from inside";
@@ -525,6 +526,12 @@ TEST_CASE("update_task and move_task refuse inside a caller's own transaction, r
 		const auto move_result = db.move_task(id, tasks::status::review, 0, loaded.version, 1);
 		REQUIRE_FALSE(move_result.has_value());
 		CHECK(move_result.error() == tasks::task_error::nested_transaction);
+
+		// delete_type() is read-then-write the same way, and refuses the
+		// same way — bool rather than task_error, since that is its whole
+		// return type, but the refusal (not acting unprotected) is the same
+		// guard as the two above.
+		CHECK_FALSE(db.delete_type(type_id));
 	}
 
 	// Refused means refused: neither call wrote anything, even though both
@@ -533,6 +540,10 @@ TEST_CASE("update_task and move_task refuse inside a caller's own transaction, r
 	CHECK(after.title == "Card");
 	CHECK(after.task_status == tasks::status::todo);
 	CHECK(after.version == loaded.version);
+
+	// The type survives too: the refused delete_type() above deleted
+	// nothing.
+	CHECK(db.list_types().size() == 1);
 }
 
 // ── A refusal must not silently re-flush an earlier success ────────────────

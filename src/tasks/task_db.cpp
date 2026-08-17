@@ -272,6 +272,15 @@ namespace tasks
 
 	bool task_db::delete_type(long long id)
 	{
+		// Read-then-write: the type is read, then every task carrying it is
+		// re-pointed to type_id 0. Without the write lock taken first here,
+		// a task could pick up this type between the read and the commit and
+		// be left pointing at a row this call is about to remove — the same
+		// hazard update_task() and move_task() close the same way.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return false;
+		}
 		Wt::Dbo::Transaction t{m_dbo};
 		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
@@ -302,6 +311,23 @@ namespace tasks
 		}
 		t.commit();
 		return removed;
+	}
+
+	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id)
+	{
+		// Raw SQL, not a mapped query: `session` here is the CALLER's own
+		// session (auth::user_db's m_dbo, reached through the removal hook),
+		// which has never called mapClass<task_assignee_record>() and has no
+		// idea the type exists. Session::execute() needs no mapping — it is
+		// SQL text against whatever tables the connection's file actually
+		// has, which is exactly why this works: every database class in this
+		// application's production topology (src/main.cpp) shares one file,
+		// so the "task_assignee" table this deletes from is already there
+		// once tasks::task_db has run its own migration once, same as it
+		// would be for a task_db of its own. See the header comment on this
+		// function, and on task_db::purge_assignments_for_user, for why it
+		// must be this session and not a second connection.
+		session.execute("delete from task_assignee where user_id = ?").bind(user_id);
 	}
 
 	namespace

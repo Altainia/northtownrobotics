@@ -832,7 +832,7 @@ namespace auth
 		return admin_error::none;
 	}
 
-	void user_db::set_assignment_purge_hook(std::function<void(long long)> hook)
+	void user_db::set_assignment_purge_hook(std::function<void(long long, Wt::Dbo::Session&)> hook)
 	{
 		m_purge_hook = std::move(hook);
 	}
@@ -886,10 +886,14 @@ namespace auth
 		}
 
 		// Before the row goes, so a hook that wants to read the account still
-		// can. Inside this transaction, so a rollback takes the purge with it.
+		// can. Inside this transaction, so a rollback takes the purge with
+		// it. m_dbo, not a session of the hook's own choosing: this
+		// connection already holds the write lock this transaction opened
+		// with, and that is the whole reason the hook is handed a session
+		// instead of just an id — see set_assignment_purge_hook's comment.
 		if(m_purge_hook)
 		{
-			m_purge_hook(user_id);
+			m_purge_hook(user_id, m_dbo);
 		}
 
 		user.remove();
