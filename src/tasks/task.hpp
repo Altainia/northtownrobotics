@@ -250,6 +250,20 @@ namespace tasks
 		std::vector<long long> assignee_ids;
 	};
 
+	// What an editor save carries. Deliberately NOT create_fields: status is
+	// absent, because status changes go through move_task, which owns the
+	// column renumbering. A form that could set both would have two paths to
+	// one outcome and only one of them renumbering.
+	struct update_fields
+	{
+		std::string            title;
+		std::string            description;
+		long long              type_id{0};
+		Wt::WDate              start_date;
+		Wt::WDate              end_date;
+		std::vector<long long> assignee_ids;
+	};
+
 	struct task_type_entry
 	{
 		long long   id{0};

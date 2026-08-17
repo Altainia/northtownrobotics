@@ -51,6 +51,31 @@ namespace tasks
 		long long create_task(const create_fields& fields, long long actor_id);
 		bool      set_archived(long long id, bool archived, long long actor_id);
 
+		// Both writes are conditional on `expected_version` — the version the
+		// caller was looking at when they decided. If the row has moved on,
+		// nothing is written and task_error::stale comes back; the caller
+		// shows the truth (via current_state) rather than overwriting it.
+		//
+		// Both take BEGIN IMMEDIATE before their read, so read-compare-write
+		// is atomic. Both refuse with nested_transaction if the caller
+		// already holds one: acting anyway would run the guard unprotected.
+		std::expected<task_entry, task_error> update_task(long long            id,
+		                                                  const update_fields& fields,
+		                                                  int                  expected_version,
+		                                                  long long            actor_id);
+
+		// target_index is the position within the destination column, 0-based
+		// and clamped. The column is renumbered inside this transaction.
+		std::expected<task_entry, task_error> move_task(long long id,
+		                                                status    new_status,
+		                                                int       target_index,
+		                                                int       expected_version,
+		                                                long long actor_id);
+
+		// The row as it stands now — what a refused caller shows instead of
+		// their stale copy.
+		std::optional<task_entry> current_state(long long id) { return find_task(id); }
+
 		int schema_version();
 
 		// Transaction-mode inspection, for tests: whether a transaction opened
@@ -71,5 +96,13 @@ namespace tasks
 		long long  record_event_locked(long long          task_id,
 		                               long long          actor_id,
 		                               const std::string& event_type);
+
+		// Renumbers `column` to 0,1,2,... in its current order, having first
+		// placed `moved_id` at `target_index`. Assumes a transaction.
+		void renumber_column_locked(status column, long long moved_id, int target_index);
+
+		// Appends a field_change row per differing field. Assumes a transaction.
+		void record_changes_locked(long long                                  event_id,
+		                           const std::vector<field_change_entry>&      changes);
 	};
 } // namespace tasks

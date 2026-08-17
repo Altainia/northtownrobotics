@@ -2,6 +2,7 @@
 
 #include <Wt/Dbo/Transaction.h>
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <utility>
@@ -193,6 +194,213 @@ namespace tasks
 		}
 		t.commit();
 		return out;
+	}
+
+	namespace
+	{
+		std::string date_text(const Wt::WDate& d)
+		{
+			return d.isValid() ? d.toString("yyyy-MM-dd").toUTF8() : "";
+		}
+
+		std::string ids_text(const std::vector<long long>& ids)
+		{
+			std::string out;
+			for(const auto id: ids)
+			{
+				if(!out.empty())
+				{
+					out += ",";
+				}
+				out += std::to_string(id);
+			}
+			return out;
+		}
+	} // namespace
+
+	void task_db::record_changes_locked(long long                              event_id,
+	                                    const std::vector<field_change_entry>& changes)
+	{
+		for(const auto& c: changes)
+		{
+			auto row        = std::make_unique<task_field_change_record>();
+			row->event_id   = event_id;
+			row->field_name = c.field_name;
+			row->old_value  = c.old_value;
+			row->new_value  = c.new_value;
+			m_dbo.add(std::move(row));
+		}
+	}
+
+	void task_db::renumber_column_locked(status column, long long moved_id, int target_index)
+	{
+		auto rows = m_dbo.find<task_record>()
+		              .where("status = ?")
+		              .bind(std::string{to_string(column)})
+		              .orderBy("sort_order, id")
+		              .resultList();
+
+		std::vector<Wt::Dbo::ptr<task_record>> ordered;
+		for(const auto& row: rows)
+		{
+			if(row.id() != moved_id)
+			{
+				ordered.push_back(row);
+			}
+		}
+
+		auto moved = m_dbo.find<task_record>().where("id = ?").bind(moved_id).resultValue();
+
+		// Clamp rather than reject. An out-of-range index means the caller's
+		// board was stale about the column's length, which is the ordinary
+		// case on a shared board and not worth refusing a move over.
+		const int clamped =
+		  std::max(0, std::min(target_index, static_cast<int>(ordered.size())));
+		ordered.insert(ordered.begin() + clamped, moved);
+
+		int next = 0;
+		for(auto& row: ordered)
+		{
+			row.modify()->sort_order = next++;
+		}
+	}
+
+	std::expected<task_entry, task_error> task_db::update_task(long long            id,
+	                                                           const update_fields& fields,
+	                                                           int                  expected_version,
+	                                                           long long            actor_id)
+	{
+		// The write lock must be taken before the version read, not after —
+		// see db::immediate_sqlite3. If a caller already holds a transaction
+		// we cannot take it first, so we do not act at all.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		if(row.version() != expected_version)
+		{
+			// Nothing is written. The transaction rolls back when `t` goes out
+			// of scope without commit().
+			return std::unexpected{task_error::stale};
+		}
+
+		const auto before = entry_from_locked(row);
+
+		std::vector<field_change_entry> changes;
+		const auto note = [&changes](const char* name, std::string old_v, std::string new_v) {
+			if(old_v != new_v)
+			{
+				changes.push_back(field_change_entry{name, std::move(old_v), std::move(new_v)});
+			}
+		};
+		note("title", before.title, fields.title);
+		note("description", before.description, fields.description);
+		note("type_id", std::to_string(before.type_id), std::to_string(fields.type_id));
+		note("start_date", date_text(before.start_date), date_text(fields.start_date));
+		note("end_date", date_text(before.end_date), date_text(fields.end_date));
+		note("assignees", ids_text(before.assignee_ids), ids_text(fields.assignee_ids));
+
+		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy with
+		// operator->, not a raw pointer — `auto`, not `auto*`.
+		auto mutable_row         = row.modify();
+		mutable_row->title       = fields.title;
+		mutable_row->description = fields.description;
+		mutable_row->type_id     = fields.type_id;
+		mutable_row->start_date  = fields.start_date;
+		mutable_row->end_date    = fields.end_date;
+
+		// Assignments are replaced wholesale rather than diffed: the set is
+		// small and a partial diff has more ways to be wrong than to be right.
+		auto existing = m_dbo.find<task_assignee_record>().where("task_id = ?").bind(id).resultList();
+		for(auto link: existing)
+		{
+			link.remove();
+		}
+		for(const auto user_id: fields.assignee_ids)
+		{
+			auto link     = std::make_unique<task_assignee_record>();
+			link->task_id = id;
+			link->user_id = user_id;
+			m_dbo.add(std::move(link));
+		}
+
+		if(!changes.empty())
+		{
+			record_changes_locked(record_event_locked(id, actor_id, "edited"), changes);
+		}
+
+		// Read the row back while the transaction (and hence the assignee
+		// query inside entry_from_locked) is still open. Its version field is
+		// NOT yet the post-write value — see below — so it gets patched once
+		// that is known.
+		m_dbo.flush();
+		auto after = entry_from_locked(row);
+
+		t.commit();
+
+		// Wt::Dbo bumps a dbo's in-memory version from
+		// Transaction::Impl::commit()'s post-commit transactionDone(true)
+		// callback, not at flush() (which only writes the row) and not at
+		// the point entry_from_locked() ran above. row.version() is a plain
+		// field read, not a query, so this needs no transaction of its own —
+		// unlike the assignee lookup, which already happened before commit.
+		after.version = row.version();
+		return after;
+	}
+
+	std::expected<task_entry, task_error> task_db::move_task(long long id,
+	                                                          status    new_status,
+	                                                          int       target_index,
+	                                                          int       expected_version,
+	                                                          long long actor_id)
+	{
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		if(row.version() != expected_version)
+		{
+			return std::unexpected{task_error::stale};
+		}
+
+		const std::string old_status = row->status_name;
+		const std::string new_name{to_string(new_status)};
+
+		row.modify()->status_name = new_name;
+		renumber_column_locked(new_status, id, target_index);
+
+		// The event is recorded even when the column is unchanged (a reorder
+		// within one column is still a move someone may need to account for).
+		const auto event_id = record_event_locked(id, actor_id, "moved");
+		if(old_status != new_name)
+		{
+			record_changes_locked(event_id, {field_change_entry{"status", old_status, new_name}});
+		}
+
+		m_dbo.flush();
+		auto after = entry_from_locked(row);
+
+		t.commit();
+
+		// See the matching comment in update_task: row.version() only
+		// reflects the post-write value once the transaction that saved it
+		// has committed, and reading it needs no transaction of its own.
+		after.version = row.version();
+		return after;
 	}
 
 	// Implemented in Task 4.
