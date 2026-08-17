@@ -727,7 +727,26 @@ namespace admin
 			}
 
 			m_document = std::move(loaded.document);
-			announce(confirm());
+			// The write itself succeeded either way — result.ok is true here
+			// regardless of rescan_incomplete — but a rescan that came back
+			// incomplete means the derived database (what the live site
+			// actually reads) was not confirmed reconciled against what was
+			// just written. The per-action confirmation (confirm()) claims
+			// more than that, so it is replaced rather than shown alongside
+			// a caveat: a coach reading "Saved the alt text..." right next
+			// to "may not appear until restarted" would reasonably wonder
+			// which one to believe. build() still runs — the write is real,
+			// and this screen's own list re-reads the manifest file
+			// directly, not the derived database, so it stays accurate.
+			if(result.rescan_incomplete)
+			{
+				report("Saved, but the site's own copy could not be refreshed, so it may not appear there until "
+				       "the server is restarted.");
+			}
+			else
+			{
+				announce(confirm());
+			}
 			build();
 		}
 	} // namespace
@@ -921,6 +940,20 @@ namespace admin
 				joined += error + " ";
 			}
 			return joined;
+		}
+
+		if(result.rescan_incomplete)
+		{
+			// Both the image file and the manifest entry are written and
+			// real — ok is true — but save()'s own rescan could not confirm
+			// the derived database (what the live site actually reads) was
+			// reconciled against them. Returned through the same non-empty-
+			// string channel as a refusal, which is milder than this
+			// deserves (nothing was actually refused) but keeps the message
+			// visible to the coach rather than silently announcing success
+			// handle_uploaded() cannot yet back up.
+			return "Saved, but the site's own copy could not be refreshed, so it may not appear there until the "
+			       "server is restarted.";
 		}
 
 		return {};

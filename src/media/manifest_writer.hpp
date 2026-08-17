@@ -38,6 +38,22 @@ namespace media
 		bool                     unreadable_on_disk{false};
 		std::vector<std::string> errors;
 		scan_result              rescan;
+		// True when the write itself succeeded (ok is ALSO true when this is
+		// true — the manifest on disk really does say what the caller asked
+		// for) but the rescan that follows came back with
+		// rescan.reconciliation_skipped: the file this save just wrote failed
+		// scan()'s own validate_manifest, moments after this same save's
+		// in-memory and round-trip checks both passed it. That gap is real,
+		// not a bug to paper over — asset validation checks
+		// std::filesystem::exists() on media/img/, which a concurrent
+		// hand-edit or cleanup can change in the window between the write and
+		// the rescan (see manifest_writer.cpp's save() for the exact
+		// sequence). A caller that treats ok=true alone as "the site now
+		// matches" is wrong when this is also true: the derived database was
+		// NOT reconciled against what was just written, so a takedown's
+		// "gone from the site" claim does not hold until the next successful
+		// rescan (a server restart, or another save).
+		bool rescan_incomplete{false};
 		// Empty when there was nothing to back up.
 		std::filesystem::path backup;
 	};
@@ -57,6 +73,12 @@ namespace media
 	{
 	public:
 		manifest_writer(media_db& db, std::filesystem::path media_dir);
+
+		// Declared because after_write_before_rescan() below is virtual: this
+		// class is not otherwise used polymorphically in production, but a
+		// class with a virtual function should not have a non-virtual
+		// destructor sitting there as a trap for whoever adds the next one.
+		virtual ~manifest_writer() = default;
 
 		manifest_writer(const manifest_writer&)            = delete;
 		manifest_writer& operator=(const manifest_writer&) = delete;
@@ -82,7 +104,14 @@ namespace media
 		//      rename over the target. A crash mid-write leaves the old
 		//      manifest, never a truncated one.
 		//   6. Re-scan, so the derived database and the editor agree before the
-		//      screen redraws.
+		//      screen redraws. The write from step 5 already happened by
+		//      this point and is never undone — if THIS step's own
+		//      validate_manifest disagrees with what steps 2/3 above already
+		//      accepted (media/img/ changed in the narrow window between the
+		//      write and this rescan), ok comes back true — the write is a
+		//      fact — but so does rescan_incomplete, and the caller must
+		//      treat that as "written, not yet reflected on the site" rather
+		//      than as an ordinary success.
 		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text);
 
 		// Every file in backups/, removed; returns how many.
@@ -114,6 +143,19 @@ namespace media
 
 		std::filesystem::path backups_dir() const;
 		std::filesystem::path manifest_path() const;
+
+	protected:
+		// Test-only seam. save() calls this after the manifest is durably on
+		// disk (step 4) and before the rescan that re-validates it (step 5).
+		// Production code never overrides it — the default implementation
+		// does nothing, and save()'s own behaviour does not depend on this
+		// existing. It exists so a test can DETERMINISTICALLY reproduce "a
+		// concurrent hand-edit or cleanup touched media/img/ in the exact
+		// window between the write and the rescan" (see save_result's
+		// rescan_incomplete) — the real cause, not a fabricated one — by
+		// overriding this in a small test-only subclass, rather than racing
+		// a genuine thread against this synchronous, single-threaded call.
+		virtual void after_write_before_rescan() {}
 
 	private:
 		media_db&             m_db;

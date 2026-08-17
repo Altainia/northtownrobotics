@@ -504,3 +504,103 @@ TEST_CASE("backups_dir_is_empty reports false when a backup is left behind", "[m
 	// from "there was nothing more to remove".
 	CHECK_FALSE(fixture.writer.backups_dir_is_empty());
 }
+
+namespace
+{
+	// Overrides manifest_writer's protected test-only seam (see its
+	// declaration) to delete a file at the exact point save() calls it:
+	// after the manifest is durably on disk, before the rescan that
+	// re-validates it. This is what lets the test below reproduce "the
+	// write succeeded, but the rescan came back with an asset file
+	// missing" DETERMINISTICALLY — the same outcome a concurrent hand-edit
+	// or cleanup touching media/img/ in that exact window would produce —
+	// without racing a real background thread against this synchronous,
+	// single-threaded call.
+	struct writer_with_delete_hook: media::manifest_writer
+	{
+		std::filesystem::path to_delete_before_rescan;
+
+		using media::manifest_writer::manifest_writer;
+
+		void after_write_before_rescan() override
+		{
+			if(!to_delete_before_rescan.empty())
+			{
+				std::error_code ec;
+				std::filesystem::remove(to_delete_before_rescan, ec);
+			}
+		}
+	};
+} // namespace
+
+TEST_CASE("a save reports an incomplete rescan instead of throwing, and does not lose the write",
+          "[manifest_writer]")
+{
+	// CRITICAL 2 from the re-review: an earlier version of this code threw
+	// std::logic_error when the rescan disagreed with save()'s own
+	// validation, on the theory that the two could never actually diverge.
+	// They can — asset validation calls std::filesystem::exists() on
+	// media/img/, and nothing holds that directory locked between save()'s
+	// checks and its rescan a moment later — and the throw was reachable in
+	// production: a background writer repeatedly removing and recreating
+	// one referenced image tripped it after eleven ordinary saves. It
+	// escaped uncaught to WebSession, which killed the session and served a
+	// 500 — and because the throw happened AFTER the write, a takedown
+	// using this path would have ended with the person removed from the
+	// manifest, still live on the site (the rescan that would have pruned
+	// them never completed), every backup intact (purge_backups() never
+	// ran), and no message at all.
+	const auto root = std::filesystem::temp_directory_path() /
+	                  ("writer-rescan-incomplete-" + std::to_string(::getpid()));
+	std::error_code ec;
+	std::filesystem::remove_all(root, ec);
+	std::filesystem::create_directories(root / "img");
+
+	struct cleanup_guard
+	{
+		std::filesystem::path path;
+		~cleanup_guard()
+		{
+			std::error_code cleanup_ec;
+			std::filesystem::remove_all(path, cleanup_ec);
+		}
+	} cleanup{root};
+
+	media_db                 db{(root / "northtown.db").string()};
+	writer_with_delete_hook  writer{db, root};
+
+	const auto image_path = root / "img" / "logo.png";
+	{
+		std::ofstream out{image_path, std::ios::binary};
+		out << "a real file";
+	}
+
+	media::manifest_document document;
+	asset_entry              asset;
+	asset.key      = "logo.site";
+	asset.path     = "img/logo.png";
+	asset.alt_text = "The team logo";
+	document.assets.push_back(asset);
+
+	const auto loaded = writer.load();
+	REQUIRE(loaded.on_disk_text.empty());
+
+	// The file exists at every check save() runs before writing — the
+	// candidate validates, the round trip validates — so the write itself
+	// goes through. It vanishes only in the hook, at the exact point
+	// between the write and the rescan.
+	writer.to_delete_before_rescan = image_path;
+
+	const auto result = writer.save(document, loaded.on_disk_text);
+
+	// The write is a fact: ok is true, and the manifest on disk really
+	// does name this asset. Nothing was lost or silently reverted.
+	CHECK(result.ok);
+	CHECK(result.rescan.reconciliation_skipped);
+	CHECK(result.rescan_incomplete);
+
+	std::ifstream     in{root / "manifest.json"};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str().find("logo.site") != std::string::npos);
+}

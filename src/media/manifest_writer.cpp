@@ -9,7 +9,6 @@
 #include <ctime>
 #include <fstream>
 #include <sstream>
-#include <stdexcept>
 #include <system_error>
 #include <utility>
 
@@ -347,28 +346,40 @@ namespace media
 		// 5. Re-scan, so the derived database and the editor agree before the
 		// screen redraws. This is what makes a takedown take effect without a
 		// restart.
+		//
+		// A no-op in production; see the declaration for why this exists.
+		after_write_before_rescan();
 		result.rescan = scan(m_db, m_media_dir);
 
-		// INVARIANT: the text just written passed validate_manifest twice
-		// above — once against the in-memory candidate, once against the
-		// round trip through serialise_manifest/parse_manifest — so this
-		// rescan of the very file this call just wrote must never come back
-		// with reconciliation_skipped. That only happens when scan()'s own
-		// parse+validate rejects something save() already accepted, which
-		// means the two have quietly diverged. Nothing else guards this, and
-		// it matters more than it looks: every "gone from the site" claim a
-		// caller makes after ok=true — delete_staff/delete_alumni's takedown
-		// wording among them — rests on the rescan having actually pruned
-		// what the write removed. Refusing loudly here, the same way
-		// revision_db::record refuses a call from inside an existing
-		// transaction, is safer than silently returning ok=true on a
-		// takedown that did not take.
-		if(result.rescan.reconciliation_skipped)
-		{
-			throw std::logic_error{
-			  "manifest_writer::save: the rescan of a manifest this save just validated and wrote came back "
-			  "with reconciliation skipped — validate_manifest and scan()'s own validation have diverged"};
-		}
+		// The text just written passed validate_manifest twice above — once
+		// against the in-memory candidate, once against the round trip
+		// through serialise_manifest/parse_manifest — so in the overwhelming
+		// common case this rescan of the very file just written comes back
+		// clean too. But it is NOT an invariant: asset validation calls
+		// std::filesystem::exists() on media/img/, and nothing holds a lock
+		// on that directory between the checks above and this rescan a
+		// moment later — a concurrent hand-edit removing an image, or an
+		// operator cleaning up a stray file, lands in that exact window and
+		// this rescan's OWN validate_manifest call disagrees with what steps
+		// 2/3 already accepted. That is reachable in production, not merely
+		// hypothetical: it was reproduced by having a background writer
+		// remove and recreate one referenced image repeatedly, which tripped
+		// this after eleven ordinary saves.
+		//
+		// The write already happened (step 4, above, unconditionally) and is
+		// never undone here — undoing it would mean silently reverting a
+		// save the caller was told succeeded. So this is reported, not
+		// thrown: an uncaught exception from inside a Wt event handler is
+		// caught only by main.cpp's top-level handler and surfaces as a
+		// generic 500, exactly the "not fail closed, fail crash" outcome
+		// backups_dir_is_empty()'s own comment above warns against — and
+		// unlike that comment's case, throwing here would happen AFTER the
+		// write, so the 500 would hide a takedown that took effect in the
+		// manifest but never reached the derived database, with no message
+		// and no chance for the caller to skip anything that depends on
+		// reconciliation having actually run (people_editor's
+		// purge_backups(), for one).
+		result.rescan_incomplete = result.rescan.reconciliation_skipped;
 
 		result.ok = true;
 		return result;

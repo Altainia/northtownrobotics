@@ -193,14 +193,17 @@ an image — not a per-row Upload button:
   the phone. `docs/known-issues.md` has the detail.
 - **Uploading needs JavaScript.** It's the one admin flow that does, and the screen says so
   (`#upload-nojs`) with the manual alternative: drop the file in `media/img/` and add the
-  matching line to `media/manifest.json` by hand — the next restart's scan picks it up like any
-  other manifest change.
+  matching line to `media/manifest.json` by hand — the site only re-reads the manifest when it
+  restarts, or the next time something is saved through `/admin/media` or `/admin/media/people`,
+  so a hand edit will not show up until one of those happens.
 
 ### `media/manifest.json` — the CMS and hand-editing coexist
 
 Editing `media/manifest.json` by hand still works exactly as described
-[above](#media-is-not-in-this-repository): the next restart's scan reconciles the database
-against whatever the file says. The CMS does not disable that.
+[above](#media-is-not-in-this-repository): a restart's scan reconciles the database against
+whatever the file says, and so does the rescan every successful save from `/admin/media` or
+`/admin/media/people` runs — a hand edit does not need a restart to take effect, only one of
+those two triggers. The CMS does not disable hand-editing.
 
 What the CMS adds is a guard, not a lock: every save from `/admin/media` or
 `/admin/media/people` re-reads the manifest file first and compares it, whole-file, against

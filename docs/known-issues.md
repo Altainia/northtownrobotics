@@ -292,6 +292,23 @@ regardless of whether a conflict was detected**: every successful save re-emits 
 document through the writer's own pretty-printer, with its own key order, so a hand edit's
 formatting survives only until the next time anyone saves through the CMS.
 
+**That whole-file guard does not catch a concurrent edit to a field you are not looking at, on
+either tier-2 editor screen.** `manifest_writer::save()`'s conflict check compares the file
+against `expected_on_disk_text` — but `people_editor`'s and `media_editor`'s `apply()` both
+reload the manifest fresh at the START of every click and hand that same-instant read straight
+back as `expected_on_disk_text`, moments before `save()` re-reads and compares it again. The two
+reads are microseconds apart, so the comparison almost never disagrees — which defeats the guard
+for the exact case a coach would expect it to catch. Concretely: another admin corrects a staff
+member's email; this coach, with that person's row already open, edits only the role and saves.
+The mutate lambda writes every field of that row back from this coach's own (now-stale) form
+controls, including the email field neither this coach nor this click ever touched, silently
+reverting the other admin's correction — and reports "Saved.", as if nothing were lost. The same
+shape exists on `media_editor`'s asset rows (alt text and credit are both written back
+unconditionally the same way). Catching this needs a PER-ROW baseline — what did this specific
+row look like when this screen last rendered it, not what does the whole file look like right
+now — which is a real design change, not a one-line fix, so it is recorded here rather than
+patched.
+
 **SVG is servable but not uploadable, on purpose.** `media::sniff()` recognises only JPEG and
 PNG magic bytes; there is no `strip_svg`. Stripping metadata from SVG means parsing untrusted
 XML, and an XML sanitiser standing between untrusted input and a script vector is a well-known
@@ -340,7 +357,16 @@ collision check and metadata stripping are client-triggered. They aren't; both a
 server-side C++ inside `accept_upload`.** With JavaScript disabled, `WFileUpload`'s fallback
 (`WFileUpload.C:184`'s `setFormObject(!fileUploadTarget_)`) still posts the control as part of
 the ordinary form submit, `uploaded()` still fires, and `accept_upload` still runs — the server
-demonstrably receives the key and the file. What actually happens is that the upload is refused
+demonstrably receives the key and the file, observed two ways rather than assumed: the file,
+because the refusal is `accept_upload`'s own "Give the image a key…" and not
+`handle_uploaded()`'s earlier `file_upload->empty()` guard, which is the only thing standing
+between an unspooled upload and that later check ever running at all; the key, because under
+non-Ajax rendering `WFileUpload` renders a bare `<input>` inside the page's single outer `<form>`
+rather than wrapping it in a nested `<form>` of its own the way the Ajax iframe path does (see
+`file_group`'s comment in `media_editor.cpp` for the same distinction), so one ordinary browser
+submit carries the key and alt fields in the same POST body as the file — there is no separate
+request for the file that could deliver it without the rest of the form. What actually happens is
+that the upload is refused
 with "Give the image a key…", even though the coach supplied one, and a second attempt renders a
 blank page. Why the key is lost across the non-Ajax post is not established — this is recorded
 as what happens, not why, until someone traces it further. `/admin/media` says as much as is

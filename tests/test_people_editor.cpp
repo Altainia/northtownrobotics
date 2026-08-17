@@ -133,6 +133,48 @@ namespace
 		return document;
 	}
 
+	// Two alumni sharing a (name, grad_year) identity, plus one that doesn't.
+	// validate_manifest has no duplicate rule for alumni (unlike staff), so
+	// this document saves and scans cleanly on its own — the ambiguity is
+	// only a problem for alumni_matches() to catch, which is exactly what
+	// the tests below exercise. Modelled on the reproduction that found
+	// this: two people who share a name and a graduation year are not an
+	// edge case here, they are the natural result of the only way this
+	// screen lets a coach add an alumnus — there is no "Add alumni"
+	// control, so a new entry starts life as a hand-edited copy of an
+	// existing row in media/manifest.json, and a half-edited copy (name and
+	// year copied, note not yet changed) IS a duplicate identity.
+	media::manifest_document with_duplicate_alumni_identity()
+	{
+		media::manifest_document document;
+
+		alumni_entry jane_a;
+		jane_a.name      = "Jane Doe";
+		jane_a.grad_year = 2019;
+		jane_a.team_role = "Driver";
+		jane_a.note      = "Jane A's note";
+		jane_a.published = true;
+		document.alumni.push_back(jane_a);
+
+		alumni_entry jane_b;
+		jane_b.name      = "Jane Doe";
+		jane_b.grad_year = 2019;
+		jane_b.team_role = "Driver";
+		jane_b.note      = "Jane B's note";
+		jane_b.published = true;
+		document.alumni.push_back(jane_b);
+
+		alumni_entry bob;
+		bob.name      = "Bob Other";
+		bob.grad_year = 2020;
+		bob.team_role = "Programmer";
+		bob.note      = "Bob's note";
+		bob.published = true;
+		document.alumni.push_back(bob);
+
+		return document;
+	}
+
 	int count_files(const std::filesystem::path& directory)
 	{
 		if(!std::filesystem::exists(directory))
@@ -591,4 +633,133 @@ TEST_CASE("a save whose identity still matches the freshly reloaded row still su
 
 	const auto summary = text_of(*widget, "people-editor-summary");
 	CHECK(summary.empty());
+}
+
+// The three tests below pin the second CRITICAL finding from the re-review:
+// staff_matches()/alumni_matches() checking identity ONLY at the captured
+// index — the first wave's fix — is not enough, because validate_manifest
+// has no duplicate rule for alumni. Two alumni sharing (name, grad_year)
+// save and scan cleanly, and a check that only asks "does the row AT THIS
+// INDEX carry this identity" cannot tell the two apart: after a concurrent
+// edit removes one of them, the survivor slides into the vacated index and
+// matches the captured identity by coincidence, not because it is the same
+// row. All three fail against a version of staff_matches()/alumni_matches()
+// that checks only `fresh` (the reloaded document) and not also `rendered`
+// (m_document, this screen's own snapshot) for uniqueness.
+
+TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a delete onto the wrong graduate",
+          "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-delete"};
+	const auto     seeded = with_duplicate_alumni_identity();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Jane A — "the first" of the two duplicates — removed out of band.
+	// This second save is also what leaves a real backup behind: the first
+	// seed above had no prior on-disk manifest to back up.
+	auto without_jane_a = seeded;
+	without_jane_a.alumni.erase(without_jane_a.alumni.begin());
+	REQUIRE(fixture.seed_manifest(without_jane_a).ok);
+	const auto backups_before = count_files(fixture.manifest.backups_dir());
+	REQUIRE(backups_before >= 1);
+
+	// "Alumni row 1" as this screen still shows it: index 0, captured with
+	// Jane A's identity — which is ALSO Jane B's identity. In the freshly
+	// reloaded (2-entry) document, index 0 now belongs to Jane B.
+	click(*widget, "alumni-delete-0");
+
+	const auto reloaded = fixture.manifest.load();
+	// Nobody removed: Jane B and Bob, the two people the out-of-band edit
+	// left behind, are both still there — Jane B specifically, not
+	// silently deleted in Jane A's place.
+	REQUIRE(reloaded.document.alumni.size() == 2);
+	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
+	CHECK(reloaded.document.alumni[1].name == "Bob Other");
+
+	// The point of the fix: a refused delete must never purge.
+	CHECK(count_files(fixture.manifest.backups_dir()) == backups_before);
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("no longer listed") != std::string::npos);
+}
+
+TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wrong graduate's note on save",
+          "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-save"};
+	const auto     seeded = with_duplicate_alumni_identity();
+	REQUIRE(fixture.seed_manifest(seeded).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	auto without_jane_a = seeded;
+	without_jane_a.alumni.erase(without_jane_a.alumni.begin());
+	REQUIRE(fixture.seed_manifest(without_jane_a).ok);
+
+	// "Alumni row 1" as this screen still shows it: index 0, captured with
+	// Jane A's (== Jane B's) identity. In the freshly reloaded document,
+	// index 0 now belongs to Jane B.
+	type_into(*widget, "alumni-note-0", "A note meant for Jane A");
+	click(*widget, "alumni-save-0");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.alumni.size() == 2);
+	// Jane B's own record is untouched — not silently overwritten with a
+	// note meant for a different person who happens to share her name and
+	// graduation year.
+	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[0].note == "Jane B's note");
+
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.find("no longer listed") != std::string::npos);
+}
+
+TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists elsewhere in the document",
+          "[people_editor]")
+{
+	// The uniqueness guard must not simply refuse the whole screen because
+	// SOME row somewhere is ambiguous: Bob's identity is unique even
+	// alongside the two Janes, and deleting him has to keep working — no
+	// concurrent edit at all here, just the duplicate the document already
+	// contains.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-duplicate-identity-unambiguous-still-works"};
+	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "alumni-delete-2");
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.alumni.size() == 2);
+	// Both Janes — the ambiguous pair this click never touched — survive
+	// untouched.
+	CHECK(reloaded.document.alumni[0].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[0].note == "Jane A's note");
+	CHECK(reloaded.document.alumni[1].name == "Jane Doe");
+	CHECK(reloaded.document.alumni[1].note == "Jane B's note");
+
+	// A real success, not a refusal: the summary stays empty and the live
+	// region announces the takedown.
+	const auto summary = text_of(*widget, "people-editor-summary");
+	CHECK(summary.empty());
+	const auto live = text_of(*widget, "people-editor-live");
+	CHECK(live.find("Removed") != std::string::npos);
 }

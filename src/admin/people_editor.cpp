@@ -29,12 +29,20 @@ namespace admin
 		// always mutates. Every write path below therefore also captures the
 		// row's IDENTITY at render time — (name, role) for staff, (name,
 		// grad_year) for alumni, the same pairs media_scanner.cpp already
-		// treats as reconciliation identities — and staff_matches()/
-		// alumni_matches() below verify it against the freshly reloaded
-		// document before anything is mutated. See people_editor.hpp for why
-		// this is one of the rules the header lists. This screen also has a
-		// takedown that purges every manifest backup rather than saving one
-		// row, and no revision history recorded on any path.
+		// treats as reconciliation identities. staff_matches()/alumni_matches()
+		// below verify it, and refuse whenever it is not UNIQUE as well as
+		// present — validate_manifest refuses a duplicate (name, role) for
+		// staff but has no equivalent rule for alumni, and even the staff rule
+		// does not stop a document already on disk with two matching rows from
+		// being handed to this screen. A duplicate identity is not exotic: with
+		// no "Add alumni" control on this screen, alumni are added by
+		// hand-editing media/manifest.json, and copying an existing row before
+		// editing it is the natural way to do that — a half-edited copy IS a
+		// duplicate identity, if only for as long as it takes to fix the copied
+		// field. See people_editor.hpp for why this is one of the rules the
+		// header lists. This screen also has a takedown that purges every
+		// manifest backup rather than saving one row, and no revision history
+		// recorded on any path.
 		class people_editor_screen: public admin_shell
 		{
 		public:
@@ -63,21 +71,32 @@ namespace admin
 			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year);
 
 			// The same load-mutate-save-report sequence as
-			// media_editor_screen::apply, with one addition: it reports
-			// whether the save actually happened. delete_staff/delete_alumni
-			// need that to know it is safe to purge backups — purging before
-			// a save that then failed would discard the rollback for a save
+			// media_editor_screen::apply, with two additions: it reports
+			// whether the save actually happened, and whether the save's own
+			// rescan came back incomplete. delete_staff/delete_alumni need
+			// `saved` to know it is safe to purge backups — purging before a
+			// save that then failed would discard the rollback for a save
 			// that never took, which is the worst outcome: the person is
 			// still on the site AND the history that could have restored the
-			// previous state is gone.
+			// previous state is gone. They need `rescan_incomplete` for the
+			// same reason: manifest_writer::save() can write successfully and
+			// still have its OWN rescan come back not fully reconciled (see
+			// save_result::rescan_incomplete) — purging in that case would be
+			// just as premature, because "gone from the site" is not yet true.
 			//
 			// `mutate` returns false when it found nothing to do — the row
 			// being edited was removed by someone else between this screen's
 			// render and this click — and is responsible for calling
 			// report() itself before returning false, so the message names
 			// the actual reason.
+			struct apply_outcome
+			{
+				bool saved{false};
+				bool rescan_incomplete{false};
+			};
+
 			template<class Mutate, class Confirm>
-			bool apply(Mutate mutate, Confirm confirm);
+			apply_outcome apply(Mutate mutate, Confirm confirm);
 
 			void report(const std::string& message);
 			void announce(const std::string& message);
@@ -103,29 +122,80 @@ namespace admin
 		};
 
 		// A row's identity, captured when a screen is built and checked again
-		// against the freshly reloaded document before that row is mutated.
-		// Neither pair is unique in general (two coaches can share a name and
-		// role; the manifest has no constraint stopping it) — but that is the
-		// same bound media_scanner.cpp already accepts for these exact pairs as
-		// reconciliation identities, and it only matters here as a false
-		// negative: a coincidental collision at worst refuses a save/delete
-		// that would have been safe, never mutates the wrong row silently. An
-		// out-of-range index is also "no match" here, not "already done" —
-		// unlike media_editor's key-addressed rows, an index cannot tell an
+		// before that row is mutated. Measured, not assumed, to matter: an
+		// earlier version of this check compared only the FRESHLY RELOADED
+		// document at the captured index, and was reproduced misdirecting a
+		// delete onto the wrong alumni row when two rows shared (name,
+		// grad_year) — validate_manifest has no duplicate rule for alumni (only
+		// for staff), so two rows sharing an identity save and scan cleanly,
+		// and the row that ends up sitting at the captured index after a
+		// concurrent edit removes its duplicate neighbour matches the captured
+		// identity by coincidence, not because it is the same row.
+		//
+		// So this checks identity in TWO documents, not one: `rendered` is
+		// m_document, the snapshot this screen was actually built from (and
+		// therefore what its buttons' captured identities came from); `fresh`
+		// is what apply() just reloaded. The row at `index` in `fresh` must
+		// carry the identity, AND the identity must be unique in `rendered`
+		// (this screen never had grounds to tell two on-screen rows sharing an
+		// identity apart, independent of anything that happens afterward), AND
+		// the identity must be unique in `fresh` (a duplicate introduced or
+		// left behind by a concurrent edit is exactly as unsafe to bind to as
+		// one that was already there). Any of those failing refuses — an
+		// out-of-range index, a mismatch, or an ambiguous identity all read the
+		// same to the coach: "no longer listed the way this screen showed it".
+		// Unlike media_editor's key-addressed rows, an index cannot tell an
 		// already-deleted row apart from a different row that now sits where
-		// this one used to.
-		bool staff_matches(const media::manifest_document& document, std::size_t index, const std::string& name,
-		                   const std::string& role)
+		// this one used to, which is why out-of-range is refused rather than
+		// treated as already done.
+		std::size_t staff_identity_count(const media::manifest_document& document, const std::string& name,
+		                                 const std::string& role)
 		{
-			return index < document.staff.size() && document.staff[index].name == name &&
-			       document.staff[index].role == role;
+			std::size_t count = 0;
+			for(const auto& person: document.staff)
+			{
+				if(person.name == name && person.role == role)
+				{
+					++count;
+				}
+			}
+			return count;
 		}
 
-		bool alumni_matches(const media::manifest_document& document, std::size_t index, const std::string& name,
-		                    int grad_year)
+		std::size_t alumni_identity_count(const media::manifest_document& document, const std::string& name,
+		                                  int grad_year)
 		{
-			return index < document.alumni.size() && document.alumni[index].name == name &&
-			       document.alumni[index].grad_year == grad_year;
+			std::size_t count = 0;
+			for(const auto& person: document.alumni)
+			{
+				if(person.name == name && person.grad_year == grad_year)
+				{
+					++count;
+				}
+			}
+			return count;
+		}
+
+		bool staff_matches(const media::manifest_document& rendered, const media::manifest_document& fresh,
+		                   std::size_t index, const std::string& name, const std::string& role)
+		{
+			if(index >= fresh.staff.size() || fresh.staff[index].name != name || fresh.staff[index].role != role)
+			{
+				return false;
+			}
+			return staff_identity_count(rendered, name, role) == 1 && staff_identity_count(fresh, name, role) == 1;
+		}
+
+		bool alumni_matches(const media::manifest_document& rendered, const media::manifest_document& fresh,
+		                    std::size_t index, const std::string& name, int grad_year)
+		{
+			if(index >= fresh.alumni.size() || fresh.alumni[index].name != name ||
+			   fresh.alumni[index].grad_year != grad_year)
+			{
+				return false;
+			}
+			return alumni_identity_count(rendered, name, grad_year) == 1 &&
+			       alumni_identity_count(fresh, name, grad_year) == 1;
 		}
 
 		// Shared by save_staff/set_staff_published/delete_staff and their
@@ -424,7 +494,7 @@ namespace admin
 			  [this, index, identity_name, identity_role, name, role, email,
 			   ordinal_text](media::manifest_document& document) -> bool
 			  {
-				  if(!staff_matches(document, index, identity_name, identity_role))
+				  if(!staff_matches(m_document, document, index, identity_name, identity_role))
 				  {
 					  // Someone else's edit moved or removed this row between this
 					  // screen's render and this click — checked by identity, not
@@ -450,7 +520,7 @@ namespace admin
 			apply(
 			  [this, index, identity_name, identity_role, published](media::manifest_document& document) -> bool
 			  {
-				  if(!staff_matches(document, index, identity_name, identity_role))
+				  if(!staff_matches(m_document, document, index, identity_name, identity_role))
 				  {
 					  report(identity_mismatch_message("nothing changed"));
 					  return false;
@@ -467,7 +537,7 @@ namespace admin
 
 		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role)
 		{
-			const auto saved = apply(
+			const auto outcome = apply(
 			  [this, index, identity_name, identity_role](media::manifest_document& document) -> bool
 			  {
 				  // Unlike media_editor_screen::delete_asset, a missing/mismatched
@@ -476,7 +546,7 @@ namespace admin
 				  // occupies that position, and returning true for the latter would
 				  // both delete the wrong person AND let purge_backups() run below
 				  // on a save that did not do what it claimed.
-				  if(!staff_matches(document, index, identity_name, identity_role))
+				  if(!staff_matches(m_document, document, index, identity_name, identity_role))
 				  {
 					  report(identity_mismatch_message("nothing was removed"));
 					  return false;
@@ -486,7 +556,7 @@ namespace admin
 			  },
 			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
 
-			if(!saved)
+			if(!outcome.saved)
 			{
 				// apply() has already reported why — a broken manifest (via
 				// report_needs_hand_repair) or the identity mismatch reported
@@ -494,6 +564,26 @@ namespace admin
 				// now would discard the rollback for a delete that never took,
 				// for someone who is — as far as this click can tell — still
 				// on the site.
+				return;
+			}
+
+			if(outcome.rescan_incomplete)
+			{
+				// The manifest was rewritten without this person — the write
+				// itself is a fact — but save()'s own rescan could not
+				// confirm the derived database (what the live site actually
+				// reads) was reconciled against that write. "Gone from the
+				// site" is not yet true, so purging every backup now would be
+				// exactly the premature purge apply()'s own class comment
+				// warns against: the person still live, and the rollback
+				// that could have caught it destroyed anyway. Skip it. The
+				// live region already announced "gone from ... every
+				// backup" inside apply() above — cleared here for the same
+				// reason as the incomplete-purge path below: it is no
+				// longer true, and must not sit next to a message saying so.
+				set_plain_text(m_live, "");
+				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
+				       "is not complete yet — restart the server and check the log.");
 				return;
 			}
 
@@ -543,7 +633,7 @@ namespace admin
 			  [this, index, identity_name, identity_grad_year, name, year_text, role, note,
 			   asset_key](media::manifest_document& document) -> bool
 			  {
-				  if(!alumni_matches(document, index, identity_name, identity_grad_year))
+				  if(!alumni_matches(m_document, document, index, identity_name, identity_grad_year))
 				  {
 					  report(identity_mismatch_message("nothing was saved"));
 					  return false;
@@ -565,7 +655,7 @@ namespace admin
 			apply(
 			  [this, index, identity_name, identity_grad_year, published](media::manifest_document& document) -> bool
 			  {
-				  if(!alumni_matches(document, index, identity_name, identity_grad_year))
+				  if(!alumni_matches(m_document, document, index, identity_name, identity_grad_year))
 				  {
 					  report(identity_mismatch_message("nothing changed"));
 					  return false;
@@ -582,12 +672,12 @@ namespace admin
 
 		void people_editor_screen::delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year)
 		{
-			const auto saved = apply(
+			const auto outcome = apply(
 			  [this, index, identity_name, identity_grad_year](media::manifest_document& document) -> bool
 			  {
 				  // See delete_staff's comment: a mismatch here is refused, never
 				  // treated as an already-completed delete.
-				  if(!alumni_matches(document, index, identity_name, identity_grad_year))
+				  if(!alumni_matches(m_document, document, index, identity_name, identity_grad_year))
 				  {
 					  report(identity_mismatch_message("nothing was removed"));
 					  return false;
@@ -597,9 +687,18 @@ namespace admin
 			  },
 			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
 
-			if(!saved)
+			if(!outcome.saved)
 			{
 				// See delete_staff's comment on this same check.
+				return;
+			}
+
+			if(outcome.rescan_incomplete)
+			{
+				// See delete_staff's comment on this same check.
+				set_plain_text(m_live, "");
+				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
+				       "is not complete yet — restart the server and check the log.");
 				return;
 			}
 
@@ -614,7 +713,7 @@ namespace admin
 		}
 
 		template<class Mutate, class Confirm>
-		bool people_editor_screen::apply(Mutate mutate, Confirm confirm)
+		people_editor_screen::apply_outcome people_editor_screen::apply(Mutate mutate, Confirm confirm)
 		{
 			auto loaded = m_manifest.load();
 			if(!loaded.errors.empty())
@@ -623,7 +722,7 @@ namespace admin
 				// just caught one call earlier: the file went bad sometime
 				// between this screen's last render and this click.
 				report_needs_hand_repair(loaded.errors);
-				return false;
+				return {};
 			}
 
 			if(!mutate(loaded.document))
@@ -633,7 +732,7 @@ namespace admin
 				// writing anything: there is nothing honest to save.
 				m_document = std::move(loaded.document);
 				build();
-				return false;
+				return {};
 			}
 
 			const auto result = m_manifest.save(loaded.document, loaded.on_disk_text);
@@ -662,13 +761,21 @@ namespace admin
 					}
 					report("The change was refused: " + joined);
 				}
-				return false;
+				return {};
 			}
 
 			m_document = std::move(loaded.document);
+			// The write is a fact regardless of what follows: `saved` is
+			// true here even when the rescan below came back incomplete,
+			// because the manifest itself really was rewritten. What
+			// `confirm()` announces still assumes the whole thing worked —
+			// callers that promise something rescan-dependent (a takedown's
+			// "gone from every backup", chiefly) check rescan_incomplete
+			// themselves and override or withhold that announcement; this
+			// function does not know which callers need to.
 			announce(confirm());
 			build();
-			return true;
+			return apply_outcome{true, result.rescan_incomplete};
 		}
 	} // namespace
 
