@@ -51,7 +51,7 @@ contract the hardware cannot satisfy. Sub-project 2's deferral of API tokens
 - WCAG 2.0 AA conformance held to the same standard as every prior sub-project: axe-core with
   zero exclusions, plus keyboard behaviour that axe cannot see and Playwright must assert.
 - No custom JavaScript. Every screen is a server-rendered Wt widget. The drag-and-drop
-  enhancement this spec originally listed is dropped outright; see **Part B amendment**.
+  enhancement remains wanted, but is deferred out of Part B; see **Part B amendment**.
 - Configurable member authority, so a coach can tighten the board mid-season without a
   rebuild.
 - An audit trail sufficient to answer "who moved this to done, and when".
@@ -68,9 +68,9 @@ settings screen, task-type CRUD and settings audit; the board with its move menu
 editor; per-field task history; the timeline.
 
 **Part B — the collaboration layer.** Task comments; watching and in-app notifications;
-task attachments. Drag-and-drop is dropped rather than deferred, and Part B additionally
-closes two Part A write-path defects. Both changes are set out under **Part B amendment**,
-which supersedes this paragraph wherever the two disagree.
+task attachments. Drag-and-drop is deferred out of Part B rather than built in it, and Part B
+additionally closes two Part A write-path defects. Both changes are set out under **Part B
+amendment**, which supersedes this paragraph wherever the two disagree.
 
 Part A run alone is a board a team can use for a season. Every Part B item can be cut without
 Part A ceasing to work — that is the property that makes the split real rather than
@@ -369,8 +369,8 @@ the request reaches the application, making a page at that path silently unreach
 - Images have every camera detail stripped, reusing `upload_guard`. A student photographing a
   part in the shop is uploading the school's GPS coordinates; this is the same reason the
   existing upload path strips metadata.
-- Images require alt text. Empty alt text is refused, matching the manifest's accessibility
-  gate.
+- Alt text is **optional** here, deliberately unlike the manifest's gate — see **Attachment
+  alt text is optional** under **Part B amendment** for the rule and the reasoning.
 - Non-image types are served `Content-Disposition: attachment`, so a `.step` file downloads
   rather than attempting to render.
 - Orphan cleanup and takedown follow the media subsystem's existing story.
@@ -468,21 +468,28 @@ Part A is merged. This section was written before Part B's plan, because the ori
 gave comments and notifications one line each — enough to agree they belonged in Part B, not
 enough to plan from. Where it disagrees with anything above, this section wins.
 
-### Drag-and-drop is dropped, not deferred
+### Drag-and-drop is deferred out of Part B, and stays wanted
 
-The original milestone 13 is removed from the sub-project rather than pushed to a later one.
-(The Milestones list below is renumbered accordingly, so 13 now names something else.)
+The original milestone 13 leaves this sub-project's scope. It is **not** abandoned: dragging a
+card is the interaction people expect from a kanban board, and the door stays open.
 
-The move menu already works, is keyboard-operable, and restores focus across the board's
-re-render. Drag-and-drop would add a second path to that same outcome, reachable by pointer
-only, which is precisely the shape the Decisions table rejected when it made the move menu
-canonical. It would also put Wt's own drag JavaScript into a sub-project whose first Goal is
-that every screen is server-rendered.
+What it does not get is a slot in Part B. Nothing else in Part B depends on it, so it is the
+one item here that can move without disturbing anything else — and it is also the only one
+that would put JavaScript into a sub-project whose first Goal is that every screen is
+server-rendered. Wt's native `setDraggable`/`dropEvent` is the intended vehicle when it does
+land, precisely because it is Wt's own JS rather than ours.
 
-Nothing else in Part B depends on it, and no test would be written for it that the move menu
-does not already have. An enhancement that duplicates a working control for one input
-modality, at the cost of the sub-project's stated constraint, is not worth carrying as an
-open item — so it is closed.
+Two conditions travel with it, and hold whenever it is built:
+
+- **The move menu stays canonical.** Drag-and-drop is an enhancement layered over a control
+  that already works, never a replacement for it. A pointer-only path to moving a card would
+  be unreachable by keyboard, which is the shape the Decisions table rejected from the start.
+- **The live region and focus restoration must survive it.** Part A's hardest-won behaviour is
+  that a move announces itself and puts focus back on the moved card's Move button in its new
+  column. A drop that bypasses that path silently regresses the one thing axe cannot see.
+
+Recorded here so that whoever picks it up inherits the constraints rather than rediscovering
+them.
 
 ### Watching is explicit, and unwatch is a stored negative
 
@@ -607,7 +614,8 @@ names are set by a `manage_users` holder and not self-chosen:
 Amends **Task attachments (Part B)** above, which left "non-image types" undefined.
 
 - **Images** are sniffed by magic bytes and stripped of metadata through the existing
-  `upload_guard`, and require alt text — unchanged from that section.
+  `upload_guard`. Alt text is optional — see the next subsection, which amends that
+  section's requirement.
 - **Non-images** are accepted only against a **named extension allow-list** — `.step`,
   `.stl`, `.f3d`, `.pdf`, `.csv`, `.txt` — within the same 8 MB cap. Anything else is refused
   with the rule named, the way `upload_guard`'s existing refusals are.
@@ -618,6 +626,38 @@ Amends **Task attachments (Part B)** above, which left "non-image types" undefin
 The allow-list is the difference between hosting files a shop needs and hosting arbitrary
 attacker-chosen bytes at a URL reachable by every board member. It is expected to grow; it is
 a list precisely so that growing it is a deliberate edit rather than an absence of one.
+
+### Attachment alt text is optional
+
+The attachments section above required alt text, "matching the manifest's accessibility gate".
+That requirement is lifted for task attachments only. The manifest's gate is unchanged: an
+asset published to the **public** site with empty alt text is still refused at startup.
+
+The line between them is the audience. A manifest image goes to the open web, where the
+audience is unknown and includes people the team will never meet. A task attachment is a
+working photograph behind the members gate, uploaded mid-build by someone photographing the
+part in front of them, and the information in it is usually genuinely visual. Requiring a
+written description of every shop photo is a toll on the upload path that would mostly be paid
+in empty-string-shaped evasions, which buys nothing.
+
+**This does not put an unlabelled image on a page, and it must not.** An `<img>` with no `alt`
+attribute at all is a direct `image-alt` failure under axe-core, and this project's gate runs
+axe with zero exclusions — so "no alt text" cannot mean "no attribute". The rendering rule:
+
+- An attached image renders inside a `<figure>`, with its **display filename as a visible
+  `<figcaption>`** — which sighted and non-sighted readers both get, and which is information
+  the thread should show anyway.
+- When the uploader supplies alt text, it becomes the `alt` attribute.
+- When they do not, the image renders **`alt=""`**. That is the correct, explicit marker for
+  an image whose adjacent visible text already names it, not a loophole: it prevents a screen
+  reader announcing the filename twice, and axe accepts it because it is a deliberate
+  statement rather than an omission.
+
+The consequence is stated plainly rather than glossed: a member who cannot see the photograph
+gets the filename, the uploader and the date, and not the contents. That is an accepted
+tradeoff for internal working files, made knowingly. It is **not** a precedent for the public
+site, and a future change that reads this as "alt text is optional in this project" would be
+reading it wrong.
 
 ### Surfaces
 
@@ -676,6 +716,7 @@ and it belongs to its own branch rather than smuggled into this one.
 - **An archiving UI.** `set_archived` and `permissions::archive_tasks` remain data-layer-only,
   as Part A left them, and the axe fixtures still contain no archived task because there is
   still no way to make one.
+- **Drag-and-drop**, deferred above with its conditions attached, and still wanted.
 
 ## Testing
 
@@ -730,8 +771,11 @@ Added by the amendment, on the same mutation-checked terms as everything above.
 - **A no-op save writes nothing** — no version bump, no event — **and a real save still
   writes.** The second half is what stops the fix from being "refuse everything".
 - **Attachment refusal by rule**: an extension off the allow-list, an image failing the magic
-  byte sniff, an image with empty alt text, and an oversize file each refused with their own
-  rule named.
+  byte sniff, and an oversize file each refused with their own rule named. An image with **no**
+  alt text is accepted, and renders `alt=""` inside a `<figure>` whose `<figcaption>` carries
+  the filename — asserted in the widget test and covered by axe, since an omitted attribute
+  here would fail `image-alt` and an omitted caption would leave the image unnamed for
+  everyone.
 - **axe over a populated comment thread**, with attachments, a "Mentioned:" line, a
   soft-deleted comment, and the header badge both collapsed and expanded — the empty-state
   trap `docs/known-issues.md` records is exactly as available here as it was in tier 2.
@@ -775,8 +819,9 @@ expensive to ignore, and should say so.
 8. `remove_user` purge, and its cross-sub-project test.
 9. axe fixtures, populated; the Playwright keyboard suite.
 
-**Part B** — revised by **Part B amendment**; drag-and-drop is dropped and the two deferred
-Part A defects lead, because everything after them writes through the same path.
+**Part B** — revised by **Part B amendment**; drag-and-drop is deferred out of this part and
+the two deferred Part A defects lead, because everything after them writes through the same
+path.
 
 10. The purge's version bump and event; the no-op save that writes nothing.
 11. Comments, their audit, and the soft delete.
@@ -805,7 +850,7 @@ None blocking. Two deliberately left to implementation:
 | One board, no teams or orgs | One FRC program, no active FTC team; sub-team is a task type |
 | Toggles ported, org-wide | A coach can tighten the board mid-season without a rebuild |
 | Pure Wt, no custom JS | The inaccessible parts of altinf's widgets are the parts that needed JS |
-| Move menu canonical; drag-and-drop dropped entirely (amended) | It duplicates a working keyboard-operable control for pointer users only, and puts Wt's drag JS into a sub-project whose first Goal forbids it |
+| Move menu canonical; drag-and-drop deferred out of Part B (amended) | Still wanted, and the only Part B item nothing else depends on — so it is the one that can move. It stays an enhancement over the move menu, never a replacement, and must preserve the live region and focus restoration |
 | Timeline is a table, not an SVG | A data table is accessible by construction; the SVG needs a parallel representation that can drift |
 | CommonMark descriptions | Links to CAD files and photos, with a renderer that is already safe |
 | External images stay blocked | Widening `img-src` weakens the CSP on every page to serve one field |
@@ -819,6 +864,7 @@ None blocking. Two deliberately left to implementation:
 | A comment does not bump the task's version | Otherwise conversation triggers the conflict panel, training people to click through the guard that exists for real contention |
 | Mentions parse display names, never usernames | `52c4a0e` withholds the login-name roster from students on purpose; a `@username` affordance would reverse it |
 | Every comment renders "Mentioned: …" | It is the only receipt that a parsed mention resolved; without it a typo fails in total silence |
+| Attachment alt text optional; `alt=""` plus a filename `<figcaption>` when absent | Internal working photos behind the members gate are usually genuinely visual, and a required description would be paid in empty-string evasions. The attribute is never omitted — that would fail axe's `image-alt` outright |
 | Non-image attachments on an extension allow-list | The line between files a shop needs and arbitrary attacker-chosen bytes at a member-reachable URL |
 | `site_shell` takes a built widget, not a session | The badge is members-only; a shell that knew about sessions would put tasks knowledge on every public page |
 | The two Part A write-path defects close first | Every Part B surface writes through that path; fixing it afterwards means building on a version guard known to be wrong |
