@@ -490,6 +490,86 @@ TEST_CASE("an update that waits for the write lock reads the version it waited f
 	std::filesystem::remove(db_path);
 }
 
+TEST_CASE("a no-op save writes nothing and does not move the version", "[concurrency]")
+{
+	temp_db      file{"tasks-noop-save"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto loaded = db.find_task(id);
+	REQUIRE(loaded.has_value());
+
+	// Exactly what the editor round-trips back when nobody typed anything.
+	tasks::update_fields same;
+	same.title        = loaded->title;
+	same.description  = loaded->description;
+	same.type_id      = loaded->type_id;
+	same.start_date   = loaded->start_date;
+	same.end_date     = loaded->end_date;
+	same.assignee_ids = loaded->assignee_ids;
+
+	const auto saved = db.update_task(id, same, loaded->version, 7);
+	REQUIRE(saved.has_value());
+
+	SECTION("the version does not move")
+	{
+		CHECK(saved->version == loaded->version);
+		CHECK(db.find_task(id)->version == loaded->version);
+	}
+
+	SECTION("no event is recorded")
+	{
+		// "created" and nothing else.
+		const auto events = db.events_for(id);
+		REQUIRE(events.size() == 1);
+		CHECK(events.front().event_type == "created");
+	}
+
+	SECTION("someone else holding the same version is still able to save")
+	{
+		// THE POINT OF THE WHOLE FIX. Before it, this second save was
+		// refused as stale by a first save that changed nothing.
+		tasks::update_fields real = same;
+		real.title = "Chassis mount v2";
+		const auto other = db.update_task(id, real, loaded->version, 9);
+		REQUIRE(other.has_value());
+		CHECK(other->title == "Chassis mount v2");
+	}
+}
+
+TEST_CASE("a real save still moves the version and records an event", "[concurrency]")
+{
+	// The other half. A test asserting only the no-op case passes just as
+	// well against an implementation whose version never moves at all —
+	// which would disable the entire concurrency guard silently.
+	temp_db        file{"tasks-real-save"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Intake"), 7);
+	const auto loaded = db.find_task(id);
+	REQUIRE(loaded.has_value());
+
+	tasks::update_fields changed;
+	changed.title       = "Intake redesign";
+	changed.description = loaded->description;
+	changed.type_id     = loaded->type_id;
+	changed.start_date  = loaded->start_date;
+	changed.end_date    = loaded->end_date;
+
+	const auto saved = db.update_task(id, changed, loaded->version, 7);
+	REQUIRE(saved.has_value());
+	CHECK(saved->version > loaded->version);
+
+	const auto events = db.events_for(id);
+	REQUIRE(events.size() == 2);
+	CHECK(events.back().event_type == "edited");
+	REQUIRE(events.back().changes.size() == 1);
+	CHECK(events.back().changes.front().field_name == "title");
+
+	// And the stale path still works, so the fix did not disarm the guard.
+	CHECK_FALSE(db.update_task(id, changed, loaded->version, 7).has_value());
+}
+
 // ── nested_transaction ───────────────────────────────────────────────────
 
 TEST_CASE("update_task and move_task refuse inside a caller's own transaction, rather than run the guard unprotected")

@@ -543,6 +543,28 @@ namespace tasks
 		note("end_date", date_text(before.end_date), date_text(fields.end_date));
 		note("assignees", ids_text(before.assignee_ids), ids_text(fields.assignee_ids));
 
+		// Nothing differs: write NOTHING. Not the fields, not the assignee
+		// rows, not an event — and so not the version either, because
+		// row.modify() is what dirties the row and Wt::Dbo bumps the version
+		// on committing a dirty row.
+		//
+		// This is not an optimisation. Before it, saving an untouched form
+		// advanced the version with no field change and no event to explain
+		// it, so the NEXT person's save was refused as stale and shown a
+		// "What changed" list with nothing in it. An empty <dl> passes
+		// axe's structured-dlitems, so no gate caught it.
+		//
+		// `changes` is already the complete answer to "did anything differ?"
+		// — it covers all five fields plus the assignee set, which is every
+		// field update_fields carries.
+		if(changes.empty())
+		{
+			auto unchanged = entry_from_locked(row);
+			t.commit();
+			unchanged.version = row.version();
+			return unchanged;
+		}
+
 		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy whose
 		// destructor calls setDirty() (ptr_impl.h). An earlier version of
 		// this code bound it to a named local (`auto mutable_row =
