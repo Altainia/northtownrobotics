@@ -1,0 +1,95 @@
+// test_mentions — the @display name parser. Display names are person-typed,
+// contain spaces, are not unique, and change; every one of those is a case
+// below rather than an assumption.
+#include <catch2/catch_test_macros.hpp>
+
+#include "tasks/mentions.hpp"
+
+namespace
+{
+	const std::vector<tasks::roster_entry> roster{
+	  {1, "Alice Nguyen"},
+	  {2, "Ben Okoro"},
+	  {3, "Alex Smith"},
+	  {4, "Alex Smithers"},   // a superstring of another name
+	  {5, "Alex Smith"},      // a genuine duplicate of id 3
+	};
+
+	std::vector<long long> parse(const std::string& body, long long author = 99)
+	{
+		return tasks::parse_mentions(body, roster, author);
+	}
+} // namespace
+
+TEST_CASE("a plain mention resolves", "[mentions]")
+{
+	CHECK(parse("@Alice Nguyen can you check this") == std::vector<long long>{1});
+}
+
+TEST_CASE("longest match wins over a shorter prefix", "[mentions]")
+{
+	// "Alex Smith" is a prefix of "Alex Smithers"; the longer name must win
+	// wherever both would apply, or the wrong person is notified.
+	CHECK(parse("@Alex Smithers took this") == std::vector<long long>{4});
+	CHECK(parse("@Alex Smith took this") == std::vector<long long>{3, 5});
+}
+
+TEST_CASE("a display name shared by two accounts mentions both", "[mentions]")
+{
+	// Picking one silently would be a coin flip that reaches the wrong
+	// person. Both, or the sender has no idea who heard them.
+	CHECK(parse("@Alex Smith") == std::vector<long long>{3, 5});
+}
+
+TEST_CASE("a self-mention is dropped", "[mentions]")
+{
+	CHECK(parse("@Alice Nguyen and @Ben Okoro", /*author=*/1) == std::vector<long long>{2});
+}
+
+TEST_CASE("an unmatched mention resolves to nobody", "[mentions]")
+{
+	// The silent-failure case. parse_mentions returning empty is what makes
+	// the comment_thread's "Mentioned:" line absent, which is the only
+	// signal the author gets that they typed the name wrong.
+	CHECK(parse("@Alice Ngyuen check this").empty());
+	CHECK(parse("@Nobody At All").empty());
+}
+
+TEST_CASE("the same person mentioned twice appears once", "[mentions]")
+{
+	CHECK(parse("@Ben Okoro and again @Ben Okoro") == std::vector<long long>{2});
+}
+
+TEST_CASE("several mentions come back in order of first appearance", "[mentions]")
+{
+	CHECK(parse("@Ben Okoro then @Alice Nguyen") == std::vector<long long>{2, 1});
+}
+
+TEST_CASE("matching is case-insensitive", "[mentions]")
+{
+	CHECK(parse("@alice nguyen") == std::vector<long long>{1});
+	CHECK(parse("@ALICE NGUYEN") == std::vector<long long>{1});
+}
+
+TEST_CASE("a mention inside a code fence still resolves", "[mentions]")
+{
+	// Deliberate. Parsing reads the RAW body, so an @name in a fence
+	// mentions. A false positive costs one unwanted notification; a missed
+	// mention costs the thing mentions exist for.
+	CHECK(parse("```\n@Alice Nguyen\n```") == std::vector<long long>{1});
+}
+
+TEST_CASE("degenerate input does not crash or match", "[mentions]")
+{
+	CHECK(parse("").empty());
+	CHECK(parse("@").empty());
+	CHECK(parse("no at sign here").empty());
+	CHECK(parse("email@example.com").empty());
+	CHECK(parse("@Alice Nguy").empty());          // truncated, matches nothing
+	CHECK(tasks::parse_mentions("@Alice Nguyen", {}, 99).empty());   // empty roster
+}
+
+TEST_CASE("a mention flush against the end of the body resolves", "[mentions]")
+{
+	CHECK(parse("ping @Ben Okoro") == std::vector<long long>{2});
+}

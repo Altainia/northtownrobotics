@@ -866,6 +866,15 @@ target_include_directories(test_task_permissions PRIVATE ${CMAKE_SOURCE_DIR}/src
 target_link_libraries(test_task_permissions PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_task_permissions)
 
+# test_mentions — the @display name parser. Display names are person-typed,
+# contain spaces, are not unique, and change. Pure function with no Wt, no
+# database: a parsing unit pinned across every ambiguous case.
+add_executable(test_mentions test_mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp)
+target_include_directories(test_mentions PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_mentions PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_mentions)
+
 # test_task_concurrency — optimistic concurrency, sort_order renumbering, and
 # the BEGIN IMMEDIATE guard. A silently discarded write is the one failure
 # mode the design refuses to ship; this is the file that proves it.
