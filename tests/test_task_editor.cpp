@@ -362,6 +362,79 @@ TEST_CASE("reassigning someone else requires reassign, which a member never hold
 	CHECK(editor.summary_text().find("permitted") != std::string::npos);
 }
 
+// Task 8b fix round 1, Finding 1: a stale save's SECOND attempt (the
+// deliberate overwrite) must re-check edit_details/reassign against what is
+// actually in the database now, not against the row as it stood when the
+// form was first opened. Before the fix, only m_loaded_version advanced on
+// the stale branch; title/description/type/dates/assignees stayed at their
+// ORIGINAL load-time values, so a save whose typed fields happened to still
+// match the ORIGINAL row sailed through edit_details and reassign entirely
+// — even though the overwrite it was about to perform would replace a
+// DIFFERENTLY changed current row. This is the reviewer's concrete
+// scenario: a member holding only self_assign_unassigned could revert a
+// concurrent coach rename and drop a concurrently-assigned classmate,
+// without edit_details or reassign ever being asked about.
+TEST_CASE("a stale save's second attempt still needs edit_details/reassign "
+          "against what is in the database now, not the form's original load")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-stale-overwrite-permission"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto coach = users.create_user("coach", "Coach Cee", auth::role::coach, 0);
+	REQUIRE(coach.has_value());
+	const auto student = users.create_user("student", "Sam Student", auth::role::student, coach->user_id);
+	REQUIRE(student.has_value());
+	const auto other_student =
+	  users.create_user("otherstudent", "Other Student", auth::role::student, coach->user_id);
+	REQUIRE(other_student.has_value());
+
+	// The viewer holds ONLY self_assign_unassigned — every other toggle a
+	// member could act through is off, and reassign is never a member's at
+	// any toggle setting (permissions.cpp).
+	auto settings                       = db.settings();
+	settings.allow_member_edit_details  = false;
+	settings.allow_self_assign_assigned = false;
+	settings.allow_abandon              = false;
+	REQUIRE(db.update_settings(settings, coach->user_id) == 3);
+
+	const auto id = db.create_task(minimal_task("Original"), coach->user_id);
+
+	tasks::task_editor editor{db, id,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                          auth::capabilities_for(auth::role::student), student->user_id, users};
+
+	// The student ticks their own box — permitted by self_assign_unassigned,
+	// since nobody was assigned when this form loaded.
+	editor.set_assignee_checked_for_test(student->user_id, true);
+
+	// Meanwhile, a coach renames the task AND assigns a different student —
+	// both while this editor is still open.
+	const auto        loaded_for_coach = db.find_task(id).value();
+	tasks::update_fields coach_write;
+	coach_write.title        = "Renamed by the coach";
+	coach_write.assignee_ids = {other_student->user_id};
+	REQUIRE(db.update_task(id, coach_write, loaded_for_coach.version, coach->user_id).has_value());
+
+	editor.save_for_test(); // refused: stale. The editor reloads the version
+	                        // AND (the fix) the rest of the loaded snapshot.
+	editor.save_for_test(); // the deliberate overwrite attempt
+
+	// Refused — the student's typed title ("Original") differs from what is
+	// NOW in the database ("Renamed by the coach"), which needs
+	// edit_details; the student's checked assignees ({student}) differ from
+	// what is NOW assigned ({otherStudent}), which needs self_assign_assigned
+	// (someone else is now assigned) or reassign (to drop otherStudent) —
+	// the student holds none of the three. Nothing the coach did survives
+	// being silently discarded.
+	CHECK(db.find_task(id)->title == "Renamed by the coach");
+	CHECK(db.find_task(id)->assignee_ids == std::vector<long long>{other_student->user_id});
+	CHECK(editor.summary_text().find("permitted") != std::string::npos);
+}
+
 TEST_CASE("a coach may reassign anyone, added or removed, in the same save")
 {
 	Wt::Test::WTestEnvironment env;

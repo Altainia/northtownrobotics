@@ -712,11 +712,36 @@ namespace tasks
 		{
 			const auto now = m_db.current_state(m_task_id);
 
-			// NOTHING typed is touched. The controls keep their values; only
-			// the version the next save will be checked against moves on, so
+			// NOTHING TYPED is touched — the controls keep their values, so
 			// pressing Save again is a deliberate overwrite rather than a
-			// second refusal.
-			m_loaded_version = now ? now->version : m_loaded_version;
+			// second refusal. But the LOADED snapshot every permission check
+			// above diffs against must move to `now` in full, not just the
+			// version: details_changed and assignee_change_permitted exist
+			// to ask "would THIS save actually change something", and what
+			// it would change is whatever a second Save is about to
+			// overwrite — the row as it stands right now, not the row as it
+			// stood when this form was first opened. Advancing only
+			// m_loaded_version while leaving title/description/type/dates/
+			// assignees at their ORIGINAL load-time values let a save that
+			// happened to match the ORIGINAL row sail through edit_details
+			// and reassign entirely, even though the deliberate overwrite
+			// below replaces a DIFFERENTLY-changed current row: a member
+			// holding only self_assign_unassigned could revert a coach's
+			// concurrent rename and silently drop a concurrently-assigned
+			// classmate, without edit_details or reassign ever being asked
+			// about. See task-8b fix round 1 and
+			// "a stale save's second attempt still needs edit_details/
+			// reassign against what is in the database now" below.
+			if(now)
+			{
+				m_loaded_version      = now->version;
+				m_loaded_title        = now->title;
+				m_loaded_description  = now->description;
+				m_loaded_type_id      = now->type_id;
+				m_loaded_start_date   = now->start_date;
+				m_loaded_end_date     = now->end_date;
+				m_loaded_assignee_ids = now->assignee_ids;
+			}
 
 			std::string message =
 			  "This task was not saved: someone else changed it while you had it open. "

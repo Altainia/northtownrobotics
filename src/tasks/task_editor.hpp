@@ -104,8 +104,15 @@ namespace tasks
 		// it can refuse only real changes made without edit_details, rather
 		// than refuse a save that only touches assignees — a permission
 		// this form's other three toggles govern independently of
-		// edit_details. Never reassigned except from a successful save's own
-		// result, mirroring m_loaded_version.
+		// edit_details. Reassigned from a successful save's own result,
+		// mirroring m_loaded_version — AND from the stale branch's `now`,
+		// unlike m_loaded_version before this fix: a deliberate overwrite
+		// replaces whatever is in the database right now, so the permission
+		// diff these feed must move with the version, not lag behind it.
+		// Leaving these behind while only the version advanced let a save
+		// that matched the ORIGINAL load sail through edit_details/reassign
+		// entirely, even though it was about to overwrite a DIFFERENTLY
+		// changed current row — see save()'s stale branch.
 		std::string            m_loaded_title;
 		std::string            m_loaded_description;
 		long long              m_loaded_type_id{0};
