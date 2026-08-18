@@ -479,6 +479,7 @@ add_executable(test_history_view test_history_view.cpp
   # database bundle constructs one — an undefined reference at link time
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_history_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -529,6 +530,7 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # database bundle constructs one — an undefined reference at link time
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
   # content_page.cpp and its section renderers, pulled in by Task 9's preview
   # test: a page is rendered through the same dispatcher the live site uses,
@@ -588,6 +590,7 @@ add_executable(test_page_editor test_page_editor.cpp
   # database bundle constructs one — an undefined reference at link time
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -637,6 +640,7 @@ add_executable(test_entity_editors test_entity_editors.cpp
   # database bundle constructs one — an undefined reference at link time
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -682,6 +686,7 @@ add_executable(test_inbox_view test_inbox_view.cpp
   # database bundle constructs one — an undefined reference at link time
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -730,6 +735,7 @@ add_executable(test_media_editor test_media_editor.cpp
   # database bundle constructs one — an undefined reference at link time
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -772,6 +778,7 @@ add_executable(test_people_editor test_people_editor.cpp
   # database bundle constructs one — an undefined reference at link time
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -813,10 +820,21 @@ catch_discover_tests(test_upload_guard)
 # test_task_db — the tasks schema, reads, and status parsing
 add_executable(test_task_db test_task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_db)
+
+# test_task_comments — the thread, its audit, and the rule that comments
+# never touch task_record or bump the task's version.
+add_executable(test_task_comments test_task_comments.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_comments PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_comments PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_comments)
 
 # test_task_migration — the Part A -> Part B upgrade path. Production's
 # northtown.db takes this path and no other; a fresh file never does.
@@ -846,6 +864,7 @@ catch_discover_tests(test_task_permissions)
 find_package(Threads REQUIRED)
 add_executable(test_task_concurrency test_task_concurrency.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_concurrency PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_concurrency PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
@@ -861,6 +880,7 @@ catch_discover_tests(test_tasks_routing)
 # that keeps a removed account's assignments from outliving the account.
 add_executable(test_task_people test_task_people.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
@@ -875,6 +895,7 @@ catch_discover_tests(test_task_people)
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
@@ -895,6 +916,7 @@ catch_discover_tests(test_board_view)
 add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
@@ -924,6 +946,7 @@ catch_discover_tests(test_task_editor)
 add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
@@ -947,6 +970,7 @@ catch_discover_tests(test_settings_view)
 add_executable(test_timeline_view test_timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
@@ -976,6 +1000,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp

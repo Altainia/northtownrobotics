@@ -181,6 +181,45 @@ namespace tasks
 		// that write's own transaction. Read it before calling current_state().
 		std::optional<task_entry> current_state(long long id) { return find_task(id); }
 
+		// ── Part B: comments (task_db_collab.cpp) ─────────────────────────
+		//
+		// NONE of these touch task_record, and none bumps the task's
+		// version. A comment is a separate concurrency axis: if conversation
+		// dirtied the task row, every comment would invalidate every open
+		// editor and refuse the next save as stale over work nobody touched.
+		// Comment EDITS are version-checked against the comment's own
+		// version instead, with the same refusal and the same "keep what
+		// they typed" recovery the task editor uses.
+
+		// 0 if the task does not exist, or the body is empty/whitespace.
+		long long post_comment(long long task_id, long long author_id, const std::string& body);
+
+		// Oldest first. Soft-deleted comments are INCLUDED, with an empty
+		// body and is_deleted set — the thread still has to render the gap
+		// coherently, and a caller that wants them gone can filter.
+		std::vector<comment_entry> comments_for(long long task_id);
+
+		// Version-checked, BEGIN IMMEDIATE, refuses inside another
+		// transaction — exactly as update_task does, for the same reasons.
+		std::expected<comment_entry, task_error>
+		edit_comment(long long comment_id, const std::string& body, int expected_version, long long actor_id);
+
+		// Soft: clears the body and sets is_deleted. The row stays so a
+		// thread referring to it still reads coherently and the audit is not
+		// a record of something that no longer exists. Returns false if the
+		// comment is absent or already deleted.
+		bool delete_comment(long long comment_id, long long actor_id);
+
+		struct comment_event_entry
+		{
+			long long     actor_id{0};
+			std::string   event_type; // "posted" | "edited" | "deleted"
+			std::string   old_body;
+			std::string   new_body;
+			Wt::WDateTime occurred_at;
+		};
+		std::vector<comment_event_entry> comment_events(long long comment_id); // oldest first
+
 		int schema_version();
 
 		// Transaction-mode inspection, for tests: whether a transaction opened
@@ -243,6 +282,14 @@ namespace tasks
 		long long  record_event_locked(long long          task_id,
 		                               long long          actor_id,
 		                               const std::string& event_type);
+
+		// Assumes the caller holds a transaction.
+		void record_comment_event_locked(long long          comment_id,
+		                                 long long          actor_id,
+		                                 const std::string& event_type,
+		                                 const std::string& old_body,
+		                                 const std::string& new_body);
+		comment_entry comment_from_locked(const Wt::Dbo::ptr<task_comment_record>& row);
 
 		// Renumbers `column` to 0,1,2,... in its current order, having first
 		// placed `moved_id` at `target_index`. Assumes a transaction.
