@@ -205,4 +205,128 @@ namespace tasks
 		t.commit();
 		return out;
 	}
+
+	watch_state task_db::watch_for(long long user_id, long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto row = m_dbo.find<task_watch_record>()
+		             .where("user_id = ? and task_id = ?")
+		             .bind(user_id)
+		             .bind(task_id)
+		             .resultValue();
+		watch_state out;
+		if(row)
+		{
+			out.value = row->is_watching ? watch_state::kind::on : watch_state::kind::explicitly_off;
+		}
+		t.commit();
+		return out;
+	}
+
+	void task_db::set_watching(long long user_id, long long task_id, bool watching)
+	{
+		// An EXPLICIT act. `false` stores the negative rather than deleting
+		// the row, which is what makes an opt-out survive the next
+		// auto-watch trigger. See task_watch_record's comment.
+		Wt::Dbo::Transaction t{m_dbo};
+		auto row = m_dbo.find<task_watch_record>()
+		             .where("user_id = ? and task_id = ?")
+		             .bind(user_id)
+		             .bind(task_id)
+		             .resultValue();
+		if(row)
+		{
+			row.modify()->is_watching = watching;
+		}
+		else
+		{
+			auto fresh         = std::make_unique<task_watch_record>();
+			fresh->user_id     = user_id;
+			fresh->task_id     = task_id;
+			fresh->is_watching = watching;
+			m_dbo.add(std::move(fresh));
+		}
+		t.commit();
+	}
+
+	void task_db::engage_watch(long long user_id, long long task_id)
+	{
+		// Re-engagement: the member commented themselves, or someone
+		// mentioned them. Both are deliberate, so both overturn a stored
+		// false — a mention that could not reach an unwatched member would
+		// be a control that silently does nothing.
+		set_watching(user_id, task_id, true);
+	}
+
+	void task_db::consider_auto_watch(long long user_id, long long task_id, bool on_create)
+	{
+		// Ordinary activity. Respects BOTH the member's preference and a
+		// stored false; unlike engage_watch, this never overturns an
+		// explicit opt-out.
+		if(watch_for(user_id, task_id).value == watch_state::kind::explicitly_off)
+		{
+			return;
+		}
+		const auto prefs = prefs_for(user_id);
+		if(on_create ? !prefs.watch_on_create : !prefs.watch_on_assign)
+		{
+			return;
+		}
+		set_watching(user_id, task_id, true);
+	}
+
+	std::vector<long long> task_db::watchers_of(long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto rows = m_dbo.find<task_watch_record>()
+		              .where("task_id = ? and is_watching = ?")
+		              .bind(task_id)
+		              .bind(true)
+		              .resultList();
+		std::vector<long long> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(row->user_id);
+		}
+		t.commit();
+		return out;
+	}
+
+	user_prefs_entry task_db::prefs_for(long long user_id)
+	{
+		// Never writes — the all-permissive defaults stand in for a missing
+		// row, exactly as task_db::settings() does for task_settings.
+		Wt::Dbo::Transaction t{m_dbo};
+		auto row =
+		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		user_prefs_entry out;
+		if(row)
+		{
+			out.watch_on_assign = row->watch_on_assign;
+			out.watch_on_create = row->watch_on_create;
+		}
+		t.commit();
+		return out;
+	}
+
+	void task_db::set_prefs(long long user_id, const user_prefs_entry& next)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto row =
+		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
+		if(row)
+		{
+			row.modify()->watch_on_assign = next.watch_on_assign;
+			row.modify()->watch_on_create = next.watch_on_create;
+		}
+		else
+		{
+			auto fresh             = std::make_unique<task_user_prefs_record>();
+			fresh->user_id         = user_id;
+			fresh->watch_on_assign = next.watch_on_assign;
+			fresh->watch_on_create = next.watch_on_create;
+			m_dbo.add(std::move(fresh));
+		}
+		t.commit();
+	}
 } // namespace tasks

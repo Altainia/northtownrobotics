@@ -295,6 +295,17 @@ namespace tasks
 		record_event_locked(id, actor_id, "created");
 
 		t.commit();
+
+		// Auto-watch, after the commit rather than inside it:
+		// consider_auto_watch opens its own transaction, and this one has
+		// already taken BEGIN IMMEDIATE. A failure here would leave a task
+		// with no watcher, which is recoverable by hand; a failure inside
+		// would roll the task itself back, which is not what anyone wants.
+		consider_auto_watch(actor_id, id, /*on_create=*/true);
+		for(const auto user_id: fields.assignee_ids)
+		{
+			consider_auto_watch(user_id, id, /*on_create=*/false);
+		}
 		return id;
 	}
 
@@ -716,6 +727,20 @@ namespace tasks
 			record_changes_locked(record_event_locked(id, actor_id, "edited"), changes);
 		}
 
+		// Only the ids that were NOT already assigned — re-saving a form
+		// must not re-watch someone who unwatched deliberately. (Their
+		// stored false would refuse it anyway; this keeps the intent
+		// visible at the call site rather than relying on that.)
+		std::vector<long long> newly_assigned;
+		for(const auto user_id: fields.assignee_ids)
+		{
+			const auto& was = before.assignee_ids;
+			if(std::find(was.begin(), was.end(), user_id) == was.end())
+			{
+				newly_assigned.push_back(user_id);
+			}
+		}
+
 		// Read the row back while the transaction (and hence the assignee
 		// query inside entry_from_locked) is still open. Its version field is
 		// NOT yet the post-write value — see below — so it gets patched once
@@ -732,6 +757,13 @@ namespace tasks
 		// field read, not a query, so this needs no transaction of its own —
 		// unlike the assignee lookup, which already happened before commit.
 		after.version = row.version();
+
+		// Auto-watch, after the commit rather than inside it — see
+		// create_task's identical comment above.
+		for(const auto user_id: newly_assigned)
+		{
+			consider_auto_watch(user_id, id, /*on_create=*/false);
+		}
 		return after;
 	}
 

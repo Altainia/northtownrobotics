@@ -220,6 +220,46 @@ namespace tasks
 		};
 		std::vector<comment_event_entry> comment_events(long long comment_id); // oldest first
 
+		// ── Part B: watching and preferences (task_db_collab.cpp) ─────────
+		//
+		// is_watching on task_watch is a STORED BOOLEAN, not row presence —
+		// see task_watch_record's comment in task.hpp for why. The table
+		// below is the whole design; every function here turns on it.
+		//
+		//   Row              | Meaning             | consider_auto_watch  | engage_watch
+		//   absent           | never engaged       | creates (if allowed) | creates
+		//   present, true    | watching            | no-op                | no-op
+		//   present, false   | explicitly unwatched| no-op (survives)     | flips to true
+
+		// absent if no row exists for this (user, task) pair.
+		watch_state watch_for(long long user_id, long long task_id);
+
+		// An EXPLICIT act — a member pressing "unwatch" or "watch" in the
+		// UI. `false` stores the negative rather than deleting the row,
+		// which is what makes an opt-out survive the next auto-watch
+		// trigger.
+		void set_watching(long long user_id, long long task_id, bool watching);
+
+		// Re-engagement: the member's own comment, or being mentioned. Both
+		// are deliberate, so both overturn a stored false — unlike
+		// consider_auto_watch, which never does.
+		void engage_watch(long long user_id, long long task_id);
+
+		// Ordinary activity (task creation, being assigned). Respects BOTH
+		// the member's preference and a stored false; never overturns an
+		// explicit opt-out.
+		void consider_auto_watch(long long user_id, long long task_id, bool on_create);
+
+		// Every user_id currently watching this task (is_watching true).
+		std::vector<long long> watchers_of(long long task_id);
+
+		// Never writes — the all-permissive defaults stand in for a missing
+		// row, exactly as settings() does for task_settings.
+		user_prefs_entry prefs_for(long long user_id);
+
+		// Materialises the row on first write.
+		void set_prefs(long long user_id, const user_prefs_entry& next);
+
 		int schema_version();
 
 		// Transaction-mode inspection, for tests: whether a transaction opened

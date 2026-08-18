@@ -836,6 +836,17 @@ target_include_directories(test_task_comments PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_comments PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_comments)
 
+# test_task_watch — the three-state watch row (absent / watching /
+# explicitly unwatched), auto-watch on create and assignment, and the
+# per-member preferences that gate it.
+add_executable(test_task_watch test_task_watch.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_watch PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_watch PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_watch)
+
 # test_task_migration — the Part A -> Part B upgrade path. Production's
 # northtown.db takes this path and no other; a fresh file never does.
 add_executable(test_task_migration test_task_migration.cpp
