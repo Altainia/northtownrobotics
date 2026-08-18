@@ -6,6 +6,7 @@
 
 #include "tasks/board_view.hpp"
 #include "tasks/permissions.hpp"
+#include "tasks/task_editor.hpp"
 
 namespace tasks
 {
@@ -67,6 +68,18 @@ namespace tasks
 			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings);
 			shell->body()->addNew<board_view>(ctx.tasks_store, perms, ctx.session.capabilities,
 			                                  ctx.session.user_id);
+			return shell;
+		}
+
+		if(const auto task_id = task_id_from_path(path); task_id != 0)
+		{
+			if(!ctx.tasks_store.find_task(task_id))
+			{
+				return nullptr; // routing turns this into the site's 404
+			}
+			auto shell = std::make_unique<tasks_shell>(screen::board, "Task", perms.manage_settings);
+			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
+			                                   ctx.session.user_id);
 			return shell;
 		}
 

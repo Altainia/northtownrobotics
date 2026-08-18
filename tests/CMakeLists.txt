@@ -871,3 +871,17 @@ add_executable(test_board_view test_board_view.cpp
 target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_board_view)
+
+# test_task_editor — form wiring, markdown descriptions, and the conflict
+# recovery that must keep what the person typed.
+add_executable(test_task_editor test_task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_editor PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
+catch_discover_tests(test_task_editor)
