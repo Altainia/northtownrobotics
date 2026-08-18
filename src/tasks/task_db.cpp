@@ -27,13 +27,6 @@ namespace tasks
 		// seven Part B tables exist on a fresh developer database and on no
 		// deployed one.
 		//
-		// The SQL below is COPIED from Wt::Dbo::Session::tableCreationSql()
-		// rather than written by hand, so that an upgraded database and a
-		// fresh one (which gets these same tables from createTables()) are
-		// identical by construction. tests/test_task_migration.cpp asserts
-		// that equality table by table; if you edit a record in task.hpp and
-		// not this SQL, that test is what tells you.
-		//
 		// No indexes: createTables() would not create them on a fresh
 		// database while this would on an upgraded one, which is precisely
 		// the divergence that test exists to forbid.
