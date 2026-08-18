@@ -1,6 +1,7 @@
 #include "task_db.hpp"
 
 #include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <algorithm>
 #include <cctype>
@@ -13,6 +14,83 @@
 
 namespace tasks
 {
+	namespace
+	{
+		// The first real migration in this codebase. Every domain before
+		// Part B ran with an empty list, which works only while a domain's
+		// tables are all created at once on a database that has never been
+		// stamped.
+		//
+		// Production's northtown.db is stamped at version 1 and holds Part
+		// A's seven tables, so migrator::run SKIPS createTables() entirely
+		// for it and applies deltas above 1 — these. Without this list the
+		// seven Part B tables exist on a fresh developer database and on no
+		// deployed one.
+		//
+		// The SQL below is COPIED from Wt::Dbo::Session::tableCreationSql()
+		// rather than written by hand, so that an upgraded database and a
+		// fresh one (which gets these same tables from createTables()) are
+		// identical by construction. tests/test_task_migration.cpp asserts
+		// that equality table by table; if you edit a record in task.hpp and
+		// not this SQL, that test is what tells you.
+		//
+		// No indexes: createTables() would not create them on a fresh
+		// database while this would on an upgraded one, which is precisely
+		// the divergence that test exists to forbid.
+		// The SQL is GENERATED, not written. A throwaway session mapping
+		// only the seven new classes is asked for its creation SQL, and that
+		// string is executed on the real connection — so an upgraded
+		// database and a fresh one (which gets these tables from
+		// createTables()) come from the same generator and cannot disagree.
+		//
+		// The throwaway session's in-memory connection exists only so Dbo
+		// knows the dialect; it never touches the real file.
+		//
+		// This is safe only because every Part B record uses plain scalar
+		// fields rather than Wt::Dbo::ptr/belongsTo, so Dbo emits no foreign
+		// key constraints referencing tables this session has not mapped. A
+		// future record using belongsTo breaks that assumption.
+		std::string part_b_creation_sql()
+		{
+			Wt::Dbo::Session scratch;
+			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+			scratch.mapClass<task_comment_record>("task_comment");
+			scratch.mapClass<task_comment_event_record>("task_comment_event");
+			scratch.mapClass<task_read_mark_record>("task_read_mark");
+			scratch.mapClass<task_watch_record>("task_watch");
+			scratch.mapClass<task_mention_record>("task_mention");
+			scratch.mapClass<task_user_prefs_record>("task_user_prefs");
+			scratch.mapClass<task_attachment_record>("task_attachment");
+			return scratch.tableCreationSql();
+		}
+
+		std::vector<db::migrator::migration> part_b_migrations()
+		{
+			return {db::migrator::migration{
+			  2, "Part B: comments, watching, mentions, notifications, attachments",
+			  [](Wt::Dbo::Session& session) {
+				  // Statement by statement: Session::execute() takes one.
+				  // tableCreationSql() separates them with ";\n".
+				  const auto sql = part_b_creation_sql();
+				  std::size_t start = 0;
+				  while(start < sql.size())
+				  {
+					  const auto end  = sql.find(";\n", start);
+					  const auto stmt = sql.substr(start, end == std::string::npos ? end : end - start);
+					  if(stmt.find_first_not_of(" \t\r\n") != std::string::npos)
+					  {
+						  session.execute(stmt);
+					  }
+					  if(end == std::string::npos)
+					  {
+						  break;
+					  }
+					  start = end + 2;
+				  }
+			  }}};
+		}
+	} // namespace
+
 	task_db::task_db(const std::string& db_path)
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
@@ -26,12 +104,19 @@ namespace tasks
 		m_dbo.mapClass<task_field_change_record>("task_field_change");
 		m_dbo.mapClass<task_settings_record>("task_settings");
 		m_dbo.mapClass<task_settings_event_record>("task_settings_event");
+		m_dbo.mapClass<task_comment_record>("task_comment");
+		m_dbo.mapClass<task_comment_event_record>("task_comment_event");
+		m_dbo.mapClass<task_read_mark_record>("task_read_mark");
+		m_dbo.mapClass<task_watch_record>("task_watch");
+		m_dbo.mapClass<task_mention_record>("task_mention");
+		m_dbo.mapClass<task_user_prefs_record>("task_user_prefs");
+		m_dbo.mapClass<task_attachment_record>("task_attachment");
 
 		// db::migrator::run calls createTables() itself on a brand-new
 		// database and stamps the baseline. Calling createTables() here first
 		// would hide that, leaving the domain permanently at version 0 — see
 		// content_db, user_db and revision_db, which all say the same.
-		db::migrator::run(m_dbo, "tasks", {});
+		db::migrator::run(m_dbo, "tasks", part_b_migrations());
 	}
 
 	int task_db::schema_version()

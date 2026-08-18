@@ -10,12 +10,17 @@
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
 
-TEST_CASE("a fresh database is stamped at the tasks baseline")
+TEST_CASE("a fresh database is stamped at the current tasks version")
 {
+	// createTables() builds every mapped table — Part A's seven and Part B's
+	// seven alike — in one pass on a fresh file, so migrator::run stamps it
+	// straight to the latest version (2, since part_b_migrations() added a
+	// delta) rather than the pre-Part-B baseline of 1. See
+	// tests/test_task_migration.cpp for the upgrade path this differs from.
 	temp_db        file{"tasks-baseline"};
 	tasks::task_db db{file.path()};
 
-	CHECK(db.schema_version() == db::migrator::baseline_version);
+	CHECK(db.schema_version() == 2);
 }
 
 TEST_CASE("a created task is readable back with its fields intact")

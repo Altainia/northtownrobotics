@@ -213,6 +213,161 @@ namespace tasks
 		}
 	};
 
+	// ---- Part B records ----
+
+	struct task_comment_record
+	{
+		long long     task_id{0};
+		long long     author_id{0};
+		std::string   body;
+		// Soft delete: the row stays so a thread that refers to it still
+		// reads coherently, and so the audit is not a record of something
+		// that no longer exists. The body is cleared when this is set.
+		bool          is_deleted{false};
+		Wt::WDateTime created_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, author_id, "author_id");
+			Wt::Dbo::field(a, body, "body");
+			Wt::Dbo::field(a, is_deleted, "is_deleted");
+			Wt::Dbo::field(a, created_at, "created_at");
+		}
+	};
+
+	// Carries old_body/new_body because "who changed what they said" is the
+	// question an edit audit exists to answer. actor_id only, never a name —
+	// matching task_event and auth_event.
+	struct task_comment_event_record
+	{
+		long long     comment_id{0};
+		long long     actor_id{0};
+		std::string   event_type; // "posted" | "edited" | "deleted"
+		std::string   old_body;
+		std::string   new_body;
+		Wt::WDateTime occurred_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, comment_id, "comment_id");
+			Wt::Dbo::field(a, actor_id, "actor_id");
+			Wt::Dbo::field(a, event_type, "event_type");
+			Wt::Dbo::field(a, old_body, "old_body");
+			Wt::Dbo::field(a, new_body, "new_body");
+			Wt::Dbo::field(a, occurred_at, "occurred_at");
+		}
+	};
+
+	// The watermark. A missing row means everything on that task is unread.
+	struct task_read_mark_record
+	{
+		long long     user_id{0};
+		long long     task_id{0};
+		Wt::WDateTime last_read_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, last_read_at, "last_read_at");
+		}
+	};
+
+	// is_watching is a STORED BOOLEAN, not row presence, and that is
+	// load-bearing. Absent means "never engaged", so an auto-watch rule may
+	// create a row. Present-and-false means "explicitly unwatched", which
+	// ordinary activity must NOT overturn — if an unwatch merely deleted the
+	// row, the next auto-watch trigger would silently re-subscribe the person
+	// who just opted out, and they would have no way to make it stop.
+	//
+	// Exactly two acts flip a stored false back to true: the member
+	// commenting on the task themselves, and someone mentioning them. Both
+	// are deliberate re-engagement.
+	struct task_watch_record
+	{
+		long long user_id{0};
+		long long task_id{0};
+		bool      is_watching{true};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, is_watching, "is_watching");
+		}
+	};
+
+	// Resolved to ids at write time, so a later rename does not rewrite
+	// history and the notification query never re-parses text.
+	struct task_mention_record
+	{
+		long long comment_id{0};
+		long long user_id{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, comment_id, "comment_id");
+			Wt::Dbo::field(a, user_id, "user_id");
+		}
+	};
+
+	// Per-member, and distinct from task_settings, which is the coach's
+	// team-wide row. Both default true; materialised on first write.
+	struct task_user_prefs_record
+	{
+		long long user_id{0};
+		bool      watch_on_assign{true};
+		bool      watch_on_create{true};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, watch_on_assign, "watch_on_assign");
+			Wt::Dbo::field(a, watch_on_create, "watch_on_create");
+		}
+	};
+
+	// alt_text may be EMPTY, deliberately — unlike the media manifest, whose
+	// startup gate refuses an empty one. See the spec's "Attachment alt text
+	// is optional": a manifest image goes to the open web, a task attachment
+	// is a working photo behind the members gate. comment_thread renders
+	// alt="" plus a filename <figcaption> when this is empty, which is what
+	// keeps axe's image-alt satisfied without requiring a description.
+	//
+	// stored_name is derived, NEVER taken from the client. display_name is
+	// what the uploader's file was called, shown as text only.
+	struct task_attachment_record
+	{
+		long long     task_id{0};
+		long long     uploader_id{0};
+		std::string   stored_name;
+		std::string   display_name;
+		long long     byte_size{0};
+		std::string   kind; // "jpeg" | "png" | the allow-listed extension
+		std::string   alt_text;
+		Wt::WDateTime created_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, task_id, "task_id");
+			Wt::Dbo::field(a, uploader_id, "uploader_id");
+			Wt::Dbo::field(a, stored_name, "stored_name");
+			Wt::Dbo::field(a, display_name, "display_name");
+			Wt::Dbo::field(a, byte_size, "byte_size");
+			Wt::Dbo::field(a, kind, "kind");
+			Wt::Dbo::field(a, alt_text, "alt_text");
+			Wt::Dbo::field(a, created_at, "created_at");
+		}
+	};
+
 	// ---- Entry structs (plain data, no Dbo) ----
 
 	struct task_entry
@@ -328,5 +483,73 @@ namespace tasks
 		bool allow_self_assign_assigned{true};
 		bool allow_abandon{true};
 		bool allow_member_edit_details{true};
+	};
+
+	// ---- Part B entry structs ----
+
+	struct comment_entry
+	{
+		long long              id{0};
+		long long              task_id{0};
+		long long              author_id{0};
+		std::string            body;
+		bool                   is_deleted{false};
+		Wt::WDateTime          created_at;
+		// Resolved mention targets, in insertion order. Rendered as the
+		// "Mentioned:" line — the only receipt that a parsed mention
+		// resolved at all.
+		std::vector<long long> mentioned_ids;
+		// What a version-checked comment edit must be given back.
+		int                    version{-1};
+	};
+
+	struct watch_state
+	{
+		// Absent from the table entirely: no row, so an auto-watch rule may
+		// still create one. Distinct from explicitly_off.
+		enum class kind
+		{
+			absent,
+			on,
+			explicitly_off,
+		};
+		kind value{kind::absent};
+
+		bool watching() const { return value == kind::on; }
+	};
+
+	struct user_prefs_entry
+	{
+		bool watch_on_assign{true};
+		bool watch_on_create{true};
+	};
+
+	// One unread thing, already resolved to what the list needs to render.
+	// Derived at query time from task_event and task_comment — there is no
+	// notification table, so nothing here is stored.
+	struct notification_entry
+	{
+		long long     task_id{0};
+		std::string   task_title;
+		long long     actor_id{0};
+		// "commented" | "mentioned" | the task_event type ("edited",
+		// "moved", "assignee_purged", …)
+		std::string   kind;
+		Wt::WDateTime occurred_at;
+	};
+
+	struct attachment_entry
+	{
+		long long     id{0};
+		long long     task_id{0};
+		long long     uploader_id{0};
+		std::string   stored_name;
+		std::string   display_name;
+		long long     byte_size{0};
+		std::string   kind;
+		std::string   alt_text; // may be empty, by design
+		Wt::WDateTime created_at;
+
+		bool is_image() const { return kind == "jpeg" || kind == "png"; }
 	};
 } // namespace tasks
