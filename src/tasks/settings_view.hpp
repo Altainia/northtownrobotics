@@ -21,10 +21,12 @@ namespace tasks
 	//
 	// Four parameters, not three: the fourth (`resolve_actor`) is how the
 	// audit table turns an actor_id into a display name, and it is a
-	// callback rather than an auth::user_db& for the same reason
-	// task_editor's five-parameter constructor carries no user_db of its
-	// own — this widget must stay constructible without one. Defaulting it
-	// to an empty std::function keeps the three-parameter construction every
+	// callback rather than an auth::user_db&, unlike task_editor's own
+	// auth::user_db& (Task 8b added it there, for the assignee picker) —
+	// this widget must stay constructible without one, since it has no
+	// per-person control of its own to justify carrying a whole user
+	// directory. Defaulting it to an empty std::function keeps the
+	// three-parameter construction every
 	// test in this task uses working unchanged; every id it is ever asked
 	// about then resolves to "a removed member," which is also exactly what
 	// a real lookup returns for an actor whose account is gone. Never a

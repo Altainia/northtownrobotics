@@ -129,8 +129,13 @@ namespace tasks
 				return nullptr; // routing turns this into the site's 404
 			}
 			auto shell = std::make_unique<tasks_shell>(screen::board, "Task", perms.manage_settings);
+			// ctx.users itself, not ctx: the editor now stores an
+			// auth::user_db& member (task_editor.hpp's class comment) to
+			// resolve assignee names, and ctx is the stack local that dies
+			// when this render returns — exactly the mistake that caused
+			// Task 10's use-after-return.
 			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
-			                                   ctx.session.user_id);
+			                                   ctx.session.user_id, ctx.users);
 			return shell;
 		}
 

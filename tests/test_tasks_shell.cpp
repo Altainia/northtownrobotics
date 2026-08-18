@@ -1,0 +1,164 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <sstream>
+#include <string>
+
+#include "admin_test_fixture.hpp"
+#include "auth/role.hpp"
+#include "tasks/tasks_shell.hpp"
+
+// render_tasks_screen's own coverage: routing (which /tasks paths answer,
+// and which return nullptr — the site's 404) and the one capability gate it
+// owns itself, the settings screen. tasks_shell.cpp:92-100's comment records
+// why this file exists at all: a dangling render_context capture there was a
+// Critical, caught only under ASAN. A plain Catch2 fixture like this one
+// canNOT reliably reproduce that — stack reuse across two constructions is
+// nondeterministic, so a passing run here proves nothing about that class of
+// bug either way. What it DOES pin: which screen answers which path, and
+// that a member who may not manage settings gets the site's 404 (never a
+// rendered screen with the wrong permissions baked in) and no link inviting
+// them to the URL that 404s. The lifetime class stays Task 11's e2e — saving
+// twice across real request boundaries — and ASAN.
+//
+// render() itself comes from admin_test_fixture.hpp, not redefined here —
+// it already provides the same htmlText() dump every other admin-side test
+// file in this suite uses.
+
+TEST_CASE("the board screen resolves at /tasks")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-board"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	const auto widget = tasks::render_tasks_screen("/tasks", fx.context());
+	CHECK(widget != nullptr);
+}
+
+TEST_CASE("the timeline screen resolves at /tasks/timeline")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-timeline"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/timeline", fx.context());
+	CHECK(widget != nullptr);
+}
+
+TEST_CASE("the settings screen resolves for a viewer who holds manage_tasks")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-settings-manager"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/settings", fx.context());
+	CHECK(widget != nullptr);
+}
+
+TEST_CASE("a numeric id resolves to the task editor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-numeric-id"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Machine the standoffs";
+	fields.status = tasks::status::todo;
+	const auto id = fx.tasks_store.create_task(fields, fx.session.user_id);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/" + std::to_string(id), fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Machine the standoffs") != std::string::npos);
+}
+
+TEST_CASE("an unknown task id is the site's 404, not an empty editor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-unknown-id"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	CHECK(tasks::render_tasks_screen("/tasks/999999", fx.context()) == nullptr);
+}
+
+TEST_CASE("an unrecognised path under /tasks is the site's 404")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-bad-path"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	CHECK(tasks::render_tasks_screen("/tasks/settings-oops", fx.context()) == nullptr);
+}
+
+// The settings screen's own capability gate — find_screen()'s
+// requires_manage marks the URL, but tasks_shell.cpp's comment on the
+// settings branch is explicit that the sub-nav hiding the link is not what
+// refuses the URL; permissions_for's manage_settings, re-derived here from
+// ctx.session.capabilities, is what actually does.
+TEST_CASE("the settings screen is the site's 404 for a member who may not manage settings")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-settings-member"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	CHECK(tasks::render_tasks_screen("/tasks/settings", fx.context()) == nullptr);
+}
+
+TEST_CASE("the sub-nav omits Settings for a member who may not manage settings")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-subnav-member"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	const auto widget = tasks::render_tasks_screen("/tasks", fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Settings") == std::string::npos);
+}
+
+TEST_CASE("the sub-nav includes Settings for a viewer who holds manage_tasks")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-subnav-manager"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	const auto widget = tasks::render_tasks_screen("/tasks", fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Settings") != std::string::npos);
+}

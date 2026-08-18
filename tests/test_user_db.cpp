@@ -134,6 +134,26 @@ TEST_CASE("list_users is ordered by username")
 	CHECK(users[2].username == "carol");
 }
 
+TEST_CASE("list_users_with_capability filters by capability and needs no actor")
+{
+	auth::user_db db{":memory:"};
+
+	db.create_user("carol", "Carol", auth::role::student, 0);
+	db.create_user("dave", "Dave", auth::role::parent, 0);
+	db.create_user("alice", "Alice", auth::role::mentor, 0);
+
+	// A student holds no manage_users, so list_users(student_id) would come
+	// back empty — this is the whole reason the task board's assignee
+	// picker cannot use list_users() to find its own teammates.
+	const auto board_eligible = db.list_users_with_capability(auth::capability::use_task_board);
+	REQUIRE(board_eligible.size() == 2);
+	CHECK(board_eligible[0].username == "alice"); // ordered by username
+	CHECK(board_eligible[1].username == "carol");
+
+	const auto managers = db.list_users_with_capability(auth::capability::manage_users);
+	CHECK(managers.empty()); // none of the three are coach/admin
+}
+
 TEST_CASE("the auth domain is stamped so migrations can follow")
 {
 	auth::user_db db{":memory:"};

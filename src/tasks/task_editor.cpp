@@ -1,10 +1,13 @@
 #include "task_editor.hpp"
 
+#include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WTextArea.h>
 
+#include <algorithm>
 #include <charconv>
 #include <map>
 #include <optional>
@@ -22,20 +25,6 @@ namespace tasks
 		std::string date_text(const Wt::WDate& d)
 		{
 			return d.isValid() ? d.toString("yyyy-MM-dd").toUTF8() : std::string{};
-		}
-
-		std::string ids_text(const std::vector<long long>& ids)
-		{
-			std::string out;
-			for(const auto id: ids)
-			{
-				if(!out.empty())
-				{
-					out += ",";
-				}
-				out += std::to_string(id);
-			}
-			return out;
 		}
 
 		// Deliberately no exceptions: task_field_change.old_value/new_value
@@ -79,6 +68,60 @@ namespace tasks
 			return id ? type_name_for(*id, names) : id_text;
 		}
 
+		// The comma-joined id text task_db's audit rows store for
+		// "assignees" ("3,5"), parsed back into ids. Deliberately no
+		// exceptions, for the same reason parse_id has none: a row this
+		// schema did not itself write must not crash the history panel over
+		// it. An empty string parses to an empty vector, matching
+		// ids_text("") == "" on the write side.
+		std::vector<long long> parse_ids_csv(const std::string& text)
+		{
+			std::vector<long long> ids;
+			std::size_t            start = 0;
+			while(start <= text.size())
+			{
+				const auto comma = text.find(',', start);
+				const auto piece = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+				if(const auto id = parse_id(piece); id.has_value())
+				{
+					ids.push_back(*id);
+				}
+				if(comma == std::string::npos)
+				{
+					break;
+				}
+				start = comma + 1;
+			}
+			return ids;
+		}
+
+		// Resolves every assignee id to a display name, at render time,
+		// never by changing what task_db stores — the same discipline
+		// type_name_for applies to a task's type. "a removed member" for an
+		// id that no longer resolves, exactly like m_users.find_user_by_id
+		// coming back empty: auth_event and revision_record both keep ids
+		// only, deliberately, so a removed account leaves legible history
+		// without leaving a person's name in the database, and this display
+		// must not become the exception.
+		std::string assignee_list_text(const std::vector<long long>& ids, auth::user_db& users)
+		{
+			if(ids.empty())
+			{
+				return "Nobody";
+			}
+			std::string out;
+			for(const auto id: ids)
+			{
+				if(!out.empty())
+				{
+					out += ", ";
+				}
+				const auto user = users.find_user_by_id(id);
+				out += user.has_value() ? user->display_name : std::string{"a removed member"};
+			}
+			return out;
+		}
+
 		std::string status_display(const std::string& text)
 		{
 			if(const auto s = status_from_string(text); s)
@@ -112,12 +155,14 @@ namespace tasks
 	} // namespace
 
 	task_editor::task_editor(task_db& db, long long task_id, permissions viewer_permissions,
-	                         auth::capability_set viewer_capabilities, long long viewer_id):
+	                         auth::capability_set viewer_capabilities, long long viewer_id,
+	                         auth::user_db& users):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{std::move(viewer_permissions)},
 	  m_viewer_capabilities{viewer_capabilities},
-	  m_viewer_id{viewer_id}
+	  m_viewer_id{viewer_id},
+	  m_users{users}
 	{
 		setStyleClass("task-editor");
 
@@ -138,6 +183,11 @@ namespace tasks
 		}
 
 		m_loaded_version      = loaded->version;
+		m_loaded_title        = loaded->title;
+		m_loaded_description  = loaded->description;
+		m_loaded_type_id      = loaded->type_id;
+		m_loaded_start_date   = loaded->start_date;
+		m_loaded_end_date     = loaded->end_date;
 		m_loaded_assignee_ids = loaded->assignee_ids;
 
 		m_heading = addNew<Wt::WText>();
@@ -247,18 +297,13 @@ namespace tasks
 		m_end_date.control->setAttributeValue("aria-describedby",
 		                                      "task-editor-end-date-help task-editor-end-date-error");
 
-		if(editable)
+		if(!editable)
 		{
-			m_save = form->addNew<Wt::WPushButton>("Save");
-			m_save->setId("save-task");
-			m_save->setStyleClass("button button-primary");
-			m_save->clicked().connect(this, &task_editor::save);
-		}
-		else
-		{
-			// No Save control at all — the read-only view says why, rather
-			// than offering a button that write-time re-derivation would
-			// only refuse.
+			// The fields above stay disabled and say why, independent of
+			// whether a Save button ends up existing below — a member can
+			// hold self_assign_unassigned with edit_details false, and
+			// still needs a working Save for that, just not for these
+			// fields.
 			auto* const notice = form->addNew<Wt::WText>();
 			notice->setInline(false);
 			notice->setStyleClass("field-help");
@@ -272,6 +317,24 @@ namespace tasks
 			m_end_date.control->setEnabled(false);
 		}
 
+		build_assignees(form, *loaded);
+
+		// A Save button whenever there is ANYTHING it could do: edit_details
+		// governs the fields above, and the four assignment toggles govern
+		// the checkboxes build_assignees() just built — two independent
+		// gates a coach can set independently (settings_view's toggles),
+		// so neither alone decides whether this control exists.
+		const bool can_change_assignees = m_permissions.self_assign_unassigned ||
+		                                  m_permissions.self_assign_assigned || m_permissions.abandon ||
+		                                  m_permissions.reassign;
+		if(editable || can_change_assignees)
+		{
+			m_save = form->addNew<Wt::WPushButton>("Save");
+			m_save->setId("save-task");
+			m_save->setStyleClass("button button-primary");
+			m_save->clicked().connect(this, &task_editor::save);
+		}
+
 		m_conflict_detail = addNew<Wt::WContainerWidget>();
 		m_conflict_detail->setStyleClass("conflict-detail");
 
@@ -280,6 +343,90 @@ namespace tasks
 
 		update_preview();
 		rebuild_history();
+	}
+
+	void task_editor::build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded)
+	{
+		auto* const fieldset = parent->addNew<Wt::WContainerWidget>();
+		fieldset->setHtmlTagName("fieldset");
+		fieldset->setStyleClass("task-editor-assignees");
+
+		auto* const legend = fieldset->addNew<Wt::WText>();
+		legend->setHtmlTagName("legend");
+		// Plain before setText, always: this branch has shipped the reverse
+		// order five times.
+		legend->setTextFormat(Wt::TextFormat::Plain);
+		legend->setText("Assignees");
+
+		const bool nobody_assigned = loaded.assignee_ids.empty();
+
+		// One row per offered person. `name` covers both a real display name
+		// (person-typed) and the synthetic "a removed member" string below;
+		// both go through the identical setTextFormat/setText call so there
+		// is exactly one place to get that ordering right, not two.
+		const auto add_row = [this, fieldset](long long id, const std::string& name, bool checked, bool enabled) {
+			auto* const row = fieldset->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("task-editor-assignee");
+
+			auto checkbox = std::make_unique<Wt::WCheckBox>();
+			checkbox->setObjectName("task-editor-assignee-" + std::to_string(id));
+			checkbox->setChecked(checked);
+			checkbox->setEnabled(enabled);
+			auto* const box = row->addWidget(std::move(checkbox));
+			m_assignee_boxes.emplace_back(id, box);
+
+			auto* const label = row->addNew<Wt::WLabel>();
+			label->setTextFormat(Wt::TextFormat::Plain);
+			label->setText(Wt::WString::fromUTF8(name));
+			label->setBuddy(box);
+			// The accessible name must identify the PERSON, not just
+			// "Assign": setBuddy() already ties the checkbox to this label,
+			// so its accessible name IS this text, not a generic one.
+		};
+
+		for(const auto& member: m_users.list_users_with_capability(auth::capability::use_task_board))
+		{
+			const bool is_self = member.id == m_viewer_id;
+			const bool currently_assigned =
+			  std::find(loaded.assignee_ids.begin(), loaded.assignee_ids.end(), member.id) !=
+			  loaded.assignee_ids.end();
+
+			// Per the brief's table: self_assign_unassigned/
+			// self_assign_assigned/abandon cover only the viewer's OWN id;
+			// reassign covers adding or removing anyone else. Which of the
+			// two self_assign toggles applies depends on whether anyone was
+			// assigned when the form loaded, not on who.
+			const bool enabled =
+			  is_self ? (currently_assigned ? m_permissions.abandon
+			                                : (nobody_assigned ? m_permissions.self_assign_unassigned
+			                                                    : m_permissions.self_assign_assigned))
+			          : m_permissions.reassign;
+
+			add_row(member.id, member.display_name, currently_assigned, enabled);
+		}
+
+		// A currently-assigned id that use_task_board no longer covers — a
+		// removed account, or one demoted below the capability since this
+		// task was last saved — still needs a control here, or Save could
+		// never carry a change through: selected_assignees() reads ONLY
+		// these checkboxes, so an id with none at all would silently drop
+		// out of the next save the moment ANY assignee changed, not because
+		// anyone asked to remove it. Never a stored name for one of these —
+		// it resolved to nothing above for the same reason it resolves to
+		// nothing in the picker: gone, or no longer eligible.
+		for(const auto id: loaded.assignee_ids)
+		{
+			const bool already_offered =
+			  std::find_if(m_assignee_boxes.begin(), m_assignee_boxes.end(),
+			              [id](const auto& entry) { return entry.first == id; }) != m_assignee_boxes.end();
+			if(already_offered)
+			{
+				continue;
+			}
+			const bool is_self = id == m_viewer_id;
+			const bool enabled = is_self ? m_permissions.abandon : m_permissions.reassign;
+			add_row(id, "a removed member", true, enabled);
+		}
 	}
 
 	std::string task_editor::title_value() const { return m_title.control->valueText().toUTF8(); }
@@ -291,6 +438,16 @@ namespace tasks
 		m_title.control->setValueText(Wt::WString::fromUTF8(title));
 	}
 
+	void task_editor::set_start_date_for_test(const std::string& text)
+	{
+		m_start_date.control->setValueText(Wt::WString::fromUTF8(text));
+	}
+
+	void task_editor::set_end_date_for_test(const std::string& text)
+	{
+		m_end_date.control->setValueText(Wt::WString::fromUTF8(text));
+	}
+
 	void task_editor::save_for_test() { save(); }
 
 	std::string task_editor::summary_text() const { return m_summary->text().toUTF8(); }
@@ -298,6 +455,23 @@ namespace tasks
 	bool task_editor::has_save_control() const { return m_save != nullptr; }
 
 	bool task_editor::has_conflict_detail() const { return m_conflict_detail->count() > 0; }
+
+	bool task_editor::assignee_checked_for_test(long long user_id) const
+	{
+		const auto it = std::find_if(m_assignee_boxes.begin(), m_assignee_boxes.end(),
+		                             [user_id](const auto& entry) { return entry.first == user_id; });
+		return it != m_assignee_boxes.end() && it->second->isChecked();
+	}
+
+	void task_editor::set_assignee_checked_for_test(long long user_id, bool value)
+	{
+		const auto it = std::find_if(m_assignee_boxes.begin(), m_assignee_boxes.end(),
+		                             [user_id](const auto& entry) { return entry.first == user_id; });
+		if(it != m_assignee_boxes.end())
+		{
+			it->second->setChecked(value);
+		}
+	}
 
 	long long task_editor::selected_type_id() const
 	{
@@ -310,6 +484,11 @@ namespace tasks
 		return m_type_ids[static_cast<std::size_t>(index)];
 	}
 
+	// Empty text is the only input that means "no date" — an invalid WDate
+	// for anything else means the text did not parse, and save() is the one
+	// that must tell those two apart: it refuses the second with a field
+	// error rather than silently discarding what was typed, which is why
+	// this function itself does not distinguish them further.
 	Wt::WDate task_editor::parsed_start_date() const
 	{
 		const auto text = m_start_date.control->valueText().toUTF8();
@@ -324,16 +503,77 @@ namespace tasks
 
 	std::vector<long long> task_editor::selected_assignees() const
 	{
-		// No control here edits this list. task_editor's constructor is
-		// given no auth::user_db (Task 8's interface, five parameters, none
-		// of them a user directory), so there is no way to resolve a user id
-		// to a name for a picker — showing raw ids would be worse than no
-		// control at all. Reassignment (permissions::reassign,
-		// self_assign_unassigned, self_assign_assigned) is not wired to any
-		// control here; a save from this editor always carries forward
-		// exactly what was loaded, never silently dropping or inventing
-		// assignees.
-		return m_loaded_assignee_ids;
+		std::vector<long long> out;
+		for(const auto& entry: m_assignee_boxes)
+		{
+			if(entry.second->isChecked())
+			{
+				out.push_back(entry.first);
+			}
+		}
+		// Sorted, not insertion order: m_assignee_boxes is ordered by
+		// username (list_users_with_capability's own order), not by id, but
+		// task_db stores assignee_ids in exactly the order it is given and
+		// reads them back the same way (task_db.cpp's entry_from_locked has
+		// no ORDER BY on that query). Two saves that end up with the
+		// identical SET of assignees must produce identical stored text, or
+		// update_task's own audit comparison and this editor's
+		// conflict-panel diff would both see a "change" that never
+		// happened — a person merely re-opening the form and pressing Save
+		// unchanged.
+		std::sort(out.begin(), out.end());
+		return out;
+	}
+
+	bool task_editor::assignee_change_permitted(const permissions&             fresh,
+	                                            const std::vector<long long>& next) const
+	{
+		const bool loaded_had_nobody = m_loaded_assignee_ids.empty();
+
+		for(const auto id: next)
+		{
+			const bool was_present = std::find(m_loaded_assignee_ids.begin(), m_loaded_assignee_ids.end(), id) !=
+			                        m_loaded_assignee_ids.end();
+			if(was_present)
+			{
+				continue;
+			}
+			// Added.
+			if(id == m_viewer_id)
+			{
+				if(!(loaded_had_nobody ? fresh.self_assign_unassigned : fresh.self_assign_assigned))
+				{
+					return false;
+				}
+			}
+			else if(!fresh.reassign)
+			{
+				return false;
+			}
+		}
+
+		for(const auto id: m_loaded_assignee_ids)
+		{
+			const bool still_present = std::find(next.begin(), next.end(), id) != next.end();
+			if(still_present)
+			{
+				continue;
+			}
+			// Removed.
+			if(id == m_viewer_id)
+			{
+				if(!fresh.abandon)
+				{
+					return false;
+				}
+			}
+			else if(!fresh.reassign)
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	void task_editor::update_preview()
@@ -353,6 +593,8 @@ namespace tasks
 	void task_editor::save()
 	{
 		clear_field_error(m_title);
+		clear_field_error(m_start_date);
+		clear_field_error(m_end_date);
 		m_summary->hide();
 		// Cleared unconditionally, not just on success: the conflict panel's
 		// whole job is to explain a CURRENT conflict. Every path below either
@@ -374,11 +616,70 @@ namespace tasks
 			return;
 		}
 
-		// Re-derive authority at WRITE time. A form rendered before a coach
-		// tightened the toggles must not save under the old rules.
-		if(!permissions_for(m_viewer_capabilities, m_db.settings()).edit_details)
+		// A non-empty date this build cannot parse is refused with a field
+		// error, never silently treated as "no date": parsed_start_date()/
+		// parsed_end_date() return an invalid WDate for BOTH an empty field
+		// and unparseable text, and only the first is a real "no date" — see
+		// their header comments. Silently discarding what someone typed
+		// here is the exact defect class the conflict-recovery panel below
+		// exists to prevent, at a different address.
+		bool       has_date_error = false;
+		const auto start_text     = m_start_date.control->valueText().toUTF8();
+		if(!start_text.empty() && !parsed_start_date().isValid())
 		{
-			m_summary->setText("You are no longer permitted to edit this task.");
+			set_field_error(m_start_date, "Enter a date like 2026-03-12, or leave it empty.");
+			has_date_error = true;
+		}
+		const auto end_text = m_end_date.control->valueText().toUTF8();
+		if(!end_text.empty() && !parsed_end_date().isValid())
+		{
+			set_field_error(m_end_date, "Enter a date like 2026-03-12, or leave it empty.");
+			has_date_error = true;
+		}
+		if(has_date_error)
+		{
+			m_summary->setText("This task could not be saved. Check the fields marked below.");
+			m_summary->show();
+			m_summary->setFocus();
+			return;
+		}
+
+		// Re-derive authority at WRITE time, from the capabilities this
+		// widget was built with and the database's CURRENT settings, never
+		// m_permissions: a form rendered before a coach tightened the
+		// toggles must not save under the old rules.
+		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+
+		const auto typed_description = m_description->text().toUTF8();
+		const auto typed_type        = selected_type_id();
+		const auto typed_start       = parsed_start_date();
+		const auto typed_end         = parsed_end_date();
+
+		// edit_details governs ONLY these five fields, and the check applies
+		// only when one of them actually differs from what this form
+		// loaded — comparing against m_loaded_*, never re-read from the
+		// database, for the identical reason m_loaded_version is never
+		// re-read: the point is to catch what THIS person changed, not
+		// whatever the row happens to say right now. A member who holds
+		// only, say, self_assign_unassigned must still be able to save an
+		// assignment change with every one of these fields left exactly as
+		// loaded.
+		const bool details_changed = typed_title != m_loaded_title || typed_description != m_loaded_description ||
+		                             typed_type != m_loaded_type_id ||
+		                             date_text(typed_start) != date_text(m_loaded_start_date) ||
+		                             date_text(typed_end) != date_text(m_loaded_end_date);
+		if(details_changed && !fresh.edit_details)
+		{
+			m_summary->setText("You are no longer permitted to edit this task's details.");
+			m_summary->show();
+			m_summary->setFocus();
+			return;
+		}
+
+		const auto typed_assignees = selected_assignees();
+		if(!assignee_change_permitted(fresh, typed_assignees))
+		{
+			m_summary->setText("You are no longer permitted to make that assignment change.");
 			m_summary->show();
 			m_summary->setFocus();
 			return;
@@ -386,16 +687,22 @@ namespace tasks
 
 		update_fields fields;
 		fields.title        = typed_title;
-		fields.description  = m_description->text().toUTF8();
-		fields.type_id      = selected_type_id();
-		fields.start_date   = parsed_start_date();
-		fields.end_date     = parsed_end_date();
-		fields.assignee_ids = selected_assignees();
+		fields.description  = typed_description;
+		fields.type_id      = typed_type;
+		fields.start_date   = typed_start;
+		fields.end_date     = typed_end;
+		fields.assignee_ids = typed_assignees;
 
 		const auto result = m_db.update_task(m_task_id, fields, m_loaded_version, m_viewer_id);
 		if(result)
 		{
-			m_loaded_version = result->version;
+			m_loaded_version      = result->version;
+			m_loaded_title        = result->title;
+			m_loaded_description  = result->description;
+			m_loaded_type_id      = result->type_id;
+			m_loaded_start_date   = result->start_date;
+			m_loaded_end_date     = result->end_date;
+			m_loaded_assignee_ids = result->assignee_ids;
 			m_live->setText("Saved.");
 			rebuild_history();
 			return;
@@ -499,7 +806,8 @@ namespace tasks
 		}
 		if(now->assignee_ids != yours_assignees)
 		{
-			add_row("Assignees", ids_text(now->assignee_ids), ids_text(yours_assignees));
+			add_row("Assignees", assignee_list_text(now->assignee_ids, m_users),
+			       assignee_list_text(yours_assignees, m_users));
 		}
 	}
 
@@ -568,6 +876,16 @@ namespace tasks
 				{
 					old_display = status_display(c.old_value);
 					new_display = status_display(c.new_value);
+				}
+				else if(c.field_name == "assignees")
+				{
+					// Same ids-not-names discipline as type_id above,
+					// resolved to a name at render time only, never by
+					// changing what task_db stored. "a removed member" for
+					// an id that no longer resolves — see
+					// assignee_list_text's own comment.
+					old_display = assignee_list_text(parse_ids_csv(c.old_value), m_users);
+					new_display = assignee_list_text(parse_ids_csv(c.new_value), m_users);
 				}
 
 				auto* const change_item = changes->addNew<Wt::WText>();

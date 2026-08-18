@@ -309,6 +309,26 @@ namespace auth
 		return out;
 	}
 
+	std::vector<user_entry> user_db::list_users_with_capability(capability cap)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		std::vector<user_entry> out;
+		// No actor_is_permitted_locked() gate here, deliberately — see this
+		// function's header comment. Every row is still resolved through
+		// entry_from_id_locked(), so a row with an unparseable role is
+		// skipped rather than guessed at, exactly as list_users() does.
+		for(const auto& r: m_dbo.find<user_record>().orderBy("username").resultList())
+		{
+			auto entry = entry_from_id_locked(r.id());
+			if(entry.has_value() && can(capabilities_for(entry->user_role), cap))
+			{
+				out.push_back(std::move(*entry));
+			}
+		}
+		return out;
+	}
+
 	std::size_t user_db::user_count()
 	{
 		Wt::Dbo::Transaction t{m_dbo};

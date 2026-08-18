@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WDate.h>
@@ -10,9 +11,11 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "auth/capability.hpp"
+#include "auth/user_db.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/form_field.hpp"
@@ -20,20 +23,23 @@
 namespace tasks
 {
 	// The task editor at /tasks/<id>: the form, the CommonMark description
-	// preview, the conflict-recovery UI, and the per-field history panel.
+	// preview, the assignee picker, the conflict-recovery UI, and the
+	// per-field history panel.
 	//
-	// Five parameters, no auth::user_db: this constructor's signature is
-	// Task 8's interface contract, transcribed verbatim from the brief.
-	// Without a user_db there is no way to resolve a user id to a name, so
-	// this editor cannot offer an assignee PICKER — see
-	// selected_assignees() in the .cpp for what that means for a save.
-	// Reassignment (permissions::reassign, self_assign_*) is not wired to
-	// any control here.
+	// Six parameters now, not Task 8's original five: auth::user_db& is what
+	// lets this editor resolve a user id to a name for the assignee picker
+	// and its history. It is taken and stored by REFERENCE, never through
+	// render_context — render_context is a stack local that dies when the
+	// render returns (its own header comment says so), and capturing it into
+	// a widget member caused a use-after-return Critical in Task 10, caught
+	// under ASAN. tasks_shell.cpp passes ctx.users itself, the long-lived
+	// object render_context only refers to, exactly as history_view.cpp's
+	// history_screen holds its own auth::user_db& member.
 	class task_editor: public Wt::WContainerWidget
 	{
 	public:
 		task_editor(task_db& db, long long task_id, permissions viewer_permissions,
-		           auth::capability_set viewer_capabilities, long long viewer_id);
+		           auth::capability_set viewer_capabilities, long long viewer_id, auth::user_db& users);
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// Mirrors board_view's rationale: what a refused save actually did to
@@ -43,6 +49,12 @@ namespace tasks
 		std::string title_value() const;
 		std::string description_value() const;
 		void        set_title_for_test(const std::string& title);
+		// For the date-validation tests: text this build cannot parse must
+		// reach save() exactly as a person would type it, not go through
+		// parsed_start_date()/parsed_end_date() first — that would test the
+		// parser, not the field error save() raises when it fails.
+		void        set_start_date_for_test(const std::string& text);
+		void        set_end_date_for_test(const std::string& text);
 		void        save_for_test();
 		std::string summary_text() const;
 		bool        has_save_control() const;
@@ -52,6 +64,15 @@ namespace tasks
 		// no other observable form than reading the container back; it
 		// renders no differently from an empty one to a screenshot.
 		bool        has_conflict_detail() const;
+		// Mirrors settings_view's toggle_checked()/set_toggle_for_test():
+		// what a refused assignment change actually did to a specific
+		// person's checkbox has no other observable form than reading it
+		// back, and a test drives it directly rather than through a
+		// WCheckBox's real DOM id. False (both as a read and, harmlessly, as
+		// a write) for a user_id with no row at all — an id that was never
+		// offered a control cannot be checked or unchecked.
+		bool        assignee_checked_for_test(long long user_id) const;
+		void        set_assignee_checked_for_test(long long user_id, bool value);
 
 	private:
 		task_db&             m_db;
@@ -63,6 +84,9 @@ namespace tasks
 		permissions           m_permissions;
 		auth::capability_set  m_viewer_capabilities{0};
 		long long             m_viewer_id{0};
+		// The long-lived object, never render_context — see the class
+		// comment above.
+		auth::user_db&        m_users;
 
 		// The version captured when the form was loaded (construction, or a
 		// successful save) and carried across the round trip to the next
@@ -74,8 +98,24 @@ namespace tasks
 		// (see board_view.hpp's m_rendered comment); the editor has the
 		// identical trap.
 		int                    m_loaded_version{-1};
-		// Carried forward unchanged on every save. See selected_assignees()
-		// in the .cpp for why this editor has no picker to change it.
+		// The rest of the row as loaded, captured alongside the version for
+		// exactly the same reason: save() needs to know whether a person
+		// actually TYPED a details change (title/description/type/dates) so
+		// it can refuse only real changes made without edit_details, rather
+		// than refuse a save that only touches assignees — a permission
+		// this form's other three toggles govern independently of
+		// edit_details. Never reassigned except from a successful save's own
+		// result, mirroring m_loaded_version.
+		std::string            m_loaded_title;
+		std::string            m_loaded_description;
+		long long              m_loaded_type_id{0};
+		Wt::WDate              m_loaded_start_date;
+		Wt::WDate              m_loaded_end_date;
+		// The assignee set as loaded. save() diffs the picker's CURRENT
+		// selection against this to decide which of self_assign_unassigned/
+		// self_assign_assigned/abandon/reassign the change actually needs —
+		// see assignee_change_permitted() in the .cpp for the table this
+		// implements.
 		std::vector<long long> m_loaded_assignee_ids;
 
 		Wt::WText*             m_heading{nullptr};
@@ -89,10 +129,13 @@ namespace tasks
 		Wt::WText*             m_preview{nullptr};
 		Wt::WContainerWidget*  m_conflict_detail{nullptr};
 		Wt::WContainerWidget*  m_history{nullptr};
-		// Null when m_permissions.edit_details is false at render time —
-		// that IS has_save_control()'s answer. A member who may not edit
-		// details never gets a control that would refuse anyway; the read
-		// only view says so instead.
+		// Null when NEITHER edit_details nor any of the four assignment
+		// toggles is true at render time — that IS has_save_control()'s
+		// answer. A member who may act on nothing here never gets a control
+		// that write-time re-derivation would only refuse; the read only
+		// view says so instead. A member who holds only, say,
+		// self_assign_unassigned still gets a Save button, even though every
+		// other field is disabled — see the constructor.
 		Wt::WPushButton*       m_save{nullptr};
 
 		form_field             m_title;
@@ -113,9 +156,21 @@ namespace tasks
 		form_field             m_start_date;
 		form_field             m_end_date;
 
+		// One checkbox per offered person: every account
+		// auth::capability::use_task_board grants, plus one synthetic entry
+		// per id in m_loaded_assignee_ids that is no longer among them (a
+		// removed account, or one whose role no longer carries the
+		// capability) — the same "keep the id visible so Save cannot
+		// silently drop it" reasoning the constructor already uses for a
+		// deleted task type. checked() is read directly off these in
+		// selected_assignees(); there is no separate "chosen" list to fall
+		// out of sync with what is on screen.
+		std::vector<std::pair<long long, Wt::WCheckBox*>> m_assignee_boxes;
+
 		void save();
 		void update_preview();
 		void rebuild_history();
+		void build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded);
 		// `now` is the row as it stands after a refused save — nullopt only
 		// if the task itself is gone, which task_db never actually produces
 		// today (there is no delete_task, only set_archived), but the
@@ -126,5 +181,12 @@ namespace tasks
 		Wt::WDate                parsed_start_date() const;
 		Wt::WDate                parsed_end_date() const;
 		std::vector<long long>  selected_assignees() const;
+		// Diffs `next` against m_loaded_assignee_ids and checks every added
+		// or removed id against `fresh` — the permission set re-derived at
+		// WRITE time, never m_permissions. See the .cpp for the table this
+		// implements: self_assign_unassigned/self_assign_assigned/abandon
+		// cover only the viewer's own id; reassign covers everyone else's.
+		bool                     assignee_change_permitted(const permissions&             fresh,
+		                                                   const std::vector<long long>& next) const;
 	};
 } // namespace tasks

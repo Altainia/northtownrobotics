@@ -206,6 +206,16 @@ namespace auth
 		// for one who may not: a session whose authority was revoked while
 		// it was open must not keep enumerating accounts. 0 is the system.
 		std::vector<user_entry>   list_users(long long actor_id);
+		// Every account whose role currently grants `cap`, ordered by
+		// username. Unlike list_users(), this takes no actor and enforces no
+		// manage_users gate: the task board's assignee picker must let ANY
+		// use_task_board holder see who else can be assigned, and gating
+		// that on manage_users would leave a student unable to see their own
+		// teammates — the very account this exists to let self-assign at
+		// all. Not a new privacy surface: these are the same display names
+		// list_users() already exposes to every manage_users holder through
+		// src/widgets/user_admin_widget.cpp.
+		std::vector<user_entry>  list_users_with_capability(capability cap);
 		std::size_t               user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
 		std::size_t               manager_count();
