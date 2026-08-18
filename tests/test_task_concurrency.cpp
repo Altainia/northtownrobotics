@@ -497,9 +497,11 @@ TEST_CASE("update_task and move_task refuse inside a caller's own transaction, r
 	temp_db        file{"tasks-nested-transaction"};
 	tasks::task_db db{file.path()};
 
-	const auto id      = db.create_task(minimal_task("Card"), 1);
-	const auto loaded  = db.find_task(id).value();
-	const auto type_id = db.create_type("Mechanical", "#c8102e");
+	const auto id             = db.create_task(minimal_task("Card"), 1);
+	const auto loaded         = db.find_task(id).value();
+	const auto type_id_result = db.create_type("Mechanical", "#c8102e");
+	REQUIRE(type_id_result.has_value());
+	const auto type_id = *type_id_result;
 
 	tasks::update_fields fields;
 	fields.title = "Attempted from inside";

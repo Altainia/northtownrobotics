@@ -37,6 +37,21 @@ namespace tasks
 		task_entry current;
 	};
 
+	// Why create_type/update_type refused. is_valid_type_color's comment
+	// (task.hpp) explains invalid_color; invalid_name and duplicate_name are
+	// Ruling 3's: an empty or whitespace-only name, or one that matches
+	// another type's name case-insensitively, would make the editor's type
+	// combo box unusable -- two entries both reading "Mechanical" with no
+	// way to tell them apart.
+	enum class task_type_error
+	{
+		none,
+		invalid_color,
+		invalid_name,
+		duplicate_name,
+		not_found,
+	};
+
 	// The only class that touches the tasks tables.
 	class task_db
 	{
@@ -68,8 +83,20 @@ namespace tasks
 		long long create_task(const create_fields& fields, long long actor_id);
 		bool      set_archived(long long id, bool archived, long long actor_id);
 
-		long long create_type(const std::string& name, const std::string& color);
-		bool      update_type(long long id, const std::string& name, const std::string& color);
+		// Rejects an empty/whitespace-only or duplicate (case-insensitive)
+		// name, and a colour that is not is_valid_type_color() — see
+		// task_type_error and task.hpp's comment on is_valid_type_color for
+		// why. Neither check needs BEGIN IMMEDIATE: the worst a race can do
+		// is let two callers both pass the duplicate-name check for the same
+		// name in the same instant, which produces a cosmetic duplicate an
+		// admin can rename, not a corrupted row — unlike delete_type() and
+		// update_settings(), which use it to protect an invariant a race
+		// could actually break.
+		std::expected<long long, task_type_error> create_type(const std::string& name,
+		                                                      const std::string& color);
+		std::expected<void, task_type_error>      update_type(long long          id,
+		                                                      const std::string& name,
+		                                                      const std::string& color);
 		// Tasks carrying the type are set back to type_id 0, never deleted.
 		// A cascade here would delete work because someone tidied a dropdown.
 		// Read-then-write, so — like update_task() and move_task() — it takes
@@ -90,7 +117,18 @@ namespace tasks
 		// does: two callers racing to materialise the row for the first time
 		// under a plain deferred transaction could each see no row and each
 		// insert one, leaving two "the single settings row" rows behind.
-		std::size_t update_settings(const settings_entry& next, long long actor_id);
+		//
+		// std::expected, not a bare std::size_t: the old signature returned
+		// 0 for BOTH "nothing changed" and "refused, a transaction was
+		// already open," and the settings screen is the first caller that
+		// must tell those apart — a coach pressing Save needs to hear "there
+		// was nothing to save" and "your change was not saved" as two
+		// different sentences, not one. Matches update_task/move_task's
+		// established convention. Only nested_transaction is ever the error
+		// here; the enum is task_error's because that is the vocabulary
+		// every other guarded write in this class already uses.
+		std::expected<std::size_t, task_error> update_settings(const settings_entry& next,
+		                                                       long long             actor_id);
 
 		// Every assignment row for this user, deleted through THIS task_db's
 		// own connection and transaction. For a direct caller that already

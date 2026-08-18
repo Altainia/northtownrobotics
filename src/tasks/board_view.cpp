@@ -8,11 +8,22 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 
 #include "widgets/form_field.hpp"
 
 namespace tasks
 {
+	namespace
+	{
+		// Mirrors timeline_view.cpp's identical default_bar_color: a stored
+		// colour that fails is_valid_type_color() falls back to this rather
+		// than reach the `style` attribute unchecked — see build_card's
+		// comment for why that can still happen even though create_type and
+		// update_type both refuse to write anything else now.
+		constexpr std::string_view default_card_type_color = "#94a3b8";
+	} // namespace
+
 	board_view::board_view(task_db& db, permissions viewer_permissions,
 	                       auth::capability_set viewer_capabilities, long long viewer_id):
 	  m_db{db},
@@ -198,7 +209,17 @@ namespace tasks
 			label->setTextFormat(Wt::TextFormat::Plain);
 			// The NAME, as text. The colour below only reinforces it.
 			label->setText(type->second.name);
-			label->setAttributeValue("style", "--card-type-color: " + type->second.color);
+			// is_valid_type_color guards this the same way it guards
+			// create_type/update_type's own writes: a colour containing `;`
+			// would terminate the custom-property declaration early and
+			// inject arbitrary CSS into the page. Both call sites already
+			// refuse to WRITE anything else, but a row saved before that
+			// check existed could still be sitting in the database, so this
+			// render site checks again rather than trust it.
+			label->setAttributeValue("style",
+			                        "--card-type-color: " + (is_valid_type_color(type->second.color)
+			                                                    ? type->second.color
+			                                                    : std::string{default_card_type_color}));
 		}
 
 		if(!m_permissions.move_cards)

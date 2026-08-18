@@ -3,6 +3,7 @@
 #include <Wt/Dbo/Transaction.h>
 
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -249,13 +250,78 @@ namespace tasks
 		return out;
 	}
 
-	long long task_db::create_type(const std::string& name, const std::string& color)
+	namespace
 	{
+		// Ruling 3: empty or all-whitespace is refused, not just empty —
+		// " " would otherwise create a type indistinguishable from a blank
+		// row in the editor's combo box.
+		bool is_blank(const std::string& text)
+		{
+			for(const unsigned char c: text)
+			{
+				if(!std::isspace(c))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Case-insensitive equality for type names: "Mechanical" and
+		// "mechanical" are the same entry as far as the editor's combo box
+		// is concerned, so create_type/update_type refuse the second as a
+		// duplicate rather than silently producing two indistinguishable
+		// rows.
+		bool same_name(const std::string& a, const std::string& b)
+		{
+			if(a.size() != b.size())
+			{
+				return false;
+			}
+			for(std::size_t i = 0; i < a.size(); ++i)
+			{
+				if(std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	} // namespace
+
+	std::expected<long long, task_type_error> task_db::create_type(const std::string& name,
+	                                                                const std::string& color)
+	{
+		if(is_blank(name))
+		{
+			return std::unexpected{task_type_error::invalid_name};
+		}
+		if(!is_valid_type_color(color))
+		{
+			return std::unexpected{task_type_error::invalid_color};
+		}
+
 		Wt::Dbo::Transaction t{m_dbo};
-		auto                 row = std::make_unique<task_type_record>();
-		row->name                = name;
-		row->color               = color;
-		const auto p             = m_dbo.add(std::move(row));
+
+		// Checked inside the transaction so this read and the insert below
+		// see a consistent snapshot; not BEGIN IMMEDIATE — see the header
+		// comment on why a race here is cosmetic, not corrupting.
+		auto existing = m_dbo.find<task_type_record>().resultList();
+		for(const auto& row: existing)
+		{
+			if(same_name(row->name, name))
+			{
+				// Nothing written; the transaction rolls back on scope exit
+				// without commit(), same as every other validation refusal
+				// in this file.
+				return std::unexpected{task_type_error::duplicate_name};
+			}
+		}
+
+		auto row     = std::make_unique<task_type_record>();
+		row->name    = name;
+		row->color   = color;
+		const auto p = m_dbo.add(std::move(row));
 		// flush() runs the pending INSERT so the auto-generated id is
 		// populated on p; without it, id() reads the still-unset sentinel —
 		// see create_task's identical comment.
@@ -265,18 +331,39 @@ namespace tasks
 		return id;
 	}
 
-	bool task_db::update_type(long long id, const std::string& name, const std::string& color)
+	std::expected<void, task_type_error> task_db::update_type(long long          id,
+	                                                            const std::string& name,
+	                                                            const std::string& color)
 	{
+		if(is_blank(name))
+		{
+			return std::unexpected{task_type_error::invalid_name};
+		}
+		if(!is_valid_type_color(color))
+		{
+			return std::unexpected{task_type_error::invalid_color};
+		}
+
 		Wt::Dbo::Transaction t{m_dbo};
 		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
-			return false;
+			return std::unexpected{task_type_error::not_found};
 		}
+
+		auto existing = m_dbo.find<task_type_record>().where("id != ?").bind(id).resultList();
+		for(const auto& other: existing)
+		{
+			if(same_name(other->name, name))
+			{
+				return std::unexpected{task_type_error::duplicate_name};
+			}
+		}
+
 		row.modify()->name  = name;
 		row.modify()->color = color;
 		t.commit();
-		return true;
+		return {};
 	}
 
 	bool task_db::delete_type(long long id)
@@ -655,7 +742,8 @@ namespace tasks
 		return s;
 	}
 
-	std::size_t task_db::update_settings(const settings_entry& next, long long actor_id)
+	std::expected<std::size_t, task_error> task_db::update_settings(const settings_entry& next,
+	                                                                 long long             actor_id)
 	{
 		// Read-then-write: find the single row (or decide there isn't one
 		// yet) and then write it, so — like delete_type() — it takes
@@ -664,9 +752,14 @@ namespace tasks
 		// callers racing to materialise the row for the first time under a
 		// plain deferred transaction could each see no row and each insert
 		// one.
+		//
+		// Refusing returns task_error::nested_transaction now, not a bare 0
+		// — see the header comment on why 0 used to mean two different
+		// things and the settings screen is the first caller that must
+		// tell them apart.
 		if(!m_conn->request_immediate_next_transaction())
 		{
-			return 0;
+			return std::unexpected{task_error::nested_transaction};
 		}
 		Wt::Dbo::Transaction t{m_dbo};
 

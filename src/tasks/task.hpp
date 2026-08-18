@@ -271,6 +271,39 @@ namespace tasks
 		std::string color;
 	};
 
+	// A plain hex colour literal, #rgb or #rrggbb, case-insensitive — nothing
+	// else. This is the ONLY shape task_db::create_type/update_type accept,
+	// and the only shape board_view and timeline_view trust when a stored
+	// colour is concatenated into a `style` attribute's --card-type-color /
+	// --bar-color custom property (board_view.cpp, timeline_view.cpp). A
+	// colour containing `;` would terminate that declaration early and
+	// inject arbitrary CSS; both render sites also run a stored value
+	// through this same check and fall back to their own default rather
+	// than trust it, so a row written before this validation existed cannot
+	// inject either.
+	constexpr bool is_valid_type_color(std::string_view color)
+	{
+		if(color.size() != 4 && color.size() != 7)
+		{
+			return false;
+		}
+		if(color.front() != '#')
+		{
+			return false;
+		}
+		for(std::size_t i = 1; i < color.size(); ++i)
+		{
+			const char c = color[i];
+			const bool  is_hex_digit =
+			  (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+			if(!is_hex_digit)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	struct field_change_entry
 	{
 		std::string field_name;

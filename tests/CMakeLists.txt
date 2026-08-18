@@ -886,6 +886,19 @@ target_link_libraries(test_task_editor PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK)
 catch_discover_tests(test_task_editor)
 
+# test_settings_view — the /tasks/settings screen: the five toggles, task
+# type CRUD (including the colour and name validation Task 10 owns), and the
+# settings change log.
+add_executable(test_settings_view test_settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_settings_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_settings_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_settings_view)
+
 # test_timeline_view — the read-only build-season timeline: a real table
 # (caption, scoped headers, bars as colspan'd cells carrying their span as
 # CSS custom properties), the window-overlap filter, and the undated-task

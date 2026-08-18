@@ -159,8 +159,9 @@ TEST_CASE("the type name renders as text, not only as a colour")
 	tasks::task_db db{file.path()};
 
 	const auto type_id = db.create_type("Mechanical", "#c8102e");
+	REQUIRE(type_id.has_value());
 	auto       fields  = minimal_task("Cut the polycarb");
-	fields.type_id     = type_id;
+	fields.type_id     = *type_id;
 	db.create_task(fields, 1);
 
 	tasks::board_view board{db,

@@ -7,6 +7,7 @@
 
 #include "tasks/board_view.hpp"
 #include "tasks/permissions.hpp"
+#include "tasks/settings_view.hpp"
 #include "tasks/task_editor.hpp"
 #include "tasks/timeline_view.hpp"
 
@@ -70,6 +71,29 @@ namespace tasks
 			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings);
 			shell->body()->addNew<board_view>(ctx.tasks_store, perms, ctx.session.capabilities,
 			                                  ctx.session.user_id);
+			return shell;
+		}
+
+		if(info != nullptr && info->id == screen::settings)
+		{
+			// The one screen a member may not reach. tasks_screens'
+			// requires_manage only hides the sub-nav link (tasks_shell's
+			// constructor, above) — it is this check that actually refuses
+			// the URL, the same way find_screen()'s header comment says
+			// this route must: the site's 404, not a 403 and not a
+			// sign-in prompt, so an unauthorised viewer learns nothing
+			// about what the surface even is.
+			if(!perms.manage_settings)
+			{
+				return nullptr;
+			}
+			auto shell = std::make_unique<tasks_shell>(screen::settings, "Task board settings", perms.manage_settings);
+			shell->body()->addNew<settings_view>(
+			  ctx.tasks_store, ctx.session.capabilities, ctx.session.user_id,
+			  [&ctx](long long actor_id) -> std::optional<std::string> {
+				  const auto user = ctx.users.find_user_by_id(actor_id);
+				  return user.has_value() ? std::optional<std::string>{user->display_name} : std::nullopt;
+			  });
 			return shell;
 		}
 

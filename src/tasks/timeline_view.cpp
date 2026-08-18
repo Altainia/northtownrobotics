@@ -241,7 +241,18 @@ namespace tasks
 			std::string type_name;
 			if(const auto it = types.find(task.type_id); it != types.end())
 			{
-				color     = it->second.color;
+				// is_valid_type_color guards this render site the same way
+				// board_view.cpp's build_card guards --card-type-color: a
+				// colour containing `;` would terminate the custom-property
+				// declaration early and inject arbitrary CSS. create_type
+				// and update_type both refuse to write anything else now,
+				// but a row saved before that check existed could still be
+				// sitting in the database, so this falls back to the same
+				// neutral default rather than trust it.
+				if(is_valid_type_color(it->second.color))
+				{
+					color = it->second.color;
+				}
 				type_name = it->second.name;
 			}
 			// --bar-start and --bar-span duplicate what colspan already
