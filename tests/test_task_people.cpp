@@ -159,3 +159,93 @@ TEST_CASE("removing an account purges its assignments through the hook")
 
 	CHECK(db.find_task(task_id)->assignee_ids.empty());
 }
+
+TEST_CASE("removing a user bumps every affected task's version", "[people][purge]")
+{
+	temp_db        file{"tasks-purge-version"};
+	tasks::task_db db{file.path()};
+
+	tasks::create_fields f = minimal_task("Chassis mount");
+	f.assignee_ids         = {42};
+	const auto id          = db.create_task(f, 7);
+
+	const auto before = db.find_task(id);
+	REQUIRE(before.has_value());
+	REQUIRE(before->assignee_ids.size() == 1);
+
+	// The hook runs on the CALLER's session, inside the caller's
+	// transaction — reproduce that shape rather than calling the task_db
+	// convenience method, because it is the shape production uses.
+	{
+		tasks::task_db::transaction_scope scope{db};
+		tasks::purge_assignments_on(db.session_for_test(), 42);
+		scope.commit();
+	}
+
+	const auto after = db.find_task(id);
+	REQUIRE(after.has_value());
+
+	SECTION("the assignment is gone")
+	{
+		CHECK(after->assignee_ids.empty());
+	}
+
+	SECTION("the version moved, so an open editor goes stale")
+	{
+		CHECK(after->version > before->version);
+
+		// The actual defect, stated as behaviour: an editor loaded before
+		// the removal must NOT be able to save and resurrect the assignment.
+		tasks::update_fields resurrect;
+		resurrect.title        = before->title;
+		resurrect.description  = before->description;
+		resurrect.type_id      = before->type_id;
+		resurrect.start_date   = before->start_date;
+		resurrect.end_date     = before->end_date;
+		resurrect.assignee_ids = before->assignee_ids;   // still holds 42
+
+		const auto refused = db.update_task(id, resurrect, before->version, 7);
+		REQUIRE_FALSE(refused.has_value());
+		CHECK(refused.error() == tasks::task_error::stale);
+		CHECK(db.find_task(id)->assignee_ids.empty());
+	}
+
+	SECTION("the history says a removal happened")
+	{
+		const auto events = db.events_for(id);
+		REQUIRE(events.size() == 2);
+		CHECK(events.back().event_type == "assignee_purged");
+		// actor_id 0 is "the system" — no person pressed this button on
+		// this task; it fell out of an account removal elsewhere.
+		CHECK(events.back().actor_id == 0);
+		// If the raw-SQL timestamp format does not match what Dbo reads,
+		// this is the assertion that catches it.
+		CHECK(events.back().occurred_at.isValid());
+	}
+}
+
+TEST_CASE("a task the removed user was not assigned to is untouched", "[people][purge]")
+{
+	// Without this, an implementation that bumps EVERY task's version
+	// passes the test above for entirely the wrong reason.
+	temp_db        file{"tasks-purge-scope"};
+	tasks::task_db db{file.path()};
+
+	tasks::create_fields mine = minimal_task("Assigned");
+	mine.assignee_ids         = {42};
+	const auto assigned_id    = db.create_task(mine, 7);
+	const auto untouched_id   = db.create_task(minimal_task("Unrelated"), 7);
+
+	const auto before = db.find_task(untouched_id);
+	REQUIRE(before.has_value());
+
+	{
+		tasks::task_db::transaction_scope scope{db};
+		tasks::purge_assignments_on(db.session_for_test(), 42);
+		scope.commit();
+	}
+
+	CHECK(db.find_task(untouched_id)->version == before->version);
+	CHECK(db.events_for(untouched_id).size() == 1);   // "created" only
+	CHECK(db.find_task(assigned_id)->assignee_ids.empty());
+}

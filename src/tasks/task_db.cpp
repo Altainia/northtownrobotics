@@ -411,19 +411,52 @@ namespace tasks
 
 	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id)
 	{
-		// Raw SQL, not a mapped query: `session` here is the CALLER's own
-		// session (auth::user_db's m_dbo, reached through the removal hook),
-		// which has never called mapClass<task_assignee_record>() and has no
-		// idea the type exists. Session::execute() needs no mapping — it is
-		// SQL text against whatever tables the connection's file actually
-		// has, which is exactly why this works: every database class in this
-		// application's production topology (src/main.cpp) shares one file,
-		// so the "task_assignee" table this deletes from is already there
-		// once tasks::task_db has run its own migration once, same as it
-		// would be for a task_db of its own. See the header comment on this
-		// function, and on task_db::purge_assignments_for_user, for why it
-		// must be this session and not a second connection.
+		// Raw SQL, not a mapped query: `session` is the CALLER's own session
+		// (auth::user_db's m_dbo, reached through the removal hook), which
+		// has never called mapClass<task_assignee_record>() and has no idea
+		// the type exists. Session::execute() needs no mapping — it is SQL
+		// text against whatever tables the connection's file actually has.
+		// See this function's header comment, and
+		// task_db::purge_assignments_for_user's, for why it must be this
+		// session and not a second connection.
+
+		// Which tasks are affected must be read BEFORE the delete, or there
+		// is nothing left to name.
+		const auto affected =
+		  session.query<long long>("select task_id from task_assignee where user_id = ?")
+		    .bind(user_id)
+		    .resultList();
+		const std::vector<long long> ids{affected.begin(), affected.end()};
+
 		session.execute("delete from task_assignee where user_id = ?").bind(user_id);
+
+		// Bump the version of every task that just lost an assignment, and
+		// say so in its history.
+		//
+		// Without the bump, an editor opened before the removal still holds
+		// a MATCHING version, so its next save passes the version check and
+		// re-inserts the orphaned task_assignee row for an account that no
+		// longer exists. The bump is what makes that editor go stale and
+		// reload instead. This is a plain `version + 1` rather than a
+		// row.modify(): Dbo is not mapped on this session, and the version
+		// column is an ordinary integer column that Dbo compares on write.
+		//
+		// occurred_at is written as ISO8601 text because that is what Wt's
+		// SQLite3 backend stores WDateTime as by default, and events_for()
+		// parses it straight back through Dbo — confirm with the probe in
+		// this task's Step 1 if it ever stops round-tripping.
+		const std::string now =
+		  Wt::WDateTime::currentDateTime().toString("yyyy-MM-ddThh:mm:ss.zzz").toUTF8();
+
+		for(const long long task_id: ids)
+		{
+			session.execute("update task set version = version + 1 where id = ?").bind(task_id);
+			session
+			  .execute("insert into task_event (version, task_id, actor_id, event_type, occurred_at) "
+			           "values (0, ?, 0, 'assignee_purged', ?)")
+			  .bind(task_id)
+			  .bind(now);
+		}
 	}
 
 	namespace

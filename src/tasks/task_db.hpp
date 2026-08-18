@@ -224,6 +224,13 @@ namespace tasks
 			std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
 		};
 
+		// The session this task_db owns. For tests that must reproduce the
+		// removal hook's shape — the hook is handed auth::user_db's session,
+		// and the whole correctness argument is that the purge runs on the
+		// caller's connection rather than opening a second one. Nothing in
+		// src/ calls this.
+		Wt::Dbo::Session& session_for_test() { return m_dbo; }
+
 	private:
 		Wt::Dbo::Session       m_dbo;
 		// Non-owning: m_dbo owns the connection via setConnection(). Lets the
@@ -257,5 +264,12 @@ namespace tasks
 	// Running the delete on the session that already holds the lock keeps
 	// this to one connection and one transaction, so either the account and
 	// its assignments both go, or neither does.
+	//
+	// It also bumps task.version for every affected task and appends one
+	// task_event of type "assignee_purged" (actor_id 0, "the system"), in
+	// the same transaction. Without the bump, an editor opened before the
+	// removal still holds a matching version, passes the version check on
+	// its next save, and re-inserts the orphaned task_assignee row for an
+	// account that no longer exists.
 	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id);
 } // namespace tasks
