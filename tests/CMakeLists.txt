@@ -857,6 +857,18 @@ target_include_directories(test_task_watch PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_watch PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_watch)
 
+# test_task_notifications — the derived feed: unread activity computed from
+# task_event and task_comment against a per-task read watermark, with no
+# notification table of its own.
+add_executable(test_task_notifications test_task_notifications.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_notifications PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_notifications PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_notifications)
+
 # test_task_migration — the Part A -> Part B upgrade path. Production's
 # northtown.db takes this path and no other; a fresh file never does.
 add_executable(test_task_migration test_task_migration.cpp

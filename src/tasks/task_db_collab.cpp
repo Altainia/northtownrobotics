@@ -374,4 +374,185 @@ namespace tasks
 		}
 		t.commit();
 	}
+
+	std::vector<notification_entry> task_db::unread_for(long long user_id, std::size_t limit)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// One query per watched task rather than a single union across the
+		// whole board. Deliberate: the board is fifty people and hundreds of
+		// tasks, and a per-task loop is legible enough to check by reading —
+		// which matters more here than a query plan, because this is derived
+		// data whose correctness argument is "it agrees with the history".
+		auto watched = m_dbo.find<task_watch_record>()
+		                 .where("user_id = ? and is_watching = ?")
+		                 .bind(user_id)
+		                 .bind(true)
+		                 .resultList();
+
+		std::vector<notification_entry> out;
+
+		for(const auto& watch: watched)
+		{
+			const long long task_id = watch->task_id;
+
+			auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
+			if(!task)
+			{
+				continue; // a watch outliving its task notifies nobody
+			}
+
+			// A missing read mark means EVERYTHING on this task is unread.
+			auto mark = m_dbo.find<task_read_mark_record>()
+			              .where("user_id = ? and task_id = ?")
+			              .bind(user_id)
+			              .bind(task_id)
+			              .resultValue();
+			const bool          has_mark = mark.get() != nullptr;
+			const Wt::WDateTime since    = has_mark ? mark->last_read_at : Wt::WDateTime{};
+
+			// Ordered by id, not occurred_at: WDateTime here is second
+			// resolution (see the sleep in
+			// tests/test_task_notifications.cpp), so two events in the same
+			// second are common, and id is the monotonic, trustworthy tell
+			// of which came first. Matches events_for()'s established
+			// reasoning (this file, and auth::user_db::events_for).
+			auto events = m_dbo.find<task_event_record>()
+			                .where("task_id = ?")
+			                .bind(task_id)
+			                .orderBy("id")
+			                .resultList();
+			for(const auto& event: events)
+			{
+				if(event->event_type == "created")
+				{
+					// Excluded, not merely skippable-by-mark: a watcher who
+					// joins after creation (the common case — set_watching,
+					// a mention, an assignment) has no read mark yet, so
+					// "missing mark means everything is unread" would
+					// otherwise resurface the task's very existence as an
+					// unread event every time. The task_event row still
+					// exists for the audit trail (events_for); this feed
+					// just does not treat it as something to be notified
+					// about.
+					continue;
+				}
+				if(event->actor_id == user_id)
+				{
+					continue; // never your own actions
+				}
+				if(has_mark && event->occurred_at <= since)
+				{
+					continue;
+				}
+				out.push_back(notification_entry{task_id, task->title, event->actor_id,
+				                                 event->event_type, event->occurred_at});
+			}
+
+			auto comments = m_dbo.find<task_comment_record>()
+			                  .where("task_id = ?")
+			                  .bind(task_id)
+			                  .orderBy("id")
+			                  .resultList();
+			for(const auto& comment: comments)
+			{
+				if(comment->author_id == user_id)
+				{
+					continue;
+				}
+				if(has_mark && comment->created_at <= since)
+				{
+					continue;
+				}
+				// "mentioned" rather than "commented" when this comment named
+				// them. Cosmetic — the watch row (written by post_comment)
+				// is what actually got them here.
+				auto mention = m_dbo.find<task_mention_record>()
+				                 .where("comment_id = ? and user_id = ?")
+				                 .bind(comment.id())
+				                 .bind(user_id)
+				                 .resultValue();
+				out.push_back(notification_entry{task_id, task->title, comment->author_id,
+				                                 mention ? "mentioned" : "commented",
+				                                 comment->created_at});
+			}
+		}
+		t.commit();
+
+		// `out` was built in ascending id order within each task (oldest
+		// first — see the events/comments queries above), so reversing
+		// first and then sorting STABLY by descending occurred_at means a
+		// same-second tie keeps its reversed (newest-inserted-first) order
+		// instead of an unspecified one — see "task edits and moves are
+		// notified too", where an edit and a move in the same second must
+		// still show the move first.
+		std::reverse(out.begin(), out.end());
+		std::stable_sort(out.begin(), out.end(),
+		                 [](const notification_entry& a, const notification_entry& b) {
+			                 return a.occurred_at > b.occurred_at; // newest first
+		                 });
+
+		if(limit != 0 && out.size() > limit)
+		{
+			out.resize(limit);
+		}
+		return out;
+	}
+
+	std::size_t task_db::unread_count(long long user_id)
+	{
+		// Deliberately the same computation, uncapped: a badge showing a
+		// total and a dropdown showing a few rows must never disagree about
+		// what is unread.
+		return unread_for(user_id, 0).size();
+	}
+
+	void task_db::mark_read(long long user_id, long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto row = m_dbo.find<task_read_mark_record>()
+		             .where("user_id = ? and task_id = ?")
+		             .bind(user_id)
+		             .bind(task_id)
+		             .resultValue();
+		const auto now = Wt::WDateTime::currentDateTime();
+		if(row)
+		{
+			row.modify()->last_read_at = now;
+		}
+		else
+		{
+			auto fresh          = std::make_unique<task_read_mark_record>();
+			fresh->user_id      = user_id;
+			fresh->task_id      = task_id;
+			fresh->last_read_at = now;
+			m_dbo.add(std::move(fresh));
+		}
+		t.commit();
+	}
+
+	void task_db::mark_all_read(long long user_id)
+	{
+		for(const auto task_id: watched_task_ids(user_id))
+		{
+			mark_read(user_id, task_id);
+		}
+	}
+
+	std::vector<long long> task_db::watched_task_ids(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto rows = m_dbo.find<task_watch_record>()
+		              .where("user_id = ? and is_watching = ?")
+		              .bind(user_id)
+		              .bind(true)
+		              .resultList();
+		std::vector<long long> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(row->task_id);
+		}
+		t.commit();
+		return out;
+	}
 } // namespace tasks

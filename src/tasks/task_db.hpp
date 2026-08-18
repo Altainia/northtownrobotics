@@ -272,6 +272,29 @@ namespace tasks
 		// Materialises the row on first write.
 		void set_prefs(long long user_id, const user_prefs_entry& next);
 
+		// ── Part B: notifications (task_db_collab.cpp) ─────────────────────
+		//
+		// There is no notification table. Unread activity is computed at
+		// query time from task_event and task_comment, on tasks the member
+		// watches, newer than that task's read watermark, excluding the
+		// member's own actions. See task_read_mark_record's comment for the
+		// watermark and task_watch_record's for watching.
+
+		// Newest first. limit == 0 means no limit.
+		std::vector<notification_entry> unread_for(long long user_id, std::size_t limit);
+
+		// Deliberately the SAME computation as unread_for, uncapped — never
+		// a separate count(*) query. A badge total and a dropdown list must
+		// never disagree about what is unread.
+		std::size_t unread_count(long long user_id);
+
+		// Sets this (user, task) pair's watermark to now. A missing row
+		// means everything on the task is unread; this materialises one.
+		void mark_read(long long user_id, long long task_id);
+
+		// mark_read for every task this user currently watches.
+		void mark_all_read(long long user_id);
+
 		int schema_version();
 
 		// Transaction-mode inspection, for tests: whether a transaction opened
@@ -350,6 +373,11 @@ namespace tasks
 		// Appends a field_change row per differing field. Assumes a transaction.
 		void record_changes_locked(long long                                  event_id,
 		                           const std::vector<field_change_entry>&      changes);
+
+		// Every task_id this user is watching (is_watching true). Task 5's
+		// watchers_of(task_id) is the inverse lookup — a different key, not
+		// a duplicate of this one. For mark_all_read.
+		std::vector<long long> watched_task_ids(long long user_id);
 	};
 
 	// Deletes every task_assignee row for this user, as raw SQL against
