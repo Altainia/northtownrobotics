@@ -384,7 +384,7 @@ namespace tasks
 			// so its accessible name IS this text, not a generic one.
 		};
 
-		for(const auto& member: m_users.list_users_with_capability(auth::capability::use_task_board))
+		for(const auto& member: m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board))
 		{
 			const bool is_self = member.id == m_viewer_id;
 			const bool currently_assigned =

@@ -309,21 +309,35 @@ namespace auth
 		return out;
 	}
 
-	std::vector<user_entry> user_db::list_users_with_capability(capability cap)
+	std::vector<capability_holder> user_db::list_users_with_capability(long long actor_id, capability cap)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
-		std::vector<user_entry> out;
-		// No actor_is_permitted_locked() gate here, deliberately — see this
-		// function's header comment. Every row is still resolved through
-		// entry_from_id_locked(), so a row with an unparseable role is
-		// skipped rather than guessed at, exactly as list_users() does.
+		std::vector<capability_holder> out;
+		// Re-read from the actor's OWN row at call time, exactly as
+		// list_users()'s comment states the property for: a session whose
+		// authority was revoked (demoted, or the account removed) while it
+		// was open must not keep enumerating accounts. session_data's own
+		// capability set is filled once at sign-in and never refreshed
+		// (fill_session_locked, below), so this check — not that cached
+		// value — is what actually catches a since-revoked session.
+		if(!actor_holds_capability_locked(actor_id, cap))
+		{
+			return out;
+		}
+
 		for(const auto& r: m_dbo.find<user_record>().orderBy("username").resultList())
 		{
+			// Resolved through entry_from_id_locked() so a row with an
+			// unparseable role is skipped rather than guessed at, exactly as
+			// list_users() does — then narrowed to id/display_name only
+			// (capability_holder's own header comment explains why: this is
+			// reachable by any holder of `cap`, not just a manage_users
+			// holder, so it must not hand out username or has_password).
 			auto entry = entry_from_id_locked(r.id());
 			if(entry.has_value() && can(capabilities_for(entry->user_role), cap))
 			{
-				out.push_back(std::move(*entry));
+				out.push_back(capability_holder{entry->id, entry->display_name});
 			}
 		}
 		return out;
@@ -391,6 +405,17 @@ namespace auth
 
 		const auto caps = actor_capabilities_locked(actor_id);
 		return caps.has_value() && can(*caps, capability::manage_users);
+	}
+
+	bool user_db::actor_holds_capability_locked(long long actor_id, capability cap)
+	{
+		if(actor_id == 0)
+		{
+			return true;
+		}
+
+		const auto caps = actor_capabilities_locked(actor_id);
+		return caps.has_value() && can(*caps, cap);
 	}
 
 	Wt::Dbo::ptr<claim_token_record> user_db::claim_row_locked(const std::string& raw_token)

@@ -58,6 +58,21 @@ namespace auth
 		bool        has_password{false};
 	};
 
+	// What list_users_with_capability() returns — deliberately NOT
+	// user_entry. user_entry also carries username and has_password, and
+	// list_users_with_capability is reachable by anyone holding the
+	// capability being queried (a student, for `use_task_board`), not just
+	// a manage_users holder — handing every such caller the site's complete
+	// login-name roster, PLUS which accounts are still unclaimed (exactly
+	// what a claim token targets), would be a materially larger surface
+	// than the display names a picker needs, for accounts that belong to
+	// high-school students. This carries only what a picker can safely show.
+	struct capability_holder
+	{
+		long long   id{0};
+		std::string display_name;
+	};
+
 	enum class create_error
 	{
 		none,
@@ -207,15 +222,17 @@ namespace auth
 		// it was open must not keep enumerating accounts. 0 is the system.
 		std::vector<user_entry>   list_users(long long actor_id);
 		// Every account whose role currently grants `cap`, ordered by
-		// username. Unlike list_users(), this takes no actor and enforces no
-		// manage_users gate: the task board's assignee picker must let ANY
-		// use_task_board holder see who else can be assigned, and gating
-		// that on manage_users would leave a student unable to see their own
-		// teammates — the very account this exists to let self-assign at
-		// all. Not a new privacy surface: these are the same display names
-		// list_users() already exposes to every manage_users holder through
-		// src/widgets/user_admin_widget.cpp.
-		std::vector<user_entry>  list_users_with_capability(capability cap);
+		// username — id and display name only, see capability_holder above.
+		// Gated on `actor_id` holding `cap` themselves, not on manage_users
+		// the way list_users() is: manage_users and use_task_board are held
+		// by disjoint sets of roles (a student holds the latter, never the
+		// former), so gating this on manage_users would leave a student
+		// unable to see their own teammates — the very account this exists
+		// to let self-assign at all. actor_id is re-read from the actor's
+		// own row at call time, exactly as list_users()'s comment states the
+		// property for: a session whose authority was revoked while it was
+		// open must not keep enumerating accounts. 0 is the system.
+		std::vector<capability_holder> list_users_with_capability(long long actor_id, capability cap);
 		std::size_t               user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
 		std::size_t               manager_count();
@@ -341,6 +358,15 @@ namespace auth
 		// without a user row to look up. Assumes the caller holds a
 		// transaction.
 		bool actor_is_permitted_locked(long long actor_id);
+		// Whether `actor_id` currently holds `cap` themselves — the general
+		// form of actor_is_permitted_locked, which is exactly this check
+		// hardcoded to capability::manage_users. list_users_with_capability
+		// uses this keyed on the SAME capability it is listing holders of,
+		// so a caller can only enumerate accounts holding a capability they
+		// hold themselves. 0 is the system, permitted unconditionally, for
+		// the same reason actor_is_permitted_locked treats it that way.
+		// Assumes the caller holds a transaction.
+		bool actor_holds_capability_locked(long long actor_id, capability cap);
 		// `actor_id`'s own capability set, or nullopt if the actor cannot be
 		// resolved (unknown, removed, or an unparseable role) -- an empty
 		// set is a legitimate answer (e.g. a student) and must not be
