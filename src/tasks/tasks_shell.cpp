@@ -4,6 +4,7 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include "tasks/board_view.hpp"
 #include "tasks/permissions.hpp"
 
 namespace tasks
@@ -57,8 +58,18 @@ namespace tasks
 
 	std::unique_ptr<Wt::WWidget> render_tasks_screen(const std::string& path, const render_context& ctx)
 	{
-		(void)path;
-		(void)ctx;
+		const auto* const info = find_screen(path);
+		const auto        perms =
+		  permissions_for(ctx.session.capabilities, ctx.tasks_store.settings());
+
+		if(info != nullptr && info->id == screen::board)
+		{
+			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings);
+			shell->body()->addNew<board_view>(ctx.tasks_store, perms, ctx.session.capabilities,
+			                                  ctx.session.user_id);
+			return shell;
+		}
+
 		return nullptr;
 	}
 } // namespace tasks

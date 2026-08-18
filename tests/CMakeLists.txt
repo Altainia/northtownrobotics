@@ -858,3 +858,16 @@ target_include_directories(test_task_people PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_people PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_task_people)
+
+# test_board_view — column semantics, the move menu, the live region, and
+# focus restoration after the board re-renders. The focus assertion covers the
+# one failure axe cannot see.
+add_executable(test_board_view test_board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_board_view)

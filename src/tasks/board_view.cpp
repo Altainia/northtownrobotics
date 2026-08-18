@@ -1,0 +1,317 @@
+#include "board_view.hpp"
+
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WLink.h>
+#include <Wt/WPushButton.h>
+
+#include <algorithm>
+#include <string>
+
+#include "widgets/form_field.hpp"
+
+namespace tasks
+{
+	board_view::board_view(task_db& db, permissions viewer_permissions,
+	                       auth::capability_set viewer_capabilities, long long viewer_id):
+	  m_db{db},
+	  m_permissions{std::move(viewer_permissions)},
+	  m_viewer_capabilities{viewer_capabilities},
+	  m_viewer_id{viewer_id}
+	{
+		setStyleClass("board");
+
+		// role="status" + aria-live="polite", already correct in the shared
+		// helper. Created once and never rebuilt: a live region replaced
+		// wholesale is a NEW element as far as the accessibility tree is
+		// concerned, and its content is then not announced at all.
+		m_live = add_live_region(this);
+
+		build_new_task_control(this);
+
+		m_columns = addNew<Wt::WContainerWidget>();
+		m_columns->setStyleClass("board-columns");
+
+		rebuild();
+	}
+
+	std::string board_view::live_message() const { return m_live->text().toUTF8(); }
+
+	std::string board_view::focus_target_id() const { return m_focus_target_id; }
+
+	std::string board_view::move_button_id_for(long long task_id) const
+	{
+		const auto it = m_move_button_ids.find(task_id);
+		return it == m_move_button_ids.end() ? std::string{} : it->second;
+	}
+
+	void board_view::move_for_test(long long task_id, status destination)
+	{
+		perform_move(task_id, destination);
+	}
+
+	permissions board_view::permissions_for_current() const
+	{
+		// Settings are re-read fresh; capabilities come from the session this
+		// widget was built with, which northtown_app rebuilds per request. A
+		// board rendered before a coach tightened the toggles must not act
+		// under the old rules.
+		return permissions_for(m_viewer_capabilities, m_db.settings());
+	}
+
+	void board_view::build_new_task_control(Wt::WContainerWidget* parent)
+	{
+		if(!m_permissions.create_tasks)
+		{
+			return;
+		}
+
+		auto* const group = parent->addNew<Wt::WContainerWidget>();
+		group->setStyleClass("board-new-task");
+
+		// "task-title" is not this widget's own choice: Task 11's Playwright
+		// fixtures address this control by that id, and add_form_field is
+		// what gives it the same label/aria-describedby wiring as every other
+		// form on the site.
+		m_new_task_field =
+		  add_form_field(group, "task-title", "Task title", std::make_unique<Wt::WLineEdit>(), true);
+
+		auto* const add = group->addNew<Wt::WPushButton>("Add task");
+		add->setStyleClass("button button-primary");
+		add->clicked().connect(this, &board_view::perform_create);
+	}
+
+	void board_view::perform_create()
+	{
+		// Re-read rather than trusting the permissions this widget was built
+		// with. A board rendered before a coach tightened the toggles must
+		// not act under the old rules — the spec's re-derive-at-write-time
+		// requirement, applied here exactly as perform_move applies it.
+		const auto fresh = permissions_for_current();
+		if(!fresh.create_tasks)
+		{
+			set_field_error(m_new_task_field, "You are no longer permitted to create tasks.");
+			return;
+		}
+
+		const auto title = m_new_task_field.control->valueText().toUTF8();
+		if(title.empty())
+		{
+			set_field_error(m_new_task_field, "Title is required.");
+			return;
+		}
+		clear_field_error(m_new_task_field);
+
+		create_fields fields;
+		fields.title  = title;
+		fields.status = status::todo;
+
+		const auto id = m_db.create_task(fields, m_viewer_id);
+
+		Wt::WApplication::instance()->setInternalPath("/tasks/" + std::to_string(id), true);
+	}
+
+	void board_view::rebuild()
+	{
+		m_columns->clear();
+		m_move_button_ids.clear();
+		m_move_buttons.clear();
+		m_rendered.clear();
+
+		const auto all = m_db.list_tasks(/*include_archived=*/false);
+		for(const auto& t: all)
+		{
+			m_rendered.emplace(t.id, t);
+		}
+
+		std::map<long long, task_type_entry> types;
+		for(const auto& t: m_db.list_types())
+		{
+			types.emplace(t.id, t);
+		}
+
+		for(const auto column: all_statuses)
+		{
+			build_column(column, all, types);
+		}
+	}
+
+	void board_view::build_column(status                                      column,
+	                              const std::vector<task_entry>&              all,
+	                              const std::map<long long, task_type_entry>& types)
+	{
+		std::vector<task_entry> mine;
+		std::copy_if(all.begin(), all.end(), std::back_inserter(mine),
+		             [column](const task_entry& t) { return t.task_status == column; });
+
+		auto* const section = m_columns->addNew<Wt::WContainerWidget>();
+		section->setHtmlTagName("section");
+		section->setStyleClass("board-column");
+
+		auto* const heading = section->addNew<Wt::WText>();
+		heading->setInline(false);
+		heading->setHtmlTagName("h2");
+		heading->setTextFormat(Wt::TextFormat::Plain);
+		// The count is in the heading, not a separate badge: a screen-reader
+		// user navigating by heading learns how much is in the column without
+		// entering it.
+		heading->setText(std::string{status_label(column)} + " (" + std::to_string(mine.size()) + ")");
+
+		auto* const list = section->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ul");
+		list->setStyleClass("board-cards");
+
+		for(const auto& task: mine)
+		{
+			build_card(list, task, types);
+		}
+	}
+
+	void board_view::build_card(Wt::WContainerWidget*                       list,
+	                            const task_entry&                           task,
+	                            const std::map<long long, task_type_entry>& types)
+	{
+		auto* const item = list->addNew<Wt::WContainerWidget>();
+		item->setHtmlTagName("li");
+		item->setStyleClass("board-card");
+
+		// A real link, not a click handler on a div: it works with JS off and
+		// it is middle-clickable. altinf's card is neither.
+		auto* const title = item->addNew<Wt::WAnchor>(
+		  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(task.id)), task.title);
+		title->setStyleClass("card-title");
+
+		if(const auto type = types.find(task.type_id); type != types.end())
+		{
+			auto* const label = item->addNew<Wt::WText>();
+			label->setInline(false);
+			label->setStyleClass("card-type");
+			label->setTextFormat(Wt::TextFormat::Plain);
+			// The NAME, as text. The colour below only reinforces it.
+			label->setText(type->second.name);
+			label->setAttributeValue("style", "--card-type-color: " + type->second.color);
+		}
+
+		if(!m_permissions.move_cards)
+		{
+			return;
+		}
+
+		auto* const move = item->addNew<Wt::WPushButton>("Move");
+		move->setStyleClass("card-move");
+		// The accessible name says WHICH card. "Move" repeated on every card
+		// is a list of identical controls to anyone navigating by control.
+		move->setAttributeValue("aria-label", "Move " + task.title);
+		move->setAttributeValue("aria-expanded", "false");
+		m_move_button_ids[task.id] = move->id();
+		m_move_buttons[task.id]    = move;
+
+		auto* const menu = item->addNew<Wt::WContainerWidget>();
+		menu->setStyleClass("card-move-menu");
+		menu->setHtmlTagName("ul");
+		menu->hide();
+
+		for(const auto destination: all_statuses)
+		{
+			if(destination == task.task_status)
+			{
+				continue;
+			}
+			auto* const entry = menu->addNew<Wt::WContainerWidget>();
+			entry->setHtmlTagName("li");
+
+			auto* const choice =
+			  entry->addNew<Wt::WPushButton>(std::string{status_label(destination)});
+			choice->setStyleClass("card-move-choice");
+			const auto task_id = task.id;
+			choice->clicked().connect([this, task_id, destination] { perform_move(task_id, destination); });
+		}
+
+		move->clicked().connect([menu, move] {
+			const bool opening = menu->isHidden();
+			menu->setHidden(!opening);
+			move->setAttributeValue("aria-expanded", opening ? "true" : "false");
+		});
+
+		// Escape closes the menu and returns focus to the Move button that
+		// opened it — Task 11's e2e asserts this. Bound on `item`, not
+		// `menu`: immediately after the click that opens it, focus is still
+		// on the Move button itself (a sibling of menu, not a descendant), so
+		// a listener on menu alone would miss that keypress. `item` is an
+		// ancestor of both, and DOM keydown events bubble up to it either
+		// way. Guarded on the menu actually being open so this does nothing
+		// while it is closed.
+		item->keyWentDown().connect([menu, move](const Wt::WKeyEvent& event) {
+			if(event.key() == Wt::Key::Escape && !menu->isHidden())
+			{
+				menu->hide();
+				move->setAttributeValue("aria-expanded", "false");
+				move->setFocus(true);
+			}
+		});
+	}
+
+	void board_view::perform_move(long long task_id, status destination)
+	{
+		// Re-read rather than trusting anything the render captured. A board
+		// rendered before a coach tightened the toggles must not act under
+		// the old rules — the spec's re-derive-at-write-time requirement.
+		const auto fresh = permissions_for_current();
+		if(!fresh.move_cards)
+		{
+			m_live->setText("You are no longer permitted to move cards.");
+			rebuild();
+			return;
+		}
+
+		// The version guard checks against what THIS board last rendered, not
+		// a fresh read: a fresh read would always agree with the database's
+		// current row and could never come back stale.
+		const auto before_it = m_rendered.find(task_id);
+		if(before_it == m_rendered.end())
+		{
+			m_live->setText("That task no longer exists. The board has been updated.");
+			rebuild();
+			return;
+		}
+		const auto& before = before_it->second;
+
+		const auto result = m_db.move_task(task_id, destination, /*target_index=*/0,
+		                                   before.version, m_viewer_id);
+
+		if(!result)
+		{
+			const auto now = m_db.current_state(task_id);
+			if(result.error() == task_error::stale && now)
+			{
+				// The truth, not a bare failure: the point of refusing rather
+				// than clobbering is that the person learns what happened.
+				m_live->setText(before.title + " was not moved: someone else moved it to " +
+				                std::string{status_label(now->task_status)} +
+				                ". The board has been updated.");
+			}
+			else
+			{
+				m_live->setText(before.title + " could not be moved. The board has been updated.");
+			}
+			rebuild();
+			return;
+		}
+
+		m_live->setText(result->title + " moved to " + std::string{status_label(destination)} + ".");
+
+		rebuild();
+
+		// Focus follows the card into its new column. Wt rebuilds every
+		// widget on a move, so the pointer is looked up from the NEW map,
+		// never one remembered from before the rebuild — a remembered
+		// pointer would dangle, and Wt's find()/findById() only search
+		// objectName, not DOM id, so neither exists as an alternative.
+		if(const auto it = m_move_buttons.find(task_id); it != m_move_buttons.end())
+		{
+			m_focus_target_id = m_move_button_ids.at(task_id);
+			it->second->setFocus(true);
+		}
+	}
+} // namespace tasks
