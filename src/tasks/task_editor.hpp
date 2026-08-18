@@ -46,6 +46,12 @@ namespace tasks
 		void        save_for_test();
 		std::string summary_text() const;
 		bool        has_save_control() const;
+		// Whether the "What changed" conflict panel currently has anything
+		// in it. Exists because a conflict panel that outlives the conflict
+		// it described — left standing after a later save resolves it — has
+		// no other observable form than reading the container back; it
+		// renders no differently from an empty one to a screenshot.
+		bool        has_conflict_detail() const;
 
 	private:
 		task_db&             m_db;

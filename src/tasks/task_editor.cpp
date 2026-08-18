@@ -198,14 +198,22 @@ namespace tasks
 		}
 		if(!type_found)
 		{
-			// The task's type was deleted (task_db::delete_type) after this
-			// task last picked it — delete_type sets the TASK's own type_id
-			// back to 0, but this row was read into `loaded` before that ever
-			// happened only in the sense that nothing here re-reads it, so
-			// treat it exactly like a live "deleted type" the same way the
-			// history panel does. A synthetic entry keeps the actual id in
-			// the dropdown so pressing Save without touching this field does
-			// not silently rewrite it to "No type".
+			// The only way loaded->type_id can miss the CURRENT list_types()
+			// at construction is a race with a concurrent delete_type() —
+			// which rewrites the task's own type_id back to 0 (task_db.cpp),
+			// and every write to a task row bumps its optimistic-lock
+			// version. So if this form is saved untouched in that race, the
+			// version this editor is still holding is already stale, and
+			// update_task() refuses it into the conflict path below rather
+			// than silently overwriting delete_type()'s 0 with whatever this
+			// dropdown would otherwise submit. That guarantee is what makes
+			// it safe to keep the deleted id showing here instead of
+			// quietly snapping the field to "No type": a synthetic entry
+			// keeps the actual id in the dropdown so pressing Save without
+			// touching this field cannot silently rewrite it — the
+			// version guard, not this entry, is what prevents corruption;
+			// this entry only prevents a SPURIOUS rewrite on the (far more
+			// common) case where nothing raced at all.
 			m_type_ids.push_back(loaded->type_id);
 			type_control->addItem("(a deleted type)");
 			selected_index = static_cast<int>(m_type_ids.size()) - 1;
@@ -289,6 +297,8 @@ namespace tasks
 
 	bool task_editor::has_save_control() const { return m_save != nullptr; }
 
+	bool task_editor::has_conflict_detail() const { return m_conflict_detail->count() > 0; }
+
 	long long task_editor::selected_type_id() const
 	{
 		const auto* const combo = dynamic_cast<Wt::WComboBox*>(m_type.control);
@@ -344,6 +354,15 @@ namespace tasks
 	{
 		clear_field_error(m_title);
 		m_summary->hide();
+		// Cleared unconditionally, not just on success: the conflict panel's
+		// whole job is to explain a CURRENT conflict. Every path below either
+		// leaves it empty (success, a validation refusal, a permission
+		// refusal, the generic failure) or repopulates it fresh (the stale
+		// branch, via rebuild_conflict_detail). Without this, pressing Save
+		// again after a conflict and succeeding left the "What changed /
+		// Theirs / Yours" panel on screen describing a conflict that had
+		// already been resolved by that very save.
+		m_conflict_detail->clear();
 
 		const auto typed_title = m_title.control->valueText().toUTF8();
 		if(typed_title.empty())

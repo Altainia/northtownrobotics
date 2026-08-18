@@ -118,6 +118,38 @@ TEST_CASE("saving again after the conflict succeeds")
 	CHECK(db.find_task(id)->title == "Mine");
 }
 
+TEST_CASE("the conflict panel clears once the conflict is resolved")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-conflict-panel"};
+	tasks::task_db db{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	tasks::task_editor editor{db, id,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1};
+
+	const auto loaded = db.find_task(id).value();
+	tasks::update_fields theirs;
+	theirs.title = "Theirs";
+	REQUIRE(db.update_task(id, theirs, loaded.version, 2).has_value());
+
+	editor.set_title_for_test("Mine");
+	editor.save_for_test(); // refused: the "What changed" panel gets built
+
+	CHECK(editor.has_conflict_detail());
+
+	editor.save_for_test(); // deliberate overwrite: succeeds this time
+
+	// The panel's whole job is to explain a CURRENT conflict. Left standing
+	// after a later save resolves it, it would describe a conflict that no
+	// longer exists — an assertion about the state of the row that is now
+	// false.
+	CHECK_FALSE(editor.has_conflict_detail());
+}
+
 TEST_CASE("the history panel lists every event")
 {
 	Wt::Test::WTestEnvironment env;
