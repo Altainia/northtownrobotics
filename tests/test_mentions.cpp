@@ -13,6 +13,7 @@ namespace
 	  {3, "Alex Smith"},
 	  {4, "Alex Smithers"},   // a superstring of another name
 	  {5, "Alex Smith"},      // a genuine duplicate of id 3
+	  {6, "Alex Smith-Jones"},   // longest-match still decides here: '-' is a boundary
 	};
 
 	std::vector<long long> parse(const std::string& body, long long author = 99)
@@ -28,11 +29,10 @@ TEST_CASE("a plain mention resolves", "[mentions]")
 
 TEST_CASE("longest match wins over a shorter prefix", "[mentions]")
 {
-	// "Alex Smith" is a prefix of "Alex Smithers"; the longer name must win
-	// wherever both would apply, or the wrong person is notified.
-	// Word boundary: "Smith" followed by space matches, "Smithers" followed by period matches.
-	CHECK(parse("@Alex Smith.") == std::vector<long long>{3, 5});
-	CHECK(parse("@Alex Smithers") == std::vector<long long>{4});
+	// "Alex Smith" is a prefix of "Alex Smith-Jones"; at that position, both are
+	// live candidates (boundary check passes for both: '-' and EOF are non-alphanumeric).
+	// The longer name must win or the wrong person is notified.
+	CHECK(parse("@Alex Smith-Jones") == std::vector<long long>{6});
 }
 
 TEST_CASE("a display name shared by two accounts mentions both", "[mentions]")
@@ -41,6 +41,7 @@ TEST_CASE("a display name shared by two accounts mentions both", "[mentions]")
 	// person. Both, or the sender has no idea who heard them.
 	CHECK(parse("@Alex Smith") == std::vector<long long>{3, 5});
 	CHECK(parse("@Alex Smith took this") == std::vector<long long>{3, 5});
+	CHECK(parse("@Alex Smith.") == std::vector<long long>{3, 5});
 }
 
 TEST_CASE("a self-mention is dropped", "[mentions]")
