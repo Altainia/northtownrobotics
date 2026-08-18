@@ -16,7 +16,7 @@ TEST_CASE("posting a comment does not touch the task's version", "[comments]")
 	const auto before = db.find_task(id);
 	REQUIRE(before.has_value());
 
-	REQUIRE(db.post_comment(id, 9, "Bolt pattern looks off") != 0);
+	REQUIRE(db.post_comment(id, 9, "Bolt pattern looks off", {}) != 0);
 
 	CHECK(db.find_task(id)->version == before->version);
 
@@ -50,8 +50,8 @@ TEST_CASE("comments come back oldest first, with their author and body", "[comme
 	tasks::task_db db{file.path()};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
-	const auto first  = db.post_comment(id, 9, "Bolt pattern looks off");
-	const auto second = db.post_comment(id, 11, "Agreed, remeasuring");
+	const auto first  = db.post_comment(id, 9, "Bolt pattern looks off", {});
+	const auto second = db.post_comment(id, 11, "Agreed, remeasuring", {});
 
 	const auto thread = db.comments_for(id);
 	REQUIRE(thread.size() == 2);
@@ -68,8 +68,8 @@ TEST_CASE("a blank comment is refused", "[comments]")
 	tasks::task_db db{file.path()};
 	const auto     id = db.create_task(minimal_task("Chassis mount"), 7);
 
-	CHECK(db.post_comment(id, 9, "") == 0);
-	CHECK(db.post_comment(id, 9, "   \n\t ") == 0);
+	CHECK(db.post_comment(id, 9, "", {}) == 0);
+	CHECK(db.post_comment(id, 9, "   \n\t ", {}) == 0);
 	CHECK(db.comments_for(id).empty());
 }
 
@@ -77,7 +77,7 @@ TEST_CASE("a comment on a task that does not exist is refused", "[comments]")
 {
 	temp_db        file{"tasks-comment-orphan"};
 	tasks::task_db db{file.path()};
-	CHECK(db.post_comment(4242, 9, "into the void") == 0);
+	CHECK(db.post_comment(4242, 9, "into the void", {}) == 0);
 }
 
 TEST_CASE("a stale comment edit is refused and keeps the stored body", "[comments]")
@@ -86,7 +86,7 @@ TEST_CASE("a stale comment edit is refused and keeps the stored body", "[comment
 	tasks::task_db db{file.path()};
 
 	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
-	const auto comment_id = db.post_comment(task_id, 9, "Bolt pattern looks off");
+	const auto comment_id = db.post_comment(task_id, 9, "Bolt pattern looks off", {});
 
 	const auto loaded = db.comments_for(task_id).front();
 
@@ -110,7 +110,7 @@ TEST_CASE("a fresh comment edit succeeds", "[comments]")
 	tasks::task_db db{file.path()};
 
 	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
-	const auto comment_id = db.post_comment(task_id, 9, "first");
+	const auto comment_id = db.post_comment(task_id, 9, "first", {});
 	const auto loaded     = db.comments_for(task_id).front();
 
 	const auto saved = db.edit_comment(comment_id, "second", loaded.version, 9);
@@ -125,8 +125,8 @@ TEST_CASE("deleting a comment keeps the row and clears the body", "[comments]")
 	tasks::task_db db{file.path()};
 
 	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
-	const auto comment_id = db.post_comment(task_id, 9, "regrettable");
-	REQUIRE(db.post_comment(task_id, 11, "after") != 0);
+	const auto comment_id = db.post_comment(task_id, 9, "regrettable", {});
+	REQUIRE(db.post_comment(task_id, 11, "after", {}) != 0);
 
 	REQUIRE(db.delete_comment(comment_id, 9));
 
@@ -145,7 +145,7 @@ TEST_CASE("the comment audit records what was said before an edit", "[comments]"
 	tasks::task_db db{file.path()};
 
 	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
-	const auto comment_id = db.post_comment(task_id, 9, "original");
+	const auto comment_id = db.post_comment(task_id, 9, "original", {});
 	const auto loaded     = db.comments_for(task_id).front();
 	REQUIRE(db.edit_comment(comment_id, "revised", loaded.version, 9).has_value());
 	REQUIRE(db.delete_comment(comment_id, 3));
@@ -163,4 +163,77 @@ TEST_CASE("the comment audit records what was said before an edit", "[comments]"
 	CHECK(events[2].event_type == "deleted");
 	CHECK(events[2].actor_id == 3);            // a coach, not the author
 	CHECK(events[2].old_body == "revised");
+}
+
+TEST_CASE("a mention is stored and watches the mentioned member", "[comments][mentions]")
+{
+	temp_db        file{"tasks-comment-mention"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}, {2, "Ben Okoro"}};
+
+	const auto task_id = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment_id =
+	  db.post_comment(task_id, 9, "@Alice Nguyen can you measure this?", roster);
+	REQUIRE(comment_id != 0);
+
+	CHECK(db.mentioned_in(comment_id) == std::vector<long long>{1});
+	CHECK(db.comments_for(task_id).front().mentioned_ids == std::vector<long long>{1});
+
+	SECTION("the mentioned member now watches the task")
+	{
+		CHECK(db.watch_for(1, task_id).watching());
+	}
+
+	SECTION("so does the author, having engaged deliberately")
+	{
+		CHECK(db.watch_for(9, task_id).watching());
+	}
+}
+
+TEST_CASE("a mention overturns an explicit unwatch", "[comments][mentions]")
+{
+	// The sticky-unwatch exception, end to end. Without it a mention aimed
+	// at someone who had unwatched would go nowhere, and the sender would
+	// get no signal it was ignored.
+	temp_db        file{"tasks-comment-mention-reengage"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}};
+
+	const auto task_id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(1, task_id, false);
+	REQUIRE(db.watch_for(1, task_id).value == tasks::watch_state::kind::explicitly_off);
+
+	REQUIRE(db.post_comment(task_id, 9, "@Alice Nguyen sorry, one more", roster) != 0);
+	CHECK(db.watch_for(1, task_id).watching());
+}
+
+TEST_CASE("an ordinary comment does not overturn someone else's unwatch", "[comments][mentions]")
+{
+	// The other half: only a MENTION re-engages a third party. An unrelated
+	// comment must leave the opt-out standing.
+	temp_db        file{"tasks-comment-no-reengage"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}};
+
+	const auto task_id = db.create_task(minimal_task("Chassis mount"), 7);
+	db.set_watching(1, task_id, false);
+
+	REQUIRE(db.post_comment(task_id, 9, "moving this along", roster) != 0);
+	CHECK_FALSE(db.watch_for(1, task_id).watching());
+}
+
+TEST_CASE("an unresolved mention stores nothing", "[comments][mentions]")
+{
+	temp_db        file{"tasks-comment-mention-miss"};
+	tasks::task_db db{file.path()};
+	const std::vector<tasks::roster_entry> roster{{1, "Alice Nguyen"}};
+
+	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment_id = db.post_comment(task_id, 9, "@Alice Ngyuen typo", roster);
+	REQUIRE(comment_id != 0);
+
+	// No rows, and so no "Mentioned:" line — which is the author's only
+	// signal that they got the name wrong.
+	CHECK(db.mentioned_in(comment_id).empty());
+	CHECK(db.comments_for(task_id).front().mentioned_ids.empty());
 }

@@ -95,7 +95,7 @@ TEST_CASE("an explicit unwatch survives ordinary activity", "[watch]")
 	CHECK_FALSE(db.watch_for(42, id).watching());
 
 	// Someone else's comment: also must not.
-	REQUIRE(db.post_comment(id, 9, "moving this along") != 0);
+	REQUIRE(db.post_comment(id, 9, "moving this along", {}) != 0);
 	CHECK_FALSE(db.watch_for(42, id).watching());
 }
 

@@ -68,13 +68,19 @@ namespace tasks
 		return e;
 	}
 
-	long long task_db::post_comment(long long task_id, long long author_id, const std::string& body)
+	long long task_db::post_comment(long long                        task_id,
+	                                long long                        author_id,
+	                                const std::string&               body,
+	                                const std::vector<roster_entry>& roster)
 	{
 		if(is_blank(body))
 		{
 			return 0;
 		}
-		Wt::Dbo::Transaction t{m_dbo};
+		// Declared above the transaction so it is still in scope after
+		// t.commit() closes it, for the engage_watch loop below.
+		std::vector<long long> mentioned;
+		Wt::Dbo::Transaction   t{m_dbo};
 
 		// The task must exist. A comment on nothing is a row nothing can
 		// ever render, and comments_for() would never return it.
@@ -95,11 +101,50 @@ namespace tasks
 
 		record_comment_event_locked(id, author_id, "posted", "", body);
 
+		// Mentions resolve HERE, inside the comment's own transaction, so a
+		// comment and its mention rows are one atomic fact. The ids are
+		// stored rather than the text re-parsed later, so a rename does not
+		// rewrite history.
+		mentioned = parse_mentions(body, roster, author_id);
+		for(const long long user_id: mentioned)
+		{
+			auto row        = std::make_unique<task_mention_record>();
+			row->comment_id = id;
+			row->user_id    = user_id;
+			m_dbo.add(std::move(row));
+		}
+
 		// Deliberately NOT touching `task` — see this function's header
-		// comment. Mentions and the author's auto-watch are wired in by
-		// Task 7, inside this same transaction.
+		// comment.
 		t.commit();
+
+		// Both of these are deliberate re-engagement, so both use
+		// engage_watch and overturn a stored false — unlike
+		// consider_auto_watch, which respects one. A mention that could not
+		// reach an unwatched member would be a control that silently does
+		// nothing.
+		//
+		// After the commit, because engage_watch opens its own transaction.
+		engage_watch(author_id, task_id);
+		for(const long long user_id: mentioned)
+		{
+			engage_watch(user_id, task_id);
+		}
 		return id;
+	}
+
+	std::vector<long long> task_db::mentioned_in(long long comment_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto rows =
+		  m_dbo.find<task_mention_record>().where("comment_id = ?").bind(comment_id).orderBy("id").resultList();
+		std::vector<long long> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(row->user_id);
+		}
+		t.commit();
+		return out;
 	}
 
 	std::vector<comment_entry> task_db::comments_for(long long task_id)

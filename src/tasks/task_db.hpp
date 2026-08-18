@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "db/immediate_sqlite3.hpp"
+#include "mentions.hpp"
 #include "task.hpp"
 
 namespace tasks
@@ -192,12 +193,23 @@ namespace tasks
 		// they typed" recovery the task editor uses.
 
 		// 0 if the task does not exist, or the body is empty/whitespace.
-		long long post_comment(long long task_id, long long author_id, const std::string& body);
+		// `roster` resolves @mentions in `body` — a roster-less overload
+		// would let a caller silently post a comment whose mentions never
+		// resolve, so there isn't one; pass {} where mentions do not apply.
+		long long post_comment(long long                        task_id,
+		                       long long                        author_id,
+		                       const std::string&               body,
+		                       const std::vector<roster_entry>& roster);
 
 		// Oldest first. Soft-deleted comments are INCLUDED, with an empty
 		// body and is_deleted set — the thread still has to render the gap
 		// coherently, and a caller that wants them gone can filter.
 		std::vector<comment_entry> comments_for(long long task_id);
+
+		// Every user_id resolved from this comment's @mentions, in the order
+		// they were stored (id order). Empty if the comment mentioned nobody
+		// or every @name in it failed to resolve.
+		std::vector<long long> mentioned_in(long long comment_id);
 
 		// Version-checked, BEGIN IMMEDIATE, refuses inside another
 		// transaction — exactly as update_task does, for the same reasons.
