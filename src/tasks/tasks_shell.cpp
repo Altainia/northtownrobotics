@@ -1,12 +1,14 @@
 #include "tasks_shell.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WDate.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
 #include "tasks/board_view.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_editor.hpp"
+#include "tasks/timeline_view.hpp"
 
 namespace tasks
 {
@@ -68,6 +70,18 @@ namespace tasks
 			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings);
 			shell->body()->addNew<board_view>(ctx.tasks_store, perms, ctx.session.capabilities,
 			                                  ctx.session.user_id);
+			return shell;
+		}
+
+		if(info != nullptr && info->id == screen::timeline)
+		{
+			auto shell = std::make_unique<tasks_shell>(screen::timeline, "Timeline", perms.manage_settings);
+			// Default window: the current week's start and 14 days — the
+			// spec's Open Questions explicitly leaves the number to
+			// implementation. week_start() is the same function the Today
+			// button uses, so the initial render and a later "Today" click
+			// can never disagree about what today's week is.
+			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14);
 			return shell;
 		}
 
