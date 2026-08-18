@@ -296,11 +296,12 @@ namespace tasks
 
 		t.commit();
 
-		// Auto-watch, after the commit rather than inside it:
-		// consider_auto_watch opens its own transaction, and this one has
-		// already taken BEGIN IMMEDIATE. A failure here would leave a task
-		// with no watcher, which is recoverable by hand; a failure inside
-		// would roll the task itself back, which is not what anyone wants.
+		// Auto-watch, after the commit rather than inside it: consider_auto_watch
+		// opens its own Wt::Dbo::Transaction. Running it inside this transaction
+		// would nest it, making it a no-op scope that never reaches the connection,
+		// so its writes would ride on this transaction instead. A failure here
+		// leaves a task with no watcher, which is recoverable by hand; a failure
+		// inside the transaction would roll the task itself back.
 		consider_auto_watch(actor_id, id, /*on_create=*/true);
 		for(const auto user_id: fields.assignee_ids)
 		{
@@ -758,8 +759,8 @@ namespace tasks
 		// unlike the assignee lookup, which already happened before commit.
 		after.version = row.version();
 
-		// Auto-watch, after the commit rather than inside it — see
-		// create_task's identical comment above.
+		// Auto-watch, after the commit rather than inside it — see create_task's
+		// comment for the same reason.
 		for(const auto user_id: newly_assigned)
 		{
 			consider_auto_watch(user_id, id, /*on_create=*/false);
