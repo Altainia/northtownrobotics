@@ -179,7 +179,15 @@ namespace tasks
 		// A real link, not a click handler on a div: it works with JS off and
 		// it is middle-clickable. altinf's card is neither.
 		auto* const title = item->addNew<Wt::WAnchor>(
-		  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(task.id)), task.title);
+		  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(task.id)));
+		// Format before text: a task title is person-typed. WAnchor's default
+		// TextFormat is XHTML (see Wt/WAnchor.C), which would let a title
+		// containing markup render as that markup instead of literal text —
+		// the same ordering bug src/widgets/form_field.hpp records shipping
+		// four times on this branch, matching the fix in
+		// src/admin/page_editor.cpp and src/admin/event_editor.cpp.
+		title->setTextFormat(Wt::TextFormat::Plain);
+		title->setText(Wt::WString::fromUTF8(task.title));
 		title->setStyleClass("card-title");
 
 		if(const auto type = types.find(task.type_id); type != types.end())
@@ -202,7 +210,12 @@ namespace tasks
 		move->setStyleClass("card-move");
 		// The accessible name says WHICH card. "Move" repeated on every card
 		// is a list of identical controls to anyone navigating by control.
-		move->setAttributeValue("aria-label", "Move " + task.title);
+		// setAttributeValue always HTML-escapes attribute values regardless
+		// of any widget's TextFormat — unlike WText/WAnchor's own setText(),
+		// there is no ordering hazard here — but fromUTF8 matches the
+		// convention page_editor.cpp and event_editor.cpp use for
+		// person-typed text going into an aria-label.
+		move->setAttributeValue("aria-label", Wt::WString::fromUTF8("Move " + task.title));
 		move->setAttributeValue("aria-expanded", "false");
 		m_move_button_ids[task.id] = move->id();
 		m_move_buttons[task.id]    = move;
@@ -287,9 +300,28 @@ namespace tasks
 			{
 				// The truth, not a bare failure: the point of refusing rather
 				// than clobbering is that the person learns what happened.
-				m_live->setText(before.title + " was not moved: someone else moved it to " +
-				                std::string{status_label(now->task_status)} +
-				                ". The board has been updated.");
+				// But task_error::stale fires on ANY version bump, and
+				// update_task shares the version column with move_task — an
+				// edit to the title, with the column untouched, bumps the
+				// version exactly like a move does. Comparing the current
+				// status against what THIS board last rendered is the only
+				// way to tell those apart: only say "moved to X" when the
+				// column actually changed, never invent a destination the
+				// card never left. A screen-reader user reading this out of
+				// the live region has no way to see the board and catch a
+				// wrong claim themselves.
+				if(now->task_status != before.task_status)
+				{
+					m_live->setText(before.title + " was not moved: someone else moved it to " +
+					                std::string{status_label(now->task_status)} +
+					                ". The board has been updated.");
+				}
+				else
+				{
+					m_live->setText(before.title +
+					                " was not moved: someone else changed it while you were "
+					                "looking. The board has been updated.");
+				}
 			}
 			else
 			{

@@ -124,6 +124,32 @@ TEST_CASE("a card title is a real link to its editor")
 	CHECK(found);
 }
 
+TEST_CASE("a card title containing markup renders as literal text, not markup")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-title-escaped"};
+	tasks::task_db db{file.path()};
+	db.create_task(minimal_task("<b>Chassis</b>"), 1);
+
+	tasks::board_view board{db,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        1};
+
+	// WAnchor's default TextFormat is XHTML: a title built without setting
+	// TextFormat::Plain FIRST would render this as an actual bold element
+	// rather than the four literal characters "<b>" the person typed. This
+	// is the ordering bug form_field.hpp records shipping four times on
+	// this branch — a().text() cannot catch it, because it returns the
+	// unrendered string regardless of format; only the rendered HTML shows
+	// whether the markup escaped.
+	const auto html = render(board);
+	CHECK(html.find("<b>Chassis</b>") == std::string::npos);
+	CHECK(html.find("&lt;b&gt;Chassis&lt;/b&gt;") != std::string::npos);
+}
+
 TEST_CASE("the type name renders as text, not only as a colour")
 {
 	Wt::Test::WTestEnvironment env;
@@ -222,6 +248,40 @@ TEST_CASE("a stale move is refused and announces where the card actually is")
 	      "Chassis mount was not moved: someone else moved it to Done. The board has been "
 	      "updated.");
 	CHECK(db.find_task(id)->task_status == tasks::status::done);
+}
+
+TEST_CASE("a stale refusal from an EDIT, not a move, does not claim a column change")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-stale-edit"};
+	tasks::task_db db{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        1};
+
+	// Someone else EDITS the task — not a move — behind this board's back.
+	// update_task shares the version column with move_task, so this bumps
+	// the version exactly like a move would, but the column never changes.
+	const auto           loaded = db.find_task(id).value();
+	tasks::update_fields edit;
+	edit.title = "Chassis mount (rev 2)";
+	REQUIRE(db.update_task(id, edit, loaded.version, /*actor_id=*/2).has_value());
+
+	// The task is still in `todo`, which is also the column this board last
+	// rendered it in — so a move attempt refused as stale must NOT claim
+	// "someone else moved it to To do": nobody moved anything.
+	board.move_for_test(id, tasks::status::in_progress);
+
+	CHECK(board.live_message() ==
+	      "Chassis mount was not moved: someone else changed it while you were looking. The "
+	      "board has been updated.");
+	CHECK(board.live_message().find("moved it to") == std::string::npos);
+	CHECK(db.find_task(id)->task_status == tasks::status::todo);
 }
 
 TEST_CASE("a toggle tightened after render is honoured at move time, not the render-time rules")
