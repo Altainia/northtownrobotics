@@ -1,0 +1,420 @@
+@use 'variables' as v;
+
+// The task board (sub-project 4 Part A): tasks_shell.cpp's shell, board_view.cpp's
+// board, task_editor.cpp's editor, timeline_view.cpp's Gantt-style table, and
+// settings_view.cpp's toggles/types/audit screen.
+//
+// Every colour here is a Sass variable from _variables.scss, same discipline as
+// _admin.scss: gates 1 and 2 cannot see a raw hex written directly into a
+// component rule. The one exception, same as _admin.scss's own precedent for a
+// decorative swatch, is a task TYPE's colour — chosen by a coach at runtime,
+// stored as free text, and rendered through a --card-type-color / --bar-color /
+// swatch background custom property board_view.cpp, timeline_view.cpp and
+// settings_view.cpp already emit. That colour is NEVER placed behind text: on a
+// card and in the timeline it is a border/outline only, exactly as the type
+// swatch itself is a small decorative box, never a paragraph's background. A
+// runtime colour an admin can type is not something ensure-contrast can pin at
+// compile time, so "border only" is the accessibility guarantee here, not a
+// contrast pair.
+
+// ── The shell (tasks_shell.cpp) ─────────────────────────────────────────────
+
+.tasks-shell {
+  padding: v.$space-lg;
+  max-width: 72rem;
+  margin: 0 auto;
+}
+
+.tasks-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-md;
+  margin: 0 0 v.$space-lg;
+  padding: v.$space-sm v.$space-md;
+  list-style: none;
+  background: v.$surface;
+  border-radius: 4px;
+}
+
+.tasks-nav a {
+  color: v.$text-link-surface;
+  text-decoration: none;
+  padding: v.$space-xs 0;
+  border-bottom: 2px solid transparent;
+}
+
+// aria-current="page" is the signal a screen-reader user gets; the border and
+// weight are the sighted equivalent, matching _admin.scss's identical rule for
+// the CMS sub-nav.
+.tasks-nav a:hover,
+.tasks-nav a.is-active {
+  border-bottom-color: v.$brand-purple;
+  font-weight: 700;
+}
+
+.tasks-body {
+  margin-top: v.$space-md;
+}
+
+// ── The board (board_view.cpp) ──────────────────────────────────────────────
+
+.board-new-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-md;
+  margin-bottom: v.$space-lg;
+}
+
+.board-new-task .field {
+  margin-bottom: 0;
+  flex: 1 1 16rem;
+}
+
+// A 4-up grid, one column per status — collapsing to one column under
+// $bp-mobile, where four side-by-side columns would each be a sliver too
+// narrow to read a card in.
+.board-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: v.$space-md;
+}
+
+.board-column {
+  min-width: 0;
+}
+
+.board-column h2 {
+  font-size: v.$size-body;
+  padding: v.$space-sm v.$space-md;
+  margin: 0 0 v.$space-sm;
+  background: v.$surface;
+  color: v.$text-body-surface;
+  border-radius: 4px;
+}
+
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-height: 2rem;
+}
+
+// position: relative so .card-move-menu, absolutely positioned below, sits
+// against THIS card and never against the column or the page.
+.board-card {
+  position: relative;
+  padding: v.$space-sm v.$space-md;
+  background: v.$white;
+  border: 1px solid v.$purple-pale;
+  border-radius: 4px;
+}
+
+.card-title {
+  display: block;
+  font-weight: 600;
+  color: v.$text-link;
+  text-decoration: none;
+}
+
+.card-title:hover {
+  text-decoration: underline;
+}
+
+// The type NAME is the accessible signal (board_view.cpp's own comment: "The
+// colour below only reinforces it"); --card-type-color is a left border only,
+// never the text's own background, so an admin-chosen colour can never fail
+// WCAG 1.4.3 against the label it sits next to.
+.card-type {
+  display: block;
+  margin-top: v.$space-xs;
+  padding-left: v.$space-sm;
+  border-left: 3px solid var(--card-type-color, v.$brand-purple);
+  color: v.$text-muted;
+  font-size: 0.875rem;
+}
+
+.card-move {
+  font: inherit;
+  margin-top: v.$space-sm;
+  padding: v.$space-xs v.$space-sm;
+  background: v.$white;
+  color: v.$text-link;
+  border: 2px solid v.$brand-purple;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+// aria-expanded is the accessible signal; the thicker border is only the
+// sighted echo of it, the same way .field .has-error reinforces with a
+// border rather than a second colour pair.
+.card-move[aria-expanded='true'] {
+  border-width: 3px;
+}
+
+// Absolutely positioned against .board-card, not the column: the menu must
+// track the card that opened it regardless of where that card sits in a
+// column that may itself scroll or reflow under $bp-mobile.
+.card-move-menu {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  left: 0;
+  min-width: 10rem;
+  margin: v.$space-xs 0 0;
+  padding: v.$space-xs 0;
+  list-style: none;
+  background: v.$white;
+  border: 2px solid v.$ink;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.card-move-menu li {
+  margin: 0;
+}
+
+.card-move-choice {
+  display: block;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  padding: v.$space-xs v.$space-md;
+  background: v.$white;
+  color: v.$text-body;
+  border: none;
+  cursor: pointer;
+}
+
+.card-move-choice:hover,
+.card-move-choice:focus-visible {
+  background: v.$surface;
+}
+
+@media (max-width: v.$bp-mobile) {
+  .board-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+// ── The task editor (task_editor.cpp) ───────────────────────────────────────
+
+.task-editor {
+  max-width: 44rem;
+}
+
+.task-fields {
+  margin-bottom: v.$space-lg;
+}
+
+// The rendered CommonMark preview — a task description can contain a link
+// (task_editor.cpp's own placeholder text gives the example), so this needs
+// real link styling, not just body text.
+.task-description-preview {
+  padding: v.$space-md;
+  margin-bottom: v.$space-md;
+  background: v.$surface;
+  color: v.$text-body-surface;
+  border-radius: 4px;
+}
+
+.task-description-preview a {
+  color: v.$text-link-surface;
+}
+
+.task-editor-assignees {
+  margin: 0 0 v.$space-lg;
+  padding: v.$space-md;
+  border: 2px solid v.$purple-pale;
+  border-radius: 4px;
+}
+
+.task-editor-assignees legend {
+  font-weight: 700;
+  padding: 0 v.$space-xs;
+}
+
+.task-editor-assignee {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs 0;
+}
+
+// "What changed / Theirs / Yours" after a stale save — the same amber
+// treatment _admin.scss's .draft-banner and .delete-warning use, so the CMS
+// and the task board share one warning language rather than inventing a
+// second one. Empty (no conflict) renders nothing, per rebuild_conflict_detail
+// clearing this container outright.
+.conflict-detail:not(:empty) {
+  padding: v.$space-md;
+  margin-bottom: v.$space-lg;
+  border-left: 4px solid v.$warning-ink;
+  background: v.$bg-warning;
+  color: v.$text-warning;
+}
+
+.conflict-detail dt {
+  font-weight: 700;
+  margin-top: v.$space-sm;
+}
+
+.conflict-detail dd {
+  margin: 0 0 0 v.$space-md;
+}
+
+.task-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task-history li {
+  padding: v.$space-sm 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.task-history li ul {
+  margin-top: v.$space-xs;
+  padding-left: v.$space-md;
+  color: v.$text-muted;
+}
+
+// ── The timeline (timeline_view.cpp) ────────────────────────────────────────
+
+.timeline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-md;
+  margin-bottom: v.$space-lg;
+}
+
+.timeline-controls .field {
+  margin-bottom: 0;
+}
+
+// A real <table>, scrolled on its own box under a narrow viewport — the same
+// technique _admin.scss's .admin-table uses, for the identical reason: there
+// is no wrapper <div> to scroll instead.
+.timeline-table {
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.timeline-table caption {
+  text-align: left;
+  font-weight: 700;
+  margin-bottom: v.$space-sm;
+}
+
+.timeline-table th,
+.timeline-table td {
+  padding: v.$space-xs v.$space-sm;
+  text-align: left;
+  border-bottom: 1px solid v.$purple-pale;
+  white-space: nowrap;
+}
+
+.timeline-table thead th {
+  border-bottom: 2px solid v.$brand-purple;
+}
+
+// The bar itself is a merged <td> (colspan = --bar-span, timeline_view.cpp's
+// own comment) — the cell's box is already the whole bar, so nothing here
+// needs to redo that placement in CSS. --bar-color stays a border, not a
+// background, for the identical reason .card-type's border does: an admin
+// can type any colour, and text sitting ON an arbitrary colour cannot be
+// pinned to AA at compile time. --bar-span draws a light per-day divider
+// inside the merged cell so a multi-day bar still reads as N days, not one
+// undifferentiated block.
+// ".timeline-table td.timeline-bar", not ".timeline-bar" alone: the generic
+// "border-bottom" rule on ".timeline-table td" above outranks a bare
+// single-class selector, so a lower-specificity rule here would compile
+// clean and simply never win the cascade.
+.timeline-table td.timeline-bar {
+  position: relative;
+  color: v.$text-body-surface;
+  background:
+    repeating-linear-gradient(
+      to right,
+      transparent,
+      transparent calc(100% / var(--bar-span, 1) - 1px),
+      rgba(0, 0, 0, 0.08) calc(100% / var(--bar-span, 1) - 1px),
+      rgba(0, 0, 0, 0.08) calc(100% / var(--bar-span, 1))
+    ),
+    v.$surface;
+  border-top: 3px solid var(--bar-color, v.$brand-purple);
+  border-bottom: 3px solid var(--bar-color, v.$brand-purple);
+  white-space: normal;
+}
+
+// ── Settings (settings_view.cpp) ────────────────────────────────────────────
+
+.tasks-settings {
+  max-width: 48rem;
+}
+
+.tasks-settings-toggles {
+  margin: 0 0 v.$space-lg;
+  padding: v.$space-md;
+  border: 2px solid v.$purple-pale;
+  border-radius: 4px;
+}
+
+.tasks-settings-toggles legend {
+  font-weight: 700;
+  padding: 0 v.$space-xs;
+}
+
+.tasks-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs 0;
+}
+
+.tasks-settings-types {
+  margin-bottom: v.$space-lg;
+}
+
+.tasks-settings-type-list {
+  list-style: none;
+  margin: 0 0 v.$space-md;
+  padding: 0;
+}
+
+.tasks-settings-type-list li {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+// A colour preview, not text — WCAG 1.4.3 governs text, and this box IS the
+// colour, the same way an <input type="color"> swatch is exempt. Definition
+// against a light page comes from the fixed border below, not from contrast
+// against whatever an admin typed.
+.tasks-settings-type-swatch {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  border: 2px solid v.$ink;
+  border-radius: 4px;
+}
+
+.tasks-settings-add-type {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-md;
+}
+
+.tasks-settings-add-type .field {
+  margin-bottom: 0;
+}

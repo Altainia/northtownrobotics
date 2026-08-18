@@ -242,6 +242,40 @@ renders and what Revert restores. Read [`docs/known-issues.md`](docs/known-issue
 what history does *not* cover — deletion is not undoable, and concurrent edits are
 last-write-wins.
 
+## Using the task board
+
+`/tasks` is a kanban-style board for the team's own work — not editorial content, and not
+part of the tier-1/tier-2 content model above. It is gated on the `use_task_board`
+capability, which `student`, `mentor`, `coach` and `admin` all hold and `parent` does not.
+**Nobody else gets a sign-in prompt or a 403** — same rule as `/admin`: an unprivileged or
+signed-out visitor gets the site's ordinary 404, so the surface does not announce itself.
+
+Four routes, one shell (`tasks::tasks_shell`, `src/tasks/tasks_routes.hpp` is the single
+table routing and the sub-nav both read):
+
+| Screen | Path | What it does | Who reaches it |
+|---|---|---|---|
+| Board | `/tasks` | Four columns (To do, In progress, Review, Done); create a task, move a card | Everyone with `use_task_board` |
+| Timeline | `/tasks/timeline` | Dated tasks as a Gantt-style table, one row per task | Everyone with `use_task_board` |
+| Task | `/tasks/<id>` | Title, description (CommonMark), type, dates, assignees, per-field history | Everyone with `use_task_board` |
+| Settings | `/tasks/settings` | What members may do (five toggles), task types, and the settings change log | `manage_tasks` only — coaches and admins |
+
+**Settings is the one screen a member may not reach**, the same way most of `/admin` is
+closed to everyone but a coach: the sub-nav simply omits the link for a member, and the route
+itself refuses with the site's 404 if they open it directly, so a hidden link is never the
+only thing standing between a member and the screen. Coaches govern member authority through
+the five toggles on that screen — moving cards between columns, self-assigning to an
+unassigned or already-assigned task, abandoning an assignment, and editing a task's own
+details — each one independent, and none of them ever grants `manage_tasks` itself: creating
+tasks, editing anyone's assignments, archiving, and managing task types stay coach-only no
+matter how the toggles are set.
+
+**A contended move or save is refused, not merged.** Every task carries a version number, and
+moving a card or saving the editor checks it before writing. If someone else changed the same
+task first, the board or the editor says so and re-reads the current state rather than
+silently overwriting it — see `docs/known-issues.md` for the detail on what that message says
+in each case.
+
 ## Test
 
 ```bash

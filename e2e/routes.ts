@@ -64,3 +64,10 @@ export const legacyRedirects: Array<{ from: string; to: string }> = [
 ];
 
 export const publishedRoutes = routes.filter((r) => r.published);
+
+// Gated: every one of these 404s for a signed-out visitor, so they are NOT in
+// publishedRoutes — the shared axe loop in a11y.spec.ts signs nobody in.
+// tasks.spec.ts scans them with a session, populated. Kept here rather than
+// only inline in that spec so the paths are declared once, the same reason
+// `routes` above is.
+export const taskRoutes = ['/tasks', '/tasks/timeline', '/tasks/settings'];

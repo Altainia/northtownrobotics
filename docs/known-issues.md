@@ -409,6 +409,54 @@ is directly asserted rather than inferred from a passing axe run: the test strip
 
 ---
 
+## The task board (sub-project 4 Part A)
+
+`/tasks` ships Part A of the spec: the board, the editor, the timeline, and settings. What it
+does not ship is Part B, and a few things the spec itself left open.
+
+**Attendance is unspecced and deferred.** The design doc names it as a coach responsibility but
+does not define a data model, a screen, or how it relates to tasks — there is nothing here to
+build against yet. It gets its own spec when the team is ready to define it, not a guess bolted
+onto this sub-project.
+
+**Comments, in-app notifications, task attachments, and drag-and-drop are Part B**, per the
+spec's own split. `task_comment`, `task_comment_event`, `task_read_mark` and `task_attachment`
+are named in the spec's data model but created by Part B's plan, not this one; moving a card
+today is the Move button and its menu (keyboard-operable, with focus that follows the card —
+see the e2e suite's `tasks.spec.ts`), not a pointer drag.
+
+**A contended move or save is refused, not merged.** Every task carries a version number
+(`task_record`'s Dbo version column); `move_task` and `update_task` both check it before
+writing and refuse — rolling the transaction back, writing nothing — when it does not match
+what the caller last saw. The board and the editor both re-read the current row on a refusal
+and say what actually happened: the board's live region names who moved the card and where;
+the editor's "What changed / Theirs / Yours" panel diffs field by field and lets a second Save
+deliberately overwrite. Neither screen invents a merge of the two edits — see `task_editor.cpp`
+and `board_view.cpp`'s `perform_move` for the exact wording each branch produces.
+
+**Task descriptions can embed an external image, and nothing currently stops the browser from
+loading it.** `content::markdown_to_html` (Task 8) suppresses raw HTML and dangerous link
+schemes by not passing `CMARK_OPT_UNSAFE`, but that does not touch ordinary CommonMark image
+syntax — `![alt](https://tracker.example/pixel.gif)` renders to a real `<img src=…>`, and
+unlike `/admin/media`'s uploaded assets (served through `media_resource.cpp`, which sets
+`Content-Security-Policy: default-src 'none'; …` on that response alone), an ordinary page
+response carries no `Content-Security-Policy` header at all — grep the tree; the only CSP in
+this codebase is that one, scoped to `/asset/`. A task description is member-authored text with
+no editorial gate in front of it, unlike the tier-1 copy `markdown_to_html` otherwise renders,
+so this is a live tracking-pixel / referrer-leak exposure, not a theoretical one. Closing it
+cleanly is one `img-src 'self' data:` header on ordinary responses — deliberately not done as
+part of Task 11, which is scoped to styles, e2e fixtures and documentation, not a new
+site-wide response header. Flagged here rather than left to be rediscovered.
+
+**Archiving a task has data-layer support and no screen.** `permissions::archive_tasks` and
+`task_db::set_archived` both exist and are unit-tested, but no widget in `src/tasks/` ever
+calls `set_archived` — there is no Archive button on the editor, and no way to view an archived
+task once one exists (`list_tasks(include_archived=false)` is what both the board and the
+timeline call). This is why Task 11's e2e fixtures populate all four columns but not an
+archived task: there is no UI path to create one to populate it with.
+
+---
+
 ## Testing traps
 
 `CLAUDE.md` makes break-the-code verification a project rule: when adding a test, delete the

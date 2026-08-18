@@ -913,10 +913,19 @@ namespace tasks
 					new_display = assignee_list_text(parse_ids_csv(c.new_value), m_users);
 				}
 
-				auto* const change_item = changes->addNew<Wt::WText>();
-				change_item->setInline(false);
-				change_item->setTextFormat(Wt::TextFormat::Plain);
-				change_item->setText(field_label(c.field_name) + ": " + old_display + " -> " + new_display);
+				// A <ul> must only directly contain <li> — axe's "list" rule,
+				// found scanning this screen populated for the first time in
+				// Task 11. WContainerWidget + setHtmlTagName("li") is the
+				// established pattern this function already uses for the
+				// outer event list a few lines up; a bare WText with
+				// setInline(false) renders as a <div>, which is what was
+				// failing here.
+				auto* const change_item = changes->addNew<Wt::WContainerWidget>();
+				change_item->setHtmlTagName("li");
+
+				auto* const change_text = change_item->addNew<Wt::WText>();
+				change_text->setTextFormat(Wt::TextFormat::Plain);
+				change_text->setText(field_label(c.field_name) + ": " + old_display + " -> " + new_display);
 			}
 		}
 	}
