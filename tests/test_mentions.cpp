@@ -35,6 +35,17 @@ TEST_CASE("longest match wins over a shorter prefix", "[mentions]")
 	CHECK(parse("@Alex Smith-Jones") == std::vector<long long>{6});
 }
 
+TEST_CASE("a registered name that is a superstring of another resolves to itself", "[mentions]")
+{
+	// id 4 is "Alex Smithers", a superstring of "Alex Smith" (id 3, 5).
+	// The boundary check is what decides this one — "Alex Smith" is followed by 'e',
+	// an alphanumeric, so it never becomes a live candidate. Longest-match is not
+	// involved; see the Smith-Jones case for that rule. This test pins the boundary
+	// check behavior where a shorter registered name fails to match due to what
+	// follows it.
+	CHECK(parse("@Alex Smithers took this") == std::vector<long long>{4});
+}
+
 TEST_CASE("a display name shared by two accounts mentions both", "[mentions]")
 {
 	// Picking one silently would be a coin flip that reaches the wrong
