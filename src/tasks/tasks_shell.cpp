@@ -90,8 +90,21 @@ namespace tasks
 			auto shell = std::make_unique<tasks_shell>(screen::settings, "Task board settings", perms.manage_settings);
 			shell->body()->addNew<settings_view>(
 			  ctx.tasks_store, ctx.session.capabilities, ctx.session.user_id,
-			  [&ctx](long long actor_id) -> std::optional<std::string> {
-				  const auto user = ctx.users.find_user_by_id(actor_id);
+			  // Captures the address of the LONG-LIVED object ctx.users
+			  // refers to (northtown_app::m_users, alive for the whole
+			  // session), never `ctx` itself — `ctx` is a stack local built
+			  // fresh per request (render_context.hpp's own comment: "lives
+			  // only for the duration of the render") and is gone by the
+			  // time a coach presses Save a second time. This lambda is
+			  // stored as settings_view::m_resolve_actor, a widget member
+			  // that outlives this render, so capturing `&ctx` here would be
+			  // a dangling reference the first time the audit log rebuilds
+			  // after construction. Mirrors history_view.cpp's find_user_by_id
+			  // lookup (the same actor-id-to-display-name pattern), which
+			  // reaches m_users the same way, through a member the widget
+			  // itself is long-lived enough to hold.
+			  [users = &ctx.users](long long actor_id) -> std::optional<std::string> {
+				  const auto user = users->find_user_by_id(actor_id);
 				  return user.has_value() ? std::optional<std::string>{user->display_name} : std::nullopt;
 			  });
 			return shell;

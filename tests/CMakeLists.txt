@@ -889,14 +889,29 @@ catch_discover_tests(test_task_editor)
 # test_settings_view — the /tasks/settings screen: the five toggles, task
 # type CRUD (including the colour and name validation Task 10 owns), and the
 # settings change log.
+#
+# auth/user_db.cpp and auth/password_rules.cpp (plus OpenSSL::Crypto) are
+# linked, unlike the brief's original source list, so the actor-lookup
+# callback's REAL branch (settings_view's fourth constructor parameter,
+# wired to auth::user_db::find_user_by_id in production) has something to
+# call into. Review round 1 on this task found that omitting user_db.cpp
+# left every actor id in this suite resolving through the default empty
+# callback — the "a removed member" fallback was pinned, but the live
+# lookup, and the dangling-reference bug the wiring at tasks_shell.cpp
+# originally had, were both invisible to a suite that could never reach
+# that branch. See "a settings change under a real account renders its
+# display name" in test_settings_view.cpp.
 add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_settings_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_settings_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+target_link_libraries(test_settings_view PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_settings_view)
 
 # test_timeline_view — the read-only build-season timeline: a real table

@@ -69,7 +69,6 @@ namespace tasks
 
 		void build_toggles(Wt::WContainerWidget* parent, const settings_entry& current);
 		void build_type_section(Wt::WContainerWidget* parent);
-		void build_audit_section(Wt::WContainerWidget* parent);
 
 		void rebuild_type_list();
 		void rebuild_audit_log();
