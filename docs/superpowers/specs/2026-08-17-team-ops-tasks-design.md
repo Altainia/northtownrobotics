@@ -1,7 +1,7 @@
 # Team Ops: Task Tracking — Design
 
 **Date:** 2026-08-17
-**Status:** Approved
+**Status:** Approved. Part B amended 2026-08-18 — see **Part B amendment**.
 **Sub-project:** 4 of 4 (task tracking half)
 
 ## Context
@@ -50,8 +50,8 @@ contract the hardware cannot satisfy. Sub-project 2's deferral of API tokens
   student and mentor with an account.
 - WCAG 2.0 AA conformance held to the same standard as every prior sub-project: axe-core with
   zero exclusions, plus keyboard behaviour that axe cannot see and Playwright must assert.
-- No custom JavaScript. The board, the timeline and the drag-and-drop enhancement are all
-  server-rendered Wt widgets.
+- No custom JavaScript. Every screen is a server-rendered Wt widget. The drag-and-drop
+  enhancement this spec originally listed is dropped outright; see **Part B amendment**.
 - Configurable member authority, so a coach can tighten the board mid-season without a
   rebuild.
 - An audit trail sufficient to answer "who moved this to done, and when".
@@ -67,8 +67,10 @@ droppable. The same test is applied here.
 settings screen, task-type CRUD and settings audit; the board with its move menu; the task
 editor; per-field task history; the timeline.
 
-**Part B — the collaboration layer.** Task comments; in-app notifications; task attachments;
-the drag-and-drop enhancement.
+**Part B — the collaboration layer.** Task comments; watching and in-app notifications;
+task attachments. Drag-and-drop is dropped rather than deferred, and Part B additionally
+closes two Part A write-path defects. Both changes are set out under **Part B amendment**,
+which supersedes this paragraph wherever the two disagree.
 
 Part A run alone is a board a team can use for a season. Every Part B item can be cut without
 Part A ceasing to work — that is the property that makes the split real rather than
@@ -200,16 +202,40 @@ something that 404s is worse than no link.
       task_editor.{hpp,cpp}
       settings_view.{hpp,cpp}
 
+Part B adds, per **Part B amendment**:
+
+      mentions.{hpp,cpp}            the pure @display-name parser
+      comment_thread.{hpp,cpp}      the thread, its form, and the "Mentioned:" line
+      notifications_view.{hpp,cpp}  /tasks/notifications
+      notification_badge.{hpp,cpp}  the header disclosure
+      attachment_resource.{hpp,cpp} /attachment/, mirroring media_resource
+      task_db_collab.cpp            Part B's tables, on task_db's own session
+
+`mentions` is split out for the same reason `permissions` was: a pure function over a roster
+and a body can be pinned by a table-driven test across every ambiguous case, where a parser
+living inside the comment widget could only be tested through it.
+
+**`task_db_collab.cpp` is a second translation unit, not a second class.** `task_db.cpp` is
+already the largest file in `src/tasks/` and Part B's seven tables would roughly double it, so
+the file splits — but the class does not. A separate `collab_db` would mean a **second
+`Wt::Dbo::Session`, and therefore a second connection to the one SQLite file**, which is
+precisely the deadlock `task_db::purge_assignments_for_user` documents at length: a second
+connection cannot promote its SHARED lock to RESERVED while the first holds one, and SQLite
+refuses immediately rather than waiting out the busy timeout. Splitting the file keeps every
+tasks write on one connection, which is the invariant that hazard note exists to protect.
+
 ### Data model
 
-Eleven tables in a new `tasks` migrator domain, with its own row in `schema_version` so it
+Fourteen tables in a new `tasks` migrator domain, with its own row in `schema_version` so it
 versions independently of `auth`, `content` and `media`.
 
 **Part A (seven):** `task`, `task_type`, `task_assignee`, `task_event`, `task_field_change`,
 `task_settings`, `task_settings_event`.
 
-**Part B (four):** `task_comment`, `task_comment_event`, `task_read_mark`,
-`task_attachment`.
+**Part B (seven):** `task_comment`, `task_comment_event`, `task_read_mark`, `task_attachment`,
+`task_watch`, `task_mention`, `task_user_prefs`. The last three are additions this spec did
+not originally carry — **Part B amendment** says what each is for and why deriving the same
+information without them does not work.
 
 Four deliberate departures from altinf's records:
 
@@ -436,6 +462,221 @@ Recovery differs by surface, because the stakes differ:
 - **A member removed while their assignment is open.** The assignment is already purged; the
   editor renders the task without it rather than failing.
 
+## Part B amendment (2026-08-18)
+
+Part A is merged. This section was written before Part B's plan, because the original spec
+gave comments and notifications one line each — enough to agree they belonged in Part B, not
+enough to plan from. Where it disagrees with anything above, this section wins.
+
+### Drag-and-drop is dropped, not deferred
+
+The original milestone 13 is removed from the sub-project rather than pushed to a later one.
+(The Milestones list below is renumbered accordingly, so 13 now names something else.)
+
+The move menu already works, is keyboard-operable, and restores focus across the board's
+re-render. Drag-and-drop would add a second path to that same outcome, reachable by pointer
+only, which is precisely the shape the Decisions table rejected when it made the move menu
+canonical. It would also put Wt's own drag JavaScript into a sub-project whose first Goal is
+that every screen is server-rendered.
+
+Nothing else in Part B depends on it, and no test would be written for it that the move menu
+does not already have. An enhancement that duplicates a working control for one input
+modality, at the cost of the sub-project's stated constraint, is not worth carrying as an
+open item — so it is closed.
+
+### Watching is explicit, and unwatch is a stored negative
+
+Relevance is a `task_watch` row, not a set derived from assignments and comment authorship.
+Derivation was the first design considered and it fails on one requirement: a member must be
+able to stop hearing about a task without resigning from it. There is nothing to write down
+in a derived model, so an unwatch has nowhere to live.
+
+`task_watch` is keyed `(user_id, task_id)` and carries **`is_watching` as a boolean column,
+not merely by row presence**. That distinction is load-bearing:
+
+| State | Row | Meaning |
+|---|---|---|
+| Never engaged | absent | Auto-watch rules may create one |
+| Watching | present, `true` | Notified |
+| Explicitly unwatched | present, `false` | **Not** re-watched by ordinary activity |
+
+If an unwatch simply deleted the row, the next auto-watch trigger would silently re-subscribe
+the person who just opted out, and they would have no way to make it stop short of asking a
+coach. Storing the negative is what makes the opt-out survive.
+
+**Sticky, with one deliberate exception.** A stored `false` survives assignment, editing and
+other people's comments. It is overwritten back to `true` by exactly two acts: the member
+commenting on the task themselves, and someone **mentioning** them. Both are deliberate
+re-engagement — a mention that could not reach an unwatched member would be a control that
+silently does nothing, which is the failure mode the "Mentioned:" line below exists to
+prevent.
+
+**Auto-watch is per-member configurable.** `task_user_prefs` is keyed by `user_id` and
+carries `watch_on_assign` and `watch_on_create`, **both defaulting to true**, materialised on
+first write like `task_settings`. Being assigned to a task or creating one starts a watch only
+if the corresponding flag is set. Un-assignment never auto-unwatches: caring how a task lands
+outlives being the person doing it.
+
+### Notifications are derived, never materialised
+
+There is no notification table. Unread activity for member *U* is:
+
+    rows of task_event and task_comment
+      on tasks where task_watch(U, task).is_watching
+      whose occurred_at > task_read_mark(U, task).last_read_at
+      excluding rows where actor_id = U
+
+`task_read_mark` is the watermark, keyed `(user_id, task_id)`; a missing row means everything
+is unread. Marking one task read upserts its row; "mark all as read" upserts a row per
+watched task carrying unread activity.
+
+Two properties follow, and both are the reason for choosing derivation:
+
+- **No fan-out write.** Editing a task watched by thirty people writes one `task_event`, not
+  thirty notification rows, inside a transaction already holding the write lock.
+- **The feed cannot drift from the history it reports.** A materialised notification is a
+  second copy of a fact `task_event` already holds, and two copies of one fact is the
+  departure this spec already refused once, when it dropped altinf's denormalised
+  `assigned_to` in favour of the join table alone.
+
+**Mentions need no special case in that query.** A mention writes its watch row inside the
+comment's own transaction — creating one, or flipping a stored `false` back to `true` — so by
+the time the query runs, the mentioned member is a watcher like any other. The sticky-unwatch
+exception above is what makes this true rather than a coincidence.
+
+### Comments are a separate concurrency axis from tasks
+
+**Posting a comment does not touch `task_record` and does not bump its version.** Stated
+explicitly because the alternative is a defect that would be found the hard way: if comments
+dirtied the task row, every comment would invalidate every open editor, and members would
+have saves refused as `stale` over work they did nothing to. The whole point of the version
+guard is that it fires only on genuine contention; making it fire on conversation would train
+people to click through the conflict panel, which is worse than not having it.
+
+Comment *edits* are version-checked against the comment's own Dbo version, with the same
+`stale` refusal and the same "keep what they typed" recovery the task editor uses. The rule is
+unchanged — no write silently discards another — it simply applies per row.
+
+- **Who may edit.** The author, or a holder of `manage_tasks`.
+- **Deletion is soft.** `task_comment.is_deleted` is set and the body cleared; the row stays
+  so a thread that refers to it still reads coherently, and so the audit is not a record of
+  something that no longer exists.
+- **`task_comment_event`** records posted, edited and deleted, keyed by `actor_id` and never
+  by name, carrying `old_body`/`new_body` — because "who changed what they said" is the
+  question an edit audit exists to answer.
+
+### Mentions parse `@display name`, and say who they reached
+
+The roster is `auth::user_db::list_users_with_capability(actor_id, use_task_board)`, which
+already returns id and display name only and is already gated on the actor. Nothing here
+widens it, so `52c4a0e`'s decision to withhold usernames from board users stands: **the
+mention syntax deliberately does not use usernames**, because a `@username` affordance would
+require handing every student the site's complete login-name roster.
+
+Resolution runs at write time, inside the comment's transaction:
+
+- **Longest match wins**, case-insensitively, against display names at each `@`.
+- **A display name shared by two accounts mentions both.** Picking one silently would be a
+  coin flip that reaches the wrong person.
+- **Self-mentions are dropped** before any row is written.
+- **Resolved ids are stored in `task_mention`**, so a later rename does not rewrite history
+  and the notification query never re-parses text.
+- **Parsing reads the raw body**, so an `@name` inside a code fence still mentions. A false
+  positive costs one unwanted notification; a missed mention costs the thing mentions exist
+  for.
+- **A parent account can never be mentioned**, having no `use_task_board` and so never
+  appearing in the roster.
+
+**Every posted comment renders a "Mentioned: …" line** beneath it, built from the stored ids
+and resolved to *current* display names at render time — "a removed member" for departed
+accounts, exactly as `history_view` does. This is not decoration. It is the only feedback that
+a mention resolved at all: `@Alice Ngyuen` matches nobody, writes no row, and would otherwise
+fail in complete silence, leaving the author believing they had asked someone a question. The
+line is what makes text-parsed mentions acceptable rather than a guess with no receipt.
+
+Two hazards are recorded rather than defended against, both bounded by the fact that display
+names are set by a `manage_users` holder and not self-chosen:
+
+- A display name that is a superstring of another ("Alex Smithers" over "Alex Smith") wins
+  longest-match wherever both would apply.
+- A display name containing an `@` or leading punctuation may match in places its owner did
+  not intend.
+
+### Attachments: images sniffed, everything else allow-listed
+
+Amends **Task attachments (Part B)** above, which left "non-image types" undefined.
+
+- **Images** are sniffed by magic bytes and stripped of metadata through the existing
+  `upload_guard`, and require alt text — unchanged from that section.
+- **Non-images** are accepted only against a **named extension allow-list** — `.step`,
+  `.stl`, `.f3d`, `.pdf`, `.csv`, `.txt` — within the same 8 MB cap. Anything else is refused
+  with the rule named, the way `upload_guard`'s existing refusals are.
+- Every non-image is served `Content-Disposition: attachment` under the hardened
+  `default-src 'none'; sandbox` CSP and `X-Content-Type-Options: nosniff`, so nothing renders
+  in-browser regardless of what it claims to be.
+
+The allow-list is the difference between hosting files a shop needs and hosting arbitrary
+attacker-chosen bytes at a URL reachable by every board member. It is expected to grow; it is
+a list precisely so that growing it is a deliberate edit rather than an absence of one.
+
+### Surfaces
+
+- **`/tasks/notifications`** — a fourth screen in `tasks_screens`, gated on `use_task_board`
+  like the board, carrying the full list, per-task mark-read and mark-all-as-read.
+- **A header badge on every page, for signed-in board members.** `site_shell` gains **no**
+  session and no tasks knowledge: it accepts an already-built widget, and `northtown_app`
+  decides from the session whether to construct one. A public page therefore renders exactly
+  what it renders today. The dropdown is a server-rendered disclosure — `aria-expanded`,
+  Escape closes, focus returns — the same pattern as the board's move menu, not a Wt popup.
+- **Per-member preferences** become a section of the `/members` account panel, gated on
+  `use_task_board`. There is no generic settings page in this project and this amendment does
+  not invent one: the account panel is already where per-account state lives.
+- **Watch/unwatch, comments and attachments** live on the task editor.
+
+### Two Part A defects close first
+
+Both are recorded in `docs/known-issues.md` under "The task board", both were explicitly
+deferred to Part B, and both sit in the write path everything above builds on — so they are
+closed before any new surface is added to it, not after.
+
+- **The assignment purge bypasses the version guard.** `purge_assignments_on` deletes
+  `task_assignee` rows without touching `task_record`, so an editor open across a removal
+  still holds a matching version and its next save re-inserts an orphaned assignment for a
+  deleted account. The purge must bump each affected task's version and write a `task_event`,
+  inside the transaction that removes the account.
+- **A no-op save still bumps the version.** `update_task` calls `modify()` unconditionally, so
+  saving an unchanged form advances the version and refuses someone else's next save with a
+  conflict panel that has nothing to list. The fix is at the source: compute the change set
+  first and write nothing at all — no `modify()`, no version bump, no event — when nothing
+  differs.
+
+### One correction to the record
+
+`docs/known-issues.md` states that a task description's external images load because "the
+only CSP in this codebase is that one, scoped to `/asset/`". **That is wrong**, and the
+paragraph is corrected as part of this part's documentation. The `Caddyfile` carries a
+site-wide `header` block with `default-src 'self'; img-src 'self' data:; style-src 'self'
+'unsafe-inline'; script-src 'self' 'unsafe-inline'`, so **Images, and why external ones do not
+work** above is accurate for production as written and needs no change.
+
+What is true, and is what the corrected paragraph should say, is that this block shares the
+`/asset/img/*` block's caveat: the `Caddyfile` is an unwired stub that no test in this project
+ever starts, so its `script-src 'self' 'unsafe-inline'` line — which Wt's inline bootstrap
+depends on — has never been executed anywhere. Mirroring the policy app-side, as
+`media_resource` already mirrors the `/asset/` one, would close that gap and give the e2e
+suite its first coverage of the production policy. It is deliberately **not** done here: it
+is a site-wide response-header change with its own failure mode, unrelated to task tracking,
+and it belongs to its own branch rather than smuggled into this one.
+
+### What Part B still does not deliver
+
+- **Attendance**, unchanged and unspecced.
+- **Outbound email**, unchanged. Every notification here is in-app, which is why the header
+  badge matters: it is the only place a member finds out.
+- **An archiving UI.** `set_archived` and `permissions::archive_tasks` remain data-layer-only,
+  as Part A left them, and the axe fixtures still contain no archived task because there is
+  still no way to make one.
+
 ## Testing
 
 `CLAUDE.md` records that several rounds of this project shipped tests that passed against
@@ -470,6 +711,32 @@ Specific targets:
 - **Keyboard move and focus restoration**, in Playwright: tab to a card's Move button, move
   it, assert focus lands on that card's Move button in its new column and that the live region
   announced.
+
+### Part B targets
+
+Added by the amendment, on the same mutation-checked terms as everything above.
+
+- **Sticky unwatch.** A stored `false` survives assignment and other people's comments, and is
+  flipped back only by a mention or the member's own comment. Both halves: a test that only
+  asserts the survival passes against an implementation that never re-watches anybody.
+- **A comment does not bump the task's version, and a task edit still does.** Again both
+  halves — asserting only the first passes against an implementation whose version column
+  never moves at all, which would silently disable the entire concurrency guard.
+- **Mention resolution**: longest match, a display name shared by two accounts mentioning
+  both, a self-mention dropped, and an unmatched `@name` writing no row *and* rendering no
+  "Mentioned:" line.
+- **The purge bumps versions and writes an event.** Both halves; either alone passes for the
+  wrong reason, which is the same trap the Part A purge test already documents.
+- **A no-op save writes nothing** — no version bump, no event — **and a real save still
+  writes.** The second half is what stops the fix from being "refuse everything".
+- **Attachment refusal by rule**: an extension off the allow-list, an image failing the magic
+  byte sniff, an image with empty alt text, and an oversize file each refused with their own
+  rule named.
+- **axe over a populated comment thread**, with attachments, a "Mentioned:" line, a
+  soft-deleted comment, and the header badge both collapsed and expanded — the empty-state
+  trap `docs/known-issues.md` records is exactly as available here as it was in tier 2.
+- **Keyboard operability of the header disclosure**, in Playwright: open, Escape, and focus
+  returned to the badge button.
 
 ### The axe fixtures must be populated
 
@@ -508,12 +775,18 @@ expensive to ignore, and should say so.
 8. `remove_user` purge, and its cross-sub-project test.
 9. axe fixtures, populated; the Playwright keyboard suite.
 
-**Part B**
+**Part B** — revised by **Part B amendment**; drag-and-drop is dropped and the two deferred
+Part A defects lead, because everything after them writes through the same path.
 
-10. Comments and their audit.
-11. In-app notifications and the read watermark.
-12. Task attachments.
-13. Drag-and-drop enhancement over Wt's native `setDraggable`/`dropEvent`.
+10. The purge's version bump and event; the no-op save that writes nothing.
+11. Comments, their audit, and the soft delete.
+12. `task_watch`, `task_user_prefs`, and the auto-watch rules with their sticky unwatch.
+13. Mentions: parsing, `task_mention`, and the "Mentioned:" line.
+14. Notifications: the derived query, `task_read_mark`, `/tasks/notifications`, and the
+    injected header badge.
+15. Task attachments, `/attachment/`, and the extension allow-list.
+16. axe fixtures for the new surfaces; the Playwright disclosure suite; documentation,
+    including the `known-issues` CSP correction.
 
 ## Open Questions
 
@@ -532,7 +805,7 @@ None blocking. Two deliberately left to implementation:
 | One board, no teams or orgs | One FRC program, no active FTC team; sub-team is a task type |
 | Toggles ported, org-wide | A coach can tighten the board mid-season without a rebuild |
 | Pure Wt, no custom JS | The inaccessible parts of altinf's widgets are the parts that needed JS |
-| Move menu canonical, drag-and-drop an enhancement | Drag-and-drop is unreachable by keyboard; it cannot be the only path |
+| Move menu canonical; drag-and-drop dropped entirely (amended) | It duplicates a working keyboard-operable control for pointer users only, and puts Wt's drag JS into a sub-project whose first Goal forbids it |
 | Timeline is a table, not an SVG | A data table is accessible by construction; the SVG needs a parallel representation that can drift |
 | CommonMark descriptions | Links to CAD files and photos, with a renderer that is already safe |
 | External images stay blocked | Widening `img-src` weakens the CSP on every page to serve one field |
@@ -540,3 +813,12 @@ None blocking. Two deliberately left to implementation:
 | Optimistic concurrency on every task write | A silently discarded edit is rare, and rarity is what makes it dangerous — nobody is watching for it. Wt::Dbo's version field already exists |
 | Moves version-checked, not just edits | A move's entire content is which column it is in; a stale board reverting one loses as much as a clobbered description |
 | `coach` and `admin` still identical | The divergence `role.hpp` predicts is attendance's, and attendance is deferred |
+| Watching is explicit, `is_watching` a stored boolean | A derived relevance set has nowhere to record an opt-out, so the next auto-watch would silently re-subscribe someone who just left |
+| Unwatch sticky, but a mention re-watches | A mention that cannot reach an unwatched member is a control that silently does nothing |
+| Notifications derived, not materialised | No fan-out write per edit, and a second copy of a fact `task_event` already holds is the denormalisation this spec already refused once |
+| A comment does not bump the task's version | Otherwise conversation triggers the conflict panel, training people to click through the guard that exists for real contention |
+| Mentions parse display names, never usernames | `52c4a0e` withholds the login-name roster from students on purpose; a `@username` affordance would reverse it |
+| Every comment renders "Mentioned: …" | It is the only receipt that a parsed mention resolved; without it a typo fails in total silence |
+| Non-image attachments on an extension allow-list | The line between files a shop needs and arbitrary attacker-chosen bytes at a member-reachable URL |
+| `site_shell` takes a built widget, not a session | The badge is members-only; a shell that knew about sessions would put tasks knowledge on every public page |
+| The two Part A write-path defects close first | Every Part B surface writes through that path; fixing it afterwards means building on a version guard known to be wrong |
