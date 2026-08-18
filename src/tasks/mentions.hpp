@@ -23,7 +23,7 @@ namespace tasks
 	// board users on purpose (a student calling it gets display names only),
 	// and a @username affordance would reverse that decision.
 	//
-	// Four rules, each of which is a test in tests/test_mentions.cpp:
+	// Five rules, each of which is a test in tests/test_mentions.cpp:
 	//
 	//  1. LONGEST match wins at each '@'. Display names are person-typed and
 	//     one can be a prefix of another ("Alex Smith" / "Alex Smithers");
@@ -34,6 +34,9 @@ namespace tasks
 	//  4. The RAW body is parsed, so an @name inside a code fence still
 	//     mentions. A false positive costs one unwanted notification; a
 	//     missed mention costs the thing mentions exist for.
+	//  5. Word boundaries: a match must end at the body's end or a non-alphanumeric
+	//     character. "@Alex Smith" does not match the prefix in "@Alex Smithsonian's";
+	//     "@Alice Nguyen's" and "@Ben Okoro, thanks" both resolve correctly.
 	//
 	// Two hazards are accepted rather than defended against, both bounded by
 	// display names being set by a manage_users holder and not self-chosen:

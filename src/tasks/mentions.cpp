@@ -22,6 +22,13 @@ namespace tasks
 					return false;
 				}
 			}
+			// Word boundary: match must end at end of body or non-alphanumeric character.
+			// Without this, "@Alex Smith" would match the prefix in "@Alex Smithsonian's project".
+			const std::size_t end = pos + name.size();
+			if(end < body.size() && std::isalnum(static_cast<unsigned char>(body[end])))
+			{
+				return false;
+			}
 			return true;
 		}
 	} // namespace

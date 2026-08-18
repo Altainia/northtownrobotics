@@ -30,8 +30,9 @@ TEST_CASE("longest match wins over a shorter prefix", "[mentions]")
 {
 	// "Alex Smith" is a prefix of "Alex Smithers"; the longer name must win
 	// wherever both would apply, or the wrong person is notified.
-	CHECK(parse("@Alex Smithers took this") == std::vector<long long>{4});
-	CHECK(parse("@Alex Smith took this") == std::vector<long long>{3, 5});
+	// Word boundary: "Smith" followed by space matches, "Smithers" followed by period matches.
+	CHECK(parse("@Alex Smith.") == std::vector<long long>{3, 5});
+	CHECK(parse("@Alex Smithers") == std::vector<long long>{4});
 }
 
 TEST_CASE("a display name shared by two accounts mentions both", "[mentions]")
@@ -39,6 +40,7 @@ TEST_CASE("a display name shared by two accounts mentions both", "[mentions]")
 	// Picking one silently would be a coin flip that reaches the wrong
 	// person. Both, or the sender has no idea who heard them.
 	CHECK(parse("@Alex Smith") == std::vector<long long>{3, 5});
+	CHECK(parse("@Alex Smith took this") == std::vector<long long>{3, 5});
 }
 
 TEST_CASE("a self-mention is dropped", "[mentions]")
@@ -92,4 +94,23 @@ TEST_CASE("degenerate input does not crash or match", "[mentions]")
 TEST_CASE("a mention flush against the end of the body resolves", "[mentions]")
 {
 	CHECK(parse("ping @Ben Okoro") == std::vector<long long>{2});
+}
+
+TEST_CASE("word boundaries prevent matching unregistered superstrings", "[mentions]")
+{
+	// "@Alex Smith" should not match the prefix in "@Alex Smithsonian's project".
+	// The 'i' in "Smithsonian" is alphanumeric, so it breaks the boundary.
+	CHECK(parse("please loop in @Alex Smithsonian's project").empty());
+}
+
+TEST_CASE("word boundaries work with apostrophes", "[mentions]")
+{
+	// Apostrophe is non-alphanumeric, so "@Alice Nguyen's" resolves.
+	CHECK(parse("@Alice Nguyen's bracket") == std::vector<long long>{1});
+}
+
+TEST_CASE("word boundaries work with commas", "[mentions]")
+{
+	// Comma is non-alphanumeric, so "@Ben Okoro," resolves.
+	CHECK(parse("@Ben Okoro, can you check this") == std::vector<long long>{2});
 }
