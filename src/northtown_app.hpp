@@ -12,6 +12,7 @@
 #include "content/content_db.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
+#include "tasks/task_db.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
 
@@ -30,6 +31,10 @@ private:
 	// screen. Opened here beside the other databases so make_render_context()
 	// can hand out a reference without any renderer owning a connection.
 	std::unique_ptr<admin::revision_db> m_revisions;
+	// The tasks store. Opened here, alongside the other databases, so
+	// make_render_context() can hand out a reference the same way it does
+	// for content, media, contact and revisions.
+	std::unique_ptr<tasks::task_db>     m_tasks;
 	// One writer for the whole process, constructed once in main() and handed
 	// in by reference — northtown_app is constructed per session, and a
 	// per-session writer would give every browser tab its own mutex, which is
@@ -61,4 +66,5 @@ private:
 	bool try_robot_path(const std::string& path);
 	bool try_claim_path(const std::string& path);
 	bool try_admin_path(const std::string& path);
+	bool try_tasks_path(const std::string& path);
 };

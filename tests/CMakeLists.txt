@@ -475,6 +475,10 @@ add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_history_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -521,6 +525,10 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
   # content_page.cpp and its section renderers, pulled in by Task 9's preview
   # test: a page is rendered through the same dispatcher the live site uses,
@@ -576,6 +584,10 @@ add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -621,6 +633,10 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -662,6 +678,10 @@ add_executable(test_inbox_view test_inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -706,6 +726,10 @@ add_executable(test_media_editor test_media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -744,6 +768,10 @@ add_executable(test_people_editor test_people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -781,3 +809,186 @@ add_executable(test_upload_guard test_upload_guard.cpp
 target_include_directories(test_upload_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
 catch_discover_tests(test_upload_guard)
+
+# test_task_db — the tasks schema, reads, and status parsing
+add_executable(test_task_db test_task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_db)
+
+# test_task_permissions — the single mapping from capabilities plus toggles to
+# what the board lets someone do. Table-driven because a crossed wire between
+# two toggles is invisible to any test that flips them together.
+add_executable(test_task_permissions test_task_permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp)
+target_include_directories(test_task_permissions PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_permissions PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
+catch_discover_tests(test_task_permissions)
+
+# test_task_concurrency — optimistic concurrency, sort_order renumbering, and
+# the BEGIN IMMEDIATE guard. A silently discarded write is the one failure
+# mode the design refuses to ship; this is the file that proves it.
+# Threads::Threads is needed for the two genuine two-connection race tests,
+# which race real std::thread-driven connections against each other, exactly
+# as test_user_db.cpp's and test_revision_db.cpp's concurrent-write races do.
+find_package(Threads REQUIRED)
+add_executable(test_task_concurrency test_task_concurrency.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_concurrency PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_concurrency PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_task_concurrency)
+
+# test_tasks_routing — screen resolution and task-id parsing. Header-only.
+add_executable(test_tasks_routing test_tasks_routing.cpp)
+target_include_directories(test_tasks_routing PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tasks_routing PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_tasks_routing)
+
+# test_task_people — task types, assignees, and the cross-sub-project purge
+# that keeps a removed account's assignments from outliving the account.
+add_executable(test_task_people test_task_people.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_people PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_people PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_task_people)
+
+# test_board_view — column semantics, the move menu, the live region, and
+# focus restoration after the board re-renders. The focus assertion covers the
+# one failure axe cannot see.
+add_executable(test_board_view test_board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_board_view)
+
+# test_task_editor — form wiring, markdown descriptions, the conflict
+# recovery that must keep what the person typed, the assignee picker (Task
+# 8b), and date-field validation.
+#
+# auth/user_db.cpp and auth/password_rules.cpp (plus OpenSSL::Crypto) are
+# linked for the reason test_settings_view's own comment gives: task_editor
+# now takes an auth::user_db& (Task 8b) to resolve assignee names, and
+# without a REAL user_db behind it, every id in this suite would resolve
+# through nothing at all rather than exercising list_users_with_capability
+# and find_user_by_id the way tasks_shell.cpp wires them in production.
+add_executable(test_task_editor test_task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_editor PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
+catch_discover_tests(test_task_editor)
+
+# test_settings_view — the /tasks/settings screen: the five toggles, task
+# type CRUD (including the colour and name validation Task 10 owns), and the
+# settings change log.
+#
+# auth/user_db.cpp and auth/password_rules.cpp (plus OpenSSL::Crypto) are
+# linked, unlike the brief's original source list, so the actor-lookup
+# callback's REAL branch (settings_view's fourth constructor parameter,
+# wired to auth::user_db::find_user_by_id in production) has something to
+# call into. Review round 1 on this task found that omitting user_db.cpp
+# left every actor id in this suite resolving through the default empty
+# callback — the "a removed member" fallback was pinned, but the live
+# lookup, and the dangling-reference bug the wiring at tasks_shell.cpp
+# originally had, were both invisible to a suite that could never reach
+# that branch. See "a settings change under a real account renders its
+# display name" in test_settings_view.cpp.
+add_executable(test_settings_view test_settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_settings_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_settings_view PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_settings_view)
+
+# test_timeline_view — the read-only build-season timeline: a real table
+# (caption, scoped headers, bars as colspan'd cells carrying their span as
+# CSS custom properties), the window-overlap filter, and the undated-task
+# note that keeps this view from silently disagreeing with the board about
+# how much work exists.
+#
+# form_field.cpp is linked even though the brief's file list omits it:
+# timeline_view.cpp calls add_form_field() for the window-size select's
+# label, exactly as board_view.cpp and task_editor.cpp do for their own
+# controls, and the executable will not link without it.
+add_executable(test_timeline_view test_timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_timeline_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_timeline_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+catch_discover_tests(test_timeline_view)
+
+# test_tasks_shell — render_tasks_screen's routing (Task 8b, closing a gap:
+# tasks_shell.cpp had zero coverage) and the settings screen's own
+# capability gate. Needs a real render_context, so this links admin_test_fixture.hpp's
+# database bundle rather than test_settings_view's shorter list — but NOT the
+# admin widget tail (admin_shell.cpp, page_editor.cpp, and the rest):
+# render_tasks_screen never calls into src/admin, and editor_fixture only
+# needs each store's own constructor to run, not any admin screen's routing
+# function. Model for the auth/user_db.cpp + auth/password_rules.cpp +
+# OpenSSL::Crypto line is test_settings_view's own stanza, per the review
+# finding recorded there: task_editor now takes an auth::user_db&, and
+# without a REAL one behind it, tasks_shell.cpp's own ctx.users wiring
+# (the exact dangling-capture site Task 10's Critical came from) is never
+# actually exercised.
+add_executable(test_tasks_shell test_tasks_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/tasks_shell.cpp
+  # tasks_shell.cpp routes into all four screens; linking one without the
+  # others is an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  # render_context's remaining stores, so editor_fixture (admin_test_fixture.hpp)
+  # can construct a real one: content_db, media_db (plus manifest_writer's own
+  # media_scanner.cpp/manifest_document.cpp — the same pairing test_people_editor's
+  # comment explains), contact_db/contact_guard (the rate_limiter type), and
+  # admin::revision_db.
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  # revision_db.cpp calls entity_kind_from_string/to_string, which live in
+  # entity_snapshot.cpp — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_tasks_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_tasks_shell PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
+catch_discover_tests(test_tasks_shell)

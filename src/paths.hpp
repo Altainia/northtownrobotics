@@ -31,6 +31,9 @@ namespace paths
 	inline constexpr std::string_view admin_path   = "/admin";
 	inline constexpr std::string_view admin_prefix = "/admin/";
 
+	inline constexpr std::string_view tasks_path   = "/tasks";
+	inline constexpr std::string_view tasks_prefix = "/tasks/";
+
 	// Every path prefix something other than a content page answers on.
 	//
 	// Two sources, one list. The first four are mounted by the application
@@ -46,11 +49,12 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 8> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 9> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
 	  robot_prefix,      // "/robots/"
 	  admin_prefix,      // "/admin/"
+	  tasks_prefix,      // "/tasks/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",

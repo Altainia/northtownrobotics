@@ -1,0 +1,840 @@
+#include "task_db.hpp"
+
+#include <Wt/Dbo/Transaction.h>
+
+#include <algorithm>
+#include <cctype>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+#include "db/migrator.hpp"
+
+namespace tasks
+{
+	task_db::task_db(const std::string& db_path)
+	{
+		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
+		m_dbo.setConnection(std::move(conn));
+
+		m_dbo.mapClass<task_record>("task");
+		m_dbo.mapClass<task_type_record>("task_type");
+		m_dbo.mapClass<task_assignee_record>("task_assignee");
+		m_dbo.mapClass<task_event_record>("task_event");
+		m_dbo.mapClass<task_field_change_record>("task_field_change");
+		m_dbo.mapClass<task_settings_record>("task_settings");
+		m_dbo.mapClass<task_settings_event_record>("task_settings_event");
+
+		// db::migrator::run calls createTables() itself on a brand-new
+		// database and stamps the baseline. Calling createTables() here first
+		// would hide that, leaving the domain permanently at version 0 — see
+		// content_db, user_db and revision_db, which all say the same.
+		db::migrator::run(m_dbo, "tasks", {});
+	}
+
+	int task_db::schema_version()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           v = db::migrator::current_version(m_dbo, "tasks");
+		t.commit();
+		return v;
+	}
+
+	bool task_db::in_transaction() const { return m_conn->in_transaction(); }
+
+	bool task_db::last_transaction_was_immediate() const
+	{
+		return m_conn->last_transaction_was_immediate();
+	}
+
+	std::unique_ptr<Wt::Dbo::Transaction> task_db::transaction_scope::open_on(task_db& db)
+	{
+		// Scopes do not nest, and this is checked before any Wt::Dbo::Transaction
+		// exists — see auth::user_db::transaction_scope::open_on, which this
+		// mirrors exactly and whose comment explains why: throwing from a
+		// constructor body that had already built m_transaction would unwind
+		// it, destructing a Wt::Dbo::Transaction on the caller's own session —
+		// the precise damage this refusal exists to prevent.
+		if(db.in_transaction())
+		{
+			throw std::logic_error{"tasks: a transaction is already open on this task_db; "
+			                       "transaction_scope does not nest"};
+		}
+
+		auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
+
+		// Forced open immediately, not left to Wt::Dbo's lazy first-statement
+		// open (Transaction::Impl::open()) — a freshly constructed Transaction
+		// has not reached the connection yet, and update_task()/move_task()
+		// called before any query would then see no transaction open and
+		// proceed, which is exactly what this class exists to make detectable.
+		transaction->connection();
+		return transaction;
+	}
+
+	task_db::transaction_scope::transaction_scope(task_db& db): m_transaction{open_on(db)} {}
+
+	task_db::transaction_scope::~transaction_scope()
+	{
+		// Rolled back, not left to Wt::Dbo::Transaction's default of
+		// committing an uncommitted transaction on destruction unless an
+		// exception is in flight — a scope whose owner returned early, or
+		// simply chose not to commit, would otherwise silently persist its
+		// partial work. rollback() on an already-committed transaction is a
+		// no-op (Transaction::rollback() checks isActive()), so this is safe
+		// after commit() too, and safe unconditionally only because open_on()
+		// refuses to nest: for an inner transaction this would tear down the
+		// outer one instead.
+		m_transaction->rollback();
+	}
+
+	void task_db::transaction_scope::commit() { m_transaction->commit(); }
+
+	task_entry task_db::entry_from_locked(const Wt::Dbo::ptr<task_record>& row)
+	{
+		task_entry e;
+		e.id = row.id();
+		// A board column is not authority the way a role is: user_db refuses
+		// to render an account at all over an unparseable role, because
+		// coercing it to a default would silently change what that person can
+		// do. Here a wrong guess only misplaces a card, and a misplaced card
+		// is visible and fixable from the board itself — a dropped one is
+		// not. So the fallback stays, but it must not stay silent: logged
+		// below, the same way user_db logs an unparseable role.
+		const auto parsed_status = status_from_string(row->status_name);
+		if(!parsed_status.has_value())
+		{
+			std::cerr << "tasks: task id " << row.id() << " has unparseable status '" << row->status_name
+			          << "'; showing it as todo\n";
+		}
+		e.task_status  = parsed_status.value_or(status::todo);
+		e.title        = row->title;
+		e.description  = row->description;
+		e.type_id      = row->type_id;
+		e.start_date   = row->start_date;
+		e.end_date     = row->end_date;
+		e.sort_order   = row->sort_order;
+		e.is_archived  = row->is_archived;
+		e.version      = row.version();
+
+		auto assignees = m_dbo.find<task_assignee_record>().where("task_id = ?").bind(row.id()).resultList();
+		for(const auto& a: assignees)
+		{
+			e.assignee_ids.push_back(a->user_id);
+		}
+		return e;
+	}
+
+	std::optional<task_entry> task_db::find_task(long long id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::nullopt;
+		}
+		auto entry = entry_from_locked(row);
+		t.commit();
+		return entry;
+	}
+
+	std::vector<task_entry> task_db::list_tasks(bool include_archived)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Ordered by sort_order then id. sort_order is advisory and ties are
+		// broken by id, so two cards that raced into the same position still
+		// render in a stable, reproducible order.
+		auto query = m_dbo.find<task_record>();
+		if(!include_archived)
+		{
+			query.where("is_archived = 0");
+		}
+		auto rows = query.orderBy("sort_order, id").resultList();
+
+		std::vector<task_entry> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(entry_from_locked(row));
+		}
+		t.commit();
+		return out;
+	}
+
+	long long task_db::record_event_locked(long long          task_id,
+	                                       long long          actor_id,
+	                                       const std::string& event_type)
+	{
+		auto event         = std::make_unique<task_event_record>();
+		event->task_id     = task_id;
+		event->actor_id    = actor_id;
+		event->event_type  = event_type;
+		event->occurred_at = Wt::WDateTime::currentDateTime();
+		const auto p = m_dbo.add(std::move(event));
+		// flush() runs the pending INSERT so the auto-generated id is
+		// populated on p before id() is read — see create_task's identical
+		// comment. Without it, callers that pass this id straight into
+		// record_changes_locked() (update_task, move_task) bind the
+		// resulting task_field_change rows to the still-unset sentinel
+		// instead of the real event id, so events_for()'s join on
+		// event_id silently returns no changes for an event that has them.
+		m_dbo.flush();
+		return p.id();
+	}
+
+	long long task_db::create_task(const create_fields& fields, long long actor_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row         = std::make_unique<task_record>();
+		row->status_name = std::string{to_string(fields.status)};
+		row->title       = fields.title;
+		row->description = fields.description;
+		row->type_id     = fields.type_id;
+		row->start_date  = fields.start_date;
+		row->end_date    = fields.end_date;
+		row->created_at  = Wt::WDateTime::currentDateTime();
+
+		const auto p = m_dbo.add(std::move(row));
+		// Session::flush() runs the pending INSERT so the auto-generated id is
+		// populated on p; without it, id() reads the still-unset sentinel
+		// because a flush otherwise only happens before a query or a commit —
+		// see content_db::add_page, add_robot, add_sponsor and add_event,
+		// which all carry this same comment.
+		m_dbo.flush();
+		const auto id = p.id();
+
+		for(const auto user_id: fields.assignee_ids)
+		{
+			auto link     = std::make_unique<task_assignee_record>();
+			link->task_id = id;
+			link->user_id = user_id;
+			m_dbo.add(std::move(link));
+		}
+
+		record_event_locked(id, actor_id, "created");
+
+		t.commit();
+		return id;
+	}
+
+	bool task_db::set_archived(long long id, bool archived, long long actor_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return false;
+		}
+		row.modify()->is_archived = archived;
+		record_event_locked(id, actor_id, archived ? "archived" : "unarchived");
+
+		t.commit();
+		return true;
+	}
+
+	std::vector<task_type_entry> task_db::list_types()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 rows = m_dbo.find<task_type_record>().orderBy("name").resultList();
+
+		std::vector<task_type_entry> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(task_type_entry{row.id(), row->name, row->color});
+		}
+		t.commit();
+		return out;
+	}
+
+	namespace
+	{
+		// Ruling 3: empty or all-whitespace is refused, not just empty —
+		// " " would otherwise create a type indistinguishable from a blank
+		// row in the editor's combo box.
+		bool is_blank(const std::string& text)
+		{
+			for(const unsigned char c: text)
+			{
+				if(!std::isspace(c))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Case-insensitive equality for type names: "Mechanical" and
+		// "mechanical" are the same entry as far as the editor's combo box
+		// is concerned, so create_type/update_type refuse the second as a
+		// duplicate rather than silently producing two indistinguishable
+		// rows.
+		bool same_name(const std::string& a, const std::string& b)
+		{
+			if(a.size() != b.size())
+			{
+				return false;
+			}
+			for(std::size_t i = 0; i < a.size(); ++i)
+			{
+				if(std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	} // namespace
+
+	std::expected<long long, task_type_error> task_db::create_type(const std::string& name,
+	                                                                const std::string& color)
+	{
+		if(is_blank(name))
+		{
+			return std::unexpected{task_type_error::invalid_name};
+		}
+		if(!is_valid_type_color(color))
+		{
+			return std::unexpected{task_type_error::invalid_color};
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Checked inside the transaction so this read and the insert below
+		// see a consistent snapshot; not BEGIN IMMEDIATE — see the header
+		// comment on why a race here is cosmetic, not corrupting.
+		auto existing = m_dbo.find<task_type_record>().resultList();
+		for(const auto& row: existing)
+		{
+			if(same_name(row->name, name))
+			{
+				// Nothing written; the transaction rolls back on scope exit
+				// without commit(), same as every other validation refusal
+				// in this file.
+				return std::unexpected{task_type_error::duplicate_name};
+			}
+		}
+
+		auto row     = std::make_unique<task_type_record>();
+		row->name    = name;
+		row->color   = color;
+		const auto p = m_dbo.add(std::move(row));
+		// flush() runs the pending INSERT so the auto-generated id is
+		// populated on p; without it, id() reads the still-unset sentinel —
+		// see create_task's identical comment.
+		m_dbo.flush();
+		const auto id = p.id();
+		t.commit();
+		return id;
+	}
+
+	std::expected<void, task_type_error> task_db::update_type(long long          id,
+	                                                            const std::string& name,
+	                                                            const std::string& color)
+	{
+		if(is_blank(name))
+		{
+			return std::unexpected{task_type_error::invalid_name};
+		}
+		if(!is_valid_type_color(color))
+		{
+			return std::unexpected{task_type_error::invalid_color};
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::unexpected{task_type_error::not_found};
+		}
+
+		auto existing = m_dbo.find<task_type_record>().where("id != ?").bind(id).resultList();
+		for(const auto& other: existing)
+		{
+			if(same_name(other->name, name))
+			{
+				return std::unexpected{task_type_error::duplicate_name};
+			}
+		}
+
+		row.modify()->name  = name;
+		row.modify()->color = color;
+		t.commit();
+		return {};
+	}
+
+	bool task_db::delete_type(long long id)
+	{
+		// Read-then-write: the type is read, then every task carrying it is
+		// re-pointed to type_id 0. Without the write lock taken first here,
+		// a task could pick up this type between the read and the commit and
+		// be left pointing at a row this call is about to remove — the same
+		// hazard update_task() and move_task() close the same way.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return false;
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return false;
+		}
+
+		auto tasks_of_type = m_dbo.find<task_record>().where("type_id = ?").bind(id).resultList();
+		for(auto task: tasks_of_type)
+		{
+			task.modify()->type_id = 0;
+		}
+		row.remove();
+
+		t.commit();
+		return true;
+	}
+
+	std::size_t task_db::purge_assignments_for_user(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto        rows    = m_dbo.find<task_assignee_record>().where("user_id = ?").bind(user_id).resultList();
+		std::size_t removed = 0;
+		for(auto row: rows)
+		{
+			row.remove();
+			++removed;
+		}
+		t.commit();
+		return removed;
+	}
+
+	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id)
+	{
+		// Raw SQL, not a mapped query: `session` here is the CALLER's own
+		// session (auth::user_db's m_dbo, reached through the removal hook),
+		// which has never called mapClass<task_assignee_record>() and has no
+		// idea the type exists. Session::execute() needs no mapping — it is
+		// SQL text against whatever tables the connection's file actually
+		// has, which is exactly why this works: every database class in this
+		// application's production topology (src/main.cpp) shares one file,
+		// so the "task_assignee" table this deletes from is already there
+		// once tasks::task_db has run its own migration once, same as it
+		// would be for a task_db of its own. See the header comment on this
+		// function, and on task_db::purge_assignments_for_user, for why it
+		// must be this session and not a second connection.
+		session.execute("delete from task_assignee where user_id = ?").bind(user_id);
+	}
+
+	namespace
+	{
+		std::string date_text(const Wt::WDate& d)
+		{
+			return d.isValid() ? d.toString("yyyy-MM-dd").toUTF8() : "";
+		}
+
+		std::string ids_text(const std::vector<long long>& ids)
+		{
+			std::string out;
+			for(const auto id: ids)
+			{
+				if(!out.empty())
+				{
+					out += ",";
+				}
+				out += std::to_string(id);
+			}
+			return out;
+		}
+	} // namespace
+
+	void task_db::record_changes_locked(long long                              event_id,
+	                                    const std::vector<field_change_entry>& changes)
+	{
+		for(const auto& c: changes)
+		{
+			auto row        = std::make_unique<task_field_change_record>();
+			row->event_id   = event_id;
+			row->field_name = c.field_name;
+			row->old_value  = c.old_value;
+			row->new_value  = c.new_value;
+			m_dbo.add(std::move(row));
+		}
+	}
+
+	void task_db::renumber_column_locked(status column, long long moved_id, int target_index)
+	{
+		auto rows = m_dbo.find<task_record>()
+		              .where("status = ?")
+		              .bind(std::string{to_string(column)})
+		              .orderBy("sort_order, id")
+		              .resultList();
+
+		std::vector<Wt::Dbo::ptr<task_record>> ordered;
+		for(const auto& row: rows)
+		{
+			if(row.id() != moved_id)
+			{
+				ordered.push_back(row);
+			}
+		}
+
+		auto moved = m_dbo.find<task_record>().where("id = ?").bind(moved_id).resultValue();
+
+		// Clamp rather than reject. An out-of-range index means the caller's
+		// board was stale about the column's length, which is the ordinary
+		// case on a shared board and not worth refusing a move over.
+		const int clamped =
+		  std::max(0, std::min(target_index, static_cast<int>(ordered.size())));
+		ordered.insert(ordered.begin() + clamped, moved);
+
+		int next = 0;
+		for(auto& row: ordered)
+		{
+			row.modify()->sort_order = next++;
+		}
+	}
+
+	std::expected<task_entry, task_error> task_db::update_task(long long            id,
+	                                                           const update_fields& fields,
+	                                                           int                  expected_version,
+	                                                           long long            actor_id)
+	{
+		// The write lock must be taken before the version read, not after —
+		// see db::immediate_sqlite3. If a caller already holds a transaction
+		// we cannot take it first, so we do not act at all.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		if(row.version() != expected_version)
+		{
+			// Nothing is written. The transaction rolls back when `t` goes out
+			// of scope without commit().
+			return std::unexpected{task_error::stale};
+		}
+
+		const auto before = entry_from_locked(row);
+
+		std::vector<field_change_entry> changes;
+		const auto note = [&changes](const char* name, std::string old_v, std::string new_v) {
+			if(old_v != new_v)
+			{
+				changes.push_back(field_change_entry{name, std::move(old_v), std::move(new_v)});
+			}
+		};
+		note("title", before.title, fields.title);
+		note("description", before.description, fields.description);
+		// Stored as a bare id ("3" -> "5"), never the type's name: this
+		// project's rule for audit rows is ids only, because a type can be
+		// renamed or deleted (delete_type) and history must not be rewritten
+		// by that. A reader showing "3 -> 5" to a coach is useless on its
+		// own — resolving the id to a name at render time is the display
+		// layer's job (Task 8's history panel), not this function's.
+		note("type_id", std::to_string(before.type_id), std::to_string(fields.type_id));
+		note("start_date", date_text(before.start_date), date_text(fields.start_date));
+		note("end_date", date_text(before.end_date), date_text(fields.end_date));
+		note("assignees", ids_text(before.assignee_ids), ids_text(fields.assignee_ids));
+
+		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy whose
+		// destructor calls setDirty() (ptr_impl.h). An earlier version of
+		// this code bound it to a named local (`auto mutable_row =
+		// row.modify();`) that outlived t.commit() below, so the row was
+		// marked dirty again AFTER its own transaction had already closed —
+		// nothing here could flush it, but the NEXT query on this session
+		// (Query::resultValue/resultList flush first) silently would,
+		// re-running this row's UPDATE a second time outside any caller's
+		// knowledge: a "stale"-refused update_task() or even a plain
+		// current_state() read would flush this leftover and advance the
+		// version again. Every other write in this file uses the temporary
+		// form below — `row.modify()->x = …` — whose mutator is destroyed,
+		// and therefore marks dirty, inside THIS statement, well before
+		// commit(). Never rebind row.modify()'s return value to a name.
+		row.modify()->title       = fields.title;
+		row.modify()->description = fields.description;
+		row.modify()->type_id     = fields.type_id;
+		row.modify()->start_date  = fields.start_date;
+		row.modify()->end_date    = fields.end_date;
+
+		// Assignments are replaced wholesale rather than diffed: the set is
+		// small and a partial diff has more ways to be wrong than to be right.
+		auto existing = m_dbo.find<task_assignee_record>().where("task_id = ?").bind(id).resultList();
+		for(auto link: existing)
+		{
+			link.remove();
+		}
+		for(const auto user_id: fields.assignee_ids)
+		{
+			auto link     = std::make_unique<task_assignee_record>();
+			link->task_id = id;
+			link->user_id = user_id;
+			m_dbo.add(std::move(link));
+		}
+
+		if(!changes.empty())
+		{
+			record_changes_locked(record_event_locked(id, actor_id, "edited"), changes);
+		}
+
+		// Read the row back while the transaction (and hence the assignee
+		// query inside entry_from_locked) is still open. Its version field is
+		// NOT yet the post-write value — see below — so it gets patched once
+		// that is known.
+		m_dbo.flush();
+		auto after = entry_from_locked(row);
+
+		t.commit();
+
+		// Wt::Dbo bumps a dbo's in-memory version from
+		// Transaction::Impl::commit()'s post-commit transactionDone(true)
+		// callback, not at flush() (which only writes the row) and not at
+		// the point entry_from_locked() ran above. row.version() is a plain
+		// field read, not a query, so this needs no transaction of its own —
+		// unlike the assignee lookup, which already happened before commit.
+		after.version = row.version();
+		return after;
+	}
+
+	std::expected<task_entry, task_error> task_db::move_task(long long id,
+	                                                          status    new_status,
+	                                                          int       target_index,
+	                                                          int       expected_version,
+	                                                          long long actor_id)
+	{
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		if(row.version() != expected_version)
+		{
+			return std::unexpected{task_error::stale};
+		}
+
+		const std::string old_status = row->status_name;
+		const std::string new_name{to_string(new_status)};
+
+		row.modify()->status_name = new_name;
+		// Only the DESTINATION column is renumbered. On a cross-column move
+		// this leaves a gap in the source column's sort_order sequence
+		// (0,1,3,... where the moved card's 2 used to be) rather than closing
+		// it up — harmless, since sort_order is advisory and list_tasks()
+		// falls back to id on a tie, and cheaper than a second renumber pass
+		// for a column nobody is looking at right now.
+		renumber_column_locked(new_status, id, target_index);
+
+		// The event is recorded even when the column is unchanged (a reorder
+		// within one column is still a move someone may need to account for).
+		const auto event_id = record_event_locked(id, actor_id, "moved");
+		if(old_status != new_name)
+		{
+			record_changes_locked(event_id, {field_change_entry{"status", old_status, new_name}});
+		}
+
+		m_dbo.flush();
+		auto after = entry_from_locked(row);
+
+		t.commit();
+
+		// See the matching comment in update_task: row.version() only
+		// reflects the post-write value once the transaction that saved it
+		// has committed, and reading it needs no transaction of its own.
+		after.version = row.version();
+		return after;
+	}
+
+	std::vector<task_event_entry> task_db::events_for(long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Ordered by insertion order (id), not by timestamp: id is monotonic
+		// by construction, but occurred_at is a wall-clock read and a wall
+		// clock can step backwards — an NTP correction, a VM resume, a
+		// manual fix. The two only disagree when that has happened, which is
+		// exactly when insertion order is the more trustworthy of the two.
+		// Matches the sibling precedent, auth::user_db::events_for
+		// (src/auth/user_db.cpp), which orders by id alone for the same
+		// reason.
+		auto rows = m_dbo.find<task_event_record>()
+		              .where("task_id = ?")
+		              .bind(task_id)
+		              .orderBy("id")
+		              .resultList();
+
+		std::vector<task_event_entry> out;
+		for(const auto& row: rows)
+		{
+			task_event_entry e;
+			e.id          = row.id();
+			e.task_id     = row->task_id;
+			e.actor_id    = row->actor_id;
+			e.event_type  = row->event_type;
+			e.occurred_at = row->occurred_at;
+
+			auto changes = m_dbo.find<task_field_change_record>()
+			                 .where("event_id = ?")
+			                 .bind(row.id())
+			                 .orderBy("id")
+			                 .resultList();
+			for(const auto& c: changes)
+			{
+				e.changes.push_back(field_change_entry{c->field_name, c->old_value, c->new_value});
+			}
+			out.push_back(std::move(e));
+		}
+
+		t.commit();
+		return out;
+	}
+
+	namespace
+	{
+		std::string bool_text(bool v) { return v ? "1" : "0"; }
+	} // namespace
+
+	settings_entry task_db::settings()
+	{
+		// Deliberately never writes, even though the row may not exist yet.
+		// The brief this shipped from had this find-or-create like
+		// update_settings() below, but settings() runs on every board
+		// render, under a plain deferred transaction — the read
+		// (m_dbo.find<...>()) does not see the row, and would then insert
+		// one. Two connections calling this for the very first time can each
+		// see no row, each decide to insert, and both succeed under a
+		// deferred BEGIN, because a SHARED read lock does not block another
+		// connection's own SHARED read: this is exactly the check-then-write
+		// race db/immediate_sqlite3.hpp exists to warn about, and it breaks
+		// "one row, enforced single by construction" the moment it happens.
+		// So: return the all-permissive defaults when absent, and leave
+		// materialising the row to update_settings(), the one place that
+		// already has to pay for BEGIN IMMEDIATE because it is a genuine
+		// read-then-write.
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_settings_record>().orderBy("id").limit(1).resultValue();
+		if(!row)
+		{
+			t.commit();
+			return settings_entry{};
+		}
+
+		settings_entry s;
+		s.allow_member_move_columns    = row->allow_member_move_columns;
+		s.allow_self_assign_unassigned = row->allow_self_assign_unassigned;
+		s.allow_self_assign_assigned   = row->allow_self_assign_assigned;
+		s.allow_abandon                = row->allow_abandon;
+		s.allow_member_edit_details    = row->allow_member_edit_details;
+
+		t.commit();
+		return s;
+	}
+
+	std::expected<std::size_t, task_error> task_db::update_settings(const settings_entry& next,
+	                                                                 long long             actor_id)
+	{
+		// Read-then-write: find the single row (or decide there isn't one
+		// yet) and then write it, so — like delete_type() — it takes
+		// BEGIN IMMEDIATE before its read and refuses if the caller already
+		// holds a transaction, rather than run that guard unprotected: two
+		// callers racing to materialise the row for the first time under a
+		// plain deferred transaction could each see no row and each insert
+		// one.
+		//
+		// Refusing returns task_error::nested_transaction now, not a bare 0
+		// — see the header comment on why 0 used to mean two different
+		// things and the settings screen is the first caller that must
+		// tell them apart.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<task_settings_record>().orderBy("id").limit(1).resultValue();
+		if(!row)
+		{
+			row = m_dbo.add(std::make_unique<task_settings_record>());
+		}
+
+		std::size_t changed = 0;
+		// Appends one settings_event row and bumps `changed`. Does NOT touch
+		// `row` — every write below is its own `row.modify()->field = …;`
+		// temporary, per the rule at update_task's mutator comment above:
+		// row.modify() returns Wt::Dbo::ptr<C>::mutator, a proxy whose
+		// destructor calls setDirty(), and binding that return value to a
+		// name (as an earlier version of THIS function did, matching the
+		// bug that cost update_task a Critical) lets it outlive t.commit()
+		// and re-dirty the row after its own transaction has already
+		// closed, so the next query on this session silently re-runs the
+		// write outside any caller's knowledge.
+		const auto record = [&](const char* name, bool was, bool wanted) {
+			auto event         = std::make_unique<task_settings_event_record>();
+			event->actor_id    = actor_id;
+			event->field_name  = name;
+			event->old_value   = bool_text(was);
+			event->new_value   = bool_text(wanted);
+			event->occurred_at = Wt::WDateTime::currentDateTime();
+			m_dbo.add(std::move(event));
+			++changed;
+		};
+
+		if(row->allow_member_move_columns != next.allow_member_move_columns)
+		{
+			record("allow_member_move_columns", row->allow_member_move_columns, next.allow_member_move_columns);
+			row.modify()->allow_member_move_columns = next.allow_member_move_columns;
+		}
+		if(row->allow_self_assign_unassigned != next.allow_self_assign_unassigned)
+		{
+			record("allow_self_assign_unassigned",
+			       row->allow_self_assign_unassigned,
+			       next.allow_self_assign_unassigned);
+			row.modify()->allow_self_assign_unassigned = next.allow_self_assign_unassigned;
+		}
+		if(row->allow_self_assign_assigned != next.allow_self_assign_assigned)
+		{
+			record("allow_self_assign_assigned", row->allow_self_assign_assigned, next.allow_self_assign_assigned);
+			row.modify()->allow_self_assign_assigned = next.allow_self_assign_assigned;
+		}
+		if(row->allow_abandon != next.allow_abandon)
+		{
+			record("allow_abandon", row->allow_abandon, next.allow_abandon);
+			row.modify()->allow_abandon = next.allow_abandon;
+		}
+		if(row->allow_member_edit_details != next.allow_member_edit_details)
+		{
+			record("allow_member_edit_details", row->allow_member_edit_details, next.allow_member_edit_details);
+			row.modify()->allow_member_edit_details = next.allow_member_edit_details;
+		}
+
+		t.commit();
+		return changed;
+	}
+
+	std::vector<task_db::settings_event_entry> task_db::settings_events()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto rows = m_dbo.find<task_settings_event_record>().orderBy("id").resultList();
+
+		std::vector<settings_event_entry> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(settings_event_entry{
+			  row->actor_id, row->field_name, row->old_value, row->new_value, row->occurred_at});
+		}
+		t.commit();
+		return out;
+	}
+} // namespace tasks

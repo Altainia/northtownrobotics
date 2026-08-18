@@ -80,21 +80,27 @@ namespace auth
 
 	// The single mapping from what someone is to what the code lets them do.
 	//
-	// coach and admin now hold identical sets. They stay distinct because
-	// they describe different jobs — a coach administers people, an admin
-	// administers the site — and because sub-project 4 is the likely place
-	// they diverge. Until then the distinction is descriptive, not enforced,
-	// and no test asserts otherwise.
+	// coach and admin still hold identical sets after sub-project 4. The
+	// divergence this comment used to predict is attendance administration's,
+	// and attendance is deferred unspecced — see
+	// docs/superpowers/specs/2026-08-17-team-ops-tasks-design.md. They stay
+	// distinct because they describe different jobs; the distinction remains
+	// descriptive, not enforced, and no test asserts otherwise.
+	//
+	// student and mentor now hold use_task_board — the first capability
+	// anything below coach has ever held. parent still holds nothing.
 	constexpr capability_set capabilities_for(role r)
 	{
 		switch(r)
 		{
 		case role::coach:
 		case role::admin:
-			return to_set(capability::manage_users) | to_set(capability::administer_site);
+			return to_set(capability::manage_users) | to_set(capability::administer_site) |
+			       to_set(capability::use_task_board) | to_set(capability::manage_tasks);
 		case role::student:
-		case role::parent:
 		case role::mentor:
+			return to_set(capability::use_task_board);
+		case role::parent:
 			return 0;
 		}
 		return 0;

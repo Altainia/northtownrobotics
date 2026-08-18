@@ -44,13 +44,17 @@ app:
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and
 fails loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there
 when mounting a resource or adding a static prefix. It currently holds `asset`, `claim`,
-`robots`, `admin`, `css`, `js`, `fonts` and `wt-resources`. `claim` is reserved for the same
-reason `robots` is: `/claim/<token>` is dispatched before page lookup.
+`robots`, `admin`, `tasks`, `css`, `js`, `fonts` and `wt-resources`. `claim` is reserved for
+the same reason `robots` is: `/claim/<token>` is dispatched before page lookup. `tasks` is
+reserved the same way `admin` is: `/tasks` is dispatched before page lookup, and a signed-out
+or unprivileged visitor gets the site's ordinary 404, never a sign-in prompt or a 403.
 
 **Tier-1 content seeds only once.** Editing `content/*.json` on an existing database does
 nothing — edit through `/admin` instead, and use `--export-content <dir>` to write the
-result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file holds
-every contact submission, which is the only irreplaceable data on the site.
+result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file now
+holds the team's entire task board — every task, its full edit history, and the settings
+change log — alongside every contact submission. None of it is reproducible from
+`content/*.json`, and re-seeding discards all of it at once.
 
 ## Testing
 

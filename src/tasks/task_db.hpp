@@ -1,0 +1,261 @@
+#pragma once
+
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+
+#include <cstddef>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "db/immediate_sqlite3.hpp"
+#include "task.hpp"
+
+namespace tasks
+{
+	// Why a write failed. `stale` is the whole point of this sub-project's
+	// concurrency position: it means someone else wrote first, and the caller
+	// must show that rather than overwrite it.
+	enum class task_error
+	{
+		none,
+		not_found,
+		stale,
+		// The caller already holds a transaction on this session, so
+		// BEGIN IMMEDIATE cannot be requested and the read-compare-write
+		// would run unprotected. Call these at the top level.
+		nested_transaction,
+		invalid_status,
+	};
+
+	// The outcome of a refused write: what the row looks like NOW, so the
+	// caller can show the truth instead of a bare failure.
+	struct write_conflict
+	{
+		task_entry current;
+	};
+
+	// Why create_type/update_type refused. is_valid_type_color's comment
+	// (task.hpp) explains invalid_color; invalid_name and duplicate_name are
+	// Ruling 3's: an empty or whitespace-only name, or one that matches
+	// another type's name case-insensitively, would make the editor's type
+	// combo box unusable -- two entries both reading "Mechanical" with no
+	// way to tell them apart.
+	enum class task_type_error
+	{
+		none,
+		invalid_color,
+		invalid_name,
+		duplicate_name,
+		not_found,
+	};
+
+	// The only class that touches the tasks tables.
+	class task_db
+	{
+	public:
+		explicit task_db(const std::string& db_path);
+
+		// ── Reads ─────────────────────────────────────────────────────────
+		std::optional<task_entry>    find_task(long long id);
+		std::vector<task_entry>      list_tasks(bool include_archived);
+		std::vector<task_type_entry> list_types();
+		std::vector<task_event_entry> events_for(long long task_id); // oldest first
+
+		// The single settings row's current values — the all-permissive
+		// defaults if the row does not exist yet. Deliberately never writes:
+		// see update_settings() for why a find-or-create belongs only there.
+		settings_entry settings();
+
+		struct settings_event_entry
+		{
+			long long     actor_id{0};
+			std::string   field_name;
+			std::string   old_value;
+			std::string   new_value;
+			Wt::WDateTime occurred_at;
+		};
+		std::vector<settings_event_entry> settings_events(); // oldest first
+
+		// ── Writes ────────────────────────────────────────────────────────
+		long long create_task(const create_fields& fields, long long actor_id);
+		bool      set_archived(long long id, bool archived, long long actor_id);
+
+		// Rejects an empty/whitespace-only or duplicate (case-insensitive)
+		// name, and a colour that is not is_valid_type_color() — see
+		// task_type_error and task.hpp's comment on is_valid_type_color for
+		// why. Neither check needs BEGIN IMMEDIATE: the worst a race can do
+		// is let two callers both pass the duplicate-name check for the same
+		// name in the same instant, which produces a cosmetic duplicate an
+		// admin can rename, not a corrupted row — unlike delete_type() and
+		// update_settings(), which use it to protect an invariant a race
+		// could actually break.
+		std::expected<long long, task_type_error> create_type(const std::string& name,
+		                                                      const std::string& color);
+		std::expected<void, task_type_error>      update_type(long long          id,
+		                                                      const std::string& name,
+		                                                      const std::string& color);
+		// Tasks carrying the type are set back to type_id 0, never deleted.
+		// A cascade here would delete work because someone tidied a dropdown.
+		// Read-then-write, so — like update_task() and move_task() — it takes
+		// BEGIN IMMEDIATE before its read and refuses (returns false) if the
+		// caller already holds a transaction, rather than run that guard
+		// unprotected: a task could otherwise be given this type between the
+		// read and the commit and be left pointing at the row this call is
+		// about to remove.
+		bool      delete_type(long long id);
+
+		// Applies every field in `next` to the single settings row, creating
+		// it first if absent, and appends one settings_event row per field
+		// that actually changed. Returns how many changed.
+		//
+		// Unlike settings() above, this DOES find-or-create — it must, to
+		// have a row to compare against and write to — so it takes
+		// BEGIN IMMEDIATE before its read for the same reason delete_type()
+		// does: two callers racing to materialise the row for the first time
+		// under a plain deferred transaction could each see no row and each
+		// insert one, leaving two "the single settings row" rows behind.
+		//
+		// std::expected, not a bare std::size_t: the old signature returned
+		// 0 for BOTH "nothing changed" and "refused, a transaction was
+		// already open," and the settings screen is the first caller that
+		// must tell those apart — a coach pressing Save needs to hear "there
+		// was nothing to save" and "your change was not saved" as two
+		// different sentences, not one. Matches update_task/move_task's
+		// established convention. Only nested_transaction is ever the error
+		// here; the enum is task_error's because that is the vocabulary
+		// every other guarded write in this class already uses.
+		std::expected<std::size_t, task_error> update_settings(const settings_entry& next,
+		                                                       long long             actor_id);
+
+		// Every assignment row for this user, deleted through THIS task_db's
+		// own connection and transaction. For a direct caller that already
+		// holds a task_db and has no other transaction to coordinate with.
+		//
+		// This is NOT what auth::user_db's removal hook calls. That hook
+		// fires from inside remove_user's own transaction, on auth::user_db's
+		// OWN connection, which already holds that connection's write lock
+		// (BEGIN IMMEDIATE) on the one database file every class in this
+		// application shares in production (see src/main.cpp). If the hook
+		// opened a task_db here instead — a SECOND connection to that same
+		// file — this function's read would succeed (a SHARED lock coexists
+		// with the other connection's RESERVED one), but the write below
+		// would need to promote that SHARED lock to RESERVED while the first
+		// connection still holds it. SQLite refuses that promotion
+		// immediately rather than waiting out the busy timeout, because it
+		// is a guaranteed deadlock, not a delay: the removal call would throw
+		// instead of returning admin_error, and the whole removal would roll
+		// back. See the free function purge_assignments_on() below, which is
+		// what the hook actually calls: it runs the same delete on the
+		// session the caller already holds the lock on, so there is only
+		// ever one connection involved.
+		std::size_t purge_assignments_for_user(long long user_id);
+
+		// Both writes are conditional on `expected_version` — the version the
+		// caller was looking at when they decided. If the row has moved on,
+		// nothing is written and task_error::stale comes back; the caller
+		// shows the truth (via current_state) rather than overwriting it.
+		//
+		// Both take BEGIN IMMEDIATE before their read, so read-compare-write
+		// is atomic. Both refuse with nested_transaction if the caller
+		// already holds one: acting anyway would run the guard unprotected.
+		std::expected<task_entry, task_error> update_task(long long            id,
+		                                                  const update_fields& fields,
+		                                                  int                  expected_version,
+		                                                  long long            actor_id);
+
+		// target_index is the position within the destination column, 0-based
+		// and clamped. The column is renumbered inside this transaction.
+		std::expected<task_entry, task_error> move_task(long long id,
+		                                                status    new_status,
+		                                                int       target_index,
+		                                                int       expected_version,
+		                                                long long actor_id);
+
+		// The row as it stands now — what a refused caller shows instead of
+		// their stale copy. Delegates to find_task(), which opens an ordinary
+		// DEFERRED transaction — so calling this after a guarded write clobbers
+		// last_transaction_was_immediate() for anyone still meaning to inspect
+		// that write's own transaction. Read it before calling current_state().
+		std::optional<task_entry> current_state(long long id) { return find_task(id); }
+
+		int schema_version();
+
+		// Transaction-mode inspection, for tests: whether a transaction opened
+		// IMMEDIATE is invisible from every return value, and that difference
+		// is the entire correctness argument for the version guard.
+		bool in_transaction() const;
+		bool last_transaction_was_immediate() const;
+
+		// Opens a transaction on this task_db's own session. For a caller
+		// that must compose several task_db calls atomically — and for the
+		// tests that verify update_task and move_task refuse when one is
+		// already open. Mirrors auth::user_db::transaction_scope; see its
+		// comment for the full reasoning, repeated here only in brief:
+		//
+		//  1. Destroying a scope WITHOUT calling commit() rolls back —
+		//     deliberately the inverse of Wt::Dbo::Transaction, whose
+		//     destructor commits unless an exception is in flight.
+		//  2. The transaction is DEFERRED, so update_task() and move_task()
+		//     refuse with task_error::nested_transaction inside one. It
+		//     composes calls atomically; it does not confer the guarded
+		//     functions' own write-lock-first ordering.
+		//  3. Scopes do NOT nest: the constructor throws std::logic_error if
+		//     a transaction is already open on this connection.
+		class transaction_scope
+		{
+		public:
+			// Throws std::logic_error if db.in_transaction() is already true.
+			explicit transaction_scope(task_db& db);
+			~transaction_scope();
+			transaction_scope(const transaction_scope&)            = delete;
+			transaction_scope& operator=(const transaction_scope&) = delete;
+
+			void commit();
+
+		private:
+			// Runs before m_transaction exists, so the nesting refusal can
+			// throw without a half-built Wt::Dbo::Transaction destructing on
+			// the way out and tearing down the caller's transaction.
+			static std::unique_ptr<Wt::Dbo::Transaction> open_on(task_db& db);
+
+			std::unique_ptr<Wt::Dbo::Transaction> m_transaction;
+		};
+
+	private:
+		Wt::Dbo::Session       m_dbo;
+		// Non-owning: m_dbo owns the connection via setConnection(). Lets the
+		// guarded writes request BEGIN IMMEDIATE for their own transaction
+		// without changing locking for every other (read-only) transaction.
+		db::immediate_sqlite3* m_conn{nullptr};
+
+		// Assumes the caller holds a transaction.
+		task_entry entry_from_locked(const Wt::Dbo::ptr<task_record>& row);
+		long long  record_event_locked(long long          task_id,
+		                               long long          actor_id,
+		                               const std::string& event_type);
+
+		// Renumbers `column` to 0,1,2,... in its current order, having first
+		// placed `moved_id` at `target_index`. Assumes a transaction.
+		void renumber_column_locked(status column, long long moved_id, int target_index);
+
+		// Appends a field_change row per differing field. Assumes a transaction.
+		void record_changes_locked(long long                                  event_id,
+		                           const std::vector<field_change_entry>&      changes);
+	};
+
+	// Deletes every task_assignee row for this user, as raw SQL against
+	// `session` directly — NOT through a task_db of its own. It takes a
+	// session, not a task_db, because the caller (currently only
+	// auth::user_db::remove_user, via the hook installed through
+	// set_assignment_purge_hook) already holds that session's connection's
+	// write lock, taken before this runs. A second connection to the same
+	// database file could not acquire that lock without deadlocking — see
+	// task_db::purge_assignments_for_user's comment for the full mechanism.
+	// Running the delete on the session that already holds the lock keeps
+	// this to one connection and one transaction, so either the account and
+	// its assignments both go, or neither does.
+	void purge_assignments_on(Wt::Dbo::Session& session, long long user_id);
+} // namespace tasks

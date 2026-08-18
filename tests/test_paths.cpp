@@ -84,3 +84,14 @@ TEST_CASE("admin paths agree with the admin prefix")
 	CHECK(paths::take_segment(sv) == "admin");
 	CHECK(paths::admin_path == "/admin");
 }
+
+TEST_CASE("the tasks prefix reserves its slug")
+{
+	const auto reserved = paths::reserved_slugs();
+	CHECK(reserved.contains("tasks"));
+
+	// The reservation is derived, not hand-written. If someone adds a prefix
+	// to claimed_prefixes and this count is not updated, that is the reminder
+	// that seed_loader's refusal list just changed.
+	CHECK(paths::claimed_prefixes.size() == 9);
+}

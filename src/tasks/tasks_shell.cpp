@@ -1,0 +1,144 @@
+#include "tasks_shell.hpp"
+
+#include <Wt/WAnchor.h>
+#include <Wt/WDate.h>
+#include <Wt/WLink.h>
+#include <Wt/WText.h>
+
+#include "tasks/board_view.hpp"
+#include "tasks/permissions.hpp"
+#include "tasks/settings_view.hpp"
+#include "tasks/task_editor.hpp"
+#include "tasks/timeline_view.hpp"
+
+namespace tasks
+{
+	tasks_shell::tasks_shell(screen active, const std::string& title, bool can_manage)
+	{
+		setStyleClass("tasks-shell");
+
+		auto* const heading = addNew<Wt::WText>();
+		heading->setInline(false);
+		heading->setHtmlTagName("h1");
+		// Plain BEFORE setText: WText sanitises inside setText() against
+		// whatever format is current at that instant, so the reverse order
+		// escapes nothing. form_field.cpp records that this branch shipped
+		// the wrong order four times.
+		heading->setTextFormat(Wt::TextFormat::Plain);
+		heading->setText(title);
+
+		auto* const nav = addNew<Wt::WContainerWidget>();
+		nav->setHtmlTagName("nav");
+		nav->setStyleClass("tasks-nav");
+		nav->setAttributeValue("aria-label", "Task board sections");
+
+		auto* const list = nav->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ul");
+
+		for(const auto& info: tasks_screens)
+		{
+			if(info.requires_manage && !can_manage)
+			{
+				continue;
+			}
+			auto* const item = list->addNew<Wt::WContainerWidget>();
+			item->setHtmlTagName("li");
+
+			auto* const link =
+			  item->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, std::string{info.path}),
+			                            std::string{info.label});
+			if(info.id == active)
+			{
+				link->setStyleClass("is-active");
+				// aria-current, not a class alone: the styling says "here" to
+				// a sighted user and nothing at all to anyone else.
+				link->setAttributeValue("aria-current", "page");
+			}
+		}
+
+		m_body = addNew<Wt::WContainerWidget>();
+		m_body->setStyleClass("tasks-body");
+	}
+
+	std::unique_ptr<Wt::WWidget> render_tasks_screen(const std::string& path, const render_context& ctx)
+	{
+		const auto* const info = find_screen(path);
+		const auto        perms =
+		  permissions_for(ctx.session.capabilities, ctx.tasks_store.settings());
+
+		if(info != nullptr && info->id == screen::board)
+		{
+			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings);
+			shell->body()->addNew<board_view>(ctx.tasks_store, perms, ctx.session.capabilities,
+			                                  ctx.session.user_id);
+			return shell;
+		}
+
+		if(info != nullptr && info->id == screen::settings)
+		{
+			// The one screen a member may not reach. tasks_screens'
+			// requires_manage only hides the sub-nav link (tasks_shell's
+			// constructor, above) — it is this check that actually refuses
+			// the URL, the same way find_screen()'s header comment says
+			// this route must: the site's 404, not a 403 and not a
+			// sign-in prompt, so an unauthorised viewer learns nothing
+			// about what the surface even is.
+			if(!perms.manage_settings)
+			{
+				return nullptr;
+			}
+			auto shell = std::make_unique<tasks_shell>(screen::settings, "Task board settings", perms.manage_settings);
+			shell->body()->addNew<settings_view>(
+			  ctx.tasks_store, ctx.session.capabilities, ctx.session.user_id,
+			  // Captures the address of the LONG-LIVED object ctx.users
+			  // refers to (northtown_app::m_users, alive for the whole
+			  // session), never `ctx` itself — `ctx` is a stack local built
+			  // fresh per request (render_context.hpp's own comment: "lives
+			  // only for the duration of the render") and is gone by the
+			  // time a coach presses Save a second time. This lambda is
+			  // stored as settings_view::m_resolve_actor, a widget member
+			  // that outlives this render, so capturing `&ctx` here would be
+			  // a dangling reference the first time the audit log rebuilds
+			  // after construction. Mirrors history_view.cpp's find_user_by_id
+			  // lookup (the same actor-id-to-display-name pattern), which
+			  // reaches m_users the same way, through a member the widget
+			  // itself is long-lived enough to hold.
+			  [users = &ctx.users](long long actor_id) -> std::optional<std::string> {
+				  const auto user = users->find_user_by_id(actor_id);
+				  return user.has_value() ? std::optional<std::string>{user->display_name} : std::nullopt;
+			  });
+			return shell;
+		}
+
+		if(info != nullptr && info->id == screen::timeline)
+		{
+			auto shell = std::make_unique<tasks_shell>(screen::timeline, "Timeline", perms.manage_settings);
+			// Default window: the current week's start and 14 days — the
+			// spec's Open Questions explicitly leaves the number to
+			// implementation. week_start() is the same function the Today
+			// button uses, so the initial render and a later "Today" click
+			// can never disagree about what today's week is.
+			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14);
+			return shell;
+		}
+
+		if(const auto task_id = task_id_from_path(path); task_id != 0)
+		{
+			if(!ctx.tasks_store.find_task(task_id))
+			{
+				return nullptr; // routing turns this into the site's 404
+			}
+			auto shell = std::make_unique<tasks_shell>(screen::board, "Task", perms.manage_settings);
+			// ctx.users itself, not ctx: the editor now stores an
+			// auth::user_db& member (task_editor.hpp's class comment) to
+			// resolve assignee names, and ctx is the stack local that dies
+			// when this render returns — exactly the mistake that caused
+			// Task 10's use-after-return.
+			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
+			                                   ctx.session.user_id, ctx.users);
+			return shell;
+		}
+
+		return nullptr;
+	}
+} // namespace tasks

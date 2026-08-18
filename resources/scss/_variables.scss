@@ -35,6 +35,12 @@ $font-body:    'Open Sans', system-ui, sans-serif;
 $size-body:  16px;
 $size-large: 24px; // WCAG large-text threshold at regular weight
 
+// ── Breakpoints ───────────────────────────────────────────────────────────
+// Matches _layout.scss's own nav-collapse media query — one number for "this
+// counts as a narrow viewport" rather than a second literal 48rem drifting
+// out of sync with it.
+$bp-mobile: 48rem;
+
 // ── Spacing ───────────────────────────────────────────────────────────────
 $space-xs: 0.25rem;
 $space-sm: 0.5rem;

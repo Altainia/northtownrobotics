@@ -1,0 +1,161 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "auth/user_db.hpp"
+#include "tasks/task_db.hpp"
+#include "tasks_test_fixture.hpp"
+
+TEST_CASE("a task type round-trips and can be renamed and deleted")
+{
+	temp_db        file{"tasks-types"};
+	tasks::task_db db{file.path()};
+
+	const auto created = db.create_type("Mechanical", "#c8102e");
+	REQUIRE(created.has_value());
+	const auto id = *created;
+	REQUIRE(id > 0);
+
+	auto types = db.list_types();
+	REQUIRE(types.size() == 1);
+	CHECK(types.front().name == "Mechanical");
+	CHECK(types.front().color == "#c8102e");
+
+	REQUIRE(db.update_type(id, "Mech", "#000080").has_value());
+	CHECK(db.list_types().front().name == "Mech");
+
+	REQUIRE(db.delete_type(id));
+	CHECK(db.list_types().empty());
+}
+
+TEST_CASE("create_type refuses an invalid colour, an empty name, and a duplicate name")
+{
+	temp_db        file{"tasks-type-validation"};
+	tasks::task_db db{file.path()};
+
+	// Ruling 1: a colour that is not a plain hex literal is refused outright
+	// -- this is the injection case. `;` would terminate the
+	// --card-type-color / --bar-color custom-property declaration early and
+	// let the rest of the string inject arbitrary CSS at the two render
+	// sites (board_view.cpp, timeline_view.cpp).
+	const auto bad_color = db.create_type("Mechanical", "red; background: url(evil)");
+	REQUIRE_FALSE(bad_color.has_value());
+	CHECK(bad_color.error() == tasks::task_type_error::invalid_color);
+
+	// The refusals-only half of that assertion would also pass against an
+	// implementation that rejects every colour, so a legitimate #rrggbb
+	// must be accepted too.
+	const auto good_color = db.create_type("Mechanical", "#c8102e");
+	REQUIRE(good_color.has_value());
+
+	// Ruling 3: empty/whitespace-only and duplicate (case-insensitive)
+	// names are both refused.
+	const auto blank_name = db.create_type("   ", "#000000");
+	REQUIRE_FALSE(blank_name.has_value());
+	CHECK(blank_name.error() == tasks::task_type_error::invalid_name);
+
+	const auto duplicate_name = db.create_type("mechanical", "#000000");
+	REQUIRE_FALSE(duplicate_name.has_value());
+	CHECK(duplicate_name.error() == tasks::task_type_error::duplicate_name);
+
+	// None of the refusals above wrote anything.
+	CHECK(db.list_types().size() == 1);
+}
+
+TEST_CASE("update_type refuses the same way create_type does, and is not fooled by its own current name")
+{
+	temp_db        file{"tasks-type-update-validation"};
+	tasks::task_db db{file.path()};
+
+	const auto first  = db.create_type("Mechanical", "#c8102e");
+	const auto second = db.create_type("Outreach", "#006400");
+	REQUIRE(first.has_value());
+	REQUIRE(second.has_value());
+
+	// Renaming a type to its OWN current name must not be refused as a
+	// duplicate of itself.
+	REQUIRE(db.update_type(*first, "Mechanical", "#000080").has_value());
+
+	// Renaming it to collide with the OTHER type is refused.
+	const auto collision = db.update_type(*first, "Outreach", "#000080");
+	REQUIRE_FALSE(collision.has_value());
+	CHECK(collision.error() == tasks::task_type_error::duplicate_name);
+
+	const auto injected = db.update_type(*first, "Mechanical", "#000;}body{display:none");
+	REQUIRE_FALSE(injected.has_value());
+	CHECK(injected.error() == tasks::task_type_error::invalid_color);
+}
+
+TEST_CASE("deleting a type leaves its tasks readable, untyped")
+{
+	temp_db        file{"tasks-type-delete"};
+	tasks::task_db db{file.path()};
+
+	const auto created = db.create_type("Outreach", "#006400");
+	REQUIRE(created.has_value());
+	const auto type_id = *created;
+	auto       fields  = minimal_task("Write the sponsor letter");
+	fields.type_id     = type_id;
+	const auto task_id = db.create_task(fields, 1);
+
+	REQUIRE(db.delete_type(type_id));
+
+	// The task must survive. A cascade here would delete work because someone
+	// tidied a dropdown.
+	const auto found = db.find_task(task_id);
+	REQUIRE(found.has_value());
+	CHECK(found->type_id == 0);
+}
+
+TEST_CASE("purging a user's assignments leaves the task and its history")
+{
+	temp_db        file{"tasks-purge"};
+	tasks::task_db db{file.path()};
+
+	auto fields         = minimal_task("Wire the elevator");
+	fields.assignee_ids = {11, 22};
+	const auto id       = db.create_task(fields, /*actor_id=*/11);
+
+	CHECK(db.purge_assignments_for_user(11) == 1);
+
+	const auto found = db.find_task(id);
+	REQUIRE(found.has_value());
+	CHECK(found->assignee_ids == std::vector<long long>{22});
+}
+
+TEST_CASE("removing an account purges its assignments through the hook")
+{
+	// ONE file for both, unlike every other case in this file: this is the
+	// production topology, where every database class is handed the same
+	// northtown.db path (src/main.cpp) and auth::user_db / tasks::task_db
+	// are two SEPARATE connections to it. The isolation two different temp
+	// files would give is exactly what production never has — remove_user
+	// holds this connection's write lock (BEGIN IMMEDIATE) while the hook
+	// runs, and a hook that purged through a second connection to the same
+	// file would try to promote that connection's read lock to a write
+	// lock while this one still held it, which SQLite refuses immediately
+	// rather than waiting out: a deadlock, not a delay. This case is the
+	// one place that would surface it.
+	temp_db        file{"tasks-remove-shared"};
+	auth::user_db  users{file.path()};
+	tasks::task_db db{file.path()};
+
+	// The hook runs tasks::purge_assignments_on() on the SESSION it is
+	// handed — auth::user_db's own m_dbo, reached through remove_user —
+	// not through `db` (a second connection). `db` above exists only to
+	// create the task and, once removal is over, to read the result back.
+	users.set_assignment_purge_hook([](long long user_id, Wt::Dbo::Session& session) {
+		tasks::purge_assignments_on(session, user_id);
+	});
+
+	const auto admin = users.create_user("coach", "Coach", auth::role::admin, 0);
+	REQUIRE(admin.has_value());
+	const auto student = users.create_user("student", "Student", auth::role::student, admin->user_id);
+	REQUIRE(student.has_value());
+
+	auto fields         = minimal_task("Cut the polycarb");
+	fields.assignee_ids = {student->user_id};
+	const auto task_id  = db.create_task(fields, admin->user_id);
+
+	REQUIRE(users.remove_user(student->user_id, admin->user_id) == auth::admin_error::none);
+
+	CHECK(db.find_task(task_id)->assignee_ids.empty());
+}

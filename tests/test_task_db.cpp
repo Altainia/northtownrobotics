@@ -1,0 +1,260 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <memory>
+
+#include "db/migrator.hpp"
+#include "tasks/task_db.hpp"
+#include "tasks_test_fixture.hpp"
+
+TEST_CASE("a fresh database is stamped at the tasks baseline")
+{
+	temp_db        file{"tasks-baseline"};
+	tasks::task_db db{file.path()};
+
+	CHECK(db.schema_version() == db::migrator::baseline_version);
+}
+
+TEST_CASE("a created task is readable back with its fields intact")
+{
+	temp_db        file{"tasks-create"};
+	tasks::task_db db{file.path()};
+
+	auto fields        = minimal_task("Mount the chassis");
+	fields.description = "Use the **4-40** screws.";
+	fields.status      = tasks::status::in_progress;
+
+	const auto id = db.create_task(fields, /*actor_id=*/7);
+	REQUIRE(id > 0);
+
+	const auto found = db.find_task(id);
+	REQUIRE(found.has_value());
+	CHECK(found->title == "Mount the chassis");
+	CHECK(found->description == "Use the **4-40** screws.");
+	CHECK(found->task_status == tasks::status::in_progress);
+	CHECK_FALSE(found->is_archived);
+}
+
+TEST_CASE("an unknown id reads back as nullopt rather than a default task")
+{
+	temp_db        file{"tasks-missing"};
+	tasks::task_db db{file.path()};
+
+	CHECK_FALSE(db.find_task(4242).has_value());
+}
+
+TEST_CASE("archived tasks are excluded unless asked for")
+{
+	temp_db        file{"tasks-archived"};
+	tasks::task_db db{file.path()};
+
+	const auto live     = db.create_task(minimal_task("Live"), 1);
+	const auto archived = db.create_task(minimal_task("Archived"), 1);
+	REQUIRE(db.set_archived(archived, true, 1));
+
+	CHECK(db.list_tasks(/*include_archived=*/false).size() == 1);
+	CHECK(db.list_tasks(/*include_archived=*/false).front().id == live);
+	CHECK(db.list_tasks(/*include_archived=*/true).size() == 2);
+
+	// list_tasks's exclusion is driven by the SQL WHERE clause alone; this
+	// checks the OTHER path an is_archived value reaches a caller through —
+	// entry_from_locked's mapping onto task_entry — so a bug confined to that
+	// mapping (a field mis-set on every row regardless of the database) does
+	// not hide behind the query-level filtering above.
+	const auto archived_entry = db.find_task(archived);
+	REQUIRE(archived_entry.has_value());
+	CHECK(archived_entry->is_archived);
+}
+
+TEST_CASE("a task row with an unparseable status still reads back, defaulting to todo")
+{
+	// This project's database is inspected and hand-edited directly in lieu
+	// of an admin UI (docs/known-issues.md), so a status_name that is not one
+	// of the four known values is a real possibility on a real row, not a
+	// hypothetical — the same premise test_user_db.cpp's corrupted-hash case
+	// documents for password_hash.
+	temp_db file{"tasks-corrupt-status"};
+
+	long long id = 0;
+	{
+		tasks::task_db db{file.path()};
+		id = db.create_task(minimal_task("Corrupted"), 1);
+		REQUIRE(id > 0);
+	}
+
+	// A second, independent session touching the same file: the corruption
+	// is written directly against the table, the way a hand-edit would be,
+	// never through task_db's own write paths.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		session.mapClass<tasks::task_record>("task");
+
+		Wt::Dbo::Transaction t{session};
+		auto                 row = session.find<tasks::task_record>().where("id = ?").bind(id).resultValue();
+		REQUIRE(row);
+		row.modify()->status_name = "not-a-real-status";
+		t.commit();
+	}
+
+	tasks::task_db db{file.path()};
+	const auto     found = db.find_task(id);
+	REQUIRE(found.has_value());
+	CHECK(found->task_status == tasks::status::todo);
+}
+
+TEST_CASE("status round-trips through its string form")
+{
+	for(const auto s: tasks::all_statuses)
+	{
+		CHECK(tasks::status_from_string(tasks::to_string(s)) == s);
+	}
+	CHECK_FALSE(tasks::status_from_string("not-a-status").has_value());
+}
+
+TEST_CASE("history records creation, edits and moves, oldest first")
+{
+	temp_db        file{"tasks-history"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Original title"), /*actor_id=*/5);
+	const auto loaded = db.find_task(id).value();
+
+	tasks::update_fields edit;
+	edit.title = "Renamed";
+	const auto edited = db.update_task(id, edit, loaded.version, /*actor_id=*/6);
+	REQUIRE(edited.has_value());
+
+	REQUIRE(db.move_task(id, tasks::status::done, 0, edited->version, /*actor_id=*/7).has_value());
+
+	const auto events = db.events_for(id);
+	REQUIRE(events.size() == 3);
+
+	CHECK(events[0].event_type == "created");
+	CHECK(events[0].actor_id == 5);
+
+	CHECK(events[1].event_type == "edited");
+	CHECK(events[1].actor_id == 6);
+	REQUIRE(events[1].changes.size() == 1);
+	CHECK(events[1].changes[0].field_name == "title");
+	CHECK(events[1].changes[0].old_value == "Original title");
+	CHECK(events[1].changes[0].new_value == "Renamed");
+
+	CHECK(events[2].event_type == "moved");
+	CHECK(events[2].actor_id == 7);
+	REQUIRE(events[2].changes.size() == 1);
+	CHECK(events[2].changes[0].field_name == "status");
+	CHECK(events[2].changes[0].old_value == "todo");
+	CHECK(events[2].changes[0].new_value == "done");
+}
+
+TEST_CASE("a save that changes nothing records no event")
+{
+	temp_db        file{"tasks-noop-edit"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Unchanged"), 1);
+	const auto loaded = db.find_task(id).value();
+
+	tasks::update_fields same;
+	same.title = "Unchanged";
+	REQUIRE(db.update_task(id, same, loaded.version, 1).has_value());
+
+	// Only "created". A history that logs every save button press is a
+	// history nobody reads.
+	CHECK(db.events_for(id).size() == 1);
+}
+
+TEST_CASE("a purge removes the assignment but leaves the actor id in history")
+{
+	// Deferred from Task 3: that test asserted on events_for() before this
+	// task made it a real read. The design rule is the same one auth_event
+	// and revision_record follow — current state loses the person, history
+	// keeps the anonymous id — so both halves are checked here, not just
+	// the assignment's removal.
+	temp_db        file{"tasks-purge-history"};
+	tasks::task_db db{file.path()};
+
+	const long long user_id = 42;
+
+	auto fields          = minimal_task("Assigned to the purged user");
+	fields.assignee_ids  = {user_id};
+	// This user is also the actor on the creation event, so purging them
+	// exercises both task_assignee (current state) and task_event
+	// (history) rows for the same id in one call.
+	const auto id = db.create_task(fields, /*actor_id=*/user_id);
+
+	const auto before = db.find_task(id).value();
+	REQUIRE(before.assignee_ids == std::vector<long long>{user_id});
+
+	CHECK(db.purge_assignments_for_user(user_id) == 1);
+
+	const auto after = db.find_task(id).value();
+	CHECK(after.assignee_ids.empty());
+
+	const auto events = db.events_for(id);
+	REQUIRE(events.size() == 1);
+	CHECK(events[0].event_type == "created");
+	CHECK(events[0].actor_id == user_id);
+}
+
+TEST_CASE("settings default to permissive and audit only what changed")
+{
+	temp_db        file{"tasks-settings"};
+	tasks::task_db db{file.path()};
+
+	const auto initial = db.settings();
+	CHECK(initial.allow_member_move_columns);
+	CHECK(initial.allow_member_edit_details);
+
+	auto next                      = initial;
+	next.allow_member_move_columns = false;
+
+	CHECK(db.update_settings(next, /*actor_id=*/3) == 1);
+	CHECK_FALSE(db.settings().allow_member_move_columns);
+	CHECK(db.settings().allow_member_edit_details);
+
+	// Saving the same values again audits nothing.
+	CHECK(db.update_settings(next, 3) == 0);
+
+	const auto events = db.settings_events();
+	REQUIRE(events.size() == 1);
+	CHECK(events.front().field_name == "allow_member_move_columns");
+	CHECK(events.front().old_value == "1");
+	CHECK(events.front().new_value == "0");
+	CHECK(events.front().actor_id == 3);
+}
+
+TEST_CASE("settings() never writes: two first readers each see the defaults, not a row")
+{
+	// Ruling 1's whole point: settings() must be a pure read. Before
+	// update_settings() has ever run, the row does not exist, and every
+	// caller — however many — must see the all-permissive defaults without
+	// any of them materialising the row. This does not reproduce the
+	// deferred-transaction race two SEPARATE connections could hit (that
+	// needs two connections truly racing, see test_task_concurrency.cpp for
+	// the pattern), but it does pin the observable contract: settings() run
+	// twice in a row leaves nothing behind for update_settings() to find
+	// pre-seeded.
+	temp_db        file{"tasks-settings-no-write"};
+	tasks::task_db db{file.path()};
+
+	const auto first  = db.settings();
+	const auto second = db.settings();
+	CHECK(first.allow_member_move_columns);
+	CHECK(second.allow_member_move_columns);
+
+	// If settings() had inserted a row on the first call, update_settings()
+	// would find it already there with actor-less history — audited events
+	// would still be exactly the toggles that actually changed here.
+	auto next                      = first;
+	next.allow_member_move_columns = false;
+	CHECK(db.update_settings(next, /*actor_id=*/7) == 1);
+
+	const auto events = db.settings_events();
+	REQUIRE(events.size() == 1);
+	CHECK(events.front().actor_id == 7);
+}

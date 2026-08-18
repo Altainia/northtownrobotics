@@ -20,6 +20,13 @@ namespace auth
 		// distinction no test could exercise. Splitting later is one edit
 		// to capabilities_for().
 		administer_site = 1U << 1,
+		// Seeing the task board and acting on cards, subject to the board's
+		// own settings toggles. Held by students and mentors as well as
+		// coaches and admins — the first capability anyone below coach holds.
+		use_task_board  = 1U << 2,
+		// Creating, editing, deleting and archiving tasks; editing task types
+		// and the board's settings. A holder is never governed by the toggles.
+		manage_tasks    = 1U << 3,
 	};
 
 	using capability_set = std::uint32_t;

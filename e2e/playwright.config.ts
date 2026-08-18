@@ -77,6 +77,31 @@ export const mentorCredentials = { username: 'e2e-mentor', password: 'northtown-
 // budget it was never meant to touch. One sign-in, one saved state.
 export const coachStateFile = path.join(TEST_DIR, 'coach-storage-state.json');
 
+// A THIRD bootstrap administrator, used by tasks.spec.ts alone.
+//
+// Not a convenience, for the same reason cmsAdminCredentials above is not one:
+// a claim link works exactly once, admin.spec.ts's own serial "fixture
+// accounts" test spends cmsAdminCredentials's, and different spec files run
+// in different worker processes against ONE shared server — there is no
+// ordering guarantee that would let tasks.spec.ts safely wait for, or reuse,
+// admin.spec.ts's e2e-coach fixture or its coachStateFile. Racing two spec
+// files for one single-use link fails whichever way the race falls; a
+// dedicated bootstrap with its own claim link removes the race entirely.
+const TASKS_ADMIN_USERNAME = 'e2e-tasks-admin';
+export const tasksAdminCredentials = { username: TASKS_ADMIN_USERNAME, password: 'e2e-tasks-passphrase' };
+export const tasksAdminClaimLinkFile = path.join(TEST_DIR, 'tasks-admin-claim.txt');
+
+// Role `coach` (manage_tasks + use_task_board), the task board's own fixture
+// — distinct from admin.spec.ts's `e2e-coach` for the identical reason
+// tasksAdminCredentials is distinct from cmsAdminCredentials above.
+export const taskCoachCredentials = { username: 'e2e-task-coach', password: 'northtown-fixture-three' };
+// Role `student`, which holds use_task_board and nothing else: reaches the
+// board, not the settings screen a coach alone may reach.
+export const studentCredentials = { username: 'e2e-task-student', password: 'northtown-fixture-four' };
+
+export const taskCoachStateFile = path.join(TEST_DIR, 'task-coach-storage-state.json');
+export const studentStateFile = path.join(TEST_DIR, 'task-student-storage-state.json');
+
 export default defineConfig({
   testDir: './specs',
   timeout: 30_000,
@@ -102,6 +127,9 @@ export default defineConfig({
       // The admin-CMS specs' own bootstrap account and its own claim link
       // file. See cmsAdminCredentials above for why it is not e2e-admin.
       `${BINARY} --approot ${TEST_DIR} --create-admin ${CMS_ADMIN_USERNAME} > ${TEST_DIR}/cms-admin-claim.txt &&`,
+      // tasks.spec.ts's own bootstrap account and claim link file — see
+      // tasksAdminCredentials above for why it is not cmsAdminCredentials.
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${TASKS_ADMIN_USERNAME} > ${TEST_DIR}/tasks-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now

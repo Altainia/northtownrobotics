@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -55,6 +56,21 @@ namespace auth
 		// read as unclaimed. The name is now narrower than the meaning; the
 		// meaning is the one to trust.
 		bool        has_password{false};
+	};
+
+	// What list_users_with_capability() returns — deliberately NOT
+	// user_entry. user_entry also carries username and has_password, and
+	// list_users_with_capability is reachable by anyone holding the
+	// capability being queried (a student, for `use_task_board`), not just
+	// a manage_users holder — handing every such caller the site's complete
+	// login-name roster, PLUS which accounts are still unclaimed (exactly
+	// what a claim token targets), would be a materially larger surface
+	// than the display names a picker needs, for accounts that belong to
+	// high-school students. This carries only what a picker can safely show.
+	struct capability_holder
+	{
+		long long   id{0};
+		std::string display_name;
 	};
 
 	enum class create_error
@@ -205,6 +221,18 @@ namespace auth
 		// for one who may not: a session whose authority was revoked while
 		// it was open must not keep enumerating accounts. 0 is the system.
 		std::vector<user_entry>   list_users(long long actor_id);
+		// Every account whose role currently grants `cap`, ordered by
+		// username — id and display name only, see capability_holder above.
+		// Gated on `actor_id` holding `cap` themselves, not on manage_users
+		// the way list_users() is: manage_users and use_task_board are held
+		// by disjoint sets of roles (a student holds the latter, never the
+		// former), so gating this on manage_users would leave a student
+		// unable to see their own teammates — the very account this exists
+		// to let self-assign at all. actor_id is re-read from the actor's
+		// own row at call time, exactly as list_users()'s comment states the
+		// property for: a session whose authority was revoked while it was
+		// open must not keep enumerating accounts. 0 is the system.
+		std::vector<capability_holder> list_users_with_capability(long long actor_id, capability cap);
 		std::size_t               user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
 		std::size_t               manager_count();
@@ -217,6 +245,31 @@ namespace auth
 		// Hard delete: the user row, its session tokens, and its claim tokens,
 		// in one transaction. auth_event rows survive and reference ids only.
 		admin_error remove_user(long long user_id, long long actor_id);
+
+		// Called with a user id AND this user_db's own session, inside
+		// remove_user's transaction, before the user row goes. Installed by
+		// the application at startup so that src/auth never depends on
+		// src/tasks — auth is the lower layer, and a cycle would make either
+		// module untestable on its own. src/auth still knows only
+		// Wt::Dbo::Session, which it already depends on, so passing it here
+		// adds no new dependency.
+		//
+		// It runs inside the removal's transaction deliberately: an
+		// assignment that outlived its account would point at nobody, and a
+		// purge that ran after a failed removal would strip a live account's
+		// work. Either both happen or neither does.
+		//
+		// The session, not just the id: remove_user has already taken this
+		// connection's write lock (BEGIN IMMEDIATE) by the time this fires,
+		// and in production every database class shares one file (see
+		// src/main.cpp) — a hook that opened a second connection to write
+		// its purge would try to promote that connection's read lock to a
+		// write lock while THIS connection still held it, which SQLite
+		// refuses immediately rather than waiting out: a guaranteed
+		// deadlock, not a delay, and remove_user would throw instead of
+		// returning admin_error. Running the purge on the session handed
+		// here keeps it on the ONE connection that already holds the lock.
+		void set_assignment_purge_hook(std::function<void(long long user_id, Wt::Dbo::Session& session)> hook);
 
 		// Whether a backend transaction is currently open on this
 		// connection.
@@ -305,6 +358,15 @@ namespace auth
 		// without a user row to look up. Assumes the caller holds a
 		// transaction.
 		bool actor_is_permitted_locked(long long actor_id);
+		// Whether `actor_id` currently holds `cap` themselves — the general
+		// form of actor_is_permitted_locked, which is exactly this check
+		// hardcoded to capability::manage_users. list_users_with_capability
+		// uses this keyed on the SAME capability it is listing holders of,
+		// so a caller can only enumerate accounts holding a capability they
+		// hold themselves. 0 is the system, permitted unconditionally, for
+		// the same reason actor_is_permitted_locked treats it that way.
+		// Assumes the caller holds a transaction.
+		bool actor_holds_capability_locked(long long actor_id, capability cap);
 		// `actor_id`'s own capability set, or nullopt if the actor cannot be
 		// resolved (unknown, removed, or an unparseable role) -- an empty
 		// set is a legitimate answer (e.g. a student) and must not be
@@ -320,6 +382,7 @@ namespace auth
 		// their own transaction, without changing locking behaviour for
 		// every other (read-only) transaction on this connection.
 		db::immediate_sqlite3* m_conn{nullptr};
+		std::function<void(long long, Wt::Dbo::Session&)> m_purge_hook;
 	};
 
 	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.

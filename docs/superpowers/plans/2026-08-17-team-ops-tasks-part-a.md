@@ -805,7 +805,7 @@ in the tasks that implement them properly:
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
-Run: `cmake --build build --target test_task_db && ctest --test-dir build -R test_task_db --output-on-failure`
+Run: `cmake --build build --target test_task_db && ./build/tests/test_task_db`
 Expected: PASS, 5 test cases.
 
 - [ ] **Step 7: Mutation-check**
@@ -1333,7 +1333,7 @@ Add `#include <algorithm>` and `#include <set>` to `task_db.cpp` as needed.
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
-Run: `cmake --build build --target test_task_concurrency && ctest --test-dir build -R test_task_concurrency --output-on-failure`
+Run: `cmake --build build --target test_task_concurrency && ./build/tests/test_task_concurrency`
 Expected: PASS, 8 test cases.
 
 - [ ] **Step 7: Mutation-check, three ways**
@@ -1639,7 +1639,7 @@ Then, inside `remove_user`, immediately before the statement that removes the us
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
-Run: `cmake --build build --target test_task_people && ctest --test-dir build -R "test_task_people|test_user_db" --output-on-failure`
+Run: `cmake --build build --target test_task_people && ./build/tests/test_task_people && ./build/tests/test_user_db`
 Expected: PASS. `test_user_db` is included because `remove_user` changed — a hook that
 disturbed the existing removal semantics must show up there.
 
@@ -1746,7 +1746,7 @@ TEST_CASE("a save that changes nothing records no event")
 
 - [ ] **Step 2: Run to verify it fails**
 
-Run: `cmake --build build --target test_task_db && ctest --test-dir build -R test_task_db --output-on-failure`
+Run: `cmake --build build --target test_task_db && ./build/tests/test_task_db`
 Expected: FAIL — `events_for` returns `{}`, so `events.size() == 3` fails.
 
 - [ ] **Step 3: Replace the `events_for` stub**
@@ -1795,7 +1795,7 @@ events written inside one test run share a timestamp. The id tiebreaker is what 
 
 - [ ] **Step 4: Run to verify it passes**
 
-Run: `ctest --test-dir build -R test_task_db --output-on-failure`
+Run: `./build/tests/test_task_db`
 Expected: PASS, 7 test cases.
 
 - [ ] **Step 5: Mutation-check**
@@ -3408,7 +3408,7 @@ it avoids a tree walk and cannot go stale, because the map is rebuilt with the w
 
 - [ ] **Step 7: Run the tests**
 
-Run: `cmake --build build --target test_board_view && ctest --test-dir build -R test_board_view --output-on-failure`
+Run: `cmake --build build --target test_board_view && ./build/tests/test_board_view`
 Expected: PASS, 6 test cases.
 
 - [ ] **Step 8: Mutation-check, twice**
@@ -3801,7 +3801,7 @@ order four times.
 
 - [ ] **Step 6: Run the tests**
 
-Run: `cmake --build build && ctest --test-dir build -R "test_task_editor|test_markdown" --output-on-failure`
+Run: `cmake --build build && ./build/tests/test_task_editor && ./build/tests/test_markdown`
 Expected: PASS.
 
 - [ ] **Step 7: Mutation-check**
@@ -4018,7 +4018,7 @@ Key points for the implementer:
 
 - [ ] **Step 4: Wire into `render_tasks_screen`, run, and mutation-check**
 
-Run: `ctest --test-dir build -R test_timeline_view --output-on-failure`
+Run: `./build/tests/test_timeline_view`
 Expected: PASS, 5 cases.
 
 Mutation: change the pluralisation to a hard-coded `"tasks"`. Expected: the singular case
@@ -4171,7 +4171,7 @@ Implementation notes:
   otherwise "a removed member" — never a stored name.
 - After a successful save, announce through a live region and leave focus on the Save button.
 
-Run: `ctest --test-dir build -R test_settings_view --output-on-failure`
+Run: `./build/tests/test_settings_view`
 Expected: PASS, 4 cases.
 
 - [ ] **Step 3: Mutation-check and commit**

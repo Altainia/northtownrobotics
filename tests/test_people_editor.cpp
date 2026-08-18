@@ -262,7 +262,8 @@ namespace
 		                      [](const std::string&) {},
 		                      [] {},
 		                      writer,
-		                      fixture.media_root};
+		                      fixture.media_root,
+		                      fixture.tasks_store};
 	}
 } // namespace
 

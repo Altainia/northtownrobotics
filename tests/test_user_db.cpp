@@ -134,6 +134,78 @@ TEST_CASE("list_users is ordered by username")
 	CHECK(users[2].username == "carol");
 }
 
+TEST_CASE("list_users_with_capability filters by capability, gated on the actor holding it too")
+{
+	auth::user_db db{":memory:"};
+
+	const auto coach = db.create_user("coach", "Coach", auth::role::coach, 0);
+	REQUIRE(coach.has_value());
+	db.create_user("dave", "Dave", auth::role::parent, coach->user_id);
+	const auto carol = db.create_user("carol", "Carol", auth::role::student, coach->user_id);
+	REQUIRE(carol.has_value());
+	db.create_user("alice", "Alice", auth::role::mentor, coach->user_id);
+
+	// carol (a student) holds no manage_users, so list_users(carol.id) comes
+	// back empty — this is the whole reason the task board's assignee
+	// picker cannot use list_users() to find its own teammates. But she DOES
+	// hold use_task_board herself, so she may enumerate ITS holders.
+	const auto board_eligible =
+	  db.list_users_with_capability(carol->user_id, auth::capability::use_task_board);
+	REQUIRE(board_eligible.size() == 3); // coach, carol, alice; not dave (parent)
+	CHECK(board_eligible[0].display_name == "Alice"); // ordered by username
+	CHECK(board_eligible[1].display_name == "Carol");
+	CHECK(board_eligible[2].display_name == "Coach");
+
+	// The returned entries carry only what a picker needs to show a name —
+	// this line is really a compile-time check: capability_holder has no
+	// `username` or `has_password` field to read, unlike user_entry, so
+	// there is no login-name or unclaimed-account leak to accidentally
+	// render.
+	for(const auto& member: board_eligible)
+	{
+		CHECK(member.id != 0);
+	}
+
+	// carol does NOT hold manage_users, so asking for ITS holders comes back
+	// empty even though a real one (coach) exists to find — the emptiness
+	// is the actor gate, not an absence of matching accounts.
+	CHECK(db.list_users_with_capability(carol->user_id, auth::capability::manage_users).empty());
+}
+
+TEST_CASE("list_users_with_capability's actor gate is re-read at call time, not cached")
+{
+	// Mirrors "only a manager may list the roster"'s own reasoning: a live
+	// Wt session's capability set is filled once at sign-in
+	// (session_data::capabilities) and never refreshes, so THIS function —
+	// re-reading the actor's row on every call — is what actually catches a
+	// demoted or removed account whose session is still open.
+	auth::user_db db{":memory:"};
+
+	const auto admin = db.create_user("admin", "Admin", auth::role::admin, 0);
+	REQUIRE(admin.has_value());
+	const auto coach = db.create_user("coach", "Coach", auth::role::coach, admin->user_id);
+	REQUIRE(coach.has_value());
+
+	// While still a coach, manage_tasks holders are visible.
+	CHECK_FALSE(
+	  db.list_users_with_capability(coach->user_id, auth::capability::manage_tasks).empty());
+
+	// Demoted to student: manage_tasks is gone from their own row, so the
+	// SAME id can no longer enumerate manage_tasks holders, even though the
+	// admin (a real one) still exists to find.
+	REQUIRE(db.change_role(coach->user_id, auth::role::student, admin->user_id) == auth::admin_error::none);
+	CHECK(db.list_users_with_capability(coach->user_id, auth::capability::manage_tasks).empty());
+	// use_task_board survives the demotion — a student holds it too.
+	CHECK_FALSE(
+	  db.list_users_with_capability(coach->user_id, auth::capability::use_task_board).empty());
+
+	// Removed outright: the row is gone but a live session still holds the id.
+	const auto mentor = db.create_user("mentor", "Mentor", auth::role::mentor, admin->user_id);
+	REQUIRE(mentor.has_value());
+	REQUIRE(db.remove_user(mentor->user_id, admin->user_id) == auth::admin_error::none);
+	CHECK(db.list_users_with_capability(mentor->user_id, auth::capability::use_task_board).empty());
+}
+
 TEST_CASE("the auth domain is stamped so migrations can follow")
 {
 	auth::user_db db{":memory:"};
