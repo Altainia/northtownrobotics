@@ -455,6 +455,45 @@ task once one exists (`list_tasks(include_archived=false)` is what both the boar
 timeline call). This is why Task 11's e2e fixtures populate all four columns but not an
 archived task: there is no UI path to create one to populate it with.
 
+**The assignment purge bypasses the version guard.** `tasks::purge_assignments_on`
+(`task_db.cpp:412`) and `task_db::purge_assignments_for_user` (`:398`) delete `task_assignee`
+rows directly and never touch `task_record` — so removing someone from the site does not bump
+the version of any task they were assigned to, and writes no `task_event` either. Two
+consequences follow from that, not one:
+
+- A task editor already open across the removal keeps a checked box for the departed member —
+  `task_editor.cpp:417-429` deliberately synthesises a row for an assignee id the current
+  picker no longer offers, labelled "a removed member", specifically so an id absent from
+  `use_task_board` today is not silently dropped from the next save. `selected_assignees()`
+  then reads that box's `isChecked()` regardless of whether the row is enabled. Because the
+  purge never touched `task_record`, the version this editor is holding still matches, so its
+  next Save passes the version check and `assignee_change_permitted` waves the id through — it
+  was in the loaded snapshot — and **re-inserts the orphaned `task_assignee` row** for an
+  account that no longer exists.
+- Nothing in the task's history says a removal happened, because no `task_event` was written
+  for it.
+
+Be precise about the blast radius: this is **not** a permission bypass and **not** data loss.
+The outcome is one orphaned `task_assignee` row per task the departed member was checked into,
+rendering as "a removed member" until someone unchecks it, plus a history that is silent about
+a removal it did not cause. The fix is to bump the version of every affected task inside the
+same transaction that removes the account, so an editor already open on one of them goes stale
+and has to reload rather than resurrecting the assignment — deferred to Part B along with the
+rest of the task board's write path.
+
+**A no-op save still bumps the version, so its "What changed" is a heading over nothing.**
+`update_task` calls `row.modify()` on all five fields unconditionally (`task_db.cpp:551-556`),
+so saving a form with no actual edits still dirties the row and advances its version — even
+though `record_changes_locked` correctly writes no `task_field_change` rows and no event for a
+save where every field compares equal. The visible result: two people have the same task open,
+one clicks Save without changing anything, and the other's next Save is refused as `stale` —
+correctly, something did change the version — but the conflict panel's "What changed" `<dl>`
+(`task_editor.cpp` around line 779) renders with nothing inside it, because there is nothing to
+list. This passes axe (`structured-dlitems` accepts an empty `<dl>`), so no gate catches it.
+The refusal itself is sound and safe; only the explanation it gives is empty and therefore
+confusing. Deferred to Part B along with the version-guard gap above, since both live in the
+same write path.
+
 ---
 
 ## Testing traps
@@ -716,6 +755,16 @@ Small, none urgent, roughly in order of how likely they are to matter.
   `<script>` tag, verified to fail if the ordering regresses. If this shows up a fifth time,
   that grep is the fastest way to find every instance at once rather than fixing one at a
   time.
+- **clang-format drift is repo-wide, not something this branch introduced.** An earlier review
+  pass on this branch read `board_view.cpp`'s drift as a sign of this branch specifically; a
+  tree-wide check corrects that. `clang-format --dry-run` reports 12 replacements against
+  `board_view.cpp`, and more against files this branch also touched — 47 for
+  `task_editor.cpp`, 38 for `task_db.cpp`, 16 for `settings_view.cpp` — but also 28 against
+  `src/auth/user_db.cpp` and 9 against `src/admin/inbox_view.cpp`, both untouched by this
+  sub-project. Only `src/admin/page_editor.cpp` is at zero. Reformatting one file at a time as
+  it's edited just produces diff noise that mixes formatting with substance; this is worth one
+  tree-wide `clang-format` pass across the whole repo, done deliberately as its own commit, or
+  not done at all — not chased file by file inside unrelated branches.
 
 ---
 
