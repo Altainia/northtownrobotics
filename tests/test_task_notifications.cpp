@@ -114,28 +114,39 @@ TEST_CASE("a mention is labelled as one", "[notifications]")
 	const std::vector<tasks::roster_entry> roster{{99, "Alice Nguyen"}};
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+
+	// The mention's seed lands a second BEFORE this comment, which reopens
+	// the same-second problem in the other direction: without separation
+	// from "created", the two could round to the same second as the seed's
+	// own boundary and "created" would leak back in as unread. See the
+	// comment below on the seed_at parameter.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	REQUIRE(db.post_comment(id, 7, "@Alice Nguyen can you check", roster) != 0);
 
-	// The mention watched her (Task 7) via engage_watch, which runs AFTER
-	// the comment's own transaction commits (task_db_collab.cpp's
-	// post_comment). set_watching seeds her read mark at that later
-	// moment, so the very comment that engaged her watch is, by
-	// construction, at-or-before her own watermark — the same structural
-	// gap as "assigned at creation": whatever act creates a watch always
-	// predates that watch's seed. Deliberately not fixed here — set_watching
-	// is the one, uniform seeding point for every caller.
-	CHECK(db.unread_for(99, 0).empty());
-
-	// A SECOND mention, after her watch already exists, is not swallowed —
-	// set_watching only seeds a NEW row, so her original mark stands, and
-	// this is where "mentioned" (as opposed to "commented") is actually
-	// exercised end to end.
-	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
-	REQUIRE(db.post_comment(id, 7, "@Alice Nguyen, following up", roster) != 0);
-
+	// The mention itself is what pulls her in. post_comment seeds her watch
+	// a second before THIS comment's own created_at (task_db_collab.cpp's
+	// post_comment, via engage_watch's seed_at parameter), so the mentioning
+	// comment is the first thing she sees rather than something a fresh
+	// "now" seed would swallow — a first-time mention that could not
+	// deliver the very comment that mentioned you would be the feature
+	// failing at its only job. No set_watching is needed here — that is the
+	// point of the sticky rule, and this asserts it end to end.
 	const auto unread = db.unread_for(99, 0);
 	REQUIRE(unread.size() == 1);
 	CHECK(unread.front().kind == "mentioned");
+
+	// A SECOND mention, after her watch already exists, is not swallowed
+	// either — set_watching only seeds a NEW row, so her original
+	// (already-earlier) mark stands untouched, and this exercises the same
+	// label through the "already watching" path rather than the "brand new
+	// watch" path above.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+	REQUIRE(db.post_comment(id, 7, "@Alice Nguyen, following up", roster) != 0);
+
+	const auto after = db.unread_for(99, 0);
+	REQUIRE(after.size() == 2);
+	CHECK(after[0].kind == "mentioned"); // newest first
+	CHECK(after[1].kind == "mentioned");
 }
 
 TEST_CASE("task edits and moves are notified too", "[notifications]")

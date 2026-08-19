@@ -255,7 +255,19 @@ namespace tasks
 		// Re-engagement: the member's own comment, or being mentioned. Both
 		// are deliberate, so both overturn a stored false — unlike
 		// consider_auto_watch, which never does.
-		void engage_watch(long long user_id, long long task_id);
+		//
+		// `seed_at`, when given, is the instant the read-mark watermark
+		// carries if this call creates a brand new watching=true row —
+		// std::nullopt (the default) means "now", matching set_watching's
+		// own seeding. post_comment uses this for a mention: the mentioned
+		// member's watch is seeded a second before the mentioning comment's
+		// own created_at, so that comment is the first thing they see
+		// rather than something a fresh "now" seed would swallow. A flip of
+		// an EXISTING row never seeds regardless of this parameter — see
+		// set_watching.
+		void engage_watch(long long                    user_id,
+		                  long long                    task_id,
+		                  std::optional<Wt::WDateTime> seed_at = std::nullopt);
 
 		// Ordinary activity (task creation, being assigned). Respects BOTH
 		// the member's preference and a stored false; never overturns an
@@ -378,6 +390,20 @@ namespace tasks
 		// watchers_of(task_id) is the inverse lookup — a different key, not
 		// a duplicate of this one. For mark_all_read.
 		std::vector<long long> watched_task_ids(long long user_id);
+
+		// What set_watching and engage_watch both actually do — opens its
+		// OWN transaction, same as set_watching does today; NOT one of the
+		// "_locked" helpers above, which assume the caller already holds
+		// one. `seed_at` is the mark's timestamp when this call creates a
+		// brand new watching=true row; std::nullopt means "now".
+		// set_watching always passes std::nullopt — its public signature
+		// carries no such parameter — and engage_watch forwards its own.
+		// Flipping an EXISTING row, or setting false, never seeds
+		// regardless of `seed_at`.
+		void set_watching_seeded(long long                    user_id,
+		                         long long                    task_id,
+		                         bool                          watching,
+		                         std::optional<Wt::WDateTime> seed_at);
 	};
 
 	// Deletes every task_assignee row for this user, as raw SQL against

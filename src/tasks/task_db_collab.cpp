@@ -95,7 +95,11 @@ namespace tasks
 		comment->author_id  = author_id;
 		comment->body       = body;
 		comment->created_at = Wt::WDateTime::currentDateTime();
-		auto added          = m_dbo.add(std::move(comment));
+		// Captured before the move below, for the mention seeding after
+		// commit — reading a field off `comment` once it has been moved
+		// from would be wrong regardless of whether it happens to work.
+		const Wt::WDateTime comment_created_at = comment->created_at;
+		auto added                             = m_dbo.add(std::move(comment));
 		m_dbo.flush();
 		const long long id = added.id();
 
@@ -125,10 +129,20 @@ namespace tasks
 		// nothing.
 		//
 		// After the commit, because engage_watch opens its own transaction.
+		//
+		// The author's own call stays on the default ("now") — they are
+		// excluded from their own comment by unread_for's actor guard
+		// regardless, so back-dating their mark would only risk surfacing
+		// history they never asked for. A mentioned member's call is
+		// seeded a second before THIS comment's own created_at: given
+		// second-resolution WDateTime and the inclusive `<=` an unread
+		// mark is compared with, `-1s` is what guarantees the mentioning
+		// comment itself is not swallowed by its own seed — it is the
+		// whole reason the mention pulled them in.
 		engage_watch(author_id, task_id);
 		for(const long long user_id: mentioned)
 		{
-			engage_watch(user_id, task_id);
+			engage_watch(user_id, task_id, comment_created_at.addSecs(-1));
 		}
 		return id;
 	}
@@ -272,7 +286,25 @@ namespace tasks
 	{
 		// An EXPLICIT act. `false` stores the negative rather than deleting
 		// the row, which is what makes an opt-out survive the next
-		// auto-watch trigger. See task_watch_record's comment.
+		// auto-watch trigger. See task_watch_record's comment. No custom
+		// seed for a plain set_watching — "now" is the honest answer for
+		// "when did this member start watching."
+		set_watching_seeded(user_id, task_id, watching, std::nullopt);
+	}
+
+	void task_db::engage_watch(long long user_id, long long task_id,
+	                           std::optional<Wt::WDateTime> seed_at)
+	{
+		// Re-engagement: the member commented themselves, or someone
+		// mentioned them. Both are deliberate, so both overturn a stored
+		// false — a mention that could not reach an unwatched member would
+		// be a control that silently does nothing.
+		set_watching_seeded(user_id, task_id, true, seed_at);
+	}
+
+	void task_db::set_watching_seeded(long long user_id, long long task_id, bool watching,
+	                                  std::optional<Wt::WDateTime> seed_at)
+	{
 		Wt::Dbo::Transaction t{m_dbo};
 		auto row = m_dbo.find<task_watch_record>()
 		             .where("user_id = ? and task_id = ?")
@@ -303,23 +335,23 @@ namespace tasks
 				// genuinely NEW row seeds one: flipping an existing row
 				// (re-watching, or watching -> false) must not disturb
 				// whatever watermark already exists for it.
+				//
+				// `seed_at` lets a caller back-date the mark by a small,
+				// deliberate amount instead of taking "now" — post_comment
+				// uses this for a mention, so the very comment that pulled
+				// someone in is the first thing they see rather than
+				// something a fresh "now" seed would swallow. It is NOT a
+				// general escape hatch for the backlog problem: a mention
+				// still starts the watcher at the mention's own moment, one
+				// second earlier — not at the task's birth.
 				auto mark          = std::make_unique<task_read_mark_record>();
 				mark->user_id      = user_id;
 				mark->task_id      = task_id;
-				mark->last_read_at = Wt::WDateTime::currentDateTime();
+				mark->last_read_at = seed_at.value_or(Wt::WDateTime::currentDateTime());
 				m_dbo.add(std::move(mark));
 			}
 		}
 		t.commit();
-	}
-
-	void task_db::engage_watch(long long user_id, long long task_id)
-	{
-		// Re-engagement: the member commented themselves, or someone
-		// mentioned them. Both are deliberate, so both overturn a stored
-		// false — a mention that could not reach an unwatched member would
-		// be a control that silently does nothing.
-		set_watching(user_id, task_id, true);
 	}
 
 	void task_db::consider_auto_watch(long long user_id, long long task_id, bool on_create)
