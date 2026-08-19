@@ -13,6 +13,7 @@ namespace tasks
 	{
 		board,
 		timeline,
+		notifications,
 		settings,
 	};
 
@@ -28,9 +29,14 @@ namespace tasks
 		bool             requires_manage;
 	};
 
-	inline constexpr std::array<screen_info, 3> tasks_screens{{
+	inline constexpr std::array<screen_info, 4> tasks_screens{{
 	  {screen::board, "/tasks", "Board", false},
 	  {screen::timeline, "/tasks/timeline", "Timeline", false},
+	  // requires_manage is false: every board user has notifications. The
+	  // sub-nav link carries the unread count as real text, added by
+	  // tasks_shell.cpp, because a bare numeric badge says nothing to a
+	  // screen reader.
+	  {screen::notifications, "/tasks/notifications", "Notifications", false},
 	  {screen::settings, "/tasks/settings", "Settings", true},
 	}};
 

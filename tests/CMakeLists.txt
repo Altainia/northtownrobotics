@@ -1051,6 +1051,30 @@ target_include_directories(test_timeline_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_timeline_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_timeline_view)
 
+# test_notifications_view — the /tasks/notifications screen: newest-first
+# ordering (unread_for's own contract), the empty-state sentence, Mark all
+# as read, each row's real <a> anchor to /tasks/<id>, and every notification
+# kind rendered as a sentence rather than its raw stored token.
+#
+# auth/user_db.cpp and auth/password_rules.cpp (plus OpenSSL::Crypto) are
+# linked for the same reason test_comment_thread's own stanza gives:
+# notifications_view takes an auth::user_db& to resolve an actor id to a
+# display name (and to "a removed member" when it does not resolve), and
+# without a REAL user_db behind it that branch is never actually exercised.
+add_executable(test_notifications_view test_notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_notifications_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_notifications_view PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_notifications_view)
+
 # test_tasks_shell — render_tasks_screen's routing (Task 8b, closing a gap:
 # tasks_shell.cpp had zero coverage) and the settings screen's own
 # capability gate. Needs a real render_context, so this links admin_test_fixture.hpp's
@@ -1074,6 +1098,8 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
+  # Task 10: the fourth screen, /tasks/notifications.
+  ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp

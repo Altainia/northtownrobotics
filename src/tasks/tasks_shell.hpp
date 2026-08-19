@@ -2,6 +2,7 @@
 
 #include <Wt/WContainerWidget.h>
 
+#include <cstddef>
 #include <memory>
 #include <string>
 
@@ -19,7 +20,13 @@ namespace tasks
 	class tasks_shell: public Wt::WContainerWidget
 	{
 	public:
-		tasks_shell(screen active, const std::string& title, bool can_manage);
+		// unread_notifications feeds only the Notifications sub-nav link's
+		// own text ("Notifications (3 unread)") — real text, never a bare
+		// numeral or a styled dot, so a screen reader announces something.
+		// Callers that do not care what it says for other screens still
+		// have to pass the real count, because this constructor builds the
+		// WHOLE sub-nav, including that link, every time.
+		tasks_shell(screen active, const std::string& title, bool can_manage, std::size_t unread_notifications);
 
 		Wt::WContainerWidget* body() { return m_body; }
 

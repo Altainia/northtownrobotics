@@ -13,6 +13,9 @@ TEST_CASE("named screens resolve exactly")
 	REQUIRE(tasks::find_screen("/tasks/timeline") != nullptr);
 	CHECK(tasks::find_screen("/tasks/timeline")->id == tasks::screen::timeline);
 
+	REQUIRE(tasks::find_screen("/tasks/notifications") != nullptr);
+	CHECK(tasks::find_screen("/tasks/notifications")->id == tasks::screen::notifications);
+
 	REQUIRE(tasks::find_screen("/tasks/settings") != nullptr);
 	CHECK(tasks::find_screen("/tasks/settings")->id == tasks::screen::settings);
 }
@@ -35,6 +38,9 @@ TEST_CASE("a non-numeric or malformed segment is not a task id")
 	// Each of these must be rejected, not coerced. Coercion would route
 	// /tasks/settings-oops to task 0 and render an editor for nothing.
 	CHECK(tasks::task_id_from_path("/tasks/settings") == 0);
+	// A named screen resolves before the numeric id; the non-numeric
+	// segment must still be rejected, not coerced.
+	CHECK(tasks::task_id_from_path("/tasks/notifications") == 0);
 	CHECK(tasks::task_id_from_path("/tasks/42x") == 0);
 	CHECK(tasks::task_id_from_path("/tasks/-1") == 0);
 	CHECK(tasks::task_id_from_path("/tasks/0") == 0);

@@ -3,8 +3,10 @@
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "admin_test_fixture.hpp"
 #include "auth/role.hpp"
@@ -53,6 +55,50 @@ TEST_CASE("the timeline screen resolves at /tasks/timeline")
 
 	const auto widget = tasks::render_tasks_screen("/tasks/timeline", fx.context());
 	CHECK(widget != nullptr);
+}
+
+TEST_CASE("the notifications screen resolves at /tasks/notifications")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-notifications"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/notifications", fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("You have no unread notifications.") != std::string::npos);
+}
+
+TEST_CASE("the sub-nav carries the unread count as real text")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-notifications-count"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Chassis mount";
+	fields.status = tasks::status::todo;
+	const auto id = fx.tasks_store.create_task(fields, 7);
+	fx.tasks_store.set_watching(1, id, true);
+	// WDateTime is second resolution — set_watching seeds a mark at "now",
+	// and a comment landing in the SAME second would be indistinguishable
+	// from history that predates it (test_task_notifications.cpp's own
+	// comment on this explains it in full).
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+	REQUIRE(fx.tasks_store.post_comment(id, 7, "starting on this", {}) != 0);
+
+	const auto widget = tasks::render_tasks_screen("/tasks", fx.context());
+	REQUIRE(widget != nullptr);
+	// Real text, not a bare numeral and not a styled dot: a screen reader
+	// must announce something a numeral alone cannot say.
+	CHECK(render(*widget).find("Notifications (1 unread)") != std::string::npos);
 }
 
 TEST_CASE("the settings screen resolves for a viewer who holds manage_tasks")
