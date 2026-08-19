@@ -2,7 +2,9 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WWidget.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,7 +15,16 @@
 class site_shell: public Wt::WContainerWidget
 {
 public:
-	explicit site_shell(std::vector<nav_item> items);
+	// An already-built widget placed in the header, or nullptr.
+	//
+	// Deliberately opaque: site_shell renders every page on this site,
+	// including public ones, and giving it a session and a task_db would put
+	// a tasks query on the home page and the contact form. northtown_app
+	// knows the session and decides whether to construct anything; the shell
+	// only finds a place for it. The default keeps every existing
+	// construction site — test_nav_model and every page test — compiling
+	// unchanged.
+	explicit site_shell(std::vector<nav_item> items, std::unique_ptr<Wt::WWidget> header_extra = nullptr);
 
 	// The <main> landmark. Page controllers add their sections here.
 	Wt::WContainerWidget* content()

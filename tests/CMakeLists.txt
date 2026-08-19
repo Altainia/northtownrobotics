@@ -1075,6 +1075,30 @@ target_link_libraries(test_notifications_view PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_notifications_view)
 
+# test_notification_badge — Task 11's header control: the accessible name
+# carrying the unread count as words, the disclosure (collapsed until
+# pressed, aria-expanded tracking, Escape closing the panel and restoring
+# focus to the button — the one failure axe cannot see), the five-item newest
+# -first cap, the zero-unread wording, and the session_wants_notification_
+# badge guard northtown_app calls before ever constructing this widget.
+#
+# Same source and link list as test_notifications_view above: auth/user_db.cpp
+# and auth/password_rules.cpp (plus OpenSSL::Crypto) so find_user_by_id and
+# the "a removed member" fallback are exercised through a REAL user_db.
+add_executable(test_notification_badge test_notification_badge.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/notification_badge.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_notification_badge PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_notification_badge PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_notification_badge)
+
 # test_tasks_shell — render_tasks_screen's routing (Task 8b, closing a gap:
 # tasks_shell.cpp had zero coverage) and the settings screen's own
 # capability gate. Needs a real render_context, so this links admin_test_fixture.hpp's

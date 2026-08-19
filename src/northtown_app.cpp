@@ -10,6 +10,7 @@
 #include "pages/not_found_page.hpp"
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
+#include "tasks/notification_badge.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 #include "widgets/nav_model.hpp"
@@ -94,7 +95,21 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		}
 	}
 
-	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)));
+	// Built here, never inside site_shell: site_shell renders every page on
+	// this site, including public ones, and giving IT a session and a
+	// task_db would put a tasks query on the home page and the contact form.
+	// session_wants_notification_badge names the exact guard — signed in AND
+	// holding use_task_board — so a test can pin it without a real
+	// WApplication; nullptr for anyone who fails it, including a signed-out
+	// visitor and a parent account (which holds no capabilities at all), and
+	// task_db::unread_count/unread_for are never called for either.
+	std::unique_ptr<Wt::WWidget> header_extra;
+	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
+	{
+		header_extra = std::make_unique<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
+	}
+
+	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)), std::move(header_extra));
 
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
 	handle_path(internalPath());

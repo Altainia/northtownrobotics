@@ -16,7 +16,8 @@ namespace
 	}
 } // namespace
 
-site_shell::site_shell(std::vector<nav_item> items): m_items{std::move(items)}
+site_shell::site_shell(std::vector<nav_item> items, std::unique_ptr<Wt::WWidget> header_extra):
+  m_items{std::move(items)}
 {
 	setStyleClass("site");
 
@@ -61,6 +62,14 @@ site_shell::site_shell(std::vector<nav_item> items): m_items{std::move(items)}
 		auto* const       link = li->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path}, item.label);
 		link->setAttributeValue("data-slug", item.slug);
 		m_links.push_back(link);
+	}
+
+	// Opaque to this class: whatever northtown_app decided to build (a
+	// notification_badge, today) or nothing at all. site_shell neither
+	// knows nor asks what it is — see the constructor's own comment.
+	if(header_extra)
+	{
+		header->addWidget(std::move(header_extra));
 	}
 
 	m_main = add_landmark(this, "main", "site-main");
