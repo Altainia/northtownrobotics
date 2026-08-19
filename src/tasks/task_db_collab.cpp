@@ -290,6 +290,25 @@ namespace tasks
 			fresh->task_id     = task_id;
 			fresh->is_watching = watching;
 			m_dbo.add(std::move(fresh));
+
+			if(watching)
+			{
+				// Seed the watermark in the SAME transaction as the new
+				// watch row, so a watch and its watermark are one atomic
+				// fact. Without this, a member who starts watching a task
+				// that already has history sees the task's ENTIRE past —
+				// every edit, move, archive and comment ever written on
+				// it — as unread on the very next query, because a
+				// missing mark means everything is unread. Only a
+				// genuinely NEW row seeds one: flipping an existing row
+				// (re-watching, or watching -> false) must not disturb
+				// whatever watermark already exists for it.
+				auto mark          = std::make_unique<task_read_mark_record>();
+				mark->user_id      = user_id;
+				mark->task_id      = task_id;
+				mark->last_read_at = Wt::WDateTime::currentDateTime();
+				m_dbo.add(std::move(mark));
+			}
 		}
 		t.commit();
 	}
@@ -388,9 +407,19 @@ namespace tasks
 		                 .where("user_id = ? and is_watching = ?")
 		                 .bind(user_id)
 		                 .bind(true)
+		                 .orderBy("id")
 		                 .resultList();
 
-		std::vector<notification_entry> out;
+		// Paired with the row id that produced it — task_event's own or
+		// task_comment's own — purely as a same-second sort tiebreak within
+		// ONE of those two tables. See the sort below for why an id from
+		// one table is never compared against an id from the other.
+		struct staged_entry
+		{
+			notification_entry entry;
+			long long           source_id{0};
+		};
+		std::vector<staged_entry> out;
 
 		for(const auto& watch: watched)
 		{
@@ -424,19 +453,6 @@ namespace tasks
 			                .resultList();
 			for(const auto& event: events)
 			{
-				if(event->event_type == "created")
-				{
-					// Excluded, not merely skippable-by-mark: a watcher who
-					// joins after creation (the common case — set_watching,
-					// a mention, an assignment) has no read mark yet, so
-					// "missing mark means everything is unread" would
-					// otherwise resurface the task's very existence as an
-					// unread event every time. The task_event row still
-					// exists for the audit trail (events_for); this feed
-					// just does not treat it as something to be notified
-					// about.
-					continue;
-				}
 				if(event->actor_id == user_id)
 				{
 					continue; // never your own actions
@@ -445,8 +461,10 @@ namespace tasks
 				{
 					continue;
 				}
-				out.push_back(notification_entry{task_id, task->title, event->actor_id,
-				                                 event->event_type, event->occurred_at});
+				out.push_back(staged_entry{notification_entry{task_id, task->title,
+				                                              event->actor_id, event->event_type,
+				                                              event->occurred_at},
+				                           event.id()});
 			}
 
 			auto comments = m_dbo.find<task_comment_record>()
@@ -472,31 +490,48 @@ namespace tasks
 				                 .bind(comment.id())
 				                 .bind(user_id)
 				                 .resultValue();
-				out.push_back(notification_entry{task_id, task->title, comment->author_id,
-				                                 mention ? "mentioned" : "commented",
-				                                 comment->created_at});
+				out.push_back(staged_entry{notification_entry{task_id, task->title,
+				                                              comment->author_id,
+				                                              mention ? "mentioned" : "commented",
+				                                              comment->created_at},
+				                           comment.id()});
 			}
 		}
 		t.commit();
 
-		// `out` was built in ascending id order within each task (oldest
-		// first — see the events/comments queries above), so reversing
-		// first and then sorting STABLY by descending occurred_at means a
-		// same-second tie keeps its reversed (newest-inserted-first) order
-		// instead of an unspecified one — see "task edits and moves are
-		// notified too", where an edit and a move in the same second must
-		// still show the move first.
-		std::reverse(out.begin(), out.end());
-		std::stable_sort(out.begin(), out.end(),
-		                 [](const notification_entry& a, const notification_entry& b) {
-			                 return a.occurred_at > b.occurred_at; // newest first
-		                 });
+		// Newest first by second. WDateTime here is second resolution (see
+		// the sleep in tests/test_task_notifications.cpp), so two rows
+		// landing in the same second is common and occurred_at alone
+		// cannot order them. Where that happens the tiebreak is source_id
+		// — task_event's own auto-increment id, or task_comment's — which
+		// IS a true "which came first" within a single table. It is NOT
+		// meaningful between the two: task_event and task_comment keep
+		// separate id sequences, so a same-second event-versus-comment tie
+		// sorts by comparing two unrelated counters. That ordering is
+		// therefore arbitrary (though deterministic for a given database
+		// state) — accepted rather than fixed, because no column spans
+		// both tables to arbitrate it honestly.
+		std::sort(out.begin(), out.end(),
+		          [](const staged_entry& a, const staged_entry& b) {
+			          if(a.entry.occurred_at != b.entry.occurred_at)
+			          {
+				          return a.entry.occurred_at > b.entry.occurred_at;
+			          }
+			          return a.source_id > b.source_id;
+		          });
 
 		if(limit != 0 && out.size() > limit)
 		{
 			out.resize(limit);
 		}
-		return out;
+
+		std::vector<notification_entry> result;
+		result.reserve(out.size());
+		for(auto& staged: out)
+		{
+			result.push_back(std::move(staged.entry));
+		}
+		return result;
 	}
 
 	std::size_t task_db::unread_count(long long user_id)

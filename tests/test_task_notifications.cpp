@@ -20,6 +20,36 @@ TEST_CASE("you are not notified about a task you do not watch", "[notifications]
 	CHECK(db.unread_for(99, 0).empty());
 }
 
+TEST_CASE("a missing read mark means everything on the task is unread", "[notifications]")
+{
+	// set_watching (task_db_collab.cpp) seeds a mark only when it creates a
+	// BRAND NEW watching=true row — so every other test's watchers, having
+	// gone straight from "never watched" to "watching", always have one,
+	// and cannot exercise this fallback. A row that starts out explicitly
+	// unwatched (a "mute" on a task never engaged with) and only later
+	// flips to true is a FLIP of an existing row, which set_watching
+	// deliberately does not reseed — leaving is_watching = true with no
+	// mark ever, reachable through nothing but the ordinary public calls
+	// below. "Missing mark means everything unread," not silently nothing,
+	// still has to hold for it.
+	temp_db        file{"tasks-notify-no-mark"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
+	REQUIRE(db.post_comment(id, 7, "already here before you arrived", {}) != 0);
+
+	db.set_watching(99, id, false); // new row, explicitly unwatched — no seed
+	db.set_watching(99, id, true);  // flips the existing row — still no seed
+
+	// Both the "created" event and the comment predate 99 ever watching —
+	// with no mark to bound the query, a genuinely missing mark surfaces
+	// the task's ENTIRE prior history, "created" included. That flood is
+	// exactly what Finding 1's seeded mark exists to prevent for the
+	// ordinary case (a new watch); this test deliberately reaches the case
+	// it does not cover.
+	CHECK(db.unread_count(99) == 2);
+}
+
 TEST_CASE("a watcher is notified about someone else's comment", "[notifications]")
 {
 	temp_db        file{"tasks-notify-comment"};
@@ -27,6 +57,12 @@ TEST_CASE("a watcher is notified about someone else's comment", "[notifications]
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
 	db.set_watching(99, id, true);
+
+	// set_watching seeds a read mark at "now" (task_db_collab.cpp), and
+	// WDateTime here is second resolution — a comment landing in the SAME
+	// second as the seed would be indistinguishable from history that
+	// predates it, and wrongly excluded.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	REQUIRE(db.post_comment(id, 7, "bolt pattern looks off", {}) != 0);
 
 	const auto unread = db.unread_for(99, 0);
@@ -43,12 +79,32 @@ TEST_CASE("you are never notified about your own actions", "[notifications]")
 	tasks::task_db db{file.path()};
 
 	// 7 creates it, so 7 watches it — and must still hear nothing about
-	// their own comment.
+	// their own comment. This first comment lands too close to 7's own
+	// auto-seeded mark (task_db_collab.cpp's set_watching, called from
+	// create_task's on-create auto-watch) to prove anything on its own:
+	// even with the actor guard deleted, it would still be silenced by
+	// mark timing alone, same as "created" is. It is here as a sanity
+	// check, not as the guard's proof.
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
 	REQUIRE(db.watch_for(7, id).watching());
 	REQUIRE(db.post_comment(id, 7, "note to self", {}) != 0);
-
 	CHECK(db.unread_count(7) == 0);
+
+	// Past 7's own seeded mark's second, a self-triggered comment AND a
+	// self-triggered event each have nothing left to hide behind — proving
+	// the two actor guards (task_db_collab.cpp's `comment->author_id ==
+	// user_id` and `event->actor_id == user_id`) are independently
+	// load-bearing, not merely redundant with mark timing.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+
+	REQUIRE(db.post_comment(id, 7, "another note to self", {}) != 0);
+	CHECK(db.unread_count(7) == 0); // the comment guard
+
+	const auto           loaded = db.find_task(id);
+	tasks::update_fields fields;
+	fields.title = "Chassis mount v2";
+	REQUIRE(db.update_task(id, fields, loaded->version, 7).has_value());
+	CHECK(db.unread_count(7) == 0); // the event guard
 }
 
 TEST_CASE("a mention is labelled as one", "[notifications]")
@@ -60,8 +116,23 @@ TEST_CASE("a mention is labelled as one", "[notifications]")
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
 	REQUIRE(db.post_comment(id, 7, "@Alice Nguyen can you check", roster) != 0);
 
-	// The mention watched her (Task 7), so no set_watching is needed here —
-	// that is the point of the sticky rule, and this asserts it end to end.
+	// The mention watched her (Task 7) via engage_watch, which runs AFTER
+	// the comment's own transaction commits (task_db_collab.cpp's
+	// post_comment). set_watching seeds her read mark at that later
+	// moment, so the very comment that engaged her watch is, by
+	// construction, at-or-before her own watermark — the same structural
+	// gap as "assigned at creation": whatever act creates a watch always
+	// predates that watch's seed. Deliberately not fixed here — set_watching
+	// is the one, uniform seeding point for every caller.
+	CHECK(db.unread_for(99, 0).empty());
+
+	// A SECOND mention, after her watch already exists, is not swallowed —
+	// set_watching only seeds a NEW row, so her original mark stands, and
+	// this is where "mentioned" (as opposed to "commented") is actually
+	// exercised end to end.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+	REQUIRE(db.post_comment(id, 7, "@Alice Nguyen, following up", roster) != 0);
+
 	const auto unread = db.unread_for(99, 0);
 	REQUIRE(unread.size() == 1);
 	CHECK(unread.front().kind == "mentioned");
@@ -74,6 +145,10 @@ TEST_CASE("task edits and moves are notified too", "[notifications]")
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
 	db.set_watching(99, id, true);
+
+	// Past the seeded mark's second before anything happens — see the
+	// comment in "a watcher is notified about someone else's comment".
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 
 	const auto loaded = db.find_task(id);
 	tasks::update_fields fields;
@@ -99,6 +174,10 @@ TEST_CASE("marking a task read clears it and nothing else", "[notifications]")
 	const auto second = db.create_task(minimal_task("Intake"), 7);
 	db.set_watching(99, first, true);
 	db.set_watching(99, second, true);
+
+	// Past both seeded marks' second before either comment — see the
+	// comment in "a watcher is notified about someone else's comment".
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	REQUIRE(db.post_comment(first, 7, "one", {}) != 0);
 	REQUIRE(db.post_comment(second, 7, "two", {}) != 0);
 	REQUIRE(db.unread_count(99) == 2);
@@ -154,6 +233,10 @@ TEST_CASE("an explicit unwatch silences a task", "[notifications]")
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
 	db.set_watching(99, id, true);
+
+	// Past the seeded mark's second before the comment — see the comment
+	// in "a watcher is notified about someone else's comment".
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	REQUIRE(db.post_comment(id, 7, "one", {}) != 0);
 	REQUIRE(db.unread_count(99) == 1);
 
@@ -169,6 +252,10 @@ TEST_CASE("the limit caps the list but not the count", "[notifications]")
 
 	const auto id = db.create_task(minimal_task("Chassis mount"), 7);
 	db.set_watching(99, id, true);
+
+	// Past the seeded mark's second before any comment — see the comment
+	// in "a watcher is notified about someone else's comment".
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	for(int i = 0; i < 5; ++i)
 	{
 		REQUIRE(db.post_comment(id, 7, "comment " + std::to_string(i), {}) != 0);
