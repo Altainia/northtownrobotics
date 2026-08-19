@@ -66,6 +66,23 @@ target_include_directories(test_nav_model PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_nav_model PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_nav_model)
 
+# test_site_shell — Task 11's header_extra seam: a non-null widget lands
+# inside the <header> landmark, opaque to site_shell itself, and the
+# defaulted-nullptr case (every other construction site in the tree) still
+# renders exactly what it rendered before that parameter existed.
+#
+# BUILD_VERSION is defined here the same way the top-level CMakeLists.txt
+# defines it for the `northtown` target itself: site_shell.cpp's own
+# require("/js/nav.js?v=" BUILD_VERSION) call needs the macro at compile
+# time, and no test target links it today, so nothing else in this file
+# already supplies it.
+add_executable(test_site_shell test_site_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp)
+target_include_directories(test_site_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_site_shell PRIVATE BUILD_VERSION="test")
+target_link_libraries(test_site_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
+catch_discover_tests(test_site_shell)
+
 # contrast_css — verifies the compiled stylesheet's declared pairs meet WCAG AA.
 # Independent of the SCSS-time check: ensure-contrast() returns a best-effort
 # color when even black or white cannot reach the target, and this catches that.

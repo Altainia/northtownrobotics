@@ -78,11 +78,45 @@ namespace tasks
 		});
 	}
 
-	void notification_badge::close_panel()
+	void notification_badge::collapse()
 	{
 		m_panel->hide();
 		m_toggle->setAttributeValue("aria-expanded", "false");
+	}
+
+	void notification_badge::close_panel()
+	{
+		collapse();
 		m_toggle->setFocus(true);
+	}
+
+	void notification_badge::refresh()
+	{
+		// Collapses the panel rather than rebuilding it open — via collapse(),
+		// NOT close_panel(): close_panel()'s setFocus(true) is right for
+		// Escape, where the member's focus is known to be on the panel they
+		// are dismissing, but wrong here. handle_path calls refresh() on
+		// EVERY internal path change, including plain navigation to an
+		// unrelated page that never touched this badge at all, and yanking
+		// focus onto the toggle button on every such navigation would be a
+		// worse bug than the staleness this method fixes. Rebuilding the
+		// panel in place while it stayed open would carry its own focus
+		// hazard anyway: build_panel() below clears and repopulates the
+		// panel's own children, so a row the member had focused inside it
+		// would be destroyed out from under them mid-navigation. Collapsing
+		// first keeps aria-expanded and the hidden panel consistent with
+		// each other without touching focus at all.
+		collapse();
+
+		// unread_count, not a cheaper cached count: see the constructor's
+		// own comment — the badge total and the panel's list must never
+		// disagree, and that is only true if both come from task_db fresh,
+		// every time.
+		const auto count = m_db.unread_count(m_viewer_id);
+		m_toggle->setText(accessible_name(count));
+
+		m_panel->clear();
+		build_panel();
 	}
 
 	std::string notification_badge::resolve_name(long long actor_id) const

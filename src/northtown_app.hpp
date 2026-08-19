@@ -16,6 +16,11 @@
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
 
+namespace tasks
+{
+	class notification_badge;
+}
+
 class northtown_app: public Wt::WApplication
 {
 public:
@@ -46,6 +51,13 @@ private:
 	auth::session_data                  m_session;
 	std::string                         m_source_ip;
 	site_shell*                         m_shell{nullptr};
+	// Non-owning: site_shell owns it once handed over. Kept here, not
+	// discoverable through m_shell, so handle_path can call refresh() on it
+	// every internal path change without teaching site_shell anything about
+	// what the opaque header_extra it was given actually is. nullptr for a
+	// session that session_wants_notification_badge rejected; handle_path's
+	// call is then a no-op guarded on this being non-null.
+	tasks::notification_badge*          m_notification_badge{nullptr};
 	// The raw token from this browser's cookie, kept so sign-out can delete
 	// the matching row rather than only clearing the browser's copy.
 	std::string                         m_session_token;

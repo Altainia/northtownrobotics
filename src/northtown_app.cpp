@@ -106,7 +106,14 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	std::unique_ptr<Wt::WWidget> header_extra;
 	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
 	{
-		header_extra = std::make_unique<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
+		// Built, then the raw pointer kept in m_notification_badge BEFORE the
+		// unique_ptr is moved into site_shell below — site_shell takes
+		// ownership from here on, but handle_path still needs a way to reach
+		// this specific widget on every internal path change without
+		// site_shell ever knowing what it is holding.
+		auto badge = std::make_unique<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
+		m_notification_badge = badge.get();
+		header_extra         = std::move(badge);
 	}
 
 	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)), std::move(header_extra));
@@ -117,6 +124,17 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 
 void northtown_app::handle_path(const std::string& path)
 {
+	// Keeps the header's unread count and panel current across a session
+	// that lives through many internal path changes without a reload — see
+	// notification_badge.hpp's class comment for why this is a per-request
+	// refresh rather than something the widget only ever computes once.
+	// nullptr, silently, for a viewer session_wants_notification_badge
+	// rejected — no widget, so nothing to refresh, and no extra query.
+	if(m_notification_badge)
+	{
+		m_notification_badge->refresh();
+	}
+
 	m_shell->content()->clear();
 
 	if(try_claim_path(path))

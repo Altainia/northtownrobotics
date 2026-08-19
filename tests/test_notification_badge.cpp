@@ -249,6 +249,62 @@ TEST_CASE("with nothing unread the button still renders and says so", "[badge]")
 	CHECK(render(badge).find("You have no unread notifications.") != std::string::npos);
 }
 
+TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses an open panel", "[badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-refresh"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "status update", {}) != 0);
+	REQUIRE(db.unread_count(99) == 1);
+
+	tasks::notification_badge badge{db, 99, users};
+
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
+	REQUIRE(toggle != nullptr);
+	REQUIRE(panel != nullptr);
+	CHECK(toggle->text().toUTF8() == "Notifications, 1 unread");
+
+	// Open it, exactly as a member would to read the one unread row.
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE_FALSE(panel->isHidden());
+	REQUIRE(render(badge).find("Chassis mount") != std::string::npos);
+
+	// Mark it read the way notifications_view.cpp's own Mark-all-read button
+	// does — straight to the database — on this SAME task_db but standing in
+	// for a separate view/request that wrote through it, then call refresh()
+	// the way northtown_app::handle_path does on every internal path change.
+	db.mark_all_read(99);
+	REQUIRE(db.unread_count(99) == 0);
+	badge.refresh();
+
+	// The accessible name reflects the new total...
+	CHECK(toggle->text().toUTF8() == "Notifications, no unread notifications");
+	// ...and the panel was collapsed, not left open with stale rows: this
+	// task's deliberate choice (see notification_badge.cpp's refresh()
+	// comment) is that a route change collapses rather than silently
+	// rebuilding an open panel in place.
+	CHECK(panel->isHidden());
+	CHECK(toggle->attributeValue("aria-expanded") == "false");
+
+	// Its contents, once reopened, are the fresh empty state — not the
+	// stale row a rebuild-in-place would have left behind.
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	const auto html = render(badge);
+	CHECK(html.find("You have no unread notifications.") != std::string::npos);
+	CHECK(html.find("Chassis mount") == std::string::npos);
+}
+
 TEST_CASE("a viewer without use_task_board gets no badge at all", "[badge]")
 {
 	// Asserted at northtown_app's own decision point, not inside the widget

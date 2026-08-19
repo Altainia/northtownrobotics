@@ -33,10 +33,24 @@ namespace tasks
 	// use-after-return Critical earlier in this project. northtown_app hands
 	// this its own long-lived m_users, exactly as tasks_shell.cpp does for
 	// notifications_view and comment_thread.
+	//
+	// northtown_app calls refresh() once per internal path change (from
+	// handle_path, which already runs on every one) — this widget is built
+	// once per browser session but that session persists across many page
+	// views, and a member who marks their notifications read on
+	// /tasks/notifications must not keep seeing yesterday's count in the
+	// header until they hard-reload.
 	class notification_badge: public Wt::WContainerWidget
 	{
 	public:
 		notification_badge(task_db& db, long long viewer_id, auth::user_db& users);
+
+		// Recomputes the unread count and the panel's contents from
+		// task_db, and collapses the panel if it was open — WITHOUT moving
+		// focus (unlike Escape's close_panel()). See the .cpp's comment on
+		// refresh() for why collapsing without stealing focus is the
+		// deliberate choice.
+		void refresh();
 
 	private:
 		task_db&       m_db;
@@ -46,13 +60,19 @@ namespace tasks
 		Wt::WPushButton*      m_toggle{nullptr};
 		Wt::WContainerWidget* m_panel{nullptr};
 
-		// Newest-first, capped at five: task_db::unread_for(viewer, 5). Built
-		// once at construction — this widget's whole lifetime is one render,
-		// like every other tasks screen.
+		// Newest-first, capped at five: task_db::unread_for(viewer, 5). Called
+		// from the constructor and again from refresh() — this widget's
+		// children are torn down and repopulated exactly the way
+		// notifications_view.cpp's own rebuild() is, not built once and left
+		// alone.
 		void build_panel();
 
-		// The Escape handler: hides the panel, sets aria-expanded="false",
-		// and returns focus to m_toggle.
+		// Hides the panel and sets aria-expanded="false", without touching
+		// focus. The shared half of close_panel() (Escape: also moves focus)
+		// and refresh() (navigation: must NOT move focus).
+		void collapse();
+
+		// The Escape handler: collapse(), then returns focus to m_toggle.
 		void close_panel();
 
 		// "a removed member" for an actor id that no longer resolves,
