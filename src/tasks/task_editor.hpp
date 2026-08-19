@@ -35,6 +35,12 @@ namespace tasks
 	// under ASAN. tasks_shell.cpp passes ctx.users itself, the long-lived
 	// object render_context only refers to, exactly as history_view.cpp's
 	// history_screen holds its own auth::user_db& member.
+	//
+	// Task 9 mounts comment_thread as this widget's own last child, built
+	// from exactly the six members already held here — task_db&,
+	// permissions, capabilities, viewer id, and auth::user_db& all pass
+	// straight through, so tasks_shell.cpp does not need its own second
+	// mount call or its own second dangling-reference hazard to get right.
 	class task_editor: public Wt::WContainerWidget
 	{
 	public:
@@ -73,6 +79,13 @@ namespace tasks
 		// offered a control cannot be checked or unchecked.
 		bool        assignee_checked_for_test(long long user_id) const;
 		void        set_assignee_checked_for_test(long long user_id, bool value);
+		// The Watch toggle's current state, read from the database directly
+		// (task_db::watch_for), never from the button's own label — the
+		// label is a rendering of that state, not a second source of truth.
+		bool        watching_for_test() const;
+		// Presses the Watch/Unwatch button exactly as toggle_watch() itself
+		// does, for a test with no running event loop to click through.
+		void        press_watch_for_test();
 
 	private:
 		task_db&             m_db;
@@ -126,6 +139,13 @@ namespace tasks
 		std::vector<long long> m_loaded_assignee_ids;
 
 		Wt::WText*             m_heading{nullptr};
+		// The Watch/Unwatch toggle. Its label and aria-pressed follow
+		// task_db::watch_for(m_viewer_id, m_task_id) — read fresh from the
+		// database every time update_watch_button() runs (construction, and
+		// after a press), never cached: a watch this editor itself did not
+		// flip (post_comment's own re-engagement, on the comment_thread
+		// mounted alongside it) must not be contradicted by a stale label.
+		Wt::WPushButton*       m_watch{nullptr};
 		Wt::WText*             m_summary{nullptr};
 		Wt::WText*             m_live{nullptr};
 		// The CommonMark preview. TextFormat::XHTML, set immediately before
@@ -177,6 +197,13 @@ namespace tasks
 		void save();
 		void update_preview();
 		void rebuild_history();
+		// Presses the toggle: reads the CURRENT watch_for() state fresh (not
+		// any state cached from construction), writes the opposite through
+		// set_watching — the explicit path, which stores a `false` rather
+		// than deleting the row, so an opt-out survives the next auto-watch
+		// trigger — then refreshes the button's own label.
+		void toggle_watch();
+		void update_watch_button();
 		void build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded);
 		// `now` is the row as it stands after a refused save — nullopt only
 		// if the task itself is gone, which task_db never actually produces

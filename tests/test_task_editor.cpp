@@ -554,3 +554,34 @@ TEST_CASE("an empty date is accepted as 'no date', not a parse failure")
 	CHECK_FALSE(db.find_task(id)->start_date.isValid());
 	CHECK(editor.summary_text().empty());
 }
+
+TEST_CASE("the Watch toggle reflects watch_for and flips it on press, via the explicit path")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-watch"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	// The creator is auto-watched on create (task_db.cpp's
+	// consider_auto_watch, respecting the default watch_on_create
+	// preference) — so this editor's own viewer starts out watching
+	// without this test ever calling set_watching itself.
+	const auto id = db.create_task(minimal_task("Wire the drivetrain"), 7);
+
+	tasks::task_editor editor{db, id,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                          auth::capabilities_for(auth::role::student), 7, users};
+
+	CHECK(editor.watching_for_test());
+
+	editor.press_watch_for_test();
+	CHECK_FALSE(editor.watching_for_test());
+	// The EXPLICIT path: a stored false, not a deleted row — see
+	// set_watching's own comment for why that is what makes the opt-out
+	// survive the next auto-watch trigger.
+	CHECK(db.watch_for(7, id).value == tasks::watch_state::kind::explicitly_off);
+
+	editor.press_watch_for_test();
+	CHECK(editor.watching_for_test());
+}

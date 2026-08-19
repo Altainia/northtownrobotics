@@ -59,8 +59,15 @@ namespace tasks
 		e.created_at = row->created_at;
 		e.version    = row.version();
 
-		auto mentions =
-		  m_dbo.find<task_mention_record>().where("comment_id = ?").bind(row.id()).resultList();
+		// orderBy("id"), matching mentioned_in() below: this and that
+		// function are the same lookup at two call sites, and a
+		// multi-mention comment must report mentioned_ids in the same order
+		// from both — comment_thread is about to render this list.
+		auto mentions = m_dbo.find<task_mention_record>()
+		                  .where("comment_id = ?")
+		                  .bind(row.id())
+		                  .orderBy("id")
+		                  .resultList();
 		for(const auto& m: mentions)
 		{
 			e.mentioned_ids.push_back(m->user_id);

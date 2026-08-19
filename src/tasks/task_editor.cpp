@@ -14,6 +14,7 @@
 #include <string>
 
 #include "content/markdown.hpp"
+#include "tasks/comment_thread.hpp"
 
 namespace tasks
 {
@@ -197,6 +198,12 @@ namespace tasks
 		m_heading->setTextFormat(Wt::TextFormat::Plain);
 		m_heading->setText(Wt::WString::fromUTF8(loaded->title));
 
+		m_watch = addNew<Wt::WPushButton>();
+		m_watch->setId("watch-toggle");
+		m_watch->setStyleClass("button");
+		m_watch->clicked().connect(this, &task_editor::toggle_watch);
+		update_watch_button();
+
 		m_summary = add_error_summary(this, "task-editor-summary");
 		m_live    = add_live_region(this);
 
@@ -343,6 +350,12 @@ namespace tasks
 
 		update_preview();
 		rebuild_history();
+
+		// The comment thread, mounted as this widget's own last child —
+		// see the class comment above for why tasks_shell.cpp does not
+		// mount it separately. Every argument passed straight through from
+		// this constructor's own parameters/members, never re-derived.
+		addNew<comment_thread>(m_db, m_task_id, m_permissions, m_viewer_capabilities, m_viewer_id, m_users);
 	}
 
 	void task_editor::build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded)
@@ -471,6 +484,40 @@ namespace tasks
 		{
 			it->second->setChecked(value);
 		}
+	}
+
+	bool task_editor::watching_for_test() const { return m_db.watch_for(m_viewer_id, m_task_id).watching(); }
+
+	void task_editor::press_watch_for_test() { toggle_watch(); }
+
+	void task_editor::toggle_watch()
+	{
+		if(m_watch == nullptr)
+		{
+			// The "This task no longer exists." branch built no controls
+			// at all — see the constructor's early return.
+			return;
+		}
+		const bool currently_watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
+		// The EXPLICIT path: set_watching stores `false` rather than
+		// deleting the row when a watcher opts out, which is what makes the
+		// opt-out survive the next auto-watch trigger (a create or an
+		// assignment). engage_watch's re-engagement path is deliberately
+		// NOT used here — this is a person pressing a button, not a mention
+		// or their own comment.
+		m_db.set_watching(m_viewer_id, m_task_id, !currently_watching);
+		update_watch_button();
+	}
+
+	void task_editor::update_watch_button()
+	{
+		if(m_watch == nullptr)
+		{
+			return;
+		}
+		const bool watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
+		m_watch->setText(watching ? "Unwatch this task" : "Watch this task");
+		m_watch->setAttributeValue("aria-pressed", watching ? "true" : "false");
 	}
 
 	long long task_editor::selected_type_id() const
@@ -873,10 +920,11 @@ namespace tasks
 			summary->setInline(false);
 			summary->setTextFormat(Wt::TextFormat::Plain);
 			// event_type is one of a fixed set task_db writes itself
-			// ("created", "edited", "moved", "archived", "unarchived") —
-			// not person-typed — but actor_id names no one: matching
-			// auth_event and revision_record, history keeps ids, never a
-			// name, so a removed account still leaves a legible trail.
+			// ("created", "edited", "moved", "archived", "unarchived",
+			// "assignee_purged") — not person-typed — but actor_id names no
+			// one: matching auth_event and revision_record, history keeps
+			// ids, never a name, so a removed account still leaves a
+			// legible trail.
 			summary->setText(event.event_type + " (actor " + std::to_string(event.actor_id) + ") on " +
 			                 event.occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
 

@@ -961,6 +961,8 @@ catch_discover_tests(test_board_view)
 # and find_user_by_id the way tasks_shell.cpp wires them in production.
 add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  # Task 9: task_editor now mounts comment_thread as its own last child.
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
@@ -974,6 +976,28 @@ target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_editor PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
 catch_discover_tests(test_task_editor)
+
+# test_comment_thread — Task 9's comment thread: markdown bodies, the
+# Mentioned line, soft-delete, and the author/manage_tasks split that gates
+# Edit and Delete. Same source list as test_task_editor above, plus
+# comment_thread.cpp itself, for the identical reason: auth::user_db& must
+# be real so list_users_with_capability and find_user_by_id are actually
+# exercised rather than resolving through nothing.
+add_executable(test_comment_thread test_comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_comment_thread PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_comment_thread PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
+catch_discover_tests(test_comment_thread)
 
 # test_settings_view — the /tasks/settings screen: the five toggles, task
 # type CRUD (including the colour and name validation Task 10 owns), and the
@@ -1046,6 +1070,8 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  # Task 9: task_editor now mounts comment_thread as its own last child.
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp

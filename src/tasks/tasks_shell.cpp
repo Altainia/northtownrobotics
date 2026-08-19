@@ -134,6 +134,9 @@ namespace tasks
 			// resolve assignee names, and ctx is the stack local that dies
 			// when this render returns — exactly the mistake that caused
 			// Task 10's use-after-return.
+			// task_editor now mounts the comment thread itself (its own
+			// class comment explains why, alongside the Watch toggle), so
+			// there is nothing more to add here.
 			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
 			                                   ctx.session.user_id, ctx.users);
 			return shell;
