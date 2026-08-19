@@ -352,3 +352,149 @@ TEST_CASE("posting refreshes the thread and clears the form", "[comment_thread]"
 	REQUIRE(input_after != nullptr);
 	CHECK(input_after->text().toUTF8().empty());
 }
+
+TEST_CASE("submitting a blank comment shows an error and posts nothing", "[comment_thread]")
+{
+	// A form that swallows a failed submission with no explanation is
+	// worse than one that visibly refuses — task_editor::save() sets a
+	// field error for the identical "nothing typed" case, and this is the
+	// same shape of failure for the comment form.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-blank"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+
+	// The textarea starts empty; pressing Post with nothing typed is the
+	// blank-submission case.
+	auto* const post_button = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-post"));
+	REQUIRE(post_button != nullptr);
+	post_button->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.comments_for(task_id).empty());
+
+	auto* const error = dynamic_cast<Wt::WText*>(find_by_id(&thread, "comment-body-error"));
+	REQUIRE(error != nullptr);
+	CHECK(error->text().toUTF8() == "A comment can't be empty.");
+}
+
+TEST_CASE("clicking Save writes the edited body for an authorised actor", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-save-click"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
+	const auto comment_id = db.post_comment(task_id, author->user_id, "original text", {});
+	REQUIRE(comment_id != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+
+	auto* const edit_button =
+	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)));
+	REQUIRE(edit_button != nullptr);
+	edit_button->clicked().emit(Wt::WMouseEvent{});
+
+	auto* const edit_input =
+	  dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-edit-input-" + std::to_string(comment_id)));
+	REQUIRE(edit_input != nullptr);
+	edit_input->setText("edited text");
+
+	auto* const save_button =
+	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-save-" + std::to_string(comment_id)));
+	REQUIRE(save_button != nullptr);
+	save_button->clicked().emit(Wt::WMouseEvent{});
+
+	const auto comments = db.comments_for(task_id);
+	REQUIRE(comments.size() == 1);
+	CHECK(comments.front().body == "edited text");
+}
+
+TEST_CASE("clicking Delete soft-deletes the comment for an authorised actor", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-delete-click"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
+	const auto comment_id = db.post_comment(task_id, author->user_id, "original text", {});
+	REQUIRE(comment_id != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+
+	auto* const delete_button =
+	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)));
+	REQUIRE(delete_button != nullptr);
+	delete_button->clicked().emit(Wt::WMouseEvent{});
+
+	const auto comments = db.comments_for(task_id);
+	REQUIRE(comments.size() == 1);
+	CHECK(comments.front().is_deleted);
+	CHECK(comments.front().body.empty());
+}
+
+TEST_CASE("the write-time guard, not just the render-time one, refuses an unauthorised edit and delete",
+          "[comment_thread]")
+{
+	// Bob is neither the author nor a manage_tasks holder, so render-time
+	// already refuses him a button — "a member sees Edit only on their own
+	// comment" pins that separately. perform_edit_for_test/
+	// perform_delete_for_test reach the EXACT SAME private path a real
+	// click runs (they call perform_edit/perform_delete directly, nothing
+	// more), bypassing only the absent button — not the guard inside it —
+	// which is what proves the refusal happens at write time rather than
+	// merely being a control the render never handed him.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-write-guard"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto alice = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(alice.has_value());
+	const auto bob = users.create_user("bob", "Bob Diaz", auth::role::student, 0);
+	REQUIRE(bob.has_value());
+
+	const auto task_id    = db.create_task(minimal_task("Order parts"), alice->user_id);
+	const auto comment_id = db.post_comment(task_id, alice->user_id, "alice's note", {});
+	REQUIRE(comment_id != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), bob->user_id, users};
+
+	REQUIRE(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)) == nullptr);
+	REQUIRE(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)) == nullptr);
+
+	thread.perform_edit_for_test(comment_id, "bob's malicious edit");
+	thread.perform_delete_for_test(comment_id);
+
+	const auto comments = db.comments_for(task_id);
+	REQUIRE(comments.size() == 1);
+	CHECK(comments.front().body == "alice's note");
+	CHECK_FALSE(comments.front().is_deleted);
+}

@@ -37,6 +37,19 @@ namespace tasks
 		              auth::capability_set viewer_capabilities, long long viewer_id,
 		              auth::user_db& users);
 
+		// ── Test seams ────────────────────────────────────────────────────
+		// perform_edit/perform_delete are only ever reachable through a
+		// button this widget itself decided to render — which means an
+		// unauthorised actor's refusal has no button to drive with
+		// clicked().emit(), the technique build_post_form's own control
+		// uses. These call the identical private path directly, exactly as
+		// task_editor::save_for_test() calls save() regardless of whether
+		// m_save exists, so the write-time may_moderate() recheck can be
+		// exercised (and mutation-checked) even when the render-time gate
+		// already refused the same actor a control to click.
+		void perform_edit_for_test(long long comment_id, const std::string& body);
+		void perform_delete_for_test(long long comment_id);
+
 	private:
 		task_db&             m_db;
 		long long             m_task_id{0};
@@ -59,7 +72,14 @@ namespace tasks
 		std::optional<long long> m_editing_id;
 
 		Wt::WContainerWidget* m_list{nullptr};
-		Wt::WTextArea*        m_body_input{nullptr};
+		// The post form's own field, kept whole (not just its control) so a
+		// blank submission has somewhere to put an error: post() checks
+		// post_comment's return and calls set_field_error(m_body_field, …)
+		// rather than silently rebuilding into a blank form with no
+		// explanation, matching task_editor::save()'s own set_field_error
+		// calls for the identical failure shape.
+		form_field      m_body_field;
+		Wt::WTextArea*  m_body_input{nullptr};
 
 		// Tears down every child and repopulates: the heading, the comment
 		// list, and the post form, all together — so the widget renders

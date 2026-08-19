@@ -24,6 +24,13 @@ namespace tasks
 		rebuild();
 	}
 
+	void comment_thread::perform_edit_for_test(long long comment_id, const std::string& body)
+	{
+		perform_edit(comment_id, body);
+	}
+
+	void comment_thread::perform_delete_for_test(long long comment_id) { perform_delete(comment_id); }
+
 	std::optional<comment_entry> comment_thread::find_comment(long long comment_id)
 	{
 		for(auto& c: m_db.comments_for(m_task_id))
@@ -198,8 +205,8 @@ namespace tasks
 		form->setHtmlTagName("form");
 		form->setStyleClass("comment-form");
 
-		auto field   = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
-		m_body_input = dynamic_cast<Wt::WTextArea*>(field.control);
+		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
+		m_body_input = dynamic_cast<Wt::WTextArea*>(m_body_field.control);
 
 		auto* const post_btn = form->addNew<Wt::WPushButton>("Post comment");
 		post_btn->setId("comment-post");
@@ -217,7 +224,19 @@ namespace tasks
 			roster.push_back(roster_entry{holder.id, holder.display_name});
 		}
 
-		m_db.post_comment(m_task_id, m_viewer_id, body, roster);
+		const auto posted_id = m_db.post_comment(m_task_id, m_viewer_id, body, roster);
+		if(posted_id == 0)
+		{
+			// post_comment returns 0 for a blank/whitespace-only body (or a
+			// task that no longer exists, which cannot happen here — this
+			// widget is only ever mounted on a task task_editor already
+			// found). Refuse visibly: a silent rebuild into an empty form
+			// would leave the person with no idea their comment never
+			// posted, exactly the failure shape task_editor::save() refuses
+			// for a blank title.
+			set_field_error(m_body_field, "A comment can't be empty.");
+			return;
+		}
 
 		// Tearing the whole widget down and repopulating is what clears the
 		// form: rebuild() replaces m_body_input with a fresh, empty
