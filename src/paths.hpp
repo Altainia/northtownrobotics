@@ -34,27 +34,36 @@ namespace paths
 	inline constexpr std::string_view tasks_path   = "/tasks";
 	inline constexpr std::string_view tasks_prefix = "/tasks/";
 
+	// Task attachments. Must not collide with any of the 19 real indexed
+	// URLs from the live site — see media_prefix's comment for the full
+	// mechanism: Wt's httpd answers under a mounted resource's prefix before
+	// the request reaches the application, so a page with this slug would be
+	// permanently unreachable with no redirect.
+	inline constexpr std::string_view attachment_prefix = "/attachment/";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first four are mounted by the application
-	// (the media resource, claim links, robot pages, the admin surface); the
-	// last four are served straight from the docroot allow-list README.md
-	// documents. Both kinds fail the same way: Wt's built-in httpd answers
-	// under a mounted resource's or a static directory's prefix before the
-	// request reaches the application, so a page seeded with a colliding
-	// slug is unreachable by URL, silently, with no redirect.
+	// Two sources, one list. The first five are mounted by the application
+	// (the media resource, claim links, robot pages, the admin surface, task
+	// attachments); the last four are served straight from the docroot
+	// allow-list README.md documents. Both kinds fail the same way: Wt's
+	// built-in httpd answers under a mounted resource's or a static
+	// directory's prefix before the request reaches the application, so a
+	// page seeded with a colliding slug is unreachable by URL, silently,
+	// with no redirect.
 	//
 	// This list exists because seed_loader.cpp used to hold the same
 	// information as a hand-written set of literals, and that set drifted out
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 9> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 10> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
 	  robot_prefix,      // "/robots/"
 	  admin_prefix,      // "/admin/"
 	  tasks_prefix,      // "/tasks/"
+	  attachment_prefix, // "/attachment/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",

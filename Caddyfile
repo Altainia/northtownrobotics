@@ -45,6 +45,54 @@ northtownrobotics.com {
 		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 	}
 
+	# Caddy serves /attachment/* straight from disk, mirroring the
+	# /asset/img/* block above for the identical reason: in production this
+	# is the layer that actually protects the live domain, since requests
+	# here never reach the app's own attachment_resource
+	# (src/tasks/attachment_resource.hpp).
+	#
+	# Invariant, enforced identically here and in
+	# src/tasks/attachment_resource.cpp: files are served from
+	# <media-dir>/tasks/ only, named "<id>.<kind>" — never from anything
+	# client-supplied. The store holds member-uploaded task attachments —
+	# CAD files, drawings, and photos with camera metadata already stripped
+	# — and, like /asset/img/*, accepts SVG-adjacent and other browser-active
+	# formats nowhere on this list, so the same hardened, inert CSP applies.
+	#
+	# CUTOVER BLOCKER, same as /asset/img/*: a Caddyfile that ships without
+	# this copy loses the CSP and nosniff headers the app sets at cutover,
+	# turning an uploaded file into a stored XSS vector the moment someone
+	# navigates to it as a top-level document. Both this block and
+	# attachment_resource.cpp set the same headers, and the two must stay in
+	# step.
+	#
+	# NOT A CUTOVER BLOCKER YET, but recorded here because this is where it
+	# would bite: neither this block nor attachment_resource.cpp checks
+	# task-board membership before serving a file. The spec describes task
+	# attachments as living "behind the members gate," but nothing in Task
+	# 14's scope enforces that — an id that resolves is served to anyone who
+	# requests it, session or none. /asset/img/* being unauthenticated is
+	# correct (it is a public asset library); /attachment/ being
+	# unauthenticated is not yet reconciled with the spec's own description
+	# of the audience, and should be resolved before this block — or
+	# attachment_resource itself — is relied on in production.
+	handle_path /attachment/* {
+		root * /srv/northtown/media/tasks
+		file_server
+		header X-Content-Type-Options nosniff
+		# Identical to the headers src/tasks/attachment_resource.cpp sets.
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+		# Stored files are named "<id>.<kind>" (attachment_resource.cpp's
+		# stored_name_for), and `kind` is "jpeg" or "png" for the two image
+		# kinds and never anything else — so matching the extension here
+		# reproduces attachment_resource::is_image_kind exactly, without
+		# Caddy needing to know `kind` any other way. Non-images download
+		# rather than attempt to render; images are served inline, matching
+		# attachment_resource::disposition_for_kind.
+		@ntr_attachment_non_image not path *.jpeg *.png
+		header @ntr_attachment_non_image Content-Disposition "attachment"
+	}
+
 	handle {
 		reverse_proxy northtown:8080
 	}

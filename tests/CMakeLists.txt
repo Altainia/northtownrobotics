@@ -1188,3 +1188,13 @@ add_executable(test_attachment_guard test_attachment_guard.cpp
 target_include_directories(test_attachment_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_guard PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_attachment_guard)
+
+# test_attachment_resource — Task 14's containment rule: mirrors
+# test_media_resource's structure. No database, so no
+# src/db/immediate_sqlite3.cpp (header-only, does not exist) and no wtdbo
+# link.
+add_executable(test_attachment_resource test_attachment_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp)
+target_include_directories(test_attachment_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_attachment_resource PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_attachment_resource)

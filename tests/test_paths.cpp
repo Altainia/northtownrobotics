@@ -93,5 +93,17 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 9);
+	CHECK(paths::claimed_prefixes.size() == 10);
+}
+
+TEST_CASE("the attachment prefix reserves its slug")
+{
+	// Task attachments are the tenth claimed prefix. A page slugged
+	// "attachment" would be permanently unreachable once the resource is
+	// mounted at /attachment/ — see attachment_prefix's comment.
+	const auto reserved = paths::reserved_slugs();
+	CHECK(reserved.contains("attachment"));
+	CHECK(paths::attachment_prefix == "/attachment/");
+	CHECK(paths::attachment_prefix.front() == '/');
+	CHECK(paths::attachment_prefix.back() == '/');
 }

@@ -265,6 +265,31 @@ TEST_CASE("a page slugged 'claim' is refused")
 	CHECK(result.errors.front().find("claim") != std::string::npos);
 }
 
+TEST_CASE("a page slugged 'attachment' is refused")
+{
+	// /attachment/<id> is the tenth claimed prefix, mounted the same way
+	// /asset/ is: Wt's httpd answers under it before a request ever reaches
+	// the application, so a page with this slug would be permanently
+	// unreachable, silently, with no redirect.
+	const auto dir = make_content_dir("attachmentslug");
+	write_file(dir / "pages.json", R"({"pages":[{
+	  "slug": "attachment",
+	  "title": "Attachment",
+	  "nav_label": "Attachment",
+	  "nav_order": 1,
+	  "published": true,
+	  "meta_description": "",
+	  "sections": []
+	}]})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	CHECK(result.pages == 0);
+	REQUIRE_FALSE(result.errors.empty());
+	CHECK(result.errors.front().find("attachment") != std::string::npos);
+}
+
 TEST_CASE("a page slugged with any claimed prefix is refused")
 {
 	// Wt's httpd claims a whole path prefix for a mounted resource or a

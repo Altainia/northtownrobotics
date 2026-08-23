@@ -19,6 +19,7 @@
 #include "pages/permanent_redirect.hpp"
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
+#include "tasks/attachment_resource.hpp"
 
 namespace
 {
@@ -425,6 +426,13 @@ int main(int argc, char** argv)
 
 		auto media_serving = std::make_shared<media_resource>(media_dir);
 		server.addResource(media_serving, std::string{paths::media_prefix});
+
+		// Task attachments, from <media_dir>/tasks — outside git like the
+		// rest of media/. Mirrors media_serving immediately above: same
+		// media_dir, a resource-per-prefix, mounted before any session
+		// exists.
+		auto attachment_serving = std::make_shared<attachment_resource>(media_dir);
+		server.addResource(attachment_serving, std::string{paths::attachment_prefix});
 
 		// Retired GoDaddy URLs are indexed. Serving the new content under the old
 		// path would be duplicate content; these emit a real 301 instead, before
