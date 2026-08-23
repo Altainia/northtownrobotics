@@ -1176,3 +1176,15 @@ target_include_directories(test_tasks_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tasks_shell PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
 catch_discover_tests(test_tasks_shell)
+
+# test_attachment_guard — Task 13's allow-list: size, then sniff (reusing
+# media::sniff/strip_metadata wholesale, per upload_guard.cpp), then the
+# named CAD/document extension list. Pure-ish unit like test_upload_guard:
+# no database, so no src/db/immediate_sqlite3.cpp (header-only, does not
+# exist) and no wtdbo link.
+add_executable(test_attachment_guard test_attachment_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp)
+target_include_directories(test_attachment_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_attachment_guard PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_attachment_guard)
