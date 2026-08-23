@@ -42,8 +42,7 @@ members_section::members_section(const section_entry&                    section
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
                                  std::function<void()>                   on_signed_out,
-                                 tasks::task_db&                         tasks_store,
-                                 auth::capability_set                    capabilities):
+                                 tasks::task_db&                         tasks_store):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -52,8 +51,7 @@ members_section::members_section(const section_entry&                    section
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
   m_on_signed_out{std::move(on_signed_out)},
-  m_tasks_store{tasks_store},
-  m_capabilities{capabilities}
+  m_tasks_store{tasks_store}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -233,10 +231,15 @@ void members_section::build_account_panel()
 
 void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 {
-	// A real capability check, not a role comparison: parent holds the
-	// role but not use_task_board, and nothing here special-cases roles by
-	// name.
-	if(!auth::can(m_capabilities, auth::capability::use_task_board))
+	// m_session.capabilities, not a captured snapshot: build_signin_form()
+	// assigns m_session and calls rebuild() in place, without reconstructing
+	// this widget, so a snapshot taken at construction would still read the
+	// signed-out capabilities (0) on the very same render that just signed
+	// someone in — exactly the manage_users check two lines above this
+	// method needs the live reference for, and for the same reason. Also a
+	// real capability check, not a role comparison: parent holds the role
+	// but not use_task_board, and nothing here special-cases roles by name.
+	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
 	{
 		return;
 	}
@@ -298,8 +301,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out,
-                                                  tasks::task_db&                         tasks_store,
-                                                  auth::capability_set                    capabilities)
+                                                  tasks::task_db&                         tasks_store)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -309,6 +311,5 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
 	                                         std::move(on_signed_out),
-	                                         tasks_store,
-	                                         capabilities);
+	                                         tasks_store);
 }

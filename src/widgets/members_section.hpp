@@ -7,7 +7,6 @@
 #include <memory>
 #include <string>
 
-#include "auth/capability.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
@@ -33,8 +32,7 @@ public:
 	                std::string                               source_ip,
 	                std::function<void(const std::string&)>   on_signed_in,
 	                std::function<void()>                     on_signed_out,
-	                tasks::task_db&                           tasks_store,
-	                auth::capability_set                      capabilities);
+	                tasks::task_db&                           tasks_store);
 
 private:
 	// Tears down and rebuilds the body, so signing in or out swaps the whole
@@ -57,7 +55,6 @@ private:
 	std::function<void(const std::string&)> m_on_signed_in;
 	std::function<void()>                   m_on_signed_out;
 	tasks::task_db&                         m_tasks_store;
-	auth::capability_set                    m_capabilities{0};
 	Wt::WContainerWidget*                   m_body{nullptr};
 };
 
@@ -69,5 +66,4 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out,
-                                                  tasks::task_db&                         tasks_store,
-                                                  auth::capability_set                    capabilities);
+                                                  tasks::task_db&                         tasks_store);

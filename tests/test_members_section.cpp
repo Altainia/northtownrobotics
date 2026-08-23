@@ -144,7 +144,7 @@ TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	REQUIRE(find_by_id(widget.get(), "signin-username") != nullptr);
 	REQUIRE(find_by_id(widget.get(), "signin-password") != nullptr);
@@ -166,7 +166,7 @@ TEST_CASE("the password field is a password input, not a text input")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	auto* const password = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "signin-password"));
 	REQUIRE(password != nullptr);
@@ -187,7 +187,7 @@ TEST_CASE("both sign-in controls have real labels bound to them")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	for(const auto* const id: {"signin-username", "signin-password"})
 	{
@@ -218,7 +218,7 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
 	CHECK(find_by_id(widget.get(), "signin-username") == nullptr);
@@ -254,7 +254,7 @@ TEST_CASE("a display name containing markup survives verbatim in the account pan
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	auto* const who = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "account-identity"));
 	REQUIRE(who != nullptr);
@@ -280,7 +280,7 @@ TEST_CASE("the account panel lists sign-in methods")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	REQUIRE(find_by_style_class(widget.get(), "signin-methods") != nullptr);
 }
@@ -312,7 +312,7 @@ TEST_CASE("the account panel's sign-in methods heading is an h2, not an h3")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	const auto html = render(*widget);
 	CHECK(html.find("<h2") != std::string::npos);
@@ -338,7 +338,7 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	CHECK(find_by_style_class(widget.get(), "remove-credential") == nullptr);
 }
@@ -361,14 +361,14 @@ TEST_CASE("the admin user list appears only for a session holding manage_users")
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", student));
 	const auto student_view = make_members_section(
 	  members_gate_section(), db, student, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, student.capabilities);
+	  tasks_store);
 	CHECK(find_by_style_class(student_view.get(), "user-admin") == nullptr);
 
 	auth::session_data coach;
 	REQUIRE(db.authenticate("coach", "another-passphrase", coach));
 	const auto coach_view = make_members_section(
 	  members_gate_section(), db, coach, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, coach.capabilities);
+	  tasks_store);
 	CHECK(find_by_style_class(coach_view.get(), "user-admin") != nullptr);
 }
 
@@ -391,7 +391,7 @@ TEST_CASE("a mentor sees no admin user list")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
 }
@@ -425,7 +425,7 @@ TEST_CASE("a session holding no capabilities sees no admin list, even with the c
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
 }
@@ -443,7 +443,7 @@ TEST_CASE("the sign-in form has an error summary that starts hidden")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	auto* const summary = find_by_id(widget.get(), "signin-summary");
 	REQUIRE(summary != nullptr);
@@ -469,7 +469,7 @@ TEST_CASE("the gate is not a nested form element")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	auto* const form = find_by_style_class(widget.get(), "members-form");
 	REQUIRE(form != nullptr);
@@ -504,7 +504,7 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		tasks::task_db         tasks_store{":memory:"};
 		const auto            widget = make_members_section(
 		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-		  tasks_store, session.capabilities);
+		  tasks_store);
 		type_into(widget.get(), "signin-username", "ghost");
 		type_into(widget.get(), "signin-password", "does-not-matter");
 		click(widget.get(), "button-primary");
@@ -521,7 +521,7 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		auth::session_data session;
 		const auto          widget = make_members_section(
 		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.11", [](const std::string&) {}, [] {},
-		  tasks_store, session.capabilities);
+		  tasks_store);
 		type_into(widget.get(), "signin-username", "alice");
 		type_into(widget.get(), "signin-password", "not-the-right-passphrase");
 		click(widget.get(), "button-primary");
@@ -539,7 +539,7 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		auth::session_data    session;
 		const auto            widget = make_members_section(
 		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.12", [](const std::string&) {}, [] {},
-		  tasks_store, session.capabilities);
+		  tasks_store);
 		type_into(widget.get(), "signin-username", "bob");
 		type_into(widget.get(), "signin-password", "anything-at-all");
 		click(widget.get(), "button-primary");
@@ -556,7 +556,7 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		auth::session_data session;
 		const auto          widget = make_members_section(
 		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.13", [](const std::string&) {}, [] {},
-		  tasks_store, session.capabilities);
+		  tasks_store);
 		type_into(widget.get(), "signin-username", "carol");
 		type_into(widget.get(), "signin-password", "wrong-on-purpose");
 		click(widget.get(), "button-primary"); // spends the one allowed ip attempt
@@ -596,8 +596,7 @@ TEST_CASE("a successful sign-in swaps to the account panel and populates the ses
 	  "203.0.113.10",
 	  [&](const std::string& token) { received_token = token; },
 	  [] {},
-	  tasks_store,
-	  session.capabilities);
+	  tasks_store);
 
 	type_into(widget.get(), "signin-username", "alice");
 	type_into(widget.get(), "signin-password", "a-fine-passphrase");
@@ -634,8 +633,7 @@ TEST_CASE("signing out clears the session and returns the sign-in form")
 	  "203.0.113.10",
 	  [](const std::string&) {},
 	  [&] { signed_out_called = true; },
-	  tasks_store,
-	  session.capabilities);
+	  tasks_store);
 
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
 	click(widget.get(), "button-secondary");
@@ -659,7 +657,7 @@ TEST_CASE("focus lands on the error summary after a failed sign-in attempt")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	type_into(widget.get(), "signin-username", "ghost");
 	type_into(widget.get(), "signin-password", "does-not-matter");
@@ -689,7 +687,7 @@ TEST_CASE("the per-IP limiter blocks a further attempt from the same address")
 	auth::session_data session;
 	const auto          widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	type_into(widget.get(), "signin-username", "alice");
 	type_into(widget.get(), "signin-password", "wrong-on-purpose");
@@ -722,7 +720,7 @@ TEST_CASE("the per-username limiter blocks a further attempt from a different ad
 	auth::session_data first_session;
 	const auto          first_widget = make_members_section(
 	  members_gate_section(), db, first_session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, first_session.capabilities);
+	  tasks_store);
 	type_into(first_widget.get(), "signin-username", "alice");
 	type_into(first_widget.get(), "signin-password", "wrong-on-purpose");
 	click(first_widget.get(), "button-primary"); // spends the one allowed username attempt
@@ -730,7 +728,7 @@ TEST_CASE("the per-username limiter blocks a further attempt from a different ad
 	auth::session_data second_session;
 	const auto          second_widget = make_members_section(
 	  members_gate_section(), db, second_session, ip_limiter, username_limiter, "198.51.100.20", [](const std::string&) {}, [] {},
-	  tasks_store, second_session.capabilities);
+	  tasks_store);
 	type_into(second_widget.get(), "signin-username", "alice");
 	type_into(second_widget.get(), "signin-password", "a-fine-passphrase"); // correct, different address
 
@@ -757,7 +755,7 @@ TEST_CASE("a click with both fields blank does not spend either limiter's budget
 	auth::session_data session;
 	const auto          widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	// Three blank clicks. None of these should touch the limiters.
 	for(int i = 0; i < 3; ++i)
@@ -1322,7 +1320,7 @@ TEST_CASE("a board user sees the task preferences section")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	CHECK(find_by_style_class(widget.get(), "task-preferences") != nullptr);
 }
@@ -1350,7 +1348,7 @@ TEST_CASE("a parent account sees no task preferences section")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	CHECK(find_by_style_class(widget.get(), "task-preferences") == nullptr);
 }
@@ -1374,7 +1372,7 @@ TEST_CASE("both task preferences default to checked")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
 	auto* const create_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-create"));
@@ -1400,7 +1398,7 @@ TEST_CASE("saving a task preference persists it")
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
 	REQUIRE(assign_box != nullptr);
@@ -1442,7 +1440,7 @@ TEST_CASE("the task preferences section has a heading and both checkboxes have r
 
 	const auto widget = make_members_section(
 	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
-	  tasks_store, session.capabilities);
+	  tasks_store);
 
 	auto* const section = find_by_style_class(widget.get(), "task-preferences");
 	REQUIRE(section != nullptr);
@@ -1459,4 +1457,39 @@ TEST_CASE("the task preferences section has a heading and both checkboxes have r
 		REQUIRE(control->label() != nullptr);
 		CHECK_FALSE(control->label()->text().toUTF8().empty());
 	}
+}
+
+TEST_CASE("signing in in place shows the task preferences section without reconstruction")
+{
+	// The widget is built once, signed OUT — m_session.capabilities is 0 at
+	// construction. build_signin_form()'s handler then assigns m_session in
+	// place and calls rebuild() without ever reconstructing this widget. A
+	// gate that read a value captured at construction (rather than
+	// m_session.capabilities live) would still see the signed-out 0 here and
+	// hide the section until a fresh page load — exactly the bug this test
+	// exists to catch, matching the account panel's own manage_users gate,
+	// which already reads m_session.capabilities for the same reason.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	tasks::task_db         tasks_store{":memory:"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto          widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  tasks_store);
+
+	REQUIRE(find_by_style_class(widget.get(), "account-panel") == nullptr);
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+
+	REQUIRE(session.logged_in);
+	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
+	CHECK(find_by_style_class(widget.get(), "task-preferences") != nullptr);
 }
