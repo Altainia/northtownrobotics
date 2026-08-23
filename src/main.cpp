@@ -430,8 +430,11 @@ int main(int argc, char** argv)
 		// Task attachments, from <media_dir>/tasks — outside git like the
 		// rest of media/. Mirrors media_serving immediately above: same
 		// media_dir, a resource-per-prefix, mounted before any session
-		// exists.
-		auto attachment_serving = std::make_shared<attachment_resource>(media_dir);
+		// exists. Unlike media_serving, this one also takes db_path: task
+		// attachments live behind the members gate, and handleRequest opens
+		// its own auth::user_db per request to check the session cookie
+		// against it.
+		auto attachment_serving = std::make_shared<attachment_resource>(media_dir, db_path);
 		server.addResource(attachment_serving, std::string{paths::attachment_prefix});
 
 		// Retired GoDaddy URLs are indexed. Serving the new content under the old

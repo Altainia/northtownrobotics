@@ -8,18 +8,12 @@
 #include <fstream>
 #include <utility>
 
-namespace
-{
-	std::string lowercase(std::string_view text)
-	{
-		std::string out{text};
-		std::transform(out.begin(), out.end(), out.begin(),
-		  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		return out;
-	}
-} // namespace
+#include "auth/capability.hpp"
+#include "auth/session_cookie.hpp"
+#include "auth/user_db.hpp"
 
-attachment_resource::attachment_resource(std::filesystem::path media_dir): m_media_dir{std::move(media_dir)}
+attachment_resource::attachment_resource(std::filesystem::path media_dir, std::string db_path):
+  m_media_dir{std::move(media_dir)}, m_db_path{std::move(db_path)}
 {
 }
 
@@ -31,6 +25,56 @@ attachment_resource::~attachment_resource()
 std::string attachment_resource::stored_name_for(long long id, std::string_view kind)
 {
 	return std::to_string(id) + "." + std::string(kind);
+}
+
+bool attachment_resource::is_allowed_kind(std::string_view kind)
+{
+	return std::find(allowed_kinds.begin(), allowed_kinds.end(), kind) != allowed_kinds.end();
+}
+
+std::optional<std::string> attachment_resource::parse_attachment_kind(const std::string& request_path)
+{
+	std::string_view sv{request_path};
+	if(!sv.empty() && sv.front() == '/')
+	{
+		sv.remove_prefix(1);
+	}
+	if(sv.empty())
+	{
+		return std::nullopt;
+	}
+
+	// Exactly one segment: no further path separators, decoded or otherwise.
+	if(sv.find('/') != std::string_view::npos || sv.find('\\') != std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+
+	const auto dot = sv.find('.');
+	if(dot == std::string_view::npos || dot == 0 || dot == sv.size() - 1)
+	{
+		return std::nullopt;
+	}
+	// Exactly one dot: "1.jpeg.step" and "1." must not sneak through, and
+	// neither should a stray embedded byte that decoded into something
+	// dot-shaped.
+	if(sv.find('.', dot + 1) != std::string_view::npos)
+	{
+		return std::nullopt;
+	}
+
+	const auto id_part = sv.substr(0, dot);
+	if(!std::all_of(id_part.begin(), id_part.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+	{
+		return std::nullopt;
+	}
+
+	const std::string kind{sv.substr(dot + 1)};
+	if(!is_allowed_kind(kind))
+	{
+		return std::nullopt;
+	}
+	return kind;
 }
 
 // media_resource::safe_resolve is the model for this containment rule, and
@@ -130,9 +174,10 @@ std::string attachment_resource::mime_for_kind(std::string_view kind)
 	{
 		return "text/plain";
 	}
-	// step, stl, f3d, and anything this layer has never heard of: no
-	// browser-meaningful MIME type exists for the CAD formats, and
-	// Content-Disposition: attachment makes the exact value moot.
+	// step, stl, f3d: no browser-meaningful MIME type exists for the CAD
+	// formats. Unreachable for anything else -- kind has already passed
+	// is_allowed_kind by the time this is called from handleRequest -- kept
+	// as a defensive default rather than an unreachable-marked branch.
 	return "application/octet-stream";
 }
 
@@ -177,18 +222,18 @@ std::optional<std::string> attachment_resource::sanitize_disposition_filename(st
 	return out;
 }
 
-std::optional<std::string> attachment_resource::disposition_for_kind(std::string_view                  kind,
-                                                                      const std::optional<std::string>& filename)
+std::optional<std::string> attachment_resource::disposition_for_kind(std::string_view kind)
 {
 	if(is_image_kind(kind))
 	{
 		return std::nullopt;
 	}
-	if(filename.has_value())
-	{
-		return "attachment; filename=\"" + *filename + "\"";
-	}
 	return "attachment";
+}
+
+bool attachment_resource::authorized(const auth::session_data& session)
+{
+	return session.logged_in && auth::can(session.capabilities, auth::capability::use_task_board);
 }
 
 std::vector<std::pair<std::string, std::string>> attachment_resource::hardened_headers()
@@ -201,14 +246,51 @@ std::vector<std::pair<std::string, std::string>> attachment_resource::hardened_h
 
 void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
 {
-	// Set before any branch below -- including the two 404 returns -- so
-	// that "on every attachment response" stays true for paths that never
-	// resolve to a file, not only for the success path. tier-2's first
-	// draft of this pattern (media_resource) set these only on the success
-	// path; docs/known-issues.md records why that was wrong.
+	// Set before any branch below -- including every refusal -- so that "on
+	// every attachment response" stays true for paths that never resolve to
+	// a file and for requests that are not authorized, not only for the
+	// success path. tier-2's first draft of this pattern (media_resource)
+	// set these only on the success path; docs/known-issues.md records why
+	// that was wrong.
 	for(const auto& [name, value]: hardened_headers())
 	{
 		response.addHeader(name, value);
+	}
+
+	// Membership, checked first and refused identically to an unresolved
+	// id: the site's ordinary 404, never a 403 or a sign-in prompt. Either
+	// of those would disclose that a valid id exists behind the gate, the
+	// same rule northtown_app::try_tasks_path applies to /tasks itself. A
+	// fresh auth::user_db is opened per request rather than held as a
+	// member: Wt's httpd may call handleRequest from more than one thread
+	// concurrently, and Wt::Dbo::Session is not safe to share across
+	// threads without its own synchronisation -- media::manifest_writer's
+	// mutex exists for exactly this reason on the write side. A short-lived
+	// read-only connection per request avoids needing one here.
+	auth::session_data session;
+	if(const auto* raw_token = request.getCookieValue(std::string{auth::session_cookie_name}); raw_token != nullptr)
+	{
+		auth::user_db users{m_db_path};
+		users.verify_session_token(*raw_token, session);
+	}
+	if(!authorized(session))
+	{
+		response.setStatus(404);
+		response.setMimeType("text/plain");
+		response.out() << "Not found";
+		return;
+	}
+
+	// Validated against the closed kind allow-list before the path ever
+	// reaches the filesystem -- see parse_attachment_kind's comment for why
+	// this exists as a distinct step from safe_resolve's containment check.
+	const auto kind = parse_attachment_kind(request.pathInfo());
+	if(!kind.has_value())
+	{
+		response.setStatus(404);
+		response.setMimeType("text/plain");
+		response.out() << "Not found";
+		return;
 	}
 
 	const auto resolved = safe_resolve(m_media_dir, request.pathInfo());
@@ -229,36 +311,11 @@ void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Ht
 		return;
 	}
 
-	// The resolved file's own extension IS `kind`: stored_name_for builds
-	// it as "<id>.<kind>" and nothing else ever writes into this
-	// directory. Recovering kind this way means this resource never reads
-	// display_name at all -- there is nothing here for a client-supplied
-	// filename to inject into via Content-Type.
-	auto ext = resolved->extension().string();
-	if(!ext.empty() && ext.front() == '.')
-	{
-		ext.erase(ext.begin());
-	}
-	const auto kind = lowercase(ext);
-
-	// The one place a client-influenced string can reach a header: an
-	// optional "name" query parameter naming what the browser should
-	// suggest saving the download as. Sanitized before it ever touches a
-	// header -- see sanitize_disposition_filename's comment. Omitted
-	// entirely (nullopt) if absent or if nothing survives sanitization, in
-	// which case Content-Disposition falls back to the bare "attachment"
-	// token this class's own header contract promises.
-	std::optional<std::string> filename;
-	if(const auto* name = request.getParameter("name"); name != nullptr)
-	{
-		filename = sanitize_disposition_filename(*name);
-	}
-
-	if(const auto disposition = disposition_for_kind(kind, filename); disposition.has_value())
+	if(const auto disposition = disposition_for_kind(*kind); disposition.has_value())
 	{
 		response.addHeader("Content-Disposition", *disposition);
 	}
 
-	response.setMimeType(mime_for_kind(kind));
+	response.setMimeType(mime_for_kind(*kind));
 	response.out() << file.rdbuf();
 }

@@ -7,6 +7,8 @@
 #include <string>
 #include <system_error>
 
+#include "auth/capability.hpp"
+#include "auth/session_data.hpp"
 #include "tasks/attachment_resource.hpp"
 
 namespace
@@ -90,6 +92,65 @@ TEST_CASE("an unknown id is a 404, not a directory listing", "[attachment_resour
 	CHECK_FALSE(attachment_resource::safe_resolve(sb.root, "").has_value());
 }
 
+// ── parse_attachment_kind / is_allowed_kind ─────────────────────────────────
+
+TEST_CASE("is_allowed_kind checks against the closed eight-value set", "[attachment_resource]")
+{
+	for(const auto kind: attachment_resource::allowed_kinds)
+	{
+		CHECK(attachment_resource::is_allowed_kind(kind));
+	}
+	CHECK_FALSE(attachment_resource::is_allowed_kind("exe"));
+	CHECK_FALSE(attachment_resource::is_allowed_kind("html"));
+	CHECK_FALSE(attachment_resource::is_allowed_kind(""));
+}
+
+TEST_CASE("parse_attachment_kind accepts \"<digits>.<allowed kind>\", with or without a leading slash",
+  "[attachment_resource]")
+{
+	CHECK(attachment_resource::parse_attachment_kind("42.jpeg") == "jpeg");
+	CHECK(attachment_resource::parse_attachment_kind("/42.jpeg") == "jpeg");
+	CHECK(attachment_resource::parse_attachment_kind("17.step") == "step");
+}
+
+TEST_CASE("parse_attachment_kind refuses a kind outside the closed allow-list", "[attachment_resource]")
+{
+	// A stray file under media/tasks/ -- a partial upload, an editor
+	// backup -- must not be servable just because it happens to sit there
+	// and safe_resolve would otherwise find it.
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1.exe").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1.html").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1.JPEG").has_value());
+}
+
+TEST_CASE("parse_attachment_kind refuses a non-digit id", "[attachment_resource]")
+{
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("abc.jpeg").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1a.jpeg").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind(".jpeg").has_value());
+}
+
+TEST_CASE("parse_attachment_kind refuses an extra path segment or a second dot", "[attachment_resource]")
+{
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1/2.jpeg").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("../1.jpeg").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1.jpeg.step").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1.").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("1").has_value());
+	CHECK_FALSE(attachment_resource::parse_attachment_kind("").has_value());
+}
+
+TEST_CASE("parse_attachment_kind refuses a null byte smuggled past a looser check", "[attachment_resource]")
+{
+	// The %00-truncation case from the review: "2.step%00.jpg" decodes to a
+	// string with an embedded NUL and a second dot. The second-dot rule
+	// alone already refuses it, which is the point -- there is no path here
+	// where a request can name one kind for validation and a different one
+	// for the bytes actually opened.
+	const std::string smuggled{"2.step\0.jpg", 11};
+	CHECK_FALSE(attachment_resource::parse_attachment_kind(smuggled).has_value());
+}
+
 TEST_CASE("a path resolving to the tasks directory itself, or to a subdirectory, is refused", "[attachment_resource]")
 {
 	const sandbox sb{"directory"};
@@ -136,8 +197,8 @@ TEST_CASE("an image is served inline with its sniffed content type", "[attachmen
 	CHECK(attachment_resource::mime_for_kind("png") == "image/png");
 
 	// Inline means no Content-Disposition header at all.
-	CHECK_FALSE(attachment_resource::disposition_for_kind("jpeg", std::nullopt).has_value());
-	CHECK_FALSE(attachment_resource::disposition_for_kind("png", std::nullopt).has_value());
+	CHECK_FALSE(attachment_resource::disposition_for_kind("jpeg").has_value());
+	CHECK_FALSE(attachment_resource::disposition_for_kind("png").has_value());
 }
 
 TEST_CASE("mime_for_kind maps the document allow-list, and falls back for CAD formats", "[attachment_resource]")
@@ -155,16 +216,70 @@ TEST_CASE("mime_for_kind maps the document allow-list, and falls back for CAD fo
 TEST_CASE("a non-image is served Content-Disposition: attachment", "[attachment_resource]")
 {
 	CHECK_FALSE(attachment_resource::is_image_kind("step"));
-	const auto disposition = attachment_resource::disposition_for_kind("step", std::nullopt);
+	const auto disposition = attachment_resource::disposition_for_kind("step");
 	REQUIRE(disposition.has_value());
 	CHECK(*disposition == "attachment");
 }
 
-TEST_CASE("a sanitized filename is carried on the Content-Disposition of a non-image", "[attachment_resource]")
+// disposition_for_kind deliberately takes no filename -- see its doc comment
+// for why a client-supplied download name was removed on review rather than
+// kept behind the (genuinely sound) sanitizer below. sanitize_disposition_filename
+// itself is kept, tests included: Task 15 needs it for the row-sourced,
+// NOT-header-safe display_name.
+
+// ── authorized (membership gate) ────────────────────────────────────────────
+
+TEST_CASE("authorized refuses a session with no cookie at all", "[attachment_resource]")
 {
-	const auto disposition = attachment_resource::disposition_for_kind("pdf", std::string{"notes.pdf"});
-	REQUIRE(disposition.has_value());
-	CHECK(*disposition == "attachment; filename=\"notes.pdf\"");
+	// The default-constructed session_data() is exactly what handleRequest
+	// starts with when request.getCookieValue() returns nullptr -- no cookie
+	// sent at all, the ordinary case for an anonymous visitor.
+	const auth::session_data anonymous;
+	CHECK_FALSE(attachment_resource::authorized(anonymous));
+}
+
+TEST_CASE("authorized refuses a signed-in session that does not hold use_task_board", "[attachment_resource]")
+{
+	// logged_in alone is not enough -- this is the same gate
+	// northtown_app::try_tasks_path applies to /tasks itself, and a signed-in
+	// visitor with no task-board capability (a role capabilities_for() never
+	// grants it to) must be refused exactly like one with no session.
+	auth::session_data session;
+	session.logged_in   = true;
+	session.user_id     = 7;
+	session.capabilities = 0;
+	CHECK_FALSE(attachment_resource::authorized(session));
+}
+
+TEST_CASE("authorized refuses an expired-or-revoked verification (logged_in stays false)", "[attachment_resource]")
+{
+	// verify_session_token leaves `out` at its default (logged_in == false)
+	// when the token does not verify -- this is what a request with a stale
+	// cookie looks like by the time authorized() sees it.
+	auth::session_data session;
+	session.capabilities = 0xFFFFFFFFU; // even a maximal bit-set must not matter while logged out
+	CHECK_FALSE(attachment_resource::authorized(session));
+}
+
+TEST_CASE("authorized accepts a signed-in session holding use_task_board", "[attachment_resource]")
+{
+	// This is the required mutation-check kill: hard-coding authorized() to
+	// return true must make this test's sibling above ("refuses a signed-in
+	// session that does not hold use_task_board") fail.
+	auth::session_data session;
+	session.logged_in    = true;
+	session.user_id      = 7;
+	session.capabilities = auth::to_set(auth::capability::use_task_board);
+	CHECK(attachment_resource::authorized(session));
+}
+
+TEST_CASE("authorized accepts manage_tasks holders too, since capabilities_for grants both together",
+  "[attachment_resource]")
+{
+	auth::session_data session;
+	session.logged_in    = true;
+	session.capabilities = auth::to_set(auth::capability::use_task_board) | auth::to_set(auth::capability::manage_tasks);
+	CHECK(attachment_resource::authorized(session));
 }
 
 // ── sanitize_disposition_filename ───────────────────────────────────────────
