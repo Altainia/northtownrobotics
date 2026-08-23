@@ -1,5 +1,7 @@
 #include "members_section.hpp"
 
+#include <Wt/WCheckBox.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
@@ -39,7 +41,9 @@ members_section::members_section(const section_entry&                    section
                                  contact::rate_limiter&                  login_username_limiter,
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
-                                 std::function<void()>                   on_signed_out):
+                                 std::function<void()>                   on_signed_out,
+                                 tasks::task_db&                         tasks_store,
+                                 auth::capability_set                    capabilities):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -47,7 +51,9 @@ members_section::members_section(const section_entry&                    section
   m_login_username_limiter{login_username_limiter},
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
-  m_on_signed_out{std::move(on_signed_out)}
+  m_on_signed_out{std::move(on_signed_out)},
+  m_tasks_store{tasks_store},
+  m_capabilities{capabilities}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -217,10 +223,71 @@ void members_section::build_account_panel()
 		rebuild();
 	});
 
+	build_task_preferences(panel);
+
 	if(auth::can(m_session.capabilities, auth::capability::manage_users))
 	{
 		panel->addWidget(make_user_admin_widget(m_users, m_session));
 	}
+}
+
+void members_section::build_task_preferences(Wt::WContainerWidget* panel)
+{
+	// A real capability check, not a role comparison: parent holds the
+	// role but not use_task_board, and nothing here special-cases roles by
+	// name.
+	if(!auth::can(m_capabilities, auth::capability::use_task_board))
+	{
+		return;
+	}
+
+	auto* const section = panel->addNew<Wt::WContainerWidget>();
+	section->setStyleClass("task-preferences");
+
+	auto* const heading = section->addNew<Wt::WText>();
+	heading->setInline(false);
+	// Plain before setText: see the class comment on why every WText here
+	// carrying anything but a fixed string sets format first.
+	heading->setTextFormat(Wt::TextFormat::Plain);
+	heading->setText("Task board notifications");
+	// h2, a sibling of "Sign-in methods" above: the members_gate section's
+	// own heading is always empty (see that heading's comment), so nothing
+	// renders an h2 above either one.
+	heading->setHtmlTagName("h2");
+
+	auto* const live = add_live_region(section);
+
+	const auto prefs = m_tasks_store.prefs_for(m_session.user_id);
+
+	auto* const assign_row = section->addNew<Wt::WContainerWidget>();
+	assign_row->setStyleClass("task-preference-row");
+	auto* const assign_box = assign_row->addWidget(std::make_unique<Wt::WCheckBox>());
+	assign_box->setId("task-pref-watch-on-assign");
+	assign_box->setChecked(prefs.watch_on_assign);
+	auto* const assign_label = assign_row->addNew<Wt::WLabel>();
+	assign_label->setTextFormat(Wt::TextFormat::Plain);
+	assign_label->setText("Notify me when I am assigned to a task");
+	assign_label->setBuddy(assign_box);
+
+	auto* const create_row = section->addNew<Wt::WContainerWidget>();
+	create_row->setStyleClass("task-preference-row");
+	auto* const create_box = create_row->addWidget(std::make_unique<Wt::WCheckBox>());
+	create_box->setId("task-pref-watch-on-create");
+	create_box->setChecked(prefs.watch_on_create);
+	auto* const create_label = create_row->addNew<Wt::WLabel>();
+	create_label->setTextFormat(Wt::TextFormat::Plain);
+	create_label->setText("Notify me when I create a task");
+	create_label->setBuddy(create_box);
+
+	auto* const save = section->addNew<Wt::WPushButton>("Save");
+	save->setStyleClass("button task-preferences-save");
+	save->clicked().connect([this, assign_box, create_box, live] {
+		tasks::user_prefs_entry next;
+		next.watch_on_assign = assign_box->isChecked();
+		next.watch_on_create = create_box->isChecked();
+		m_tasks_store.set_prefs(m_session.user_id, next);
+		live->setText("Preferences saved.");
+	});
 }
 
 std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,
@@ -230,7 +297,9 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   contact::rate_limiter&                  login_username_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
-                                                  std::function<void()>                   on_signed_out)
+                                                  std::function<void()>                   on_signed_out,
+                                                  tasks::task_db&                         tasks_store,
+                                                  auth::capability_set                    capabilities)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -239,5 +308,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         login_username_limiter,
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
-	                                         std::move(on_signed_out));
+	                                         std::move(on_signed_out),
+	                                         tasks_store,
+	                                         capabilities);
 }

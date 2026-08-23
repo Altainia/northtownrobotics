@@ -250,6 +250,12 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  # Task 12: members_section.cpp now calls into tasks::task_db for the
+  # per-account preference toggles — an undefined reference at link time
+  # without these, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
