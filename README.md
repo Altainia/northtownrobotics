@@ -33,8 +33,18 @@ writes into a bind-mounted volume is root-owned on the host; and **nothing in th
 builds or starts the image**, so it is verified by hand and not by a gate. `docs/known-issues.md`
 covers both, and the four defects the first real build turned up.
 
-**The `Caddyfile` is still an unwired stub** and is the remaining cutover blocker — no test
-ever starts it, and its CSP is load-bearing. See `docs/known-issues.md`.
+**The `Caddyfile` runs too**, and `scripts/verify-deployment.sh` is what checks both artifacts:
+it builds the image, stands it up behind a real Caddy using the real `Caddyfile`, and asserts
+sixteen things — the site serves, the media and attachment blocks carry their hardened headers,
+member-gated routes 404 for an anonymous visitor, and a real sign-in round-trips in a browser.
+Run it after touching either deployment file. It is not wired into `ctest` or Playwright, so it
+is a gate you run, not one that runs itself.
+
+That last check is the important one: the `Caddyfile`'s CSP was missing `'unsafe-eval'`, which
+Wt needs because it evaluates server-sent JavaScript for every UI update — and with it missing,
+every page rendered and returned 200 while the entire site was dead to the touch. Fifteen of the
+sixteen checks pass in that state. See `docs/known-issues.md` for what that costs and why it is
+unavoidable with Wt.
 
 ## Prerequisites
 

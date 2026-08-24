@@ -28,11 +28,21 @@
 # response, and the two must stay in step. Caddy is the layer that actually
 # protects the live domain, since it serves this path directly from disk and
 # the app's copy never runs in production.
-northtownrobotics.com {
+# The three deployment-specific values are env overrides with production
+# defaults, so this exact file can be started against a local container and
+# actually exercised. Before this, it could not be: the bare hostname makes
+# Caddy provision a real certificate over ACME, so any local run needed a
+# FORKED copy — and a fork verifies the fork, not what ships. Production
+# needs none of these set.
+#
+#   NORTHTOWN_SITE_ADDRESS  :9200 (or http://localhost:9200) for a local run
+#   NORTHTOWN_UPSTREAM      host:port of the app container
+#   NORTHTOWN_MEDIA_ROOT    the media store's img/ directory on this host
+{$NORTHTOWN_SITE_ADDRESS:northtownrobotics.com} {
 	encode gzip zstd
 
 	handle_path /asset/img/* {
-		root * /srv/northtown/media/img
+		root * {$NORTHTOWN_MEDIA_ROOT:/srv/northtown/media/img}
 		file_server
 		header Cache-Control "public, max-age=3600"
 		header X-Content-Type-Options nosniff
@@ -79,33 +89,52 @@ northtownrobotics.com {
 	# nosniff are closed by construction, not by confirming a fact about
 	# Caddy's internals at cutover time.
 	#
-	# UNVERIFIED (narrower than before, and cannot be closed by editing this
-	# file): neither this block nor the /asset/img/* one above has ever been
-	# exercised against a real Caddy instance -- this Caddyfile is an
-	# unwired stub no test in this project starts (see docs/known-issues.md).
-	# The header_down values themselves are confirmed correct by construction
-	# (they are the literal strings attachment_resource.cpp sets); whether
-	# Caddy actually applies them the way documented here needs a real
-	# instance to confirm, the same as every other line in this file.
+	# VERIFIED against a real Caddy instance, which is what this comment used
+	# to say was still needed. scripts/verify-deployment.sh stands the stack
+	# up and checks it: /attachment/* comes back with THIS block's hardened
+	# CSP and nosniff, not the site-wide permissive one, so header_down does
+	# win over the `header {}` block regardless of Caddy's canonical directive
+	# order — the ordering question this comment was written to flag is
+	# settled by measurement. The same run confirms the request reaches the
+	# app rather than being answered by Caddy: the body is the app's own
+	# "Not found", and the app's log records the request.
 	handle /attachment/* {
-		reverse_proxy northtown:8080 {
+		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
 			header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 			header_down X-Content-Type-Options nosniff
 		}
 	}
 
 	handle {
-		reverse_proxy northtown:8080
+		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080}
 	}
 
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		# The app serves its own JS and CSS and loads nothing third-party.
-		# script-src allows Wt's own inline bootstrap script, which every page
-		# needs to upgrade from static markup to its live widget tree — without
-		# it the upgrade fails in production only, since dev never sits behind
-		# this CSP.
-		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
+		#
+		# 'unsafe-eval' is NOT optional, and this line said so wrongly until it
+		# was first run against a real Caddy instance. The previous comment
+		# claimed 'unsafe-inline' was what Wt's bootstrap needed. It is not
+		# enough: Wt delivers every server-driven UI update as JavaScript the
+		# client EVALUATES (WApplication::doJavaScript and the whole ajax
+		# update path), and 'unsafe-inline' does not permit eval. Measured,
+		# not reasoned: with 'unsafe-inline' alone the page still bootstraps —
+		# the script is fetched and the session POST happens — but every
+		# interaction after that is dead. Signing in with a wrong password
+		# produced NO error message and no round trip at all, against the same
+		# build that answers correctly with no proxy in front of it. That is
+		# the entire site: sign-in, the task board, the admin CMS.
+		#
+		# The cost is real and worth stating plainly: 'unsafe-eval' removes
+		# CSP's protection against a string-to-code injection, so the CSP no
+		# longer mitigates an XSS that reaches a page. It is not decoration
+		# elsewhere — default-src 'self' and img-src 'self' data: still block
+		# third-party loads and the tracking-pixel case in a task description,
+		# and the media and attachment blocks above keep their own far stricter
+		# policies, which is where untrusted uploaded bytes actually live.
+		# Wt cannot be run without it short of not using Wt.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'"
 	}
 }

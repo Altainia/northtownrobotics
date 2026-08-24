@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Stands the real deployment artifacts up and checks what they actually do.
+#
+# This exists because both artifacts were wrong in ways no amount of reading
+# them could reveal. The Dockerfile had never been built once, and the first
+# build found four defects — including a site that served its 404 page for
+# every URL. The Caddyfile had never been started, and the first run found
+# that its CSP silently broke every interaction on the site: pages rendered,
+# the bootstrap completed, and then nothing worked.
+#
+# Neither ctest nor Playwright covers any of this — they test the app, not
+# the deployment. Run this by hand after touching the Dockerfile, the
+# Caddyfile, CMakeLists.txt's install/copy targets, or the base images.
+#
+# Usage: scripts/verify-deployment.sh [image-tag]
+set -euo pipefail
+
+IMAGE="${1:-northtown:verify}"
+NET=ntr-verify-net
+APP=ntr-verify-app
+PROXY=ntr-verify-caddy
+PORT=9210
+BASE="http://localhost:${PORT}"
+WORK="$(mktemp -d)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+failures=0
+pass() { printf '  ok    %s\n' "$1"; }
+fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
+
+cleanup() {
+	docker rm -f "$APP" "$PROXY" >/dev/null 2>&1 || true
+	docker network rm "$NET" >/dev/null 2>&1 || true
+	# The container runs as root, so the volumes it wrote are root-owned and
+	# this script cannot remove them directly — see docs/known-issues.md.
+	docker run --rm -v "$WORK":/w --entrypoint sh "$IMAGE" -c 'rm -rf /w/*' >/dev/null 2>&1 || true
+	rmdir "$WORK" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+echo "==> building $IMAGE"
+docker build -t "$IMAGE" "$REPO" >/dev/null
+
+mkdir -p "$WORK/data" "$WORK/media/img"
+# A one-pixel PNG, so the file-served /asset/img/* block has something real.
+python3 - "$WORK/media/img/probe.png" <<'PY'
+import sys, zlib, struct
+def chunk(t, d):
+    b = t + d
+    return struct.pack('>I', len(d)) + b + struct.pack('>I', zlib.crc32(b))
+png = (b'\x89PNG\r\n\x1a\n'
+       + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0))
+       + chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00'))
+       + chunk(b'IEND', b''))
+open(sys.argv[1], 'wb').write(png)
+PY
+
+docker network create "$NET" >/dev/null 2>&1 || true
+docker run -d --name "$APP" --network "$NET" \
+	-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+docker run -d --name "$PROXY" --network "$NET" -p "${PORT}:${PORT}" \
+	-e NORTHTOWN_SITE_ADDRESS=":${PORT}" \
+	-e NORTHTOWN_UPSTREAM="${APP}:8080" \
+	-e NORTHTOWN_MEDIA_ROOT="/srv/media/img" \
+	-v "$REPO/Caddyfile":/etc/caddy/Caddyfile:ro \
+	-v "$WORK/media":/srv/media:ro caddy:2 >/dev/null
+
+echo "==> waiting for the stack"
+for _ in $(seq 1 30); do
+	curl -sf -o /dev/null "$BASE/" && break
+	sleep 1
+done
+
+hdr() { curl -s -D- -o /dev/null "$BASE$1" | tr -d '\r' | grep -i "^$2:" | cut -d' ' -f2- | tail -1; }
+code() { curl -s -o /dev/null -w '%{http_code}' "$BASE$1"; }
+
+HARD="default-src 'none'; style-src 'unsafe-inline'; sandbox"
+
+echo "==> the site serves"
+[ "$(code /)" = 200 ] && pass "/ is 200 (content seeded into the approot volume)" \
+	|| fail "/ is $(code /) — content did not seed; see docker-entrypoint.sh"
+[ "$(code /robots/tim-2016)" = 200 ] && pass "a robot page is 200" || fail "a robot page is $(code /robots/tim-2016)"
+[ "$(code /css/northtown.css)" = 200 ] && pass "compiled CSS is 200" || fail "compiled CSS is $(code /css/northtown.css)"
+# The failure the Dockerfile's own comment warns about.
+[ "$(code /wt-resources/themes/default/wt.css)" = 200 ] \
+	&& pass "Wt's own resources are 200" || fail "Wt's resources 404 — /app/resources/wt-resources is missing"
+
+echo "==> the media block (CUTOVER BLOCKER headers)"
+[ "$(hdr /asset/img/probe.png Content-Security-Policy)" = "$HARD" ] \
+	&& pass "/asset/img/* carries the hardened CSP" || fail "/asset/img/* CSP is not the hardened one"
+[ "$(hdr /asset/img/probe.png X-Content-Type-Options)" = nosniff ] \
+	&& pass "/asset/img/* carries nosniff" || fail "/asset/img/* is missing nosniff"
+# Served by Caddy from disk, never by the app: no app log line for it.
+[ "$(docker logs "$APP" 2>&1 | grep -c 'asset/img/probe.png')" = 0 ] \
+	&& pass "/asset/img/* never reaches the app" || fail "/asset/img/* reached the app — the file_server block is not matching"
+# ...but manifest.json must NOT match that block, and the app must refuse it.
+[ "$(code /asset/manifest.json)" = 404 ] && pass "/asset/manifest.json is refused" || fail "/asset/manifest.json is $(code /asset/manifest.json) — tier-2 person data is reachable"
+[ "$(docker logs "$APP" 2>&1 | grep -c 'asset/manifest.json')" != 0 ] \
+	&& pass "/asset/manifest.json falls through to the app" || fail "/asset/manifest.json was answered by Caddy"
+
+echo "==> the attachment block (CUTOVER BLOCKER gating)"
+[ "$(hdr /attachment/1.png Content-Security-Policy)" = "$HARD" ] \
+	&& pass "header_down beats the site-wide CSP" || fail "/attachment/* got the permissive site-wide CSP"
+[ "$(code /attachment/1.png)" = 404 ] && pass "/attachment/* is gated for an anonymous visitor" || fail "/attachment/* is $(code /attachment/1.png) for an anonymous visitor"
+[ "$(docker logs "$APP" 2>&1 | grep -c 'attachment/1.png')" != 0 ] \
+	&& pass "/attachment/* reaches the app (the membership check runs)" || fail "/attachment/* was answered by Caddy — the membership check is unreachable"
+
+echo "==> member-gated routes 404 for an anonymous visitor"
+for p in /tasks /admin; do
+	[ "$(code $p)" = 404 ] && pass "$p is 404" || fail "$p is $(code $p)"
+done
+
+echo "==> the site actually WORKS under the CSP"
+if [ -d "$REPO/e2e/node_modules/playwright" ]; then
+	node "$REPO/scripts/verify-deployment-interaction.mjs" "$BASE" && pass "a real Wt interaction round-trips under the CSP" \
+		|| fail "the CSP breaks Wt interaction — check script-src 'unsafe-eval'"
+else
+	printf '  SKIP  interaction check (run: cd e2e && npm install)\n'
+fi
+
+echo
+if [ "$failures" -eq 0 ]; then
+	echo "all deployment checks passed"
+else
+	echo "$failures deployment check(s) FAILED"
+	exit 1
+fi

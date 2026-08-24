@@ -284,11 +284,57 @@ means the hand-editing of the auth and task databases that this file documents e
 `sudo` too. Adding a `USER` needs a uid that matches the host's, so it is a deployment decision
 rather than a one-line fix, and it is deliberately left to whoever wires the host up.
 
-**Nothing here tests the image.** No CI builds it, and `ctest`/Playwright never start a
-container, so this closure is a point-in-time verification of one build on one machine — the
-same standing caveat the `Caddyfile` carries. Re-run `docker build` and the smoke checks by
-hand after touching the Dockerfile, `CMakeLists.txt`'s install/copy targets, or the Ubuntu base
-image.
+**Nothing here tests the image automatically.** No CI builds it, and `ctest`/Playwright never
+start a container. `scripts/verify-deployment.sh` is the gate instead: it builds the image,
+stands it up behind a real Caddy using the real `Caddyfile`, and checks sixteen things. Run it
+by hand after touching either deployment file, `CMakeLists.txt`'s install/copy targets, or the
+base images.
+
+### The `Caddyfile`'s CSP broke every interaction on the site
+
+**`script-src` was missing `'unsafe-eval'`, and the site was completely dead behind the proxy.**
+Wt delivers every server-driven UI update as JavaScript the client EVALUATES —
+`WApplication::doJavaScript` and the whole ajax update path — and `'unsafe-inline'` does not
+permit `eval`. The `Caddyfile`'s own comment asserted that `'unsafe-inline'` was what Wt's
+bootstrap needed. It is necessary and it is not sufficient.
+
+What makes this worth writing down at length is how well it hid. Behind the original CSP:
+every page returned 200, the bootstrap COMPLETED (the browser fetched Wt's script and made its
+session POST), and every header and status-code assertion passed. Then signing in with a wrong
+password produced **no response at all** — no error message, no round trip — against the same
+build that answers correctly with no proxy in front of it. Measured both ways back to back, on
+the same image. That is sign-in, the task board and the admin CMS, all of it.
+
+**The fix costs something real, and the tradeoff is stated rather than buried.** `'unsafe-eval'`
+removes CSP's protection against string-to-code injection, so the site-wide policy no longer
+mitigates an XSS that reaches a page. What it still buys: `default-src 'self'` and
+`img-src 'self' data:` continue to block third-party loads and the tracking-pixel case in a task
+description, and the `/asset/img/*` and `/attachment/*` blocks keep their own far stricter
+policies — which is where untrusted uploaded bytes actually live. Short of not using Wt there is
+no alternative; if that trade is ever judged wrong, the answer is a different UI framework, not
+a different header.
+
+**Two questions the file flagged as unverified are now settled by measurement, not reasoning:**
+
+- **`header_down` does beat the site-wide `header {}` block.** `/attachment/*` comes back with
+  the hardened `default-src 'none'; …; sandbox` policy, not the permissive site-wide one, so
+  Caddy's fixed canonical directive order does not decide this after all — the worry the file
+  was written to flag is closed.
+- **`/asset/img/*` really is answered by Caddy from disk and never reaches the app** (zero app
+  log lines for it), while `/asset/manifest.json` really does fall through to the app and get
+  refused there (the app's own `Not found` body, and a log line). The tier-2 invariant holds
+  independently at both layers, as the file claims.
+
+**The `Caddyfile` could not be run at all as written**, which is why none of this was known: the
+bare `northtownrobotics.com` site address makes Caddy provision a certificate over ACME, so any
+local run needed a forked copy — and a fork verifies the fork. Three env overrides with
+production defaults (`NORTHTOWN_SITE_ADDRESS`, `NORTHTOWN_UPSTREAM`, `NORTHTOWN_MEDIA_ROOT`) make
+the shipping file runnable. Production sets none of them.
+
+**The verification script's interaction check is the load-bearing one.** Every other check in it
+passed against the broken CSP. Only pressing a button and watching for a response found the
+defect, which is why it drives a real sign-in through a real browser rather than stopping at
+status codes — and why removing it would make the script agree that a dead site is healthy.
 
 **Existing GoDaddy member accounts will not migrate.** GoDaddy currently owns `/m/account` and
 `/m/create-account`; sub-project 2 started this site's accounts from scratch rather than
@@ -484,17 +530,12 @@ block — `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-in
 included. `img-src 'self' data:` blocks exactly the tracking-pixel case above, so the spec's
 external-image reasoning **holds in production as written**.
 
-What is actually true instead: this block shares the caveat the `/asset/img/*` block above it in
-the same file already carries (see the CUTOVER BLOCKER entry above) — **the `Caddyfile` is an
-unwired stub no test in this project ever starts.** Its `script-src 'self' 'unsafe-inline'` line
-is load-bearing, not decorative — Wt's own inline bootstrap script, the one that upgrades every
-page from static markup to its live widget tree, needs `unsafe-inline` to run at all, and
-without it every page would fail to upgrade in production only, since dev never sits behind this
-CSP — and that line has never actually been executed anywhere, by this project's tests or
-otherwise. Mirroring this policy app-side (an `img-src`/`script-src` header set on the app's own
-responses, not relied on from Caddy alone) would close that gap and give the e2e suite its first
-exercise of the production policy; deliberately left to its own branch rather than folded into
-this one.
+What is actually true instead: the `Caddyfile` used to be an unwired stub no test ever started,
+and **the first time it was actually run, its CSP turned out to break every interaction on the
+site.** The previous version of this note said the `script-src 'self' 'unsafe-inline'` line was
+load-bearing because Wt's inline bootstrap needs `unsafe-inline`. That was right about the line
+mattering and wrong about why — see "The deployment artifacts" below for what was measured.
+`scripts/verify-deployment.sh` now runs the real file against a real Caddy.
 
 ~~**Archiving a task has data-layer support and no screen.**~~ **CLOSED by the archiving UI.**
 `permissions::archive_tasks` and `task_db::set_archived` both existed and were unit-tested, but
