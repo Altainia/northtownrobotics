@@ -58,26 +58,32 @@ function readTasksBootstrapClaimPath(): string {
 }
 
 // Reaches a task's editor by clicking its card from the board — an
-// internal-path navigation, deliberately never a fresh gotoSettled()
-// straight to /tasks/<id> once the task carries a comment thread.
+// internal-path navigation, rather than a fresh gotoSettled() straight to
+// /tasks/<id>.
 //
-// Necessary, not merely tidier, and found the hard way: comment_thread.cpp's
-// build_post_form() still tags its own container <form> inside Wt's
-// page-level global form (a known, deliberately unfixed defect this task's
-// own brief names and says to report rather than fix). A page.on('pageerror')
-// listener during this task's own development caught it directly — a FRESH
-// ajax session's bootstrap script (window.WtLoadWidgetTree) throws
-// reproducibly while wiring up a task editor that already has a comment
-// thread: "TypeError: Cannot set properties of null (setting 'onfocus')".
-// That throw aborts the rest of the SAME script, which silently drops the
-// client-side click wiring for whatever element the script had not reached
-// yet — observed concretely as a Save button that accepts a real click
-// (Playwright's actionability checks all pass) but never issues a request,
-// so the next assertion just times out with no error anywhere pointing at
-// the cause. An internal-path click from an ALREADY-ajax-active session
-// never calls WtLoadWidgetTree at all — that function runs exactly once, at
-// bootstrap — so it never trips this. See this task's own report for the
-// full trace.
+// Originally REQUIRED, not merely tidier, and found the hard way:
+// comment_thread.cpp's build_post_form() used to tag its own container
+// <form> inside Wt's page-level global form. A page.on('pageerror')
+// listener during this task's own development caught the fresh-load half of
+// it directly — a FRESH ajax session's bootstrap script
+// (window.WtLoadWidgetTree) threw reproducibly while wiring up a task
+// editor that already had a comment thread: "TypeError: Cannot set
+// properties of null (setting 'onfocus')", because the nested <form>'s own
+// id was never a real DOM node for that handler to attach to. That throw
+// aborted the rest of the SAME script, silently dropping whatever
+// client-side wiring the script had not reached yet — observed concretely
+// as a Save button that accepted a real click but never issued a request,
+// with the failure surfacing much later as a plain timeout on an unrelated
+// assertion. An internal-path click from an ALREADY-ajax-active session
+// never calls WtLoadWidgetTree at all (that function runs exactly once, at
+// bootstrap), so it never tripped this.
+//
+// Fixed in comment_thread.cpp as of this task (the <form> tag is gone; see
+// build_post_form()'s own comment for the full mechanism and the SECOND,
+// distinct crash the same tag caused on a rebuild), so a direct
+// gotoSettled() would work here too now. Kept anyway: reaching a page by
+// clicking, where cheap, is this suite's own stated preference, and it
+// costs nothing now that it is no longer load-bearing.
 async function openTaskByTitle(page: Page, title: string) {
   await gotoSettled(page, '/tasks');
   await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('.card-title'));
@@ -213,6 +219,16 @@ test.describe('fixture accounts', () => {
 // ── 3. The board, populated, as a coach ──────────────────────────────────
 
 test.describe('the board, signed in as a coach', () => {
+  // retries: 0, matching 'fixture accounts' above and for the identical
+  // reason: a retried test here re-runs THIS describe's own beforeAll in a
+  // fresh worker, against the SAME already-seeded server — duplicating
+  // every fixture task beforeAll creates ("Dated and assigned" ends up
+  // matching two, then three, board-cards across repeated retries).
+  // Reproduced directly while developing this file's own fixtures; see
+  // this task's own report. mode: 'serial' so one failure here skips the
+  // rest of THIS group rather than running them against whatever
+  // partially-duplicated state a retry would otherwise have left behind.
+  test.describe.configure({ mode: 'serial', retries: 0 });
   test.use({ storageState: taskCoachStateFile });
 
   // Set by beforeAll, read by the dedicated task-editor axe scan below.
@@ -455,26 +471,24 @@ test.describe('the board, signed in as a coach', () => {
     // real anchor — the raw markdown text never appears in the rendered DOM
     // at all, only "reference" as the link's own text.
     //
-    // Reached via a FRESH openTaskByTitle before EVERY single one of these —
-    // not tidiness, a required workaround. comment_thread.cpp's
-    // build_post_form() tags its own container <form> (the same
-    // deliberately-unfixed defect this task's brief names), and Wt's server
-    // refuses the INCREMENTAL client-side instruction that would recreate a
-    // <form>-tagged element on an already-rendered widget: confirmed
-    // directly via a page.on('pageerror') listener during this task's own
-    // development, reproducing "DomElement::createElement(): Cannot create
-    // custom ('OTHER') element with tag 'form'" server-side and
-    // "InvalidCharacterError: Failed to execute 'createElement' … tag name
-    // provided ('')" client-side, thrown from inside the SAME response that
-    // was rebuilding comment_thread after its FIRST post — which aborts
-    // every statement after it in that response, including the ones that
-    // create and wire #comment-body for the NEXT post. A widget's very FIRST
-    // render (whether from a fresh page load or an internal-path click) does
-    // not hit this — only a SECOND in-place rebuild() of the SAME already-
-    // mounted comment_thread does. So every action below that would trigger
-    // comment_thread's own rebuild() (a post, a delete, an upload) gets its
-    // own fresh navigation first, never two in a row on the same load. See
-    // this task's own report for the full trace.
+    // Reached via a FRESH openTaskByTitle before EVERY single one of these.
+    // This USED TO be a required workaround, not tidiness: comment_thread's
+    // build_post_form() used to tag its own container <form>, and Wt's
+    // server refused the INCREMENTAL client-side instruction that would
+    // recreate a <form>-tagged element on an already-rendered widget —
+    // confirmed directly via a page.on('pageerror') listener during this
+    // task's own development, reproducing "DomElement::createElement():
+    // Cannot create custom ('OTHER') element with tag 'form'" server-side
+    // and "InvalidCharacterError: Failed to execute 'createElement' … tag
+    // name provided ('')" client-side, thrown from inside the SAME response
+    // that was rebuilding comment_thread after its FIRST post — aborting
+    // every statement after it, including the ones that create and wire
+    // #comment-body for the NEXT post. That is fixed now (the <form> tag is
+    // gone; see build_post_form()'s own comment), so a second post on the
+    // same load would work too. Kept anyway, at essentially no cost: this
+    // pattern still exercises the real navigation a member uses, and
+    // leaving it in place means these fixtures do not depend on the fix
+    // holding forever.
     async function postComment(body: string, visibleText: string = body) {
       await openTaskByTitle(page, 'Comment and notification fixture');
       await submitForm(page, [['#comment-body', body]], '#comment-post');
@@ -516,8 +530,10 @@ test.describe('the board, signed in as a coach', () => {
     // alt="" call — and one non-image, all through the real upload control
     // (WFileUpload's own <input type="file">, wherever its Ajax upgrade
     // wraps it — see admin.spec.ts's identical comment on the same widget).
-    // Each call opens the task FRESH first, for the identical reason
-    // postComment does: handle_attachment_uploaded() also calls rebuild().
+    // Each call opens the task FRESH first, matching postComment's own
+    // pattern above — no longer load-bearing (handle_attachment_uploaded()
+    // also calls rebuild(), which hit the same now-fixed <form> defect),
+    // kept for the same reason postComment's comment gives.
     async function uploadAttachment(
       filename: string,
       mimeType: string,
@@ -742,7 +758,14 @@ test.describe('the board, signed in as a coach', () => {
     await expect(
       page.locator('img[alt="A hand-drawn diagram of the intake mechanism."]'),
     ).toBeVisible();
-    const noAltImage = page.locator('.attachment', { hasText: 'photo.png' }).locator('img');
+    // Located by the URL beforeAll actually captured at upload time
+    // (imageNoAltUrl), not by re-deriving it from the filename a second
+    // time — a stronger assertion target, since it ties this check back to
+    // the exact row uploadAttachment() reported succeeding.
+    expect(imageNoAltUrl, 'no image-without-alt attachment URL captured by the beforeAll fixture').toMatch(
+      /^\/attachment\/\d+\.png$/,
+    );
+    const noAltImage = page.locator(`img[src="${imageNoAltUrl}"]`);
     await expect(noAltImage).toHaveAttribute('alt', '');
     // The non-image attachment: a download link, never an <img>.
     await expect(page.locator('.attachment', { hasText: 'notes.txt' }).locator('a')).toBeVisible();

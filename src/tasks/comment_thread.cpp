@@ -375,10 +375,13 @@ namespace tasks
 
 	void comment_thread::build_attachment_form()
 	{
-		// Deliberately NOT setHtmlTagName("form") — unlike build_post_form()
-		// just below, which safely is one. WFileUpload itself renders its
-		// OWN <form> wrapper in ajax mode (the element the hidden upload
-		// iframe targets — see WFileUpload.C's createDomElement), so an
+		// Deliberately NOT setHtmlTagName("form"). See build_post_form()
+		// just below for the second, distinct reason a WContainerWidget
+		// tagged "form" is unsafe here — Task 16 found and fixed it there
+		// too, so both containers now agree: plain WContainerWidget only.
+		// WFileUpload itself renders its OWN <form> wrapper in ajax mode
+		// (the element the hidden upload iframe targets — see
+		// WFileUpload.C's createDomElement), so an
 		// outer <form> here would nest one <form> inside another, which
 		// HTML5's parsing algorithm treats as a parse error: a second
 		// <form> start tag while a form element pointer is already open is
@@ -607,8 +610,35 @@ namespace tasks
 
 	void comment_thread::build_post_form()
 	{
+		// Deliberately NOT setHtmlTagName("form") — this container used to
+		// be one, and it was wrong on its own terms, a defect distinct from
+		// build_attachment_form's nested-<form> problem above (this
+		// widget never nests inside another <form>). Wt's DomElement.C
+		// keeps a fixed allow-list of tag names (safeElementNames_) it will
+		// emit through the INCREMENTAL client-side path — the
+		// document.createElement(tagName) calls a rebuild() on an
+		// ALREADY-RENDERED widget goes through, as opposed to the raw HTML
+		// string a widget's very first render is serialised as — and
+		// "form" is not on it. rebuild() (this widget's own clear() +
+		// full repopulate, called after every post, edit, delete and
+		// upload) hit that wall on the SECOND such call in a session:
+		// confirmed directly, server-side, with
+		// "DomElement::createElement(): Cannot create custom ('OTHER')
+		// element with tag 'form'" logged, and client-side with
+		// "InvalidCharacterError: Failed to execute 'createElement' …
+		// tag name provided ('')" thrown from inside that same response —
+		// aborting every statement queued after it, which silently dropped
+		// this form's own #comment-body/#comment-post from the DOM on
+		// every rebuild past the first — a member who posted a second
+		// comment without navigating away first would see the whole
+		// comment form vanish. The tag was never load-bearing: nothing in
+		// this file or its SCSS (.comment-form is a plain class selector)
+		// depends on the container being a real <form> element, there is no
+		// Enter-key-submits or submit-button default-navigation behaviour
+		// to preserve, and Wt already wraps the ENTIRE page in its own
+		// global <form> for the no-JavaScript fallback path regardless of
+		// what this container's own tag is.
 		auto* const form = addNew<Wt::WContainerWidget>();
-		form->setHtmlTagName("form");
 		form->setStyleClass("comment-form");
 
 		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
