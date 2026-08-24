@@ -29,15 +29,28 @@ RUN git clone --depth 1 --branch "${WT_VERSION}" https://github.com/emweb/wt.git
     && rm -rf /tmp/wt
 
 WORKDIR /src
+# .dockerignore is what keeps this honest — without it this line copies the
+# host's build/ tree (whose CMakeCache.txt records host paths, which cmake
+# below then refuses) and, worse, the media/ store of student photographs.
 COPY . .
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+# NORTHTOWN_BUILD_TESTS=OFF: the image needs the binary, not the sixty test
+# executables — and with it ON, configure clones Catch2 from GitHub, because
+# Ubuntu packages no Catch2 3.
+#
+# The DEFAULT target, deliberately, not --target northtown: copy_resources and
+# copy_wt_resources are `ALL` targets that depend ON northtown (they run after
+# it), so building northtown alone leaves build/resources empty and the
+# runtime stage's COPY of it fails much later, for a reason that looks nothing
+# like its cause. With tests off, the default target is exactly the binary,
+# the compiled SCSS, and those two copies.
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNORTHTOWN_BUILD_TESTS=OFF \
     && cmake --build build -j"$(nproc)"
 
 FROM ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libboost-thread1.83.0 libboost-program-options1.83.0 libboost-filesystem1.83.0 \
-      libssl3 libsqlite3-0 libcmark0.30.2 ca-certificates \
+      libssl3t64 libsqlite3-0 libcmark0.30.2 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /usr/local/lib/libwt*.so* /usr/local/lib/
@@ -46,8 +59,14 @@ RUN ldconfig
 WORKDIR /app
 COPY --from=build /src/build/northtown        /app/northtown
 COPY --from=build /src/build/resources        /app/resources
-COPY --from=build /src/content                /app/content
 COPY --from=build /src/wt_config.template.xml /app/wt_config.xml
+
+# NOT /app/content, and not /app/data/content either. The app reads fixtures
+# from <approot>/content, and the approot is a VOLUME — anything baked there
+# vanishes under a bind mount. This is the pristine copy the entrypoint seeds
+# from; see docker-entrypoint.sh for the whole reasoning.
+COPY --from=build /src/content                /app/content-seed
+COPY docker-entrypoint.sh                     /app/docker-entrypoint.sh
 
 # WApplication unconditionally requests Wt's own resources (theme stylesheets,
 # the CSS3-transitions detection stylesheet) at the "wt-resources/" prefix —
@@ -62,6 +81,8 @@ COPY --from=build /usr/local/share/Wt/resources /app/resources/wt-resources
 VOLUME ["/app/media", "/app/data"]
 
 EXPOSE 8080
+
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 CMD ["/app/northtown", \
      "--approot", "/app/data", \

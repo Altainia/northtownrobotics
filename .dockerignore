@@ -1,0 +1,28 @@
+# What COPY . . must never pull into the build context.
+#
+# media/ is the important one and the reason this file is not optional: it
+# holds student photographs, and without this entry `COPY . .` bakes them
+# into the build stage — contradicting the Dockerfile's own comment that the
+# media store "is never baked into the image". At runtime it is a mounted
+# volume; it must reach the container that way and no other.
+/media/
+
+# Host build trees. build/ alone is ~860 MB, and its CMakeCache.txt records
+# absolute HOST paths — cmake in the container refuses outright ("CMakeCache.txt
+# directory is different than the directory where CMakeCache.txt was created"),
+# so this is a hard build failure, not merely wasted bytes.
+/build/
+/build-asan/
+/build-tsan/
+/Testing/
+/resources/css/
+
+# The e2e toolchain: ~55 MB of node_modules the image never runs. Playwright
+# is a developer gate, not a deployment artifact.
+/e2e/node_modules/
+/e2e/test-results/
+/e2e/playwright-report/
+
+/.git/
+/.claude/
+/.superpowers/

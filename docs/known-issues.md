@@ -249,11 +249,46 @@ no automated coverage at all** — Caddy is never started anywhere in this proje
 — so confirm it by hand after touching either file, and treat any change to the CSP string as
 a change to both files in the same commit.
 
-**The Dockerfile is unverified.** It was written and reviewed but never successfully built —
-the image compiles Wt 4.13.1 from source and exceeded the time available. Treat it as a
-starting point, not a working artifact. In particular, confirm it populates
-`/app/resources/wt-resources` correctly; without that every page 404s Wt's transitions
-stylesheet.
+~~**The Dockerfile is unverified.**~~ **CLOSED: it builds, runs, and serves.** It had never been
+built once; doing so found four defects, every one of which was fatal to a deployment and none
+of which was visible by reading it:
+
+- **There was no `.dockerignore`, so `COPY . .` copied `media/` — the student photographs —
+  into the build stage**, directly contradicting the Dockerfile's own comment that the media
+  store "is never baked into the image". It also copied the host's 860 MB `build/` tree, whose
+  `CMakeCache.txt` records absolute host paths, which the container's `cmake` then refuses
+  outright. The context is 26 MB with the file, ~950 MB without.
+- **`libssl3` does not exist on Ubuntu 24.04.** The `t64` transition renamed it `libssl3t64`,
+  so the runtime stage's `apt-get install` failed.
+- **The image built the entire test suite.** `add_subdirectory(tests)` was unconditional and
+  Ubuntu packages no Catch2 3, so configure cloned Catch2 from GitHub and the build produced
+  sixty test binaries the runtime image never runs. `NORTHTOWN_BUILD_TESTS` (ON by default,
+  OFF in the image) is the fix.
+- **The deployed site served its 404 page for every URL, including `/`.** `main.cpp` reads
+  fixtures from `<approot>/content` and there is no `--content-dir` flag, but the Dockerfile
+  copied them to `/app/content`. Nothing ever seeded. Baking them into `/app/data/content`
+  instead would not fix it either: the approot is a `VOLUME`, and a bind mount — the normal
+  production choice — shadows whatever the image put there. `docker-entrypoint.sh` seeds the
+  volume from a pristine `/app/content-seed` when, and only when, it has no content of its own.
+
+Verified against a running container, not by inspection: `/` and `/robots/tim-2016` return 200,
+`/css/northtown.css` returns 200, and **`/wt-resources/themes/default/wt.css` returns 200** —
+the exact failure the Dockerfile's own comment warned about. A restart re-seeds nothing and the
+database persists. `/contact`, `/schedule` and `/alumni` 404 correctly (they ship unpublished;
+the e2e suite publishes them in its own copy), as does `/tasks` for a signed-out visitor.
+
+**The image runs as root, so everything it writes into a bind-mounted volume is root-owned.**
+`northtown.db`, the seeded `content/`, and anything uploaded end up owned by uid 0 on the host,
+where the operator cannot back them up, edit them or delete them without `sudo` — which also
+means the hand-editing of the auth and task databases that this file documents elsewhere needs
+`sudo` too. Adding a `USER` needs a uid that matches the host's, so it is a deployment decision
+rather than a one-line fix, and it is deliberately left to whoever wires the host up.
+
+**Nothing here tests the image.** No CI builds it, and `ctest`/Playwright never start a
+container, so this closure is a point-in-time verification of one build on one machine — the
+same standing caveat the `Caddyfile` carries. Re-run `docker build` and the smoke checks by
+hand after touching the Dockerfile, `CMakeLists.txt`'s install/copy targets, or the Ubuntu base
+image.
 
 **Existing GoDaddy member accounts will not migrate.** GoDaddy currently owns `/m/account` and
 `/m/create-account`; sub-project 2 started this site's accounts from scratch rather than
@@ -1099,8 +1134,13 @@ Small, none urgent, roughly in order of how likely they are to matter.
   outbound email as the next piece of work. Note what that control is: a fresh claim link is a
   complete takeover of the account it names, so `mint_claim_token` enforces the same actor check
   as `create_user`, `change_role` and `remove_user`, and records a `claim_reissued` audit event.
-- **`--create-admin` has to run on the host**, so rolling accounts out depends on a deployment
-  that does not exist yet. The Dockerfile is still unverified.
+- ~~**`--create-admin` has to run on the host.**~~ **CLOSED with the Dockerfile.** It runs in a
+  container against the mounted volume:
+  `docker run --rm -v <data>:/app/data -v <media>:/app/media <image> /app/northtown --approot
+  /app/data --media-dir /app/media --create-admin <username> --config /app/wt_config.xml`.
+  Verified end to end — the minted claim link renders "Choose a password" on the running site,
+  while a bogus token renders the expired page (both 200, deliberately: the claim route does
+  not disclose which tokens exist).
 - **Enter does not submit the sign-in form.** `build_signin_form()` connects the submit button's
   `clicked()` signal but never calls `enterPressed()` or `setDefault()` on either field, so
   pressing Enter after typing a password does nothing — the member has to click "Sign in"

@@ -10,9 +10,31 @@ widget tree in the browser.
 
 ## Status
 
-Committed but not deployed. `Dockerfile` and `Caddyfile` are deployment stubs, deliberately
-unwired to any host — the cutover happens when the team is ready to take the domain over
-from GoDaddy, not before. See [Where this is going](#where-this-is-going).
+Committed but not deployed — the cutover happens when the team is ready to take the domain
+over from GoDaddy, not before. See [Where this is going](#where-this-is-going).
+
+**The `Dockerfile` builds and runs.** `docker build -t northtown .`, then:
+
+    docker run -d -p 8080:8080 \
+      -v /srv/northtown/data:/app/data \
+      -v /srv/northtown/media:/app/media \
+      northtown
+
+The container seeds `<data>/content` from the image on first boot and never touches it again,
+so the operator's own edits (made through `/admin`, exported with `--export-content`) are
+safe across restarts. Create the first account against the same volumes:
+
+    docker run --rm -v /srv/northtown/data:/app/data -v /srv/northtown/media:/app/media \
+      northtown /app/northtown --approot /app/data --media-dir /app/media \
+      --create-admin <username> --config /app/wt_config.xml
+
+Two things to know before relying on it: the container runs as **root**, so everything it
+writes into a bind-mounted volume is root-owned on the host; and **nothing in the test suites
+builds or starts the image**, so it is verified by hand and not by a gate. `docs/known-issues.md`
+covers both, and the four defects the first real build turned up.
+
+**The `Caddyfile` is still an unwired stub** and is the remaining cutover blocker — no test
+ever starts it, and its CSP is load-bearing. See `docs/known-issues.md`.
 
 ## Prerequisites
 

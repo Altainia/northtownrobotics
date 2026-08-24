@@ -120,5 +120,13 @@ add_custom_target(copy_wt_resources ALL
 )
 add_dependencies(copy_wt_resources northtown)
 
-enable_testing()
-add_subdirectory(tests)
+# ON for development, where `ctest --test-dir build` is the gate. OFF for the
+# deployment image, which needs the northtown binary and nothing else: tests/
+# pulls Catch2 in through FetchContent when the system has no package for it,
+# so leaving this ON makes the image clone Catch2 at configure time and build
+# roughly sixty test binaries it will never run.
+option(NORTHTOWN_BUILD_TESTS "Build the unit tests" ON)
+if(NORTHTOWN_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
