@@ -760,11 +760,86 @@ TEST_CASE("delete_attachment removes the row, and refuses an unknown id", "[task
 	const auto                       id = db.add_attachment(task_id, author->user_id, accepted, "");
 	REQUIRE(id != 0);
 
-	CHECK(db.delete_attachment(id, author->user_id));
+	// An empty media_dir: this half of the test cares only about the row,
+	// exactly as before this task's fix added the file-unlink half below —
+	// delete_attachment must still work for a caller with nothing on disk
+	// to clean up.
+	CHECK(db.delete_attachment(id, author->user_id, std::filesystem::path{}));
 	CHECK(db.attachments_for(task_id).empty());
 	// Already gone, and an id that never existed: both refuse.
-	CHECK_FALSE(db.delete_attachment(id, author->user_id));
-	CHECK_FALSE(db.delete_attachment(999999, author->user_id));
+	CHECK_FALSE(db.delete_attachment(id, author->user_id, std::filesystem::path{}));
+	CHECK_FALSE(db.delete_attachment(999999, author->user_id, std::filesystem::path{}));
+}
+
+TEST_CASE("delete_attachment unlinks the stored file, not only the row", "[task_db][attachment]")
+{
+	// The narrower bug inside Important #8: every rollback path in
+	// comment_thread.cpp's store_attachment used to remove the file
+	// itself, by hand, before calling delete_attachment — meaning
+	// delete_attachment's OWN contract (per its old header comment,
+	// "Deletes the ROW only") left the file leaked for any caller that
+	// forgot, including any future one. This is delete_attachment's own
+	// unlink, exercised directly against a real file on disk — not through
+	// comment_thread, whose own two call sites already removed the file
+	// themselves before this fix and so would never have shown this gap.
+	temp_db        file{"task-db-attachment-delete-file"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"delete-unlink"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"jpeg", "fake-jpeg-bytes", "photo.jpg"};
+	const auto                       id = db.add_attachment(task_id, author->user_id, accepted, "");
+	REQUIRE(id != 0);
+
+	// The stored file, written exactly the way comment_thread's
+	// store_attachment writes it: <media_dir>/tasks/<id>.<kind>.
+	std::filesystem::create_directories(media.path() / "tasks");
+	const auto stored_path = media.path() / "tasks" / (std::to_string(id) + ".jpeg");
+	{
+		std::ofstream out{stored_path, std::ios::binary};
+		out << "fake-jpeg-bytes";
+	}
+	REQUIRE(std::filesystem::exists(stored_path));
+
+	CHECK(db.delete_attachment(id, author->user_id, media.path()));
+	CHECK(db.attachments_for(task_id).empty());
+	CHECK_FALSE(std::filesystem::exists(stored_path));
+}
+
+TEST_CASE("delete_attachment succeeds even when the stored file is already missing",
+          "[task_db][attachment]")
+{
+	// "handle the file-already-missing case without throwing" — Important
+	// #8's own wording. A row can outlive its file for reasons unrelated
+	// to this method (a hand-run cleanup, a prior partial failure, disk
+	// maintenance); the row is this method's real subject, and a missing
+	// file must never make an otherwise-successful row deletion look like
+	// it failed.
+	temp_db        file{"task-db-attachment-delete-missing-file"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"delete-missing"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"jpeg", "fake-jpeg-bytes", "photo.jpg"};
+	const auto                       id = db.add_attachment(task_id, author->user_id, accepted, "");
+	REQUIRE(id != 0);
+
+	// media/tasks/ itself does not even exist -- not just the file.
+	REQUIRE_FALSE(std::filesystem::exists(media.path() / "tasks"));
+
+	// The CHECK itself is the no-throw proof: an uncaught exception here
+	// would fail this test with "unexpected exception," not merely make
+	// the assertion false.
+	CHECK(db.delete_attachment(id, author->user_id, media.path()));
+	CHECK(db.attachments_for(task_id).empty());
 }
 
 // ── comment_thread: rendering ───────────────────────────────────────────────

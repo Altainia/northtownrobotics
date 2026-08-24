@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -266,13 +267,24 @@ namespace tasks
 		// comments (see delete_attachment below).
 		std::vector<attachment_entry> attachments_for(long long task_id);
 
-		// Deletes the ROW only. The file at
-		// <media-dir>/tasks/<stored_name> is not this class's to remove --
-		// it holds no media_dir -- so a caller wanting the file gone too
-		// must remove it itself. Mirrors media_editor_screen::delete_asset,
-		// which leaves the image file in place for the identical reason
-		// ("The image file is still in the media store -- delete it from
-		// the server if it must not exist at all.").
+		// Deletes the row AND unlinks <media_dir>/tasks/<stored_name>. This
+		// class holds no media_dir as a MEMBER -- add_attachment still
+		// takes no media_dir, and no other method needs one, so nothing
+		// changes about the "this class never owns where bytes live"
+		// principle purge_assignments_for_user's header comment and
+		// add_attachment's own both describe -- but a per-call media_dir is
+		// exactly enough for THIS method to finish what it starts, rather
+		// than leaving that to every caller to remember. Every rollback
+		// path in comment_thread.cpp's store_attachment used to remove the
+		// file itself, by hand, before calling this; one of its two
+		// branches did not (the row was rolled back but nothing had been
+		// written yet there, so nothing leaked THERE specifically) -- but
+		// trusting each caller, including a future takedown UI, to
+		// duplicate that unlink correctly is the wrong invariant to build
+		// on. media_dir may be empty (used by tests that only care about
+		// the row); the unlink is best-effort and a MISSING file is not an
+		// error this method reports -- deleting a row whose file already
+		// vanished by some other means must still succeed.
 		//
 		// `actor_id` is accepted for parity with delete_comment's own
 		// signature and for whatever future audit trail attachments gain --
@@ -281,8 +293,10 @@ namespace tasks
 		// delete_comment's own established shape exactly: authorisation is
 		// the CALLER's job (comment_thread::may_moderate, re-derived at
 		// write time), never checked inside this class. Returns false if no
-		// row with this id exists.
-		bool delete_attachment(long long id, long long actor_id);
+		// row with this id exists -- the row's absence, not the file's,
+		// since the row is this method's real subject and a caller cannot
+		// otherwise tell "already gone" from "never existed."
+		bool delete_attachment(long long id, long long actor_id, const std::filesystem::path& media_dir);
 
 		// ── Part B: watching and preferences (task_db_collab.cpp) ─────────
 		//

@@ -606,8 +606,12 @@ namespace tasks
 		if(ec)
 		{
 			// The row was already written; roll it back rather than leave
-			// it pointing at a file that was never created.
-			m_db.delete_attachment(id, m_viewer_id);
+			// it pointing at a file that was never created. Nothing exists
+			// at m_media_dir/tasks/<stored_name> yet -- create_directories
+			// itself failed, so the write below never ran -- but
+			// delete_attachment's own unlink is harmless either way: a
+			// missing file is not an error it reports.
+			m_db.delete_attachment(id, m_viewer_id, m_media_dir);
 			return "Could not create the attachment store on the server. Nothing was attached.";
 		}
 
@@ -627,8 +631,10 @@ namespace tasks
 		if(!out)
 		{
 			out.close();
-			std::filesystem::remove(target, ec);
-			m_db.delete_attachment(id, m_viewer_id);
+			// delete_attachment's own unlink (task_db_collab.cpp) now
+			// covers this file too -- an explicit remove() here would just
+			// be the same best-effort cleanup done twice.
+			m_db.delete_attachment(id, m_viewer_id, m_media_dir);
 			return "Could not write the file to the server. Nothing was attached.";
 		}
 

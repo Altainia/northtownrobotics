@@ -636,6 +636,36 @@ needs `media/img/` — nothing creates it but `comment_thread.cpp`'s own
 from another environment without its `tasks/` subdirectory works until the first attachment is
 added.
 
+**There is no attachment takedown UI, and one attachment-holding member's departure leaves their
+files on disk.** The design spec says "orphan cleanup and takedown follow the media subsystem's
+existing story," but neither exists for task attachments the way `people_editor` and
+`manifest_writer::purge_backups()` exist for `media/manifest.json`:
+
+- **Nothing in `/admin` or `/tasks` removes an attachment.** `task_db::delete_attachment` is
+  real, tested, and (as of this task) unlinks the stored file as well as the row — but it is
+  reachable only from `comment_thread.cpp`'s own two upload-rollback paths (a failed
+  `create_directories` or a failed write, both mid-upload). Nothing calls it for an attachment
+  that uploaded successfully and someone later wants gone.
+- **Removing an account purges `task_assignee` (`purge_assignments_on`, `task_db.cpp`) but
+  nothing analogous exists for `task_attachment`.** A departed member's uploaded files — and the
+  rows naming them — outlive the account. `resolve_name`'s "a removed member" fallback
+  (`comment_thread.cpp`) softens the BYLINE, but the photograph or document itself stays served
+  at `/attachment/<id>.<kind>` to anyone holding `use_task_board`, indefinitely.
+- **Nothing scans `media/tasks/` for orphans** the way `media::scan` reconciles `media/img/`
+  against `media/manifest.json` on every start. A row whose file was hand-deleted, or a file
+  whose row was hand-deleted, has no automated path back into agreement.
+
+**Until this UI exists, a takedown request against a task attachment is a manual, two-part
+operation an operator does by hand**: delete the row with a direct `DELETE FROM task_attachment
+WHERE id = ?` (there is no CLI or admin-screen equivalent — this is the same class of manual
+intervention `docs/known-issues.md` already documents for `northtown.db`'s other tables), and
+remove the matching `<media-dir>/tasks/<id>.<kind>` file if the row's own deletion did not
+already do so (it does, via `delete_attachment`, for anything removed that way — this fallback
+only matters for a row removed by hand, which bypasses `delete_attachment` entirely). Given
+`CLAUDE.md`'s own opening note that `media/` holds student photographs, this gap is worth
+closing before task attachments see real use for anything a member might later ask removed;
+building the takedown UI itself is task-sized work, out of scope for this fix wave.
+
 **`/attachment/` is members-only, enforced in the application (`attachment_resource::authorized`
 checks `use_task_board` on every request) — and therefore must never get an
 `/asset/img/*`-style `handle_path` + `file_server` block in the `Caddyfile`.** That pattern is

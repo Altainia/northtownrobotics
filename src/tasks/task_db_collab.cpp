@@ -340,7 +340,7 @@ namespace tasks
 		return out;
 	}
 
-	bool task_db::delete_attachment(long long id, long long /*actor_id*/)
+	bool task_db::delete_attachment(long long id, long long /*actor_id*/, const std::filesystem::path& media_dir)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
@@ -348,8 +348,27 @@ namespace tasks
 		{
 			return false;
 		}
+		// Captured before remove(): row is gone after this transaction
+		// commits, and stored_name is what names the file on disk --
+		// "<id>.<kind>", matching add_attachment's own comment on the
+		// formula and attachment_resource::stored_name_for exactly.
+		const std::string stored_name = row->stored_name;
 		row.remove();
 		t.commit();
+
+		// Best-effort, after the row is safely gone: an empty media_dir
+		// (tests that only care about the row) resolves to a path this
+		// unlink harmlessly fails to find, and a real media_dir whose file
+		// is already missing -- by hand, by a previous partial failure, or
+		// by anything else -- is the SAME harmless outcome. remove()'s
+		// error_code overload is what makes "missing" a false return
+		// rather than a thrown Wt::Dbo-unrelated std::filesystem exception;
+		// this method's own contract is about the ROW, so a file-removal
+		// failure is never allowed to make an otherwise-successful row
+		// deletion look like it failed.
+		std::error_code ec;
+		std::filesystem::remove(media_dir / "tasks" / stored_name, ec);
+
 		return true;
 	}
 
