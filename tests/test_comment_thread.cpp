@@ -1,3 +1,5 @@
+#include <unistd.h>
+
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
@@ -8,17 +10,56 @@
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "tasks/attachment_guard.hpp"
 #include "tasks/comment_thread.hpp"
 #include "tasks_test_fixture.hpp"
 
 namespace
 {
+	// A real, per-test scratch directory for the attachment store
+	// (<media_dir>/tasks/...), removed on both construction and
+	// destruction — mirrors temp_db's own discipline (tasks_test_fixture.hpp)
+	// and test_attachment_resource.cpp's sandbox.
+	class temp_media_dir
+	{
+	public:
+		explicit temp_media_dir(const std::string& stem):
+		  m_path{std::filesystem::temp_directory_path() /
+		         ("ntr-comment-thread-" + std::to_string(::getpid()) + "-" + stem)}
+		{
+			std::filesystem::remove_all(m_path);
+		}
+		~temp_media_dir() { std::filesystem::remove_all(m_path); }
+
+		temp_media_dir(const temp_media_dir&)            = delete;
+		temp_media_dir& operator=(const temp_media_dir&) = delete;
+
+		const std::filesystem::path& path() const { return m_path; }
+
+	private:
+		std::filesystem::path m_path;
+	};
+
+	std::size_t count_occurrences(const std::string& haystack, const std::string& needle)
+	{
+		std::size_t count = 0;
+		std::size_t pos   = 0;
+		while((pos = haystack.find(needle, pos)) != std::string::npos)
+		{
+			++count;
+			pos += needle.size();
+		}
+		return count;
+	}
+
 	std::string render(Wt::WWidget& widget)
 	{
 		std::stringstream out;
@@ -89,7 +130,7 @@ TEST_CASE("a comment renders its author's display name as plain text", "[comment
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	auto* const byline = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "comment-byline"));
 	REQUIRE(byline != nullptr);
@@ -112,7 +153,7 @@ TEST_CASE("a markdown link in a body renders as an anchor", "[comment_thread]")
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	const auto html = render(thread);
 	CHECK(html.find("href=\"https://grabcad.com/model\"") != std::string::npos);
@@ -134,7 +175,7 @@ TEST_CASE("raw HTML in a body does not render as markup", "[comment_thread]")
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	const auto html = render(thread);
 	CHECK(html.find("<script>") == std::string::npos);
@@ -161,7 +202,7 @@ TEST_CASE("the Mentioned line lists resolved names", "[comment_thread]")
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	auto* const mentions_text = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "comment-mentions"));
 	REQUIRE(mentions_text != nullptr);
@@ -186,7 +227,7 @@ TEST_CASE("the Mentioned line is absent when nothing resolved", "[comment_thread
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	CHECK(find_by_style_class(&thread, "comment-mentions") == nullptr);
 }
@@ -215,7 +256,7 @@ TEST_CASE("a mention of a removed account renders as 'a removed member'", "[comm
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                             auth::capabilities_for(auth::role::coach), admin->user_id, users};
+	                             auth::capabilities_for(auth::role::coach), admin->user_id, users, std::filesystem::path{}};
 
 	auto* const mentions_text = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "comment-mentions"));
 	REQUIRE(mentions_text != nullptr);
@@ -240,7 +281,7 @@ TEST_CASE("a deleted comment keeps its place and loses its controls", "[comment_
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	// The row is still in the list...
 	REQUIRE(find_by_id(&thread, "comment-" + std::to_string(comment_id)) != nullptr);
@@ -276,7 +317,7 @@ TEST_CASE("a member sees Edit only on their own comment", "[comment_thread]")
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), alice->user_id, users};
+	                             auth::capabilities_for(auth::role::student), alice->user_id, users, std::filesystem::path{}};
 
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(alice_comment)) != nullptr);
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(bob_comment)) == nullptr);
@@ -306,7 +347,7 @@ TEST_CASE("a manage_tasks holder sees Edit on every comment", "[comment_thread]"
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                             auth::capabilities_for(auth::role::coach), coach->user_id, users};
+	                             auth::capabilities_for(auth::role::coach), coach->user_id, users, std::filesystem::path{}};
 
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(alice_comment)) != nullptr);
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(bob_comment)) != nullptr);
@@ -327,7 +368,7 @@ TEST_CASE("posting refreshes the thread and clears the form", "[comment_thread]"
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	REQUIRE(db.comments_for(task_id).empty());
 
@@ -372,7 +413,7 @@ TEST_CASE("submitting a blank comment shows an error and posts nothing", "[comme
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	// The textarea starts empty; pressing Post with nothing typed is the
 	// blank-submission case.
@@ -404,7 +445,7 @@ TEST_CASE("clicking Save writes the edited body for an authorised actor", "[comm
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	auto* const edit_button =
 	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)));
@@ -443,7 +484,7 @@ TEST_CASE("clicking Delete soft-deletes the comment for an authorised actor", "[
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), author->user_id, users};
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
 	auto* const delete_button =
 	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)));
@@ -485,7 +526,7 @@ TEST_CASE("the write-time guard, not just the render-time one, refuses an unauth
 
 	tasks::comment_thread thread{db, task_id,
 	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                             auth::capabilities_for(auth::role::student), bob->user_id, users};
+	                             auth::capabilities_for(auth::role::student), bob->user_id, users, std::filesystem::path{}};
 
 	REQUIRE(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)) == nullptr);
 	REQUIRE(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)) == nullptr);
@@ -497,4 +538,295 @@ TEST_CASE("the write-time guard, not just the render-time one, refuses an unauth
 	REQUIRE(comments.size() == 1);
 	CHECK(comments.front().body == "alice's note");
 	CHECK_FALSE(comments.front().is_deleted);
+}
+
+// ── Task 15: attachments on the thread, and the alt rule ───────────────────
+
+// ── task_db: add_attachment / attachments_for / delete_attachment ─────────
+
+TEST_CASE("add_attachment stores a row that attachments_for returns", "[task_db][attachment]")
+{
+	temp_db        file{"task-db-attachment-add"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"pdf", "fake-pdf-bytes", "drawing.pdf"};
+	const auto                       id = db.add_attachment(task_id, author->user_id, accepted,
+	                                                        "The exploded assembly drawing");
+	REQUIRE(id != 0);
+
+	const auto attachments = db.attachments_for(task_id);
+	REQUIRE(attachments.size() == 1);
+	CHECK(attachments.front().id == id);
+	CHECK(attachments.front().task_id == task_id);
+	CHECK(attachments.front().uploader_id == author->user_id);
+	CHECK(attachments.front().display_name == "drawing.pdf");
+	CHECK(attachments.front().kind == "pdf");
+	CHECK(attachments.front().byte_size == static_cast<long long>(accepted.bytes.size()));
+	CHECK(attachments.front().alt_text == "The exploded assembly drawing");
+	CHECK(attachments.front().stored_name == std::to_string(id) + ".pdf");
+	CHECK_FALSE(attachments.front().is_image());
+}
+
+TEST_CASE("add_attachment's alt_text may be empty, deliberately", "[task_db][attachment]")
+{
+	temp_db        file{"task-db-attachment-empty-alt"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"jpeg", "fake-jpeg-bytes", "photo.jpg"};
+	const auto                       id = db.add_attachment(task_id, author->user_id, accepted, "");
+	REQUIRE(id != 0);
+
+	const auto attachments = db.attachments_for(task_id);
+	REQUIRE(attachments.size() == 1);
+	CHECK(attachments.front().alt_text.empty());
+	CHECK(attachments.front().is_image());
+}
+
+TEST_CASE("add_attachment returns 0 when the task does not exist", "[task_db][attachment]")
+{
+	temp_db        file{"task-db-attachment-no-task"};
+	tasks::task_db db{file.path()};
+
+	const tasks::accepted_attachment accepted{"pdf", "bytes", "drawing.pdf"};
+	CHECK(db.add_attachment(999, 1, accepted, "") == 0);
+}
+
+TEST_CASE("attachments_for returns every attachment on the task, oldest first", "[task_db][attachment]")
+{
+	temp_db        file{"task-db-attachment-order"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment first{"pdf", "one", "first.pdf"};
+	const tasks::accepted_attachment second{"csv", "two", "second.csv"};
+	const auto                       first_id  = db.add_attachment(task_id, author->user_id, first, "");
+	const auto                       second_id = db.add_attachment(task_id, author->user_id, second, "");
+	REQUIRE(first_id != 0);
+	REQUIRE(second_id != 0);
+
+	const auto attachments = db.attachments_for(task_id);
+	REQUIRE(attachments.size() == 2);
+	CHECK(attachments.front().id == first_id);
+	CHECK(attachments.back().id == second_id);
+}
+
+TEST_CASE("delete_attachment removes the row, and refuses an unknown id", "[task_db][attachment]")
+{
+	temp_db        file{"task-db-attachment-delete"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"jpeg", "fake-jpeg-bytes", "photo.jpg"};
+	const auto                       id = db.add_attachment(task_id, author->user_id, accepted, "");
+	REQUIRE(id != 0);
+
+	CHECK(db.delete_attachment(id, author->user_id));
+	CHECK(db.attachments_for(task_id).empty());
+	// Already gone, and an id that never existed: both refuse.
+	CHECK_FALSE(db.delete_attachment(id, author->user_id));
+	CHECK_FALSE(db.delete_attachment(999999, author->user_id));
+}
+
+// ── comment_thread: rendering ───────────────────────────────────────────────
+
+TEST_CASE("an image with no alt text renders alt=\"\", never a missing attribute",
+          "[comment_thread][attachment][a11y]")
+{
+	// Assert the attribute is PRESENT and EMPTY. A test checking only that
+	// alt text is optional would pass against markup that omits the
+	// attribute entirely — the axe image-alt failure this rule exists to
+	// avoid. This is also the required mutation-check kill: removing the
+	// alt attribute entirely must make this fail (see task-15-report.md).
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-alt-empty"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"jpeg", "fake-jpeg-bytes", "chassis-bracket-v3.jpg"};
+	REQUIRE(db.add_attachment(task_id, author->user_id, accepted, "") != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             std::filesystem::path{}};
+
+	const auto html = render(thread);
+	CHECK(html.find("alt=\"\"") != std::string::npos);
+}
+
+TEST_CASE("an image with alt text renders it", "[comment_thread][attachment][a11y]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-alt-set"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"png", "fake-png-bytes", "field-map.png"};
+	REQUIRE(db.add_attachment(task_id, author->user_id, accepted, "A hand-drawn map of the competition field") != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             std::filesystem::path{}};
+
+	const auto html = render(thread);
+	CHECK(html.find("alt=\"A hand-drawn map of the competition field\"") != std::string::npos);
+}
+
+TEST_CASE("every attachment renders a figcaption naming the file", "[comment_thread][attachment][a11y]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-figcaption"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment image_accepted{"jpeg", "fake-jpeg-bytes", "chassis-bracket-v3.jpg"};
+	REQUIRE(db.add_attachment(task_id, author->user_id, image_accepted, "") != 0);
+	const tasks::accepted_attachment doc_accepted{"pdf", "fake-pdf-bytes", "drivetrain-notes.pdf"};
+	REQUIRE(db.add_attachment(task_id, author->user_id, doc_accepted, "") != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             std::filesystem::path{}};
+
+	const auto html = render(thread);
+	// One figcaption per attachment, never optional — task.hpp's comment on
+	// task_attachment_record::alt_text: this is what makes alt="" honest
+	// rather than a loophole.
+	CHECK(count_occurrences(html, "<figcaption") == 2);
+	CHECK(html.find("chassis-bracket-v3.jpg") != std::string::npos);
+	CHECK(html.find("drivetrain-notes.pdf") != std::string::npos);
+}
+
+TEST_CASE("a non-image renders as a download link, not an img", "[comment_thread][attachment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-non-image"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment accepted{"step", "fake-step-bytes", "bracket.step"};
+	const auto attachment_id = db.add_attachment(task_id, author->user_id, accepted, "");
+	REQUIRE(attachment_id != 0);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             std::filesystem::path{}};
+
+	const auto html = render(thread);
+	CHECK(html.find("<img") == std::string::npos);
+	CHECK(html.find("/attachment/" + std::to_string(attachment_id) + ".step") != std::string::npos);
+	CHECK(html.find("bracket.step") != std::string::npos);
+}
+
+// ── comment_thread: the upload form ─────────────────────────────────────────
+
+TEST_CASE("the upload form does not require alt text to submit", "[comment_thread][attachment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-upload-no-alt"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"upload-no-alt"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, media.path()};
+
+	const auto error = thread.upload_attachment_for_test("assembly-notes.txt", "Torque to 4 in-lb.", "");
+	CHECK(error.empty());
+
+	const auto attachments = db.attachments_for(task_id);
+	REQUIRE(attachments.size() == 1);
+	CHECK(attachments.front().alt_text.empty());
+	CHECK(attachments.front().display_name == "assembly-notes.txt");
+
+	// The bytes were actually written under <media_dir>/tasks/<id>.<kind> —
+	// never a filename taken from the client.
+	const auto expected_path = media.path() / "tasks" / (std::to_string(attachments.front().id) + ".txt");
+	REQUIRE(std::filesystem::exists(expected_path));
+	std::ifstream written{expected_path, std::ios::binary};
+	std::stringstream contents;
+	contents << written.rdbuf();
+	CHECK(contents.str() == "Torque to 4 in-lb.");
+}
+
+TEST_CASE("a refused upload explains which rule it broke", "[comment_thread][attachment]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-refused"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"upload-refused"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, media.path()};
+
+	const auto before = db.attachments_for(task_id).size();
+
+	// Not an image (sniff() will not match plain text) and ".exe" is not on
+	// the allow-list — attachment_error::disallowed_type.
+	const auto error = thread.upload_attachment_for_test("virus.exe", "just some plain bytes", "");
+	CHECK_FALSE(error.empty());
+	CHECK(error.find("allow-list") != std::string::npos);
+
+	// Nothing was attached: the refusal is visible, not silent.
+	CHECK(db.attachments_for(task_id).size() == before);
 }

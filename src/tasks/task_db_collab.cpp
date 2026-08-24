@@ -272,6 +272,87 @@ namespace tasks
 		return out;
 	}
 
+	long long task_db::add_attachment(long long task_id, long long uploader_id,
+	                                  const accepted_attachment& accepted, const std::string& alt_text)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Same existence check post_comment makes, for the same reason: an
+		// attachment on nothing is a row attachments_for() would never
+		// return.
+		auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
+		if(!task)
+		{
+			return 0;
+		}
+
+		auto row          = std::make_unique<task_attachment_record>();
+		row->task_id      = task_id;
+		row->uploader_id  = uploader_id;
+		row->display_name = accepted.display_name;
+		row->byte_size    = static_cast<long long>(accepted.bytes.size());
+		row->kind         = accepted.kind;
+		row->alt_text     = alt_text;
+		row->created_at   = Wt::WDateTime::currentDateTime();
+		auto added        = m_dbo.add(std::move(row));
+		m_dbo.flush();
+		const long long id = added.id();
+
+		// stored_name depends on the id just minted above, so it can only
+		// be set after the insert. "<id>.<kind>" -- matches
+		// attachment_resource::stored_name_for exactly, duplicated here
+		// rather than called: this class has no link to
+		// attachment_resource.cpp, and the formula is one line. A single
+		// expression statement, never bound to a named local: modify()'s
+		// returned proxy marks the row dirty in its OWN destructor, which
+		// must run at the end of this statement, not survive to re-run the
+		// UPDATE after t.commit() below.
+		added.modify()->stored_name = std::to_string(id) + "." + accepted.kind;
+
+		t.commit();
+		return id;
+	}
+
+	std::vector<attachment_entry> task_db::attachments_for(long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 rows = m_dbo.find<task_attachment_record>()
+		              .where("task_id = ?")
+		              .bind(task_id)
+		              .orderBy("id")
+		              .resultList();
+		std::vector<attachment_entry> out;
+		for(const auto& row: rows)
+		{
+			attachment_entry e;
+			e.id           = row.id();
+			e.task_id      = row->task_id;
+			e.uploader_id  = row->uploader_id;
+			e.stored_name  = row->stored_name;
+			e.display_name = row->display_name;
+			e.byte_size    = row->byte_size;
+			e.kind         = row->kind;
+			e.alt_text     = row->alt_text;
+			e.created_at   = row->created_at;
+			out.push_back(std::move(e));
+		}
+		t.commit();
+		return out;
+	}
+
+	bool task_db::delete_attachment(long long id, long long /*actor_id*/)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return false;
+		}
+		row.remove();
+		t.commit();
+		return true;
+	}
+
 	watch_state task_db::watch_for(long long user_id, long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};

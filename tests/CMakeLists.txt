@@ -990,6 +990,12 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  # Task 15: comment_thread.cpp now calls tasks::accept_attachment for its
+  # own upload form, which media::sniff/strip_metadata (upload_guard.cpp)
+  # is what attachment_guard.cpp itself is built on — an undefined
+  # reference, not a missing screen, without both.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
@@ -1012,6 +1018,12 @@ add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  # Task 15: the attachment upload form calls tasks::accept_attachment
+  # (attachment_guard.cpp), which is built on media::sniff/strip_metadata
+  # (media/upload_guard.cpp) — see test_task_editor's identical comment
+  # above.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
@@ -1151,6 +1163,11 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  # Task 15: comment_thread.cpp's attachment upload form calls
+  # tasks::accept_attachment, which is built on media::sniff/strip_metadata
+  # — see test_task_editor's identical comment.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   # render_context's remaining stores, so editor_fixture (admin_test_fixture.hpp)

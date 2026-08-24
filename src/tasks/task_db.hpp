@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "attachment_guard.hpp"
 #include "db/immediate_sqlite3.hpp"
 #include "mentions.hpp"
 #include "task.hpp"
@@ -231,6 +232,51 @@ namespace tasks
 			Wt::WDateTime occurred_at;
 		};
 		std::vector<comment_event_entry> comment_events(long long comment_id); // oldest first
+
+		// ── Part B: attachments (task_db_collab.cpp) ───────────────────────
+		//
+		// Bytes are never stored here. `accepted` (attachment_guard's own
+		// output type) carries the already-guarded bytes; the CALLER writes
+		// them to <media-dir>/tasks/<id>.<kind> using the row id THIS
+		// returns, exactly as attachment_resource::stored_name_for names
+		// them -- this class holds no media_dir (task_db::
+		// purge_assignments_for_user's header comment records the same
+		// one-connection reasoning that keeps every other write in this
+		// class on m_dbo alone). What IS stored is the row: task_id,
+		// uploader_id, the derived stored_name, display_name (shown as
+		// text only, never trusted as a path), byte_size, kind, and
+		// alt_text -- which MAY be empty. That last point is deliberate and
+		// different from the media manifest's own startup gate: see
+		// task_attachment_record's comment in task.hpp for why a task
+		// attachment, unlike a manifest image, does not require one.
+		//
+		// 0 if the task does not exist, matching post_comment's own
+		// convention for the identical case.
+		long long add_attachment(long long task_id, long long uploader_id,
+		                         const accepted_attachment& accepted, const std::string& alt_text);
+
+		// Oldest first, matching comments_for. Every attachment on the
+		// task -- there is no soft delete for these the way there is for
+		// comments (see delete_attachment below).
+		std::vector<attachment_entry> attachments_for(long long task_id);
+
+		// Deletes the ROW only. The file at
+		// <media-dir>/tasks/<stored_name> is not this class's to remove --
+		// it holds no media_dir -- so a caller wanting the file gone too
+		// must remove it itself. Mirrors media_editor_screen::delete_asset,
+		// which leaves the image file in place for the identical reason
+		// ("The image file is still in the media store -- delete it from
+		// the server if it must not exist at all.").
+		//
+		// `actor_id` is accepted for parity with delete_comment's own
+		// signature and for whatever future audit trail attachments gain --
+		// there is no task_attachment_event_record today (task.hpp has none
+		// declared), so nothing here records who deleted what. Matches
+		// delete_comment's own established shape exactly: authorisation is
+		// the CALLER's job (comment_thread::may_moderate, re-derived at
+		// write time), never checked inside this class. Returns false if no
+		// row with this id exists.
+		bool delete_attachment(long long id, long long actor_id);
 
 		// ── Part B: watching and preferences (task_db_collab.cpp) ─────────
 		//

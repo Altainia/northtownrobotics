@@ -9,6 +9,7 @@
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -41,11 +42,20 @@ namespace tasks
 	// permissions, capabilities, viewer id, and auth::user_db& all pass
 	// straight through, so tasks_shell.cpp does not need its own second
 	// mount call or its own second dangling-reference hazard to get right.
+	//
+	// media_dir is Task 15's own addition, passed straight through to
+	// comment_thread's constructor and not otherwise held: this
+	// constructor's own body is the only place it is needed. Defaulted to
+	// an empty path so the eighteen call sites in test_task_editor.cpp —
+	// none of which exercise comment_thread's attachment upload — need no
+	// change; tasks_shell.cpp, the one production call site, passes
+	// ctx.media_dir explicitly.
 	class task_editor: public Wt::WContainerWidget
 	{
 	public:
 		task_editor(task_db& db, long long task_id, permissions viewer_permissions,
-		           auth::capability_set viewer_capabilities, long long viewer_id, auth::user_db& users);
+		           auth::capability_set viewer_capabilities, long long viewer_id, auth::user_db& users,
+		           std::filesystem::path media_dir = {});
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// Mirrors board_view's rationale: what a refused save actually did to

@@ -1,21 +1,84 @@
 #include "comment_thread.hpp"
 
+#include <Wt/WAnchor.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <system_error>
+#include <utility>
 
 #include "content/markdown.hpp"
 
 namespace tasks
 {
+	namespace
+	{
+		// "N bytes" under 1 KB, otherwise one decimal place — attachments
+		// are capped at 8 MB (attachment_guard::max_attachment_bytes), so KB
+		// and MB cover every real case; bytes stays reachable for small
+		// fixtures in tests.
+		std::string human_size(long long bytes)
+		{
+			if(bytes < 1024)
+			{
+				return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
+			}
+			const double kb = static_cast<double>(bytes) / 1024.0;
+			if(kb < 1024.0)
+			{
+				char buf[32];
+				std::snprintf(buf, sizeof(buf), "%.1f KB", kb);
+				return buf;
+			}
+			char buf[32];
+			std::snprintf(buf, sizeof(buf), "%.1f MB", kb / 1024.0);
+			return buf;
+		}
+
+		// Names the rule a refusal broke — "a refused upload explains which
+		// rule it broke" is one of this task's own requirements, not merely
+		// a nicety. Mirrors attachment_guard::attachment_error's own doc
+		// comments closely enough that a change to one should prompt a look
+		// at the other.
+		std::string attachment_error_message(attachment_error error)
+		{
+			switch(error)
+			{
+			case attachment_error::empty:
+				return "That file is empty. Nothing was attached.";
+			case attachment_error::too_large:
+				return "That file is larger than the server accepts (8 MB). Nothing was attached.";
+			case attachment_error::not_an_image:
+				return "That file's name says JPEG or PNG, but its contents don't match (or the image is "
+				       "malformed). Nothing was attached.";
+			case attachment_error::disallowed_type:
+				return "That file's type isn't on the allow-list for task attachments (STEP, STL, F3D, PDF, CSV, "
+				       "TXT, JPEG, PNG). Nothing was attached.";
+			case attachment_error::bad_name:
+				return "That file's name has no usable extension, so its type can't be determined. Nothing was "
+				       "attached.";
+			case attachment_error::none:
+				break;
+			}
+			return "That file could not be attached.";
+		}
+	} // namespace
+
 	comment_thread::comment_thread(task_db& db, long long task_id, const permissions& viewer_permissions,
 	                               auth::capability_set viewer_capabilities, long long viewer_id,
-	                               auth::user_db& users):
+	                               auth::user_db& users, std::filesystem::path media_dir):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{viewer_permissions},
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_viewer_id{viewer_id},
-	  m_users{users}
+	  m_users{users},
+	  m_media_dir{std::move(media_dir)}
 	{
 		setHtmlTagName("section");
 		setStyleClass("comment-thread");
@@ -98,6 +161,27 @@ namespace tasks
 
 			build_comment_row(item, c);
 		}
+
+		auto* const attachments_heading = addNew<Wt::WText>();
+		attachments_heading->setInline(false);
+		attachments_heading->setHtmlTagName("h3");
+		attachments_heading->setTextFormat(Wt::TextFormat::Plain);
+		attachments_heading->setText("Attachments");
+
+		m_attachment_list = addNew<Wt::WContainerWidget>();
+		m_attachment_list->setHtmlTagName("ul");
+		m_attachment_list->setStyleClass("attachment-list");
+
+		for(const auto& a: m_db.attachments_for(m_task_id))
+		{
+			auto* const item = m_attachment_list->addNew<Wt::WContainerWidget>();
+			item->setHtmlTagName("li");
+			item->setId("attachment-" + std::to_string(a.id));
+
+			build_attachment_row(item, a);
+		}
+
+		build_attachment_form();
 
 		build_post_form();
 	}
@@ -197,6 +281,214 @@ namespace tasks
 			m_editing_id.reset();
 			rebuild();
 		});
+	}
+
+	void comment_thread::build_attachment_row(Wt::WContainerWidget* item, const attachment_entry& a)
+	{
+		auto* const figure = item->addNew<Wt::WContainerWidget>();
+		figure->setHtmlTagName("figure");
+		figure->setStyleClass("attachment");
+
+		// "<id>.<kind>" — the URL convention Task 13/14 established
+		// (attachment_resource::parse_attachment_kind parses exactly this
+		// shape and rejects anything else).
+		const std::string url = "/attachment/" + std::to_string(a.id) + "." + a.kind;
+
+		if(a.is_image())
+		{
+			// A plain <img>, built by hand rather than through Wt::WImage:
+			// WImage's own updateDom() writes SOME alt attribute
+			// unconditionally regardless of what this code does, which
+			// would make "remove the alt attribute" an impossible
+			// mutation to express through this call site — the kill this
+			// file's tests require would have nothing to kill. Building
+			// the tag directly means the setAttributeValue call below is
+			// this code's own, sole, observable reason the attribute is
+			// ever present.
+			auto* const img = figure->addNew<Wt::WContainerWidget>();
+			img->setHtmlTagName("img");
+			img->setAttributeValue("src", url);
+			// alt="" — the correct explicit marker when the uploader
+			// supplied none, NEVER a missing attribute: this call runs
+			// UNCONDITIONALLY, whether or not a.alt_text is empty. axe's
+			// image-alt rule accepts an explicit alt="" as a deliberate
+			// statement about an image whose adjacent visible text (the
+			// figcaption below) already names it, but flags a genuinely
+			// ABSENT attribute outright — see task.hpp's comment on
+			// task_attachment_record::alt_text for the rule this honours.
+			// Required mutation-check kill: removing this call (not
+			// merely emptying a.alt_text) must make "an image with no
+			// alt text renders alt=\"\"" fail.
+			img->setAttributeValue("alt", Wt::WString::fromUTF8(a.alt_text));
+		}
+		else
+		{
+			// A download link, never an <img> for anything attachment_guard
+			// did not sniff as an image.
+			auto* const link = figure->addNew<Wt::WAnchor>(Wt::WLink{url});
+			// Plain BEFORE setText, always: display_name is member-supplied
+			// (the client's own filename, base-name only). Constructing
+			// WAnchor with a text argument builds its internal WText at
+			// XHTML by default before this widget ever gets a say — the
+			// two-step form below is the one this file already uses
+			// everywhere person-typed text reaches a WText (see
+			// build_comment_row's byline above).
+			link->setTextFormat(Wt::TextFormat::Plain);
+			link->setText(Wt::WString::fromUTF8(a.display_name));
+		}
+
+		auto* const caption = figure->addNew<Wt::WText>();
+		caption->setHtmlTagName("figcaption");
+		// NOT optional, ever — this is what makes alt="" honest rather
+		// than a loophole, and what a member who cannot see the image
+		// gets in its place: the filename, size, uploader and date.
+		// Plain before setText: display_name is member-supplied.
+		caption->setTextFormat(Wt::TextFormat::Plain);
+		caption->setText(Wt::WString::fromUTF8(a.display_name + " · " + human_size(a.byte_size) + " · " +
+		                                       resolve_name(a.uploader_id) + " · " +
+		                                       a.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+	}
+
+	void comment_thread::build_attachment_form()
+	{
+		auto* const form = addNew<Wt::WContainerWidget>();
+		form->setHtmlTagName("form");
+		form->setStyleClass("attachment-form");
+
+		m_attachment_error = add_error_summary(form, "attachment-error");
+
+		// NOT required — see attachment_entry::alt_text's comment in
+		// task.hpp and this class's own header comment for the rule.
+		m_attachment_alt_field =
+		  add_form_field(form, "attachment-alt", "Alt text (optional)", std::make_unique<Wt::WLineEdit>(), false);
+
+		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
+		// through add_form_field's setBuddy() wiring — the same wall
+		// media_editor.cpp's build_upload_section() documents at length.
+		// Wrapping it in its own <label> associates the control implicitly,
+		// which holds regardless of what element WFileUpload's Ajax
+		// upgrade renders its real <input> inside.
+		auto* const file_group = form->addNew<Wt::WContainerWidget>();
+		file_group->setHtmlTagName("label");
+		file_group->setStyleClass("field");
+		file_group->addNew<Wt::WText>("File");
+		m_attachment_upload = file_group->addNew<Wt::WFileUpload>();
+		m_attachment_upload->setId("attachment-file");
+
+		auto* const submit = form->addNew<Wt::WPushButton>("Add attachment");
+		submit->setId("attachment-submit");
+		submit->setStyleClass("button button-primary");
+
+		// Mirrors media_editor's identical wiring: upload() only actually
+		// starts an async upload when JavaScript is present; without it,
+		// the browser's own full-page form submit has already delivered
+		// the file by the time this click reaches the server, and upload()
+		// is a no-op either way — uploaded() fires next regardless.
+		submit->clicked().connect([this] { m_attachment_upload->upload(); });
+		m_attachment_upload->uploaded().connect(this, &comment_thread::handle_attachment_uploaded);
+		m_attachment_upload->fileTooLarge().connect(
+		  [this](::int64_t)
+		  {
+			  m_attachment_error->setText(
+			    "That file is larger than the server accepts. Nothing was attached.");
+			  m_attachment_error->show();
+		  });
+	}
+
+	void comment_thread::handle_attachment_uploaded()
+	{
+		if(m_attachment_upload->empty())
+		{
+			m_attachment_error->setText("No file was received. Nothing was attached.");
+			m_attachment_error->show();
+			return;
+		}
+
+		const auto client_filename = m_attachment_upload->clientFileName().toUTF8();
+		const auto alt_text        = m_attachment_alt_field.control->valueText().toUTF8();
+
+		std::ifstream     in{m_attachment_upload->spoolFileName(), std::ios::binary};
+		std::stringstream buffer;
+		buffer << in.rdbuf();
+
+		const auto error = store_attachment(client_filename, buffer.str(), alt_text);
+		if(!error.empty())
+		{
+			m_attachment_error->setText(error);
+			m_attachment_error->show();
+			return;
+		}
+
+		// Tears the whole widget down and repopulates, exactly as post()
+		// does for the comment form — the new attachment appears in the
+		// list, and the alt-text field/file control are fresh, empty
+		// controls rather than ones still holding what was typed/selected.
+		rebuild();
+	}
+
+	std::string comment_thread::store_attachment(const std::string& client_filename, const std::string& bytes,
+	                                             const std::string& alt_text)
+	{
+		const auto accepted = accept_attachment(client_filename, bytes);
+		if(!accepted.has_value())
+		{
+			return attachment_error_message(accepted.error());
+		}
+
+		const auto id = m_db.add_attachment(m_task_id, m_viewer_id, *accepted, alt_text);
+		if(id == 0)
+		{
+			// The task no longer exists — cannot happen through this
+			// widget in practice (it is only ever mounted on a task
+			// task_editor already found), mirrored here for the same
+			// reason post()'s comment gives for post_comment's identical
+			// return value.
+			return "This task no longer exists, so nothing was attached.";
+		}
+
+		std::error_code ec;
+		std::filesystem::create_directories(m_media_dir / "tasks", ec);
+		if(ec)
+		{
+			// The row was already written; roll it back rather than leave
+			// it pointing at a file that was never created.
+			m_db.delete_attachment(id, m_viewer_id);
+			return "Could not create the attachment store on the server. Nothing was attached.";
+		}
+
+		// "<id>.<kind>" — matches attachment_resource::stored_name_for
+		// exactly (task_db.hpp's add_attachment comment explains why this
+		// is duplicated here rather than called: this file has no link to
+		// attachment_resource.cpp, and the formula is one line). Built from
+		// the row id THIS call just minted and `accepted->kind` — NEVER
+		// from client_filename.
+		const auto target = m_media_dir / "tasks" / (std::to_string(id) + "." + accepted->kind);
+
+		std::ofstream out{target, std::ios::binary | std::ios::trunc};
+		if(out)
+		{
+			out.write(accepted->bytes.data(), static_cast<std::streamsize>(accepted->bytes.size()));
+		}
+		if(!out)
+		{
+			out.close();
+			std::filesystem::remove(target, ec);
+			m_db.delete_attachment(id, m_viewer_id);
+			return "Could not write the file to the server. Nothing was attached.";
+		}
+
+		return {};
+	}
+
+	std::string comment_thread::upload_attachment_for_test(const std::string& client_filename,
+	                                                        const std::string& bytes, const std::string& alt_text)
+	{
+		const auto error = store_attachment(client_filename, bytes, alt_text);
+		if(error.empty())
+		{
+			rebuild();
+		}
+		return error;
 	}
 
 	void comment_thread::build_post_form()

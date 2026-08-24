@@ -168,7 +168,7 @@ namespace tasks
 			// class comment explains why, alongside the Watch toggle), so
 			// there is nothing more to add here.
 			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
-			                                   ctx.session.user_id, ctx.users);
+			                                   ctx.session.user_id, ctx.users, ctx.media_dir);
 			return shell;
 		}
 

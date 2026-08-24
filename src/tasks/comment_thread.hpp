@@ -1,14 +1,17 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WFileUpload.h>
 #include <Wt/WTextArea.h>
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
+#include "tasks/attachment_guard.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/form_field.hpp"
@@ -17,10 +20,10 @@ namespace tasks
 {
 	// The comment thread mounted below task_editor at /tasks/<id>: every
 	// comment on this task, oldest first, its "Mentioned:" line, Edit/Delete
-	// for the author or a manage_tasks holder, and the form that posts a
-	// new one.
+	// for the author or a manage_tasks holder, the form that posts a new
+	// one, and (Task 15) the task's attachments and the form that adds one.
 	//
-	// Six parameters, matching task_editor's own constructor exactly:
+	// Six parameters, matching task_editor's own constructor almost exactly:
 	// auth::user_db& is what lets this widget resolve an author id or a
 	// mentioned id to a display name, and the roster a posted comment's own
 	// @mentions resolve against. It is taken and stored by REFERENCE, never
@@ -30,12 +33,22 @@ namespace tasks
 	// task_editor.hpp's class comment and tasks_shell.cpp, which both record
 	// the incident). tasks_shell.cpp passes ctx.users itself here, exactly
 	// as it does for task_editor.
+	//
+	// The seventh parameter, media_dir, is Task 15's own addition: an
+	// accepted attachment's bytes are written to <media_dir>/tasks/, and
+	// task_db holds no media_dir of its own (see task_db.hpp's comment on
+	// add_attachment for why that write is this widget's job, not the
+	// database's). Stored by VALUE, never by reference — media_dir is a
+	// plain std::filesystem::path, not a long-lived object this widget could
+	// safely hold a reference to the way it holds auth::user_db&, and
+	// render_context's own comment on why it is never captured applies here
+	// too: this widget outlives the render that constructs it.
 	class comment_thread: public Wt::WContainerWidget
 	{
 	public:
 		comment_thread(task_db& db, long long task_id, const permissions& viewer_permissions,
 		              auth::capability_set viewer_capabilities, long long viewer_id,
-		              auth::user_db& users);
+		              auth::user_db& users, std::filesystem::path media_dir);
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// perform_edit/perform_delete are only ever reachable through a
@@ -49,6 +62,17 @@ namespace tasks
 		// already refused the same actor a control to click.
 		void perform_edit_for_test(long long comment_id, const std::string& body);
 		void perform_delete_for_test(long long comment_id);
+
+		// WFileUpload spools to a real temp file under a live Wt session,
+		// which Wt::Test::WTestEnvironment has no way to drive end to end —
+		// admin::accept_upload (media_editor.hpp) is a free function for
+		// the identical reason. This calls the EXACT SAME storage path
+		// handle_attachment_uploaded() calls, with bytes supplied directly
+		// instead of read from a spool file: accept, then (on success)
+		// write, then add_attachment. Returns "" on success, or the same
+		// rule-naming refusal message the real form would show.
+		std::string upload_attachment_for_test(const std::string& client_filename, const std::string& bytes,
+		                                       const std::string& alt_text);
 
 	private:
 		task_db&             m_db;
@@ -64,6 +88,8 @@ namespace tasks
 		// The long-lived object, never render_context — see the class
 		// comment above.
 		auth::user_db&        m_users;
+		// A plain value, copied at construction — see the class comment.
+		std::filesystem::path m_media_dir;
 
 		// Set while a comment's inline edit form is open; cleared by Save,
 		// Cancel, or a rebuild that no longer finds the comment editable
@@ -81,15 +107,47 @@ namespace tasks
 		form_field      m_body_field;
 		Wt::WTextArea*  m_body_input{nullptr};
 
+		// The attachment list and its own add-one form. A separate section
+		// from the comments above: task_attachment_record carries a task_id,
+		// never a comment_id, so an attachment belongs to the task as a
+		// whole, not to any one comment.
+		Wt::WContainerWidget* m_attachment_list{nullptr};
+		// The refusal message, naming which rule the upload broke — never
+		// silent, matching m_body_field's own error discipline for a blank
+		// comment.
+		Wt::WText*            m_attachment_error{nullptr};
+		// NOT required — see attachment_entry::alt_text's comment in
+		// task.hpp for the rule this field exists to honour.
+		form_field            m_attachment_alt_field;
+		Wt::WFileUpload*      m_attachment_upload{nullptr};
+
 		// Tears down every child and repopulates: the heading, the comment
-		// list, and the post form, all together — so the widget renders
-		// identically on a fresh request and after any action, exactly as
-		// task_editor.cpp's rebuild_history() does for its own container.
+		// list, the post form, the attachment list and its own form, all
+		// together — so the widget renders identically on a fresh request
+		// and after any action, exactly as task_editor.cpp's
+		// rebuild_history() does for its own container.
 		void rebuild();
 
 		void build_comment_row(Wt::WContainerWidget* item, const comment_entry& c);
 		void build_edit_form(Wt::WContainerWidget* item, const comment_entry& c);
 		void build_post_form();
+
+		void build_attachment_row(Wt::WContainerWidget* item, const attachment_entry& a);
+		void build_attachment_form();
+		// Fires when WFileUpload finishes spooling the file, exactly as
+		// media_editor_screen::handle_uploaded documents for its own
+		// identical signal. Reads the spooled bytes and the alt text field,
+		// then defers to store_attachment() below — the one path this and
+		// upload_attachment_for_test both call.
+		void handle_attachment_uploaded();
+		// Runs attachment_guard::accept_attachment, and on success writes
+		// the stripped/validated bytes to <m_media_dir>/tasks/<id>.<kind>
+		// and records the row via m_db.add_attachment. Returns "" on
+		// success, or a message naming the rule a refusal broke. A DB row
+		// that was added but whose file could not be written is rolled back
+		// via delete_attachment, rather than left pointing at nothing.
+		std::string store_attachment(const std::string& client_filename, const std::string& bytes,
+		                             const std::string& alt_text);
 
 		void post();
 		// Re-fetches the comment fresh from the database and re-derives
