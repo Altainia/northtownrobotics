@@ -394,9 +394,13 @@ test.describe('the board, signed in as a coach', () => {
     // Archive button — the real app path, not a direct database write. That
     // was not true when this fixture was first written: archiving had
     // data-layer support and no screen, so neither kind was reachable at
-    // all. "unarchived" still is not exercised here; the archive fixture
-    // below leaves its task archived deliberately, because an archived task
-    // is what the /tasks/archive axe scan needs to exist.
+    // all.
+    //
+    // "unarchived" is now produced too, by the unarchive test below — but it
+    // still reaches nobody's notification list, and so still does not
+    // exercise verb_phrase's branch for it: the coach performs that restore,
+    // and unread_for excludes a viewer's own actions. Reaching it needs a
+    // second account watching the task across the restore.
     commentTaskPath = new URL(await createTask('Comment and notification fixture')).pathname;
 
     // Assigning the student makes them a watcher (consider_auto_watch on

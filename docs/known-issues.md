@@ -772,14 +772,16 @@ would need to match.
 
 ## The archiving UI (`/tasks/archive`)
 
-**`set_archived` is now version-checked, and its signature changed.** It was the one task write
+**Archiving is now version-checked, and the signature changed twice.** It was the one task write
 with no version guard: `set_archived(id, archived, actor_id)` returning `bool`, which would
-happily archive a row someone else had just edited. It is now
+happily archive a row someone else had just edited. It became
 `set_archived(id, archived, expected_version, actor_id)` returning
 `std::expected<task_entry, task_error>`, built exactly as `move_task` is — `BEGIN IMMEDIATE`
 before the read, `nested_transaction` for a caller already holding one, `not_found`, `stale`,
-and the post-write row for the caller to carry forward. Anything outside this repository calling
-the old three-argument form will not compile; there was exactly one caller in-tree.
+and the post-write row for the caller to carry forward. It was then split into
+`archive_task`/`unarchive_task` when the note became atomic (below), so `set_archived` is gone
+from the public surface entirely. Anything outside this repository calling either older form
+will not compile.
 
 **The archive screen has no write controls, deliberately.** Archiving and unarchiving are the
 editor's `#archive-toggle` and nothing else. Two screens that could both write this flag would
@@ -809,12 +811,21 @@ nothing to do with the page being scanned. Reproduced directly here, not assumed
 version of that test failed on it. The link itself is exercised by a separate test that does
 not scan.
 
-**Unarchiving is not covered by the e2e fixtures.** The fixture archives its task and leaves it
-archived, because an archived task is what the `/tasks/archive` axe scan needs to exist. The
-unarchive path has unit coverage (`test_task_editor.cpp`'s round-trip, and `task_db`'s own
-"unarchiving … records its own event") but has never been driven through a real browser.
-`notifications_view::verb_phrase`'s `"unarchived"` branch is in the same position it was before:
-real code, no e2e exercise.
+**Unarchiving is covered end to end**, on a fixture task of its own (`Temporarily shelved`) —
+never `Retired jig`, which three tests above it depend on staying archived. The test restores
+the task and asserts the freeze lifts in place: the notice goes, Save and the comment form come
+back, the title field is enabled again, and the task leaves the archive and reappears on the
+board.
+
+That test earned its keep immediately: it caught a defect the read-only work had introduced,
+where `toggle_archive` relabelled its own button and left the notice, the disabled fields, the
+missing Save button and the thread's forms all describing the task's previous state until a
+reload. `task_editor` grew a real `rebuild()` for it.
+
+**`notifications_view::verb_phrase`'s `"unarchived"` branch still has no e2e exercise.** The
+unarchive above is performed by the coach, and `unread_for` excludes a viewer's own actions, so
+no notification is produced for anyone. Reaching it needs a second account watching the task
+across the restore.
 
 **An archived task is frozen, and the freeze is enforced at the data layer.** Archiving hides a
 task from the board and the timeline (`list_tasks(include_archived=false)` is what both call)
@@ -829,7 +840,8 @@ when driven straight past the missing control, and there are tests that do exact
 archived and stale is refused as archived — reporting stale would send the caller round a
 reload-and-retry loop that cannot end in a write.
 
-**Two writes are deliberately exempt.** `set_archived` itself, or Unarchive would be unreachable
+**Two writes are deliberately exempt.** The archive-flag write itself, or Unarchive would be
+unreachable
 and the freeze permanent. And `purge_assignments_for_user` (with `purge_assignments_on`, the
 user-removal hook), because current state must not name someone who is gone — that is a system
 write, not a person editing, and an archive that kept naming departed members forever would be
@@ -841,17 +853,24 @@ does not cover. A watch is the viewer's own subscription rather than task conten
 a watcher most wants to hear about an archived task is that it has been restored — freezing the
 toggle would mean you could not ask to be told.
 
-**The archiving reason and the archive itself are not atomic.** Archiving takes an optional
-reason, posted as an ordinary comment attributed to the archiver. It is written BEFORE the flag
-flips, and that order is forced rather than chosen: an archived task refuses comments, so a
-reason written afterwards could not be stored at all. `post_comment` does not bump the task's
-version (a comment is a separate concurrency axis — `task_db.hpp` says so), so it cannot
-invalidate the version the archive then presents. But if someone else writes in the window
-between the two, the archive is refused as stale and **the comment stands while the archive did
-not**. The refusal message says so explicitly rather than pretending otherwise. Closing this
-would mean a `post_comment` variant that runs inside another caller's transaction, threading
-mention resolution and the post-commit `engage_watch` loop through it — a restructuring of the
-most delicate Part B code, deliberately not folded into this work.
+**The archiving reason and the archive are one atomic fact.** Archiving takes an optional
+reason, written as an ordinary comment attributed to the archiver inside the archive's own
+transaction, after the version check and before the flag flips. That order is forced rather than
+chosen: `post_comment_locked` refuses an archived task, so a note written after the flip could
+not be stored at all. Both roll back together, so a refused archive leaves no explanation
+standing for something that never happened.
+
+This was not true when the feature first landed — the editor posted the comment and archived in
+two separate calls, and the refusal message had to apologise for the gap. Closing it took
+splitting `post_comment` into `post_comment_locked` (everything inside the caller's transaction)
+and `engage_watches_for_comment` (the part that must follow the commit, because `engage_watch`
+opens its own transaction).
+
+**`set_archived` no longer exists; `archive_task` and `unarchive_task` do.** Two functions over
+one private helper, so that "unarchive with a note" cannot be written down — `unarchive_task`
+has no note parameter to misuse. A note on unarchiving would have to be written AFTER the flag
+flips, which is the opposite order and a different feature; rather than document that as a trap,
+the signature removes it.
 
 **A blank or whitespace-only reason posts nothing**, deferring to `post_comment`'s own
 `is_blank` rather than second-guessing it — and the editor treats that refusal as "no reason
