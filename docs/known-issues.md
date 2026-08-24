@@ -801,6 +801,14 @@ and still leave the URL reachable. This is recorded because a test asserting "a 
 the archive" passes either way and proves nothing on its own — confirmed by mutation; the flag
 itself is pinned in `tests/test_tasks_routing.cpp`, which does fail when it is flipped.
 
+**The archived task's read-only editor must be reached by a direct load in the axe scan, not by
+clicking the archive's own link.** Doing it by the link reproduces exactly the FALSE axe
+"region" violation on the site-wide skip-link that the comment-thread scan already documents:
+an internal-path click trips it, a genuine `gotoSettled()` does not, and the skip-link has
+nothing to do with the page being scanned. Reproduced directly here, not assumed — the first
+version of that test failed on it. The link itself is exercised by a separate test that does
+not scan.
+
 **Unarchiving is not covered by the e2e fixtures.** The fixture archives its task and leaves it
 archived, because an archived task is what the `/tasks/archive` axe scan needs to exist. The
 unarchive path has unit coverage (`test_task_editor.cpp`'s round-trip, and `task_db`'s own
@@ -808,11 +816,47 @@ unarchive path has unit coverage (`test_task_editor.cpp`'s round-trip, and `task
 `notifications_view::verb_phrase`'s `"unarchived"` branch is in the same position it was before:
 real code, no e2e exercise.
 
-**An archived task is still reachable, and still editable, at `/tasks/<id>`.** Archiving hides a
-task from the board and the timeline (`list_tasks(include_archived=false)` is what both call);
-it does not lock it. Anyone with the URL — including the archive screen's own links — opens the
-ordinary editor, with Save enabled exactly as it was. Archiving is "put this away", not "freeze
-this".
+**An archived task is frozen, and the freeze is enforced at the data layer.** Archiving hides a
+task from the board and the timeline (`list_tasks(include_archived=false)` is what both call)
+and stops it changing: `update_task` and `edit_comment` return `task_error::archived`,
+`post_comment` and `add_attachment` return their existing `0`, and `delete_comment` and
+`delete_attachment` return `false`. The widgets stop offering the controls too — no Save, no
+comment form, no attachment form, no per-comment Edit or Delete, fields and assignee checkboxes
+disabled — but that is a convenience, not the guard: every one of those writes is refused even
+when driven straight past the missing control, and there are tests that do exactly that.
+
+`update_task` and `edit_comment` check archived **before** the version, so a task that is both
+archived and stale is refused as archived — reporting stale would send the caller round a
+reload-and-retry loop that cannot end in a write.
+
+**Two writes are deliberately exempt.** `set_archived` itself, or Unarchive would be unreachable
+and the freeze permanent. And `purge_assignments_for_user` (with `purge_assignments_on`, the
+user-removal hook), because current state must not name someone who is gone — that is a system
+write, not a person editing, and an archive that kept naming departed members forever would be
+worse than the inconsistency. Both exemptions are pinned by their own test, mutation-checked in
+the over-reach direction, which is the one that matters for an exemption.
+
+**Watching an archived task is still allowed**, and is the one thing the freeze deliberately
+does not cover. A watch is the viewer's own subscription rather than task content, and the thing
+a watcher most wants to hear about an archived task is that it has been restored — freezing the
+toggle would mean you could not ask to be told.
+
+**The archiving reason and the archive itself are not atomic.** Archiving takes an optional
+reason, posted as an ordinary comment attributed to the archiver. It is written BEFORE the flag
+flips, and that order is forced rather than chosen: an archived task refuses comments, so a
+reason written afterwards could not be stored at all. `post_comment` does not bump the task's
+version (a comment is a separate concurrency axis — `task_db.hpp` says so), so it cannot
+invalidate the version the archive then presents. But if someone else writes in the window
+between the two, the archive is refused as stale and **the comment stands while the archive did
+not**. The refusal message says so explicitly rather than pretending otherwise. Closing this
+would mean a `post_comment` variant that runs inside another caller's transaction, threading
+mention resolution and the post-commit `engage_watch` loop through it — a restructuring of the
+most delicate Part B code, deliberately not folded into this work.
+
+**A blank or whitespace-only reason posts nothing**, deferring to `post_comment`'s own
+`is_blank` rather than second-guessing it — and the editor treats that refusal as "no reason
+given", never as a failed archive. The reason field is not built at all on an already-archived
+task: restoring one has nothing to explain.
 
 ---
 

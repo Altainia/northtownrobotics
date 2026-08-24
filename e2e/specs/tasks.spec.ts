@@ -247,6 +247,10 @@ test.describe('the board, signed in as a coach', () => {
   // fresh load, with zero violations either way once the load is a genuine
   // gotoSettled(). See this task's own report for the comparison.
   let commentTaskPath = '';
+  // The archived fixture's own path. Held for the axe scan below, which must
+  // reach it by a direct load rather than by clicking the archive's link —
+  // see that test's comment.
+  let archivedTaskPath = '';
   let imageWithAltUrl = '';
   let imageNoAltUrl = '';
   let nonImageUrl = '';
@@ -592,7 +596,8 @@ test.describe('the board, signed in as a coach', () => {
     // A task of its own, never one of the four column fixtures: archiving
     // removes it from the board, and emptying a column the board's own axe
     // scan needs populated would break that test instead.
-    await createTask('Retired jig');
+    archivedTaskPath = new URL(await createTask('Retired jig')).pathname;
+    await page.locator('#archive-reason').fill('Superseded by the new jig.');
     await clickSettled(page, '#archive-toggle');
     await expect(page.locator('[role="status"]')).toContainText('Task archived.');
 
@@ -619,14 +624,11 @@ test.describe('the board, signed in as a coach', () => {
 
     const results = await new AxeBuilder({ page }).analyze();
     if (results.violations.length > 0) {
-      console.error(
-        results.violations
-          .map(
-            (v) =>
-              `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`,
-          )
-          .join('\n'),
-      );
+      for (const v of results.violations) {
+        for (const n of v.nodes) {
+          console.error(`VIOLATION ${v.id} ${n.target.join(' ')} :: ${n.html}`);
+        }
+      }
     }
     expect(results.violations).toEqual([]);
   });
@@ -674,6 +676,68 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#task-editor-title')).toHaveValue('Retired jig');
     // Where the control now offers the way back.
     await expect(page.locator('#archive-toggle')).toHaveText('Unarchive this task');
+  });
+
+  test('an archived task is read-only, and says so', async ({ page }) => {
+    await gotoSettled(page, '/tasks/archive');
+    await clickSettled(page, page.locator('.archive-task-link', { hasText: 'Retired jig' }));
+
+    // The notice comes first, before the controls whose absence it explains.
+    await expect(page.locator('#task-archived-notice')).toBeVisible();
+    // No Save, no comment form, no attachment form — for a coach, who holds
+    // every permission the board has.
+    await expect(page.locator('#save-task')).toHaveCount(0);
+    await expect(page.locator('#comment-post')).toHaveCount(0);
+    await expect(page.locator('#attachment-submit')).toHaveCount(0);
+    // The title field is present but not editable.
+    await expect(page.locator('#task-editor-title')).toBeDisabled();
+    // Unarchive is the one thing still on offer.
+    await expect(page.locator('#archive-toggle')).toHaveText('Unarchive this task');
+  });
+
+  test('the archiving reason is posted as a comment by the archiver', async ({ page }) => {
+    await gotoSettled(page, '/tasks/archive');
+    await clickSettled(page, page.locator('.archive-task-link', { hasText: 'Retired jig' }));
+
+    // Written before the flag flipped — which is not cosmetic: an archived
+    // task refuses comments, so a reason posted afterwards could not exist.
+    await expect(
+      page.locator('.comment-thread').getByText('Superseded by the new jig.'),
+    ).toBeVisible();
+    await expect(page.locator('.comment-byline').first()).toContainText(
+      taskCoachCredentials.username,
+    );
+  });
+
+  test('the frozen archive screen has no accessibility violations on the task itself', async ({
+    page,
+  }) => {
+    // The read-only editor is a different DOM from the live one every other
+    // editor scan covers: disabled fields, a notice, and a thread with no
+    // forms under it. Scanned on its own for that reason.
+    //
+    // A direct load, deliberately — NOT the archive screen's own link. That
+    // was tried first and reproduced exactly the FALSE axe "region" violation
+    // on the site-wide skip-link that the comment-thread scan below already
+    // documents: reaching a page by an internal-path click trips it, a
+    // genuine gotoSettled() does not, and the skip-link is unrelated to
+    // anything on this page. The link itself is exercised by the
+    // leaves-the-board test above, which does not scan.
+    await gotoSettled(page, archivedTaskPath);
+    await expect(page.locator('#task-archived-notice')).toBeVisible();
+
+    const results = await new AxeBuilder({ page }).analyze();
+    if (results.violations.length > 0) {
+      console.error(
+        results.violations
+          .map(
+            (v) =>
+              `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`,
+          )
+          .join('\n'),
+      );
+    }
+    expect(results.violations).toEqual([]);
   });
 
   test('a task editor has no accessibility violations, and its markdown link renders as a real anchor', async ({

@@ -269,11 +269,17 @@ the sub-nav both read):
 | Task | `/tasks/<id>` | Title, description (CommonMark), type, dates, assignees, per-field history | Everyone with `use_task_board` |
 | Settings | `/tasks/settings` | What members may do (five toggles), task types, and the settings change log | `manage_tasks` only — coaches and admins |
 
-**Archiving puts a task away; it does not lock it.** A coach archives from the task's own
-editor (the Archive button, `manage_tasks` only), which removes it from the board and the
-timeline and lists it on `/tasks/archive` — where every member can find it, because watching a
-card vanish with nowhere to look is worse than the write being restricted. The archived task's
-editor still opens and still saves; Unarchive on the same button puts it back.
+**Archiving puts a task away and freezes it.** A coach archives from the task's own editor (the
+Archive button, `manage_tasks` only), which removes it from the board and the timeline and lists
+it on `/tasks/archive` — where every member can find it, because watching a card vanish with
+nowhere to look is worse than the write being restricted. Archiving takes an optional reason,
+posted as an ordinary comment by the archiver immediately before the task closes.
+
+An archived task is **read-only**: its details, assignees, comments and attachments all stop
+changing, for a coach as much as for a member. It still opens and still reads in full — the
+conversation is usually the point of going back to one — but the only write left is Unarchive,
+on the same button, which puts it back. Watching stays available, so you can ask to be told if
+that happens. `docs/known-issues.md` covers what the freeze does not cover, and why.
 
 **Settings is the one screen a member may not reach**, the same way most of `/admin` is
 closed to everyone but a coach: the sub-nav simply omits the link for a member, and the route

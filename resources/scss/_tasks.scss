@@ -638,3 +638,21 @@
   color: v.$text-muted;
   margin: v.$space-xs 0 0;
 }
+
+// The archived notice on a frozen task's editor. Given the same weight as
+// the conflict panel rather than a quiet aside: it is the explanation for
+// every missing control below it, and a reader who skips it goes looking
+// for a Save button that is not there.
+.task-archived-notice {
+  padding: v.$space-sm;
+  margin-bottom: v.$space-md;
+  border-left: 3px solid v.$brand-purple;
+  background: v.$purple-pale;
+}
+
+.archive-reason {
+  display: block;
+  width: 100%;
+  min-height: 4rem;
+  margin-bottom: v.$space-xs;
+}
