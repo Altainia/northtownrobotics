@@ -45,6 +45,15 @@ namespace tasks
 		// pressed, exactly as comment_thread.cpp's rebuild() does.
 		void rebuild();
 		void mark_all_read();
+		// The spec's Surfaces section asks for "the full list, per-task
+		// mark-read and mark-all-as-read" — task_db::mark_read is the data
+		// half of that, already built and tested, but nothing called it
+		// except mark_all_read's own loop. Marks every unread entry for
+		// ONE task read (mark_read's watermark is per-task, not per
+		// notification-instance, so a task with several unread rows loses
+		// all of them together — the same thing "Mark all as read" does
+		// for every watched task at once) and rebuilds.
+		void mark_task_read(long long task_id);
 
 		// "a removed member" for an actor id that no longer resolves,
 		// matching comment_thread's own resolve_name and the tasks module's

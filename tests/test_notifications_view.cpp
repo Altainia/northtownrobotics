@@ -162,6 +162,57 @@ TEST_CASE("Mark all as read empties the list", "[notifications_view]")
 	CHECK(find_by_id(&view, "notifications-mark-all") == nullptr);
 }
 
+TEST_CASE("a row's Mark read button clears only that task's unread items", "[notifications_view]")
+{
+	// The per-task half of the spec's "the full list, per-task mark-read
+	// and mark-all-as-read" that the plan silently dropped: task_db::
+	// mark_read was already built and tested, reachable only through
+	// mark_all_read's own loop. Without a per-row control, a member using
+	// an unread item as a to-do marker could not clear ONE without
+	// clearing every other watched task too.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-mark-one"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+
+	const auto chassis = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	const auto intake   = db.create_task(minimal_task("Intake redesign"), actor->user_id);
+	db.set_watching(99, chassis, true);
+	db.set_watching(99, intake, true);
+	// Intake's comment first, then a full second later chassis's: newest
+	// first is the render order this view guarantees, so chassis (posted
+	// last) is what lands at row index 0 below.
+	cross_a_second();
+	REQUIRE(db.post_comment(intake, actor->user_id, "parts ordered", {}) != 0);
+	cross_a_second();
+	REQUIRE(db.post_comment(chassis, actor->user_id, "started on this", {}) != 0);
+	REQUIRE(db.unread_count(99) == 2);
+
+	tasks::notifications_view view{db, 99, users};
+
+	// The button names the task in its own text -- "Mark read" alone is
+	// ambiguous to a screen reader moving through several rows of this
+	// list.
+	auto* const mark_chassis =
+	  dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notification-mark-read-0"));
+	REQUIRE(mark_chassis != nullptr);
+	CHECK(mark_chassis->text().toUTF8() == "Mark read: Chassis mount");
+
+	mark_chassis->clicked().emit(Wt::WMouseEvent{});
+
+	// Chassis mount's unread item is gone; Intake redesign's is not.
+	CHECK(db.unread_count(99) == 1);
+	const auto html = render(view);
+	CHECK(html.find("Chassis mount") == std::string::npos);
+	CHECK(html.find("Intake redesign") != std::string::npos);
+	CHECK(find_by_id(&view, "notifications-mark-all") != nullptr);
+}
+
 TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view]")
 {
 	Wt::Test::WTestEnvironment env;

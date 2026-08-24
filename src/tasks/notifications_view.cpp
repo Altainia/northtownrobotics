@@ -120,15 +120,21 @@ namespace tasks
 		auto* const list = addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
 
+		// Rows share a task_id when a task has more than one unread thing —
+		// used below to number each row's mark-read button uniquely (see
+		// the id comment on that button) without pretending
+		// notification_entry has an id of its own.
+		std::size_t row_index = 0;
 		for(const auto& entry: unread)
 		{
 			auto* const item = list->addNew<Wt::WContainerWidget>();
 			item->setHtmlTagName("li");
-			// No DOM id here: notification_entry has no id of its own (it is
-			// derived at query time, never stored — task.hpp's own comment
-			// says so), and two entries can share a task and a to-the-second
-			// timestamp, so nothing available at this point is guaranteed
-			// unique the way comment_thread's "comment-<id>" ids are.
+			// No DOM id on the <li> itself: notification_entry has no id of
+			// its own (it is derived at query time, never stored —
+			// task.hpp's own comment says so), and two entries can share a
+			// task and a to-the-second timestamp, so nothing available at
+			// this point is guaranteed unique the way comment_thread's
+			// "comment-<id>" ids are.
 
 			// A real link, not a click-handler <div> — it works with JS off
 			// and it is middle-clickable, the same rule board_view's cards
@@ -153,12 +159,43 @@ namespace tasks
 			detail->setTextFormat(Wt::TextFormat::Plain);
 			detail->setText(Wt::WString::fromUTF8(sentence_for(entry) + " " +
 			                                      entry.occurred_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+
+			// Per-task mark-read — the spec's other half of "the full list,
+			// per-task mark-read and mark-all-as-read," dropped from the
+			// plan even though task_db::mark_read was already built and
+			// tested. Without this, a member using an unread item as a
+			// to-do marker could not clear the others without clearing it
+			// too: "Mark all as read" was the only control that reached
+			// mark_read at all.
+			auto* const mark_one = item->addNew<Wt::WPushButton>();
+			// "Mark read" alone is ambiguous to a screen reader moving
+			// through several rows of this list — unlike "Mark all as
+			// read", which names its own scope by being the only one of
+			// its kind. Naming the task in the button's own text (not only
+			// an aria-label) benefits every user, not only one using a
+			// screen reader.
+			mark_one->setTextFormat(Wt::TextFormat::Plain);
+			mark_one->setText(Wt::WString::fromUTF8("Mark read: " + entry.task_title));
+			mark_one->setStyleClass("button notification-mark-read");
+			// Numbered by row, not by task_id: two rows for the same task
+			// each need their own button, and task_id alone would collide.
+			mark_one->setId("notification-mark-read-" + std::to_string(row_index));
+			const long long task_id = entry.task_id;
+			mark_one->clicked().connect([this, task_id] { mark_task_read(task_id); });
+
+			++row_index;
 		}
 	}
 
 	void notifications_view::mark_all_read()
 	{
 		m_db.mark_all_read(m_viewer_id);
+		rebuild();
+	}
+
+	void notifications_view::mark_task_read(long long task_id)
+	{
+		m_db.mark_read(m_viewer_id, task_id);
 		rebuild();
 	}
 } // namespace tasks

@@ -1092,6 +1092,36 @@ test.describe('a student', () => {
     expect(text).toMatch(/^Notifications, \d+ unread$/);
     expect(text).not.toMatch(/^\d+$/);
   });
+
+  // Last in this describe, deliberately: it clears the student's only
+  // watched task's unread items, which every test above this one depends on
+  // still being there. task_db::mark_read was already built and tested at
+  // the data layer, but nothing except "Mark all as read" reached it before
+  // this task wired a per-row control in — this is that control, exercised
+  // through a real click against the real app rather than task_db directly.
+  test("a row's Mark read button clears the list and updates the badge", async ({ page }) => {
+    await gotoSettled(page, '/tasks/notifications');
+    await expect(page.locator('.notifications-view li')).not.toHaveCount(0);
+
+    // Every row here belongs to the same task (the student watches only
+    // "Comment and notification fixture" — group 3's beforeAll comment on
+    // saveTaskEditor above explains why), so this button's accessible name
+    // is the same on every row and any one of them clears the whole list.
+    const markRead = page.locator('.notification-mark-read').first();
+    await expect(markRead).toHaveText('Mark read: Comment and notification fixture');
+    await markRead.click();
+
+    await expect(page.locator('.notifications-view li')).toHaveCount(0);
+    await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
+
+    // The badge agrees — same underlying count, read fresh rather than
+    // cached, exactly as notification_badge.cpp's own comments insist on.
+    await gotoSettled(page, '/tasks');
+    await expect(page.locator('#notification-toggle')).toHaveText('Notifications, no unread notifications');
+
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
 });
 
 // ── 5. An account with no unread notifications ─────────────────────────────
