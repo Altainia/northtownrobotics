@@ -143,6 +143,20 @@ namespace tasks
 		// watched task in unread_for() runs one full table scan of each to
 		// find its rows; on a board of any size that is the single highest-
 		// value index in the schema.
+		// Guarded, not left to throw out of the constructor: on a database
+		// that already holds duplicate task_watch / task_read_mark /
+		// task_user_prefs rows (possible only on a dev or staging database
+		// where an earlier build of this branch ran long enough to
+		// accumulate one -- Part B's tables are created fresh by the
+		// migration in production, so there is nothing to conflict with on
+		// first deploy), CREATE UNIQUE INDEX throws, and an exception out of
+		// this constructor is the same every-visitor-fails-forever mode as
+		// an unrecovered migration: task_db is constructed once per
+		// session, so nobody could sign in until an operator intervened
+		// blind. Catching lets the application start; logging (not silently
+		// swallowing) is what lets that operator find and delete the
+		// duplicates instead of guessing.
+		try
 		{
 			Wt::Dbo::Transaction t{m_dbo};
 			m_dbo.execute(
@@ -154,6 +168,15 @@ namespace tasks
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_event_task_id ON task_event (task_id)");
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_comment_task_id ON task_comment (task_id)");
 			t.commit();
+		}
+		catch(const Wt::Dbo::Exception& e)
+		{
+			std::cerr << "tasks: could not create the task_watch/task_read_mark/task_user_prefs "
+			             "uniqueness indexes -- this database likely already holds duplicate "
+			             "(user_id, task_id) or user_id rows in one of those tables; find and "
+			             "delete the duplicates, then restart so the index can be created. "
+			             "Original error: "
+			          << e.what() << "\n";
 		}
 	}
 
