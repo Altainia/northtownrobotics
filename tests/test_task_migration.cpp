@@ -123,3 +123,37 @@ TEST_CASE("migrating twice is a no-op", "[migration]")
 	// "table already exists" and take the whole constructor with them.
 	REQUIRE_NOTHROW([&] { tasks::task_db db{file.path()}; }());
 }
+
+TEST_CASE("a stamp stuck behind its already-created tables recovers instead of throwing", "[migration]")
+{
+	// Reproduces the state an interrupted migration used to leave behind:
+	// db::migrator::run used to stamp schema_version in a transaction
+	// SEPARATE from the one that created the migration's tables, so a crash
+	// between the two commits left the tables fully present (that create
+	// transaction is atomic on its own) but the stamp still at the OLD
+	// version. The next start re-ran the migration's CREATE TABLE
+	// statements against tables that already existed and threw out of
+	// task_db's constructor -- forever, since nothing about that state is
+	// self-healing without this fix.
+	temp_db file{"tasks-migrate-stamp-behind"};
+	build_part_a_database(file.path());
+	{
+		tasks::task_db db{file.path()};
+		REQUIRE(db.schema_version() == 2);
+	}
+
+	// Force the database back into that state by hand: tables all present,
+	// stamp rolled back to the pre-migration version.
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{s};
+		s.execute("UPDATE schema_version SET version = 1 WHERE domain = 'tasks'");
+		t.commit();
+	}
+
+	// Reopening must recover -- not re-throw "table already exists" -- and
+	// land back on the correct version.
+	tasks::task_db db{file.path()};
+	CHECK(db.schema_version() == 2);
+}

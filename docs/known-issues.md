@@ -671,18 +671,28 @@ attachment row — none of it reproducible from `content/*.json`, none of it exp
 `--export-content`, and all of it as irreplaceable as the contact submissions the original
 warning was about.
 
-**`db::migrator::run` commits a migration and *then* stamps the version in a separate
-transaction — pre-existing engine behaviour that no domain could reach until Part B gave it a
-delta to apply.** `run`'s per-migration loop is `m.apply(session); t.commit(); stamp(session,
-domain, m.version);` (`migrator.cpp`), and `stamp` itself opens and commits its own, second
-transaction. A crash in the window between those two commits leaves the new tables created on
-disk but the domain's stamped version still at the old value. On the next start, `current == 1`
-again, `run` treats the domain as still needing the version-2 delta, and re-executes the same
-`CREATE TABLE` statements — which now throw "table already exists" straight out of `task_db`'s
-constructor. Recovery is manual: hand-run `UPDATE schema_version SET version = 2 WHERE domain =
-'tasks'` (or the equivalent for whatever domain and version were mid-migration) before the next
-start. No domain before Part B had a migration to crash inside, so this window has never
-actually been hit in production — it is real, mechanical exposure now that one exists.
+**`db::migrator::run` used to commit a migration and *then* stamp the version in a separate
+transaction — this has been fixed, but the deploy-time exposure it left behind has not.**
+`run`'s per-migration loop now calls `stamp(session, domain, m.version)` *before* `t.commit()`,
+inside the same `Wt::Dbo::Transaction` that ran the migration's DDL (`migrator.cpp`); `stamp`'s
+own `Wt::Dbo::Transaction` nests into a no-op scope in that case (documented on
+`task_db.hpp`'s `transaction_scope`), so its `INSERT` rides the outer transaction and SQLite's
+transactional DDL makes the new tables and the version stamp atomic — no window remains where a
+crash lands one without the other. `run` also now catches a `Wt::Dbo::Exception` from `m.apply`
+and, if one is thrown, stamps forward instead of re-throwing — recovery for a database that was
+already left in the old broken state (tables present, stamp behind) before this fix shipped, or
+that had its stamp corrected by hand. `tests/test_task_migration.cpp` pins both: a normal
+migrate-then-reopen, and a migrate-then-manually-rewind-the-stamp-then-reopen that must succeed
+rather than throw.
+**This does not cover two browsers hitting the very first request after a deploy at the same
+instant** — both could still read the old version before either's migration commits, and one of
+the two would race the other's `CREATE TABLE`. The operational answer is unchanged from the
+general deploy discipline this project already needs: take the site down, start the new binary
+once by itself, confirm `schema_version` moved, *then* bring it back up for traffic. **Back up
+`northtown.db` before every deploy that touches a domain with a migration** — copy the file
+somewhere before starting the new binary — for exactly the same reason the "do not delete
+`northtown.db` to re-seed" warning exists: nothing in `content/*.json` can reconstruct the task
+board, its history, or the contact inbox if a migration goes wrong.
 
 **`test_task_migration` builds its "Part A" database from today's record headers, not from a
 frozen historical snapshot.** `build_part_a_database` (`tests/test_task_migration.cpp`) maps

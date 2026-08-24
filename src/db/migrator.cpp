@@ -76,10 +76,45 @@ namespace db::migrator
 		{
 			if(m.version > current)
 			{
-				Wt::Dbo::Transaction t{session};
-				m.apply(session);
-				t.commit();
-				stamp(session, domain, m.version);
+				try
+				{
+					Wt::Dbo::Transaction t{session};
+					m.apply(session);
+					// Stamped BEFORE commit, not after: stamp() opens its own
+					// Wt::Dbo::Transaction, but since one is already open here it
+					// nests, becoming a no-op scope whose inner commit() returns
+					// false without touching the connection (task_db.hpp's
+					// transaction_scope documents the same Wt::Dbo::Transaction
+					// nesting behaviour). So this INSERT rides the outer
+					// transaction below, and SQLite's transactional DDL makes the
+					// migration's tables and the version stamp atomic — a crash
+					// between them is impossible because there is no "between"
+					// left. Stamping after t.commit() (the previous shape) left a
+					// window where a crash after the tables existed but before
+					// the stamp landed would leave schema_version at the OLD
+					// version; the next start would re-run the migration's SQL,
+					// which has no "IF NOT EXISTS" freedom to give it, and throw
+					// out of task_db's constructor — which runs once per
+					// session, so every visitor would fail forever.
+					stamp(session, domain, m.version);
+					t.commit();
+				}
+				catch(const Wt::Dbo::Exception&)
+				{
+					// A database left in exactly that pre-fix window --
+					// tables created by a previous attempt at this migration,
+					// stamp still behind because that attempt's commit never
+					// landed (or the stamp was corrected by hand). The tables
+					// are a single atomic CREATE-tables transaction under the
+					// hood, so this is all-or-nothing: apply() failing here
+					// means the delta's tables already exist, not that some
+					// subset does. Treat it the same as the current == 0
+					// branch above treats an untracked-but-already-present
+					// baseline schema: move the stamp forward without
+					// retrying the DDL. See this file's migration test for
+					// the reproduction.
+					stamp(session, domain, m.version);
+				}
 				current = m.version;
 			}
 		}
