@@ -264,6 +264,39 @@ test.describe('member accounts', () => {
     await expect(page.locator('.account-panel')).toHaveCount(0);
   });
 
+  // admin holds use_task_board (role.hpp's capabilities_for), so signing in
+  // here builds a real notification_badge in the header, the same as any
+  // coach or student would get. The bug this pins: the badge used to be
+  // built once and never re-checked, so it survived sign-out entirely --
+  // still showing this account's count, its panel still openable and still
+  // naming its watched task titles -- for whoever used the browser next on
+  // a shared machine. Sign-out does not change the internal path (the
+  // visitor stays on /members), so this specifically exercises the
+  // IMMEDIATE half of the fix (northtown_app's sign-out callback), not the
+  // next-navigation refresh, which a reload would also happen to cover.
+  test('the notification badge disappears immediately at sign-out, without a reload', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+    await expect(page.locator('#notification-toggle')).toBeVisible();
+
+    await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
+
+    await expect(page.locator('#signin-username')).toBeVisible();
+    // Not merely absent from the accessible tree — genuinely gone, on the
+    // SAME page, with no reload in between.
+    await expect(page.locator('#notification-toggle')).toBeHidden();
+  });
+
   test('sign-in works with JavaScript disabled', async ({ browser }) => {
     // Progressive bootstrap means the first response is plain server-side
     // HTML. A gate that only works after the JS upgrade would lock out anyone

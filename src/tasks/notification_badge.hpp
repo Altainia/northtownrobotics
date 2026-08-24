@@ -52,6 +52,36 @@ namespace tasks
 		// deliberate choice.
 		void refresh();
 
+		// This widget is built ONCE, for whichever member (if any) was
+		// signed in when northtown_app's constructor ran, and is bound to
+		// that member's id for its whole life — northtown_app never
+		// constructs a second one. `authorized` is the caller's answer to
+		// "does the CURRENT session still belong to that same member and
+		// still hold use_task_board" — northtown_app is the one that knows
+		// both halves of that (session_wants_notification_badge() for the
+		// capability half, and its own record of which id this widget was
+		// built for, for the identity half); this method only acts on the
+		// verdict.
+		//
+		// false hides the widget AND blanks its content (collapses the
+		// panel and clears both halves back to the zero-unread state) —
+		// not hide() alone. A shared machine is the reason: sign-out used
+		// to leave this widget exactly as it was — the count still
+		// showing, the panel still openable and still naming the previous
+		// member's watched task titles — for whoever sat down at the
+		// browser next. Hiding removes it from view; blanking means even a
+		// DOM inspection or a later CSS override finds nothing left to
+		// read.
+		//
+		// true re-shows it and calls refresh() — the same member signed
+		// back in without a page reload. A newly signed-in DIFFERENT
+		// member is a separate, accepted gap this does not create: this
+		// widget stays hidden for them (they get no badge until the next
+		// reload builds a real one for their own id), which is the only
+		// safe choice when the widget itself cannot be rebuilt for a new
+		// identity.
+		void set_authorized(bool authorized);
+
 	private:
 		task_db&       m_db;
 		long long      m_viewer_id{0};

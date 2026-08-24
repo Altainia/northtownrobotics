@@ -58,6 +58,14 @@ private:
 	// session that session_wants_notification_badge rejected; handle_path's
 	// call is then a no-op guarded on this being non-null.
 	tasks::notification_badge*          m_notification_badge{nullptr};
+	// The id this widget was built for, captured once alongside it and
+	// never updated — the widget itself is never rebuilt for a different
+	// member. handle_path and the sign-out callback both compare
+	// m_session.user_id against this before re-authorizing the badge, so a
+	// DIFFERENT member signing in on the same browser session can never
+	// see the ORIGINAL member's data re-shown under their own login — see
+	// notification_badge::set_authorized's header comment.
+	long long                           m_notification_badge_owner_id{0};
 	// The raw token from this browser's cookie, kept so sign-out can delete
 	// the matching row rather than only clearing the browser's copy.
 	std::string                         m_session_token;

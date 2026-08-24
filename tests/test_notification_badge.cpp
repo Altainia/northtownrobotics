@@ -305,6 +305,76 @@ TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses
 	CHECK(html.find("Chassis mount") == std::string::npos);
 }
 
+TEST_CASE("set_authorized(false) hides the badge and blanks its content, not just one of the two",
+          "[badge]")
+{
+	// The shared-machine bug this method exists to close: the badge used
+	// to survive sign-out entirely, still showing a signed-out member's
+	// count and still naming their watched task titles in an openable
+	// panel for whoever sat down at the browser next. Blanking without
+	// hiding would leave an empty-but-visible toggle; hiding without
+	// blanking would leave the previous member's task title sitting in
+	// the DOM for anyone who inspects it. Both are asserted here.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-set-authorized"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "status update", {}) != 0);
+	REQUIRE(db.unread_count(99) == 1);
+
+	tasks::notification_badge badge{db, 99, users};
+	REQUIRE_FALSE(badge.isHidden());
+
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	// Open the panel first, the way a member would before signing out --
+	// this is what proves collapse() ran too, not merely a blank rebuild.
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(toggle->attributeValue("aria-expanded") == "true");
+
+	badge.set_authorized(false);
+
+	CHECK(badge.isHidden());
+	CHECK(toggle->text().toUTF8() == "Notifications, no unread notifications");
+	CHECK(toggle->attributeValue("aria-expanded") == "false");
+
+	// The panel's own content, not merely the toggle's text: htmlText()
+	// renders nothing for a widget hidden via hide() (matching WWidget's
+	// own display:none behaviour), so this pokes the widget visible again
+	// PURELY to let the test harness read the DOM this widget already
+	// built — a test-only step, not something set_authorized itself does
+	// — then reopens the panel (as the "with nothing unread" case above
+	// does — a closed panel's content is lazily built) to confirm the
+	// previous member's task title is genuinely gone from what was
+	// rendered, not merely hidden behind the collapsed panel or the
+	// widget's own display:none.
+	badge.show();
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	const auto html = render(badge);
+	CHECK(html.find("Chassis mount") == std::string::npos);
+	CHECK(html.find("You have no unread notifications.") != std::string::npos);
+	toggle->clicked().emit(Wt::WMouseEvent{}); // close it again
+	badge.hide();                              // restore, before checking set_authorized(true) below
+
+	// The underlying data was never touched -- only this widget's own
+	// rendered state. The same member signing back in gets their real,
+	// current count back, not a permanently blanked badge.
+	CHECK(db.unread_count(99) == 1);
+
+	badge.set_authorized(true);
+	CHECK_FALSE(badge.isHidden());
+	CHECK(toggle->text().toUTF8() == "Notifications, 1 unread");
+}
+
 TEST_CASE("a viewer without use_task_board gets no badge at all", "[badge]")
 {
 	// Asserted at northtown_app's own decision point, not inside the widget

@@ -108,6 +108,27 @@ namespace tasks
 		apply_unread(m_db.unread_for(m_viewer_id, 0));
 	}
 
+	void notification_badge::set_authorized(bool authorized)
+	{
+		if(!authorized)
+		{
+			// Blank first, then hide -- see the header comment on why both:
+			// hide() alone would leave the previous member's task titles
+			// sitting in the DOM, readable by anyone who inspects it or by
+			// any later CSS override, until this widget happens to
+			// rebuild. apply_unread({}) drives it back to the exact
+			// zero-unread state the empty-panel branch already renders for
+			// a member with nothing unread, so there is nothing new to
+			// reason about on the render side.
+			collapse();
+			apply_unread({});
+			hide();
+			return;
+		}
+		show();
+		refresh();
+	}
+
 	void notification_badge::apply_unread(const std::vector<notification_entry>& entries)
 	{
 		// entries.size(), not a separate unread_count() call: unread_for(0)

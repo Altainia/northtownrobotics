@@ -112,8 +112,9 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		// this specific widget on every internal path change without
 		// site_shell ever knowing what it is holding.
 		auto badge = std::make_unique<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
-		m_notification_badge = badge.get();
-		header_extra         = std::move(badge);
+		m_notification_badge          = badge.get();
+		m_notification_badge_owner_id = m_session.user_id;
+		header_extra                  = std::move(badge);
 	}
 
 	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)), std::move(header_extra));
@@ -129,10 +130,22 @@ void northtown_app::handle_path(const std::string& path)
 	// notification_badge.hpp's class comment for why this is a per-request
 	// refresh rather than something the widget only ever computes once.
 	// nullptr, silently, for a viewer session_wants_notification_badge
-	// rejected — no widget, so nothing to refresh, and no extra query.
+	// rejected at CONSTRUCTION time — no widget, so nothing to check here.
+	//
+	// Re-checked on every call, not merely refreshed: m_session can change
+	// underneath this widget without an internal path change ever firing
+	// (sign-out does not move the visitor anywhere), but the NEXT internal
+	// navigation after a sign-out must not keep refreshing a badge that no
+	// longer has anyone authorized behind it — see set_authorized's header
+	// comment for the full shape of the bug this guards against, and the
+	// sign-out callback in make_render_context() for the immediate half
+	// (this call alone would leave the badge showing the previous
+	// member's data until the NEXT navigation, which is not immediate).
 	if(m_notification_badge)
 	{
-		m_notification_badge->refresh();
+		const bool authorized = tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
+		                        m_session.user_id == m_notification_badge_owner_id;
+		m_notification_badge->set_authorized(authorized);
 	}
 
 	m_shell->content()->clear();
@@ -239,6 +252,21 @@ render_context northtown_app::make_render_context()
 		                      m_users->delete_session_token(m_session_token);
 		                      m_session_token.clear();
 		                      removeCookie(auth::make_removal_cookie());
+		                      // Immediately, not left for handle_path's next
+		                      // call: sign-out does not itself change the
+		                      // internal path (the visitor stays on
+		                      // /members), so nothing would otherwise
+		                      // re-check this until the next navigation --
+		                      // during which the badge would still be
+		                      // showing this member's count and panel to
+		                      // whoever is looking at the screen right now.
+		                      // See notification_badge::set_authorized's
+		                      // header comment for the shared-machine
+		                      // scenario this closes.
+		                      if(m_notification_badge)
+		                      {
+			                      m_notification_badge->set_authorized(false);
+		                      }
 	                      },
 	                      m_manifest,
 	                      m_media_dir,
