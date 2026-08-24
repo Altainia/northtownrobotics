@@ -192,7 +192,7 @@ namespace tasks
 	{
 		if(is_blank(body))
 		{
-			return std::unexpected{task_error::not_found};
+			return std::unexpected{task_error::blank_body};
 		}
 		// The write lock before the version read, as update_task does.
 		if(!m_conn->request_immediate_next_transaction())

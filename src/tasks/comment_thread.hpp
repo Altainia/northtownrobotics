@@ -12,7 +12,6 @@
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/attachment_guard.hpp"
-#include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/form_field.hpp"
 
@@ -23,7 +22,11 @@ namespace tasks
 	// for the author or a manage_tasks holder, the form that posts a new
 	// one, and (Task 15) the task's attachments and the form that adds one.
 	//
-	// Six parameters, matching task_editor's own constructor almost exactly:
+	// Five parameters, matching task_editor's own constructor almost
+	// exactly (task_editor also takes a `permissions`; this widget does
+	// not — commenting has no toggle of its own in that struct, and
+	// nothing here ever branched on it, so it was dropped along with the
+	// member that stored it and never read it):
 	// auth::user_db& is what lets this widget resolve an author id or a
 	// mentioned id to a display name, and the roster a posted comment's own
 	// @mentions resolve against. It is taken and stored by REFERENCE, never
@@ -34,7 +37,7 @@ namespace tasks
 	// the incident). tasks_shell.cpp passes ctx.users itself here, exactly
 	// as it does for task_editor.
 	//
-	// The seventh parameter, media_dir, is Task 15's own addition: an
+	// The sixth parameter, media_dir, is Task 15's own addition: an
 	// accepted attachment's bytes are written to <media_dir>/tasks/, and
 	// task_db holds no media_dir of its own (see task_db.hpp's comment on
 	// add_attachment for why that write is this widget's job, not the
@@ -46,7 +49,7 @@ namespace tasks
 	class comment_thread: public Wt::WContainerWidget
 	{
 	public:
-		comment_thread(task_db& db, long long task_id, const permissions& viewer_permissions,
+		comment_thread(task_db& db, long long task_id,
 		              auth::capability_set viewer_capabilities, long long viewer_id,
 		              auth::user_db& users, std::filesystem::path media_dir);
 
@@ -60,7 +63,14 @@ namespace tasks
 		// m_save exists, so the write-time may_moderate() recheck can be
 		// exercised (and mutation-checked) even when the render-time gate
 		// already refused the same actor a control to click.
-		void perform_edit_for_test(long long comment_id, const std::string& body);
+		//
+		// expected_version defaults to "whatever the comment's version is
+		// right now" (matching every caller before the stale-write recovery
+		// existed): passing an explicit, older value is how a test drives
+		// the stale path without needing a second, concurrent comment_thread
+		// to produce a real race.
+		void perform_edit_for_test(long long comment_id, const std::string& body,
+		                           std::optional<int> expected_version = std::nullopt);
 		void perform_delete_for_test(long long comment_id);
 
 		// WFileUpload spools to a real temp file under a live Wt session,
@@ -77,12 +87,6 @@ namespace tasks
 	private:
 		task_db&             m_db;
 		long long             m_task_id{0};
-		// Stored for parity with task_editor's constructor and in case a
-		// later round gates the post form on it; nothing here branches on
-		// it today — commenting has no toggle of its own in `permissions`,
-		// only the author/manage_tasks split the class comment above
-		// describes.
-		permissions           m_permissions;
 		auth::capability_set  m_viewer_capabilities{0};
 		long long             m_viewer_id{0};
 		// The long-lived object, never render_context — see the class
@@ -91,11 +95,24 @@ namespace tasks
 		// A plain value, copied at construction — see the class comment.
 		std::filesystem::path m_media_dir;
 
-		// Set while a comment's inline edit form is open; cleared by Save,
-		// Cancel, or a rebuild that no longer finds the comment editable
-		// (deleted out from under it, or the actor's authority already
-		// re-derived away).
+		// Set while a comment's inline edit form is open; cleared by a
+		// successful Save, by Cancel, or by a rebuild that no longer finds
+		// the comment editable (deleted out from under it, or the actor's
+		// authority already re-derived away). Deliberately NOT cleared by a
+		// stale or blank-body refusal -- see m_pending_edit_body below.
 		std::optional<long long> m_editing_id;
+		// The body the member had actually typed when Save was refused as
+		// stale or blank, carried across the rebuild() that follows so the
+		// reopened edit form shows what they wrote rather than reverting to
+		// the comment's last-saved body or a blank field -- the same "keep
+		// what they typed" recovery task_editor::save() gives a stale task
+		// edit, applied here per the spec's Part B amendment. Consumed (and
+		// reset) the moment build_edit_form uses it, so it never lingers
+		// past the one rebuild it was meant for.
+		std::optional<std::string> m_pending_edit_body;
+		// The message to show in that reopened form's own field error,
+		// paired with m_pending_edit_body above and consumed the same way.
+		std::optional<std::string> m_pending_edit_error;
 
 		Wt::WContainerWidget* m_list{nullptr};
 		// The post form's own field, kept whole (not just its control) so a
@@ -154,8 +171,15 @@ namespace tasks
 		// authority from m_viewer_capabilities/m_viewer_id at the moment of
 		// the click — never from whatever decided to show the button at
 		// render time. Mirrors task_editor::save()'s "fresh" permissions
-		// re-derivation.
-		void perform_edit(long long comment_id, const std::string& body);
+		// re-derivation. expected_version is the OPPOSITE: it is NOT
+		// re-derived here, but threaded straight through to
+		// task_db::edit_comment exactly as build_edit_form's Save button
+		// captured it, matching task_editor's own m_loaded_version. On a
+		// stale or blank refusal, keeps m_editing_id set and stashes body
+		// into m_pending_edit_body/m_pending_edit_error so the next
+		// rebuild's edit form reopens showing what was typed and why it
+		// was refused, rather than discarding it silently.
+		void perform_edit(long long comment_id, const std::string& body, int expected_version);
 		void perform_delete(long long comment_id);
 
 		std::optional<comment_entry> find_comment(long long comment_id);

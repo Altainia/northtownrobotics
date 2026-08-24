@@ -30,6 +30,12 @@ namespace tasks
 		// would run unprotected. Call these at the top level.
 		nested_transaction,
 		invalid_status,
+		// edit_comment's own: a whitespace-only body. Distinct from
+		// not_found so a caller can tell "you blanked it" (show the typed
+		// text back with an error) from "it's gone" (close the form) --
+		// the two used to share not_found, which made that distinction
+		// impossible to make.
+		blank_body,
 	};
 
 	// The outcome of a refused write: what the row looks like NOW, so the

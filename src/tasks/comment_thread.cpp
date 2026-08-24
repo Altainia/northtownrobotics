@@ -93,12 +93,11 @@ namespace tasks
 		}
 	} // namespace
 
-	comment_thread::comment_thread(task_db& db, long long task_id, const permissions& viewer_permissions,
+	comment_thread::comment_thread(task_db& db, long long task_id,
 	                               auth::capability_set viewer_capabilities, long long viewer_id,
 	                               auth::user_db& users, std::filesystem::path media_dir):
 	  m_db{db},
 	  m_task_id{task_id},
-	  m_permissions{viewer_permissions},
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
@@ -111,9 +110,15 @@ namespace tasks
 		rebuild();
 	}
 
-	void comment_thread::perform_edit_for_test(long long comment_id, const std::string& body)
+	void comment_thread::perform_edit_for_test(long long comment_id, const std::string& body,
+	                                           std::optional<int> expected_version)
 	{
-		perform_edit(comment_id, body);
+		// No version supplied: mimics an edit form that was just opened
+		// against today's data, matching every existing caller of this
+		// seam. A caller exercising the stale path supplies the version
+		// an ALREADY-OPEN form would still be holding, exactly as
+		// build_edit_form's save button does with expected_version.
+		perform_edit(comment_id, body, expected_version.value_or(find_comment(comment_id).value_or(comment_entry{}).version));
 	}
 
 	void comment_thread::perform_delete_for_test(long long comment_id) { perform_delete(comment_id); }
@@ -275,6 +280,13 @@ namespace tasks
 			const long long comment_id = c.id;
 			edit_btn->clicked().connect([this, comment_id] {
 				m_editing_id = comment_id;
+				// A fresh open, not a reopen after a refusal: nothing
+				// pending should carry in from editing some OTHER comment
+				// (only one edit form is ever open at a time, but this
+				// keeps that invariant explicit rather than relying on it
+				// having already been consumed).
+				m_pending_edit_body.reset();
+				m_pending_edit_error.reset();
 				rebuild();
 			});
 
@@ -290,19 +302,44 @@ namespace tasks
 		auto field = add_form_field(item, "comment-edit-input-" + std::to_string(c.id), "Edit comment",
 		                            std::make_unique<Wt::WTextArea>(), false);
 		auto* const input = dynamic_cast<Wt::WTextArea*>(field.control);
-		input->setText(Wt::WString::fromUTF8(c.body));
+		// A pending refusal (stale write, or a blank body) re-shows exactly
+		// what the member typed rather than reverting to the stored body —
+		// see m_pending_edit_body's own comment for why perform_edit leaves
+		// this set instead of clearing it. Consumed here, immediately: a
+		// later rebuild for an unrelated reason must not keep replaying it.
+		input->setText(Wt::WString::fromUTF8(m_pending_edit_body.value_or(c.body)));
+		if(m_pending_edit_error.has_value())
+		{
+			set_field_error(field, *m_pending_edit_error);
+		}
+		m_pending_edit_body.reset();
+		m_pending_edit_error.reset();
 
 		auto* const save_btn = item->addNew<Wt::WPushButton>("Save edit");
 		save_btn->setId("comment-save-" + std::to_string(c.id));
 		save_btn->setStyleClass("button button-primary");
 		const long long comment_id = c.id;
-		save_btn->clicked().connect([this, comment_id, input] { perform_edit(comment_id, input->text().toUTF8()); });
+		// c.version is captured HERE, when the form is (re)built showing
+		// this comment's CURRENT state -- not re-derived inside
+		// perform_edit right before the write. Passing a freshly re-read
+		// version at write time (the previous shape) would compare the
+		// database against itself and could never detect that someone
+		// else edited this comment while the form sat open, which is
+		// exactly the ordinary case the stale-write recovery below exists
+		// for. Mirrors task_editor's own m_loaded_version, captured once
+		// when the editor loads and reused unchanged at save time.
+		const int expected_version = c.version;
+		save_btn->clicked().connect([this, comment_id, input, expected_version] {
+			perform_edit(comment_id, input->text().toUTF8(), expected_version);
+		});
 
 		auto* const cancel_btn = item->addNew<Wt::WPushButton>("Cancel");
 		cancel_btn->setId("comment-cancel-" + std::to_string(c.id));
 		cancel_btn->setStyleClass("button");
 		cancel_btn->clicked().connect([this] {
 			m_editing_id.reset();
+			m_pending_edit_body.reset();
+			m_pending_edit_error.reset();
 			rebuild();
 		});
 	}
@@ -716,27 +753,66 @@ namespace tasks
 		rebuild();
 	}
 
-	void comment_thread::perform_edit(long long comment_id, const std::string& body)
+	void comment_thread::perform_edit(long long comment_id, const std::string& body, int expected_version)
 	{
 		// Re-fetched fresh, not trusted from whatever decided to show the
 		// Save button at render time: authority is re-derived at WRITE
 		// time, never render time (this rule shipped four times wrong
-		// elsewhere in this project already).
+		// elsewhere in this project already). expected_version, in
+		// contrast, is NOT re-derived here — it is the version the edit
+		// form was showing when Save was clicked (build_edit_form's own
+		// comment explains why), and passing it through unchanged to
+		// edit_comment below is what lets a write that landed while this
+		// form sat open actually be detected as stale, rather than
+		// comparing the database's current version against itself.
 		const auto current = find_comment(comment_id);
 		if(!current.has_value() || current->is_deleted || !may_moderate(current->author_id))
 		{
 			m_editing_id.reset();
+			m_pending_edit_body.reset();
+			m_pending_edit_error.reset();
 			rebuild();
 			return;
 		}
 
-		// edit_comment itself is the version guard; a stale write is simply
-		// dropped here rather than shown as a conflict — comment_thread has
-		// no "what changed" panel of its own, and the rebuild that follows
-		// shows the thread's current state regardless of which way this
-		// went.
-		m_db.edit_comment(comment_id, body, current->version, m_viewer_id);
+		const auto result = m_db.edit_comment(comment_id, body, expected_version, m_viewer_id);
+		if(!result.has_value())
+		{
+			switch(result.error())
+			{
+				case task_error::blank_body:
+				case task_error::stale:
+					// Refused, but recoverably: keep the edit form open
+					// (m_editing_id stays set), pre-filled with what the
+					// member actually typed rather than the stored body,
+					// and say why. Silently discarding a stale or blank
+					// edit — dropping the write with no message and no
+					// trace of what was typed — is exactly the "your edit
+					// vanished" experience the spec's Part B amendment
+					// refuses to ship; it gives comment edits "the same
+					// 'keep what they typed' recovery the task editor
+					// uses" for its own stale writes.
+					m_pending_edit_body = body;
+					m_pending_edit_error =
+					  result.error() == task_error::blank_body
+					    ? "A comment can't be empty."
+					    : "Someone else edited this comment first. Your change was not saved — "
+					      "review what it says now and edit again if it still applies.";
+					rebuild();
+					return;
+				default:
+					// not_found (deleted out from under this edit) or
+					// nested_transaction (should not happen from a
+					// top-level click handler): nothing sensible to keep
+					// open, so close the form exactly as the authority
+					// check above does.
+					break;
+			}
+		}
+
 		m_editing_id.reset();
+		m_pending_edit_body.reset();
+		m_pending_edit_error.reset();
 		rebuild();
 	}
 

@@ -358,7 +358,7 @@ namespace tasks
 		// media_dir is the one argument taken straight from this
 		// constructor's own PARAMETER, not a member — see task_editor.hpp's
 		// comment on why it is not held.
-		addNew<comment_thread>(m_db, m_task_id, m_permissions, m_viewer_capabilities, m_viewer_id, m_users,
+		addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users,
 		                       std::move(media_dir));
 	}
 

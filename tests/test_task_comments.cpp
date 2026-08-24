@@ -80,6 +80,34 @@ TEST_CASE("a comment on a task that does not exist is refused", "[comments]")
 	CHECK(db.post_comment(4242, 9, "into the void", {}) == 0);
 }
 
+TEST_CASE("edit_comment refuses a blank body with a distinct error, not not_found", "[comments]")
+{
+	// blank_body used to share not_found with an actually-missing or
+	// already-deleted comment, which made it impossible for a caller to
+	// tell "you blanked it" (worth re-showing the edit form over) from
+	// "it's gone" (nothing left to show). comment_thread::perform_edit
+	// relies on this distinction to decide whether to reopen the edit
+	// form with an error or close it.
+	temp_db        file{"tasks-comment-blank-edit"};
+	tasks::task_db db{file.path()};
+
+	const auto task_id    = db.create_task(minimal_task("Chassis mount"), 7);
+	const auto comment_id = db.post_comment(task_id, 9, "original", {});
+	const auto loaded     = db.comments_for(task_id).front();
+
+	const auto refused = db.edit_comment(comment_id, "   \n\t ", loaded.version, 9);
+	REQUIRE_FALSE(refused.has_value());
+	CHECK(refused.error() == tasks::task_error::blank_body);
+
+	// And, like a stale refusal, nothing was written.
+	CHECK(db.comments_for(task_id).front().body == "original");
+
+	// A genuinely missing comment is still not_found, distinctly.
+	const auto missing = db.edit_comment(comment_id + 999, "anything", 1, 9);
+	REQUIRE_FALSE(missing.has_value());
+	CHECK(missing.error() == tasks::task_error::not_found);
+}
+
 TEST_CASE("a stale comment edit is refused and keeps the stored body", "[comments]")
 {
 	temp_db        file{"tasks-comment-stale"};
