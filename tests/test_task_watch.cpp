@@ -3,6 +3,13 @@
 // next auto-watch silently re-subscribes the person who just left.
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Exception.h>
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <memory>
+
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -149,4 +156,61 @@ TEST_CASE("preferences default to on and round-trip", "[watch]")
 	db.set_prefs(77, tasks::user_prefs_entry{true, false});
 	CHECK(db.prefs_for(77).watch_on_assign);
 	CHECK_FALSE(db.prefs_for(77).watch_on_create);
+}
+
+TEST_CASE("the composite unique indexes on task_watch, task_read_mark and task_user_prefs "
+          "are real database constraints, not just set_watching_seeded/set_prefs/mark_read's "
+          "own check-then-insert",
+          "[watch]")
+{
+	// Each session owns its own connection (northtown_app holds one
+	// task_db per session), so two sessions racing set_watching_seeded,
+	// set_prefs or mark_read can each read "absent" and both insert --
+	// unless the schema itself refuses the second row. Proven the same
+	// way test_user_db.cpp's "username uniqueness is enforced at the
+	// database layer" proves idx_auth_user_username: a SECOND, independent
+	// Wt::Dbo::Session against the same file, bypassing task_db's own
+	// application-level check entirely, so only the index stands in the
+	// way of the duplicate insert.
+	temp_db        file{"tasks-watch-unique-indexes"};
+	long long      task_id{0};
+	{
+		tasks::task_db db{file.path()};
+		task_id = db.create_task(minimal_task("Chassis mount"), 7);
+		db.set_watching(99, task_id, true); // seeds task_watch AND task_read_mark
+		db.set_prefs(99, tasks::user_prefs_entry{true, true});
+	}
+
+	Wt::Dbo::Session session;
+	session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+	session.mapClass<tasks::task_watch_record>("task_watch");
+	session.mapClass<tasks::task_read_mark_record>("task_read_mark");
+	session.mapClass<tasks::task_user_prefs_record>("task_user_prefs");
+
+	{
+		Wt::Dbo::Transaction t{session};
+		auto                 dup     = std::make_unique<tasks::task_watch_record>();
+		dup->user_id                 = 99;
+		dup->task_id                 = task_id;
+		dup->is_watching              = false;
+		session.add(std::move(dup));
+		CHECK_THROWS_AS(session.flush(), Wt::Dbo::Exception);
+	}
+
+	{
+		Wt::Dbo::Transaction t{session};
+		auto                 dup     = std::make_unique<tasks::task_read_mark_record>();
+		dup->user_id                 = 99;
+		dup->task_id                 = task_id;
+		session.add(std::move(dup));
+		CHECK_THROWS_AS(session.flush(), Wt::Dbo::Exception);
+	}
+
+	{
+		Wt::Dbo::Transaction t{session};
+		auto                 dup = std::make_unique<tasks::task_user_prefs_record>();
+		dup->user_id             = 99;
+		session.add(std::move(dup));
+		CHECK_THROWS_AS(session.flush(), Wt::Dbo::Exception);
+	}
 }
