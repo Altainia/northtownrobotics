@@ -169,6 +169,13 @@ namespace tasks
 	{
 		clear();
 
+		// Read fresh on every rebuild, never cached from construction: this
+		// widget outlives the request that built it, and a task archived by
+		// someone else between two rebuilds must not keep offering controls
+		// the data layer would refuse.
+		const auto task = m_db.find_task(m_task_id);
+		m_archived      = task.has_value() && task->is_archived;
+
 		auto* const heading = addNew<Wt::WText>();
 		heading->setInline(false);
 		heading->setHtmlTagName("h2");
@@ -208,6 +215,21 @@ namespace tasks
 			item->setId("attachment-" + std::to_string(a.id));
 
 			build_attachment_row(item, a);
+		}
+
+		// Neither form on an archived task. The thread above still renders in
+		// full — frozen is not hidden; the conversation is exactly what
+		// someone reading an archived task most needs.
+		if(m_archived)
+		{
+			auto* const frozen = addNew<Wt::WText>();
+			frozen->setInline(false);
+			frozen->setHtmlTagName("p");
+			frozen->setId("comment-thread-archived-notice");
+			frozen->setStyleClass("field-help");
+			frozen->setTextFormat(Wt::TextFormat::Plain);
+			frozen->setText("This task is archived. Its comments and attachments are read-only.");
+			return;
 		}
 
 		build_attachment_form();
@@ -272,7 +294,9 @@ namespace tasks
 			mentions->setText(Wt::WString::fromUTF8("Mentioned: " + mentioned_names(c.mentioned_ids)));
 		}
 
-		if(may_moderate(c.author_id))
+		// The freeze outranks moderation authority: an archived task's
+		// comments do not change, not even for the coach who wrote them.
+		if(!m_archived && may_moderate(c.author_id))
 		{
 			auto* const edit_btn = item->addNew<Wt::WPushButton>("Edit");
 			edit_btn->setId("comment-edit-" + std::to_string(c.id));

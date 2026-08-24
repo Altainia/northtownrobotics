@@ -1060,3 +1060,109 @@ TEST_CASE("a refused upload explains which rule it broke", "[comment_thread][att
 	// Nothing was attached: the refusal is visible, not silent.
 	CHECK(db.attachments_for(task_id).size() == before);
 }
+
+// ── An archived task's thread is read-only ────────────────────────────────
+
+TEST_CASE("an archived task's thread offers no post form and no attachment form", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-archived"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+	REQUIRE(db.post_comment(task_id, author->user_id, "said before archiving", {}) != 0);
+	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	                             author->user_id, users, std::filesystem::path{}};
+
+	CHECK(find_by_id(&thread, "comment-body") == nullptr);
+	CHECK(find_by_id(&thread, "comment-post") == nullptr);
+	CHECK(find_by_id(&thread, "attachment-submit") == nullptr);
+
+	// The conversation itself still reads in full — frozen is not hidden.
+	CHECK(render(thread).find("said before archiving") != std::string::npos);
+}
+
+TEST_CASE("an archived task's comments lose their edit and delete controls", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-archived-controls"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	REQUIRE(author.has_value());
+	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
+	const auto comment_id = db.post_comment(task_id, author->user_id, "said before archiving", {});
+	REQUIRE(comment_id != 0);
+	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	                             author->user_id, users, std::filesystem::path{}};
+
+	// A coach, on their own comment: every moderation gate this widget has
+	// would otherwise say yes.
+	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)) == nullptr);
+	CHECK(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)) == nullptr);
+}
+
+TEST_CASE("an edit driven past the missing control is still refused on an archived task", "[comment_thread]")
+{
+	// The control is gone, so nobody can click it — but perform_edit must
+	// refuse on its own, exactly as the write-time may_moderate() recheck
+	// does. A guard that lives only in the rendering is not a guard.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-archived-edit"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	REQUIRE(author.has_value());
+	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
+	const auto comment_id = db.post_comment(task_id, author->user_id, "said before archiving", {});
+	REQUIRE(comment_id != 0);
+	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	                             author->user_id, users, std::filesystem::path{}};
+
+	thread.perform_edit_for_test(comment_id, "rewritten after archiving");
+	thread.perform_delete_for_test(comment_id);
+
+	const auto after = db.comments_for(task_id).front();
+	CHECK(after.body == "said before archiving");
+	CHECK_FALSE(after.is_deleted);
+}
+
+TEST_CASE("an attachment upload driven past the missing form is refused on an archived task", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-archived-upload"};
+	temp_media_dir media{"archived-upload"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	                             author->user_id, users, media.path()};
+
+	const auto refusal = thread.upload_attachment_for_test("drawing.png", valid_png(), "a drawing");
+	CHECK_FALSE(refusal.empty());
+	CHECK(db.attachments_for(task_id).empty());
+}

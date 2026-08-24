@@ -95,6 +95,14 @@ namespace tasks
 		// A plain value, copied at construction — see the class comment.
 		std::filesystem::path m_media_dir;
 
+		// Whether the task this thread hangs off is archived, and so frozen.
+		// Re-read from the database on every rebuild(), never cached from
+		// construction — see rebuild(). Gates rendering only; every write
+		// this widget performs is refused at the data layer regardless
+		// (task_error::archived), which is what makes this a convenience
+		// rather than the guard.
+		bool m_archived{false};
+
 		// Set while a comment's inline edit form is open; cleared by a
 		// successful Save, by Cancel, or by a rebuild that no longer finds
 		// the comment editable (deleted out from under it, or the actor's
