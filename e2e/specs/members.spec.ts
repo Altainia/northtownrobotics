@@ -264,16 +264,32 @@ test.describe('member accounts', () => {
     await expect(page.locator('.account-panel')).toHaveCount(0);
   });
 
-  // admin holds use_task_board (role.hpp's capabilities_for), so signing in
-  // here builds a real notification_badge in the header, the same as any
-  // coach or student would get. The bug this pins: the badge used to be
-  // built once and never re-checked, so it survived sign-out entirely --
-  // still showing this account's count, its panel still openable and still
-  // naming its watched task titles -- for whoever used the browser next on
-  // a shared machine. Sign-out does not change the internal path (the
-  // visitor stays on /members), so this specifically exercises the
-  // IMMEDIATE half of the fix (northtown_app's sign-out callback), not the
-  // next-navigation refresh, which a reload would also happen to cover.
+  // admin holds use_task_board (role.hpp's capabilities_for), so a SESSION
+  // signed in as admin builds a real notification_badge in the header, the
+  // same as any coach or student would get. The bug this pins: the badge
+  // used to be built once and never re-checked, so it survived sign-out
+  // entirely -- still showing this account's count, its panel still
+  // openable and still naming its watched task titles -- for whoever used
+  // the browser next on a shared machine. Sign-out does not change the
+  // internal path (the visitor stays on /members), so this specifically
+  // exercises the IMMEDIATE half of the fix (northtown_app's sign-out
+  // callback), not the next-navigation refresh, which a reload would also
+  // happen to cover.
+  //
+  // The reload after signing in is deliberate and load-bearing, not
+  // incidental: notification_badge is built once, in northtown_app's
+  // CONSTRUCTOR, gated on whatever session cookie that request already
+  // carried. Signing in through this form is an AJAX submit on the SAME
+  // WApplication instance that was constructed signed-out -- it sets the
+  // cookie and updates the session in place, but never re-runs the
+  // constructor, so no badge exists yet to show. Confirmed directly:
+  // asserting the badge's presence right after submitForm(), with no
+  // reload, failed with "element(s) not found" -- the accepted, cosmetic
+  // gap set_authorized's own header comment describes ("signing in
+  // mid-session gets no badge until reload"), not the bug this test is
+  // for. Reloading here is what makes a badge exist in the first place, so
+  // the sign-out click below can prove it disappears immediately rather
+  // than merely never having existed.
   test('the notification badge disappears immediately at sign-out, without a reload', async ({
     page,
   }) => {
@@ -286,6 +302,9 @@ test.describe('member accounts', () => {
       ],
       '.button-primary',
     );
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    await reloadSettled(page);
     await expect(page.locator('.account-panel')).toBeVisible();
     await expect(page.locator('#notification-toggle')).toBeVisible();
 
