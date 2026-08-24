@@ -99,7 +99,7 @@ namespace db::migrator
 					stamp(session, domain, m.version);
 					t.commit();
 				}
-				catch(const Wt::Dbo::Exception&)
+				catch(const Wt::Dbo::Exception& e)
 				{
 					// A database left in exactly that pre-fix window --
 					// tables created by a previous attempt at this migration,
@@ -107,12 +107,40 @@ namespace db::migrator
 					// landed (or the stamp was corrected by hand). The tables
 					// are a single atomic CREATE-tables transaction under the
 					// hood, so this is all-or-nothing: apply() failing here
-					// means the delta's tables already exist, not that some
-					// subset does. Treat it the same as the current == 0
-					// branch above treats an untracked-but-already-present
-					// baseline schema: move the stamp forward without
-					// retrying the DDL. See this file's migration test for
-					// the reproduction.
+					// COULD mean the delta's tables already exist, not that
+					// some subset does. But all-or-nothing rollback only
+					// establishes that no PARTIAL schema survives -- it does
+					// not establish that a COMPLETE one exists. A genuine
+					// failure (SQLITE_BUSY from a concurrent first request,
+					// disk-full, a syntax error in some future migration)
+					// rolls the DDL back to zero tables just as surely, and
+					// stamping forward over that would silently record a
+					// failure as success -- every later query fails with
+					// "no such table" instead of the migration failing loudly
+					// at startup, and recovery means rewinding the stamp the
+					// other direction.
+					//
+					// So only recover from the specific error SQLite raises
+					// for "this object already exists" (both CREATE TABLE
+					// and CREATE INDEX say exactly that -- see
+					// sqlite3ErrorMsg(pParse, "table %T already exists") and
+					// "index %s already exists" in SQLite's build.c). Any
+					// other failure is rethrown, keeping it loud. This is
+					// deliberately narrower than deriving the delta's table
+					// list from its generated SQL: migration::apply is an
+					// opaque std::function here, with no table list attached
+					// to introspect without widening the migration struct
+					// itself, and every reachable "tables already exist"
+					// case in practice throws this exact SQLite error on the
+					// very first statement (the prior attempt's CREATE was
+					// itself atomic, so it is all constituent objects or
+					// none). See this file's migration test for the
+					// reproduction, and for a case that must NOT recover.
+					const std::string what = e.what();
+					if(what.find("already exists") == std::string::npos)
+					{
+						throw;
+					}
 					stamp(session, domain, m.version);
 				}
 				current = m.version;

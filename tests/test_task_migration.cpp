@@ -5,7 +5,9 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <map>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "db/migrator.hpp"
 #include "tasks/task_db.hpp"
@@ -37,6 +39,28 @@ namespace
 		t.commit();
 		return out;
 	}
+
+	// Counts every top-level BEGIN/COMMIT pair Wt::Dbo actually issues on
+	// this connection. Wt::Dbo::Transaction nesting means only the
+	// OUTERMOST Transaction in a nest ever reaches startTransaction() /
+	// commitTransaction() (Transaction::Impl::open()/commit(), gated on
+	// transactionCount_ == 1) -- an inner Transaction's commit() just
+	// decrements a counter and returns false. So this count is exactly the
+	// number of independent SQLite transactions that hit the connection,
+	// not the number of Wt::Dbo::Transaction objects constructed.
+	class counting_sqlite3 final: public Wt::Dbo::backend::Sqlite3
+	{
+	public:
+		using Wt::Dbo::backend::Sqlite3::Sqlite3;
+
+		void commitTransaction() override
+		{
+			++commit_count;
+			Wt::Dbo::backend::Sqlite3::commitTransaction();
+		}
+
+		int commit_count = 0;
+	};
 
 	// A database as it stood at the end of Part A: the seven Part A tables,
 	// stamped at the baseline, and nothing else. This is production.
@@ -156,4 +180,69 @@ TEST_CASE("a stamp stuck behind its already-created tables recovers instead of t
 	// land back on the correct version.
 	tasks::task_db db{file.path()};
 	CHECK(db.schema_version() == 2);
+}
+
+TEST_CASE("a migration's delta and its version stamp commit as a single transaction", "[migration]")
+{
+	// The recovery test above exercises only the catch block: it passes
+	// identically whether stamp() sits above or below t.commit() in the
+	// try block, because both orderings recover from a stamp that was
+	// ALREADY left behind. This test targets the ordering itself -- the
+	// reason a crash can no longer produce that state going forward.
+	//
+	// counting_sqlite3 counts real, top-level SQLite commits. With
+	// stamp() called while the migration's own Wt::Dbo::Transaction is
+	// still open (the current, correct shape), stamp()'s Transaction
+	// nests and its commit() is a no-op (see counting_sqlite3's
+	// comment) -- so one migration delta produces exactly ONE top-level
+	// commit covering both the delta's DDL and the version stamp. Move
+	// stamp() back below t.commit() (the pre-fix shape) and it becomes a
+	// SECOND, independent top-level transaction -- exactly the window
+	// that let a crash leave tables present but the stamp behind.
+	temp_db file{"tasks-migrate-atomic-commit"};
+
+	auto  conn = std::make_unique<counting_sqlite3>(file.path());
+	auto* raw  = conn.get();
+
+	Wt::Dbo::Session s;
+	s.setConnection(std::move(conn));
+
+	// Stamp the domain at baseline by hand, bypassing db::migrator::run's
+	// own brand-new-database path (createTables() + stamp), which would
+	// fold its own commit(s) into the count below and obscure the one
+	// this test cares about.
+	{
+		Wt::Dbo::Transaction t{s};
+		s.execute("CREATE TABLE IF NOT EXISTS schema_version ("
+		          "domain text primary key, version integer not null)");
+		s.execute("INSERT INTO schema_version (domain, version) VALUES (?, ?)")
+		  .bind(std::string{"probe"})
+		  .bind(db::migrator::baseline_version);
+		t.commit();
+	}
+
+	const int before = raw->commit_count;
+
+	// One delta above baseline: a single CREATE TABLE, applied through
+	// the real db::migrator::run() loop -- the same code path
+	// build_part_a_database's migrations run through, just with a
+	// throwaway table so this test does not depend on tasks:: at all.
+	const auto migrations = std::vector<db::migrator::migration>{
+	  db::migrator::sql_migration(db::migrator::baseline_version + 1, "probe delta",
+	                               "CREATE TABLE probe_delta (id integer primary key)")};
+	db::migrator::run(s, "probe", migrations);
+
+	// Captured immediately after run() returns and before any other call
+	// that would itself open and commit a transaction (current_version()
+	// below does exactly that, twice) and pollute the count.
+	const int after = raw->commit_count;
+
+	REQUIRE(db::migrator::current_version(s, "probe") == db::migrator::baseline_version + 1);
+
+	// ensure_version_table() and read_version() each open and commit
+	// their own top-level transaction on every call to run() -- that is
+	// constant regardless of the ordering under test. The one variable
+	// quantity is the delta's own transaction: 1 if the stamp rides
+	// inside it, 2 if the stamp is a separate commit after it.
+	CHECK(after - before == 3);
 }
