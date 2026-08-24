@@ -5,6 +5,9 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <algorithm>
+#include <cstddef>
+
 namespace tasks
 {
 	namespace
@@ -33,20 +36,9 @@ namespace tasks
 	{
 		setStyleClass("notification-badge");
 
-		// unread_count, not unread_for(id, 0).size() and not
-		// unread_for(id, 5).size(): the count must reflect the TOTAL even
-		// when the panel below shows only five of them, and unread_count is
-		// deliberately the same computation as the uncapped unread_for so
-		// the two can never disagree.
-		const auto count = m_db.unread_count(m_viewer_id);
-
 		m_toggle = addNew<Wt::WPushButton>();
 		m_toggle->setId("notification-toggle");
 		m_toggle->setStyleClass("notification-toggle");
-		// WPushButton's default text format is already Plain (unlike
-		// WText/WAnchor, which default to XHTML) — no ordering hazard here,
-		// but the string is fixed English text anyway, never person-typed.
-		m_toggle->setText(accessible_name(count));
 		m_toggle->setAttributeValue("aria-expanded", "false");
 
 		m_panel = addNew<Wt::WContainerWidget>();
@@ -54,7 +46,10 @@ namespace tasks
 		m_panel->setStyleClass("notification-panel");
 		m_panel->hide();
 
-		build_panel();
+		// One uncapped, newest-first pass feeds both the toggle's count and
+		// the panel's rows — see apply_unread's header comment for why this
+		// replaced a separate unread_count() plus unread_for(id, 5).
+		apply_unread(m_db.unread_for(m_viewer_id, 0));
 
 		m_toggle->clicked().connect([this] {
 			const bool opening = m_panel->isHidden();
@@ -108,15 +103,24 @@ namespace tasks
 		// each other without touching focus at all.
 		collapse();
 
-		// unread_count, not a cheaper cached count: see the constructor's
-		// own comment — the badge total and the panel's list must never
-		// disagree, and that is only true if both come from task_db fresh,
-		// every time.
-		const auto count = m_db.unread_count(m_viewer_id);
-		m_toggle->setText(accessible_name(count));
+		// One uncapped, newest-first pass feeds both halves — see
+		// apply_unread's header comment.
+		apply_unread(m_db.unread_for(m_viewer_id, 0));
+	}
+
+	void notification_badge::apply_unread(const std::vector<notification_entry>& entries)
+	{
+		// entries.size(), not a separate unread_count() call: unread_for(0)
+		// IS the uncapped total, so counting the vector this loop already
+		// has in hand is the same number task_db::unread_count would
+		// recompute from scratch — without recomputing it. The panel below
+		// takes its first five from this same list, so the toggle and the
+		// panel are reading the identical query result rather than two
+		// independent ones that happen to agree.
+		m_toggle->setText(accessible_name(entries.size()));
 
 		m_panel->clear();
-		build_panel();
+		build_panel(entries);
 	}
 
 	std::string notification_badge::resolve_name(long long actor_id) const
@@ -125,12 +129,15 @@ namespace tasks
 		return user.has_value() ? user->display_name : std::string{"a removed member"};
 	}
 
-	void notification_badge::build_panel()
+	void notification_badge::build_panel(const std::vector<notification_entry>& all_entries)
 	{
-		// Newest first, capped at five: the panel is a preview, not the full
-		// /tasks/notifications screen, which is one click away from every
-		// row below.
-		const auto entries = m_db.unread_for(m_viewer_id, 5);
+		// Newest first, capped at five here (rather than in the query): the
+		// panel is a preview, not the full /tasks/notifications screen,
+		// which is one click away from every row below. all_entries is
+		// already the uncapped, newest-first list apply_unread also counted
+		// from, so capping is a plain slice rather than a second query.
+		const std::vector<notification_entry> entries{
+		  all_entries.begin(), all_entries.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(5, all_entries.size()))};
 
 		if(entries.empty())
 		{

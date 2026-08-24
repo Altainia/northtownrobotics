@@ -60,12 +60,19 @@ namespace tasks
 		Wt::WPushButton*      m_toggle{nullptr};
 		Wt::WContainerWidget* m_panel{nullptr};
 
-		// Newest-first, capped at five: task_db::unread_for(viewer, 5). Called
-		// from the constructor and again from refresh() — this widget's
-		// children are torn down and repopulated exactly the way
-		// notifications_view.cpp's own rebuild() is, not built once and left
-		// alone.
-		void build_panel();
+		// Applies one already-computed, uncapped, newest-first unread list to
+		// both halves of the widget: the toggle's count (entries.size()) and
+		// the panel's rows (the first five). A single task_db::unread_for(0)
+		// call feeds both — not unread_count() plus a second unread_for(5) —
+		// so the total and the preview can never disagree AND the board is
+		// scanned only once per refresh instead of twice. Called from the
+		// constructor and again from refresh().
+		void apply_unread(const std::vector<notification_entry>& entries);
+
+		// Renders the panel's rows from the first five of an already-capped
+		// list. Clears and repopulates the panel's children exactly the way
+		// notifications_view.cpp's own rebuild() does.
+		void build_panel(const std::vector<notification_entry>& entries);
 
 		// Hides the panel and sets aria-expanded="false", without touching
 		// focus. The shared half of close_panel() (Escape: also moves focus)

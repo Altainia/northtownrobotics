@@ -553,11 +553,26 @@ intervening history, not as a fresh, isolated notice.
 deliberately, per its own comment, favoring a loop legible enough to check by reading over a
 single query plan — and inside that loop selects *every* `task_event` and `task_comment` row
 for the task, filtering candidate-by-candidate in C++ against the read mark and the actor id.
-`unread_count` (the sub-nav badge count) calls `unread_for(user_id, 0)` — the same uncapped
-computation — and `tasks_shell.cpp` calls `unread_count` on **every** `/tasks/*` render, not
-only when the notifications screen is open. At this team's scale (fifty people, hundreds of
-tasks) this is invisible. It is a real scale ceiling worth naming rather than discovering later
-as "why did loading the board get slow."
+`task_db`'s constructor now creates `idx_task_event_task_id` and `idx_task_comment_task_id`
+(alongside the uniqueness indexes below), so each of those per-task selects is an index lookup
+rather than a full table scan — the highest-value single fix available here, since it was the
+only place in the whole schema with no index at all before it (`grep -rn "CREATE INDEX" src/`
+found nothing). The loop shape itself, and the fact that it re-derives the answer from raw event
+and comment rows rather than a maintained counter, are unchanged and remain a real scale ceiling
+at a large enough board.
+
+`unread_count` (the header badge total, and `tasks_shell.cpp`'s sub-nav count) calls
+`unread_for(user_id, 0)` — the same uncapped computation. `notification_badge` no longer calls
+it separately from the panel's own query: `refresh()` (called on **every page render**, not only
+`/tasks/*` — `northtown_app::handle_path` runs it on every internal path change including the
+public home page and the contact form) calls `unread_for(viewer, 0)` exactly **once** and derives
+both the toggle's count and the panel's five-row preview from that single result, so the total
+and the preview can never disagree and the board is scanned once per navigation rather than
+twice. `tasks_shell.cpp`'s own `unread_count` call for the sub-nav's "(N unread)" text is a
+**separate, third** call, made only on `/tasks/*` renders. So a `/tasks/*` page render still
+computes the unread set twice (badge once, sub-nav once) and every other page render computes it
+once, for a signed-in member holding `use_task_board` — not the "every render, uncapped and
+capped both" this note used to describe.
 
 **A one-second blind spot exists at the start of an explicit watch, and only there.** Pressing
 "Watch" in the editor goes through `set_watching` → `set_watching_seeded(..., std::nullopt)`,

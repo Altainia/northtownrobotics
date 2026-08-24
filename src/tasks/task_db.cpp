@@ -27,9 +27,13 @@ namespace tasks
 		// seven Part B tables exist on a fresh developer database and on no
 		// deployed one.
 		//
-		// No indexes: createTables() would not create them on a fresh
+		// No indexes here: createTables() would not create them on a fresh
 		// database while this would on an upgraded one, which is precisely
-		// the divergence that test exists to forbid.
+		// the divergence test_task_migration.cpp's schema-equality test
+		// exists to forbid. That reason dissolves once an index lives
+		// OUTSIDE the migration instead — see the CREATE INDEX block at the
+		// end of task_db's constructor, which every database (fresh or
+		// upgraded) runs the same way.
 		// The SQL is GENERATED, not written. A throwaway session mapping
 		// only the seven new classes is asked for its creation SQL, and that
 		// string is executed on the real connection — so an upgraded
@@ -110,6 +114,47 @@ namespace tasks
 		// would hide that, leaving the domain permanently at version 0 — see
 		// content_db, user_db and revision_db, which all say the same.
 		db::migrator::run(m_dbo, "tasks", part_b_migrations());
+
+		// set_watching_seeded, set_prefs and mark_read are all check-then-
+		// insert: read by composite key, insert if absent. Each session owns
+		// its own connection (northtown_app holds one task_db per session),
+		// so two sessions can both read "absent" and both insert, leaving a
+		// duplicate row. watch_for, prefs_for and unread_for's read-mark
+		// lookup all use resultValue(), which THROWS NoUniqueResultException
+		// on more than one row — and unread_for backs the notification
+		// badge, called on every page render, so one duplicate row breaks
+		// the whole site for that member. These three mirror
+		// auth::user_db's idx_auth_user_username exactly: "The index is the
+		// real guarantee; the application-level check above it stays
+		// because it is what produces the typed error."
+		//
+		// Outside the migration, not inside it: a migration's SQL is
+		// generated once from part_b_creation_sql() and compared byte-for-
+		// byte against a fresh createTables() schema by
+		// test_task_migration.cpp's schema-equality test (that comparison
+		// is the whole reason the migration's own comment used to say "No
+		// indexes"). Running these here instead means both a fresh database
+		// and an upgraded one gain the same indexes the same way, so that
+		// equality test never needs to know about them.
+		//
+		// task_event(task_id) and task_comment(task_id) are not uniqueness
+		// guarantees — they are the only indexes anywhere in this codebase
+		// (`grep -rn "CREATE INDEX" src/` finds none before this). Every
+		// watched task in unread_for() runs one full table scan of each to
+		// find its rows; on a board of any size that is the single highest-
+		// value index in the schema.
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			m_dbo.execute(
+			  "CREATE UNIQUE INDEX IF NOT EXISTS idx_task_watch_user_task ON task_watch (user_id, task_id)");
+			m_dbo.execute(
+			  "CREATE UNIQUE INDEX IF NOT EXISTS idx_task_read_mark_user_task ON task_read_mark (user_id, task_id)");
+			m_dbo.execute(
+			  "CREATE UNIQUE INDEX IF NOT EXISTS idx_task_user_prefs_user ON task_user_prefs (user_id)");
+			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_event_task_id ON task_event (task_id)");
+			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_comment_task_id ON task_comment (task_id)");
+			t.commit();
+		}
 	}
 
 	int task_db::schema_version()
