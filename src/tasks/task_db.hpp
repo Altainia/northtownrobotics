@@ -31,6 +31,12 @@ namespace tasks
 		// would run unprotected. Call these at the top level.
 		nested_transaction,
 		invalid_status,
+		// The task is archived, and an archived task is frozen: its fields,
+		// its comments and its attachments all stop changing. Only
+		// set_archived itself (so Unarchive is reachable at all) and the
+		// user-removal purge (current state must not name someone who is
+		// gone) are exempt. See docs/known-issues.md.
+		archived,
 		// edit_comment's own: a whitespace-only body. Distinct from
 		// not_found so a caller can tell "you blanked it" (show the typed
 		// text back with an error) from "it's gone" (close the form) --
@@ -457,6 +463,15 @@ namespace tasks
 		                                 const std::string& old_body,
 		                                 const std::string& new_body);
 		comment_entry comment_from_locked(const Wt::Dbo::ptr<task_comment_record>& row);
+		// Whether the named task is archived — and so frozen. For the write
+		// paths that reach a task only through a row that references it (a
+		// comment, an attachment) and therefore have no task_record in hand
+		// to read is_archived off directly. Like every other "_locked"
+		// helper here, it assumes the caller already holds the transaction.
+		// A task_id naming no row answers false: the caller's own not_found
+		// branch is what handles that, and answering true would turn a
+		// missing task into a frozen one.
+		bool task_is_archived_locked(long long task_id);
 
 		// Renumbers `column` to 0,1,2,... in its current order, having first
 		// placed `moved_id` at `target_index`. Assumes a transaction.

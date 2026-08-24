@@ -10,6 +10,7 @@
 #include <set>
 #include <thread>
 
+#include "tasks/attachment_guard.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -783,4 +784,134 @@ TEST_CASE("set_archived refuses inside a caller's own transaction, rather than r
 	const auto after = db.find_task(id).value();
 	CHECK_FALSE(after.is_archived);
 	CHECK(after.version == loaded.version);
+}
+
+// ── An archived task is frozen ────────────────────────────────────────────
+//
+// "Put this away" means the record stops changing. Every write below is
+// refused at the DATA layer, not merely hidden by a widget: a refusal that
+// lives only in the rendering is a refusal any other caller walks straight
+// past.
+
+TEST_CASE("an archived task refuses a save, and writes nothing")
+{
+	temp_db        file{"frozen-save"};
+	tasks::task_db db{file.path()};
+
+	const auto id       = db.create_task(minimal_task("Original"), 1);
+	const auto archived = db.set_archived(id, true, db.find_task(id).value().version, 1);
+	REQUIRE(archived.has_value());
+
+	auto fields  = fields_from(*archived);
+	fields.title = "Edited after archiving";
+
+	// Handed a currently-correct expected_version, so this is refused for
+	// being archived and for no other reason.
+	const auto result = db.update_task(id, fields, archived->version, /*actor_id=*/1);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == tasks::task_error::archived);
+
+	const auto after = db.find_task(id).value();
+	CHECK(after.title == "Original");
+	CHECK(after.version == archived->version);
+}
+
+TEST_CASE("an archived task refuses a new comment")
+{
+	temp_db        file{"frozen-comment"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Original"), 1);
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	CHECK(db.post_comment(id, /*author_id=*/1, "after the fact", {}) == 0);
+	CHECK(db.comments_for(id).empty());
+}
+
+TEST_CASE("an archived task refuses an edit or a delete of an existing comment")
+{
+	temp_db        file{"frozen-comment-edit"};
+	tasks::task_db db{file.path()};
+
+	const auto id         = db.create_task(minimal_task("Original"), 1);
+	const auto comment_id = db.post_comment(id, 1, "said before archiving", {});
+	REQUIRE(comment_id != 0);
+	const auto loaded = db.comments_for(id).front();
+
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	const auto edited = db.edit_comment(comment_id, "rewritten after", loaded.version, 1);
+	REQUIRE_FALSE(edited.has_value());
+	CHECK(edited.error() == tasks::task_error::archived);
+
+	CHECK_FALSE(db.delete_comment(comment_id, 1));
+
+	// The comment stands exactly as it was: not rewritten, not soft-deleted.
+	const auto after = db.comments_for(id).front();
+	CHECK(after.body == "said before archiving");
+	CHECK_FALSE(after.is_deleted);
+}
+
+TEST_CASE("an archived task refuses an attachment, and refuses deleting one")
+{
+	temp_db        file{"frozen-attachment"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Original"), 1);
+
+	tasks::accepted_attachment accepted;
+	accepted.display_name = "drawing.png";
+	accepted.kind         = "png";
+	accepted.bytes        = "fake png bytes";
+	const auto existing   = db.add_attachment(id, 1, accepted, "a drawing");
+	REQUIRE(existing != 0);
+
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	accepted.display_name = "later.png";
+	CHECK(db.add_attachment(id, 1, accepted, "added after archiving") == 0);
+	CHECK_FALSE(db.delete_attachment(existing, 1, {}));
+
+	// One attachment, the one that was there before: nothing added, nothing
+	// removed.
+	REQUIRE(db.attachments_for(id).size() == 1);
+	CHECK(db.attachments_for(id).front().id == existing);
+}
+
+// ── The two exemptions ────────────────────────────────────────────────────
+
+TEST_CASE("an archived task can still be unarchived")
+{
+	// Otherwise the freeze is permanent and the Archive button is a one-way
+	// door — set_archived is necessarily exempt from its own rule.
+	temp_db        file{"frozen-unarchive"};
+	tasks::task_db db{file.path()};
+
+	const auto id       = db.create_task(minimal_task("Original"), 1);
+	const auto archived = db.set_archived(id, true, db.find_task(id).value().version, 1);
+	REQUIRE(archived.has_value());
+
+	const auto restored = db.set_archived(id, false, archived->version, 1);
+	REQUIRE(restored.has_value());
+	CHECK_FALSE(restored->is_archived);
+}
+
+TEST_CASE("removing a user still purges their assignment from an archived task")
+{
+	// docs/known-issues.md: current state must not name someone who is gone.
+	// The purge is a system write, not a person editing, and it must reach
+	// archived tasks too — otherwise the archive keeps naming departed
+	// members forever.
+	temp_db        file{"frozen-purge"};
+	tasks::task_db db{file.path()};
+
+	auto fields         = minimal_task("Original");
+	fields.assignee_ids = {42};
+	const auto id       = db.create_task(fields, 1);
+	REQUIRE(db.find_task(id).value().assignee_ids.size() == 1);
+
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	CHECK(db.purge_assignments_for_user(42) == 1);
+	CHECK(db.find_task(id).value().assignee_ids.empty());
 }

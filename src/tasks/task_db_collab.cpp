@@ -75,6 +75,12 @@ namespace tasks
 		return e;
 	}
 
+	bool task_db::task_is_archived_locked(long long task_id)
+	{
+		auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
+		return task && task->is_archived;
+	}
+
 	long long task_db::post_comment(long long                        task_id,
 	                                long long                        author_id,
 	                                const std::string&               body,
@@ -93,6 +99,14 @@ namespace tasks
 		// ever render, and comments_for() would never return it.
 		auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
 		if(!task)
+		{
+			return 0;
+		}
+		// An archived task is frozen — see task_error::archived. 0 is this
+		// function's existing "refused" value; it carries no reason code, so
+		// a caller that needs to explain the refusal must check is_archived
+		// itself rather than infer it from the 0.
+		if(task->is_archived)
 		{
 			return 0;
 		}
@@ -206,6 +220,12 @@ namespace tasks
 		{
 			return std::unexpected{task_error::not_found};
 		}
+		// Before the version check, for the reason update_task's own
+		// archived branch gives.
+		if(task_is_archived_locked(row->task_id))
+		{
+			return std::unexpected{task_error::archived};
+		}
 		if(row.version() != expected_version)
 		{
 			// Nothing written; the transaction rolls back when t goes out of
@@ -246,6 +266,10 @@ namespace tasks
 		{
 			return false;
 		}
+		if(task_is_archived_locked(row->task_id))
+		{
+			return false;
+		}
 		const std::string old_body = row->body;
 		row.modify()->is_deleted   = true;
 		row.modify()->body         = "";
@@ -282,6 +306,10 @@ namespace tasks
 		// return.
 		auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
 		if(!task)
+		{
+			return 0;
+		}
+		if(task->is_archived)
 		{
 			return 0;
 		}
@@ -345,6 +373,10 @@ namespace tasks
 		Wt::Dbo::Transaction t{m_dbo};
 		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
+		{
+			return false;
+		}
+		if(task_is_archived_locked(row->task_id))
 		{
 			return false;
 		}

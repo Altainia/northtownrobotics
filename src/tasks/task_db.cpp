@@ -744,6 +744,15 @@ namespace tasks
 		{
 			return std::unexpected{task_error::not_found};
 		}
+		// BEFORE the version check, deliberately. A task that is both
+		// archived and stale is refused as archived: "this record is frozen"
+		// holds regardless of what the caller was looking at, and reporting
+		// stale would send them round a reload-and-retry loop that cannot
+		// end in a write.
+		if(row->is_archived)
+		{
+			return std::unexpected{task_error::archived};
+		}
 		if(row.version() != expected_version)
 		{
 			// Nothing is written. The transaction rolls back when `t` goes out
