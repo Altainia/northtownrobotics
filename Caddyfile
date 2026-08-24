@@ -56,22 +56,43 @@ northtownrobotics.com {
 	# the membership check it performs (src/tasks/attachment_resource.cpp)
 	# unreachable in production regardless of how correct it is in the app.
 	# An earlier draft of this file added exactly that block; it was removed
-	# on review for this reason. /attachment/* must fall through to the
-	# `handle` block below and reach the app over reverse_proxy, the same as
-	# every other member-gated path (/tasks/*, /admin/*). See
-	# docs/known-issues.md for the fuller note once Task 17 adds it.
+	# on review for this reason. /attachment/* must reach the app over
+	# reverse_proxy, the same as every other member-gated path (/tasks/*,
+	# /admin/*). See docs/known-issues.md for the fuller note once Task 17
+	# adds it.
 	#
-	# UNVERIFIED, recorded rather than fixed here: the site-wide `header {}`
-	# block below sets Content-Security-Policy on every response this
-	# server answers, /attachment/* included once it is reverse-proxied.
-	# Whether Caddy's directive ordering makes that a plain "set" that
-	# overwrites the hardened CSP attachment_resource.cpp puts on its own
-	# responses, or the app's header already flowed through by the time this
-	# block runs, is not established anywhere in this codebase — this
-	# Caddyfile is an unwired stub no test ever starts (see
-	# docs/known-issues.md). Confirm the effective header on a real
-	# /attachment/* response through a real Caddy instance before relying on
-	# either CSP string in production.
+	# This path gets its own `handle` block, separate from the catch-all one
+	# below, so its reverse_proxy can force its response headers with
+	# header_down rather than relying on the site-wide `header {}` block at
+	# the bottom of this file. That block sets Content-Security-Policy too,
+	# and Caddy places Caddyfile directives into a FIXED CANONICAL ORDER
+	# regardless of where they appear textually: `header` sits very early in
+	# that order, `reverse_proxy`/`handle` very late, so the site-wide block
+	# would set its permissive CSP on the response first and this path's
+	# hardened one would only apply if the proxy's copy-back happens to
+	# overwrite rather than combine it -- previously left as "confirm by
+	# hand," which is exactly the shape of gap Finding 1 above exists to
+	# close: an app-side control whose effect a proxy-layer ordering detail
+	# silently decides. header_down is unconditional and applies as the
+	# response is copied back from the upstream, so it is authoritative
+	# regardless of the site-wide block's position -- this path's CSP and
+	# nosniff are closed by construction, not by confirming a fact about
+	# Caddy's internals at cutover time.
+	#
+	# UNVERIFIED (narrower than before, and cannot be closed by editing this
+	# file): neither this block nor the /asset/img/* one above has ever been
+	# exercised against a real Caddy instance -- this Caddyfile is an
+	# unwired stub no test in this project starts (see docs/known-issues.md).
+	# The header_down values themselves are confirmed correct by construction
+	# (they are the literal strings attachment_resource.cpp sets); whether
+	# Caddy actually applies them the way documented here needs a real
+	# instance to confirm, the same as every other line in this file.
+	handle /attachment/* {
+		reverse_proxy northtown:8080 {
+			header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+			header_down X-Content-Type-Options nosniff
+		}
+	}
 
 	handle {
 		reverse_proxy northtown:8080
