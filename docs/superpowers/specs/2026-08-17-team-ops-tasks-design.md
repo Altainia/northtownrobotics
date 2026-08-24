@@ -576,7 +576,7 @@ unchanged — no write silently discards another — it simply applies per row.
 
 The roster is `auth::user_db::list_users_with_capability(actor_id, use_task_board)`, which
 already returns id and display name only and is already gated on the actor. Nothing here
-widens it, so `52c4a0e`'s decision to withhold usernames from board users stands: **the
+widens it, so `52a7dc0`'s decision to withhold usernames from board users stands: **the
 mention syntax deliberately does not use usernames**, because a `@username` affordance would
 require handing every student the site's complete login-name roster.
 
@@ -862,7 +862,7 @@ None blocking. Two deliberately left to implementation:
 | Unwatch sticky, but a mention re-watches | A mention that cannot reach an unwatched member is a control that silently does nothing |
 | Notifications derived, not materialised | No fan-out write per edit, and a second copy of a fact `task_event` already holds is the denormalisation this spec already refused once |
 | A comment does not bump the task's version | Otherwise conversation triggers the conflict panel, training people to click through the guard that exists for real contention |
-| Mentions parse display names, never usernames | `52c4a0e` withholds the login-name roster from students on purpose; a `@username` affordance would reverse it |
+| Mentions parse display names, never usernames | `52a7dc0` withholds the login-name roster from students on purpose; a `@username` affordance would reverse it |
 | Every comment renders "Mentioned: …" | It is the only receipt that a parsed mention resolved; without it a typo fails in total silence |
 | Attachment alt text optional; `alt=""` plus a filename `<figcaption>` when absent | Internal working photos behind the members gate are usually genuinely visual, and a required description would be paid in empty-string evasions. The attribute is never omitted — that would fail axe's `image-alt` outright |
 | Non-image attachments on an extension allow-list | The line between files a shop needs and arbitrary attacker-chosen bytes at a member-reachable URL |

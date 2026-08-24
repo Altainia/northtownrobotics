@@ -596,8 +596,8 @@ rather than usernames at all specifically because the roster `list_users_with_ca
 already exposes id and display name only; using usernames would mean handing every member on
 the task board the site's complete login-name roster — the same account-privacy line
 sub-project 2 already drew when it decided usernames stay unlisted (the design spec cites this
-as commit `52c4a0e`; **unverified against this repository's history** — no commit by that hash
-exists in `git log --all`, so treat the decision as real and the hash as unconfirmed).
+as commit `52a7dc0`: "fix(auth): gate list_users_with_capability on the actor, narrow what it
+returns").
 
 ### Attachments
 

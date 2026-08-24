@@ -2528,7 +2528,7 @@ Split out like permissions_for(): a pure function over a roster and a body
 can be pinned across every ambiguous case, where a parser inside the
 comment widget could only be reached through it.
 
-Mentions are display names, not usernames — 52c4a0e withholds the
+Mentions are display names, not usernames — 52a7dc0 withholds the
 login-name roster from board users on purpose, and a @username affordance
 would reverse it. That choice brings ambiguity the tests enumerate rather
 than assume away: longest match wins where one name is a prefix of
