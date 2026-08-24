@@ -376,9 +376,10 @@ namespace tasks
 	void comment_thread::build_attachment_form()
 	{
 		// Deliberately NOT setHtmlTagName("form"). See build_post_form()
-		// just below for the second, distinct reason a WContainerWidget
-		// tagged "form" is unsafe here — Task 16 found and fixed it there
-		// too, so both containers now agree: plain WContainerWidget only.
+		// just below for the two OTHER, distinct reasons a WContainerWidget
+		// tagged "form" is unsafe in this file — Task 16 found and fixed
+		// them there too, so all three containers now agree: plain
+		// WContainerWidget only.
 		// WFileUpload itself renders its OWN <form> wrapper in ajax mode
 		// (the element the hidden upload iframe targets — see
 		// WFileUpload.C's createDomElement), so an
@@ -611,33 +612,66 @@ namespace tasks
 	void comment_thread::build_post_form()
 	{
 		// Deliberately NOT setHtmlTagName("form") — this container used to
-		// be one, and it was wrong on its own terms, a defect distinct from
-		// build_attachment_form's nested-<form> problem above (this
-		// widget never nests inside another <form>). Wt's DomElement.C
-		// keeps a fixed allow-list of tag names (safeElementNames_) it will
-		// emit through the INCREMENTAL client-side path — the
-		// document.createElement(tagName) calls a rebuild() on an
-		// ALREADY-RENDERED widget goes through, as opposed to the raw HTML
-		// string a widget's very first render is serialised as — and
-		// "form" is not on it. rebuild() (this widget's own clear() +
-		// full repopulate, called after every post, edit, delete and
-		// upload) hit that wall on the SECOND such call in a session:
-		// confirmed directly, server-side, with
-		// "DomElement::createElement(): Cannot create custom ('OTHER')
-		// element with tag 'form'" logged, and client-side with
-		// "InvalidCharacterError: Failed to execute 'createElement' …
-		// tag name provided ('')" thrown from inside that same response —
-		// aborting every statement queued after it, which silently dropped
-		// this form's own #comment-body/#comment-post from the DOM on
-		// every rebuild past the first — a member who posted a second
-		// comment without navigating away first would see the whole
-		// comment form vanish. The tag was never load-bearing: nothing in
-		// this file or its SCSS (.comment-form is a plain class selector)
-		// depends on the container being a real <form> element, there is no
-		// Enter-key-submits or submit-button default-navigation behaviour
-		// to preserve, and Wt already wraps the ENTIRE page in its own
-		// global <form> for the no-JavaScript fallback path regardless of
-		// what this container's own tag is.
+		// be one, and that was wrong on its own terms: TWO separate crashes,
+		// both traced to their exact mechanism (a page.on('pageerror')
+		// listener plus a raw fetch of the static HTML and a post-crash DOM
+		// snapshot, not inferred).
+		//
+		// (1) On a FRESH FULL PAGE LOAD, this container's <form> tag IS
+		// nested inside another one — confirmed by fetching the server's own
+		// static HTML response directly: it wraps the entire page in
+		// <form id="Wt-form" method="post" ...> (progressive bootstrap's
+		// no-JavaScript fallback wrapper), and this widget's own <form> sits
+		// inside it, unconditionally, on every render. The browser's native
+		// HTML5 parser, loading that response, hits a form-element-pointer
+		// that is already set and DROPS this inner <form> START TAG
+		// outright — no element is created, but its children (the "Add a
+		// comment" label, the #comment-body textarea, the #comment-post
+		// button) still parse normally, attaching directly to this widget's
+		// own <section> instead. Wt's ajax-upgrade script (WtLoadWidgetTree)
+		// has no way to know this happened: it still emits
+		// Wt4_13_1.$('<this form's id>').onfocus = ...; that lookup returns
+		// null, and null.onfocus = ... throws "TypeError: Cannot set
+		// properties of null (setting 'onfocus')" — aborting the rest of
+		// that script. Confirmed directly: reproduced on a brand-new task's
+		// very first-ever load (zero comments, this widget never rendered in
+		// any session before), and a DOM snapshot taken right after the
+		// throw showed #comment-body and #comment-post present in the live
+		// document with NO <form> element and no comment-form class
+		// anywhere on the page — exactly what a dropped start tag with
+		// surviving children looks like. Removing the OUTER Wt-form later
+		// (which the ajax upgrade does do, elsewhere) does not undo this:
+		// once the parser drops a tag, it is gone for that document.
+		//
+		// (2) On a LATER, IN-PLACE rebuild() of an ALREADY-rendered
+		// comment_thread (a second post, an edit, a delete, or an upload,
+		// all without navigating away), the same illegal tag hits a SECOND,
+		// unrelated restriction: this path builds new children one at a
+		// time via document.createElement(tagName) rather than serialising
+		// them as one HTML string, and Wt's server-side DomElement.C checks
+		// a CUSTOM tag name against its own safeElementNames_ allow-list for
+		// exactly that path — "form" is not on it. Confirmed directly, both
+		// sides of the wire: the server logs "DomElement::createElement():
+		// Cannot create custom ('OTHER') element with tag 'form'", and the
+		// client throws "InvalidCharacterError: Failed to execute
+		// 'createElement' … tag name provided ('')" — again aborting the
+		// rest of that response's script, which silently dropped
+		// #comment-body/#comment-post from the DOM on every rebuild past
+		// the first.
+		//
+		// The tag was never load-bearing either way: nothing in this file or
+		// its SCSS (.comment-form is a plain class selector) depends on the
+		// container being a real <form> element, there is no
+		// Enter-key-submits-the-form or submit-button-default-navigation
+		// behaviour to preserve, and the no-JavaScript fallback path is
+		// carried entirely by the OUTER Wt-form wrapper above — a plain
+		// WContainerWidget here costs that path nothing.
+		//
+		// e2e/specs/tasks.spec.ts's "two comments in a row, without
+		// navigating away" test pins mechanism (2) directly, on a single
+		// page load, with its own pageerror listener — the regression this
+		// comment describes is the one thing standing between that test and
+		// a green run.
 		auto* const form = addNew<Wt::WContainerWidget>();
 		form->setStyleClass("comment-form");
 

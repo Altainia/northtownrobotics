@@ -829,6 +829,50 @@ test.describe('the board, signed in as a coach', () => {
     ).not.toBe('BODY');
   });
 
+  // The regression gate for comment_thread.cpp's own <form>-tag fix
+  // (build_post_form()'s comment has the full mechanism). Deliberately the
+  // OPPOSITE of openTaskByTitle's own per-action reopening above: ONE page
+  // load, TWO consecutive interactions that each trigger comment_thread's
+  // own rebuild() — the exact condition the incremental-createElement
+  // crash needs (a container being patched, not freshly painted).
+  //
+  // The pageerror check on the SECOND post runs BEFORE the UI visibility
+  // check, deliberately — mutation-tested directly: with
+  // setHtmlTagName("form") reintroduced, #comment-body never gets
+  // recreated after the crash, so a plain "expect it to become visible"
+  // ordering just times out 10 seconds later with no indication why (the
+  // ORIGINAL symptom this whole investigation started from). Checking
+  // pageErrors first, right after the click, surfaces the actual
+  // "InvalidCharacterError … tag name provided ('')" immediately — the
+  // signal that actually named the mechanism during this task's own
+  // investigation — rather than relying on that downstream timeout to
+  // notice anything went wrong at all.
+  test('posting two comments in a row, without navigating away, does not throw client-side', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(String(err)));
+
+    await openTaskByTitle(page, 'Comment and notification fixture');
+
+    await submitForm(page, [['#comment-body', 'First back-to-back comment.']], '#comment-post');
+    await expect(
+      page.locator('.comment-thread').getByText('First back-to-back comment.', { exact: false }).first(),
+    ).toBeVisible();
+    expect(pageErrors, `client-side page errors after the first post: ${pageErrors.join('; ')}`).toEqual([]);
+
+    // The second post, on the SAME load, with no intervening navigation —
+    // comment_thread's SECOND rebuild() in this session, the exact
+    // condition build_post_form()'s own comment names.
+    await setForm(page, [['#comment-body', 'Second back-to-back comment.']]);
+    await page.locator('#comment-post').click();
+    // A fixed wait, not a UI assertion — the whole point of this ordering
+    // is to observe pageErrors BEFORE trusting anything about the DOM.
+    await page.waitForTimeout(1000);
+    expect(pageErrors, `client-side page errors after the second post: ${pageErrors.join('; ')}`).toEqual([]);
+    await expect(
+      page.locator('.comment-thread').getByText('Second back-to-back comment.', { exact: false }).first(),
+    ).toBeVisible();
+  });
+
   // ── /attachment/ over the wire ─────────────────────────────────────────
   //
   // The carried-forward gap this task's brief names directly: the unit test
