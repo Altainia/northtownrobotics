@@ -333,3 +333,36 @@ TEST_CASE("each notification kind renders as a readable sentence, not its raw to
 	CHECK(html.find("Coach Rivera edited this task.") != std::string::npos);
 	CHECK(html.find(">edited<") == std::string::npos);
 }
+
+TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "[notifications_view]")
+{
+	// verb_phrase's last two branches. Unreachable until the Archive button
+	// existed — there was no UI that could produce either kind — so neither
+	// had ever been rendered by anything, here or in the e2e suite.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-archive"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+
+	const auto id = db.create_task(minimal_task("Retired jig"), actor->user_id);
+	db.set_watching(99, id, true);
+
+	cross_a_second();
+	const auto archived = db.archive_task(id, db.find_task(id).value().version, actor->user_id);
+	REQUIRE(archived.has_value());
+	cross_a_second();
+	REQUIRE(db.unarchive_task(id, archived->version, actor->user_id).has_value());
+
+	tasks::notifications_view view{db, 99, users};
+	const auto                html = render(view);
+
+	CHECK(html.find("archived this task") != std::string::npos);
+	CHECK(html.find("restored this task from the archive") != std::string::npos);
+	// Never the raw stored token — the thing verb_phrase exists to prevent.
+	CHECK(html.find(">unarchived<") == std::string::npos);
+}

@@ -822,10 +822,19 @@ where `toggle_archive` relabelled its own button and left the notice, the disabl
 missing Save button and the thread's forms all describing the task's previous state until a
 reload. `task_editor` grew a real `rebuild()` for it.
 
-**`notifications_view::verb_phrase`'s `"unarchived"` branch still has no e2e exercise.** The
-unarchive above is performed by the coach, and `unread_for` excludes a viewer's own actions, so
-no notification is produced for anyone. Reaching it needs a second account watching the task
-across the restore.
+**`notifications_view::verb_phrase` now has seven of its eight branches exercised**, up from
+five. `"archived"` and `"unarchived"` were unreachable while archiving had no UI, and were
+rendered by nothing — not the e2e suite and not a unit test. Group 3's fixture now has the
+COACH archive and restore the task the student watches, which is what makes both reach a real
+notifications screen: `unread_for` excludes a viewer's own actions, so a restore the student
+performed themselves would produce nothing for them to read. `test_notifications_view.cpp`
+pins the two sentences directly as well.
+
+The eighth, `"created"`, stays unexercised and cannot be fixed by a better fixture:
+`set_watching_seeded` seeds a new watcher's read-mark to "now" so nobody is handed a task's
+entire history the moment they start watching it, and nobody can start watching a task before
+it exists — so `"created"` always predates every watcher's own seed, for every watcher there
+will ever be. It is real code with no reachable caller through any live watch path.
 
 **An archived task is frozen, and the freeze is enforced at the data layer.** Archiving hides a
 task from the board and the timeline (`list_tasks(include_archived=false)` is what both call)

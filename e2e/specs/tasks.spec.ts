@@ -590,6 +590,29 @@ test.describe('the board, signed in as a coach', () => {
     // creator, ends up with an unread notification for their OWN click here:
     // the event's actor is never the coach, so unread_for's "never your own
     // actions" guard does not exclude them.
+    // ── "archived" and "unarchived", as the student sees them ────────────
+    //
+    // Performed by the COACH on the task the student watches, and that is
+    // the whole point: unread_for excludes a viewer's own actions, so an
+    // archive the student performed themselves would produce nothing for
+    // them to read. This is the only way verb_phrase's last two branches
+    // reach a real notifications screen.
+    //
+    // Archived and restored, in that order, leaving the task LIVE — every
+    // test above that loads this task expects its comment form and its
+    // attachment form to be there.
+    await openTaskByTitle(page, 'Comment and notification fixture');
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('[role="status"]')).toContainText('Task archived.');
+    // The same second-resolution boundary every other event in this fixture
+    // crosses: two events in the same wall-clock second are ordered
+    // unpredictably against a read-mark's inclusive comparison.
+    await page.waitForTimeout(1100);
+
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('[role="status"]')).toContainText('Task unarchived.');
+    await page.waitForTimeout(1100);
+
     // ── The archive fixture ───────────────────────────────────────────────
     //
     // Archived LAST, and through the editor's own Archive button rather than
@@ -1159,11 +1182,15 @@ test.describe('a student', () => {
   // an assignee_purged notification too — five of notifications_view's eight
   // `kind` values, all reached through real screens.
   //
-  // The other three stay unexercised, deliberately, not by omission:
-  // "archived"/"unarchived" have no UI anywhere in this codebase to reach
-  // them (docs/known-issues.md's own "Archiving a task has data-layer
-  // support and no screen"). "created" is different — it is not merely
-  // hard to reach, it is structurally unreachable through any LIVE watch:
+  // "archived" and "unarchived" join them now that the Archive button
+  // exists: group 3's beforeAll has the COACH archive and restore this same
+  // task, which is what makes both reach the student's screen at all —
+  // unread_for excludes a viewer's own actions, so a restore the student
+  // performed would produce nothing for them to read.
+  //
+  // That leaves ONE of the eight unexercised, and it is not an omission:
+  // "created" is not merely hard to reach, it is structurally unreachable
+  // through any LIVE watch:
   // task_db_collab.cpp's set_watching_seeded seeds a new watcher's read-mark
   // to "now" specifically so a member does not see a task's entire history
   // dumped on them the moment they start watching it, and nobody can ever
@@ -1186,6 +1213,8 @@ test.describe('a student', () => {
       'commented on this task',
       'mentioned you on this task',
       "removed a departed member from this task's assignees",
+      'archived this task',
+      'restored this task from the archive',
     ]) {
       expect(text, `notifications screen is missing the "${phrase}" sentence`).toContain(phrase);
     }
