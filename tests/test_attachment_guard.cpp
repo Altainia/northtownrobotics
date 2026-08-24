@@ -245,12 +245,19 @@ TEST_CASE("extension matching is case-insensitive", "[attachment]")
 {
 	// A phone emits IMG_1234.JPG (handled by sniff, not this path); CAD
 	// tools emit .STEP.
-	CHECK(tasks::is_allowed_extension("PART.STEP"));
-	CHECK(tasks::is_allowed_extension("part.Step"));
-	CHECK(tasks::is_allowed_extension("part.step"));
-	CHECK_FALSE(tasks::is_allowed_extension("part.exe"));
-
 	const auto result = tasks::accept_attachment("BRACKET.STEP", "step bytes");
 	REQUIRE(result.has_value());
 	CHECK(result->kind == "step");
+
+	const auto lower = tasks::accept_attachment("bracket.step", "step bytes");
+	REQUIRE(lower.has_value());
+	CHECK(lower->kind == "step");
+
+	const auto mixed = tasks::accept_attachment("part.Step", "step bytes");
+	REQUIRE(mixed.has_value());
+	CHECK(mixed->kind == "step");
+
+	const auto refused = tasks::accept_attachment("part.exe", "exe bytes");
+	REQUIRE_FALSE(refused.has_value());
+	CHECK(refused.error() == tasks::attachment_error::disallowed_type);
 }

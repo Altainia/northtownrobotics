@@ -119,13 +119,6 @@ public:
 	// becomes empty after sanitization, comes back as nullopt: no filename
 	// parameter at all beats a fabricated one.
 	//
-	// Not called anywhere in this file today -- disposition_for_kind no
-	// longer accepts a filename (see its comment) -- but kept, and its
-	// tests kept, because Task 15 needs exactly this function for the
-	// database-sourced display_name, which is NOT header-safe on its own
-	// (attachment_guard's base-name reduction strips path separators only).
-	static std::optional<std::string> sanitize_disposition_filename(std::string_view raw);
-
 	// True when session may reach this resource at all: a live, unexpired
 	// token (verified against the database in handleRequest) belonging to a
 	// user whose role currently holds use_task_board -- the same capability
@@ -159,6 +152,16 @@ protected:
 	void handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response) override;
 
 private:
+	// The site's ordinary 404, byte-identical every time it is written --
+	// that sameness is the security property that matters (see
+	// handleRequest's comment on refusing an unauthorized request exactly
+	// like an unresolved one, never a 403 or a sign-in prompt that would
+	// disclose which one it was). handleRequest used to write these four
+	// lines out separately at each of its four refusal points; factoring
+	// them into one function is what makes "all four are byte-identical"
+	// visible to a reader instead of merely true by luck.
+	static void refuse(Wt::Http::Response& response);
+
 	std::filesystem::path m_media_dir;
 	std::string           m_db_path;
 };

@@ -54,12 +54,6 @@ namespace tasks
 		}
 	} // namespace
 
-	bool is_allowed_extension(std::string_view filename)
-	{
-		const auto ext = extension_of(base_name_of(filename));
-		return ext.has_value() && on_allow_list(*ext);
-	}
-
 	std::expected<accepted_attachment, attachment_error>
 	accept_attachment(const std::string& client_filename, std::string_view bytes)
 	{

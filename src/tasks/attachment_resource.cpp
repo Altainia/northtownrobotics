@@ -181,47 +181,6 @@ std::string attachment_resource::mime_for_kind(std::string_view kind)
 	return "application/octet-stream";
 }
 
-std::optional<std::string> attachment_resource::sanitize_disposition_filename(std::string_view raw)
-{
-	std::string out;
-	out.reserve(raw.size());
-	for(const unsigned char c: raw)
-	{
-		if(c == '"' || c == '\\')
-		{
-			out.push_back('_');
-			continue;
-		}
-		if(c < 0x20 || c == 0x7F)
-		{
-			// Control characters, CR and LF included: dropped outright
-			// rather than substituted with something else, so nothing here
-			// can ever start a second header line.
-			continue;
-		}
-		if(c > 0x7E)
-		{
-			// Non-ASCII: replaced rather than attempting RFC 5987
-			// filename* encoding, which this suggested-name-only feature
-			// does not need.
-			out.push_back('_');
-			continue;
-		}
-		out.push_back(static_cast<char>(c));
-	}
-	// A generous cap, not a security boundary: keeps a pathological query
-	// value from growing the response header section without bound.
-	if(out.size() > 200)
-	{
-		out.resize(200);
-	}
-	if(out.empty())
-	{
-		return std::nullopt;
-	}
-	return out;
-}
-
 std::optional<std::string> attachment_resource::disposition_for_kind(std::string_view kind)
 {
 	if(is_image_kind(kind))
@@ -242,6 +201,13 @@ std::vector<std::pair<std::string, std::string>> attachment_resource::hardened_h
 	  {"Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"},
 	  {"X-Content-Type-Options", "nosniff"},
 	};
+}
+
+void attachment_resource::refuse(Wt::Http::Response& response)
+{
+	response.setStatus(404);
+	response.setMimeType("text/plain");
+	response.out() << "Not found";
 }
 
 void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Http::Response& response)
@@ -285,9 +251,7 @@ void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Ht
 	}
 	if(!authorized(session))
 	{
-		response.setStatus(404);
-		response.setMimeType("text/plain");
-		response.out() << "Not found";
+		refuse(response);
 		return;
 	}
 
@@ -297,27 +261,21 @@ void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Ht
 	const auto kind = parse_attachment_kind(request.pathInfo());
 	if(!kind.has_value())
 	{
-		response.setStatus(404);
-		response.setMimeType("text/plain");
-		response.out() << "Not found";
+		refuse(response);
 		return;
 	}
 
 	const auto resolved = safe_resolve(m_media_dir, request.pathInfo());
 	if(!resolved.has_value())
 	{
-		response.setStatus(404);
-		response.setMimeType("text/plain");
-		response.out() << "Not found";
+		refuse(response);
 		return;
 	}
 
 	std::ifstream file{*resolved, std::ios::binary};
 	if(!file)
 	{
-		response.setStatus(404);
-		response.setMimeType("text/plain");
-		response.out() << "Not found";
+		refuse(response);
 		return;
 	}
 

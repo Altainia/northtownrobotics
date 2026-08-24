@@ -222,10 +222,7 @@ TEST_CASE("a non-image is served Content-Disposition: attachment", "[attachment_
 }
 
 // disposition_for_kind deliberately takes no filename -- see its doc comment
-// for why a client-supplied download name was removed on review rather than
-// kept behind the (genuinely sound) sanitizer below. sanitize_disposition_filename
-// itself is kept, tests included: Task 15 needs it for the row-sourced,
-// NOT-header-safe display_name.
+// for why a client-supplied download name was removed on review.
 
 // ── authorized (membership gate) ────────────────────────────────────────────
 
@@ -280,61 +277,6 @@ TEST_CASE("authorized accepts manage_tasks holders too, since capabilities_for g
 	session.logged_in    = true;
 	session.capabilities = auth::to_set(auth::capability::use_task_board) | auth::to_set(auth::capability::manage_tasks);
 	CHECK(attachment_resource::authorized(session));
-}
-
-// ── sanitize_disposition_filename ───────────────────────────────────────────
-
-TEST_CASE("sanitize_disposition_filename passes an ordinary name through unchanged", "[attachment_resource]")
-{
-	const auto out = attachment_resource::sanitize_disposition_filename("chassis-bracket-v3.jpg");
-	REQUIRE(out.has_value());
-	CHECK(*out == "chassis-bracket-v3.jpg");
-}
-
-TEST_CASE("sanitize_disposition_filename drops CR and LF entirely, never substitutes them", "[attachment_resource]")
-{
-	// This is the header-injection vector the dependency note from Task 13's
-	// review names: a client-supplied string reaching a header unsanitized.
-	// A substitution character (e.g. a space) would still be safe here, but
-	// dropping is simpler to reason about and is what this rule does.
-	const auto out = attachment_resource::sanitize_disposition_filename("evil\r\nSet-Cookie: x=1");
-	REQUIRE(out.has_value());
-	CHECK(out->find('\r') == std::string::npos);
-	CHECK(out->find('\n') == std::string::npos);
-	CHECK(*out == "evilSet-Cookie: x=1");
-}
-
-TEST_CASE("sanitize_disposition_filename neutralises quotes and backslashes", "[attachment_resource]")
-{
-	// Both would otherwise break out of the quoted-string form this class
-	// wraps the filename in: filename="<here>".
-	const auto out = attachment_resource::sanitize_disposition_filename(R"(evil".step; x="pwned)");
-	REQUIRE(out.has_value());
-	CHECK(out->find('"') == std::string::npos);
-
-	const auto backslash_out = attachment_resource::sanitize_disposition_filename(R"(evil\".step)");
-	REQUIRE(backslash_out.has_value());
-	CHECK(backslash_out->find('\\') == std::string::npos);
-}
-
-TEST_CASE("sanitize_disposition_filename drops other control characters", "[attachment_resource]")
-{
-	const auto out = attachment_resource::sanitize_disposition_filename(std::string{"a\x01\x1f\x7f" "b"});
-	REQUIRE(out.has_value());
-	CHECK(*out == "ab");
-}
-
-TEST_CASE("sanitize_disposition_filename replaces non-ASCII bytes rather than encoding them", "[attachment_resource]")
-{
-	const auto out = attachment_resource::sanitize_disposition_filename("caf\xc3\xa9.pdf");
-	REQUIRE(out.has_value());
-	CHECK(out->find('\xc3') == std::string::npos);
-}
-
-TEST_CASE("sanitize_disposition_filename returns nullopt for empty or all-disallowed input", "[attachment_resource]")
-{
-	CHECK_FALSE(attachment_resource::sanitize_disposition_filename("").has_value());
-	CHECK_FALSE(attachment_resource::sanitize_disposition_filename("\r\n\r\n").has_value());
 }
 
 // ── hardened_headers ─────────────────────────────────────────────────────────

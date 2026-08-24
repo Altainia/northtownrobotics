@@ -41,15 +41,6 @@ namespace tasks
 	// absent check.
 	inline constexpr std::array<std::string_view, 6> allowed_extensions{"step", "stl", "f3d", "pdf", "csv", "txt"};
 
-	// True when filename's extension — the substring after its LAST '.',
-	// lowercased — is on the allow-list above. Case-insensitive, so a phone's
-	// "IMG_1234.JPG" and a CAD tool's "part.STEP" both match on the letters
-	// alone. Taking the last dot rather than the first means "part.step.html"
-	// reads as an .html file wearing a decoy prefix, not a .step file: the
-	// rightmost extension is the one a browser and a filesystem both agree
-	// decides what the file is.
-	bool is_allowed_extension(std::string_view filename);
-
 	// Size, then sniff, then extension — in that order, and the order is
 	// load-bearing. Sniff runs before the extension is ever consulted, so a
 	// real image survives under any name (stripped of metadata, per
