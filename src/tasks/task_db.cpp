@@ -378,20 +378,59 @@ namespace tasks
 		return id;
 	}
 
-	bool task_db::set_archived(long long id, bool archived, long long actor_id)
+	std::expected<task_entry, task_error>
+	task_db::set_archived(long long id, bool archived, int expected_version, long long actor_id)
 	{
+		// Built exactly as move_task above is, and for the same reasons: the
+		// read-compare-write needs BEGIN IMMEDIATE to be atomic, and a
+		// caller who already holds a transaction gets a refusal rather than
+		// an unprotected guard.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
 		Wt::Dbo::Transaction t{m_dbo};
 
 		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
-			return false;
+			return std::unexpected{task_error::not_found};
 		}
+		if(row.version() != expected_version)
+		{
+			return std::unexpected{task_error::stale};
+		}
+
 		row.modify()->is_archived = archived;
 		record_event_locked(id, actor_id, archived ? "archived" : "unarchived");
 
+		m_dbo.flush();
+		auto after = entry_from_locked(row);
+
 		t.commit();
-		return true;
+
+		// See move_task: row.version() only reflects the post-write value
+		// once the transaction that saved it has committed.
+		after.version = row.version();
+		return after;
+	}
+
+	std::vector<task_entry> task_db::list_archived_tasks()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto rows = m_dbo.find<task_record>()
+		              .where("is_archived = 1")
+		              .orderBy("sort_order, id")
+		              .resultList();
+
+		std::vector<task_entry> out;
+		for(const auto& row: rows)
+		{
+			out.push_back(entry_from_locked(row));
+		}
+		t.commit();
+		return out;
 	}
 
 	std::vector<task_type_entry> task_db::list_types()

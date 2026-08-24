@@ -58,7 +58,7 @@ TEST_CASE("archived tasks are excluded unless asked for")
 
 	const auto live     = db.create_task(minimal_task("Live"), 1);
 	const auto archived = db.create_task(minimal_task("Archived"), 1);
-	REQUIRE(db.set_archived(archived, true, 1));
+	REQUIRE(db.set_archived(archived, true, db.find_task(archived).value().version, 1).has_value());
 
 	CHECK(db.list_tasks(/*include_archived=*/false).size() == 1);
 	CHECK(db.list_tasks(/*include_archived=*/false).front().id == live);
@@ -262,4 +262,41 @@ TEST_CASE("settings() never writes: two first readers each see the defaults, not
 	const auto events = db.settings_events();
 	REQUIRE(events.size() == 1);
 	CHECK(events.front().actor_id == 7);
+}
+
+TEST_CASE("list_archived_tasks returns the archived rows and only those")
+{
+	temp_db        file{"tasks-archive-list"};
+	tasks::task_db db{file.path()};
+
+	const auto live      = db.create_task(minimal_task("Live"), 1);
+	const auto first     = db.create_task(minimal_task("First archived"), 1);
+	const auto second    = db.create_task(minimal_task("Second archived"), 1);
+	REQUIRE(db.set_archived(first, true, db.find_task(first).value().version, 1).has_value());
+	REQUIRE(db.set_archived(second, true, db.find_task(second).value().version, 1).has_value());
+
+	const auto archived = db.list_archived_tasks();
+	REQUIRE(archived.size() == 2);
+	// Ordered by sort_order then id, exactly as list_tasks is: two rows that
+	// raced into the same position still render reproducibly.
+	CHECK(archived.front().id == first);
+	CHECK(archived.back().id == second);
+	for(const auto& entry: archived)
+	{
+		CHECK(entry.is_archived);
+		CHECK(entry.id != live);
+	}
+}
+
+TEST_CASE("list_archived_tasks is empty when nothing has been archived")
+{
+	// The archive screen's empty state has to be reachable, and a query that
+	// returned the whole board when no row matched would render every live
+	// task as archived instead.
+	temp_db        file{"tasks-archive-list-empty"};
+	tasks::task_db db{file.path()};
+
+	db.create_task(minimal_task("Live"), 1);
+
+	CHECK(db.list_archived_tasks().empty());
 }

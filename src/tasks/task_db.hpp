@@ -70,6 +70,12 @@ namespace tasks
 		// ── Reads ─────────────────────────────────────────────────────────
 		std::optional<task_entry>    find_task(long long id);
 		std::vector<task_entry>      list_tasks(bool include_archived);
+		// The archived rows and only those, ordered exactly as list_tasks
+		// orders the board. A dedicated query rather than filtering
+		// list_tasks(true): the archive screen shows a handful of rows and
+		// has no reason to pull the whole board through to discard most of
+		// it.
+		std::vector<task_entry>      list_archived_tasks();
 		std::vector<task_type_entry> list_types();
 		std::vector<task_event_entry> events_for(long long task_id); // oldest first
 
@@ -90,7 +96,15 @@ namespace tasks
 
 		// ── Writes ────────────────────────────────────────────────────────
 		long long create_task(const create_fields& fields, long long actor_id);
-		bool      set_archived(long long id, bool archived, long long actor_id);
+
+		// Version-checked like update_task and move_task below, and for the
+		// same reason: archiving is a write that acts on what the caller was
+		// looking at, and a board rendered before someone else archived (or
+		// edited) the row must not act under the old truth. Returns the row
+		// as it stands after the write, which is what the caller carries
+		// forward as its next expected_version.
+		std::expected<task_entry, task_error>
+		set_archived(long long id, bool archived, int expected_version, long long actor_id);
 
 		// Rejects an empty/whitespace-only or duplicate (case-insensitive)
 		// name, and a colour that is not is_valid_type_color() — see

@@ -676,3 +676,111 @@ TEST_CASE("a stale refusal after a successful update does not silently re-write 
 	// and not the pre-write version, which a lost update would leave.
 	CHECK(final_state.version == good_result->version);
 }
+
+// ── Archiving is version-checked like every other task write ──────────────
+
+TEST_CASE("archiving against the current version succeeds and records the event")
+{
+	temp_db        file{"tasks-archive-fresh"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Chassis"), 1);
+	const auto loaded = db.find_task(id).value();
+	REQUIRE_FALSE(loaded.is_archived);
+
+	const auto result = db.set_archived(id, true, loaded.version, /*actor_id=*/3);
+	REQUIRE(result.has_value());
+	CHECK(result->is_archived);
+	// The returned entry is what the caller carries forward as its next
+	// expected_version — a stale one here would refuse the very next write
+	// against a row nobody else touched.
+	CHECK(result->version > loaded.version);
+
+	const auto events = db.events_for(id);
+	REQUIRE_FALSE(events.empty());
+	CHECK(events.back().event_type == "archived");
+	CHECK(events.back().actor_id == 3);
+}
+
+TEST_CASE("unarchiving against the current version succeeds and records its own event")
+{
+	temp_db        file{"tasks-unarchive-fresh"};
+	tasks::task_db db{file.path()};
+
+	const auto id       = db.create_task(minimal_task("Chassis"), 1);
+	const auto archived = db.set_archived(id, true, db.find_task(id).value().version, 1);
+	REQUIRE(archived.has_value());
+
+	const auto result = db.set_archived(id, false, archived->version, /*actor_id=*/4);
+	REQUIRE(result.has_value());
+	CHECK_FALSE(result->is_archived);
+
+	const auto events = db.events_for(id);
+	REQUIRE_FALSE(events.empty());
+	CHECK(events.back().event_type == "unarchived");
+}
+
+TEST_CASE("archiving against a stale version is refused and changes nothing")
+{
+	temp_db        file{"tasks-archive-stale"};
+	tasks::task_db db{file.path()};
+
+	const auto id    = db.create_task(minimal_task("Original"), 1);
+	const auto first = db.find_task(id).value();
+
+	// Someone else writes first, moving the version on.
+	auto theirs  = fields_from(first);
+	theirs.title = "Theirs";
+	REQUIRE(db.update_task(id, theirs, first.version, /*actor_id=*/2).has_value());
+
+	// We archive holding the version we were looking at before they wrote.
+	const auto result = db.set_archived(id, true, first.version, /*actor_id=*/1);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == tasks::task_error::stale);
+
+	// Refused means refused: not archived, and their title still stands.
+	const auto after = db.find_task(id).value();
+	CHECK_FALSE(after.is_archived);
+	CHECK(after.title == "Theirs");
+
+	// And no event was recorded for the write that never happened.
+	for(const auto& event: db.events_for(id))
+	{
+		CHECK(event.event_type != "archived");
+	}
+}
+
+TEST_CASE("archiving an unknown id is not_found rather than a silent no-op")
+{
+	temp_db        file{"tasks-archive-missing"};
+	tasks::task_db db{file.path()};
+
+	const auto result = db.set_archived(4242, true, /*expected_version=*/0, /*actor_id=*/1);
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == tasks::task_error::not_found);
+}
+
+TEST_CASE("set_archived refuses inside a caller's own transaction, rather than run the guard unprotected")
+{
+	temp_db        file{"tasks-archive-nested"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Card"), 1);
+	const auto loaded = db.find_task(id).value();
+
+	{
+		tasks::task_db::transaction_scope outer{db};
+		REQUIRE(db.in_transaction());
+
+		// has_value() checked first and separately, for the reason the
+		// update_task/move_task case above spells out: .error() on an
+		// engaged std::expected is UB.
+		const auto result = db.set_archived(id, true, loaded.version, 1);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error() == tasks::task_error::nested_transaction);
+	}
+
+	const auto after = db.find_task(id).value();
+	CHECK_FALSE(after.is_archived);
+	CHECK(after.version == loaded.version);
+}
