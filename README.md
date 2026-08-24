@@ -257,15 +257,23 @@ capability, which `student`, `mentor`, `coach` and `admin` all hold and `parent`
 **Nobody else gets a sign-in prompt or a 403** — same rule as `/admin`: an unprivileged or
 signed-out visitor gets the site's ordinary 404, so the surface does not announce itself.
 
-Four routes, one shell (`tasks::tasks_shell`, `src/tasks/tasks_routes.hpp` is the single
-table routing and the sub-nav both read):
+One shell (`tasks::tasks_shell`, `src/tasks/tasks_routes.hpp` is the single table routing and
+the sub-nav both read):
 
 | Screen | Path | What it does | Who reaches it |
 |---|---|---|---|
 | Board | `/tasks` | Four columns (To do, In progress, Review, Done); create a task, move a card | Everyone with `use_task_board` |
 | Timeline | `/tasks/timeline` | Dated tasks as a Gantt-style table, one row per task | Everyone with `use_task_board` |
+| Notifications | `/tasks/notifications` | Everything unread on a task you watch, with per-task and mark-all-read | Everyone with `use_task_board` |
+| Archive | `/tasks/archive` | The archived tasks, each linking to its own editor | Everyone with `use_task_board` |
 | Task | `/tasks/<id>` | Title, description (CommonMark), type, dates, assignees, per-field history | Everyone with `use_task_board` |
 | Settings | `/tasks/settings` | What members may do (five toggles), task types, and the settings change log | `manage_tasks` only — coaches and admins |
+
+**Archiving puts a task away; it does not lock it.** A coach archives from the task's own
+editor (the Archive button, `manage_tasks` only), which removes it from the board and the
+timeline and lists it on `/tasks/archive` — where every member can find it, because watching a
+card vanish with nowhere to look is worse than the write being restricted. The archived task's
+editor still opens and still saves; Unarchive on the same button puts it back.
 
 **Settings is the one screen a member may not reach**, the same way most of `/admin` is
 closed to everyone but a coach: the sub-nav simply omits the link for a member, and the route

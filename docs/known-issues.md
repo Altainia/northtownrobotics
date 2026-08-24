@@ -461,12 +461,15 @@ responses, not relied on from Caddy alone) would close that gap and give the e2e
 exercise of the production policy; deliberately left to its own branch rather than folded into
 this one.
 
-**Archiving a task has data-layer support and no screen.** `permissions::archive_tasks` and
-`task_db::set_archived` both exist and are unit-tested, but no widget in `src/tasks/` ever
-calls `set_archived` — there is no Archive button on the editor, and no way to view an archived
-task once one exists (`list_tasks(include_archived=false)` is what both the board and the
-timeline call). This is why Task 11's e2e fixtures populate all four columns but not an
-archived task: there is no UI path to create one to populate it with.
+~~**Archiving a task has data-layer support and no screen.**~~ **CLOSED by the archiving UI.**
+`permissions::archive_tasks` and `task_db::set_archived` both existed and were unit-tested, but
+no widget in `src/tasks/` ever called `set_archived` — there was no Archive button on the
+editor, and no way to view an archived task once one existed. Both halves now exist: the
+editor's `#archive-toggle`, gated on `archive_tasks` at render AND re-derived at write time,
+and the `/tasks/archive` screen (`archive_view.cpp`), which every board user can reach —
+archiving is a coach's write, but looking at what was archived is not. The e2e fixtures now
+archive a task of their own through that button, so the axe scans cover a populated archive
+rather than an empty one.
 
 ~~**The assignment purge bypasses the version guard.**~~ **CLOSED by Part B.**
 `tasks::purge_assignments_on` (`task_db.cpp`) and `task_db::purge_assignments_for_user` used to
@@ -752,11 +755,9 @@ the Part A schema from the current headers rather than pinning what production a
 Real production would, in that scenario, silently lack the column, and nothing here would flag
 the gap.
 
-**Still no archiving UI.** `permissions::archive_tasks` and `task_db::set_archived` remain
-data-layer-only, unchanged since the sub-project 4 Part A note above (still no widget in
-`src/tasks/` calls `set_archived`, still no way to view an archived task once one exists) — Part
-B did not touch this. The axe fixtures still populate all four board columns but never an
-archived task, for the same reason: there is still no UI path to create one to populate it with.
+~~**Still no archiving UI.**~~ **CLOSED by the archiving UI**, after Part B. See the
+sub-project 4 Part A note above for what landed. The axe fixtures now populate an archived task
+too, created through the editor's own Archive button rather than a direct database write.
 
 **Drag-and-drop is deferred, not abandoned**, per the design spec's own Part B amendment table:
 "Still wanted, and the only Part B item nothing else depends on — so it is the one that can
@@ -766,6 +767,52 @@ the existing keyboard-operable Move button and its menu, never a substitute for 
 drop interaction must preserve the same live-region announcement and focus restoration the move
 menu already provides — see `board_view.cpp`'s `perform_move` for the behaviour a drag path
 would need to match.
+
+---
+
+## The archiving UI (`/tasks/archive`)
+
+**`set_archived` is now version-checked, and its signature changed.** It was the one task write
+with no version guard: `set_archived(id, archived, actor_id)` returning `bool`, which would
+happily archive a row someone else had just edited. It is now
+`set_archived(id, archived, expected_version, actor_id)` returning
+`std::expected<task_entry, task_error>`, built exactly as `move_task` is — `BEGIN IMMEDIATE`
+before the read, `nested_transaction` for a caller already holding one, `not_found`, `stale`,
+and the post-write row for the caller to carry forward. Anything outside this repository calling
+the old three-argument form will not compile; there was exactly one caller in-tree.
+
+**The archive screen has no write controls, deliberately.** Archiving and unarchiving are the
+editor's `#archive-toggle` and nothing else. Two screens that could both write this flag would
+have to agree about what a refusal leaves behind, and the editor already owns the conflict
+surface (`rebuild_conflict_detail`) that a refusal needs. `/tasks/archive` lists and links; that
+is all it does.
+
+**A refused archive reuses the editor's save-conflict panel, with its own wording.** Pressing
+Archive against a stale version shows "This task was not archived: someone else changed it while
+you had it open…" over the same "What changed / Theirs / Yours" panel a refused Save raises, and
+advances the form to the current row — so a second press is a deliberate act on their version
+rather than a permanent refusal. `save()` and `toggle_archive()` share `adopt_current_state()`
+for that, so the two cannot drift apart.
+
+**`requires_manage` is false for `/tasks/archive`, but that flag is not what gates the route.**
+`render_tasks_screen` gates the settings screen with its own explicit capability check; the flag
+is what `tasks_shell` filters the sub-nav on. Flipping it for the archive would hide the link
+and still leave the URL reachable. This is recorded because a test asserting "a member can reach
+the archive" passes either way and proves nothing on its own — confirmed by mutation; the flag
+itself is pinned in `tests/test_tasks_routing.cpp`, which does fail when it is flipped.
+
+**Unarchiving is not covered by the e2e fixtures.** The fixture archives its task and leaves it
+archived, because an archived task is what the `/tasks/archive` axe scan needs to exist. The
+unarchive path has unit coverage (`test_task_editor.cpp`'s round-trip, and `task_db`'s own
+"unarchiving … records its own event") but has never been driven through a real browser.
+`notifications_view::verb_phrase`'s `"unarchived"` branch is in the same position it was before:
+real code, no e2e exercise.
+
+**An archived task is still reachable, and still editable, at `/tasks/<id>`.** Archiving hides a
+task from the board and the timeline (`list_tasks(include_archived=false)` is what both call);
+it does not lock it. Anyone with the URL — including the archive screen's own links — opens the
+ordinary editor, with Save enabled exactly as it was. Archiving is "put this away", not "freeze
+this".
 
 ---
 

@@ -70,4 +70,4 @@ export const publishedRoutes = routes.filter((r) => r.published);
 // tasks.spec.ts scans them with a session, populated. Kept here rather than
 // only inline in that spec so the paths are declared once, the same reason
 // `routes` above is.
-export const taskRoutes = ['/tasks', '/tasks/timeline', '/tasks/settings'];
+export const taskRoutes = ['/tasks', '/tasks/timeline', '/tasks/archive', '/tasks/settings'];

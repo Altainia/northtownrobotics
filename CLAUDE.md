@@ -22,8 +22,9 @@ Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are c
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
 inbox, tier-2 editors, and media upload) both. Sub-project 4 (team ops) is two halves: task
 tracking, and attendance. Task tracking is merged — Part A (the board) and Part B (comments,
-watching, notifications, mentions, attachments) both. Attendance remains unspecced and
-deferred; see `docs/known-issues.md`.
+watching, notifications, mentions, attachments) both, plus the archiving UI (the editor's
+Archive button and the `/tasks/archive` screen) that Part A and Part B each left as
+data-layer-only. Attendance remains unspecced and deferred; see `docs/known-issues.md`.
 
 ## Project-specific hazards
 

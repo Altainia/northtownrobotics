@@ -603,3 +603,38 @@
 .notification-mark-read {
   margin-top: v.$space-xs;
 }
+
+// ── The archive screen (archive_view.cpp) ─────────────────────────────────
+//
+// Deliberately the same shape as the notifications list above: both are a
+// flat list of tasks with a line of detail under each, and giving them two
+// different visual treatments would say they were two different kinds of
+// thing.
+
+.archive-view {
+  max-width: 44rem;
+}
+
+.archive-view ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.archive-view li {
+  padding: v.$space-sm 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.archive-view li:last-child {
+  border-bottom: none;
+}
+
+.archive-task-link {
+  font-weight: 600;
+}
+
+.archive-detail {
+  color: v.$text-muted;
+  margin: v.$space-xs 0 0;
+}

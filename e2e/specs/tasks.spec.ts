@@ -386,13 +386,13 @@ test.describe('the board, signed in as a coach', () => {
     // eight `kind` values; before this task only two ("commented",
     // "mentioned") had ever been exercised.
     //
-    // "archived" and "unarchived" are NOT produced here. docs/known-issues.md
-    // is explicit that archiving a task has data-layer support and no
-    // screen — permissions::archive_tasks and task_db::set_archived exist and
-    // are unit-tested, but nothing in src/tasks/ ever calls set_archived, so
-    // there is no real app path to reach either kind. Faking one by writing
-    // to the database directly would be exactly the thing this task's own
-    // instructions rule out.
+    // "archived" is produced further down, through the editor's own
+    // Archive button — the real app path, not a direct database write. That
+    // was not true when this fixture was first written: archiving had
+    // data-layer support and no screen, so neither kind was reachable at
+    // all. "unarchived" still is not exercised here; the archive fixture
+    // below leaves its task archived deliberately, because an archived task
+    // is what the /tasks/archive axe scan needs to exist.
     commentTaskPath = new URL(await createTask('Comment and notification fixture')).pathname;
 
     // Assigning the student makes them a watcher (consider_auto_watch on
@@ -582,6 +582,20 @@ test.describe('the board, signed in as a coach', () => {
     // creator, ends up with an unread notification for their OWN click here:
     // the event's actor is never the coach, so unread_for's "never your own
     // actions" guard does not exclude them.
+    // ── The archive fixture ───────────────────────────────────────────────
+    //
+    // Archived LAST, and through the editor's own Archive button rather than
+    // a database write, so /tasks/archive has something real to render. The
+    // axe scan of an empty archive would pass trivially and prove nothing —
+    // the same hole docs/known-issues.md records for the tier-2 renderers.
+    //
+    // A task of its own, never one of the four column fixtures: archiving
+    // removes it from the board, and emptying a column the board's own axe
+    // scan needs populated would break that test instead.
+    await createTask('Retired jig');
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('[role="status"]')).toContainText('Task archived.');
+
     await gotoSettled(page, '/members');
     await clickSettled(
       page,
@@ -631,6 +645,35 @@ test.describe('the board, signed in as a coach', () => {
 
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
+  });
+
+  test('the populated archive has no accessibility violations', async ({ page }) => {
+    await gotoSettled(page, '/tasks/archive');
+    // Asserted before scanning, for the reason the board's own scan states:
+    // an empty archive renders one sentence and no list, which passes axe
+    // trivially.
+    await expect(page.locator('.archive-view li')).not.toHaveCount(0);
+
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test('an archived task leaves the board and appears in the archive', async ({ page }) => {
+    // The behaviour the archive screen exists for, not just "axe is silent":
+    // list_tasks(include_archived=false) is what the board renders, so an
+    // archived card must be gone from it and findable here instead.
+    await gotoSettled(page, '/tasks');
+    await expect(page.locator('.board-card', { hasText: 'Retired jig' })).toHaveCount(0);
+
+    await gotoSettled(page, '/tasks/archive');
+    const link = page.locator('.archive-task-link', { hasText: 'Retired jig' });
+    await expect(link).toBeVisible();
+
+    // And the link goes to the task's own editor, which still opens.
+    await clickSettled(page, link);
+    await expect(page.locator('#task-editor-title')).toHaveValue('Retired jig');
+    // Where the control now offers the way back.
+    await expect(page.locator('#archive-toggle')).toHaveText('Unarchive this task');
   });
 
   test('a task editor has no accessibility violations, and its markdown link renders as a real anchor', async ({
