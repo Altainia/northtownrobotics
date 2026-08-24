@@ -748,3 +748,166 @@ TEST_CASE("archiving re-derives permissions at write time, not from the rendered
 
 	CHECK_FALSE(db.find_task(id).value().is_archived);
 }
+
+// ── An archived task's editor is read-only ────────────────────────────────
+
+TEST_CASE("an archived task's editor offers no Save and says why")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-frozen"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+
+	// A coach who would otherwise hold every permission there is.
+	CHECK_FALSE(editor.has_save_control());
+	CHECK(render(editor).find("archived") != std::string::npos);
+	// Unarchive stays reachable, or the freeze is a one-way door.
+	CHECK(editor.has_archive_control());
+	CHECK(editor.archive_button_text() == "Unarchive this task");
+}
+
+TEST_CASE("an archived task's editor disables its fields")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-frozen-fields"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+
+	CHECK_FALSE(editor.title_enabled_for_test());
+}
+
+TEST_CASE("a save attempted on an archived task is refused and says so")
+{
+	// The control is gone, so a person cannot reach this — but save() must
+	// still refuse rather than depend on the button's absence. The data
+	// layer refuses too; this is the editor telling the truth about it.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-frozen-save"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Original"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	editor.set_title_for_test("Edited");
+
+	// Archived out from under the open form, by someone else.
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 2).has_value());
+
+	editor.save_for_test();
+
+	CHECK(db.find_task(id).value().title == "Original");
+	CHECK(editor.summary_text().find("archived") != std::string::npos);
+}
+
+// ── The archiving reason ──────────────────────────────────────────────────
+
+TEST_CASE("a reason given at archive time is posted as a comment, before the archive")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-reason"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 7, users};
+	editor.set_archive_reason_for_test("Superseded by the new jig.");
+	editor.press_archive_for_test();
+
+	REQUIRE(db.find_task(id).value().is_archived);
+
+	const auto comments = db.comments_for(id);
+	REQUIRE(comments.size() == 1);
+	CHECK(comments.front().body == "Superseded by the new jig.");
+	// Attributed to the archiver, not to the system.
+	CHECK(comments.front().author_id == 7);
+
+	// Posted BEFORE the flag flipped — which is not merely cosmetic: an
+	// archived task refuses comments, so a reason written afterwards could
+	// not have been stored at all.
+	const auto events = db.events_for(id);
+	REQUIRE_FALSE(events.empty());
+	CHECK(events.back().event_type == "archived");
+	CHECK(comments.front().created_at <= events.back().occurred_at);
+}
+
+TEST_CASE("no reason given posts no comment")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-no-reason"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	editor.press_archive_for_test();
+
+	REQUIRE(db.find_task(id).value().is_archived);
+	CHECK(db.comments_for(id).empty());
+}
+
+TEST_CASE("a whitespace-only reason posts no comment")
+{
+	// is_blank is post_comment's own rule; the editor must not manufacture a
+	// comment that the data layer would refuse anyway and then report the
+	// refusal as a failed archive.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-blank-reason"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	editor.set_archive_reason_for_test("   ");
+	editor.press_archive_for_test();
+
+	REQUIRE(db.find_task(id).value().is_archived);
+	CHECK(db.comments_for(id).empty());
+}
+
+TEST_CASE("unarchiving takes no reason and posts no comment")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-unarchive-reason"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	// No reason field is built on an archived task: there is nothing to
+	// explain about restoring one, and the field's own label would be wrong.
+	CHECK_FALSE(editor.has_archive_reason_control());
+
+	editor.press_archive_for_test();
+	CHECK_FALSE(db.find_task(id).value().is_archived);
+	CHECK(db.comments_for(id).empty());
+}

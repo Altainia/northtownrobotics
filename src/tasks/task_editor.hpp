@@ -104,6 +104,15 @@ namespace tasks
 		bool        has_archive_control() const;
 		std::string archive_button_text() const;
 		void        press_archive_for_test();
+		// The optional archiving reason: whether the field was built (it is
+		// not, on an already-archived task) and what it holds. Same
+		// rationale as the seams above.
+		bool        has_archive_reason_control() const;
+		void        set_archive_reason_for_test(const std::string& reason);
+		// Whether the title field accepts input — the observable half of
+		// "an archived task is read-only" that a rendered HTML dump does not
+		// reliably show.
+		bool        title_enabled_for_test() const;
 
 	private:
 		task_db&             m_db;
@@ -169,6 +178,13 @@ namespace tasks
 		// re-derives permissions at write time anyway, exactly as save()
 		// does: a rendered control is not a held permission.
 		Wt::WPushButton*       m_archive{nullptr};
+		// The optional reason, read when Archive is pressed and posted as an
+		// ordinary comment BEFORE the flag flips — the order is forced, not
+		// chosen: an archived task refuses comments, so a reason written
+		// afterwards could not be stored at all. Null on an already-archived
+		// task, where the button says Unarchive and there is nothing to
+		// explain.
+		Wt::WTextArea*         m_archive_reason{nullptr};
 		// Whether the row was archived as this form last loaded it. Moves
 		// with m_loaded_version — a successful archive advances both, and so
 		// does the stale branch's `now`, for the reason the m_loaded_* block

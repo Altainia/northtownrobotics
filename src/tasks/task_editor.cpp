@@ -216,6 +216,38 @@ namespace tasks
 			m_archive->setStyleClass("button");
 			m_archive->clicked().connect(this, &task_editor::toggle_archive);
 			update_archive_button();
+
+			// Only when there is something to explain. On an already-archived
+			// task the button says Unarchive, and "why are you restoring
+			// this" is not a question this field is asking.
+			if(!m_loaded_archived)
+			{
+				m_archive_reason = addNew<Wt::WTextArea>();
+				m_archive_reason->setId("archive-reason");
+				m_archive_reason->setStyleClass("archive-reason");
+				auto* const reason_label = addNew<Wt::WText>();
+				reason_label->setInline(false);
+				reason_label->setStyleClass("field-help");
+				reason_label->setTextFormat(Wt::TextFormat::Plain);
+				reason_label->setText("Reason for archiving (optional) — posted as a comment.");
+				reason_label->setId("archive-reason-help");
+				m_archive_reason->setAttributeValue("aria-describedby", "archive-reason-help");
+				m_archive_reason->setAttributeValue("aria-label", "Reason for archiving");
+			}
+		}
+
+		// Said once, at the top, before any of the controls it explains the
+		// absence of. A person who cannot find the Save button needs to be
+		// told why before they go looking for it.
+		if(m_loaded_archived)
+		{
+			auto* const frozen = addNew<Wt::WText>();
+			frozen->setInline(false);
+			frozen->setId("task-archived-notice");
+			frozen->setStyleClass("task-archived-notice");
+			frozen->setTextFormat(Wt::TextFormat::Plain);
+			frozen->setText("This task is archived. Its details, comments and attachments are "
+			                "read-only until it is restored.");
 		}
 
 		m_summary = add_error_summary(this, "task-editor-summary");
@@ -224,7 +256,11 @@ namespace tasks
 		auto* const form = addNew<Wt::WContainerWidget>();
 		form->setStyleClass("task-fields");
 
-		const bool editable = m_permissions.edit_details;
+		// The freeze outranks every permission: an archived task's details are
+		// read-only even for a coach who holds edit_details. The data layer
+		// refuses the write regardless (task_error::archived) — this is the
+		// form not offering an action that would only be refused.
+		const bool editable = m_permissions.edit_details && !m_loaded_archived;
 
 		m_title = add_form_field(form, "task-editor-title", "Title", std::make_unique<Wt::WLineEdit>(), true);
 		m_title.control->setValueText(Wt::WString::fromUTF8(loaded->title));
@@ -348,7 +384,7 @@ namespace tasks
 		const bool can_change_assignees = m_permissions.self_assign_unassigned ||
 		                                  m_permissions.self_assign_assigned || m_permissions.abandon ||
 		                                  m_permissions.reassign;
-		if(editable || can_change_assignees)
+		if(!m_loaded_archived && (editable || can_change_assignees))
 		{
 			m_save = form->addNew<Wt::WPushButton>("Save");
 			m_save->setId("save-task");
@@ -427,11 +463,14 @@ namespace tasks
 			// reassign covers adding or removing anyone else. Which of the
 			// two self_assign toggles applies depends on whether anyone was
 			// assigned when the form loaded, not on who.
+			// The freeze outranks all four assignment toggles, exactly as it
+			// outranks edit_details above.
 			const bool enabled =
-			  is_self ? (currently_assigned ? m_permissions.abandon
-			                                : (nobody_assigned ? m_permissions.self_assign_unassigned
+			  !m_loaded_archived &&
+			  (is_self ? (currently_assigned ? m_permissions.abandon
+			                                 : (nobody_assigned ? m_permissions.self_assign_unassigned
 			                                                    : m_permissions.self_assign_assigned))
-			          : m_permissions.reassign;
+			           : m_permissions.reassign);
 
 			add_row(member.id, member.display_name, currently_assigned, enabled);
 		}
@@ -455,7 +494,7 @@ namespace tasks
 				continue;
 			}
 			const bool is_self = id == m_viewer_id;
-			const bool enabled = is_self ? m_permissions.abandon : m_permissions.reassign;
+			const bool enabled = !m_loaded_archived && (is_self ? m_permissions.abandon : m_permissions.reassign);
 			add_row(id, "a removed member", true, enabled);
 		}
 	}
@@ -510,6 +549,18 @@ namespace tasks
 
 	bool task_editor::has_archive_control() const { return m_archive != nullptr; }
 
+	bool task_editor::has_archive_reason_control() const { return m_archive_reason != nullptr; }
+
+	void task_editor::set_archive_reason_for_test(const std::string& reason)
+	{
+		if(m_archive_reason != nullptr)
+		{
+			m_archive_reason->setText(Wt::WString::fromUTF8(reason));
+		}
+	}
+
+	bool task_editor::title_enabled_for_test() const { return m_title.control->isEnabled(); }
+
 	std::string task_editor::archive_button_text() const
 	{
 		return m_archive == nullptr ? std::string{} : m_archive->text().toUTF8();
@@ -556,7 +607,42 @@ namespace tasks
 			return;
 		}
 
-		const bool next   = !m_loaded_archived;
+		const bool next = !m_loaded_archived;
+
+		// The reason comment goes FIRST, and the order is forced rather than
+		// chosen: an archived task refuses comments (task_error::archived),
+		// so a reason posted after the flag flipped could not be stored at
+		// all. Posting first is also what gives it the timestamp a reader
+		// expects — the explanation immediately before the archive, not
+		// after it.
+		//
+		// post_comment does not bump the task's version (task_db.hpp says so
+		// explicitly: a comment is a separate concurrency axis), so this
+		// cannot invalidate the m_loaded_version the archive below is about
+		// to present. It CAN still be refused if someone else wrote in
+		// between, and then the comment stands while the archive did not —
+		// see the stale branch, which says so rather than pretending
+		// otherwise. Making the pair atomic would mean a post_comment
+		// variant that runs inside another transaction, threading mention
+		// resolution and the post-commit watch engagement through it; that
+		// is deliberately not done here. docs/known-issues.md records it.
+		bool reason_posted = false;
+		if(next && m_archive_reason != nullptr)
+		{
+			const auto reason = m_archive_reason->text().toUTF8();
+			std::vector<roster_entry> roster;
+			for(const auto& holder:
+			    m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board))
+			{
+				roster.push_back(roster_entry{holder.id, holder.display_name});
+			}
+			// A blank or whitespace-only reason is simply no reason:
+			// post_comment refuses it anyway (is_blank), and treating that
+			// refusal as a failure would report a perfectly good archive as
+			// broken.
+			reason_posted = m_db.post_comment(m_task_id, m_viewer_id, reason, roster) != 0;
+		}
+
 		const auto result = m_db.set_archived(m_task_id, next, m_loaded_version, m_viewer_id);
 		if(result.has_value())
 		{
@@ -579,8 +665,13 @@ namespace tasks
 			}
 			update_archive_button();
 
-			m_summary->setText("This task was not archived: someone else changed it while you had it open. "
-			                   "Press the button again to act on their version, or reload the page.");
+			m_summary->setText(
+			  reason_posted
+			    ? std::string{"This task was not archived: someone else changed it while you had it open. "
+			                  "Your reason has already been posted to the comments. Press the button "
+			                  "again to act on their version, or reload the page."}
+			    : std::string{"This task was not archived: someone else changed it while you had it open. "
+			                  "Press the button again to act on their version, or reload the page."});
 			m_summary->show();
 			m_summary->setFocus();
 
@@ -867,6 +958,19 @@ namespace tasks
 			m_loaded_assignee_ids = result->assignee_ids;
 			m_live->setText("Saved.");
 			rebuild_history();
+			return;
+		}
+
+		if(result.error() == task_error::archived)
+		{
+			// Archived out from under this form by someone else. The controls
+			// this branch describes are already gone on a freshly-rendered
+			// archived task; this is the case where they were not, because
+			// the form predates the archive.
+			m_summary->setText("This task was not saved: it has been archived, and an archived task is "
+			                   "read-only. Reload the page to see it as it now stands.");
+			m_summary->show();
+			m_summary->setFocus();
 			return;
 		}
 
