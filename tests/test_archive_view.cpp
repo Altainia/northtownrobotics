@@ -75,7 +75,7 @@ TEST_CASE("the archive lists archived tasks and only those", "[archive_view]")
 
 	db.create_task(minimal_task("Still live"), 1);
 	const auto archived = db.create_task(minimal_task("Retired jig"), 1);
-	REQUIRE(db.set_archived(archived, true, db.find_task(archived).value().version, 1).has_value());
+	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
 	tasks::archive_view view{db, users};
 	const auto          html = render(view);
@@ -94,7 +94,7 @@ TEST_CASE("every archived task links to its own editor", "[archive_view]")
 	auth::user_db  users{file.path()};
 
 	const auto archived = db.create_task(minimal_task("Retired jig"), 1);
-	REQUIRE(db.set_archived(archived, true, db.find_task(archived).value().version, 1).has_value());
+	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
 	tasks::archive_view        view{db, users};
 	std::vector<Wt::WAnchor*> anchors;
@@ -123,7 +123,7 @@ TEST_CASE("an archived task names its assignees", "[archive_view]")
 	auto fields         = minimal_task("Retired jig");
 	fields.assignee_ids = {member->user_id};
 	const auto archived = db.create_task(fields, 1);
-	REQUIRE(db.set_archived(archived, true, db.find_task(archived).value().version, 1).has_value());
+	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
 	tasks::archive_view view{db, users};
 
@@ -145,7 +145,7 @@ TEST_CASE("an assignee whose account is gone is named as such, not dropped", "[a
 	auto fields         = minimal_task("Retired jig");
 	fields.assignee_ids = {4242};
 	const auto archived = db.create_task(fields, 1);
-	REQUIRE(db.set_archived(archived, true, db.find_task(archived).value().version, 1).has_value());
+	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
 	tasks::archive_view view{db, users};
 

@@ -609,41 +609,34 @@ namespace tasks
 
 		const bool next = !m_loaded_archived;
 
-		// The reason comment goes FIRST, and the order is forced rather than
-		// chosen: an archived task refuses comments (task_error::archived),
-		// so a reason posted after the flag flipped could not be stored at
-		// all. Posting first is also what gives it the timestamp a reader
-		// expects — the explanation immediately before the archive, not
-		// after it.
+		// The note travels WITH the archive, in one call: task_db writes it
+		// inside the same transaction, so a refused archive leaves no
+		// explanation standing for something that never happened. This used
+		// to be two calls — post_comment, then the archive — and the gap
+		// between them was a real hole this widget had to apologise for in
+		// its own refusal message.
 		//
-		// post_comment does not bump the task's version (task_db.hpp says so
-		// explicitly: a comment is a separate concurrency axis), so this
-		// cannot invalidate the m_loaded_version the archive below is about
-		// to present. It CAN still be refused if someone else wrote in
-		// between, and then the comment stands while the archive did not —
-		// see the stale branch, which says so rather than pretending
-		// otherwise. Making the pair atomic would mean a post_comment
-		// variant that runs inside another transaction, threading mention
-		// resolution and the post-commit watch engagement through it; that
-		// is deliberately not done here. docs/known-issues.md records it.
-		bool reason_posted = false;
+		// A blank or whitespace-only reason is simply no reason: task_db
+		// writes nothing for one and archives anyway, so there is nothing to
+		// pre-check here.
+		std::optional<archive_note> note;
 		if(next && m_archive_reason != nullptr)
 		{
-			const auto reason = m_archive_reason->text().toUTF8();
 			std::vector<roster_entry> roster;
 			for(const auto& holder:
 			    m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board))
 			{
 				roster.push_back(roster_entry{holder.id, holder.display_name});
 			}
-			// A blank or whitespace-only reason is simply no reason:
-			// post_comment refuses it anyway (is_blank), and treating that
-			// refusal as a failure would report a perfectly good archive as
-			// broken.
-			reason_posted = m_db.post_comment(m_task_id, m_viewer_id, reason, roster) != 0;
+			note = archive_note{m_archive_reason->text().toUTF8(), std::move(roster)};
 		}
 
-		const auto result = m_db.set_archived(m_task_id, next, m_loaded_version, m_viewer_id);
+		// The two-function split is what makes "unarchive with a note"
+		// unwritable — see task_db.hpp. The branch here is the price, and it
+		// is the honest one: the two actions genuinely differ now.
+		const auto result = next
+		                      ? m_db.archive_task(m_task_id, m_loaded_version, m_viewer_id, note)
+		                      : m_db.unarchive_task(m_task_id, m_loaded_version, m_viewer_id);
 		if(result.has_value())
 		{
 			adopt_current_state(*result);
@@ -665,13 +658,10 @@ namespace tasks
 			}
 			update_archive_button();
 
-			m_summary->setText(
-			  reason_posted
-			    ? std::string{"This task was not archived: someone else changed it while you had it open. "
-			                  "Your reason has already been posted to the comments. Press the button "
-			                  "again to act on their version, or reload the page."}
-			    : std::string{"This task was not archived: someone else changed it while you had it open. "
-			                  "Press the button again to act on their version, or reload the page."});
+			// No note-was-posted caveat any more: the note and the archive
+			// are one transaction, so a refusal wrote neither.
+			m_summary->setText("This task was not archived: someone else changed it while you had it open. "
+			                   "Press the button again to act on their version, or reload the page.");
 			m_summary->show();
 			m_summary->setFocus();
 

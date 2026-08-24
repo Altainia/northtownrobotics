@@ -623,7 +623,7 @@ TEST_CASE("a coach gets an archive control labelled for the task's current state
 		CHECK(live.archive_button_text() == "Archive this task");
 	}
 
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	tasks::task_editor archived{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
 	CHECK(archived.archive_button_text() == "Unarchive this task");
@@ -761,7 +761,7 @@ TEST_CASE("an archived task's editor offers no Save and says why")
 	auth::user_db  users{file.path()};
 	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
 
@@ -783,7 +783,7 @@ TEST_CASE("an archived task's editor disables its fields")
 	auth::user_db  users{file.path()};
 	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
 
@@ -808,7 +808,7 @@ TEST_CASE("a save attempted on an archived task is refused and says so")
 	editor.set_title_for_test("Edited");
 
 	// Archived out from under the open form, by someone else.
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 2).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 2).has_value());
 
 	editor.save_for_test();
 
@@ -900,7 +900,7 @@ TEST_CASE("unarchiving takes no reason and posts no comment")
 	auth::user_db  users{file.path()};
 	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
 	const auto     held = auth::capabilities_for(auth::role::coach);
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
 	// No reason field is built on an archived task: there is nothing to

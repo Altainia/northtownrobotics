@@ -1076,7 +1076,7 @@ TEST_CASE("an archived task's thread offers no post form and no attachment form"
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	REQUIRE(db.post_comment(task_id, author->user_id, "said before archiving", {}) != 0);
-	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
 	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
 	                             author->user_id, users, std::filesystem::path{}};
@@ -1103,7 +1103,7 @@ TEST_CASE("an archived task's comments lose their edit and delete controls", "[c
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "said before archiving", {});
 	REQUIRE(comment_id != 0);
-	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
 	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
 	                             author->user_id, users, std::filesystem::path{}};
@@ -1131,7 +1131,7 @@ TEST_CASE("an edit driven past the missing control is still refused on an archiv
 	const auto task_id    = db.create_task(minimal_task("Order parts"), author->user_id);
 	const auto comment_id = db.post_comment(task_id, author->user_id, "said before archiving", {});
 	REQUIRE(comment_id != 0);
-	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
 	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
 	                             author->user_id, users, std::filesystem::path{}};
@@ -1157,7 +1157,7 @@ TEST_CASE("an attachment upload driven past the missing form is refused on an ar
 	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
 	REQUIRE(author.has_value());
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
-	REQUIRE(db.set_archived(task_id, true, db.find_task(task_id).value().version, author->user_id).has_value());
+	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
 	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
 	                             author->user_id, users, media.path()};

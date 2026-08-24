@@ -379,7 +379,21 @@ namespace tasks
 	}
 
 	std::expected<task_entry, task_error>
-	task_db::set_archived(long long id, bool archived, int expected_version, long long actor_id)
+	task_db::archive_task(long long id, int expected_version, long long actor_id,
+	                      const std::optional<archive_note>& note)
+	{
+		return set_archived_flag(id, true, expected_version, actor_id, note);
+	}
+
+	std::expected<task_entry, task_error>
+	task_db::unarchive_task(long long id, int expected_version, long long actor_id)
+	{
+		return set_archived_flag(id, false, expected_version, actor_id, std::nullopt);
+	}
+
+	std::expected<task_entry, task_error>
+	task_db::set_archived_flag(long long id, bool archived, int expected_version, long long actor_id,
+	                           const std::optional<archive_note>& note)
 	{
 		// Built exactly as move_task above is, and for the same reasons: the
 		// read-compare-write needs BEGIN IMMEDIATE to be atomic, and a
@@ -401,6 +415,19 @@ namespace tasks
 			return std::unexpected{task_error::stale};
 		}
 
+		// The note goes in BEFORE the flag flips, and the order is forced
+		// rather than chosen: post_comment_locked refuses an archived task,
+		// so a note written after this line could not be stored at all.
+		// Writing it here — inside the transaction that is about to archive
+		// — is what makes the two one fact: the version check above has
+		// already passed, and if anything below fails, both roll back
+		// together.
+		posted_comment posted;
+		if(note.has_value())
+		{
+			posted = post_comment_locked(id, actor_id, note->body, note->roster);
+		}
+
 		row.modify()->is_archived = archived;
 		record_event_locked(id, actor_id, archived ? "archived" : "unarchived");
 
@@ -408,6 +435,11 @@ namespace tasks
 		auto after = entry_from_locked(row);
 
 		t.commit();
+
+		// After the commit, because engage_watch opens its own transaction.
+		// A no-op when no note was written (a zero id), which covers a blank
+		// body as well as no note at all.
+		engage_watches_for_comment(id, actor_id, posted);
 
 		// See move_task: row.version() only reflects the post-write value
 		// once the transaction that saved it has committed.

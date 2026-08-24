@@ -67,6 +67,24 @@ namespace tasks
 		not_found,
 	};
 
+	// A reason to record alongside an archive, written as an ordinary
+	// comment by the archiver in the SAME transaction as the archive itself —
+	// so a refused archive leaves no explanation standing for something that
+	// never happened.
+	//
+	// body and roster travel together, never as two loose parameters:
+	// post_comment's own header says why a roster must not be separable from
+	// the body it resolves against. A blank body writes nothing and is not an
+	// error; the archive still proceeds.
+	//
+	// At namespace scope, like update_fields and create_fields: it is a
+	// parameter bundle, not part of task_db's internal vocabulary.
+	struct archive_note
+	{
+		std::string               body;
+		std::vector<roster_entry> roster;
+	};
+
 	// The only class that touches the tasks tables.
 	class task_db
 	{
@@ -106,11 +124,22 @@ namespace tasks
 		// Version-checked like update_task and move_task below, and for the
 		// same reason: archiving is a write that acts on what the caller was
 		// looking at, and a board rendered before someone else archived (or
-		// edited) the row must not act under the old truth. Returns the row
-		// as it stands after the write, which is what the caller carries
+		// edited) the row must not act under the old truth. Both return the
+		// row as it stands after the write, which is what the caller carries
 		// forward as its next expected_version.
+		//
+		// TWO functions rather than one taking a bool, so that "unarchive
+		// with a note" cannot be written down: unarchive_task has no note
+		// parameter to misuse. A note on unarchiving would have to be posted
+		// AFTER the flag flips (an archived task refuses comments), which is
+		// the opposite order and a different feature — so rather than
+		// document that as a trap, the signature removes it.
 		std::expected<task_entry, task_error>
-		set_archived(long long id, bool archived, int expected_version, long long actor_id);
+		archive_task(long long id, int expected_version, long long actor_id,
+		             const std::optional<archive_note>& note = std::nullopt);
+
+		std::expected<task_entry, task_error>
+		unarchive_task(long long id, int expected_version, long long actor_id);
 
 		// Rejects an empty/whitespace-only or duplicate (case-insensitive)
 		// name, and a colour that is not is_valid_type_color() — see
@@ -472,6 +501,13 @@ namespace tasks
 		// branch is what handles that, and answering true would turn a
 		// missing task into a frozen one.
 		bool task_is_archived_locked(long long task_id);
+
+		// What archive_task and unarchive_task both are. Private because the
+		// bool it takes is exactly the thing the public pair exists to stop
+		// a caller getting wrong — see their comment.
+		std::expected<task_entry, task_error>
+		set_archived_flag(long long id, bool archived, int expected_version, long long actor_id,
+		                  const std::optional<archive_note>& note);
 
 		// What post_comment_locked's caller needs once the transaction has
 		// committed. `id` is 0 when nothing was written (a blank body, a

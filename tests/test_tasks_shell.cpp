@@ -244,7 +244,7 @@ TEST_CASE("the archive screen lists what has been archived")
 	fields.title  = "Retired jig";
 	fields.status = tasks::status::todo;
 	const auto id = fx.tasks_store.create_task(fields, 1);
-	REQUIRE(fx.tasks_store.set_archived(id, true, fx.tasks_store.find_task(id).value().version, 1).has_value());
+	REQUIRE(fx.tasks_store.archive_task(id, fx.tasks_store.find_task(id).value().version, 1).has_value());
 
 	const auto widget = tasks::render_tasks_screen("/tasks/archive", fx.context());
 	REQUIRE(widget != nullptr);

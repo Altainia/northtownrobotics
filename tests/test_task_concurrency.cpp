@@ -689,7 +689,7 @@ TEST_CASE("archiving against the current version succeeds and records the event"
 	const auto loaded = db.find_task(id).value();
 	REQUIRE_FALSE(loaded.is_archived);
 
-	const auto result = db.set_archived(id, true, loaded.version, /*actor_id=*/3);
+	const auto result = db.archive_task(id, loaded.version, /*actor_id=*/3);
 	REQUIRE(result.has_value());
 	CHECK(result->is_archived);
 	// The returned entry is what the caller carries forward as its next
@@ -709,10 +709,10 @@ TEST_CASE("unarchiving against the current version succeeds and records its own 
 	tasks::task_db db{file.path()};
 
 	const auto id       = db.create_task(minimal_task("Chassis"), 1);
-	const auto archived = db.set_archived(id, true, db.find_task(id).value().version, 1);
+	const auto archived = db.archive_task(id, db.find_task(id).value().version, 1);
 	REQUIRE(archived.has_value());
 
-	const auto result = db.set_archived(id, false, archived->version, /*actor_id=*/4);
+	const auto result = db.unarchive_task(id, archived->version, /*actor_id=*/4);
 	REQUIRE(result.has_value());
 	CHECK_FALSE(result->is_archived);
 
@@ -735,7 +735,7 @@ TEST_CASE("archiving against a stale version is refused and changes nothing")
 	REQUIRE(db.update_task(id, theirs, first.version, /*actor_id=*/2).has_value());
 
 	// We archive holding the version we were looking at before they wrote.
-	const auto result = db.set_archived(id, true, first.version, /*actor_id=*/1);
+	const auto result = db.archive_task(id, first.version, /*actor_id=*/1);
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error() == tasks::task_error::stale);
 
@@ -756,12 +756,12 @@ TEST_CASE("archiving an unknown id is not_found rather than a silent no-op")
 	temp_db        file{"tasks-archive-missing"};
 	tasks::task_db db{file.path()};
 
-	const auto result = db.set_archived(4242, true, /*expected_version=*/0, /*actor_id=*/1);
+	const auto result = db.archive_task(4242, /*expected_version=*/0, /*actor_id=*/1);
 	REQUIRE_FALSE(result.has_value());
 	CHECK(result.error() == tasks::task_error::not_found);
 }
 
-TEST_CASE("set_archived refuses inside a caller's own transaction, rather than run the guard unprotected")
+TEST_CASE("archive_task refuses inside a caller's own transaction, rather than run the guard unprotected")
 {
 	temp_db        file{"tasks-archive-nested"};
 	tasks::task_db db{file.path()};
@@ -776,7 +776,7 @@ TEST_CASE("set_archived refuses inside a caller's own transaction, rather than r
 		// has_value() checked first and separately, for the reason the
 		// update_task/move_task case above spells out: .error() on an
 		// engaged std::expected is UB.
-		const auto result = db.set_archived(id, true, loaded.version, 1);
+		const auto result = db.archive_task(id, loaded.version, 1);
 		REQUIRE_FALSE(result.has_value());
 		CHECK(result.error() == tasks::task_error::nested_transaction);
 	}
@@ -799,7 +799,7 @@ TEST_CASE("an archived task refuses a save, and writes nothing")
 	tasks::task_db db{file.path()};
 
 	const auto id       = db.create_task(minimal_task("Original"), 1);
-	const auto archived = db.set_archived(id, true, db.find_task(id).value().version, 1);
+	const auto archived = db.archive_task(id, db.find_task(id).value().version, 1);
 	REQUIRE(archived.has_value());
 
 	auto fields  = fields_from(*archived);
@@ -822,7 +822,7 @@ TEST_CASE("an archived task refuses a new comment")
 	tasks::task_db db{file.path()};
 
 	const auto id = db.create_task(minimal_task("Original"), 1);
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	CHECK(db.post_comment(id, /*author_id=*/1, "after the fact", {}) == 0);
 	CHECK(db.comments_for(id).empty());
@@ -838,7 +838,7 @@ TEST_CASE("an archived task refuses an edit or a delete of an existing comment")
 	REQUIRE(comment_id != 0);
 	const auto loaded = db.comments_for(id).front();
 
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	const auto edited = db.edit_comment(comment_id, "rewritten after", loaded.version, 1);
 	REQUIRE_FALSE(edited.has_value());
@@ -866,7 +866,7 @@ TEST_CASE("an archived task refuses an attachment, and refuses deleting one")
 	const auto existing   = db.add_attachment(id, 1, accepted, "a drawing");
 	REQUIRE(existing != 0);
 
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	accepted.display_name = "later.png";
 	CHECK(db.add_attachment(id, 1, accepted, "added after archiving") == 0);
@@ -883,15 +883,15 @@ TEST_CASE("an archived task refuses an attachment, and refuses deleting one")
 TEST_CASE("an archived task can still be unarchived")
 {
 	// Otherwise the freeze is permanent and the Archive button is a one-way
-	// door — set_archived is necessarily exempt from its own rule.
+	// door — the archive flag write is necessarily exempt from its own rule.
 	temp_db        file{"frozen-unarchive"};
 	tasks::task_db db{file.path()};
 
 	const auto id       = db.create_task(minimal_task("Original"), 1);
-	const auto archived = db.set_archived(id, true, db.find_task(id).value().version, 1);
+	const auto archived = db.archive_task(id, db.find_task(id).value().version, 1);
 	REQUIRE(archived.has_value());
 
-	const auto restored = db.set_archived(id, false, archived->version, 1);
+	const auto restored = db.unarchive_task(id, archived->version, 1);
 	REQUIRE(restored.has_value());
 	CHECK_FALSE(restored->is_archived);
 }
@@ -910,8 +910,112 @@ TEST_CASE("removing a user still purges their assignment from an archived task")
 	const auto id       = db.create_task(fields, 1);
 	REQUIRE(db.find_task(id).value().assignee_ids.size() == 1);
 
-	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
 
 	CHECK(db.purge_assignments_for_user(42) == 1);
 	CHECK(db.find_task(id).value().assignee_ids.empty());
+}
+
+// ── An archiving note and the archive are one atomic fact ─────────────────
+
+TEST_CASE("an archiving note is written with the archive, as one transaction")
+{
+	temp_db        file{"archive-note"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Retired jig"), 1);
+
+	const auto result = db.archive_task(id, db.find_task(id).value().version, /*actor_id=*/7,
+	                                    tasks::archive_note{"Superseded by the new jig.", {}});
+	REQUIRE(result.has_value());
+	CHECK(result->is_archived);
+
+	const auto comments = db.comments_for(id);
+	REQUIRE(comments.size() == 1);
+	CHECK(comments.front().body == "Superseded by the new jig.");
+	CHECK(comments.front().author_id == 7);
+}
+
+TEST_CASE("a stale archive with a note writes NEITHER the archive nor the note")
+{
+	// The whole reason the note moved inside the archive's transaction.
+	// Posting it separately first meant a refused archive left an
+	// explanation standing for something that never happened.
+	temp_db        file{"archive-note-stale"};
+	tasks::task_db db{file.path()};
+
+	const auto id    = db.create_task(minimal_task("Original"), 1);
+	const auto first = db.find_task(id).value();
+
+	// Someone else writes first.
+	auto theirs  = fields_from(first);
+	theirs.title = "Theirs";
+	REQUIRE(db.update_task(id, theirs, first.version, /*actor_id=*/2).has_value());
+
+	const auto result = db.archive_task(id, first.version, /*actor_id=*/1,
+	                                    tasks::archive_note{"Superseded by the new jig.", {}});
+	REQUIRE_FALSE(result.has_value());
+	CHECK(result.error() == tasks::task_error::stale);
+
+	CHECK_FALSE(db.find_task(id).value().is_archived);
+	// The note is gone with it — not left behind explaining an archive that
+	// did not happen.
+	CHECK(db.comments_for(id).empty());
+}
+
+TEST_CASE("a blank note archives the task and writes no comment")
+{
+	temp_db        file{"archive-note-blank"};
+	tasks::task_db db{file.path()};
+
+	const auto id     = db.create_task(minimal_task("Retired jig"), 1);
+	const auto result = db.archive_task(id, db.find_task(id).value().version, 1,
+	                                    tasks::archive_note{"   ", {}});
+	REQUIRE(result.has_value());
+	CHECK(result->is_archived);
+	CHECK(db.comments_for(id).empty());
+}
+
+TEST_CASE("a mention in an archiving note resolves and engages that member's watch")
+{
+	// The note is an ordinary comment, so everything a comment does it does
+	// — including pulling a mentioned member in. Their watch is engaged
+	// after the commit, on a task that is archived by then; watching an
+	// archived task is deliberately still allowed.
+	temp_db        file{"archive-note-mention"};
+	tasks::task_db db{file.path()};
+
+	const auto id = db.create_task(minimal_task("Retired jig"), 1);
+
+	const std::vector<tasks::roster_entry> roster{{42, "Dana Okonkwo"}};
+	const auto result = db.archive_task(id, db.find_task(id).value().version, /*actor_id=*/1,
+	                                    tasks::archive_note{"@Dana Okonkwo this is going away.", roster});
+	REQUIRE(result.has_value());
+
+	const auto comments = db.comments_for(id);
+	REQUIRE(comments.size() == 1);
+	const auto mentioned = db.mentioned_in(comments.front().id);
+	REQUIRE(mentioned.size() == 1);
+	CHECK(mentioned.front() == 42);
+	CHECK(db.watch_for(42, id).watching());
+}
+
+TEST_CASE("unarchiving takes no note parameter at all")
+{
+	// Not a runtime assertion — a compile-time one. unarchive_task has no
+	// note parameter to pass, so "unarchive with a note" is unrepresentable
+	// rather than documented-and-ignored. This case exists to pin the
+	// signature: if unarchive_task ever grows one, the reviewer has to
+	// delete this comment deliberately.
+	temp_db        file{"archive-note-unarchive"};
+	tasks::task_db db{file.path()};
+
+	const auto id       = db.create_task(minimal_task("Retired jig"), 1);
+	const auto archived = db.archive_task(id, db.find_task(id).value().version, 1, std::nullopt);
+	REQUIRE(archived.has_value());
+
+	const auto restored = db.unarchive_task(id, archived->version, 1);
+	REQUIRE(restored.has_value());
+	CHECK_FALSE(restored->is_archived);
+	CHECK(db.comments_for(id).empty());
 }

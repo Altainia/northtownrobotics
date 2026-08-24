@@ -58,7 +58,7 @@ TEST_CASE("archived tasks are excluded unless asked for")
 
 	const auto live     = db.create_task(minimal_task("Live"), 1);
 	const auto archived = db.create_task(minimal_task("Archived"), 1);
-	REQUIRE(db.set_archived(archived, true, db.find_task(archived).value().version, 1).has_value());
+	REQUIRE(db.archive_task(archived, db.find_task(archived).value().version, 1).has_value());
 
 	CHECK(db.list_tasks(/*include_archived=*/false).size() == 1);
 	CHECK(db.list_tasks(/*include_archived=*/false).front().id == live);
@@ -272,8 +272,8 @@ TEST_CASE("list_archived_tasks returns the archived rows and only those")
 	const auto live      = db.create_task(minimal_task("Live"), 1);
 	const auto first     = db.create_task(minimal_task("First archived"), 1);
 	const auto second    = db.create_task(minimal_task("Second archived"), 1);
-	REQUIRE(db.set_archived(first, true, db.find_task(first).value().version, 1).has_value());
-	REQUIRE(db.set_archived(second, true, db.find_task(second).value().version, 1).has_value());
+	REQUIRE(db.archive_task(first, db.find_task(first).value().version, 1).has_value());
+	REQUIRE(db.archive_task(second, db.find_task(second).value().version, 1).has_value());
 
 	const auto archived = db.list_archived_tasks();
 	REQUIRE(archived.size() == 2);
