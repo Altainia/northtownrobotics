@@ -5,6 +5,7 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include "tasks/archive_view.hpp"
 #include "tasks/board_view.hpp"
 #include "tasks/notifications_view.hpp"
 #include "tasks/permissions.hpp"
@@ -149,6 +150,19 @@ namespace tasks
 			// is all the gating this screen needs (tasks_screens' comment on
 			// requires_manage says the same: every board user has notifications).
 			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users);
+			return shell;
+		}
+
+		if(info != nullptr && info->id == screen::archive)
+		{
+			auto shell = std::make_unique<tasks_shell>(screen::archive, "Archive", perms.manage_settings, unread);
+			// No permissions or capabilities to pass through, exactly as the
+			// timeline and notifications screens above: the route-level
+			// use_task_board check this function's caller already applies is
+			// all the gating this screen needs (requires_manage is false in
+			// tasks_screens — see its comment there), and the screen carries
+			// no write controls for a permission to govern.
+			shell->body()->addNew<archive_view>(ctx.tasks_store, ctx.users);
 			return shell;
 		}
 

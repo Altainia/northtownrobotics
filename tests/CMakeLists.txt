@@ -1149,7 +1149,7 @@ catch_discover_tests(test_notification_badge)
 # actually exercised.
 add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/tasks_shell.cpp
-  # tasks_shell.cpp routes into all four screens; linking one without the
+  # tasks_shell.cpp routes into all five screens; linking one without the
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
@@ -1159,6 +1159,8 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   # Task 10: the fourth screen, /tasks/notifications.
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
+  # The fifth screen, /tasks/archive.
+  ${CMAKE_SOURCE_DIR}/src/tasks/archive_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
@@ -1222,3 +1224,27 @@ target_include_directories(test_attachment_resource PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_attachment_resource PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_attachment_resource)
+
+# test_archive_view — the /tasks/archive screen: the archived rows and only
+# those, the empty-state sentence (rather than a <ul> a screen reader
+# announces as "list, 0 items"), each row's real <a> anchor to /tasks/<id>
+# carrying the task title as its own text, and the assignee names.
+#
+# auth/user_db.cpp and auth/password_rules.cpp (plus OpenSSL::Crypto) are
+# linked for the reason test_notifications_view's stanza gives: archive_view
+# takes an auth::user_db& to resolve an assignee id to a display name (and to
+# "a removed member" when it does not resolve), and without a REAL user_db
+# behind it that branch is never actually exercised.
+add_executable(test_archive_view test_archive_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/archive_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_archive_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_archive_view PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_archive_view)

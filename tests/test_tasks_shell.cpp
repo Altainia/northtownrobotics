@@ -208,3 +208,45 @@ TEST_CASE("the sub-nav includes Settings for a viewer who holds manage_tasks")
 	REQUIRE(widget != nullptr);
 	CHECK(render(*widget).find("Settings") != std::string::npos);
 }
+
+TEST_CASE("the archive screen resolves at /tasks/archive and renders its empty state")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-archive"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	// A student, deliberately: archiving is a coach's write, reading the
+	// archive is not. Note what this does NOT pin — render_tasks_screen
+	// gates the settings screen with its own explicit check rather than off
+	// requires_manage, so this case still resolves even if that flag were
+	// flipped. The flag itself (which is what the shell's sub-nav filters
+	// on) is pinned in test_tasks_routing.cpp; confirmed by mutation.
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/archive", fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("No tasks have been archived.") != std::string::npos);
+}
+
+TEST_CASE("the archive screen lists what has been archived")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-archive-populated"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Retired jig";
+	fields.status = tasks::status::todo;
+	const auto id = fx.tasks_store.create_task(fields, 1);
+	REQUIRE(fx.tasks_store.set_archived(id, true, fx.tasks_store.find_task(id).value().version, 1).has_value());
+
+	const auto widget = tasks::render_tasks_screen("/tasks/archive", fx.context());
+	REQUIRE(widget != nullptr);
+	CHECK(render(*widget).find("Retired jig") != std::string::npos);
+}

@@ -14,6 +14,7 @@ namespace tasks
 		board,
 		timeline,
 		notifications,
+		archive,
 		settings,
 	};
 
@@ -29,7 +30,7 @@ namespace tasks
 		bool             requires_manage;
 	};
 
-	inline constexpr std::array<screen_info, 4> tasks_screens{{
+	inline constexpr std::array<screen_info, 5> tasks_screens{{
 	  {screen::board, "/tasks", "Board", false},
 	  {screen::timeline, "/tasks/timeline", "Timeline", false},
 	  // requires_manage is false: every board user has notifications. The
@@ -37,6 +38,13 @@ namespace tasks
 	  // tasks_shell.cpp, because a bare numeric badge says nothing to a
 	  // screen reader.
 	  {screen::notifications, "/tasks/notifications", "Notifications", false},
+	  // requires_manage is false: archiving is a coach's write, but LOOKING
+	  // at what was archived is not. A member who watched a card vanish from
+	  // the board needs somewhere to find it, exactly as the timeline and the
+	  // per-field history are already visible to everyone. The screen carries
+	  // no write controls at all — the Archive/Unarchive button lives on the
+	  // editor, gated on archive_tasks.
+	  {screen::archive, "/tasks/archive", "Archive", false},
 	  {screen::settings, "/tasks/settings", "Settings", true},
 	}};
 

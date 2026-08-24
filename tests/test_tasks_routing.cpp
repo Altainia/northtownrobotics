@@ -16,8 +16,23 @@ TEST_CASE("named screens resolve exactly")
 	REQUIRE(tasks::find_screen("/tasks/notifications") != nullptr);
 	CHECK(tasks::find_screen("/tasks/notifications")->id == tasks::screen::notifications);
 
+	REQUIRE(tasks::find_screen("/tasks/archive") != nullptr);
+	CHECK(tasks::find_screen("/tasks/archive")->id == tasks::screen::archive);
+
 	REQUIRE(tasks::find_screen("/tasks/settings") != nullptr);
 	CHECK(tasks::find_screen("/tasks/settings")->id == tasks::screen::settings);
+}
+
+TEST_CASE("the archive is reachable by every board user, unlike settings")
+{
+	// requires_manage is what the shell filters its sub-nav on, and what
+	// render_tasks_screen gates the route on. A member who watched a task
+	// vanish from the board needs somewhere to find it; only Settings stays
+	// coach-only.
+	REQUIRE(tasks::find_screen("/tasks/archive") != nullptr);
+	CHECK_FALSE(tasks::find_screen("/tasks/archive")->requires_manage);
+	REQUIRE(tasks::find_screen("/tasks/settings") != nullptr);
+	CHECK(tasks::find_screen("/tasks/settings")->requires_manage);
 }
 
 TEST_CASE("a task id is not a named screen")
@@ -41,6 +56,7 @@ TEST_CASE("a non-numeric or malformed segment is not a task id")
 	// A named screen resolves before the numeric id; the non-numeric
 	// segment must still be rejected, not coerced.
 	CHECK(tasks::task_id_from_path("/tasks/notifications") == 0);
+	CHECK(tasks::task_id_from_path("/tasks/archive") == 0);
 	CHECK(tasks::task_id_from_path("/tasks/42x") == 0);
 	CHECK(tasks::task_id_from_path("/tasks/-1") == 0);
 	CHECK(tasks::task_id_from_path("/tasks/0") == 0);
