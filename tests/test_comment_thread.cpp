@@ -18,6 +18,7 @@
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "png_fixtures.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/comment_thread.hpp"
 #include "tasks_test_fixture.hpp"
@@ -58,6 +59,22 @@ namespace
 			pos += needle.size();
 		}
 		return count;
+	}
+
+	// The smallest CRC-correct PNG, built from png_fixtures.hpp's shared
+	// builder — matches test_attachment_guard.cpp's own valid_png_with_exif,
+	// minus the eXIf chunk this file has no use for. Needed here (rather
+	// than a plain string of fake bytes) because accept_attachment sniffs by
+	// magic bytes, not by filename: the upload-form tests that must exercise
+	// a REAL image (as opposed to seeding a row directly through
+	// task_db::add_attachment) need bytes that actually pass that sniff.
+	std::string valid_png()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
 	}
 
 	std::string render(Wt::WWidget& widget)
@@ -799,6 +816,46 @@ TEST_CASE("the upload form does not require alt text to submit", "[comment_threa
 	std::stringstream contents;
 	contents << written.rdbuf();
 	CHECK(contents.str() == "Torque to 4 in-lb.");
+}
+
+TEST_CASE("whitespace-only alt text is treated as absent, and renders alt=\"\"",
+          "[comment_thread][attachment][a11y]")
+{
+	// A present-but-blank attribute (alt="   ") does not trip axe's
+	// image-alt rule, but it is not the honest alt="" marker this
+	// project's rule describes, and a screen reader announces nothing
+	// useful from it. The trim happens at the write path (store_attachment),
+	// so this drives the real upload path rather than seeding the row
+	// directly through task_db.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-attachment-whitespace-alt"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	temp_media_dir media{"whitespace-alt"};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db, task_id,
+	                             tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                             auth::capabilities_for(auth::role::student), author->user_id, users, media.path()};
+
+	const auto error = thread.upload_attachment_for_test("chassis-bracket-v3.png", valid_png(), "   \t  ");
+	CHECK(error.empty());
+
+	const auto attachments = db.attachments_for(task_id);
+	REQUIRE(attachments.size() == 1);
+	// Stored as the true empty string, not the whitespace the uploader typed.
+	CHECK(attachments.front().alt_text.empty());
+
+	const auto html = render(thread);
+	CHECK(html.find("alt=\"\"") != std::string::npos);
+	// Never the whitespace itself, present or otherwise.
+	CHECK(html.find("alt=\"   ") == std::string::npos);
+	CHECK(html.find("alt=\" ") == std::string::npos);
 }
 
 TEST_CASE("a refused upload explains which rule it broke", "[comment_thread][attachment]")

@@ -1,6 +1,7 @@
 #include "comment_thread.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
@@ -18,6 +19,29 @@ namespace tasks
 {
 	namespace
 	{
+		// Leading and trailing whitespace off alt text before it is ever
+		// stored. Whitespace-only alt text (a stray space, a pasted tab) is
+		// a PRESENT attribute either way — image-alt does not flag it — but
+		// it is not the honest alt="" this project's rule describes, and a
+		// screen reader announces nothing useful from it. Trimming at the
+		// write path, not merely at render time, means every future read
+		// (the thread, and any other future consumer of attachment_entry)
+		// sees the true empty string rather than each having to re-derive
+		// "blank" for itself. Mirrors admin::trim's own reasoning
+		// (editor_widgets.hpp) without the cross-module include: this is a
+		// handful of lines, duplicated rather than reached for across a
+		// tasks/admin boundary neither module otherwise crosses.
+		std::string trim(const std::string& text)
+		{
+			const auto first = text.find_first_not_of(" \t\r\n");
+			if(first == std::string::npos)
+			{
+				return {};
+			}
+			const auto last = text.find_last_not_of(" \t\r\n");
+			return text.substr(first, last - first + 1);
+		}
+
 		// "N bytes" under 1 KB, otherwise one decimal place — attachments
 		// are capped at 8 MB (attachment_guard::max_attachment_bytes), so KB
 		// and MB cover every real case; bytes stays reachable for small
@@ -351,8 +375,39 @@ namespace tasks
 
 	void comment_thread::build_attachment_form()
 	{
+		// Deliberately NOT setHtmlTagName("form") — unlike build_post_form()
+		// just below, which safely is one. WFileUpload itself renders its
+		// OWN <form> wrapper in ajax mode (the element the hidden upload
+		// iframe targets — see WFileUpload.C's createDomElement), so an
+		// outer <form> here would nest one <form> inside another, which
+		// HTML5's parsing algorithm treats as a parse error: a second
+		// <form> start tag while a form element pointer is already open is
+		// DROPPED outright, not merely de-duplicated — its children still
+		// parse, but the tag carrying WFileUpload's own id never becomes a
+		// real element at all. That is invisible on this widget's FIRST
+		// ever page load, because WFileUpload renders PLAIN (no <form>, no
+		// iframe) until env.ajax() is true, and the ajax UPGRADE that
+		// follows swaps its markup in via incremental DOM calls
+		// (createElement/appendChild), which the "no nested <form>" rule
+		// never governs — that rule is the HTML PARSER's, not the DOM
+		// API's. It breaks the moment this widget is instead constructed
+		// FRESH while already ajax-active and inserted via one bulk
+		// innerHTML string, which is exactly what happens on every
+		// internal-path navigation to a task (creating one, or opening an
+		// existing one from the board) — the ordinary way this page is
+		// reached, not an edge case. Confirmed directly: with the outer
+		// <form>, every such navigation threw a client-side "Cannot set
+		// properties of null (setting 'wtResize')" — WFileUpload's own
+		// constructor-time resize hookup, targeting an id that the parser
+		// had silently discarded — which aborted that response's script
+		// before it could apply later effects, including this editor's own
+		// "Saved." status text. media_editor.cpp's build_upload_section()
+		// was never at risk of this: its form_host is a plain
+		// WContainerWidget, never tagged "form", and /admin/media is always
+		// reached via a full page load in this project's own e2e coverage
+		// (gotoSettled, never a clicked internal link) — the ajax-active
+		// bulk-insert path this bug needs never runs there.
 		auto* const form = addNew<Wt::WContainerWidget>();
-		form->setHtmlTagName("form");
 		form->setStyleClass("attachment-form");
 
 		m_attachment_error = add_error_summary(form, "attachment-error");
@@ -374,6 +429,61 @@ namespace tasks
 		file_group->addNew<Wt::WText>("File");
 		m_attachment_upload = file_group->addNew<Wt::WFileUpload>();
 		m_attachment_upload->setId("attachment-file");
+
+		// The accessibility exception to this project's "no custom
+		// JavaScript" rule — NOT a feature that depends on JavaScript to
+		// work (canUpload()/upload() below still degrade to a plain
+		// full-page form submit with none). Mirrors media_editor.cpp's
+		// build_upload_section(), verbatim in mechanism, for the IDENTICAL
+		// widget: under Ajax, WFileUpload wraps a hidden <iframe> that
+		// receives the multipart upload's response (built entirely inside
+		// the Wt library — see WFileUpload.C's createDomElement), and Wt
+		// exposes no signal for "this widget's Ajax markup just landed," so
+		// a one-shot query at construction time runs before the upgrade has
+		// swapped the iframe in at all. The MutationObserver below watches
+		// file_group — the stable <label> wrapper one level up that the
+		// upgrade only ever mutates a CHILD of, never replaces itself — and
+		// re-queries by id inside patch() rather than trusting a cached
+		// reference, for the same reason media_editor.cpp's comment gives
+		// in full.
+		//
+		// NOT the fix for the "Cannot set properties of null (setting
+		// 'wtResize')" crash e2e/specs/tasks.spec.ts's populated-board
+		// fixture hit on every internal-path navigation to a task — that
+		// was a SEPARATE defect (an illegal nested <form>; see
+		// build_attachment_form's own opening comment) and is fixed there.
+		//
+		// Kept as a deliberate judgment call, not a proven requirement:
+		// tested WITHOUT this patch (nested-<form> fix alone) and
+		// e2e/specs/tasks.spec.ts's task-editor axe scan passed regardless
+		// — unlike media_editor.cpp's own history with this identical
+		// widget. The likely reason is Wt's own default stylesheet
+		// (WApplication.C: "iframe.Wt-resource { width: 0px; height: 0px;
+		// border: 0px; }"), which axe-core's visibility check most likely
+		// excludes from scanning entirely, sidestepping frame-title here
+		// regardless of whether it is named. That is an explanation for why
+		// the AUTOMATED gate is silent, not a reason to believe every real
+		// screen reader treats a zero-size, unnamed, still-focusable iframe
+		// the same way axe's headless Chrome does — so the patch stays, at
+		// the cost this project's "no custom JavaScript" rule accepts for
+		// exactly this class of fix, matching media_editor.cpp's own
+		// precedent for the identical widget.
+		Wt::WApplication::instance()->doJavaScript(
+		  "(function(){"
+		  "var container=" + file_group->jsRef() + ";"
+		  "if(!container)return;"
+		  "var patch=function(){"
+		  "var e=document.getElementById('" + m_attachment_upload->id() + "');"
+		  "var f=e&&e.querySelector&&e.querySelector('iframe');"
+		  "if(!f)return false;"
+		  "f.setAttribute('aria-hidden','true');"
+		  "f.setAttribute('tabindex','-1');"
+		  "return true;"
+		  "};"
+		  "if(patch())return;"
+		  "var obs=new MutationObserver(function(){if(patch())obs.disconnect();});"
+		  "obs.observe(container,{childList:true,subtree:true});"
+		  "})();");
 
 		auto* const submit = form->addNew<Wt::WPushButton>("Add attachment");
 		submit->setId("attachment-submit");
@@ -435,7 +545,11 @@ namespace tasks
 			return attachment_error_message(accepted.error());
 		}
 
-		const auto id = m_db.add_attachment(m_task_id, m_viewer_id, *accepted, alt_text);
+		// Whitespace-only alt text is trimmed to "" HERE, at the write
+		// path — see this file's trim() for why: a present-but-blank
+		// attribute is not the honest alt="" this project's rule
+		// describes, and never should have been stored as anything else.
+		const auto id = m_db.add_attachment(m_task_id, m_viewer_id, *accepted, trim(alt_text));
 		if(id == 0)
 		{
 			// The task no longer exists — cannot happen through this
