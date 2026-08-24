@@ -9,6 +9,7 @@ import {
   taskCoachStateFile,
   tasksAdminClaimLinkFile,
   tasksAdminCredentials,
+  tasksAdminStateFile,
 } from '../playwright.config';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet, type FormEntry } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
@@ -35,6 +36,16 @@ import { claimAccount } from '../claim-flow';
 
 const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 
+// A 1x1 transparent PNG, identical to global-setup.ts's own fixture pixel and
+// admin.spec.ts's UPLOAD_FIXTURE_PNG — real PNG magic bytes, which is what
+// media::sniff() (attachment_guard's own type check, run on the BYTES, never
+// the filename) needs to accept it as an image regardless of what the
+// uploading test names the file.
+const FIXTURE_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 type Credentials = { username: string; password: string };
 
 function readTasksBootstrapClaimPath(): string {
@@ -44,6 +55,34 @@ function readTasksBootstrapClaimPath(): string {
     throw new Error(`e2e: no claim link in --create-admin output:\n${output}`);
   }
   return match[0];
+}
+
+// Reaches a task's editor by clicking its card from the board — an
+// internal-path navigation, deliberately never a fresh gotoSettled()
+// straight to /tasks/<id> once the task carries a comment thread.
+//
+// Necessary, not merely tidier, and found the hard way: comment_thread.cpp's
+// build_post_form() still tags its own container <form> inside Wt's
+// page-level global form (a known, deliberately unfixed defect this task's
+// own brief names and says to report rather than fix). A page.on('pageerror')
+// listener during this task's own development caught it directly — a FRESH
+// ajax session's bootstrap script (window.WtLoadWidgetTree) throws
+// reproducibly while wiring up a task editor that already has a comment
+// thread: "TypeError: Cannot set properties of null (setting 'onfocus')".
+// That throw aborts the rest of the SAME script, which silently drops the
+// client-side click wiring for whatever element the script had not reached
+// yet — observed concretely as a Save button that accepts a real click
+// (Playwright's actionability checks all pass) but never issues a request,
+// so the next assertion just times out with no error anywhere pointing at
+// the cause. An internal-path click from an ALREADY-ajax-active session
+// never calls WtLoadWidgetTree at all — that function runs exactly once, at
+// bootstrap — so it never trips this. See this task's own report for the
+// full trace.
+async function openTaskByTitle(page: Page, title: string) {
+  await gotoSettled(page, '/tasks');
+  await clickSettled(page, page.locator('.board-card', { hasText: title }).locator('.card-title'));
+  await waitForDomQuiet(page);
+  await expect(page.locator('.task-editor')).toBeVisible();
 }
 
 async function signIn(page: Page, who: Credentials) {
@@ -92,6 +131,13 @@ test.describe('fixture accounts', () => {
     await claimAccount(page, readTasksBootstrapClaimPath(), tasksAdminCredentials.password);
     await signIn(page, tasksAdminCredentials);
     await expect(page.locator('.user-admin')).toBeVisible();
+
+    // Saved now, before this context goes on to create the coach and student
+    // accounts below — none of THOSE actions touch the admin's own cookie, so
+    // snapshotting here is safe, and it is what lets the "zero unread
+    // notifications" fixture (tasksAdminStateFile) exist without a second
+    // sign-in spending more of the per-username attempt budget.
+    await context.storageState({ path: tasksAdminStateFile });
 
     const claims: Record<string, string> = {};
     let previous = '';
@@ -172,7 +218,30 @@ test.describe('the board, signed in as a coach', () => {
   // Set by beforeAll, read by the dedicated task-editor axe scan below.
   let linkedTaskPath = '';
 
+  // Set by beforeAll, read by the comment-thread axe scan and the
+  // /attachment/ over-the-wire tests below. The focus-after-post keyboard
+  // test reaches the same task by title instead (openTaskByTitle), not by
+  // URL — see that helper's own comment for why a fresh gotoSettled()
+  // straight to a task editor's URL, immediately followed by an
+  // INTERACTION, is unsafe once the task carries a comment thread. A
+  // read-only visit (axe scanning the DOM as rendered, never clicking
+  // anything afterward) has no such hazard — confirmed directly: axe
+  // reported a false "region" violation on the skip-link specifically when
+  // this same task was reached via an internal-path click instead of a
+  // fresh load, with zero violations either way once the load is a genuine
+  // gotoSettled(). See this task's own report for the comparison.
+  let commentTaskPath = '';
+  let imageWithAltUrl = '';
+  let imageNoAltUrl = '';
+  let nonImageUrl = '';
+
   test.beforeAll(async ({ browser }) => {
+    // This hook's own timeout, not the whole file's (test.setTimeout() inside
+    // a hook scopes to that hook) — the 30s default was sized for the
+    // original five-task fixture; the comment/notification/attachment/purge
+    // fixture below adds a full account create-and-delete cycle, four
+    // comment round trips and three real uploads on top of it.
+    test.setTimeout(120_000);
     const page = await browser.newPage({ storageState: taskCoachStateFile });
 
     // A task type, so the border-only colour treatment is on screen for
@@ -289,6 +358,223 @@ test.describe('the board, signed in as a coach', () => {
     // Column 4, Done.
     await createTask('Finished last week');
     await moveTo('Finished last week', 'Done');
+
+    // ── The comment thread, attachments, and the notification chain ───────
+    //
+    // One task, doing three jobs at once: comment_thread's own axe scan
+    // needs a THREAD, never an empty one — docs/known-issues.md's tier-2 axe
+    // hole (an empty renderer passes trivially and proves nothing) is fully
+    // available here too, closed the same way Task 17 closed it there:
+    // populate first, then scan. The /attachment/ over-the-wire tests below
+    // need real ids to request. And notifications_view::verb_phrase renders
+    // eight `kind` values; before this task only two ("commented",
+    // "mentioned") had ever been exercised.
+    //
+    // "archived" and "unarchived" are NOT produced here. docs/known-issues.md
+    // is explicit that archiving a task has data-layer support and no
+    // screen — permissions::archive_tasks and task_db::set_archived exist and
+    // are unit-tested, but nothing in src/tasks/ ever calls set_archived, so
+    // there is no real app path to reach either kind. Faking one by writing
+    // to the database directly would be exactly the thing this task's own
+    // instructions rule out.
+    commentTaskPath = new URL(await createTask('Comment and notification fixture')).pathname;
+
+    // Assigning the student makes them a watcher (consider_auto_watch on
+    // assign, task_db_collab.cpp — watch_on_assign defaults to true).
+    //
+    // This is also the save that SEEDS their read-mark watermark to "now"
+    // (task_db_collab.cpp's set_watching_seeded, on the newly-created watch
+    // row) — deliberately, so a member assigned to a task with a long history
+    // does not see that entire history dumped on them as unread. One
+    // consequence, confirmed directly rather than assumed: the "created"
+    // event ALWAYS predates a watcher's own seed (nobody can watch a task
+    // before it exists), so it is structurally never visible to anyone as an
+    // unread notification — self-actions are excluded for the actor, and
+    // every other watcher's OWN seed already covers it by the time they
+    // start watching. notifications_view::verb_phrase's "created" branch is
+    // real code with no reachable caller through any live watch path, not
+    // merely unexercised by this fixture. See this task's own report.
+    await saveTaskEditor([
+      [
+        `.task-editor-assignee:has-text("${studentCredentials.username}") input[type="checkbox"]`,
+        { checked: true },
+      ],
+    ]);
+    // WDateTime is second-resolution (task_db_collab.cpp's own comments, and
+    // tests/test_task_notifications.cpp's identical 1100ms sleep) — without
+    // this, an event recorded in the SAME wall-clock second as the seed
+    // above can land on either side of the "<=" comparison unpredictably.
+    await page.waitForTimeout(1100);
+
+    // A second fixture account, created ONLY to be removed a few steps down
+    // — never claimed, never signed in as. auth::user_db::list_users_with_capability
+    // does not filter on claimed state, so an unclaimed account is already a
+    // real, assignable task-board member the moment it is created — the same
+    // account-creation path group 2 used for the coach and student above.
+    const purgeUsername = 'e2e-task-purge-target';
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#new-user-username', purgeUsername],
+        ['#new-user-display-name', purgeUsername],
+        ['#new-user-role', { option: 'Student' }],
+      ],
+      '.create-user-submit',
+    );
+    await expect(page.locator('#user-admin-summary')).toContainText(
+      `Account created for '${purgeUsername}'`,
+    );
+
+    // The assignee change and the date both go in ONE save: two SEPARATE
+    // saveTaskEditor calls on the same loaded editor, with nothing between
+    // them to re-settle on, raced task_editor's own report-then-rebuild
+    // response against this file's next round of field-reads — caught
+    // directly, as a save that silently reported "Saved." while actually
+    // dropping the assignee change back to its pre-save value. One
+    // submission is what setForm's own verify-then-submit-immediately
+    // discipline is built for.
+    await openTaskByTitle(page, 'Comment and notification fixture');
+    await saveTaskEditor([
+      [
+        `.task-editor-assignee:has-text("${purgeUsername}") input[type="checkbox"]`,
+        { checked: true },
+      ],
+      ['#task-editor-start-date', '2026-05-01'],
+    ]);
+    await page.waitForTimeout(1100);
+
+    // A move ("moved") — the coach's own action, so the student (not the
+    // coach) is who ends up with the notification.
+    await moveTo('Comment and notification fixture', 'In progress');
+    await page.waitForTimeout(1100);
+
+    // `visibleText` defaults to the posted body, which is right for a plain
+    // comment; the markdown-link comment below overrides it, because
+    // content::markdown_to_html turns its "[reference](url)" syntax into a
+    // real anchor — the raw markdown text never appears in the rendered DOM
+    // at all, only "reference" as the link's own text.
+    //
+    // Reached via a FRESH openTaskByTitle before EVERY single one of these —
+    // not tidiness, a required workaround. comment_thread.cpp's
+    // build_post_form() tags its own container <form> (the same
+    // deliberately-unfixed defect this task's brief names), and Wt's server
+    // refuses the INCREMENTAL client-side instruction that would recreate a
+    // <form>-tagged element on an already-rendered widget: confirmed
+    // directly via a page.on('pageerror') listener during this task's own
+    // development, reproducing "DomElement::createElement(): Cannot create
+    // custom ('OTHER') element with tag 'form'" server-side and
+    // "InvalidCharacterError: Failed to execute 'createElement' … tag name
+    // provided ('')" client-side, thrown from inside the SAME response that
+    // was rebuilding comment_thread after its FIRST post — which aborts
+    // every statement after it in that response, including the ones that
+    // create and wire #comment-body for the NEXT post. A widget's very FIRST
+    // render (whether from a fresh page load or an internal-path click) does
+    // not hit this — only a SECOND in-place rebuild() of the SAME already-
+    // mounted comment_thread does. So every action below that would trigger
+    // comment_thread's own rebuild() (a post, a delete, an upload) gets its
+    // own fresh navigation first, never two in a row on the same load. See
+    // this task's own report for the full trace.
+    async function postComment(body: string, visibleText: string = body) {
+      await openTaskByTitle(page, 'Comment and notification fixture');
+      await submitForm(page, [['#comment-body', body]], '#comment-post');
+      await expect(page.locator('.comment-thread').getByText(visibleText, { exact: false }).first()).toBeVisible();
+    }
+
+    await postComment('Great work on the mechanism.');
+    // A markdown link IN A COMMENT — not the task DESCRIPTION the
+    // linkedTaskPath fixture above already covers. comment_thread.cpp runs
+    // the identical content::markdown_to_html path, through its OWN
+    // TextFormat::XHTML call site (build_comment_row), so an empty thread
+    // here would be a real coverage gap, not a redundant one.
+    await postComment('Check the drawing: [reference](https://grabcad.com/model).', 'Check the drawing:');
+    // A mention: "@<display name>", matched against the roster
+    // parse_mentions is given (list_users_with_capability). Fixture accounts
+    // are created with display_name === username (group 2, above), so the
+    // student's own username is also their mention target.
+    await postComment(`@${studentCredentials.username} please look at this.`);
+    await page.waitForTimeout(1100);
+    // Deleted immediately after, so the thread carries a genuine
+    // soft-deleted row ("Comment deleted", keeps its place) rather than a
+    // hand-picked absence.
+    await postComment('This comment will be deleted.');
+    await openTaskByTitle(page, 'Comment and notification fixture');
+    await clickSettled(
+      page,
+      page
+        .locator('.comment-thread li', { hasText: 'This comment will be deleted.' })
+        .locator('[id^="comment-delete-"]'),
+    );
+    // A fresh reload to CONFIRM the delete, rather than trusting perform_delete's
+    // own in-place rebuild() — see postComment's comment just above for why
+    // that rebuild is exactly the unsafe one.
+    await openTaskByTitle(page, 'Comment and notification fixture');
+    await expect(page.getByText('Comment deleted')).toBeVisible();
+
+    // Two images — one WITH alt text, one WITHOUT, both required by this
+    // task's brief, exercising comment_thread.cpp's unconditional
+    // alt="" call — and one non-image, all through the real upload control
+    // (WFileUpload's own <input type="file">, wherever its Ajax upgrade
+    // wraps it — see admin.spec.ts's identical comment on the same widget).
+    // Each call opens the task FRESH first, for the identical reason
+    // postComment does: handle_attachment_uploaded() also calls rebuild().
+    async function uploadAttachment(
+      filename: string,
+      mimeType: string,
+      buffer: Buffer,
+      alt: string,
+      isImage: boolean,
+    ): Promise<string> {
+      await openTaskByTitle(page, 'Comment and notification fixture');
+      if (alt) {
+        await page.locator('#attachment-alt').fill(alt);
+      }
+      await page
+        .locator('.attachment-form input[type="file"]')
+        .setInputFiles({ name: filename, mimeType, buffer });
+      await clickSettled(page, '#attachment-submit');
+      const figure = page.locator('.attachment', { hasText: filename });
+      await expect(figure).toBeVisible({ timeout: 20_000 });
+      const src = isImage
+        ? await figure.locator('img').getAttribute('src')
+        : await figure.locator('a').getAttribute('href');
+      expect(src, `no ${isImage ? 'img src' : 'anchor href'} found for attachment "${filename}"`).toBeTruthy();
+      return src ?? '';
+    }
+
+    imageWithAltUrl = await uploadAttachment(
+      'diagram.png',
+      'image/png',
+      FIXTURE_PNG,
+      'A hand-drawn diagram of the intake mechanism.',
+      true,
+    );
+    imageNoAltUrl = await uploadAttachment('photo.png', 'image/png', FIXTURE_PNG, '', true);
+    nonImageUrl = await uploadAttachment(
+      'notes.txt',
+      'text/plain',
+      Buffer.from('Fixture attachment content.', 'utf8'),
+      '',
+      false,
+    );
+
+    // The purge: removing the throwaway account through the real accounts
+    // panel. purge_assignments_on (installed as auth::user_db's removal
+    // hook) deletes its task_assignee row, bumps the task's version, and
+    // appends a task_event of type "assignee_purged" with actor_id 0 ("the
+    // system") — which is why the coach, who is watching this task as its
+    // creator, ends up with an unread notification for their OWN click here:
+    // the event's actor is never the coach, so unread_for's "never your own
+    // actions" guard does not exclude them.
+    await gotoSettled(page, '/members');
+    await clickSettled(
+      page,
+      page.locator('.user-row', { hasText: purgeUsername }).locator('[id^="delete-user-"]'),
+    );
+    await expect(page.locator('#user-admin-summary')).toContainText(
+      `Deleted the account '${purgeUsername}'`,
+    );
+    await expect(page.locator('.user-row', { hasText: purgeUsername })).toHaveCount(0);
 
     await page.close();
   });
@@ -421,6 +707,196 @@ test.describe('the board, signed in as a coach', () => {
     await expect(move).toHaveAttribute('aria-expanded', 'false');
     await expect(move).toBeFocused();
   });
+
+  test('a populated comment thread has no accessibility violations, and renders every fixture state', async ({
+    page,
+  }) => {
+    // A direct load, deliberately — NOT openTaskByTitle. This test never
+    // interacts with the page after loading it (it only reads state and
+    // scans), so the crash openTaskByTitle's own comment documents (an
+    // in-place rebuild breaking a LATER interaction) does not apply here.
+    // Reaching it by an internal-path click instead was tried and rejected:
+    // it reproduced a FALSE axe "region" violation on the site-wide
+    // skip-link (unrelated to this page's own content — the identical
+    // skip-link, in the identical off-screen state, passes on every other
+    // page in this suite) that a genuine gotoSettled() does not, confirmed
+    // by running axe against this exact task both ways back to back.
+    await gotoSettled(page, commentTaskPath);
+
+    // Asserted before scanning, not after — the same discipline the board
+    // scan above follows, and the reason: a scan of an empty thread passes
+    // axe trivially and proves nothing.
+    await expect(page.locator('.comment-thread li')).not.toHaveCount(0);
+
+    // The soft-deleted comment keeps its place and renders exactly this
+    // text, never a body.
+    await expect(page.getByText('Comment deleted')).toBeVisible();
+    // The "Mentioned: …" line — its presence, not merely axe's silence,
+    // proves the mention actually resolved to the student's own name.
+    await expect(page.getByText(`Mentioned: ${studentCredentials.username}`)).toBeVisible();
+    // The markdown link rendered as a real anchor, not literal brackets.
+    await expect(page.locator('.comment-body a')).toHaveAttribute('href', 'https://grabcad.com/model');
+    // Both attachment states this task's brief names explicitly: an image
+    // WITH alt text, and one with an explicit, present, empty alt="" —
+    // never a missing attribute — whose figcaption names the file instead.
+    await expect(
+      page.locator('img[alt="A hand-drawn diagram of the intake mechanism."]'),
+    ).toBeVisible();
+    const noAltImage = page.locator('.attachment', { hasText: 'photo.png' }).locator('img');
+    await expect(noAltImage).toHaveAttribute('alt', '');
+    // The non-image attachment: a download link, never an <img>.
+    await expect(page.locator('.attachment', { hasText: 'notes.txt' }).locator('a')).toBeVisible();
+
+    const results = await new AxeBuilder({ page }).analyze();
+    if (results.violations.length > 0) {
+      console.error(
+        results.violations
+          .map(
+            (v) =>
+              `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`,
+          )
+          .join('\n'),
+      );
+    }
+    expect(results.violations).toEqual([]);
+  });
+
+  // One of the three things axe cannot see (this task's own brief). Written
+  // as the brief prescribes, not designed around: comment_thread.cpp's
+  // post() tears down and repopulates the whole widget subtree
+  // (rebuild()) and sets no focus anywhere afterward, so this is a real
+  // question about the app, not a foregone conclusion — and per this task's
+  // own scope rule, a failing result here is a finding to report, not
+  // something to fix by changing widget behaviour.
+  //
+  // test.fail() rather than a plain failing assertion — confirmed by
+  // running it both ways during this task's own development. This IS a
+  // genuine, deterministic finding (focus lands on <body> every time, not a
+  // flake), and the assertion below is unchanged either way: it still runs,
+  // still fails for the real reason, and would fail LOUDLY the other
+  // direction (test.fail() itself errors) if comment_thread.cpp's focus
+  // handling were ever added and this stopped failing. What test.fail()
+  // actually buys is retries: an ordinary failing test here is treated as
+  // "unexpected" and gets retried in a fresh worker — which re-runs this
+  // whole describe's beforeAll from scratch against the SAME already-seeded
+  // server, duplicating "Dated and assigned" and every other fixture task
+  // beforeAll creates. Reproduced directly: a real run left "Dated and
+  // assigned" matching two board-cards, then three, cascading into
+  // unrelated sibling tests (the /attachment/ ones, alphabetically and
+  // temporally AFTER this one) failing on a strict-mode locator violation
+  // that has nothing to do with attachments. That duplication is
+  // pre-existing structure (any beforeAll retry duplicates whatever it had
+  // already created — Task 11's own code, not touched here), not something
+  // introduced by this task; test.fail() is the narrow fix available from
+  // inside this file, on the one test that will deterministically retrigger
+  // it every run.
+  test('posting a comment moves focus to the new comment, not the top of the page', async ({ page }) => {
+    test.fail();
+    await openTaskByTitle(page, 'Comment and notification fixture');
+
+    const body = 'Keyboard focus fixture comment.';
+    await submitForm(page, [['#comment-body', body]], '#comment-post');
+    await expect(page.locator('.comment-thread').getByText(body, { exact: false }).first()).toBeVisible();
+
+    const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
+    expect(
+      activeTag,
+      'focus landed on <body> after posting a comment — thrown to the top of the document ' +
+        'rather than moved somewhere sensible',
+    ).not.toBe('BODY');
+  });
+
+  // ── /attachment/ over the wire ─────────────────────────────────────────
+  //
+  // The carried-forward gap this task's brief names directly: the unit test
+  // asserts hardened_headers() == hardened_headers(), which stays green even
+  // if header emission were deleted outright (docs/known-issues.md records
+  // the identical wall for media_resource — Wt 4.13.1 gives test code no way
+  // to construct a Wt::Http::Response at all). These are the real requests
+  // that wall blocks at the unit level.
+  test('a stored image attachment is served inline with the hardened headers', async ({ page }) => {
+    expect(imageWithAltUrl, 'no image attachment URL captured by the beforeAll fixture').toMatch(
+      /^\/attachment\/\d+\.png$/,
+    );
+    const response = await page.request.get(imageWithAltUrl);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toBe('image/png');
+    // Inline, not a download: no Content-Disposition header at all for an
+    // image kind (attachment_resource::disposition_for_kind).
+    expect(response.headers()['content-disposition']).toBeUndefined();
+    expect(response.headers()['content-security-policy']).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
+    expect(response.headers()['x-content-type-options']).toBe('nosniff');
+  });
+
+  test('a stored non-image attachment is served as a download, with the hardened headers', async ({ page }) => {
+    expect(nonImageUrl, 'no non-image attachment URL captured by the beforeAll fixture').toMatch(
+      /^\/attachment\/\d+\.txt$/,
+    );
+    const response = await page.request.get(nonImageUrl);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toBe('text/plain');
+    expect(response.headers()['content-disposition']).toBe('attachment');
+    expect(response.headers()['content-security-policy']).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
+    expect(response.headers()['x-content-type-options']).toBe('nosniff');
+  });
+
+  test('a signed-out request for a real attachment gets the site\'s ordinary 404, indistinguishable from an unknown id', async ({
+    browser,
+  }) => {
+    // A FRESH, cookie-less context — never the coach's storageState this
+    // whole describe block otherwise uses. This is the membership gate
+    // itself: docs/known-issues.md records this exact regression already
+    // having happened once for /asset/, closed there by asset.spec.ts's own
+    // 200-and-404 pair.
+    //
+    // storageState is passed EXPLICITLY and non-empty ({cookies:[],
+    // origins:[]}), not omitted. Confirmed directly, the hard way: this
+    // describe block's own `test.use({ storageState: taskCoachStateFile })`
+    // is not scoped to the `context`/`page` fixtures alone — a plain
+    // `browser.newContext()` with NO arguments, called from a test inside
+    // this block, inherits that SAME storageState as its default, so the
+    // "anonymous" context still carried the coach's real session cookie.
+    // Caught by printing `anonymous.cookies()`: it named
+    // northtown_session with the exact value stored in
+    // task-coach-storage-state.json, and the "signed-out" request the
+    // gate was meant to test was, in fact, signed in — reaching the file
+    // and returning 200 for a real attachment, which read as this
+    // resource's membership gate being bypassed until the cookie jar was
+    // inspected directly. It is not: the app-side check is unchanged and
+    // correct (see attachment_resource.cpp's authorized()); this was
+    // entirely a test-construction defect, now fixed by overriding
+    // storageState explicitly rather than relying on omission to mean
+    // "none".
+    expect(nonImageUrl, 'no non-image attachment URL captured by the beforeAll fixture').toMatch(
+      /^\/attachment\/\d+\.txt$/,
+    );
+
+    const anonymous = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+
+    const known = await anonymous.request.get(nonImageUrl);
+    const unknown = await anonymous.request.get('/attachment/999999999.png');
+
+    for (const response of [known, unknown]) {
+      expect(response.status()).toBe(404);
+      expect(response.headers()['content-security-policy']).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      );
+      expect(response.headers()['x-content-type-options']).toBe('nosniff');
+    }
+
+    // Not merely "both 404" — genuinely indistinguishable, the same
+    // guarantee /tasks itself makes for a signed-out visitor: a valid id
+    // behind the membership gate must read exactly like one that was never
+    // valid at all, never as a 403 or a sign-in prompt that would disclose
+    // which is which.
+    expect(await known.text()).toBe(await unknown.text());
+
+    await anonymous.close();
+  });
 });
 
 // ── 4. A student ──────────────────────────────────────────────────────────
@@ -454,6 +930,126 @@ test.describe('a student', () => {
     // control the coach's keyboard tests above exercise — this assertion is
     // only that it EXISTS here too, not a repeat of the interaction.
     await expect(page.locator('.card-move').first()).toBeVisible();
+
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  // The student is who group 3's own fixture actually targets: assigned to
+  // "Comment and notification fixture", then edited, moved, commented on,
+  // mentioned in, and (via the throwaway account's removal) the subject of
+  // an assignee_purged notification too — five of notifications_view's eight
+  // `kind` values, all reached through real screens.
+  //
+  // The other three stay unexercised, deliberately, not by omission:
+  // "archived"/"unarchived" have no UI anywhere in this codebase to reach
+  // them (docs/known-issues.md's own "Archiving a task has data-layer
+  // support and no screen"). "created" is different — it is not merely
+  // hard to reach, it is structurally unreachable through any LIVE watch:
+  // task_db_collab.cpp's set_watching_seeded seeds a new watcher's read-mark
+  // to "now" specifically so a member does not see a task's entire history
+  // dumped on them the moment they start watching it, and nobody can ever
+  // start watching a task before it was created — so "created" always
+  // predates every watcher's own seed, for every watcher there will ever be.
+  // See group 3's beforeAll fixture comment for the confirming detail.
+  test('the notifications screen has no accessibility violations, populated with several notification kinds', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks/notifications');
+    await expect(page.locator('.notifications-view li')).not.toHaveCount(0);
+
+    // verb_phrase's rendered SENTENCES, not the raw `kind` token — this is
+    // what actually proves each kind reached the screen, not merely that
+    // some row exists.
+    const text = (await page.locator('.notifications-view').innerText()) ?? '';
+    for (const phrase of [
+      'edited this task',
+      'moved this task',
+      'commented on this task',
+      'mentioned you on this task',
+      "removed a departed member from this task's assignees",
+    ]) {
+      expect(text, `notifications screen is missing the "${phrase}" sentence`).toContain(phrase);
+    }
+
+    const results = await new AxeBuilder({ page }).analyze();
+    if (results.violations.length > 0) {
+      console.error(
+        results.violations
+          .map(
+            (v) =>
+              `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`,
+          )
+          .join('\n'),
+      );
+    }
+    expect(results.violations).toEqual([]);
+  });
+
+  // The other two of the three things axe cannot see (this task's own
+  // brief) — both against the student's genuinely populated badge, so
+  // "opens" and "announces a real count" are exercised against a badge that
+  // actually has something to show.
+  test('the notification badge opens, closes on Escape, and returns focus', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+
+    const toggle = page.locator('#notification-toggle');
+    const panel = page.locator('#notification-panel');
+
+    await toggle.focus();
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel).toBeHidden();
+
+    await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel).toBeHidden();
+    // Focus returns to the button that opened it — not left on the panel
+    // that just disappeared, and not thrown to the top of the document.
+    await expect(toggle).toBeFocused();
+  });
+
+  test('the badge announces its count as text, not a bare numeral', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+
+    // The toggle's own VISIBLE text is accessible_name()'s output
+    // (notification_badge.cpp sets it with setText, not a separate
+    // aria-label) — so what a sighted user reads and what a screen reader
+    // announces are the same string, and both are a sentence, never a bare
+    // numeral standing alone.
+    const text = ((await page.locator('#notification-toggle').textContent()) ?? '').trim();
+    expect(text).toMatch(/^Notifications, \d+ unread$/);
+    expect(text).not.toMatch(/^\d+$/);
+  });
+});
+
+// ── 5. An account with no unread notifications ─────────────────────────────
+//
+// tasksAdminCredentials, saved by group 2 the moment it signed in. role
+// admin holds use_task_board, same as coach, so the badge appears for it —
+// but this account never creates, edits, moves, comments on, or is assigned
+// to a task anywhere in this suite, so it never becomes a watcher of one.
+// That makes it the "one with none" half of this task's own fixture
+// requirement, without depending on running before group 3's fixture work —
+// unlike the coach, who ends up with an assignee_purged notification of
+// their own by the end of that beforeAll (see its comment on why), this
+// account structurally cannot.
+test.describe('an account with no unread notifications', () => {
+  test.use({ storageState: tasksAdminStateFile });
+
+  test('the badge reports zero as text, and the empty notifications screen is accessible', async ({ page }) => {
+    await gotoSettled(page, '/tasks/notifications');
+
+    // The exact zero-count sentence notification_badge.cpp's
+    // accessible_name() produces — a real phrase, not "0" and not an absent
+    // badge.
+    await expect(page.locator('#notification-toggle')).toHaveText('Notifications, no unread notifications');
+    await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
+    await expect(page.locator('.notifications-view li')).toHaveCount(0);
 
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);

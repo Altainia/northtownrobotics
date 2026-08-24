@@ -90,6 +90,15 @@ export const coachStateFile = path.join(TEST_DIR, 'coach-storage-state.json');
 const TASKS_ADMIN_USERNAME = 'e2e-tasks-admin';
 export const tasksAdminCredentials = { username: TASKS_ADMIN_USERNAME, password: 'e2e-tasks-passphrase' };
 export const tasksAdminClaimLinkFile = path.join(TEST_DIR, 'tasks-admin-claim.txt');
+// tasksAdminCredentials's own signed-in state, saved once group 2 signs it in.
+// role admin holds use_task_board (capabilities_for), same as coach — so the
+// notification badge appears for it too — but it never creates, edits, moves,
+// comments on, or is assigned to any task, so it never becomes a watcher of
+// one. That makes it the one account in this suite guaranteed to carry ZERO
+// unread notifications for the whole run, without depending on test order —
+// the "a member with... one with none" half of this task's fixture
+// requirement.
+export const tasksAdminStateFile = path.join(TEST_DIR, 'tasks-admin-storage-state.json');
 
 // Role `coach` (manage_tasks + use_task_board), the task board's own fixture
 // — distinct from admin.spec.ts's `e2e-coach` for the identical reason

@@ -418,3 +418,184 @@
 .tasks-settings-add-type .field {
   margin-bottom: 0;
 }
+
+// ── The comment thread and attachments (comment_thread.cpp) ────────────────
+
+.comment-thread {
+  margin-top: v.$space-xl;
+  max-width: 44rem;
+}
+
+// Both the comment list and .attachment-list are direct <ul> children of
+// .comment-thread — see comment_thread.cpp's rebuild(): only the attachment
+// list gets its own style class, so the reset here is a descendant selector
+// wide enough to reach both, and the item border below is the one visual
+// language they share.
+.comment-thread ul {
+  list-style: none;
+  margin: 0 0 v.$space-lg;
+  padding: 0;
+}
+
+.comment-thread li {
+  padding: v.$space-md 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.comment-thread li:last-child {
+  border-bottom: none;
+}
+
+.comment-byline {
+  font-weight: 600;
+  color: v.$text-muted;
+  margin: 0 0 v.$space-xs;
+}
+
+.comment-body {
+  margin: 0 0 v.$space-sm;
+}
+
+// The rendered CommonMark body can contain a link — see comment_thread.cpp's
+// own comment on build_comment_row's TextFormat::XHTML branch — so this
+// needs real link styling, matching .task-description-preview a exactly.
+.comment-body a {
+  color: v.$text-link;
+}
+
+// Reinforces the "Mentioned: …" text itself, never the only signal that a
+// mention happened — the words say so on their own.
+.comment-mentions {
+  color: v.$text-muted;
+  font-style: italic;
+  margin: 0 0 v.$space-sm;
+}
+
+.attachment {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: v.$space-xs;
+  margin: 0;
+}
+
+.attachment img {
+  max-width: 8rem;
+  max-height: 8rem;
+  border: 2px solid v.$purple-pale;
+  border-radius: 4px;
+}
+
+.attachment a {
+  color: v.$text-link;
+}
+
+// The figcaption is never optional (comment_thread.cpp's own comment on
+// build_attachment_row) — the filename, size, uploader and date an
+// alt="" image relies on, so it reads as secondary detail rather than a
+// second headline.
+.attachment figcaption {
+  color: v.$text-muted;
+  font-size: 0.875rem;
+}
+
+.attachment-form {
+  margin-bottom: v.$space-lg;
+  padding: v.$space-md;
+  border: 2px solid v.$purple-pale;
+  border-radius: 4px;
+}
+
+.comment-form {
+  margin-top: v.$space-lg;
+}
+
+// ── The notification badge (notification_badge.cpp), injected into
+// site_shell's header ─────────────────────────────────────────────────────
+
+// position: relative so .notification-panel, absolutely positioned below,
+// sits against THIS element rather than the header or the page — the same
+// technique .board-card gives .card-move-menu. margin-left: auto pushes it
+// to the header's trailing edge regardless of how many nav links sit before
+// it.
+.notification-badge {
+  position: relative;
+  margin-left: auto;
+}
+
+// Same shape as .nav-toggle immediately above (_layout.scss): a control
+// living in the purple .site-header, so it needs its own light fill rather
+// than relying on the header's own on-purple treatment.
+.notification-toggle {
+  font: inherit;
+  padding: v.$space-xs v.$space-sm;
+  background: v.$white;
+  color: v.$text-link;
+  border: 2px solid v.$ink;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.notification-panel {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  right: 0;
+  min-width: 16rem;
+  margin-top: v.$space-xs;
+  padding: v.$space-sm v.$space-md;
+  background: v.$white;
+  color: v.$text-body;
+  border: 2px solid v.$ink;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.notification-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notification-panel li {
+  padding: v.$space-xs 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.notification-panel li:last-child {
+  border-bottom: none;
+}
+
+.notification-panel a {
+  color: v.$text-link;
+}
+
+// ── The notifications screen (notifications_view.cpp) ──────────────────────
+
+.notifications-view {
+  max-width: 44rem;
+}
+
+.notifications-view ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notifications-view li {
+  padding: v.$space-sm 0;
+  border-bottom: 1px solid v.$purple-pale;
+}
+
+.notifications-view li:last-child {
+  border-bottom: none;
+}
+
+.notification-task-link {
+  font-weight: 600;
+}
+
+.notification-detail {
+  color: v.$text-muted;
+  margin: v.$space-xs 0 0;
+}

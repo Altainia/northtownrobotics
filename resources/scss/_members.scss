@@ -98,3 +98,24 @@
 .claim-page .members-form {
   margin-top: v.$space-md;
 }
+
+// Task board notification preferences (members_section.cpp's
+// build_task_preferences), shown only to an account holding use_task_board —
+// the same "signed-in member" section this file's other rules already live
+// in.
+.task-preferences {
+  margin-top: v.$space-lg;
+  padding-top: v.$space-md;
+  border-top: 2px solid v.$purple-pale;
+}
+
+.task-preference-row {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs 0;
+}
+
+.task-preferences-save {
+  margin-top: v.$space-sm;
+}
