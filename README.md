@@ -276,6 +276,55 @@ task first, the board or the editor says so and re-reads the current state rathe
 silently overwriting it — see `docs/known-issues.md` for the detail on what that message says
 in each case.
 
+## Comments, watching, notifications and attachments
+
+Opening a task (`/tasks/<id>`) shows its comment thread and its attachments below the editor
+fields — the same widget renders both. Anyone with `use_task_board` can post a comment or
+attach a file; editing or deleting a comment is restricted to its author or a coach the same way
+the rest of the editor's permission toggles work.
+
+**Watching decides who gets notified**, not who can see a task — everyone with `use_task_board`
+can already open any task. A member watches a task when:
+
+- they created it, or were assigned to it, and their own preference allows it (see below);
+- they post a comment on it themselves;
+- someone `@mentions` them in a comment on it, **even if they had explicitly stopped watching.**
+
+That last point is deliberate: an explicit "Unwatch this task" is sticky against ordinary
+activity — it survives being auto-watched again by a later assignment — but a mention is a
+direct address to that person specifically, and a mention that could not reach an unwatched
+member would be a control that silently does nothing. Explicitly watching or unwatching is a
+button on the task itself ("Watch this task" / "Unwatch this task"); the two auto-watch
+triggers — task creation and being assigned — are each governed by their own toggle on the
+member's own **Task board notifications** panel on the `/members` page, on by default for both
+and independent of each other, so a member can be notified about tasks they create without
+being notified about every one they're added to, or the reverse.
+
+**Mentions use a person's display name, not their username** — type `@` followed by their name
+as it appears on the board (`@Alice Nguyen`), not a handle. This is deliberate, not a missing
+feature: the roster that mentions are matched against already exposes id and display name only,
+and building a `@username` affordance would mean handing every member on the task board the site's
+complete login-name roster — the same account-privacy line sub-project 2 drew when it decided
+usernames stay unlisted. Every posted comment renders a "Mentioned: …" line naming who it
+reached, which is also the only feedback a mistyped name gets: a name that doesn't match any
+current roster entry resolves to nobody, silently, with no error and no row written — the
+absent line is the tell. `docs/known-issues.md` has more on both mentions and notifications,
+including a real scale ceiling in how unread counts are computed and a couple of narrow windows
+where a notification does not arrive even though the watch that should have produced it does
+exist.
+
+**Attaching a file needs JavaScript**, the same as `/admin/media`'s image upload, and for the
+same reason — see [Uploading an image](#uploading-an-image) above. Attachments land in
+`media/tasks/`, a second directory alongside `media/img/` and `media/manifest.json` — outside
+git, like the rest of `media/`, and provisioned the same way: nothing creates it until the first
+attachment is uploaded. Unlike an uploaded site image, **alt text on a task attachment is
+optional**: a task attachment is a working file between teammates, not public-facing content,
+so it does not go through the accessibility gate that refuses to start the server over an
+empty-alt manifest asset. A member who can't see an attached photograph gets its filename,
+uploader and upload date instead of its contents — real, and recorded in
+`docs/known-issues.md` rather than fixed, deliberately not a precedent for loosening the media
+manifest's own gate.
+
 ## Test
 
 ```bash

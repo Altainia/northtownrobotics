@@ -12,7 +12,8 @@ retired in sub-project 3 Part A: the hand-maintained reserved-slug list, the non
 `BEGIN IMMEDIATE` guard, and "delete `northtown.db` to re-seed". Sub-project 3 Part B retires
 three more: the tier-2 axe-coverage hole and the two axe-only-pinned fixes it names, and
 "contact submissions have no admin view" — each is rewritten in place below to say what closed
-it, rather than deleted silently.
+it, rather than deleted silently. Sub-project 4 Part B retires two more the same way: the
+assignment purge bypassing the version guard, and a no-op save bumping the version regardless.
 
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
@@ -434,19 +435,31 @@ the editor's "What changed / Theirs / Yours" panel diffs field by field and lets
 deliberately overwrite. Neither screen invents a merge of the two edits — see `task_editor.cpp`
 and `board_view.cpp`'s `perform_move` for the exact wording each branch produces.
 
-**Task descriptions can embed an external image, and nothing currently stops the browser from
-loading it.** `content::markdown_to_html` (Task 8) suppresses raw HTML and dangerous link
-schemes by not passing `CMARK_OPT_UNSAFE`, but that does not touch ordinary CommonMark image
-syntax — `![alt](https://tracker.example/pixel.gif)` renders to a real `<img src=…>`, and
-unlike `/admin/media`'s uploaded assets (served through `media_resource.cpp`, which sets
-`Content-Security-Policy: default-src 'none'; …` on that response alone), an ordinary page
-response carries no `Content-Security-Policy` header at all — grep the tree; the only CSP in
-this codebase is that one, scoped to `/asset/`. A task description is member-authored text with
-no editorial gate in front of it, unlike the tier-1 copy `markdown_to_html` otherwise renders,
-so this is a live tracking-pixel / referrer-leak exposure, not a theoretical one. Closing it
-cleanly is one `img-src 'self' data:` header on ordinary responses — deliberately not done as
-part of Task 11, which is scoped to styles, e2e fixtures and documentation, not a new
-site-wide response header. Flagged here rather than left to be rediscovered.
+**Task descriptions can embed an external image. An earlier draft of this entry claimed nothing
+stops the browser from loading it — that was checked against the app alone and is wrong; the
+`Caddyfile` does, in production, as the spec assumed.** `content::markdown_to_html` (Task 8)
+suppresses raw HTML and dangerous link schemes by not passing `CMARK_OPT_UNSAFE`, but that does
+not touch ordinary CommonMark image syntax — `![alt](https://tracker.example/pixel.gif)` renders
+to a real `<img src=…>`, and unlike `/admin/media`'s uploaded assets (served through
+`media_resource.cpp`, which sets `Content-Security-Policy: default-src 'none'; …` on that
+response alone), an ordinary page response carries **no** `Content-Security-Policy` header of
+its own. That is not the whole picture, though: the `Caddyfile` carries a site-wide `header {}`
+block — `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src
+'self' 'unsafe-inline'` — applied to every response the reverse proxy returns, task descriptions
+included. `img-src 'self' data:` blocks exactly the tracking-pixel case above, so the spec's
+external-image reasoning **holds in production as written**.
+
+What is actually true instead: this block shares the caveat the `/asset/img/*` block above it in
+the same file already carries (see the CUTOVER BLOCKER entry above) — **the `Caddyfile` is an
+unwired stub no test in this project ever starts.** Its `script-src 'self' 'unsafe-inline'` line
+is load-bearing, not decorative — Wt's own inline bootstrap script, the one that upgrades every
+page from static markup to its live widget tree, needs `unsafe-inline` to run at all, and
+without it every page would fail to upgrade in production only, since dev never sits behind this
+CSP — and that line has never actually been executed anywhere, by this project's tests or
+otherwise. Mirroring this policy app-side (an `img-src`/`script-src` header set on the app's own
+responses, not relied on from Caddy alone) would close that gap and give the e2e suite its first
+exercise of the production policy; deliberately left to its own branch rather than folded into
+this one.
 
 **Archiving a task has data-layer support and no screen.** `permissions::archive_tasks` and
 `task_db::set_archived` both exist and are unit-tested, but no widget in `src/tasks/` ever
@@ -455,44 +468,249 @@ task once one exists (`list_tasks(include_archived=false)` is what both the boar
 timeline call). This is why Task 11's e2e fixtures populate all four columns but not an
 archived task: there is no UI path to create one to populate it with.
 
-**The assignment purge bypasses the version guard.** `tasks::purge_assignments_on`
-(`task_db.cpp:412`) and `task_db::purge_assignments_for_user` (`:398`) delete `task_assignee`
-rows directly and never touch `task_record` — so removing someone from the site does not bump
-the version of any task they were assigned to, and writes no `task_event` either. Two
-consequences follow from that, not one:
+~~**The assignment purge bypasses the version guard.**~~ **CLOSED by Part B.**
+`tasks::purge_assignments_on` (`task_db.cpp`) and `task_db::purge_assignments_for_user` used to
+delete `task_assignee` rows directly and never touch `task_record` — so removing someone from
+the site did not bump the version of any task they were assigned to, and wrote no `task_event`
+either. Concretely, that meant a task editor already open across the removal kept a checked box
+for the departed member (`task_editor.cpp` synthesises a row for an assignee id the current
+picker no longer offers, labelled "a removed member") and, because the version still matched,
+its next Save re-inserted the orphaned `task_assignee` row for an account that no longer
+existed — and the task's history said nothing about a removal having happened.
 
-- A task editor already open across the removal keeps a checked box for the departed member —
-  `task_editor.cpp:417-429` deliberately synthesises a row for an assignee id the current
-  picker no longer offers, labelled "a removed member", specifically so an id absent from
-  `use_task_board` today is not silently dropped from the next save. `selected_assignees()`
-  then reads that box's `isChecked()` regardless of whether the row is enabled. Because the
-  purge never touched `task_record`, the version this editor is holding still matches, so its
-  next Save passes the version check and `assignee_change_permitted` waves the id through — it
-  was in the loaded snapshot — and **re-inserts the orphaned `task_assignee` row** for an
-  account that no longer exists.
-- Nothing in the task's history says a removal happened, because no `task_event` was written
-  for it.
+`purge_assignments_on` now bumps the version of every affected task, and writes a `task_event`
+of type `assignee_purged` for each one, inside the same raw-SQL pass that deletes the
+`task_assignee` rows (it runs on the caller's own `Wt::Dbo::Session`, unmapped, for the same
+one-connection reason `purge_assignments_for_user`'s header comment records). An editor already
+open on one of those tasks now finds its version stale on the next Save and reloads instead of
+resurrecting the assignment, and the task's history now names the event. Verified directly
+against `task_db.cpp`: the version bump and the `insert into task_event` both happen inside the
+loop that follows the `delete from task_assignee` statement.
 
-Be precise about the blast radius: this is **not** a permission bypass and **not** data loss.
-The outcome is one orphaned `task_assignee` row per task the departed member was checked into,
-rendering as "a removed member" until someone unchecks it, plus a history that is silent about
-a removal it did not cause. The fix is to bump the version of every affected task inside the
-same transaction that removes the account, so an editor already open on one of them goes stale
-and has to reload rather than resurrecting the assignment — deferred to Part B along with the
-rest of the task board's write path.
+~~**A no-op save still bumps the version, so its "What changed" is a heading over nothing.**~~
+**CLOSED by Part B.** `update_task` used to call `row.modify()` on all five fields
+unconditionally, so saving a form with no actual edits still dirtied the row and advanced its
+version — even though `record_changes_locked` correctly wrote no `task_field_change` rows and no
+event for a save where every field compared equal. The visible result was two people with the
+same task open: one clicks Save without changing anything, and the other's next Save is refused
+as `stale` — correctly, something did change the version — but the conflict panel's "What
+changed" `<dl>` rendered with nothing inside it, because there was nothing to list. That passed
+axe (`structured-dlitems` accepts an empty `<dl>`), so no gate caught it.
 
-**A no-op save still bumps the version, so its "What changed" is a heading over nothing.**
-`update_task` calls `row.modify()` on all five fields unconditionally (`task_db.cpp:551-556`),
-so saving a form with no actual edits still dirties the row and advances its version — even
-though `record_changes_locked` correctly writes no `task_field_change` rows and no event for a
-save where every field compares equal. The visible result: two people have the same task open,
-one clicks Save without changing anything, and the other's next Save is refused as `stale` —
-correctly, something did change the version — but the conflict panel's "What changed" `<dl>`
-(`task_editor.cpp` around line 779) renders with nothing inside it, because there is nothing to
-list. This passes axe (`structured-dlitems` accepts an empty `<dl>`), so no gate catches it.
-The refusal itself is sound and safe; only the explanation it gives is empty and therefore
-confusing. Deferred to Part B along with the version-guard gap above, since both live in the
-same write path.
+`update_task` now computes its full change set first — title, description, type, both dates,
+and the assignee set, via the same `note(...)` helper `record_changes_locked` already used for
+display — and when that set is empty, writes **nothing at all**: not the fields, not the
+assignee rows, not an event, and therefore not the version either, because `row.modify()` is
+what dirties a row and Wt::Dbo only bumps the version on committing a dirty one. A genuinely
+unchanged save no longer advances the version, so it no longer manufactures a stale refusal for
+the next person, and the "What changed" panel is never empty for a refusal this path caused.
+
+---
+
+## Comments, watching, notifications and attachments (sub-project 4 Part B)
+
+Sixteen review cycles found the following, and each was deliberately left in place rather than
+fixed. None of it is a surprise to the team that read the reviews; it is a surprise to nobody
+except whoever encounters it next without having read this file first.
+
+### Notifications
+
+**A member assigned a task gets no notification of the assignment — whether they were assigned
+at creation, or added later through an edit.** There is no `assigned` event type. `create_task`
+records the `"created"` event and commits, then — strictly afterward, in `consider_auto_watch`'s
+own separate transaction — creates the new member's watch row and seeds its read-mark watermark
+to "now" (`task_db.cpp`'s `create_task`; the ordering is explained in its own comment: auto-watch
+runs after the commit, never inside it, so a failure there cannot roll the task itself back).
+"Now" is necessarily later than the `created` event's own timestamp, so that event is already
+behind the new watcher's watermark by the time it exists, and `unread_for` never surfaces it.
+**The identical thing happens on an edit that adds an assignee**: `update_task` records the
+`"edited"` event and commits, then calls `consider_auto_watch` for each newly-assigned id
+afterward, with the same "now" seed. Because this is the member's first watch on the task
+either way, the fresh watermark also marks the task's entire prior history as already read, not
+only the assignment — a member added to a long-running task via edit sees no backlog and no
+notice of having been added, the same blackout as one assigned at creation. Creation is the
+likelier trigger in practice, simply because it's the more common way a task gets its first
+assignees, but the mechanism is general. Either way, nothing reaches the member until someone
+else comments on or edits the task again. This is the likeliest thing the team notices in real
+use, and the fix is a real one (an `assigned` event type, or seeding the new watcher's watermark
+before the triggering event's own timestamp) — not attempted here because it touches the same
+write path as the two defects closed above, and Part B was already the second pass through it.
+
+**The backlog flood survives on the flip path.** A brand-new watch row seeds a read-mark
+watermark in the same transaction (see `set_watching_seeded`'s comment on why: "a member who
+starts watching a task that already has history" must not see the whole past as unread on the
+next query). But that seeding happens only when the row is created. Flipping an *existing* row
+— `is_watching` false back to true — never touches the read mark, deliberately, because
+re-watching or un-watching must not disturb whatever watermark is already there. The gap: a
+member who explicitly unwatches a mature task, then is later `@mentioned` on it, gets
+`is_watching = true` again through `engage_watch` — which is a flip of their existing row, not a
+new one — with no read-mark change. Their watermark is whatever it was from however long ago
+they were last reading that task (or never, if they unwatched immediately after being
+auto-watched). The mention that pulled them back in arrives bundled with the task's entire
+intervening history, not as a fresh, isolated notice.
+
+**`unread_for` bounds the result set, not the scan.** It runs one query per watched task —
+deliberately, per its own comment, favoring a loop legible enough to check by reading over a
+single query plan — and inside that loop selects *every* `task_event` and `task_comment` row
+for the task, filtering candidate-by-candidate in C++ against the read mark and the actor id.
+`unread_count` (the sub-nav badge count) calls `unread_for(user_id, 0)` — the same uncapped
+computation — and `tasks_shell.cpp` calls `unread_count` on **every** `/tasks/*` render, not
+only when the notifications screen is open. At this team's scale (fifty people, hundreds of
+tasks) this is invisible. It is a real scale ceiling worth naming rather than discovering later
+as "why did loading the board get slow."
+
+**A one-second blind spot exists at the start of an explicit watch, and only there.** Pressing
+"Watch" in the editor goes through `set_watching` → `set_watching_seeded(..., std::nullopt)`,
+which for a brand-new row seeds the watermark to the click's own "now". `WDateTime` here is
+second-resolution throughout this codebase (see the sleep in `tests/test_task_notifications.cpp`
+and `unread_for`'s own comment on why it sorts by row id, not timestamp, as a same-second
+tiebreak). A comment landing in the same second as the click has a `created_at` that can equal
+the watermark exactly, and `unread_for`'s comparison is `comment->created_at <= since` — equal
+is swallowed. **Mentions do not have this gap, on purpose**: `post_comment` calls `engage_watch`
+for a newly-mentioned member with `seed_at = comment_created_at.addSecs(-1)`, one second *before*
+the mentioning comment's own timestamp, specifically so that comment is never swallowed by its
+own seed. An ordinary explicit watch has no such offset, because there is no specific triggering
+comment to back off from — "now" is the honest answer to "when did this member start watching."
+The `-1s` offset is tied to today's second-resolution `WDateTime` storage; if that resolution
+ever changes, the offset's size should be revisited alongside it.
+
+### Mentions
+
+**A typo'd mention resolves to nobody and fails silently.** `parse_mentions` (`mentions.cpp`)
+requires an exact (case-insensitive) match against a roster display name at a word boundary;
+`@Alice Ngyuen` when the roster holds "Alice Nguyen" matches nothing, writes no `task_mention`
+row, and notifies nobody. The comment posts successfully regardless — there is no separate
+validation step that could refuse it. **The only signal the author gets is negative**: every
+posted comment renders a "Mentioned: …" line built from the resolved ids (see
+`comment_thread.cpp`), and a typo'd mention simply has no such line beneath it. Nothing says
+"this name did not match" at the point where a correction would be cheap.
+
+**Longest match wins, plus a word boundary — and a display name shared by two accounts mentions
+both.** `parse_mentions` picks the *longest* roster display name that matches at each `@`, so
+`@Alice Ngo` doesn't accidentally resolve to a shorter "Alice" if both are on the roster, and the
+match must end at a non-alphanumeric boundary so `@Alex Smith` doesn't match the prefix of
+"Alex Smithsonian's project." Deliberately not the first match: per the design spec, "picking
+one silently would be a coin flip that reaches the wrong person" when two accounts share a
+display name — both get mentioned rather than an arbitrary one. Mentions use display names
+rather than usernames at all specifically because the roster `list_users_with_capability`
+already exposes id and display name only; using usernames would mean handing every member on
+the task board the site's complete login-name roster — the same account-privacy line
+sub-project 2 already drew when it decided usernames stay unlisted (the design spec cites this
+as commit `52c4a0e`; **unverified against this repository's history** — no commit by that hash
+exists in `git log --all`, so treat the decision as real and the hash as unconfirmed).
+
+### Attachments
+
+**Alt text is optional on a task attachment, unlike the media manifest's startup gate.**
+`task_db::add_attachment` stores `alt_text` exactly as given, empty string included — no
+refusal, no default text, nothing analogous to the accessibility gate that refuses to start the
+server over an empty-alt manifest asset. State the cost plainly: a member who cannot see an
+attached photograph gets the filename, the uploader's name, and the upload date — not the
+contents. This is a real accessibility gap on a real surface, made deliberately rather than by
+oversight (see `task_attachment_record`'s comment in `task.hpp` for the reasoning: task
+attachments are member-to-member working files, not the public-facing content the manifest gate
+protects), and it is recorded here explicitly so it is **not** read as precedent for loosening
+the media manifest's own gate, which stays absolute.
+
+**`media/tasks/` is a second directory outside git, alongside `media/` itself.** Attachment
+bytes land at `<media-dir>/tasks/<id>.<kind>` (`comment_thread.cpp`, `attachment_resource.cpp`);
+`task_db` stores only the row, never the bytes, matching `media_editor_screen::delete_asset`'s
+own established split. Provisioning a fresh environment needs this directory the same way it
+needs `media/img/` — nothing creates it but `comment_thread.cpp`'s own
+`create_directories(m_media_dir / "tasks", ec)` call at first upload, so a `media/` tree copied
+from another environment without its `tasks/` subdirectory works until the first attachment is
+added.
+
+**`/attachment/` is members-only, enforced in the application (`attachment_resource::authorized`
+checks `use_task_board` on every request) — and therefore must never get an
+`/asset/img/*`-style `handle_path` + `file_server` block in the `Caddyfile`.** That pattern is
+deliberately not mirrored for this prefix: task attachments live "behind the members gate," in
+the design spec's own words, contrasted explicitly with manifest images, which "go to the open
+web." File-serving `/attachment/*` straight from disk the way `/asset/img/*` is served would
+answer the request before it ever reached the app's session check, making that check
+unreachable in production regardless of how correct it is in the code. The `Caddyfile`'s own
+comment records that an earlier draft of the file added exactly that block, and it was removed
+on review for this reason. This is a cutover blocker: `/attachment/*` must always reach the app
+over `reverse_proxy`, the same as every other member-gated path.
+
+**Neither Caddy block — `/asset/img/*`'s or `/attachment/*`'s — has ever been exercised against
+a real Caddy instance.** This `Caddyfile` is an unwired stub no test in this project starts (see
+the CSP correction above, and the CUTOVER BLOCKER entry on the media CSP/nosniff headers). The
+`/attachment/*` path's CSP and `X-Content-Type-Options` are set with `header_down` on the
+`reverse_proxy` block specifically so they are closed **by construction** — `header_down` is
+unconditional and applies as the response is copied back from the upstream, so it wins
+regardless of where Caddy's fixed directive-ordering places the site-wide `header {}` block —
+rather than by verification against a running instance. Confirm both blocks by hand after
+touching either the app's headers or this file; nothing here automates that check.
+
+### Comment thread
+
+**`comment_thread::post()` sets no focus after posting, so a keyboard user is returned to the
+top of the document.** Posting rebuilds the whole widget to clear the form — a fresh
+`WTextArea` rather than a stale one holding the just-submitted text — but nothing calls
+`setFocus()` on any element of the rebuilt tree afterward, so focus falls back to `<body>`.
+`e2e/specs/tasks.spec.ts` pins this with `test.fail()` rather than a plain failing assertion,
+deliberately: `test.fail()` makes Playwright report the test as a **failure** the day someone
+fixes the underlying bug, which is the intended signal to update the test at that point rather
+than a false green masking a fix. Confirmed genuine and deterministic (focus lands on `<body>`
+every time, not a flake) before being marked this way. Unfixed.
+
+### The task board generally
+
+**The first real migration in this codebase now exists.** Every domain before Part B — content,
+accounts, revisions — ran with an empty migration list, which works only because a domain's
+whole schema is created at once on a database that has never been stamped; nothing in this
+project had ever needed to add a table to an existing, populated database. The `tasks` domain is
+now stamped at schema version 2, and `db::migrator::run` (`src/db/migrator.cpp`) genuinely
+upgrades a production `northtown.db` — stamped at version 1 with Part A's seven tables — by
+generating Part B's seven-table creation SQL from a throwaway in-memory session and executing it
+statement by statement, rather than recreating anything. **This raises the stakes on the
+existing "do not delete `northtown.db` to re-seed" warning**: the database now also holds every
+task comment, its edit history, every watch row and preference, every read mark, and every
+attachment row — none of it reproducible from `content/*.json`, none of it exported by
+`--export-content`, and all of it as irreplaceable as the contact submissions the original
+warning was about.
+
+**`db::migrator::run` commits a migration and *then* stamps the version in a separate
+transaction — pre-existing engine behaviour that no domain could reach until Part B gave it a
+delta to apply.** `run`'s per-migration loop is `m.apply(session); t.commit(); stamp(session,
+domain, m.version);` (`migrator.cpp`), and `stamp` itself opens and commits its own, second
+transaction. A crash in the window between those two commits leaves the new tables created on
+disk but the domain's stamped version still at the old value. On the next start, `current == 1`
+again, `run` treats the domain as still needing the version-2 delta, and re-executes the same
+`CREATE TABLE` statements — which now throw "table already exists" straight out of `task_db`'s
+constructor. Recovery is manual: hand-run `UPDATE schema_version SET version = 2 WHERE domain =
+'tasks'` (or the equivalent for whatever domain and version were mid-migration) before the next
+start. No domain before Part B had a migration to crash inside, so this window has never
+actually been hit in production — it is real, mechanical exposure now that one exists.
+
+**`test_task_migration` builds its "Part A" database from today's record headers, not from a
+frozen historical snapshot.** `build_part_a_database` (`tests/test_task_migration.cpp`) maps
+`tasks::task_record` and its six Part-A siblings — the live structs `task.hpp` declares today —
+and lets `createTables()` generate their schema fresh. This proves today's upgrade path produces
+a database schema-identical to a from-scratch one, which is the test's actual job (`schema_of`
+compares full `CREATE TABLE`/`CREATE INDEX` text, keyed by type and name, between the two paths).
+What it cannot catch: real production's tables were created back in 2026-07, against whatever
+those seven structs looked like *then*. If a Part A record's schema drifts in the future — a
+column added, a type changed — this test silently drifts with it, because it always re-derives
+the Part A schema from the current headers rather than pinning what production actually has.
+Real production would, in that scenario, silently lack the column, and nothing here would flag
+the gap.
+
+**Still no archiving UI.** `permissions::archive_tasks` and `task_db::set_archived` remain
+data-layer-only, unchanged since the sub-project 4 Part A note above (still no widget in
+`src/tasks/` calls `set_archived`, still no way to view an archived task once one exists) — Part
+B did not touch this. The axe fixtures still populate all four board columns but never an
+archived task, for the same reason: there is still no UI path to create one to populate it with.
+
+**Drag-and-drop is deferred, not abandoned**, per the design spec's own Part B amendment table:
+"Still wanted, and the only Part B item nothing else depends on — so it is the one that can
+move." Two conditions attach to whenever it lands: the move menu stays canonical rather than
+being replaced by a pointer-only path (drag-and-drop is additive, an enhancement layered over
+the existing keyboard-operable Move button and its menu, never a substitute for it), and any
+drop interaction must preserve the same live-region announcement and focus restoration the move
+menu already provides — see `board_view.cpp`'s `perform_move` for the behaviour a drag path
+would need to match.
 
 ---
 

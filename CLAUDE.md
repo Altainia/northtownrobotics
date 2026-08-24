@@ -14,11 +14,16 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   this does not use the Wt::Auth widget stack
 - `docs/superpowers/specs/2026-08-03-admin-cms-design.md` — sub-project 3, and the Part A
   (tier-1 editing) / Part B (contact inbox, tier-2 editors, media upload) split
+- `docs/superpowers/specs/2026-08-17-team-ops-tasks-design.md` — sub-project 4's task-tracking
+  half, and its own Part A (the board, editor, timeline, settings) / Part B (comments, watching,
+  notifications, mentions, attachments) split
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
-inbox, tier-2 editors, and media upload) both. Sub-project 4 (team ops) is next and gets its
-own spec and plan.
+inbox, tier-2 editors, and media upload) both. Sub-project 4 (team ops) is two halves: task
+tracking, and attendance. Task tracking is merged — Part A (the board) and Part B (comments,
+watching, notifications, mentions, attachments) both. Attendance remains unspecced and
+deferred; see `docs/known-issues.md`.
 
 ## Project-specific hazards
 
@@ -43,18 +48,31 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and
 fails loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there
-when mounting a resource or adding a static prefix. It currently holds `asset`, `claim`,
-`robots`, `admin`, `tasks`, `css`, `js`, `fonts` and `wt-resources`. `claim` is reserved for
-the same reason `robots` is: `/claim/<token>` is dispatched before page lookup. `tasks` is
-reserved the same way `admin` is: `/tasks` is dispatched before page lookup, and a signed-out
-or unprivileged visitor gets the site's ordinary 404, never a sign-in prompt or a 403.
+when mounting a resource or adding a static prefix. It currently holds ten entries: `asset`,
+`claim`, `robots`, `admin`, `tasks`, `attachment`, `css`, `js`, `fonts` and `wt-resources`.
+`claim` is reserved for the same reason `robots` is: `/claim/<token>` is dispatched before page
+lookup. `tasks` and `attachment` are reserved the same way `admin` is: each is dispatched
+before page lookup, and a signed-out or unprivileged visitor gets the site's ordinary 404,
+never a sign-in prompt or a 403. `attachment` is `/attachment/<id>.<kind>`, task attachment
+downloads, gated on `use_task_board` — and must reach the app over a reverse proxy in
+production, never be file-served directly the way `/asset/img/*` is, or the membership check
+never runs; see `docs/known-issues.md`.
+
+**`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
+directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
+provisioned up front — a `media/` tree copied from elsewhere without it works until the first
+attachment is added.
 
 **Tier-1 content seeds only once.** Editing `content/*.json` on an existing database does
 nothing — edit through `/admin` instead, and use `--export-content <dir>` to write the
 result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file now
-holds the team's entire task board — every task, its full edit history, and the settings
-change log — alongside every contact submission. None of it is reproducible from
-`content/*.json`, and re-seeding discards all of it at once.
+holds the team's entire task board — every task, its full edit history, the settings
+change log, every comment and its edit history, every watch row and notification preference,
+every read mark, and every attachment row — alongside every contact submission. None of it is
+reproducible from `content/*.json`, and re-seeding discards all of it at once. The `tasks`
+domain also carries this project's first real schema migration (`db::migrator`, version 2):
+a fresh database gets Part B's tables from `createTables()`, but an existing one is upgraded in
+place, which is exactly the path that matters for a database you must not delete.
 
 ## Testing
 
