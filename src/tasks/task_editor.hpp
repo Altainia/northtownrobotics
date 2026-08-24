@@ -96,6 +96,14 @@ namespace tasks
 		// Presses the Watch/Unwatch button exactly as toggle_watch() itself
 		// does, for a test with no running event loop to click through.
 		void        press_watch_for_test();
+		// The Archive/Unarchive control: whether it was built at all, what
+		// it currently says, and pressing it. Same rationale as the Watch
+		// seams above — a control that is absent, and a label that follows
+		// the stored state, have no other observable form without a running
+		// event loop.
+		bool        has_archive_control() const;
+		std::string archive_button_text() const;
+		void        press_archive_for_test();
 
 	private:
 		task_db&             m_db;
@@ -156,6 +164,16 @@ namespace tasks
 		// flip (post_comment's own re-engagement, on the comment_thread
 		// mounted alongside it) must not be contradicted by a stale label.
 		Wt::WPushButton*       m_watch{nullptr};
+		// The Archive/Unarchive toggle. Null unless the permissions this
+		// widget was BUILT with carried archive_tasks — but its handler
+		// re-derives permissions at write time anyway, exactly as save()
+		// does: a rendered control is not a held permission.
+		Wt::WPushButton*       m_archive{nullptr};
+		// Whether the row was archived as this form last loaded it. Moves
+		// with m_loaded_version — a successful archive advances both, and so
+		// does the stale branch's `now`, for the reason the m_loaded_* block
+		// below spells out.
+		bool                   m_loaded_archived{false};
 		Wt::WText*             m_summary{nullptr};
 		Wt::WText*             m_live{nullptr};
 		// The CommonMark preview. TextFormat::XHTML, set immediately before
@@ -214,6 +232,20 @@ namespace tasks
 		// trigger — then refreshes the button's own label.
 		void toggle_watch();
 		void update_watch_button();
+		// Presses Archive/Unarchive: re-derives permissions from the
+		// capability set (never m_permissions), writes through the
+		// version-checked set_archived carrying m_loaded_version, and on a
+		// refusal shows the SAME conflict surface save() does rather than a
+		// second one that could drift from it.
+		void toggle_archive();
+		void update_archive_button();
+		// Moves the whole m_loaded_* snapshot — version, fields, assignees
+		// and the archived flag — onto the row as it stands now. Called from
+		// a successful write and from a stale refusal alike, because both
+		// mean "what this form is holding is no longer what it must diff
+		// against". Shared by save() and toggle_archive() so the two can
+		// never disagree about what a refusal leaves behind.
+		void adopt_current_state(const task_entry& now);
 		void build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded);
 		// `now` is the row as it stands after a refused save — nullopt only
 		// if the task itself is gone, which task_db never actually produces

@@ -585,3 +585,166 @@ TEST_CASE("the Watch toggle reflects watch_for and flips it on press, via the ex
 	editor.press_watch_for_test();
 	CHECK(editor.watching_for_test());
 }
+
+// ── Archiving ─────────────────────────────────────────────────────────────
+
+TEST_CASE("a member gets no archive control, at any toggle setting")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-member"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis"), 1);
+
+	// Every toggle at its most permissive default: archive_tasks is still
+	// false, because no toggle can grant it — permissions.cpp says so.
+	const auto held = auth::capabilities_for(auth::role::student);
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+
+	CHECK_FALSE(editor.has_archive_control());
+}
+
+TEST_CASE("a coach gets an archive control labelled for the task's current state")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-label"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id    = db.create_task(minimal_task("Chassis"), 1);
+	const auto     held  = auth::capabilities_for(auth::role::coach);
+
+	{
+		tasks::task_editor live{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+		REQUIRE(live.has_archive_control());
+		CHECK(live.archive_button_text() == "Archive this task");
+	}
+
+	REQUIRE(db.set_archived(id, true, db.find_task(id).value().version, 1).has_value());
+
+	tasks::task_editor archived{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	CHECK(archived.archive_button_text() == "Unarchive this task");
+}
+
+TEST_CASE("pressing archive archives the task and relabels the control")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-press"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Chassis"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	editor.press_archive_for_test();
+
+	CHECK(db.find_task(id).value().is_archived);
+	CHECK(editor.archive_button_text() == "Unarchive this task");
+
+	// And back again, on the SAME editor — which is only possible if the
+	// successful write advanced the version this form carries. A form left
+	// holding its pre-archive version would refuse its own next press as
+	// stale, against a row nobody else touched.
+	editor.press_archive_for_test();
+	CHECK_FALSE(db.find_task(id).value().is_archived);
+	CHECK(editor.archive_button_text() == "Archive this task");
+}
+
+TEST_CASE("a stale archive is refused and names the conflict")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-stale"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Original"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+
+	// Someone else edits the row while this editor sits open.
+	const auto loaded = db.find_task(id).value();
+	tasks::update_fields theirs;
+	theirs.title        = "Theirs";
+	theirs.description  = loaded.description;
+	theirs.type_id      = loaded.type_id;
+	theirs.start_date   = loaded.start_date;
+	theirs.end_date     = loaded.end_date;
+	theirs.assignee_ids = loaded.assignee_ids;
+	REQUIRE(db.update_task(id, theirs, loaded.version, /*actor_id=*/2).has_value());
+
+	editor.press_archive_for_test();
+
+	// Refused, and the row is untouched.
+	CHECK_FALSE(db.find_task(id).value().is_archived);
+	CHECK(db.find_task(id).value().title == "Theirs");
+	// The same conflict surface a refused Save raises — not a second,
+	// parallel one that could drift from it.
+	CHECK(editor.has_conflict_detail());
+	CHECK(editor.summary_text().find("someone else changed it") != std::string::npos);
+}
+
+TEST_CASE("pressing archive again after a refusal is a deliberate overwrite that succeeds")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-retry"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Original"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+
+	const auto loaded = db.find_task(id).value();
+	tasks::update_fields theirs;
+	theirs.title        = "Theirs";
+	theirs.description  = loaded.description;
+	theirs.type_id      = loaded.type_id;
+	theirs.start_date   = loaded.start_date;
+	theirs.end_date     = loaded.end_date;
+	theirs.assignee_ids = loaded.assignee_ids;
+	REQUIRE(db.update_task(id, theirs, loaded.version, 2).has_value());
+
+	editor.press_archive_for_test();
+	REQUIRE_FALSE(db.find_task(id).value().is_archived);
+
+	// The refusal advanced this form to what is in the database now, so a
+	// second press acts on their version deliberately rather than refusing
+	// forever.
+	editor.press_archive_for_test();
+	CHECK(db.find_task(id).value().is_archived);
+}
+
+TEST_CASE("archiving re-derives permissions at write time, not from the rendered ones")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-write-time"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis"), 1);
+
+	// A permissions struct claiming archive_tasks, handed to an editor whose
+	// CAPABILITIES are a student's. The button renders from what this widget
+	// was built with; the write must re-derive from the capabilities and
+	// refuse. This is the same trap save() documents — a form must never act
+	// on a permission its session does not actually hold.
+	auto claimed          = tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings());
+	claimed.archive_tasks = true;
+
+	tasks::task_editor editor{db, id, claimed, auth::capabilities_for(auth::role::student), 1, users};
+	REQUIRE(editor.has_archive_control());
+
+	editor.press_archive_for_test();
+
+	CHECK_FALSE(db.find_task(id).value().is_archived);
+}

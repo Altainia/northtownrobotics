@@ -190,6 +190,7 @@ namespace tasks
 		m_loaded_start_date   = loaded->start_date;
 		m_loaded_end_date     = loaded->end_date;
 		m_loaded_assignee_ids = loaded->assignee_ids;
+		m_loaded_archived     = loaded->is_archived;
 
 		m_heading = addNew<Wt::WText>();
 		m_heading->setInline(false);
@@ -203,6 +204,19 @@ namespace tasks
 		m_watch->setStyleClass("button");
 		m_watch->clicked().connect(this, &task_editor::toggle_watch);
 		update_watch_button();
+
+		// Rendered only for a viewer whose BUILT permissions carry
+		// archive_tasks — a control that write-time re-derivation would only
+		// refuse is worse than no control, the same rule m_save follows.
+		// toggle_archive() re-derives anyway; see its own comment.
+		if(m_permissions.archive_tasks)
+		{
+			m_archive = addNew<Wt::WPushButton>();
+			m_archive->setId("archive-toggle");
+			m_archive->setStyleClass("button");
+			m_archive->clicked().connect(this, &task_editor::toggle_archive);
+			update_archive_button();
+		}
 
 		m_summary = add_error_summary(this, "task-editor-summary");
 		m_live    = add_live_region(this);
@@ -493,6 +507,103 @@ namespace tasks
 	bool task_editor::watching_for_test() const { return m_db.watch_for(m_viewer_id, m_task_id).watching(); }
 
 	void task_editor::press_watch_for_test() { toggle_watch(); }
+
+	bool task_editor::has_archive_control() const { return m_archive != nullptr; }
+
+	std::string task_editor::archive_button_text() const
+	{
+		return m_archive == nullptr ? std::string{} : m_archive->text().toUTF8();
+	}
+
+	void task_editor::press_archive_for_test() { toggle_archive(); }
+
+	void task_editor::update_archive_button()
+	{
+		if(m_archive == nullptr)
+		{
+			return;
+		}
+		// Follows m_loaded_archived — the row as this form last saw it — not
+		// a fresh read. The label has to describe what pressing the button
+		// will actually attempt, and what it attempts is a write against
+		// m_loaded_version; a label read from a row that has since moved on
+		// would promise an action this form is about to have refused.
+		m_archive->setText(m_loaded_archived ? "Unarchive this task" : "Archive this task");
+	}
+
+	void task_editor::toggle_archive()
+	{
+		if(m_archive == nullptr)
+		{
+			return;
+		}
+
+		m_summary->hide();
+		// Cleared for the reason save() clears it: the panel describes a
+		// CURRENT conflict, and this path either leaves it empty or
+		// repopulates it fresh below.
+		m_conflict_detail->clear();
+
+		// Re-derived from the capability set and the database's CURRENT
+		// settings, never m_permissions — the identical rule save() states.
+		// A rendered control is not a held permission.
+		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+		if(!fresh.archive_tasks)
+		{
+			m_summary->setText("You do not have permission to archive this task.");
+			m_summary->show();
+			m_summary->setFocus();
+			return;
+		}
+
+		const bool next   = !m_loaded_archived;
+		const auto result = m_db.set_archived(m_task_id, next, m_loaded_version, m_viewer_id);
+		if(result.has_value())
+		{
+			adopt_current_state(*result);
+			update_archive_button();
+			m_live->setText(next ? "Task archived." : "Task unarchived.");
+			rebuild_history();
+			return;
+		}
+
+		if(result.error() == task_error::stale)
+		{
+			// The same surface a refused Save raises, built from the same
+			// helper — a second, parallel conflict panel would be free to
+			// drift from this one.
+			const auto now = m_db.current_state(m_task_id);
+			if(now)
+			{
+				adopt_current_state(*now);
+			}
+			update_archive_button();
+
+			m_summary->setText("This task was not archived: someone else changed it while you had it open. "
+			                   "Press the button again to act on their version, or reload the page.");
+			m_summary->show();
+			m_summary->setFocus();
+
+			rebuild_conflict_detail(now);
+			return;
+		}
+
+		m_summary->setText("This task could not be archived.");
+		m_summary->show();
+		m_summary->setFocus();
+	}
+
+	void task_editor::adopt_current_state(const task_entry& now)
+	{
+		m_loaded_version      = now.version;
+		m_loaded_title        = now.title;
+		m_loaded_description  = now.description;
+		m_loaded_type_id      = now.type_id;
+		m_loaded_start_date   = now.start_date;
+		m_loaded_end_date     = now.end_date;
+		m_loaded_assignee_ids = now.assignee_ids;
+		m_loaded_archived     = now.is_archived;
+	}
 
 	void task_editor::toggle_watch()
 	{
@@ -785,13 +896,12 @@ namespace tasks
 			// reassign against what is in the database now" below.
 			if(now)
 			{
-				m_loaded_version      = now->version;
-				m_loaded_title        = now->title;
-				m_loaded_description  = now->description;
-				m_loaded_type_id      = now->type_id;
-				m_loaded_start_date   = now->start_date;
-				m_loaded_end_date     = now->end_date;
-				m_loaded_assignee_ids = now->assignee_ids;
+				adopt_current_state(*now);
+				// The Archive control's label follows m_loaded_archived,
+				// which adopt_current_state just moved: a concurrent
+				// archive must not leave this form offering "Archive"
+				// for a row that is already archived.
+				update_archive_button();
 			}
 
 			std::string message =
