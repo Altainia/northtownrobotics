@@ -163,8 +163,40 @@ namespace tasks
 	  m_permissions{std::move(viewer_permissions)},
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_viewer_id{viewer_id},
-	  m_users{users}
+	  m_users{users},
+	  m_media_dir{std::move(media_dir)}
 	{
+		rebuild();
+	}
+
+	void task_editor::rebuild()
+	{
+		// Every child goes, and every pointer into them with it. Resetting
+		// them explicitly first is not decoration: the "this task no longer
+		// exists" branch below returns EARLY, and a stale m_save or m_archive
+		// left pointing into freed memory would outlive this call — the
+		// has_save_control()/has_archive_control() seams read them, and so
+		// does every guard in save() and toggle_archive().
+		clear();
+		m_heading         = nullptr;
+		m_watch           = nullptr;
+		m_archive         = nullptr;
+		m_archive_reason  = nullptr;
+		m_summary         = nullptr;
+		m_live            = nullptr;
+		m_preview         = nullptr;
+		m_conflict_detail = nullptr;
+		m_history         = nullptr;
+		m_save            = nullptr;
+		m_title           = {};
+		m_description_field = {};
+		m_description     = nullptr;
+		m_type            = {};
+		m_start_date      = {};
+		m_end_date        = {};
+		m_type_ids.clear();
+		m_assignee_boxes.clear();
+
 		setStyleClass("task-editor");
 
 		// render_tasks_screen already calls find_task() before constructing
@@ -409,7 +441,7 @@ namespace tasks
 		// constructor's own PARAMETER, not a member — see task_editor.hpp's
 		// comment on why it is not held.
 		addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users,
-		                       std::move(media_dir));
+		                       m_media_dir);
 	}
 
 	void task_editor::build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded)
@@ -640,9 +672,16 @@ namespace tasks
 		if(result.has_value())
 		{
 			adopt_current_state(*result);
-			update_archive_button();
+			// The WHOLE form, not just the button's label: the freeze decides
+			// the notice, the disabled fields, whether a Save button exists,
+			// and the comment thread's own forms. Relabelling alone left
+			// every one of those describing the task's previous state until
+			// the person reloaded.
+			rebuild();
+			// AFTER the rebuild, never before — rebuild() replaces m_live
+			// along with every other child, so an announcement set first
+			// would be thrown away with the widget that held it.
 			m_live->setText(next ? "Task archived." : "Task unarchived.");
-			rebuild_history();
 			return;
 		}
 

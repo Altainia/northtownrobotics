@@ -43,9 +43,10 @@ namespace tasks
 	// straight through, so tasks_shell.cpp does not need its own second
 	// mount call or its own second dangling-reference hazard to get right.
 	//
-	// media_dir is Task 15's own addition, passed straight through to
-	// comment_thread's constructor and not otherwise held: this
-	// constructor's own body is the only place it is needed. Defaulted to
+	// media_dir is Task 15's own addition, passed through to comment_thread's
+	// constructor and now ALSO held as a member — rebuild() remounts that
+	// widget, so the constructor's own body is no longer the only place it is
+	// needed. Defaulted to
 	// an empty path so the eighteen call sites in test_task_editor.cpp —
 	// none of which exercise comment_thread's attachment upload — need no
 	// change; tasks_shell.cpp, the one production call site, passes
@@ -127,6 +128,11 @@ namespace tasks
 		// The long-lived object, never render_context — see the class
 		// comment above.
 		auth::user_db&        m_users;
+		// Held now, unlike Task 15's original design, because rebuild()
+		// remounts comment_thread and needs it every time — not only once
+		// from the constructor's own body. A plain value, copied, exactly as
+		// comment_thread holds its own.
+		std::filesystem::path m_media_dir;
 
 		// The version captured when the form was loaded (construction, or a
 		// successful save) and carried across the round trip to the next
@@ -238,6 +244,22 @@ namespace tasks
 		// out of sync with what is on screen.
 		std::vector<std::pair<long long, Wt::WCheckBox*>> m_assignee_boxes;
 
+		// Tears down every child and builds the whole form again from the
+		// task as it stands NOW. The constructor is this plus the member
+		// initialisers; toggle_archive calls it after a successful archive
+		// or unarchive, because the freeze decides far more than the
+		// button's label — the notice, the disabled fields, whether a Save
+		// button exists at all, and the comment thread's own forms are all
+		// settled at build time. Relabelling alone left the rest of the form
+		// describing the task's PREVIOUS state until a reload, which is the
+		// defect the e2e unarchive test caught.
+		//
+		// Deliberately not called from anywhere that could discard typed
+		// text a person still wants: the only caller is a successful archive
+		// toggle, after which the fields it clears are either read-only or
+		// freshly writable, and in neither case did the person type
+		// something this throws away.
+		void rebuild();
 		void save();
 		void update_preview();
 		void rebuild_history();

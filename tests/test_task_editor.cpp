@@ -911,3 +911,53 @@ TEST_CASE("unarchiving takes no reason and posts no comment")
 	CHECK_FALSE(db.find_task(id).value().is_archived);
 	CHECK(db.comments_for(id).empty());
 }
+
+TEST_CASE("archiving in place freezes the open form, without a reload")
+{
+	// The defect the e2e unarchive test caught: toggle_archive used to
+	// relabel its own button and nothing else, so the notice, the disabled
+	// fields, the Save button and the comment thread's forms all went on
+	// describing the task's PREVIOUS state until the person reloaded.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-archive-in-place"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	REQUIRE(editor.has_save_control());
+	REQUIRE(editor.title_enabled_for_test());
+
+	editor.press_archive_for_test();
+
+	CHECK_FALSE(editor.has_save_control());
+	CHECK_FALSE(editor.title_enabled_for_test());
+	CHECK(render(editor).find("archived") != std::string::npos);
+}
+
+TEST_CASE("unarchiving in place thaws the open form, without a reload")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-unarchive-in-place"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id   = db.create_task(minimal_task("Retired jig"), 1);
+	const auto     held = auth::capabilities_for(auth::role::coach);
+	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
+
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	REQUIRE_FALSE(editor.has_save_control());
+
+	editor.press_archive_for_test();
+
+	CHECK(editor.has_save_control());
+	CHECK(editor.title_enabled_for_test());
+	// And the reason field is back, because the button now offers Archive
+	// again — it is built only on a live task.
+	CHECK(editor.has_archive_reason_control());
+}

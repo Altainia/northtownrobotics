@@ -601,6 +601,14 @@ test.describe('the board, signed in as a coach', () => {
     await clickSettled(page, '#archive-toggle');
     await expect(page.locator('[role="status"]')).toContainText('Task archived.');
 
+    // A SECOND archived task, for the unarchive test alone. 'Retired jig'
+    // cannot serve: three tests above depend on it still being archived, and
+    // a test that restores it would break them depending on ordering — the
+    // exact coupling this suite's own structure notes warn about.
+    await createTask('Temporarily shelved');
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('[role="status"]')).toContainText('Task archived.');
+
     await gotoSettled(page, '/members');
     await clickSettled(
       page,
@@ -738,6 +746,38 @@ test.describe('the board, signed in as a coach', () => {
       );
     }
     expect(results.violations).toEqual([]);
+  });
+
+  test('unarchiving restores a task to the board and makes it editable again', async ({ page }) => {
+    // The other half of the archive lifecycle, and the half that had no
+    // browser exercise at all until now — docs/known-issues.md recorded that
+    // gap explicitly.
+    await gotoSettled(page, '/tasks/archive');
+    const link = page.locator('.archive-task-link', { hasText: 'Temporarily shelved' });
+    await expect(link).toBeVisible();
+    await clickSettled(page, link);
+
+    // Frozen on arrival.
+    await expect(page.locator('#task-archived-notice')).toBeVisible();
+    await expect(page.locator('#save-task')).toHaveCount(0);
+
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('[role="status"]')).toContainText('Task unarchived.');
+
+    // The freeze lifts in place: the notice goes, and the controls come back
+    // without a reload.
+    await expect(page.locator('#task-archived-notice')).toHaveCount(0);
+    await expect(page.locator('#save-task')).toBeVisible();
+    await expect(page.locator('#task-editor-title')).toBeEnabled();
+    await expect(page.locator('#comment-post')).toBeVisible();
+    // And the button offers the way back again.
+    await expect(page.locator('#archive-toggle')).toHaveText('Archive this task');
+
+    // Gone from the archive, back on the board.
+    await gotoSettled(page, '/tasks/archive');
+    await expect(page.locator('.archive-task-link', { hasText: 'Temporarily shelved' })).toHaveCount(0);
+    await gotoSettled(page, '/tasks');
+    await expect(page.locator('.board-card', { hasText: 'Temporarily shelved' })).toHaveCount(1);
   });
 
   test('a task editor has no accessibility violations, and its markdown link renders as a real anchor', async ({
