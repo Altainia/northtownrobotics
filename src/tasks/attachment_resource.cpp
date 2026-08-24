@@ -267,10 +267,20 @@ void attachment_resource::handleRequest(const Wt::Http::Request& request, Wt::Ht
 	// threads without its own synchronisation -- media::manifest_writer's
 	// mutex exists for exactly this reason on the write side. A short-lived
 	// read-only connection per request avoids needing one here.
+	//
+	// auth::read_only_session_lookup, not the ordinary constructor: the
+	// ordinary one runs db::migrator::run (two transactions, including a
+	// CREATE TABLE IF NOT EXISTS) and a CREATE UNIQUE INDEX IF NOT EXISTS
+	// on every call -- schema-setup DDL that this handler would otherwise
+	// run from an httpd worker thread on EVERY attachment fetch, five
+	// times over for a task page with five photos, against a schema that
+	// never changes here. See user_db.hpp's comment on
+	// read_only_session_lookup_t for why skipping it is safe for this one
+	// call site specifically.
 	auth::session_data session;
 	if(const auto* raw_token = request.getCookieValue(std::string{auth::session_cookie_name}); raw_token != nullptr)
 	{
-		auth::user_db users{m_db_path};
+		auth::user_db users{m_db_path, auth::read_only_session_lookup};
 		users.verify_session_token(*raw_token, session);
 	}
 	if(!authorized(session))

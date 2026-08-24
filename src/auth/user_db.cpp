@@ -136,6 +136,21 @@ namespace auth
 		}
 	}
 
+	// See user_db.hpp's own comment on this constructor and on
+	// read_only_session_lookup_t for the full safety argument. In short:
+	// no db::migrator::run, no CREATE UNIQUE INDEX, and only the two
+	// tables verify_session_token actually reads mapped -- claim_token_record
+	// and auth_event_record are deliberately absent, since every method
+	// that would touch them is a write path this constructor is not for.
+	user_db::user_db(const std::string& db_path, read_only_session_lookup_t)
+	{
+		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
+		m_dbo.setConnection(std::move(conn));
+		m_dbo.mapClass<user_record>("auth_user");
+		m_dbo.mapClass<session_token_record>("auth_session_token");
+	}
+
 	int user_db::schema_version()
 	{
 		return db::migrator::current_version(m_dbo, "auth");

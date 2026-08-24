@@ -118,11 +118,39 @@ namespace auth
 		Wt::WDateTime occurred_at;
 	};
 
+	// Selects the read-only constructor below. A distinctly-named tag,
+	// never a defaulted bool: a flag defaulting to "do the real setup" is
+	// one accidental omitted argument away from silently skipping it for a
+	// caller that needed it; a tag a call site must name explicitly is
+	// not. See that constructor's own comment for what it skips and why
+	// that is safe only for its one intended caller.
+	struct read_only_session_lookup_t
+	{
+	};
+	inline constexpr read_only_session_lookup_t read_only_session_lookup{};
+
 	// The only class that touches the auth tables.
 	class user_db
 	{
 	public:
 		explicit user_db(const std::string& db_path);
+
+		// verify_session_token only -- no db::migrator::run, no CREATE
+		// UNIQUE INDEX. For a per-request, read-only consumer that cannot
+		// afford either: attachment_resource.cpp opens one of these on
+		// every single request (an httpd worker thread, not a session --
+		// see that file's own comment on why a fresh connection per
+		// request is required at all), and running schema-setup DDL that
+		// many times over, for a database whose schema this constructor
+		// never changes, was the actual defect this exists to fix. See
+		// user_db.cpp's constructor for the safety argument: it is sound
+		// only because a request can never carry a PLAUSIBLE session
+		// cookie unless some account already exists, and an account can
+		// only exist because some earlier, full user_db already migrated
+		// this same file's auth schema -- so by the time this constructor
+		// could ever be asked to verify a real token, the tables it reads
+		// are already guaranteed to be there.
+		user_db(const std::string& db_path, read_only_session_lookup_t);
 
 		// ── Provisioning ──────────────────────────────────────────────────────
 		// Creates an account with no password and mints a claim token for it.

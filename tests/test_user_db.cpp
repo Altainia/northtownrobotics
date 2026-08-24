@@ -720,6 +720,48 @@ TEST_CASE("a corrupted stored password hash fails closed instead of throwing")
 	std::filesystem::remove(db_path);
 }
 
+TEST_CASE("read_only_session_lookup verifies a real token without running schema setup",
+          "[read_only]")
+{
+	// A real file, not :memory: -- the read-only constructor deliberately
+	// never runs db::migrator::run or the CREATE UNIQUE INDEX, so this
+	// proves it against tables an EARLIER, ordinary user_db already
+	// created on this same file, exactly the sequence attachment_resource
+	// relies on in production (some session's own user_db has always
+	// already migrated auth by the time a request could carry a
+	// plausible cookie at all -- see user_db.hpp's comment on
+	// read_only_session_lookup_t for the full argument).
+	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-readonly.sqlite3";
+	std::filesystem::remove(db_path);
+
+	long long  id{0};
+	std::string raw;
+	{
+		auth::user_db setup{db_path.string()};
+		id  = make_signed_up_user(setup, "alice", "Alice", auth::role::admin, "a-fine-passphrase");
+		raw = setup.create_session_token(id);
+	}
+
+	{
+		auth::user_db reader{db_path.string(), auth::read_only_session_lookup};
+
+		auth::session_data session;
+		REQUIRE(reader.verify_session_token(raw, session));
+		CHECK(session.logged_in);
+		CHECK(session.user_id == id);
+		CHECK(session.username == "alice");
+		CHECK(auth::can(session.capabilities, auth::capability::manage_users));
+
+		// An unknown token is refused exactly like the ordinary
+		// constructor's -- not a different, throwing code path.
+		auth::session_data refused;
+		CHECK_FALSE(reader.verify_session_token(std::string(64, 'b'), refused));
+		CHECK_FALSE(refused.logged_in);
+	}
+
+	std::filesystem::remove(db_path);
+}
+
 TEST_CASE("a session token round-trips into a filled session")
 {
 	auth::user_db db{":memory:"};
