@@ -473,6 +473,37 @@ namespace tasks
 		// missing task into a frozen one.
 		bool task_is_archived_locked(long long task_id);
 
+		// What post_comment_locked's caller needs once the transaction has
+		// committed. `id` is 0 when nothing was written (a blank body, a
+		// task that does not exist, or an archived one) — the same three
+		// refusals post_comment itself reports as 0.
+		struct posted_comment
+		{
+			long long              id{0};
+			std::vector<long long> mentioned;
+			Wt::WDateTime          created_at;
+		};
+
+		// The whole of posting a comment EXCEPT the watch engagement, which
+		// opens its own transactions and so must happen after the caller
+		// commits. Assumes the caller already holds the transaction, like
+		// every other "_locked" helper here.
+		//
+		// Exists so that set_archived can write an archiving note and the
+		// archive itself as ONE atomic fact. Before this, the editor posted
+		// the comment and archived in two separate calls, and a refusal on
+		// the second left the first standing.
+		posted_comment post_comment_locked(long long                        task_id,
+		                                   long long                        author_id,
+		                                   const std::string&               body,
+		                                   const std::vector<roster_entry>& roster);
+
+		// The post-commit half: the author's own re-engagement, and every
+		// mentioned member's. Call after committing the transaction that
+		// post_comment_locked wrote into.
+		void engage_watches_for_comment(long long task_id, long long author_id,
+		                                const posted_comment& posted);
+
 		// Renumbers `column` to 0,1,2,... in its current order, having first
 		// placed `moved_id` at `target_index`. Assumes a transaction.
 		void renumber_column_locked(status column, long long moved_id, int target_index);

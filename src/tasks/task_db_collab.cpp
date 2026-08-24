@@ -81,34 +81,33 @@ namespace tasks
 		return task && task->is_archived;
 	}
 
-	long long task_db::post_comment(long long                        task_id,
-	                                long long                        author_id,
-	                                const std::string&               body,
-	                                const std::vector<roster_entry>& roster)
+	task_db::posted_comment task_db::post_comment_locked(long long                        task_id,
+	                                                     long long                        author_id,
+	                                                     const std::string&               body,
+	                                                     const std::vector<roster_entry>& roster)
 	{
 		if(is_blank(body))
 		{
-			return 0;
+			return {};
 		}
-		// Declared above the transaction so it is still in scope after
-		// t.commit() closes it, for the engage_watch loop below.
-		std::vector<long long> mentioned;
-		Wt::Dbo::Transaction   t{m_dbo};
 
 		// The task must exist. A comment on nothing is a row nothing can
 		// ever render, and comments_for() would never return it.
 		auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
 		if(!task)
 		{
-			return 0;
+			return {};
 		}
-		// An archived task is frozen — see task_error::archived. 0 is this
-		// function's existing "refused" value; it carries no reason code, so
-		// a caller that needs to explain the refusal must check is_archived
-		// itself rather than infer it from the 0.
+		// An archived task is frozen — see task_error::archived. A zero id is
+		// this function's "refused" value; it carries no reason code, so a
+		// caller that needs to explain the refusal must check is_archived
+		// itself rather than infer it from the zero.
+		//
+		// set_archived's own note passes this check because it writes the
+		// note BEFORE flipping the flag — see that function.
 		if(task->is_archived)
 		{
-			return 0;
+			return {};
 		}
 
 		auto comment        = std::make_unique<task_comment_record>();
@@ -119,29 +118,39 @@ namespace tasks
 		// Captured before the move below, for the mention seeding after
 		// commit — reading a field off `comment` once it has been moved
 		// from would be wrong regardless of whether it happens to work.
-		const Wt::WDateTime comment_created_at = comment->created_at;
-		auto added                             = m_dbo.add(std::move(comment));
+		posted_comment posted;
+		posted.created_at = comment->created_at;
+		auto added        = m_dbo.add(std::move(comment));
 		m_dbo.flush();
-		const long long id = added.id();
+		posted.id = added.id();
 
-		record_comment_event_locked(id, author_id, "posted", "", body);
+		record_comment_event_locked(posted.id, author_id, "posted", "", body);
 
 		// Mentions resolve HERE, inside the comment's own transaction, so a
 		// comment and its mention rows are one atomic fact. The ids are
 		// stored rather than the text re-parsed later, so a rename does not
 		// rewrite history.
-		mentioned = parse_mentions(body, roster, author_id);
-		for(const long long user_id: mentioned)
+		posted.mentioned = parse_mentions(body, roster, author_id);
+		for(const long long user_id: posted.mentioned)
 		{
 			auto row        = std::make_unique<task_mention_record>();
-			row->comment_id = id;
+			row->comment_id = posted.id;
 			row->user_id    = user_id;
 			m_dbo.add(std::move(row));
 		}
 
-		// Deliberately NOT touching `task` — see this function's header
+		// Deliberately NOT touching `task` — see post_comment's header
 		// comment.
-		t.commit();
+		return posted;
+	}
+
+	void task_db::engage_watches_for_comment(long long task_id, long long author_id,
+	                                         const posted_comment& posted)
+	{
+		if(posted.id == 0)
+		{
+			return;
+		}
 
 		// Both of these are deliberate re-engagement, so both use
 		// engage_watch and overturn a stored false — unlike
@@ -149,7 +158,8 @@ namespace tasks
 		// reach an unwatched member would be a control that silently does
 		// nothing.
 		//
-		// After the commit, because engage_watch opens its own transaction.
+		// Called after the commit, because engage_watch opens its own
+		// transaction.
 		//
 		// The author's own call stays on the default ("now") — they are
 		// excluded from their own comment by unread_for's actor guard
@@ -161,11 +171,32 @@ namespace tasks
 		// comment itself is not swallowed by its own seed — it is the
 		// whole reason the mention pulled them in.
 		engage_watch(author_id, task_id);
-		for(const long long user_id: mentioned)
+		for(const long long user_id: posted.mentioned)
 		{
-			engage_watch(user_id, task_id, comment_created_at.addSecs(-1));
+			engage_watch(user_id, task_id, posted.created_at.addSecs(-1));
 		}
-		return id;
+	}
+
+	long long task_db::post_comment(long long                        task_id,
+	                                long long                        author_id,
+	                                const std::string&               body,
+	                                const std::vector<roster_entry>& roster)
+	{
+		// Declared above the transaction so it is still in scope after
+		// t.commit() closes it, for the engagement below.
+		posted_comment       posted;
+		Wt::Dbo::Transaction t{m_dbo};
+
+		posted = post_comment_locked(task_id, author_id, body, roster);
+		if(posted.id == 0)
+		{
+			return 0;
+		}
+
+		t.commit();
+
+		engage_watches_for_comment(task_id, author_id, posted);
+		return posted.id;
 	}
 
 	std::vector<long long> task_db::mentioned_in(long long comment_id)
