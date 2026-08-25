@@ -1,0 +1,54 @@
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <string>
+
+namespace mail
+{
+	// Read from the environment, never from wt_config.xml. That file has a
+	// <properties> block that would be the natural home, but the Dockerfile
+	// copies it INTO the image — so a credential there ships inside the image,
+	// and any change to it needs a rebuild. See the spec's Future work: once
+	// the file is mounted rather than baked, this moves.
+	struct config
+	{
+		std::string smtp_host;
+		int         smtp_port{587};
+		std::string smtp_user;
+		std::string smtp_password;
+		std::string from_address;
+
+		// The team address contact digests go to. Part A sends to this and to
+		// nothing else — no member data is involved anywhere in this part.
+		std::string contact_notify_to;
+
+		// "HH:MM", 24-hour. The contact digest's own time (that digest goes to
+		// a team address, which has no preferences), and the time a member's
+		// preference will start at when Part D adds one.
+		std::string contact_digest_at{"07:30"};
+		std::string digest_default_at{"07:30"};
+
+		// One zone for the whole site — see the spec on why this is not
+		// per-member.
+		std::string digest_timezone{"America/Chicago"};
+
+		// The host is the single load-bearing setting: without somewhere to
+		// connect, nothing else can be used for anything. Everything in this
+		// module asks this before acting, and answers false by doing nothing
+		// rather than by throwing.
+		bool configured() const { return !smtp_host.empty(); }
+	};
+
+	// `read` is injected rather than calling std::getenv directly so tests
+	// never mutate this process's environment: Catch2 runs many cases in one
+	// binary, and a test that set a variable would leak into the next.
+	config config_from(const std::function<std::string(const char*)>& read);
+
+	// Minutes from midnight for a strict "HH:MM", or nullopt.
+	//
+	// Strict on purpose. Coercing "8am" or "25:00" to a default would send a
+	// digest at an hour nobody chose, and give them no way to notice it had
+	// happened.
+	std::optional<int> minutes_from_midnight(const std::string& hhmm);
+} // namespace mail

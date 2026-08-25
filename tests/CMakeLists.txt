@@ -1248,3 +1248,13 @@ target_include_directories(test_archive_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_archive_view PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_archive_view)
+
+# test_mail_config — environment parsing for the mail module: the
+# unconfigured state (which is what today's deployment is in), the port
+# default, and the strict HH:MM parser that refuses to coerce a malformed
+# time into one nobody chose.
+add_executable(test_mail_config test_mail_config.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+target_include_directories(test_mail_config PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_mail_config PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_mail_config)
