@@ -44,7 +44,19 @@ namespace mail
 		{
 			return;
 		}
-		m_running = false;
+		{
+			// The store must happen under the same mutex loop() locks before
+			// it waits, or the two can interleave so the notify lands before
+			// loop() is registered as a waiter: loop() finishes tick_now(),
+			// stop() stores false and notifies into an empty wait, and only
+			// then does loop() call wait_for and see a stale true — blocking
+			// for the full fifteen minutes, exactly the "shutdown looks like
+			// a crash" failure this class exists to avoid. m_running stays
+			// atomic so loop()'s while-condition and running() can still read
+			// it without the lock.
+			std::lock_guard<std::mutex> lock{m_wake_mutex};
+			m_running = false;
+		}
 		m_wake.notify_all();
 		if(m_thread.joinable())
 		{
