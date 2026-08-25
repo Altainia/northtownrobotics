@@ -249,25 +249,26 @@ namespace
 	// one field derived from it.
 	render_context context_with_writer(editor_fixture& fixture, media::manifest_writer& writer)
 	{
-		return render_context{fixture.content,
-		                      fixture.media,
-		                      fixture.contact_store,
-		                      fixture.contact_limiter,
-		                      fixture.users,
-		                      fixture.session,
-		                      fixture.revisions,
-		                      fixture.login_ip_limiter,
-		                      fixture.login_username_limiter,
-		                      "127.0.0.1",
-		                      [](const std::string&) {},
-		                      [] {},
-		                      writer,
-		                      fixture.media_root,
-		                      fixture.tasks_store,
-		                      fixture.mail_service,
-		                      "https://northtownrobotics.com",
-		                      fixture.email_limiter,
-		                      fixture.reset_limiter};
+		return render_context{
+		                      .content = fixture.content,
+		                      .media = fixture.media,
+		                      .contact_store = fixture.contact_store,
+		                      .contact_limiter = fixture.contact_limiter,
+		                      .users = fixture.users,
+		                      .session = fixture.session,
+		                      .revisions = fixture.revisions,
+		                      .login_ip_limiter = fixture.login_ip_limiter,
+		                      .login_username_limiter = fixture.login_username_limiter,
+		                      .source_ip = "127.0.0.1",
+		                      .on_signed_in = [](const std::string&) {},
+		                      .on_signed_out = [] {},
+		                      .manifest = writer,
+		                      .media_dir = fixture.media_root,
+		                      .tasks_store = fixture.tasks_store,
+		                      .mail = fixture.mail_service,
+		                      .site_url = "https://northtownrobotics.com",
+		                      .email_limiter = fixture.email_limiter,
+		                      .reset_limiter = fixture.reset_limiter};
 	}
 } // namespace
 

@@ -283,21 +283,22 @@ contact::rate_limiter& northtown_app::shared_reset_limiter()
 
 render_context northtown_app::make_render_context()
 {
-	return render_context{*m_content,
-	                      *m_media,
-	                      *m_contact,
-	                      shared_limiter(),
-	                      *m_users,
-	                      m_session,
-	                      *m_revisions,
-	                      shared_login_ip_limiter(),
-	                      shared_login_username_limiter(),
-	                      m_source_ip,
-	                      [this](const std::string& raw_session_token) {
+	return render_context{
+	                      .content = *m_content,
+	                      .media = *m_media,
+	                      .contact_store = *m_contact,
+	                      .contact_limiter = shared_limiter(),
+	                      .users = *m_users,
+	                      .session = m_session,
+	                      .revisions = *m_revisions,
+	                      .login_ip_limiter = shared_login_ip_limiter(),
+	                      .login_username_limiter = shared_login_username_limiter(),
+	                      .source_ip = m_source_ip,
+	                      .on_signed_in = [this](const std::string& raw_session_token) {
 		                      m_session_token = raw_session_token;
 		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
 	                      },
-	                      [this] {
+	                      .on_signed_out = [this] {
 		                      // Delete the row, not just the browser's copy: a
 		                      // cookie that has been copied must stop working
 		                      // at sign-out rather than at expiry.
@@ -320,13 +321,13 @@ render_context northtown_app::make_render_context()
 			                      m_notification_badge->set_authorized(false);
 		                      }
 	                      },
-	                      m_manifest,
-	                      m_media_dir,
-	                      *m_tasks,
-	                      m_mail,
-	                      m_site_url,
-	                      shared_email_limiter(),
-	                      shared_reset_limiter()};
+	                      .manifest = m_manifest,
+	                      .media_dir = m_media_dir,
+	                      .tasks_store = *m_tasks,
+	                      .mail = m_mail,
+	                      .site_url = m_site_url,
+	                      .email_limiter = shared_email_limiter(),
+	                      .reset_limiter = shared_reset_limiter()};
 }
 
 void northtown_app::show_not_found()

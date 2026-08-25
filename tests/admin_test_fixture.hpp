@@ -189,30 +189,31 @@ namespace
 
 		render_context context()
 		{
-			return render_context{content,
-			                      media,
-			                      contact_store,
-			                      contact_limiter,
-			                      users,
-			                      session,
-			                      revisions,
-			                      login_ip_limiter,
-			                      login_username_limiter,
-			                      "127.0.0.1",
+			return render_context{
+			                      .content = content,
+			                      .media = media,
+			                      .contact_store = contact_store,
+			                      .contact_limiter = contact_limiter,
+			                      .users = users,
+			                      .session = session,
+			                      .revisions = revisions,
+			                      .login_ip_limiter = login_ip_limiter,
+			                      .login_username_limiter = login_username_limiter,
+			                      .source_ip = "127.0.0.1",
 			                      // Empty callables rather than nullptr: a null
 			                      // std::function throws when invoked, and a
 			                      // widget that signs someone in must not be the
 			                      // thing that discovers the fixture left them
 			                      // unset.
-			                      [](const std::string&) {},
-			                      [] {},
-			                      manifest,
-			                      media_root,
-			                      tasks_store,
-			                      mail_service,
-			                      "https://northtownrobotics.com",
-			                      email_limiter,
-			                      reset_limiter};
+			                      .on_signed_in = [](const std::string&) {},
+			                      .on_signed_out = [] {},
+			                      .manifest = manifest,
+			                      .media_dir = media_root,
+			                      .tasks_store = tasks_store,
+			                      .mail = mail_service,
+			                      .site_url = "https://northtownrobotics.com",
+			                      .email_limiter = email_limiter,
+			                      .reset_limiter = reset_limiter};
 		}
 
 		// An image file on disk, so validate_manifest accepts an asset naming

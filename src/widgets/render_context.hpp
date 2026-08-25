@@ -24,6 +24,22 @@
 //
 // Holds references: it is built on the stack by the page controller and lives
 // only for the duration of the render.
+//
+// EVERY construction site uses DESIGNATED INITIALISERS (.member = value), and
+// must keep doing so. Five of the members below are contact::rate_limiter&
+// and several more share a type, so under plain positional aggregate
+// initialisation a reordered or inserted member silently rebinds later
+// references to the wrong object and still compiles — the rate limits would
+// then protect the wrong things, with nothing to notice. That is not a
+// hypothetical: swapping email_limiter and reset_limiter positionally
+// compiled clean and passed all 918 tests. With designators both shapes of
+// that mistake are compile errors ("designator order ... does not match
+// declaration order", "uninitialized reference"), which is why the members
+// below no longer carry individual "APPENDED, not inserted" warnings: the
+// compiler enforces what those comments used to ask for.
+//
+// The three sites are northtown_app.cpp's make_render_context(),
+// tests/admin_test_fixture.hpp, and tests/test_people_editor.cpp.
 struct render_context
 {
 	content_db&             content;
@@ -61,25 +77,12 @@ struct render_context
 	// reconciles the database against it on every start, which is what makes a
 	// takedown request actionable — so the editors write the file and let the
 	// scan derive the database, never the other way round.
-	//
-	// APPENDED, not inserted. tests/admin_test_fixture.hpp builds this struct
-	// by aggregate initialisation in declaration order, and three of the
-	// members above share a type: inserting one in the middle rebinds later
-	// references to the wrong object and still compiles. Appending breaks the
-	// fixture at compile time, which is the failure you want. Add the member to
-	// the fixture; never reorder this struct to make it fit.
 	media::manifest_writer& manifest;
 	std::filesystem::path   media_dir;
 
-	// APPENDED, as the comment above media_dir requires: the struct is built
-	// by aggregate initialisation in declaration order in
-	// tests/admin_test_fixture.hpp, and inserting a member ahead of a
-	// same-typed one rebinds later references to the wrong object and still
-	// compiles.
 	tasks::task_db&         tasks_store;
 
-	// APPENDED, as every comment above requires. The one process-wide
-	// mail::service — Task 5's members_section panel takes it (and the site
+	// The one process-wide mail::service — Task 5's members_section panel takes it (and the site
 	// URL below) as its own reference member, exactly as it already does for
 	// tasks_store, never by holding onto this struct itself: render_context
 	// is a stack local that dies when the render returns, and capturing IT
@@ -93,23 +96,12 @@ struct render_context
 	// would use for any other outgoing message.
 	std::string             site_url;
 
-	// APPENDED, as every comment above requires: aggregate-initialised in
-	// declaration order by tests/admin_test_fixture.hpp, so inserting this
-	// ahead of a same-typed member (login_ip_limiter and
-	// login_username_limiter are both contact::rate_limiter&) would rebind
-	// later references to the wrong object and still compile. The email
-	// panel's own budget, separate from the two sign-in limiters above:
+	// The email panel's own budget, separate from the two sign-in limiters:
 	// spending from THEIR budget on an address save meant ten typo'd saves
 	// could exhaust a member's own sign-in attempts for the hour — see
 	// members_section.cpp's save handler.
 	contact::rate_limiter&  email_limiter;
 
-	// APPENDED for the same reason email_limiter above was, and it is the
-	// FIFTH `contact::rate_limiter&` in this struct (contact, login_ip,
-	// login_username, email, reset): insert anything ahead of it and the
-	// aggregate initialisers in tests/admin_test_fixture.hpp rebind silently
-	// and still compile.
-	//
 	// The forgot-password form's own budget. It used to share
 	// email_limiter's instance, but the two are keyed on different things --
 	// this one on a username an UNAUTHENTICATED stranger typed, that one on
