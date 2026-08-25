@@ -688,3 +688,116 @@ void content_db::transaction_scope::commit()
 {
 	m_transaction->commit();
 }
+
+// Wt::Dbo's add() always issues its own id, so these go through raw SQL: an
+// INSERT naming the id column explicitly is the only way to put a row back
+// where it was. "version" is supplied explicitly for the same reason — the
+// column is NOT NULL on all four tables and Wt::Dbo fills it in on its own
+// INSERTs, so a hand-written one has to.
+//
+// Each checks the id is free first, inside the same transaction as the write.
+// Note what that guard is and is not for: these tables declare
+// `id integer primary key AUTOINCREMENT`, so SQLite does NOT hand a deleted
+// row's id back out to the next insert — confirmed directly, not assumed.
+// (delete_page's comment about sections "reappearing under whatever page next
+// takes that id" overstates its hazard for the same reason.) So the collision
+// this refuses cannot arise from ordinary content creation. It stays because
+// restore is the ONLY insert in this class that chooses its own id, and an
+// id chosen by a caller — a stale screen, a replayed request, a future
+// caller — must never be allowed to overwrite a live row.
+//
+// The column lists are the persist() field names from the matching *_record
+// (page.hpp, robot.hpp, sponsor.hpp, event.hpp) plus "id". A field added to a
+// record without being added here restores as its default and silently loses
+// data — which is why each of these has a round-trip test asserting the values
+// come back, not merely that the row exists.
+
+bool content_db::restore_page(const page_entry& e, long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	if(m_dbo.find<page_record>().where("id = ?").bind(id).resultValue())
+	{
+		return false;
+	}
+
+	m_dbo.execute("insert into page (id, version, slug, title, nav_label, meta_description, nav_order, "
+	              "published) values (?, 0, ?, ?, ?, ?, ?, ?)")
+	  .bind(id)
+	  .bind(e.slug)
+	  .bind(e.title)
+	  .bind(e.nav_label)
+	  .bind(e.meta_description)
+	  .bind(e.nav_order)
+	  .bind(e.published);
+
+	t.commit();
+	return true;
+}
+
+bool content_db::restore_robot(const robot_entry& e, long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	if(m_dbo.find<robot_record>().where("id = ?").bind(id).resultValue())
+	{
+		return false;
+	}
+
+	m_dbo.execute("insert into robot (id, version, year, name, slug, season, description, specs, "
+	              "awards, hero_asset_key) values (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)")
+	  .bind(id)
+	  .bind(e.year)
+	  .bind(e.name)
+	  .bind(e.slug)
+	  .bind(e.season)
+	  .bind(e.description)
+	  .bind(e.specs)
+	  .bind(e.awards)
+	  .bind(e.hero_asset_key);
+
+	t.commit();
+	return true;
+}
+
+bool content_db::restore_sponsor(const sponsor_entry& e, long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	if(m_dbo.find<sponsor_record>().where("id = ?").bind(id).resultValue())
+	{
+		return false;
+	}
+
+	m_dbo.execute("insert into sponsor (id, version, name, tier, url, logo_asset_key, sort_order) "
+	              "values (?, 0, ?, ?, ?, ?, ?)")
+	  .bind(id)
+	  .bind(e.name)
+	  .bind(e.tier)
+	  .bind(e.url)
+	  .bind(e.logo_asset_key)
+	  .bind(e.sort_order);
+
+	t.commit();
+	return true;
+}
+
+bool content_db::restore_event(const event_entry& e, long long id)
+{
+	Wt::Dbo::Transaction t{m_dbo};
+	if(m_dbo.find<event_record>().where("id = ?").bind(id).resultValue())
+	{
+		return false;
+	}
+
+	m_dbo.execute("insert into event (id, version, title, starts_at, ends_at, location, description, "
+	              "season, kind) values (?, 0, ?, ?, ?, ?, ?, ?, ?)")
+	  .bind(id)
+	  .bind(e.title)
+	  .bind(e.starts_at)
+	  .bind(e.ends_at)
+	  .bind(e.location)
+	  .bind(e.description)
+	  .bind(e.season)
+	  .bind(e.kind);
+
+	t.commit();
+	return true;
+}

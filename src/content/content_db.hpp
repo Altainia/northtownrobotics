@@ -63,6 +63,28 @@ public:
 	// reused and it reappears under someone else's page.
 	bool delete_page(long long page_id);
 	bool delete_section(long long section_id);
+	// Recreate a deleted entity under the id it used to have.
+	//
+	// The id is the whole point, and why these are not add_*(): every revision
+	// in the history is keyed on the entity id, so restoring under a NEW one
+	// would leave that history pointing at nothing and silently fork it.
+	// admin::revert_to refused deleted entities outright until these existed,
+	// for exactly that reason.
+	//
+	// False, writing nothing, when the id is already taken. That is not a
+	// theoretical case: SQLite hands the highest rowid back out after a
+	// delete (see delete_page's own comment about sections reappearing under
+	// whatever page next takes that id), so an entity deleted before newer
+	// ones were added can genuinely find its id occupied by a live row —
+	// which restoring over would destroy.
+	//
+	// The `entry`'s own id field is ignored; `id` is the one that counts. A
+	// snapshot describes what a row SAID, never which row it was.
+	bool restore_page(const page_entry& e, long long id);
+	bool restore_robot(const robot_entry& e, long long id);
+	bool restore_sponsor(const sponsor_entry& e, long long id);
+	bool restore_event(const event_entry& e, long long id);
+
 	bool delete_robot(long long robot_id);
 	bool delete_sponsor(long long sponsor_id);
 	bool delete_event(long long event_id);
