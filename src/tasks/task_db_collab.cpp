@@ -765,6 +765,20 @@ namespace tasks
 		return unread_for(user_id, 0).size();
 	}
 
+	std::vector<digest_candidate> task_db::digest_candidates()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		std::vector<digest_candidate> out;
+		const auto rows =
+		  m_dbo.find<task_user_prefs_record>().where("digest_at_minutes >= 0").resultList();
+		for(const auto& row: rows)
+		{
+			out.push_back(digest_candidate{row->user_id, row->digest_at_minutes});
+		}
+		t.commit();
+		return out;
+	}
+
 	void task_db::mark_read(long long user_id, long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};

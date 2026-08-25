@@ -531,6 +531,17 @@ namespace tasks
 		int  digest_at_minutes{-1};
 	};
 
+	// Members who have chosen a digest time. NOT filtered by whether
+	// anything is unread and NOT filtered by whether they have a verified
+	// address: this class knows nothing about addresses, and the caller
+	// must ask auth::user_db. Keeping the three rules in three places is
+	// what makes each one testable on its own.
+	struct digest_candidate
+	{
+		long long user_id{0};
+		int       digest_at_minutes{0}; // never -1
+	};
+
 	// One unread thing, already resolved to what the list needs to render.
 	// Derived at query time from task_event and task_comment — there is no
 	// notification table, so nothing here is stored.

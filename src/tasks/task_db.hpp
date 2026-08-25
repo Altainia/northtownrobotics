@@ -422,6 +422,11 @@ namespace tasks
 		// mark_read for every task this user currently watches.
 		void mark_all_read(long long user_id);
 
+		// Members who have chosen a digest time. See digest_candidate's
+		// comment (task.hpp) for why this does not filter by unread state
+		// or by verified address.
+		std::vector<digest_candidate> digest_candidates();
+
 		int schema_version();
 
 		// Transaction-mode inspection, for tests: whether a transaction opened

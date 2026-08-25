@@ -276,3 +276,64 @@ TEST_CASE("the limit caps the list but not the count", "[notifications]")
 	CHECK(db.unread_for(99, 3).size() == 3);
 	CHECK(db.unread_for(99, 0).size() == 5);
 }
+
+TEST_CASE("members with no digest time are not candidates", "[task_digest_candidates]")
+{
+	// The default after the migration. Nobody is mailed until they ask.
+	temp_db        file{"tasks-digest-none"};
+	tasks::task_db db{file.path()};
+
+	CHECK(db.digest_candidates().empty());
+}
+
+TEST_CASE("a member who set a digest time is a candidate, with that time",
+          "[task_digest_candidates]")
+{
+	temp_db          file{"tasks-digest-candidate"};
+	tasks::task_db   db{file.path()};
+	const long long  ada = 7;
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = 8 * 60;
+	db.set_prefs(ada, next);
+
+	const auto candidates = db.digest_candidates();
+	REQUIRE(candidates.size() == 1);
+	CHECK(candidates[0].user_id == ada);
+	CHECK(candidates[0].digest_at_minutes == 480);
+}
+
+TEST_CASE("a member who turned the digest back off stops being a candidate",
+          "[task_digest_candidates]")
+{
+	temp_db          file{"tasks-digest-off-again"};
+	tasks::task_db   db{file.path()};
+	const long long  ada = 7;
+
+	tasks::user_prefs_entry on;
+	on.digest_at_minutes = 8 * 60;
+	db.set_prefs(ada, on);
+	REQUIRE(db.digest_candidates().size() == 1);
+
+	auto off = db.prefs_for(ada);
+	off.digest_at_minutes = -1;
+	db.set_prefs(ada, off);
+	CHECK(db.digest_candidates().empty());
+}
+
+TEST_CASE("candidates are independent of whether anything is unread",
+          "[task_digest_candidates]")
+{
+	// Deliberate: this query answers "who opted in", and the tick asks
+	// unread_for separately. Folding the two together would mean one query
+	// that has to be re-reasoned about every time either rule changes.
+	temp_db          file{"tasks-digest-independent"};
+	tasks::task_db   db{file.path()};
+	const long long  ada = 7;
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = 8 * 60;
+	db.set_prefs(ada, next);
+	REQUIRE(db.unread_for(ada, 0).empty());
+	CHECK(db.digest_candidates().size() == 1);
+}
