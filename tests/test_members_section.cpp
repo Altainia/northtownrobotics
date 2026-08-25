@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <filesystem>
 #include <sstream>
 #include <string>
@@ -2451,4 +2452,171 @@ TEST_CASE("requesting a reset spends the email budget, not the sign-in budget")
 		CHECK(fresh_session.logged_in);
 		CHECK(find_by_style_class(second_widget.get(), "account-panel") != nullptr);
 	}
+}
+
+TEST_CASE("a refused reset takes as long as a granted one")
+{
+	// The identical sentence is only half the property. The WORK behind it is
+	// wildly different: a hit runs a write transaction and an fsync and then
+	// opens a second SQLite file to enqueue the message, while a miss returns
+	// after one SELECT and the blank and rate-limited paths after no database
+	// work at all. A difference in the mean is recoverable by averaging, and
+	// production allows 100 requests an hour from one address — enough to
+	// walk a roster.
+	//
+	// Asserted as a LOWER bound only, which is why this is not a flaky
+	// timing test: a floor can only ever overshoot, so the assertion fails
+	// exactly when the floor is missing and never when the machine is busy.
+	// An upper bound would be the flaky direction and is deliberately absent
+	// — this pins that the cheap paths are not FAST, not that the expensive
+	// one is quick.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{1}; // spent by the first request, to reach the refusal
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	// Comfortably under the 250ms the widget actually applies, so tuning that
+	// floor does not break this test — and orders of magnitude above the
+	// handful of milliseconds an unfloored refusal costs, so removing the
+	// floor does.
+	constexpr auto floor_lower_bound = std::chrono::milliseconds{200};
+
+	const auto elapsed_for = [&widget](const std::string& typed) {
+		type_into(widget.get(), "reset-username", typed);
+		const auto started = std::chrono::steady_clock::now();
+		click(widget.get(), "reset-request");
+		return std::chrono::steady_clock::now() - started;
+	};
+
+	// A name that does not exist: one SELECT and out, unfloored.
+	CHECK(elapsed_for("nobody-by-that-name") >= floor_lower_bound);
+
+	// Nothing typed: no database work at all, unfloored.
+	CHECK(elapsed_for("") >= floor_lower_bound);
+
+	// A real account, granted — spends the cap of 1 above.
+	CHECK(elapsed_for("ada") >= floor_lower_bound);
+
+	// And the same account again, now refused by the spent email budget: no
+	// database work, and a fast answer here would say "somebody has recently
+	// asked for a reset for this name".
+	CHECK(elapsed_for("ada") >= floor_lower_bound);
+}
+
+TEST_CASE("the per-IP cap binds across different usernames")
+{
+	// The per-username budget cannot catch this: each name below is asked for
+	// exactly once, well inside its own cap. Only the per-source cap sees
+	// that one visitor is walking a list. Without it, this form is unmetered
+	// username enumeration and an unmetered way to have the site mail a
+	// member's inbox over and over.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{2}; // two requests from this address, then no more
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5}; // per username, so no name below comes near it
+	tasks::task_db        tasks_store{":memory:"};
+
+	mail::config cfg     = configured_unreachable_mail_cfg();
+	const auto   db_path = std::filesystem::temp_directory_path() /
+	  ("ntr-test-members-section-reset-ip-cap-" + std::to_string(::getpid()) + ".sqlite3");
+	std::filesystem::remove(db_path);
+	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+	make_confirmed_member(db, "grace", "another-passphrase", "grace@example.org");
+	make_confirmed_member(db, "hedy", "a-third-passphrase", "hedy@example.org");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	std::string last_response;
+	for(const auto* const name: {"ada", "grace", "hedy"})
+	{
+		type_into(widget.get(), "reset-username", name);
+		click(widget.get(), "reset-request");
+		last_response = summary_of(widget.get(), "reset-summary");
+	}
+
+	mail::queue check{db_path.string()};
+	const auto  pending = check.pending(10);
+
+	// Two, not three: the third name was refused by the source's budget even
+	// though nothing about that name had been asked before.
+	REQUIRE(pending.size() == 2);
+	CHECK(pending[0].msg.to == "ada@example.org");
+	CHECK(pending[1].msg.to == "grace@example.org");
+
+	// And the refusal said what every other outcome says.
+	CHECK(last_response ==
+	      "If that account has a confirmed email address, a link is on its way. "
+	      "It works once and expires in 7 days.");
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a reset request with nothing typed spends no budget at all")
+{
+	// A blank click must cost nothing, and the cost it would otherwise incur
+	// is somebody else's: the per-username bucket it would charge is keyed on
+	// the empty string, which is nobody's, so what a blank click actually
+	// burns is the per-IP slot shared by every member behind one school NAT.
+	// Capping the source at a single request makes that observable — with the
+	// early return in place the real request below still gets through.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{1};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{1};
+	tasks::task_db        tasks_store{":memory:"};
+
+	mail::config cfg     = configured_unreachable_mail_cfg();
+	const auto   db_path = std::filesystem::temp_directory_path() /
+	  ("ntr-test-members-section-reset-blank-" + std::to_string(::getpid()) + ".sqlite3");
+	std::filesystem::remove(db_path);
+	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	// Submitted with the field untouched, exactly as a mis-click does.
+	click(widget.get(), "reset-request");
+
+	// And it still answered, with the one sentence — a blank submission is
+	// not an error message either.
+	CHECK_FALSE(summary_of(widget.get(), "reset-summary").empty());
+
+	type_into(widget.get(), "reset-username", "ada");
+	click(widget.get(), "reset-request");
+
+	mail::queue check{db_path.string()};
+	const auto  pending = check.pending(10);
+	// The real request got through, so the blank one spent nothing.
+	REQUIRE(pending.size() == 1);
+	CHECK(pending.front().msg.to == "ada@example.org");
+
+	std::filesystem::remove(db_path);
 }

@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <iostream>
+#include <thread>
 #include <utility>
 
 #include "form_field.hpp"
@@ -45,6 +46,41 @@ namespace
 	constexpr auto reset_response =
 	  "If that account has a confirmed email address, a link is on its way. "
 	  "It works once and expires in 7 days.";
+
+	// The same sentence is not enough on its own: the WORK behind it differs
+	// enormously. An account that exists and has a confirmed address runs a
+	// write transaction (replace the prior claim token, insert the new one,
+	// insert an audit row, commit — an fsync) and then opens a SECOND SQLite
+	// file to enqueue the message. Every refusal returns after a single
+	// SELECT, or, for the blank and rate-limited paths, after no database
+	// work at all. That is a millisecond-scale difference, and a difference
+	// in the MEAN is recoverable by averaging however small it is: production
+	// allows 100 requests an hour from one address, which is enough to walk a
+	// team-sized roster of minors and learn which names exist.
+	//
+	// The sign-in form above closes its own version of this with
+	// pay_authentication_cost(), which works there because the expensive
+	// thing (a bcrypt verify) can be performed for an account that does not
+	// exist, against a dummy hash. That trick is not available here: the
+	// expensive thing is a WRITE, and there is no account to write against
+	// when the username is unknown. Faking it by minting tokens and audit
+	// rows for accounts nobody asked about would pollute the audit trail this
+	// project treats as evidence — and adding some other constant cost to
+	// both paths would not help at all, because it shifts both means by the
+	// same amount and leaves the gap between them exactly where it was.
+	//
+	// So this closes the channel from the other end: every path answers at
+	// the same instant rather than after the same amount of work. 250ms is
+	// far above any single-row write and fsync on this database, and lands in
+	// the same neighbourhood as the ~300ms every sign-in attempt on this same
+	// page already costs, so it is not a new kind of delay for this screen.
+	//
+	// Residual, stated plainly: a floor only holds while the real work fits
+	// under it. If a request ever overruns 250ms — a badly contended disk, a
+	// database far larger than this team will ever have — that request is
+	// late, and only the paths that do real work can be late. It bounds the
+	// leak rather than removing it.
+	constexpr auto reset_response_floor = std::chrono::milliseconds{250};
 
 	// Mirrors auth::user_db's own shallow check (looks_like_an_address in
 	// user_db.cpp) exactly. Duplicated rather than exposed from user_db
@@ -266,13 +302,29 @@ void members_section::build_reset_form()
 	// rather than two copies free to drift apart — build_signin_form's own
 	// convention.
 	const auto request_reset = [this, summary, username] {
+		// Measured from the first statement of the handler, so everything
+		// below — including the limiter checks — is inside the window.
+		const auto started = std::chrono::steady_clock::now();
+
 		const auto typed = username.control->valueText().toUTF8();
 
 		// One place the response is set, reached by every path below. Not one
 		// setText per branch: a future edit must not be able to make a single
 		// branch say something different by touching only that branch, which
 		// is exactly how this form would become an oracle.
-		const auto respond = [summary] {
+		const auto respond = [summary, started] {
+			// The floor is applied HERE, at the one point every path already
+			// converges on, so the two properties this form depends on — one
+			// sentence, one duration — are guaranteed by the same three
+			// lines. A future edit cannot make one branch answer faster
+			// without first giving that branch its own exit, which is the
+			// same edit it would have to make to give it its own wording.
+			const auto spent = std::chrono::steady_clock::now() - started;
+			if(spent < reset_response_floor)
+			{
+				std::this_thread::sleep_for(reset_response_floor - spent);
+			}
+
 			summary->setText(reset_response);
 			summary->show();
 			// Focus moves here so a screen-reader user hears the answer rather
@@ -280,9 +332,20 @@ void members_section::build_reset_form()
 			summary->setFocus();
 		};
 
-		// Blank costs nothing: validate before spending, the convention
+		// Blank spends no BUDGET: validate before spending, the convention
 		// build_signin_form and build_email_panel both follow. A mistake must
-		// not cost somebody their remaining attempts.
+		// not cost somebody their remaining attempts — and here it would cost
+		// them somebody else's too. The per-username bucket a blank click
+		// would charge is keyed on the empty string, which is nobody's, so
+		// the real damage is the per-IP bucket: one mis-click burning a slot
+		// shared by every member behind a single school NAT.
+		//
+		// It still pays the floor, because respond() is the only way out. No
+		// separate reasoning was needed to decide that: a blank submission
+		// tells an attacker nothing they did not already know (they typed
+		// it), so it need not be indistinguishable from anything — it just
+		// costs nothing to include, and including it is one fewer exception
+		// for a later reader to check.
 		if(typed.empty())
 		{
 			respond();
@@ -301,6 +364,21 @@ void members_section::build_reset_form()
 			// Logged with the reason; shown without it. A distinct "too many
 			// attempts" on screen would tell a visitor they had found a real
 			// account.
+			//
+			// This path pays the floor too, deliberately, and it is the one
+			// place that is a real trade rather than a free one. Against it:
+			// a limiter exists partly so that refusals are CHEAP, and a
+			// refusal that holds a request thread for 250ms is a small
+			// self-inflicted denial of service. For it: the per-username
+			// bucket is keyed on the typed name and shared across every
+			// source, so a fast refusal here says "somebody else has recently
+			// asked for a reset for this name" — which is an account oracle
+			// by a longer route, and the exact shape of leak the sign-in
+			// form's own rate-limited path already chose to pay to close (see
+			// the comment on signin_failure_message). Consistency with that
+			// decision wins, and the cost is a sleeping thread rather than
+			// bcrypt's 300ms of CPU, so this is the cheaper version of a
+			// trade this file has already made once.
 			std::cerr << "auth: password-reset rate limit reached for " << m_source_ip << "\n";
 			respond();
 			return;
