@@ -223,9 +223,13 @@ claim link, exactly as before.
 **A member with a confirmed address can reset their own password.** The
 sign-in page offers "Forgot your password?"; the link that arrives sets a new
 password through the same `/claim/<token>` page a coach-minted link uses, and
-expires in 7 days. Without a confirmed address — or with mail unconfigured —
-the form is not shown, and a locked-out member still asks a coach for a new
-claim link.
+expires in 7 days. The form is shown whenever mail is configured, and it
+cannot be otherwise: the visitor is signed out, so nothing knows whether the
+username they are about to type has a confirmed address. Submitting a username
+that has none looks exactly like submitting one that does — deliberately, or
+the form would report which accounts exist — and no mail is sent. A member in
+that position still asks a coach for a new claim link. With mail unconfigured,
+the form is not shown at all.
 
 The Members admin list shows whether each account has **no address**, an
 address that is **not confirmed**, or a **confirmed** one — never the address
