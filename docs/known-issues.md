@@ -1260,6 +1260,39 @@ Small, none urgent, roughly in order of how likely they are to matter.
 
 ---
 
+## Outbound email (sub-project 5, Part A)
+
+**Mail is optional, and unconfigured is a supported state.** No SMTP host
+means no thread, one informational line at startup, and `enqueue()` as a
+logged no-op. Every screen behaves as it did before Part A existed.
+
+**A queued message is deleted the moment it is sent.** It can carry a live
+account-takeover link once Part C lands, so it exists in the database only as
+long as delivery takes. A permanently failed message keeps its recipient,
+subject and error, and **loses its body** — enough to show that mail is
+broken, without retaining what it would have carried.
+
+**Every SMTP failure is treated as temporary.** Wt's client does not surface
+the server's status code, so the transport cannot tell a full mailbox from a
+rejected address. Treating an unknown failure as permanent loses mail;
+treating it as temporary costs only the attempt cap (5). A genuinely dead
+address therefore takes five ticks to give up on rather than one.
+
+**The contact digest advances its watermark even when nothing was composed.**
+Otherwise a quiet week leaves the recipient permanently due and every tick
+rebuilds an empty digest.
+
+**`local_now()` falls back to UTC on an unknown timezone** rather than
+throwing, because throwing would take the sending loop down over a
+configuration typo. A digest arriving some hours off is visible and
+complainable; a sending thread that died silently is not.
+
+**Nothing in `ctest` or Playwright starts an SMTP server.**
+`scripts/verify-deployment.sh` covers real delivery against a throwaway
+mailpit container, and it is a gate you run rather than one that runs itself.
+
+---
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

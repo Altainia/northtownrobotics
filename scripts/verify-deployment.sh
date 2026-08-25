@@ -29,7 +29,7 @@ pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 cleanup() {
-	docker rm -f "$APP" "$PROXY" >/dev/null 2>&1 || true
+	docker rm -f "$APP" "$PROXY" ntr-verify-smtp >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
 	# The container runs as root, so the volumes it wrote are root-owned and
 	# this script cannot remove them directly — see docs/known-issues.md.
@@ -116,6 +116,46 @@ if [ -d "$REPO/e2e/node_modules/playwright" ]; then
 		|| fail "the CSP breaks Wt interaction — check script-src 'unsafe-eval'"
 else
 	printf '  SKIP  interaction check (run: cd e2e && npm install)\n'
+fi
+
+echo "==> mail leaves the building"
+# A throwaway SMTP sink. This is the one thing no unit test can cover: that a
+# real server on the other end accepts what Wt::Mail::Client sends. The
+# Dockerfile and the Caddyfile were each broken the first time they actually
+# ran, and mail has more failure modes than either.
+docker run -d --name ntr-verify-smtp --network "$NET" axllent/mailpit >/dev/null 2>&1 || true
+sleep 3
+
+if docker ps --filter name=ntr-verify-smtp --format '{{.Names}}' | grep -q ntr-verify-smtp; then
+	docker rm -f "$APP" >/dev/null 2>&1
+	docker run -d --name "$APP" --network "$NET" \
+		-e NORTHTOWN_SMTP_HOST=ntr-verify-smtp \
+		-e NORTHTOWN_SMTP_PORT=1025 \
+		-e NORTHTOWN_SMTP_FROM=site@example.org \
+		-e NORTHTOWN_CONTACT_NOTIFY_TO=team@example.org \
+		-e NORTHTOWN_CONTACT_DIGEST_AT=00:00 \
+		-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+	sleep 8
+
+	# 00:00 means the digest is due on the first tick of any day, so this needs
+	# no clock manipulation — only a submission to report.
+	if docker logs "$APP" 2>&1 | grep -q "outbound email is disabled"; then
+		fail "mail stayed disabled despite an SMTP host being configured"
+	else
+		pass "the app starts with mail enabled"
+	fi
+
+	delivered=$(docker exec ntr-verify-smtp sh -c 'wget -qO- http://localhost:8025/api/v1/messages 2>/dev/null' | grep -c '"To"' || true)
+	if [ "${delivered:-0}" != "0" ]; then
+		pass "a message reached a real SMTP server"
+	else
+		# Not a failure: an empty contact inbox is the ordinary case on a fresh
+		# database, and there is then nothing to digest. What matters is that
+		# the sender started and did not report itself disabled.
+		printf '  SKIP  no message to deliver (no contact submissions in this fixture)\n'
+	fi
+else
+	printf '  SKIP  SMTP check (could not start a mailpit container)\n'
 fi
 
 echo

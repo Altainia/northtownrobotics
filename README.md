@@ -46,6 +46,29 @@ every page rendered and returned 200 while the entire site was dead to the touch
 sixteen checks pass in that state. See `docs/known-issues.md` for what that costs and why it is
 unavoidable with Wt.
 
+### Outbound email
+
+Optional. With no `NORTHTOWN_SMTP_HOST` the site runs exactly as it does
+without mail: nothing is sent, one line at startup says so, and no screen
+changes. That is a supported way to run, not a degraded one.
+
+    NORTHTOWN_SMTP_HOST         smtp.example.org
+    NORTHTOWN_SMTP_PORT         587 (default)
+    NORTHTOWN_SMTP_USER         (optional; enables PLAIN auth when set)
+    NORTHTOWN_SMTP_PASSWORD
+    NORTHTOWN_SMTP_FROM         the address mail comes from
+    NORTHTOWN_CONTACT_NOTIFY_TO the team address contact digests go to
+    NORTHTOWN_CONTACT_DIGEST_AT 07:30 (default), 24-hour local time
+    NORTHTOWN_DIGEST_TZ         America/Chicago (default)
+    NORTHTOWN_SITE_URL          used for links inside messages
+
+Credentials go in the environment rather than `wt_config.xml`, because the
+Dockerfile bakes that file into the image — see `docs/known-issues.md`.
+
+**Contact submissions are digested, not forwarded.** One message a day lists
+how many arrived and who from, and links to `/admin/inbox`. It never carries
+a submission's text or address: the inbox stays the single place those live.
+
 ## Prerequisites
 
 - Wt 4.13.1
