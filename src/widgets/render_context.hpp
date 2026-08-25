@@ -92,4 +92,15 @@ struct render_context
 	// link members_section builds always names the same host mail::service
 	// would use for any other outgoing message.
 	std::string             site_url;
+
+	// APPENDED, as every comment above requires: aggregate-initialised in
+	// declaration order by tests/admin_test_fixture.hpp, so inserting this
+	// ahead of a same-typed member (login_ip_limiter and
+	// login_username_limiter are both contact::rate_limiter&) would rebind
+	// later references to the wrong object and still compile. The email
+	// panel's own budget, separate from the two sign-in limiters above:
+	// spending from THEIR budget on an address save meant ten typo'd saves
+	// could exhaust a member's own sign-in attempts for the hour — see
+	// members_section.cpp's save handler.
+	contact::rate_limiter&  email_limiter;
 };

@@ -34,6 +34,7 @@ public:
 	                auth::session_data&                       session,
 	                contact::rate_limiter&                    login_ip_limiter,
 	                contact::rate_limiter&                    login_username_limiter,
+	                contact::rate_limiter&                    email_limiter,
 	                std::string                               source_ip,
 	                std::function<void(const std::string&)>   on_signed_in,
 	                std::function<void()>                     on_signed_out,
@@ -63,6 +64,14 @@ private:
 	auth::session_data&                     m_session;
 	contact::rate_limiter&                  m_login_ip_limiter;
 	contact::rate_limiter&                  m_login_username_limiter;
+	// The email panel's own budget, separate from the two sign-in limiters
+	// above: an address save used to spend m_login_username_limiter, so ten
+	// typo'd saves in an hour left the member's next SIGN-IN refused with the
+	// generic "your username and password do not match" message — indistin-
+	// guishable, from the screen, from an actually wrong password. A cap of
+	// 5/hour, keyed by username the same way sign-in's per-username limiter
+	// is, since this button also sends mail to an address someone typed.
+	contact::rate_limiter&                  m_email_limiter;
 	std::string                             m_source_ip;
 	std::function<void(const std::string&)> m_on_signed_in;
 	std::function<void()>                   m_on_signed_out;
@@ -88,6 +97,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   auth::session_data&                     session,
                                                   contact::rate_limiter&                  login_ip_limiter,
                                                   contact::rate_limiter&                  login_username_limiter,
+                                                  contact::rate_limiter&                  email_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out,

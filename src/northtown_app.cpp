@@ -47,6 +47,17 @@ namespace
 		static contact::rate_limiter limiter{10};
 		return limiter;
 	}
+
+	// The email panel's own budget, separate from both limiters above: an
+	// address save used to spend the per-username sign-in limiter, so ten
+	// typo'd saves in an hour left the member's next SIGN-IN refused as if
+	// the password were wrong. 5/hour is right for a control that triggers
+	// mail.
+	contact::rate_limiter& shared_email_limiter_impl()
+	{
+		static contact::rate_limiter limiter{5};
+		return limiter;
+	}
 } // namespace
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
@@ -240,6 +251,11 @@ contact::rate_limiter& northtown_app::shared_login_username_limiter()
 	return shared_login_username_limiter_impl();
 }
 
+contact::rate_limiter& northtown_app::shared_email_limiter()
+{
+	return shared_email_limiter_impl();
+}
+
 render_context northtown_app::make_render_context()
 {
 	return render_context{*m_content,
@@ -283,7 +299,8 @@ render_context northtown_app::make_render_context()
 	                      m_media_dir,
 	                      *m_tasks,
 	                      m_mail,
-	                      m_site_url};
+	                      m_site_url,
+	                      shared_email_limiter()};
 }
 
 void northtown_app::show_not_found()

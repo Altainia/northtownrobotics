@@ -98,6 +98,21 @@ namespace
 		return section;
 	}
 
+	// Configured (so the email panel actually renders — see
+	// members_section.cpp's build_email_panel gate on m_mail.configured())
+	// but pointed at a host nothing listens on, so nothing in this file
+	// waits on a real network. The same 127.0.0.1:1 every other mail test in
+	// this codebase uses (see tests/test_mail_service.cpp) for the identical
+	// reason: connect() fails immediately rather than hanging on a timeout.
+	mail::config configured_unreachable_mail_cfg()
+	{
+		mail::config cfg;
+		cfg.smtp_host    = "127.0.0.1";
+		cfg.smtp_port    = 1;
+		cfg.from_address = "site@example.org";
+		return cfg;
+	}
+
 	long long make_signed_up_user(auth::user_db&     db,
 	                              const std::string& username,
 	                              auth::role         user_role,
@@ -179,12 +194,13 @@ TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
 	auth::session_data    session;
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	REQUIRE(find_by_id(widget.get(), "signin-username") != nullptr);
@@ -203,12 +219,13 @@ TEST_CASE("the password field is a password input, not a text input")
 	auth::session_data    session;
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	auto* const password = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "signin-password"));
@@ -226,12 +243,13 @@ TEST_CASE("both sign-in controls have real labels bound to them")
 	auth::session_data    session;
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	for(const auto* const id: {"signin-username", "signin-password"})
@@ -255,6 +273,7 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -264,7 +283,7 @@ TEST_CASE("signed in, the gate renders the account panel and no sign-in form")
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
@@ -288,6 +307,7 @@ TEST_CASE("a display name containing markup survives verbatim in the account pan
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -302,7 +322,7 @@ TEST_CASE("a display name containing markup survives verbatim in the account pan
 	REQUIRE(session.display_name == dangerous_name);
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	auto* const who = dynamic_cast<Wt::WText*>(find_by_style_class(widget.get(), "account-identity"));
@@ -321,6 +341,7 @@ TEST_CASE("the account panel lists sign-in methods")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -330,7 +351,7 @@ TEST_CASE("the account panel lists sign-in methods")
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	REQUIRE(find_by_style_class(widget.get(), "signin-methods") != nullptr);
@@ -355,6 +376,7 @@ TEST_CASE("the account panel's sign-in methods heading is an h2, not an h3")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -364,7 +386,7 @@ TEST_CASE("the account panel's sign-in methods heading is an h2, not an h3")
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	const auto html = render(*widget);
@@ -383,6 +405,7 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -392,7 +415,7 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_style_class(widget.get(), "remove-credential") == nullptr);
@@ -406,6 +429,7 @@ TEST_CASE("the admin user list appears only for a session holding manage_users")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -417,14 +441,14 @@ TEST_CASE("the admin user list appears only for a session holding manage_users")
 	auth::session_data student;
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", student));
 	const auto student_view = make_members_section(
-	  members_gate_section(), db, student, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, student, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 	CHECK(find_by_style_class(student_view.get(), "user-admin") == nullptr);
 
 	auth::session_data coach;
 	REQUIRE(db.authenticate("coach", "another-passphrase", coach));
 	const auto coach_view = make_members_section(
-	  members_gate_section(), db, coach, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, coach, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 	CHECK(find_by_style_class(coach_view.get(), "user-admin") != nullptr);
 }
@@ -440,6 +464,7 @@ TEST_CASE("a mentor sees no admin user list")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -449,7 +474,7 @@ TEST_CASE("a mentor sees no admin user list")
 	REQUIRE(db.authenticate("mentor", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
@@ -472,6 +497,7 @@ TEST_CASE("a session holding no capabilities sees no admin list, even with the c
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -485,7 +511,7 @@ TEST_CASE("a session holding no capabilities sees no admin list, even with the c
 	session.capabilities = 0; // deliberately cleared, unlike a real coach session
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
@@ -500,12 +526,13 @@ TEST_CASE("the sign-in form has an error summary that starts hidden")
 	auth::session_data    session;
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	auto* const summary = find_by_id(widget.get(), "signin-summary");
@@ -528,12 +555,13 @@ TEST_CASE("the gate is not a nested form element")
 	auth::session_data    session;
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	auto* const form = find_by_style_class(widget.get(), "members-form");
@@ -566,11 +594,12 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		auth::session_data    session;
 		contact::rate_limiter ip_limiter{100};
 		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5};
 		tasks::task_db         tasks_store{":memory:"};
 		mail::config           mail_cfg;
 		mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 		const auto            widget = make_members_section(
-		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 		  tasks_store, mail_service, "https://northtownrobotics.com");
 		type_into(widget.get(), "signin-username", "ghost");
 		type_into(widget.get(), "signin-password", "does-not-matter");
@@ -583,13 +612,14 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		auth::user_db         db{":memory:"};
 		contact::rate_limiter ip_limiter{100};
 		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5};
 		tasks::task_db         tasks_store{":memory:"};
 		mail::config           mail_cfg;
 		mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 		make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
 		auth::session_data session;
 		const auto          widget = make_members_section(
-		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.11", [](const std::string&) {}, [] {},
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.11", [](const std::string&) {}, [] {},
 		  tasks_store, mail_service, "https://northtownrobotics.com");
 		type_into(widget.get(), "signin-username", "alice");
 		type_into(widget.get(), "signin-password", "not-the-right-passphrase");
@@ -604,12 +634,13 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		REQUIRE(db.create_user("bob", "Bob", auth::role::student, 0).has_value());
 		contact::rate_limiter ip_limiter{100};
 		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5};
 		tasks::task_db         tasks_store{":memory:"};
 		mail::config           mail_cfg;
 		mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 		auth::session_data    session;
 		const auto            widget = make_members_section(
-		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.12", [](const std::string&) {}, [] {},
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.12", [](const std::string&) {}, [] {},
 		  tasks_store, mail_service, "https://northtownrobotics.com");
 		type_into(widget.get(), "signin-username", "bob");
 		type_into(widget.get(), "signin-password", "anything-at-all");
@@ -622,13 +653,14 @@ TEST_CASE("every sign-in failure cause produces the identical message")
 		auth::user_db         db{":memory:"};
 		contact::rate_limiter ip_limiter{1}; // spent by the first click below
 		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5};
 		tasks::task_db         tasks_store{":memory:"};
 		mail::config           mail_cfg;
 		mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 		make_signed_up_user(db, "carol", auth::role::student, "a-fine-passphrase");
 		auth::session_data session;
 		const auto          widget = make_members_section(
-		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.13", [](const std::string&) {}, [] {},
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.13", [](const std::string&) {}, [] {},
 		  tasks_store, mail_service, "https://northtownrobotics.com");
 		type_into(widget.get(), "signin-username", "carol");
 		type_into(widget.get(), "signin-password", "wrong-on-purpose");
@@ -655,6 +687,7 @@ TEST_CASE("a successful sign-in swaps to the account panel and populates the ses
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -668,6 +701,7 @@ TEST_CASE("a successful sign-in swaps to the account panel and populates the ses
 	  session,
 	  ip_limiter,
 	  username_limiter,
+	  email_limiter,
 	  "203.0.113.10",
 	  [&](const std::string& token) { received_token = token; },
 	  [] {},
@@ -692,6 +726,7 @@ TEST_CASE("signing out clears the session and returns the sign-in form")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -707,6 +742,7 @@ TEST_CASE("signing out clears the session and returns the sign-in form")
 	  session,
 	  ip_limiter,
 	  username_limiter,
+	  email_limiter,
 	  "203.0.113.10",
 	  [](const std::string&) {},
 	  [&] { signed_out_called = true; },
@@ -730,12 +766,13 @@ TEST_CASE("focus lands on the error summary after a failed sign-in attempt")
 	auth::session_data    session;
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	type_into(widget.get(), "signin-username", "ghost");
@@ -760,6 +797,7 @@ TEST_CASE("the per-IP limiter blocks a further attempt from the same address")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{1};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -767,7 +805,7 @@ TEST_CASE("the per-IP limiter blocks a further attempt from the same address")
 
 	auth::session_data session;
 	const auto          widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	type_into(widget.get(), "signin-username", "alice");
@@ -795,6 +833,7 @@ TEST_CASE("the per-username limiter blocks a further attempt from a different ad
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{1};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -802,7 +841,7 @@ TEST_CASE("the per-username limiter blocks a further attempt from a different ad
 
 	auth::session_data first_session;
 	const auto          first_widget = make_members_section(
-	  members_gate_section(), db, first_session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, first_session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 	type_into(first_widget.get(), "signin-username", "alice");
 	type_into(first_widget.get(), "signin-password", "wrong-on-purpose");
@@ -810,7 +849,7 @@ TEST_CASE("the per-username limiter blocks a further attempt from a different ad
 
 	auth::session_data second_session;
 	const auto          second_widget = make_members_section(
-	  members_gate_section(), db, second_session, ip_limiter, username_limiter, "198.51.100.20", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, second_session, ip_limiter, username_limiter, email_limiter, "198.51.100.20", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 	type_into(second_widget.get(), "signin-username", "alice");
 	type_into(second_widget.get(), "signin-password", "a-fine-passphrase"); // correct, different address
@@ -832,6 +871,7 @@ TEST_CASE("a click with both fields blank does not spend either limiter's budget
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{1};
 	contact::rate_limiter username_limiter{1};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -839,7 +879,7 @@ TEST_CASE("a click with both fields blank does not spend either limiter's budget
 
 	auth::session_data session;
 	const auto          widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	// Three blank clicks. None of these should touch the limiters.
@@ -1397,6 +1437,7 @@ TEST_CASE("a board user sees the task preferences section")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -1406,7 +1447,7 @@ TEST_CASE("a board user sees the task preferences section")
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_style_class(widget.get(), "task-preferences") != nullptr);
@@ -1427,6 +1468,7 @@ TEST_CASE("a parent account sees no task preferences section")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -1436,7 +1478,7 @@ TEST_CASE("a parent account sees no task preferences section")
 	REQUIRE(db.authenticate("pat", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_style_class(widget.get(), "task-preferences") == nullptr);
@@ -1450,6 +1492,7 @@ TEST_CASE("both task preferences default to checked")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	// A fresh store: no task_user_prefs row exists for this user yet, so
 	// prefs_for()'s all-permissive defaults are what the checkboxes must
 	// show.
@@ -1462,7 +1505,7 @@ TEST_CASE("both task preferences default to checked")
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
@@ -1481,6 +1524,7 @@ TEST_CASE("saving a task preference persists it")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -1490,7 +1534,7 @@ TEST_CASE("saving a task preference persists it")
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
@@ -1525,6 +1569,7 @@ TEST_CASE("the task preferences section has a heading and both checkboxes have r
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -1534,7 +1579,7 @@ TEST_CASE("the task preferences section has a heading and both checkboxes have r
 	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 
 	const auto widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	auto* const section = find_by_style_class(widget.get(), "task-preferences");
@@ -1570,6 +1615,7 @@ TEST_CASE("signing in in place shows the task preferences section without recons
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db         tasks_store{":memory:"};
 	mail::config           mail_cfg;
 	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -1577,7 +1623,7 @@ TEST_CASE("signing in in place shows the task preferences section without recons
 
 	auth::session_data session;
 	const auto          widget = make_members_section(
-	  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") == nullptr);
@@ -1612,11 +1658,12 @@ TEST_CASE("Enter submits the sign-in form from either field")
 		auth::session_data    session;
 		contact::rate_limiter ip_limiter{100};
 		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5};
 		tasks::task_db         tasks_store{":memory:"};
 		mail::config           mail_cfg;
 		mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 		const auto            widget = make_members_section(
-		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10",
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
 		  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 		type_into(widget.get(), "signin-username", "ghost");
@@ -1650,8 +1697,14 @@ TEST_CASE("a signed-in member with no address is offered one, without being nagg
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db        tasks_store{":memory:"};
-	mail::config          mail_cfg; // unconfigured: no mail leaves, panel still works
+	// Configured (unreachable, so nothing here waits on a real send): with
+	// mail unconfigured the panel is not offered at all — see "with mail
+	// unconfigured, the email panel is not offered at all" below — so a
+	// test about what the panel says has to run with mail actually
+	// configured.
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
@@ -1665,7 +1718,7 @@ TEST_CASE("a signed-in member with no address is offered one, without being nagg
 	session.user_role   = auth::role::student;
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 	const auto html = render(*widget);
@@ -1684,8 +1737,9 @@ TEST_CASE("saving an address stores it unverified and reports that it is unconfi
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db        tasks_store{":memory:"};
-	mail::config          mail_cfg;
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
@@ -1699,7 +1753,7 @@ TEST_CASE("saving an address stores it unverified and reports that it is unconfi
 	session.user_role    = auth::role::student;
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 	type_into(widget.get(), "email-address", "ada@example.org");
@@ -1722,8 +1776,9 @@ TEST_CASE("a malformed address is refused with a message and stores nothing")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db        tasks_store{":memory:"};
-	mail::config          mail_cfg;
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
@@ -1737,7 +1792,7 @@ TEST_CASE("a malformed address is refused with a message and stores nothing")
 	session.user_role    = auth::role::student;
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 	type_into(widget.get(), "email-address", "not-an-address");
@@ -1745,6 +1800,49 @@ TEST_CASE("a malformed address is refused with a message and stores nothing")
 
 	CHECK(db.email_for(created->user_id).address.empty());
 	CHECK_FALSE(summary_of(widget.get(), "email-summary").empty());
+}
+
+TEST_CASE("a malformed address is refused without spending the email limiter's budget")
+{
+	// I3's other half: validate BEFORE consulting the limiter, the same
+	// convention "a click with both fields blank does not spend either
+	// limiter's budget" pins for sign-in. A cap of 1 means a single genuine
+	// save is still available after any number of malformed attempts.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{1};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	auth::session_data session;
+	session.logged_in    = true;
+	session.user_id      = created->user_id;
+	session.username     = "ada";
+	session.display_name = "Ada";
+	session.user_role    = auth::role::student;
+
+	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                         username_limiter, email_limiter, "203.0.113.10",
+	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	for(int i = 0; i < 3; ++i)
+	{
+		type_into(widget.get(), "email-address", "not-an-address");
+		click(widget.get(), "email-save");
+	}
+
+	type_into(widget.get(), "email-address", "ada@example.org");
+	click(widget.get(), "email-save");
+
+	CHECK(db.email_for(created->user_id).address == "ada@example.org");
 }
 
 TEST_CASE("removing an address clears it")
@@ -1755,8 +1853,9 @@ TEST_CASE("removing an address clears it")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db        tasks_store{":memory:"};
-	mail::config          mail_cfg;
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
@@ -1771,7 +1870,7 @@ TEST_CASE("removing an address clears it")
 	session.user_role    = auth::role::student;
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 	click(widget.get(), "email-remove");
@@ -1787,31 +1886,39 @@ TEST_CASE("a signed-out visitor is offered no email panel at all")
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db        tasks_store{":memory:"};
-	mail::config          mail_cfg;
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	auth::session_data session; // signed out
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_id(widget.get(), "email-address") == nullptr);
 	CHECK(find_by_id(widget.get(), "email-save") == nullptr);
 }
 
-TEST_CASE("with mail unconfigured, the panel does not tell the member to check an inbox")
+TEST_CASE("with mail unconfigured, the email panel is not offered at all")
 {
-	// Today's production and every dev machine are in this state. A screen
-	// that says a link is coming when the site cannot send one is worse than
-	// a screen that says nothing.
+	// Finding I1: with mail unconfigured (production today, and every
+	// development machine), a member could still save an address the site
+	// could never confirm — unverified is treated exactly as absent by
+	// every sender, so that address could never be acted on, and most
+	// members of this team are minors. This used to be "with mail
+	// unconfigured, the panel does not tell the member to check an inbox",
+	// pinning what the status text said; the fix changed the premise
+	// entirely — the panel is not offered at all, so there is no status
+	// text, no field and no button to say anything.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db        tasks_store{":memory:"};
 	mail::config          mail_cfg; // unconfigured on purpose: no smtp_host
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
@@ -1827,37 +1934,37 @@ TEST_CASE("with mail unconfigured, the panel does not tell the member to check a
 	session.user_role    = auth::role::student;
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
-	type_into(widget.get(), "email-address", "ada@example.org");
-	click(widget.get(), "email-save");
+	// No field, no button — and, per the design, no explanatory text either:
+	// a member never offered the feature does not need to be told it
+	// exists.
+	CHECK(find_by_id(widget.get(), "email-address") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-save") == nullptr);
+	CHECK(find_by_id(widget.get(), "email-status") == nullptr);
 
-	// The address is still saved — set_email itself does not depend on mail
-	// being configured — but the screen must not claim a link is on its way.
-	const auto state = db.email_for(created->user_id);
-	CHECK(state.address == "ada@example.org");
-	CHECK_FALSE(state.verified);
-
-	const auto html = render(*widget);
-	CHECK(html.find("Check your inbox") == std::string::npos);
-	CHECK(html.find("could not send a confirmation link") != std::string::npos);
+	// And, since nothing offered it, nothing was saved either.
+	CHECK(db.email_for(created->user_id).address.empty());
 }
 
-TEST_CASE("saving an address a second time past the per-username cap is refused")
+TEST_CASE("saving an address a second time past the email limiter's own cap is refused")
 {
-	// The identical rate-limit path sign-in itself uses (see
-	// members_section.cpp's save handler): this button sends mail to an
-	// address someone typed, so without a limit it is a way to make the site
-	// mail-bomb an arbitrary person.
+	// I3: this used to spend the SIGN-IN per-username limiter, so ten typo'd
+	// saves in an hour left a member's next sign-in refused as if their
+	// password were wrong. It now has its own budget, separate from the two
+	// sign-in limiters entirely — this pins that a spent EMAIL cap refuses a
+	// second save, the sibling of "an address save does not spend the
+	// sign-in username limiter's budget" below, which pins the reverse.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
-	contact::rate_limiter username_limiter{1}; // spent by the first save below
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{1}; // spent by the first save below
 	tasks::task_db        tasks_store{":memory:"};
-	mail::config          mail_cfg;
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
 	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
 
 	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
@@ -1871,7 +1978,7 @@ TEST_CASE("saving an address a second time past the per-username cap is refused"
 	session.user_role    = auth::role::student;
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 	type_into(widget.get(), "email-address", "first@example.org");
@@ -1887,6 +1994,57 @@ TEST_CASE("saving an address a second time past the per-username cap is refused"
 	CHECK(summary_of(widget.get(), "email-summary").find("Too many attempts") != std::string::npos);
 }
 
+TEST_CASE("an address save does not spend the sign-in username limiter's budget")
+{
+	// The headline fix for I3: saving an address used to spend
+	// m_login_username_limiter, whose per-username cap is 10/hour — so ten
+	// address edits (typos included) left the member's next SIGN-IN
+	// refused, with the generic message that reads as a wrong password. Cap
+	// the SIGN-IN limiter at 1 and prove a save still leaves it unspent: a
+	// subsequent sign-in with the CORRECT password must still succeed.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{1};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	make_signed_up_user(db, "ada", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("ada", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                         username_limiter, email_limiter, "203.0.113.10",
+	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(widget.get(), "email-address", "ada@example.org");
+	click(widget.get(), "email-save");
+	REQUIRE(db.email_for(session.user_id).address == "ada@example.org");
+
+	// A brand-new gate, standing in for the member's next visit: the
+	// per-username limiter above is shared state (this is the same
+	// instance a real deployment would share across requests), so if the
+	// save above had spent it, this sign-in would be refused by the
+	// limiter rather than by a wrong password. Both fields correct, so a
+	// refusal here can only be the limiter.
+	auth::session_data fresh_session;
+	const auto          second_widget = make_members_section(
+	  members_gate_section(), db, fresh_session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(second_widget.get(), "signin-username", "ada");
+	type_into(second_widget.get(), "signin-password", "a-fine-passphrase");
+	click(second_widget.get(), "button-primary");
+
+	CHECK(fresh_session.logged_in);
+	CHECK(find_by_style_class(second_widget.get(), "account-panel") != nullptr);
+}
+
 TEST_CASE("saving an address sends a link naming the site, and never claims the typist is the recipient")
 {
 	// Reads the message back out of the real outbox mail::service enqueued
@@ -1900,6 +2058,7 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	auth::user_db         db{":memory:"};
 	contact::rate_limiter ip_limiter{100};
 	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
 	tasks::task_db        tasks_store{":memory:"};
 
 	mail::config cfg;
@@ -1923,7 +2082,7 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	session.user_role    = auth::role::student;
 
 	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
-	                                         username_limiter, "203.0.113.10",
+	                                         username_limiter, email_limiter, "203.0.113.10",
 	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
 
 	type_into(widget.get(), "email-address", "ada@example.org");

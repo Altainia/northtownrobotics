@@ -33,6 +33,17 @@ namespace
 	// way: pay the cost, then say the same thing.
 	constexpr auto signin_failure_message =
 	  "We could not sign you in. Check your username and password and try again.";
+
+	// Mirrors auth::user_db's own shallow check (looks_like_an_address in
+	// user_db.cpp) exactly. Duplicated rather than exposed from user_db
+	// because it is one line and this is the only caller that needs to gate
+	// a limiter on it before ever reaching set_email() — which remains the
+	// authority that actually decides validity.
+	bool looks_like_an_address(const std::string& value)
+	{
+		const auto at = value.find('@');
+		return at != std::string::npos && at > 0 && at + 1 < value.size();
+	}
 } // namespace
 
 members_section::members_section(const section_entry&                    section,
@@ -40,6 +51,7 @@ members_section::members_section(const section_entry&                    section
                                  auth::session_data&                     session,
                                  contact::rate_limiter&                  login_ip_limiter,
                                  contact::rate_limiter&                  login_username_limiter,
+                                 contact::rate_limiter&                  email_limiter,
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
                                  std::function<void()>                   on_signed_out,
@@ -51,6 +63,7 @@ members_section::members_section(const section_entry&                    section
   m_session{session},
   m_login_ip_limiter{login_ip_limiter},
   m_login_username_limiter{login_username_limiter},
+  m_email_limiter{email_limiter},
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
   m_on_signed_out{std::move(on_signed_out)},
@@ -320,6 +333,19 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 
 void members_section::build_email_panel(Wt::WContainerWidget* panel)
 {
+	// Mail unconfigured — production today, and every development machine —
+	// means no confirmation link can ever be sent, and unverified is treated
+	// exactly as absent by every sender: an address collected here could
+	// never be acted on. Most members of this team are minors, and storing
+	// tier-2 person-identifying data the site can never use is worse than
+	// not offering the feature. Nothing renders: no heading, no field, no
+	// button, and no explanation either — a member who was never offered
+	// the feature does not need to be told it exists.
+	if(!m_mail.configured())
+	{
+		return;
+	}
+
 	auto* const section = panel->addNew<Wt::WContainerWidget>();
 	section->setStyleClass("account-email");
 
@@ -365,7 +391,7 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	{
 		status->setText("Your address is confirmed.");
 	}
-	else if(!m_email_notification_failed && m_mail.configured())
+	else if(!m_email_notification_failed)
 	{
 		// Never implies the address is usable. Unverified is treated exactly
 		// as absent by every sender, and the screen must say the same thing
@@ -374,13 +400,15 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	}
 	else
 	{
-		// Reached whenever this address's confirmation link is NOT actually
-		// on its way: mail is unconfigured (production today, and every
-		// development machine — the site's most common state), or this
-		// instance's own last save attempt minted no token to send. Saying
-		// "check your inbox" here would be a lie the code itself already
-		// knows is false — nothing was ever handed to m_mail. Never tells
-		// them to check anything; tells them who can actually help.
+		// Reached only when THIS instance's own last save attempt minted no
+		// token to send — a genuine failure worth an operator's attention
+		// (logged where it happens, in the save handler below). Mail being
+		// unconfigured is no longer a reason to land here at all: this whole
+		// function already returned above when m_mail.configured() was
+		// false. Saying "check your inbox" here would be a lie the code
+		// itself already knows is false — nothing was ever handed to m_mail.
+		// Never tells them to check anything; tells them who can actually
+		// help.
 		status->setText("Your address is saved but not confirmed — the site could not send a "
 		                "confirmation link. Ask a coach.");
 	}
@@ -399,12 +427,31 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 
 		const auto typed = field.control->valueText().toUTF8();
 
-		// Both limiters, as sign-in uses them: this button sends mail to an
-		// address the person typed, so without a limit it is a way to have the
-		// site mail-bomb anyone.
+		// Validate BEFORE consulting the limiter — attempt_signin's own
+		// pattern above, for the same reason: a mistake (or nothing typed)
+		// must not cost a budget this account only gets five of an hour.
+		// Mirrors user_db::set_email's own shallow check exactly (see
+		// looks_like_an_address above), so this is the same failure
+		// set_email would report — checked here first only to keep it out
+		// of the limiter's way.
+		if(!looks_like_an_address(typed))
+		{
+			set_field_error(field, "That does not look like an email address.");
+			summary->setText("Your address was not saved.");
+			summary->show();
+			summary->setFocus();
+			return;
+		}
+
+		// This button's OWN limiter, not the two sign-in ones: those cap at
+		// 10/hour and are what a sign-in attempt is judged against, so an
+		// address save spending from the same budget could exhaust it on
+		// nothing but typos — and the next genuine sign-in attempt would
+		// then be refused with the generic "your username and password do
+		// not match" message, which reads as a wrong password rather than a
+		// spent limiter. A cap of 5/hour is right for triggering mail.
 		const auto now = now_ms();
-		if(!m_login_ip_limiter.allow(m_source_ip, now) ||
-		   !m_login_username_limiter.allow(m_session.username, now))
+		if(!m_email_limiter.allow(m_session.username, now))
 		{
 			summary->setText("Too many attempts. Wait a while and try again.");
 			summary->show();
@@ -421,7 +468,12 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 			return;
 		}
 
-		const auto token = m_users.mint_verification_token(m_session.user_id, m_session.user_id);
+		// expected_address is the address THIS save just wrote — see
+		// mint_verification_token's own header comment for the two-tab race
+		// this closes: without it, a second session that changed the address
+		// again between this call and the one above could make this mint
+		// capture an address this call never saved.
+		const auto token = m_users.mint_verification_token(m_session.user_id, m_session.user_id, typed);
 		if(token.has_value())
 		{
 			// A real link exists to send, whether or not m_mail can actually
@@ -476,6 +528,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   auth::session_data&                     session,
                                                   contact::rate_limiter&                  login_ip_limiter,
                                                   contact::rate_limiter&                  login_username_limiter,
+                                                  contact::rate_limiter&                  email_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out,
@@ -488,6 +541,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         session,
 	                                         login_ip_limiter,
 	                                         login_username_limiter,
+	                                         email_limiter,
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
 	                                         std::move(on_signed_out),

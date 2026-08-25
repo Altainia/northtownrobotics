@@ -127,6 +127,7 @@ namespace
 		contact::rate_limiter  contact_limiter{10};
 		contact::rate_limiter  login_ip_limiter{100};
 		contact::rate_limiter  login_username_limiter{10};
+		contact::rate_limiter  email_limiter{5};
 		auth::session_data     session;
 
 		explicit editor_fixture(const std::string& stem = "admin-test"):
@@ -208,7 +209,8 @@ namespace
 			                      media_root,
 			                      tasks_store,
 			                      mail_service,
-			                      "https://northtownrobotics.com"};
+			                      "https://northtownrobotics.com",
+			                      email_limiter};
 		}
 
 		// An image file on disk, so validate_manifest accepts an asset naming

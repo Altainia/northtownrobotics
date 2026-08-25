@@ -88,6 +88,9 @@ private:
 	// for the same reason the contact limiter is.
 	static contact::rate_limiter&       shared_login_ip_limiter();
 	static contact::rate_limiter&       shared_login_username_limiter();
+	// The email panel's own budget — see render_context.hpp's own comment on
+	// email_limiter for why it is not one of the two sign-in limiters above.
+	static contact::rate_limiter&       shared_email_limiter();
 	// Built fresh per render so it always reflects the current session.
 	render_context                      make_render_context();
 
