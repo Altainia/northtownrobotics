@@ -1,5 +1,7 @@
 #include "site_shell.hpp"
 
+#include "build_version.hpp"
+
 #include <Wt/WApplication.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>

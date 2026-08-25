@@ -1,5 +1,7 @@
 #include "northtown_app.hpp"
 
+#include "build_version.hpp"
+
 #include <Wt/WText.h>
 
 #include "admin/admin_shell.hpp"

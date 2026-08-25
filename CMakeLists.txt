@@ -12,8 +12,26 @@ find_package(OpenSSL REQUIRED)
 pkg_check_modules(CMARK REQUIRED IMPORTED_TARGET libcmark)
 find_program(SASS_EXECUTABLE sass REQUIRED)
 
-# Cache-busting query parameter for static assets; changes every rebuild.
-string(TIMESTAMP BUILD_TIMESTAMP "%Y%m%d%H%M%S" UTC)
+# Cache-busting query parameter for static assets. Derived from the CONTENT of
+# the files it busts and regenerated at BUILD time — see
+# cmake/write_build_version.cmake for why a configure-time timestamp was wrong
+# in both directions.
+#
+# Generated HERE as well as by the build-time target below, so the header
+# always exists for any target that compiles a source including it. Without
+# this, a test target that compiles site_shell.cpp has no dependency ordering
+# it to run after build_version_header and fails on a clean tree, sometimes —
+# which is the worst kind of build bug to own.
+set(BUILD_VERSION_HEADER ${CMAKE_BINARY_DIR}/generated/build_version.hpp)
+execute_process(COMMAND ${CMAKE_COMMAND}
+  -DCSS_FILE=${CMAKE_SOURCE_DIR}/resources/css/northtown.css
+  -DJS_FILE=${CMAKE_SOURCE_DIR}/resources/js/nav.js
+  -DOUT_FILE=${BUILD_VERSION_HEADER}
+  -P ${CMAKE_SOURCE_DIR}/cmake/write_build_version.cmake)
+
+# Directory-scoped, so tests/ inherits it: several test targets compile
+# site_shell.cpp and northtown_app.cpp directly and need the same header.
+include_directories(${CMAKE_BINARY_DIR}/generated)
 
 # CONFIGURE_DEPENDS re-runs the glob at build time. Without it the file list is
 # frozen at configure time, so a source added by a later task is silently left
@@ -22,7 +40,7 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
 add_executable(northtown ${SOURCES})
 target_include_directories(northtown PRIVATE src)
-target_compile_definitions(northtown PRIVATE BUILD_VERSION="${BUILD_TIMESTAMP}")
+
 target_link_libraries(northtown PRIVATE
   Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto
 )
@@ -45,6 +63,22 @@ add_custom_target(scss_compile
   DEPENDS ${CMAKE_SOURCE_DIR}/resources/css/northtown.css
 )
 add_dependencies(northtown scss_compile)
+
+# Regenerated on every build, and ordered AFTER scss_compile so it hashes the
+# CSS this build produced rather than the previous one's. northtown depends on
+# it, and a target dependency completes before the dependent target compiles
+# any of its own sources — which is what makes the header available to them.
+add_custom_target(build_version_header
+  COMMAND ${CMAKE_COMMAND}
+          -DCSS_FILE=${CMAKE_SOURCE_DIR}/resources/css/northtown.css
+          -DJS_FILE=${CMAKE_SOURCE_DIR}/resources/js/nav.js
+          -DOUT_FILE=${BUILD_VERSION_HEADER}
+          -P ${CMAKE_SOURCE_DIR}/cmake/write_build_version.cmake
+  BYPRODUCTS ${BUILD_VERSION_HEADER}
+  COMMENT "Stamping the asset cache-busting version from asset content"
+)
+add_dependencies(build_version_header scss_compile)
+add_dependencies(northtown build_version_header)
 
 add_custom_target(copy_resources ALL
   COMMAND ${CMAKE_COMMAND} -E copy_directory

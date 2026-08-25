@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 
+#include "build_version.hpp"
 #include "widgets/site_shell.hpp"
 
 namespace
@@ -75,4 +76,28 @@ TEST_CASE("with no header_extra, the header renders exactly as before", "[site_s
 	const auto html = render(shell);
 	CHECK(html.find("<header") != std::string::npos);
 	CHECK(html.find("dummy-header-extra") == std::string::npos);
+}
+
+TEST_CASE("the asset cache-busting stamp is a real value")
+{
+	// Guards the failure mode that matters: if cmake/write_build_version.cmake
+	// ever stops producing a stamp, BUILD_VERSION becomes an empty string, the
+	// asset URLs become "/css/northtown.css?v=" — still a valid request — and
+	// cache-busting silently stops working for every returning visitor. There
+	// is no runtime error to notice, which is exactly why it needs an
+	// assertion rather than trust.
+	//
+	// The stamp is a SHA-256 prefix of the CSS and JS content (see that
+	// script), so its shape is fixed even though its value changes whenever
+	// those assets do — which is the property that makes it correct, and the
+	// one a configure-time timestamp did not have.
+	const std::string version{BUILD_VERSION};
+
+	CHECK_FALSE(version.empty());
+	CHECK(version.size() == 16);
+	for(const char c: version)
+	{
+		const bool is_lower_hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+		CHECK(is_lower_hex);
+	}
 }
