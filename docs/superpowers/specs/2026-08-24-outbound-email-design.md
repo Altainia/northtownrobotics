@@ -78,8 +78,20 @@ with no network.
 
 ### `mail::scheduler`
 
-Fires once per day at a configured local time, builds one digest per recipient, and advances
-that recipient's watermark. See "Two classes of message".
+**Each member chooses their own digest time**, so this cannot be a once-a-day job. It ticks on
+a coarse fixed interval — every 15 minutes — and on each tick sends to whoever is *due*: a
+recipient whose chosen local time has passed since their last digest went out. Then it advances
+that recipient's watermark.
+
+The per-recipient watermark is what makes this restart-safe and late-safe. If the site is down
+at 08:00, an 08:00 member's digest is not lost — it goes out on the first tick after the site
+is back, because "due" is derived from the watermark rather than from a timer that fired.
+
+Fifteen minutes is the granularity the preference offers, too: a member picks a time on the
+quarter hour, not to the minute. A finer setting would imply a punctuality the tick cannot
+honour, and a digest is not a thing anyone needs to the minute.
+
+See "Two classes of message".
 
 ## Configuration
 
@@ -87,8 +99,9 @@ Environment only, for now:
 
     NORTHTOWN_SMTP_HOST, _PORT, _USER, _PASSWORD, _FROM
     NORTHTOWN_CONTACT_NOTIFY_TO       the team address for contact digests
-    NORTHTOWN_DIGEST_AT               local time of day, e.g. "07:30"
-    NORTHTOWN_DIGEST_TZ               IANA zone, default America/Chicago
+    NORTHTOWN_CONTACT_DIGEST_AT       local time of day for the CONTACT digest, e.g. "07:30"
+    NORTHTOWN_DIGEST_DEFAULT_AT       the time a member's preference starts at
+    NORTHTOWN_DIGEST_TZ               IANA zone for all of the above, default America/Chicago
 
 **Not `wt_config.xml`**, even though that file has a `<properties>` block that would be the
 natural home, because the Dockerfile bakes it into the image — so a credential there would ship
@@ -97,6 +110,13 @@ deployment rather than in this design; see Future work.
 
 A time of day needs a zone, not just an hour: 07:30 during build season is not 07:30 UTC, and a
 digest that drifts by an hour twice a year is a digest people stop trusting.
+
+**One zone for the whole site, and a per-member time within it.** This is one team in one
+place; a per-member timezone would be a column, a picker and a class of bug (a member who
+sets a zone they are not in stops receiving mail when they expect it) bought for nobody who
+currently exists. If someone ever needs it, it is an additive column and this design does not
+stand in the way. The configured times above are the CONTACT digest's time — that one goes to a
+team address, which has no preferences — and the default a new member's preference starts at.
 
 **Unconfigured is a supported state**, and today's deployment is in it. With no SMTP host the
 sender never starts, `enqueue()` is a logged no-op, and every feature below behaves exactly as
@@ -109,7 +129,7 @@ The distinction is central, not an optimisation.
 | Class | Members | Timing |
 |---|---|---|
 | **Immediate** | Password reset, email verification | Enqueued and drained at once — somebody is waiting on the page |
-| **Digested** | Task notifications, contact-form alerts | One message per recipient per day, covering everything since their last digest |
+| **Digested** | Task notifications, contact-form alerts | One message per recipient per day, at **that recipient's own chosen time**, covering everything since their last digest |
 
 A digest carries its own **watermark per recipient**, deliberately NOT `task_read_mark`. "What
 have we emailed you about" and "what have you read in the app" are different questions:
@@ -186,6 +206,17 @@ Watchers with a verified address receive one daily message covering the comments
 assignments they have not yet been emailed about, governed by the preferences panel already on
 `/members`.
 
+**The digest time is one of those preferences.** A member picks the time of day their digest
+arrives — 08:00 before school, 18:00 after practice — on the quarter hour, in the site's
+timezone. It joins `task_user_prefs`, which already exists and already holds this member's
+notification choices (`watch_on_assign`, `watch_on_create`), rather than becoming a second place
+preferences live.
+
+That is a column on an existing table, so Part D carries **the `tasks` domain's third
+migration** — version 3, after Part B of the task board took it to 2. The precedent is the
+domain's own, including the schema-equality test; this is the second time that pattern is
+reused rather than the first time it is invented.
+
 Every entry **links back rather than reproducing thread content**, for the reason the contact
 digest omits bodies.
 
@@ -223,7 +254,8 @@ run; mail has more failure modes than either, and the same discipline applies.
 4. The `auth` domain's first migration, account email columns, verification tokens, the
    `/members` UI. **End of Part B.**
 5. Self-service password reset. **End of Part C.**
-6. The task digest and its preferences. **End of Part D.**
+6. The `tasks` domain's third migration for the per-member digest time, the task digest, and
+   its preferences. **End of Part D.**
 
 ## Open questions
 
@@ -255,6 +287,11 @@ build-season week.
 | Task and contact mail is a daily digest, not per event | Per-event mail on the busiest surface is what makes people filter a sender to trash; the badge already covers real-time |
 | The digest watermark is separate from `task_read_mark` | "Emailed" and "read" are different facts; one watermark would either repeat or silently drop |
 | A digest time carries an IANA zone | 07:30 is not 07:30 UTC, and an hour of drift twice a year is a digest people stop trusting |
+| Each member chooses their own digest time | 08:00 before school and 18:00 after practice are both right answers; a single site-wide time is wrong for half the team |
+| One site timezone, not one per member | One team in one place — a per-member zone buys nobody who currently exists a picker, a column, and a way to silently stop receiving mail. Additive later if it is ever needed |
+| The scheduler ticks every 15 minutes; the preference is on the quarter hour | Per-member times mean it cannot be a daily job. Offering finer settings than the tick can honour would promise a punctuality it does not have |
+| "Due" is derived from the watermark, not from a timer firing | A digest missed because the site was down goes out on the next tick instead of being lost |
+| The digest time lives in `task_user_prefs` | It is a notification preference and that table already holds this member's notification preferences |
 | Contact and task mail carry no bodies, only links | Mail spreads person-identifying data to every inbox the address forwards to; storage stays the single place it lives |
 | Reuse claim tokens for password reset | `redeem_claim` already works on a claimed account and `mint_claim_token` does not require an unclaimed one — the token, its expiry, its single use and its page are built and tested |
 | The reset screen says the same thing whatever happens | Otherwise it enumerates which usernames exist and which members have an address on file |
