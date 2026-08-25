@@ -1604,14 +1604,48 @@ watermark", so a stalled watermark eventually costs one enormous mail; a task di
 is bounded by the member's own read marks instead, so a permanently-due-and-empty recipient
 costs nothing but a composed-and-discarded empty digest per tick.
 
-**Every recipient gets its own `try`, and so does building the list.** One bad address or one
-corrupt row must not stop everybody after it in the list from being mailed; the failure goes to
-`std::cerr` and nowhere else — nothing surfaces it in the UI, and nobody is told they were
+**Every recipient gets its own `try` — in both files — and so does building the list.** One bad
+address or one corrupt row must not stop everybody after it in the list from being mailed. That
+takes two `try`s, not one, and the second was missing until it was noticed that the first could
+not deliver the promise on its own: `mail_service.cpp` wraps the watermark read, the compose and
+the enqueue, all of which work on an ALREADY-BUILT list, while every fallible *per-member* call
+(`find_user_by_id`, `verified_email`, `unread_for`, each resolving through `resultValue()`) sits
+inside `tasks::digest_recipients`. The isolation was built in one file and the fallible work then
+moved to another when the adapter left `main.cpp`. Both loops now carry one. Either way the
+failure goes to `std::cerr` and nowhere else — nothing surfaces it in the UI, and nobody is told they were
 skipped. Building the recipient list has a second, separate `try` *outside* the loop and outside
 `tick_now`'s own outer catch, because it opens a `task_db` and a `user_db` of its own (running
 the migrator each time): left to the outer catch, one transient SQLite lock there would skip
 `sender::drain_once()` entirely and a password-reset link somebody is waiting on would sit in the
 outbox another fifteen minutes for a reason that has nothing to do with it.
+
+**Every candidate's unread set is built on every tick, whether that member is due or not.**
+`tasks::digest_recipients` fills `items` for every candidate unconditionally, and `mail::is_due`
+is consulted only afterwards, in `mail_service.cpp`, against a list that has already been built
+in full. The work is therefore done for everybody 96 times a day and discarded 95 of those times
+for each member.
+
+What one tick costs: a `task_db` and a `user_db` opened from scratch (each constructor runs
+`db::migrator::run`, and `user_db`'s also issues its `CREATE UNIQUE INDEX IF NOT EXISTS`), then
+per opted-in member a `find_user_by_id`, a `verified_email`, and `unread_for(user, 0)` —
+deliberately uncapped, because the subject line must count the true total. That last one is a
+query for the watch list plus four per watched task (the task row, the read mark, every event,
+every comment), plus one mention lookup for each comment that survives the actor and read-mark
+filters. For the opted-in half of a fifty-person board it is most of the board re-scanned every
+fifteen minutes. And not only on the timed ticks: `send_now()` wakes the loop, so a member
+pressing "Email me a link" on the password-reset form pays for a full rescan before their own
+message drains.
+
+It was left alone because the fix is a layering change, not a local one. Skipping the scan
+requires `is_due`, which requires the clock, the member's chosen minute *and* their stored
+watermark — and the watermark lives in `mail::queue`, which `tasks/` does not and must not know
+about. `digest_recipients` answers "who is owed a digest and what does it say"; "is now their
+time" is `mail_service`'s question alone, and that separation is what lets both egress gates be
+tested in `tests/test_task_digest_source.cpp` with no mail service in sight. The shape that would
+fix it — splitting the source into a cheap "who" and a per-member "what" that `mail_service` calls
+only for the due ones — changes that seam and its whole test surface. Recorded as a known cost
+rather than a bug: at this board's size it is measurable, not painful, and it is the first thing
+to revisit if the loop ever shows up in a profile.
 
 **The task digest's watermark row is keyed `"task:" + address`, never the bare address.**
 `email_digest_watermark` is keyed on `recipient`, and Part A's contact digest already stores a
