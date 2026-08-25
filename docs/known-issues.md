@@ -1366,6 +1366,16 @@ username, and refuses unless that account has already proved the address the lin
 **Asking twice replaces the first link rather than adding a second.** Somebody who asks again
 because the first mail was slow must not end up with two live takeover links for their account.
 
+**The link is destroyed before the mail is enqueued, not after.** `begin_password_reset`
+commits its own transaction — and `mint_claim_token` inside it has already deleted every
+earlier claim token for that account, a coach-minted provisioning link included — and only
+then does `members_section.cpp` call `send_now` to enqueue the message. If that enqueue throws
+(a locked outbox; it is caught and logged, because the response must not change shape), the
+member ends up with no link at all and their coach's link is already gone. Recoverable — a
+coach presses **New claim link** again — and the failure is on stderr rather than silent, but
+the ordering is real and the window is not zero. Reversing it would mean enqueuing a token
+before it exists, so this is the cheaper of the two orderings, not an oversight.
+
 **A reset writes a `reset_requested` row, and nothing anywhere displays it.** The row is
 recorded, but no screen reads it: `auth::user_db::events_for` has no caller outside tests, and
 `/admin/history` is the content revision log, not the account audit trail. So the only way to
