@@ -22,6 +22,18 @@ namespace
 		widget.htmlText(out);
 		return out.str();
 	}
+
+	// Builds the widget for actor_id and returns its rendered markup, on top
+	// of render() above. Callers still construct their own WTestEnvironment
+	// and WApplication first (widget construction needs an application
+	// context to exist), the same as every other TEST_CASE in this file.
+	std::string render_user_admin(auth::user_db& db, long long actor_id)
+	{
+		auth::session_data session;
+		session.user_id = actor_id;
+		const auto widget = make_user_admin_widget(db, session);
+		return render(*widget);
+	}
 } // namespace
 
 TEST_CASE("every role picker names the person it changes")
@@ -79,4 +91,57 @@ TEST_CASE("every role picker names the person it changes")
 	// too.
 	CHECK(html.find("<h2") != std::string::npos);
 	CHECK(html.find("<h3") == std::string::npos);
+}
+
+TEST_CASE("the members list shows whether an account can receive mail")
+{
+	// So a coach can answer "why did X not get the reset link" without opening
+	// the database. Read-only: an address is the member's own to set, and a
+	// coach who could set one could point it at themselves.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    admin = db.create_user("boss", "The Boss", auth::role::admin, 0);
+	REQUIRE(admin.has_value());
+
+	const auto none_yet = db.create_user("ada", "Ada", auth::role::student, 0);
+	REQUIRE(none_yet.has_value());
+
+	const auto unconfirmed = db.create_user("grace", "Grace", auth::role::student, 0);
+	REQUIRE(unconfirmed.has_value());
+	REQUIRE(db.set_email(unconfirmed->user_id, "grace@example.org", unconfirmed->user_id) ==
+	        auth::email_error::none);
+
+	const auto confirmed = db.create_user("kath", "Katherine", auth::role::student, 0);
+	REQUIRE(confirmed.has_value());
+	REQUIRE(db.set_email(confirmed->user_id, "kath@example.org", confirmed->user_id) ==
+	        auth::email_error::none);
+	const auto token = db.mint_verification_token(confirmed->user_id, confirmed->user_id);
+	REQUIRE(token.has_value());
+	REQUIRE(db.redeem_verification(*token));
+
+	const auto html = render_user_admin(db, admin->user_id);
+
+	CHECK(html.find("No address") != std::string::npos);
+	CHECK(html.find("Not confirmed") != std::string::npos);
+	CHECK(html.find("Confirmed") != std::string::npos);
+}
+
+TEST_CASE("the members list never prints a member's actual address")
+{
+	// It is tier-2 person-identifying data. A coach needs to know whether mail
+	// can reach someone, not what their address is — and this screen is on a
+	// laptop in a shop with other people in the room.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    admin = db.create_user("boss", "The Boss", auth::role::admin, 0);
+	REQUIRE(admin.has_value());
+	const auto member = db.create_user("ada", "Ada", auth::role::student, 0);
+	REQUIRE(member.has_value());
+	REQUIRE(db.set_email(member->user_id, "ada@example.org", member->user_id) == auth::email_error::none);
+
+	CHECK(render_user_admin(db, admin->user_id).find("ada@example.org") == std::string::npos);
 }

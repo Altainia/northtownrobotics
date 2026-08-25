@@ -212,6 +212,16 @@ nothing of the person's name remains. This is the account-side equivalent of
 removing someone from `media/manifest.json`, and a takedown request will
 usually mean doing both.
 
+**An email address is optional.** A member can add one on `/members` and
+confirm it by following a link; until they do, nothing is sent to it. They can
+remove it at any time. Nothing prompts for an address and nothing depends on
+having one — password reset without an address is still a coach minting a
+claim link, exactly as before.
+
+The Members admin list shows whether each account has **no address**, an
+address that is **not confirmed**, or a **confirmed** one — never the address
+itself, which is the member's own tier-2 data.
+
 ## Administering the site
 
 `/admin` is the tier-1 CMS: the editorial content in `content/*.json` — pages, sections,

@@ -167,6 +167,31 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 			pending->setStyleClass("user-row-pending");
 		}
 
+		// Read-only, and never the address itself: this screen is on a laptop
+		// in a shop with other people in the room, and the address is the
+		// member's own tier-2 data. A coach needs to answer "why did X not
+		// get the reset link" — "No address", "Not confirmed", or "Confirmed"
+		// answers that without opening the database, and there is
+		// deliberately no control here that could set or change an address
+		// (a coach who could would be able to point it at their own inbox
+		// and then use password reset).
+		auto* const email_status = row->addNew<Wt::WText>();
+		email_status->setStyleClass("user-row-email");
+		email_status->setTextFormat(Wt::TextFormat::Plain);
+		const auto email = m_users.email_for(user.id);
+		if(email.address.empty())
+		{
+			email_status->setText("No address");
+		}
+		else if(email.verified)
+		{
+			email_status->setText("Confirmed");
+		}
+		else
+		{
+			email_status->setText("Not confirmed");
+		}
+
 		// Role control: rendered on every row, including the acting user's
 		// own and the last manage_users holder's. Unlike delete, there is no
 		// row for which every possible choice fails — change_role's

@@ -1303,6 +1303,34 @@ complainable; a sending thread that died silently is not.
 `scripts/verify-deployment.sh` covers real delivery against a throwaway
 mailpit container, and it is a gate you run rather than one that runs itself.
 
+### Optional account email (Part B)
+
+**Unverified is treated exactly as absent, everywhere.** `verified_email()` is
+the only function a sender may ask, and it answers nothing until the address
+has been proved. A claim link is a complete account takeover, so mailing one
+to an address nobody proved they hold would hand the account over — this is a
+security boundary, not politeness.
+
+**A verification token stores the address it was minted for.** Changing the
+address deletes outstanding tokens, and redemption checks the address again
+for the case where two links raced. Without that, a link requested for one
+address could verify a different one.
+
+**Two accounts may hold the same address, deliberately.** Password reset looks
+up by username, so uniqueness buys nothing — and enforcing it would disclose
+that some other account already uses that address.
+
+**The address check is only `@`-shaped.** Anything cleverer refuses real
+addresses; the actual proof that an address works is that its owner opened the
+link sent to it.
+
+**Adding an address is rate-limited on both limiters**, because the Save button
+sends mail to an address somebody typed — without a limit it is a way to make
+the site mail-bomb an arbitrary person.
+
+**`/verify/` is the eleventh reserved prefix.** `seed_loader.cpp` refuses a
+page slug of `verify` at seed time.
+
 ---
 
 ## Note for the `altinf` project
