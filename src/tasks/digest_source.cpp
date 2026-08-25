@@ -1,5 +1,7 @@
 #include "tasks/digest_source.hpp"
 
+#include <exception>
+#include <iostream>
 #include <string>
 #include <utility>
 
@@ -14,57 +16,79 @@ namespace tasks
 
 		for(const auto& candidate: tasks_store.digest_candidates())
 		{
-			const auto member = users.find_user_by_id(candidate.user_id);
-
-			// The same capability gate every other way off this board applies
-			// — the /tasks route, the notification badge, the members panel,
-			// and attachment_resource::authorized. A digest is an egress path
-			// like any of those, and it is the one that keeps sending after
-			// the member has stopped visiting.
+			// Each candidate in its own try, for the same reason
+			// mail_service.cpp wraps each recipient in one: one bad address,
+			// or one corrupt row, must not stop everyone after them in the
+			// list from being mailed.
 			//
-			// It matters because change_role purges neither the digest
-			// preference nor the watches, and role::parent holds no
-			// capabilities at all: without this, a student moved to parent
-			// keeps receiving a daily mail of task titles, actor names and
-			// event kinds for a board that now 404s them.
-			if(!member.has_value()
-			   || !auth::can(auth::capabilities_for(member->user_role), auth::capability::use_task_board))
+			// It has to be HERE and not only there. The try in mail_service
+			// wraps the watermark read, the compose and the enqueue — all of
+			// which operate on an already-built list. Every fallible
+			// per-member call is in this loop instead: find_user_by_id and
+			// verified_email each open a lookup that resolves through
+			// resultValue(), and unread_for() runs two queries per watched
+			// task plus a mention lookup per comment, all of them through
+			// resultValue() too. Without this, one throwing row for one
+			// member abandons the whole list, and NOBODY is mailed — that
+			// tick and every tick after it.
+			try
 			{
-				continue;
-			}
+				const auto member = users.find_user_by_id(candidate.user_id);
 
-			const auto address = users.verified_email(candidate.user_id);
-			if(!address.has_value())
+				// The same capability gate every other way off this board applies
+				// — the /tasks route, the notification badge, the members panel,
+				// and attachment_resource::authorized. A digest is an egress path
+				// like any of those, and it is the one that keeps sending after
+				// the member has stopped visiting.
+				//
+				// It matters because change_role purges neither the digest
+				// preference nor the watches, and role::parent holds no
+				// capabilities at all: without this, a student moved to parent
+				// keeps receiving a daily mail of task titles, actor names and
+				// event kinds for a board that now 404s them.
+				if(!member.has_value()
+				   || !auth::can(auth::capabilities_for(member->user_role), auth::capability::use_task_board))
+				{
+					continue;
+				}
+
+				const auto address = users.verified_email(candidate.user_id);
+				if(!address.has_value())
+				{
+					// No address, or an unverified one — the two are deliberately
+					// indistinguishable here, as everywhere.
+					continue;
+				}
+
+				mail::service::task_digest_recipient r;
+				r.address           = *address;
+				r.digest_at_minutes = candidate.digest_at_minutes;
+
+				// 0 means uncapped: the digest's own entry cap decides what is
+				// listed, and the count in its subject line must be the true
+				// number of unread things, not the number that fit.
+				for(const auto& n: tasks_store.unread_for(candidate.user_id, 0))
+				{
+					mail::digest_item d;
+					d.task_id    = n.task_id;
+					d.task_title = n.task_title;
+					// The SAME resolution the notifications list, the badge and
+					// the comment thread all use — find_user_by_id, falling back
+					// to "a removed member" — so a name in a digest never
+					// disagrees with the name on the screen it links to.
+					const auto actor = users.find_user_by_id(n.actor_id);
+					d.actor_name     = actor.has_value() ? actor->display_name : std::string{"a removed member"};
+					d.kind           = n.kind;
+					d.occurred_at    = n.occurred_at;
+					r.items.push_back(d);
+				}
+
+				out.push_back(std::move(r));
+			}
+			catch(const std::exception& e)
 			{
-				// No address, or an unverified one — the two are deliberately
-				// indistinguishable here, as everywhere.
-				continue;
+				std::cerr << "tasks: task digest for one recipient failed: " << e.what() << "\n";
 			}
-
-			mail::service::task_digest_recipient r;
-			r.address           = *address;
-			r.digest_at_minutes = candidate.digest_at_minutes;
-
-			// 0 means uncapped: the digest's own entry cap decides what is
-			// listed, and the count in its subject line must be the true
-			// number of unread things, not the number that fit.
-			for(const auto& n: tasks_store.unread_for(candidate.user_id, 0))
-			{
-				mail::digest_item d;
-				d.task_id    = n.task_id;
-				d.task_title = n.task_title;
-				// The SAME resolution the notifications list, the badge and
-				// the comment thread all use — find_user_by_id, falling back
-				// to "a removed member" — so a name in a digest never
-				// disagrees with the name on the screen it links to.
-				const auto actor = users.find_user_by_id(n.actor_id);
-				d.actor_name     = actor.has_value() ? actor->display_name : std::string{"a removed member"};
-				d.kind           = n.kind;
-				d.occurred_at    = n.occurred_at;
-				r.items.push_back(d);
-			}
-
-			out.push_back(std::move(r));
 		}
 		return out;
 	}

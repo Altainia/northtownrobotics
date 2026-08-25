@@ -8,12 +8,19 @@
 // matching digest_candidates() forever.
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Dbo.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include <chrono>
+#include <iostream>
+#include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 
 #include "auth/user_db.hpp"
 #include "tasks/digest_source.hpp"
+#include "tasks/task.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -50,7 +57,9 @@ namespace
 	}
 
 	// Opted in, watching a task, and with something on it they have not read.
-	void opt_in_with_unread(tasks::task_db& board, long long user_id, long long author_id)
+	// Returns the id of the unread comment, which the corruption helper below
+	// needs.
+	long long opt_in_with_unread(tasks::task_db& board, long long user_id, long long author_id)
 	{
 		tasks::user_prefs_entry prefs;
 		prefs.digest_at_minutes = 8 * 60;
@@ -64,8 +73,41 @@ namespace
 		// second as the seed reads as history that predates the watch, and is
 		// wrongly excluded. The same wait test_task_notifications.cpp takes.
 		std::this_thread::sleep_for(std::chrono::milliseconds(1100));
-		REQUIRE(board.post_comment(task_id, author_id, "starting on this", {}) != 0);
+		const auto comment_id = board.post_comment(task_id, author_id, "starting on this", {});
+		REQUIRE(comment_id != 0);
 		REQUIRE(!board.unread_for(user_id, 0).empty());
+		return comment_id;
+	}
+
+	// Corrupts ONE member's unread scan, and only that one.
+	//
+	// Nothing in digest_recipients can be made to fail from the outside — the
+	// two gates it applies are answers, not errors. So the failure is injected
+	// where a per-member failure actually lives: unread_for() resolves
+	// "was this comment a mention of me?" through
+	// find<task_mention_record>().where("comment_id = ? and user_id = ?")
+	// .resultValue(), and task_mention is the one collaboration table with no
+	// unique index on that pair (task_db.cpp creates them for task_watch,
+	// task_read_mark and task_user_prefs, and none for task_mention). Two rows
+	// for the same pair therefore make resultValue() throw
+	// NoUniqueResultException — a real database anomaly, scoped to whichever
+	// member the rows name, which is exactly the shape the per-candidate try
+	// exists for.
+	void duplicate_mention_rows(const std::string& db_path, long long comment_id, long long user_id)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		session.mapClass<tasks::task_mention_record>("task_mention");
+
+		Wt::Dbo::Transaction t{session};
+		for(int i = 0; i < 2; ++i)
+		{
+			auto row        = std::make_unique<tasks::task_mention_record>();
+			row->comment_id = comment_id;
+			row->user_id    = user_id;
+			session.add(std::move(row));
+		}
+		t.commit();
 	}
 } // namespace
 
@@ -154,4 +196,51 @@ TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_sou
 
 	REQUIRE(board.digest_candidates().size() == 1);
 	CHECK(tasks::digest_recipients(board, users).empty());
+}
+
+TEST_CASE("one member's bad row does not cost everybody else their digest",
+          "[task_digest_source]")
+{
+	// docs/known-issues.md promises that "one bad address or one corrupt row
+	// must not stop everybody after it in the list from being mailed". The
+	// per-recipient try in mail_service.cpp cannot deliver that on its own: it
+	// wraps the watermark read, the compose and the enqueue, all of which
+	// operate on an ALREADY-BUILT list. Every fallible per-member call —
+	// find_user_by_id, verified_email, unread_for — happens here instead, so
+	// without a try inside this loop one throwing row aborts the whole list
+	// and nobody is mailed at all, that tick or any tick after it.
+	temp_db        file{"tasks-digest-source-one-bad-row"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+
+	// Ada first, so she is ahead of Bob in digest_candidates() — which has no
+	// orderBy and so comes back in insertion order.
+	const auto ada = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	const auto ada_comment = opt_in_with_unread(board, ada, admin);
+
+	const auto bob = make_member(users, "bob", "Bob", auth::role::student, admin);
+	verify_address(users, bob, "bob@example.org");
+	opt_in_with_unread(board, bob, admin);
+
+	REQUIRE(tasks::digest_recipients(board, users).size() == 2);
+
+	duplicate_mention_rows(file.path(), ada_comment, ada);
+	// The injection is real: the call the loop makes for Ada now throws.
+	REQUIRE_THROWS(board.unread_for(ada, 0));
+
+	// The failure is logged, not thrown; keep it out of the test's output.
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::vector<mail::service::task_digest_recipient> recipients;
+	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users));
+	std::cerr.rdbuf(old_buf);
+
+	// Ada's digest is the only casualty.
+	REQUIRE(recipients.size() == 1);
+	CHECK(recipients[0].address == "bob@example.org");
+	CHECK(recipients[0].items.size() == 1);
+	CHECK(captured.str().find("task digest") != std::string::npos);
 }
