@@ -1115,17 +1115,22 @@ Both `/upcoming-events` and `/schedule` render their empty states until events a
 
 Small, none urgent, roughly in order of how likely they are to matter.
 
-- **A deleted page, robot, sponsor or event cannot be un-deleted, and content history cannot
-  do it for you.** Every editor records a snapshot before it deletes — `page_editor.cpp` calls
-  that "the last chance to record what the page was" — but `admin::revert_to` refuses any
-  revision whose entity no longer exists, so those particular snapshots are the one kind that
-  can never be restored. The refusal is correct rather than lazy: `content_db::add_page`
-  issues a NEW id, so restoring under one would orphan every revision keyed on the old id and
-  silently fork the history the screen exists to keep honest. Undoing it properly needs an
-  insert-with-a-given-id on `content_db`, which is a change to that class's surface and not
-  something to smuggle into a revert. Until then: `/admin/history` renders such rows with
-  `#<id> (deleted)` and NO Revert button, and says so in its intro. **Deleting content is
-  permanent. Everything else is recoverable.**
+- ~~A deleted page, robot, sponsor or event cannot be un-deleted.~~ **CLOSED. Deleting content
+  is no longer permanent.** `content_db` grew the insert-with-a-given-id the old note said was
+  needed — `restore_page`/`restore_robot`/`restore_sponsor`/`restore_event` — so `revert_to`
+  restores a deleted entity under its ORIGINAL id instead of refusing, and `/admin/history`
+  offers a **Restore** button on those rows in place of "Deleted — cannot be restored". A
+  restored page brings its sections back with it; the restore is itself recorded, so the
+  history still describes every change made through that screen.
+
+  Two things worth knowing. The slug rules apply to a restore exactly as they do to a revert,
+  and a deleted entity excludes nothing from the uniqueness check — so if something took the
+  slug after the deletion, the restore is refused until that other content is renamed. And the
+  refusal for an occupied id (`revert_error::id_taken`) is defence in depth rather than a case
+  you will meet: the content tables declare `AUTOINCREMENT` and never hand a deleted row's id
+  back out. That last point corrects `delete_page`'s own comment, which says orphaned sections
+  would "reappear under whatever page next takes that id" — they would not, for the same
+  reason.
 - **`upsert_media_item` keys on `asset_key` alone**, so one photo can belong to only one
   album, and reusing an asset key silently overwrites the earlier row. Teams do reuse a good
   photo across two years.

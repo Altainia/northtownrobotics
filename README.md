@@ -200,7 +200,7 @@ single table routing and navigation both read):
 | Robots | `/admin/robots` | Robot entries |
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier |
 | Events | `/admin/events` | Event entries |
-| History | `/admin/history` | Every recorded change, and Revert where it is possible |
+| History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
 | Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/people` for staff and alumni |
 | Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete |
 
@@ -277,9 +277,14 @@ valid for that viewer, so it returns 200.
 
 **Every save records a snapshot** of the whole entity before the change, in the same JSON
 shape the fixtures use, attributed to the actor by id only. That is what `/admin/history`
-renders and what Revert restores. Read [`docs/known-issues.md`](docs/known-issues.md) for
-what history does *not* cover — deletion is not undoable, and concurrent edits are
-last-write-wins.
+renders and what Revert restores.
+
+**Deleting is undoable too.** A deleted page, robot, sponsor or event still has its history,
+and those rows carry a **Restore** button that brings it back under the same id it had — a
+page with its sections intact. The one thing that can stop a restore is its web address: if
+other content took that address after the deletion, rename that content first. Read
+[`docs/known-issues.md`](docs/known-issues.md) for what history still does *not* cover —
+concurrent edits are last-write-wins.
 
 ## Using the task board
 
