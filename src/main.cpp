@@ -12,6 +12,8 @@
 #include "admin/content_export.hpp"
 #include "auth/user_db.hpp"
 #include "content/seed_loader.hpp"
+#include "mail/config.hpp"
+#include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_resource.hpp"
 #include "media/media_scanner.hpp"
@@ -452,6 +454,20 @@ int main(int argc, char** argv)
 		                     [db_path, &manifest, media_dir](const Wt::WEnvironment& env) {
 			                     return std::make_unique<northtown_app>(env, db_path, manifest, media_dir);
 		                     });
+
+		// Started here, after every resource is mounted and immediately before
+		// the server takes over: a queued message written during startup is
+		// picked up by the first tick, and a failure to start mail must not
+		// stop the site from serving pages.
+		mail::service mail_service{mail::config_from([](const char* name) {
+			                           const char* value = std::getenv(name);
+			                           return value == nullptr ? std::string{} : std::string{value};
+		                           }),
+		                           db_path,
+		                           std::getenv("NORTHTOWN_SITE_URL") == nullptr
+		                             ? std::string{"https://northtownrobotics.com"}
+		                             : std::string{std::getenv("NORTHTOWN_SITE_URL")}};
+		mail_service.start();
 
 		server.run();
 	}

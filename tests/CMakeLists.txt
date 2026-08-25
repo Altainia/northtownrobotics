@@ -1314,3 +1314,21 @@ add_executable(test_smtp_transport test_smtp_transport.cpp
 target_include_directories(test_smtp_transport PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_smtp_transport PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_smtp_transport)
+
+# test_mail_service — the thread's lifecycle, and above all the unconfigured
+# path: no thread, no error, nothing to guard. That is the state today's
+# deployment and every dev machine are in, so it has to be uneventful.
+add_executable(test_mail_service test_mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_mail_service PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_mail_service PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
+catch_discover_tests(test_mail_service)
