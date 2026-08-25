@@ -1816,3 +1816,75 @@ TEST_CASE("a transaction_scope refuses to nest inside another")
 	CHECK(db.find_user("outer-work").has_value());
 	CHECK(db.user_count() == 2);
 }
+
+// ── change_role's write-side validation ───────────────────────────────────
+
+TEST_CASE("change_role refuses a role value that is not one of the five")
+{
+	// to_string() returns "" for an out-of-range enumerator, so without this
+	// check the write stored role_name = "" — a row that role_from_string
+	// then refuses to parse forever, leaving the account with no resolvable
+	// authority and no way back through the admin UI. Unreachable from the
+	// shipped combo box, which guards currentIndex() < 0; reachable from any
+	// other caller, and from a future screen that forgets that guard.
+	const temp_db_file file{unique_temp_db_path("ntr-role-invalid")};
+	auth::user_db      db{file.path().string()};
+
+	const auto admin = db.create_user("boss", "The Boss", auth::role::admin, 0);
+	REQUIRE(admin.has_value());
+	const auto target = db.create_user("member", "A Member", auth::role::student, 0);
+	REQUIRE(target.has_value());
+
+	const auto bogus = static_cast<auth::role>(99);
+	CHECK(db.change_role(target->user_id, bogus, admin->user_id) == auth::admin_error::invalid_role);
+
+	// Refused means refused: the row still parses, and still says what it did.
+	const auto after = db.find_user_by_id(target->user_id);
+	REQUIRE(after.has_value());
+	CHECK(after->user_role == auth::role::student);
+}
+
+TEST_CASE("a corrupted role column reports itself rather than masquerading as last_manager")
+{
+	// This database is hand-edited in lieu of an admin UI for everything
+	// (docs/known-issues.md), so an unparseable role_name is a real row, not a
+	// hypothetical. When every managing row is corrupt, manager_count_locked
+	// skips them all and returns 0, so EVERY demotion is refused as
+	// last_manager — which fails closed correctly but sends the operator
+	// hunting for a last-manager situation that does not exist.
+	const temp_db_file file{unique_temp_db_path("ntr-role-corrupt")};
+
+	long long admin_id = 0;
+	long long other_id = 0;
+	{
+		auth::user_db db{file.path().string()};
+		const auto    admin = db.create_user("boss", "The Boss", auth::role::admin, 0);
+		REQUIRE(admin.has_value());
+		admin_id = admin->user_id;
+		const auto other = db.create_user("second", "Second Admin", auth::role::admin, 0);
+		REQUIRE(other.has_value());
+		other_id = other->user_id;
+	}
+
+	// Corrupt the OTHER admin's role directly, exactly as a hand-edit would —
+	// through a second, independent session, never user_db's own write paths,
+	// mirroring the corrupted-hash test above.
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path().string()));
+		session.mapClass<user_record>("auth_user");
+
+		Wt::Dbo::Transaction t{session};
+		auto row = session.find<user_record>().where("id = ?").bind(other_id).resultValue();
+		REQUIRE(row);
+		row.modify()->role_name = "wizard";
+		t.commit();
+	}
+
+	auth::user_db db{file.path().string()};
+
+	// The remaining admin demoting themselves would leave nobody able to
+	// manage: still refused, and that refusal is correct. What changes is that
+	// the caller is told the count is unreliable because a row does not parse.
+	CHECK(db.change_role(admin_id, auth::role::mentor, admin_id) == auth::admin_error::corrupt_role_data);
+}

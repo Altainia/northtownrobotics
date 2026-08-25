@@ -106,6 +106,19 @@ namespace auth
 		// anyway would run the guard unprotected, so the call refuses.
 		// Call these functions at the top level.
 		nested_transaction,
+		// The requested role is not one of the five. to_string() answers ""
+		// for an out-of-range enumerator, so writing it would store a
+		// role_name nothing can parse back — an account left with no
+		// resolvable authority and no way back through the admin UI.
+		invalid_role,
+		// At least one stored role_name does not parse, and the manager count
+		// is therefore not trustworthy. Distinct from last_manager on
+		// purpose: both refuse the write, but this one tells the operator the
+		// cause is a corrupt row rather than a genuine last-manager
+		// situation, which is otherwise an hour of looking for the wrong
+		// thing. The auth database is hand-edited in lieu of an admin UI for
+		// anything below accounts, so this is a real row, not a hypothetical.
+		corrupt_role_data,
 	};
 
 	// One administrative act. Actors and subjects are ids, never names, so a
@@ -380,7 +393,17 @@ namespace auth
 		bool fill_session_locked(long long user_id, session_data& out);
 		// How many accounts hold manage_users, ignoring `excluding_user_id`
 		// (pass 0 to count all). Assumes the caller holds a transaction.
-		std::size_t manager_count_locked(long long excluding_user_id);
+		// How many accounts other than `excluding_user_id` can manage users,
+		// and how many rows could not be read at all. The second number is
+		// what lets a caller tell "nobody else manages" apart from "the answer
+		// is unreliable because a role_name does not parse" — see change_role.
+		struct manager_tally
+		{
+			std::size_t managers{0};
+			std::size_t unparseable{0};
+		};
+		manager_tally manager_tally_locked(long long excluding_user_id);
+		std::size_t   manager_count_locked(long long excluding_user_id);
 		// Whether `actor_id` may perform an administrative act. 0 is the
 		// system (--create-admin; see create_user) and is always permitted
 		// without a user row to look up. Assumes the caller holds a

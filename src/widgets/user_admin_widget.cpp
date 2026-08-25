@@ -232,6 +232,23 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 					report("That is the last account that can manage users. Give someone else "
 					       "the coach or admin role first before changing this one.");
 					break;
+				case auth::admin_error::corrupt_role_data:
+					// The message this whole error value exists for. It reads
+					// like a last-manager refusal from the outside, and
+					// without naming the real cause a coach spends the next
+					// hour looking for a manager who is not missing.
+					report("That change was refused because at least one account's stored role is "
+					       "not readable, so this site cannot tell how many people can still "
+					       "manage users. Ask whoever maintains the database to check the role "
+					       "column before changing this one.");
+					break;
+				case auth::admin_error::invalid_role:
+					// Unreachable from this widget: the role picker is built
+					// from auth::all_roles and guards currentIndex() < 0, so
+					// it cannot offer a value user_db would refuse. Handled
+					// for the same reason nested_transaction is.
+					report("That role is not one this site recognises.");
+					break;
 				case auth::admin_error::not_permitted:
 					// Two distinct causes collapse into one message on
 					// purpose: the actor lacks manage_users, or is trying to
@@ -307,7 +324,9 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 					case auth::admin_error::self_removal:
 					case auth::admin_error::last_manager:
 					case auth::admin_error::nested_transaction:
-						// mint_claim_token returns none of these; the four
+					case auth::admin_error::corrupt_role_data:
+					case auth::admin_error::invalid_role:
+						// mint_claim_token returns none of these; the six
 						// share admin_error with change_role and remove_user.
 						break;
 					}

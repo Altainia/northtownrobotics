@@ -364,9 +364,9 @@ namespace auth
 		return static_cast<std::size_t>(m_dbo.find<user_record>().resultList().size());
 	}
 
-	std::size_t user_db::manager_count_locked(long long excluding_user_id)
+	user_db::manager_tally user_db::manager_tally_locked(long long excluding_user_id)
 	{
-		std::size_t count = 0;
+		manager_tally tally;
 		for(const auto& r: m_dbo.find<user_record>().resultList())
 		{
 			if(r.id() == excluding_user_id)
@@ -374,12 +374,27 @@ namespace auth
 				continue;
 			}
 			const auto parsed = role_from_string(r->role_name);
-			if(parsed.has_value() && can(capabilities_for(*parsed), capability::manage_users))
+			if(!parsed.has_value())
 			{
-				++count;
+				// Counted, not ignored. A row whose role does not parse might
+				// have been a manager; the count below cannot know, and a
+				// caller about to refuse on the strength of that count needs
+				// to be told it is unreliable rather than handed a confident
+				// zero.
+				++tally.unparseable;
+				continue;
+			}
+			if(can(capabilities_for(*parsed), capability::manage_users))
+			{
+				++tally.managers;
 			}
 		}
-		return count;
+		return tally;
+	}
+
+	std::size_t user_db::manager_count_locked(long long excluding_user_id)
+	{
+		return manager_tally_locked(excluding_user_id).managers;
 	}
 
 	std::size_t user_db::manager_count()
@@ -849,6 +864,19 @@ namespace auth
 			return admin_error::not_found;
 		}
 
+		// Write-side validation of the REQUESTED role, which nothing did
+		// before: to_string() answers "" for an out-of-range enumerator, so
+		// the write below would have stored a role_name that
+		// role_from_string can never parse back — leaving the account with no
+		// resolvable authority and no way back through the admin UI. The
+		// shipped combo box cannot produce one (it guards currentIndex() < 0),
+		// which is exactly why this belongs here rather than there: the guard
+		// that matters is the one the storage layer keeps for every caller.
+		if(!role_from_string(to_string(new_role)).has_value())
+		{
+			return admin_error::invalid_role;
+		}
+
 		// The system (actor_id == 0, --create-admin's convention) has no row
 		// and therefore no capability ceiling of its own, so it is exempt
 		// from both checks below.
@@ -880,9 +908,19 @@ namespace auth
 		const bool keeps_managing = can(capabilities_for(new_role), capability::manage_users);
 		// The guard is about how many managers remain, not about which role is
 		// being left: coach -> admin keeps the count and must be allowed.
-		if(!keeps_managing && manager_count_locked(user_id) == 0)
+		if(!keeps_managing)
 		{
-			return admin_error::last_manager;
+			const auto tally = manager_tally_locked(user_id);
+			if(tally.managers == 0)
+			{
+				// Both branches refuse, and refusing is right either way — the
+				// count cannot be trusted, so acting on it would be worse. What
+				// differs is what the operator is told. A corrupt row makes
+				// EVERY demotion look like a last-manager situation, and
+				// without this they go looking for a manager that is not
+				// missing instead of a role column that is malformed.
+				return tally.unparseable > 0 ? admin_error::corrupt_role_data : admin_error::last_manager;
+			}
 		}
 
 		user.modify()->role_name = std::string{to_string(new_role)};
