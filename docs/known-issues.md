@@ -1129,14 +1129,22 @@ Small, none urgent, roughly in order of how likely they are to matter.
 - **`upsert_media_item` keys on `asset_key` alone**, so one photo can belong to only one
   album, and reusing an asset key silently overwrites the earlier row. Teams do reuse a good
   photo across two years.
-- **The two sRGB luminance breakpoints disagree** — `0.03928` in the JS gate, `0.04045` in
-  `_contrast.scss`. Currently inert: all eight pairs compute identically under both. Worth
-  unifying eventually. Note that `link-surface` sits at 4.500005:1, which is the binary search
-  converging on the threshold by design — but it means that pair has no margin at all.
-- **`BUILD_VERSION` is computed at CMake configure time, not build time.** It is the
-  cache-busting query on `northtown.css` and `nav.js`, so a plain `cmake --build` after a CSS
-  edit reuses the old value and returning visitors may get stale CSS. Reconfigure after
-  changing styles, or move it to build time.
+- ~~The two sRGB luminance breakpoints disagree.~~ **CLOSED.** Both now say `0.04045` (the sRGB
+  spec's value; `0.03928` is WCAG 2.0's published erratum). The old note called this "inert:
+  all eight pairs compute identically" — the truth is stronger and is why the change needed no
+  palette re-derivation: the interval between the two constants spans 10.0164–10.3148 in channel
+  units and contains **no integer**, so for 8-bit colour they select the same branch for every
+  value there is. The gate now asserts that over all 256 values, so a breakpoint changed to one
+  that *does* divide the range differently fails immediately instead of silently shifting every
+  contrast decision. Still true: `link-surface` sits at 4.500005:1 — the binary search
+  converging on the threshold by design — so that pair has no margin at all.
+- ~~`BUILD_VERSION` is computed at CMake configure time, not build time.~~ **CLOSED.** It is now
+  a SHA-256 prefix of `northtown.css` and `nav.js`, regenerated at build time and written
+  through `copy_if_different` so an unchanged hash does not force a full recompile. Content-
+  addressed rather than a timestamp, which fixes both directions of the old bug: it no longer
+  goes stale after a rebuild, and no longer churns on a reconfigure that changed nothing.
+  Verified stable across a no-op rebuild, changed by a CSS edit, and returned to its original
+  value when that edit was reverted.
 - ~~Contact submissions have no admin view.~~ **CLOSED by sub-project 3 Part B.**
   `/admin/inbox` lists every submission, marks one handled, and can hard-delete it
   (`admin::inbox_view`) — see [Administering the site](../README.md#administering-the-site).
@@ -1182,23 +1190,24 @@ Small, none urgent, roughly in order of how likely they are to matter.
   Verified end to end — the minted claim link renders "Choose a password" on the running site,
   while a bogus token renders the expired page (both 200, deliberately: the claim route does
   not disclose which tokens exist).
-- **Enter does not submit the sign-in form.** `build_signin_form()` connects the submit button's
-  `clicked()` signal but never calls `enterPressed()` or `setDefault()` on either field, so
-  pressing Enter after typing a password does nothing — the member has to click "Sign in"
-  explicitly. Consistent with `contact_form_section.cpp`'s house pattern (neither form submits
-  on Enter), but sign-in is the most-used interaction on this site behind that pattern, and it's
-  the one place a visitor expects Enter to work from habit. Worth a manual check with real
-  keyboard users before treating this as settled rather than merely consistent.
+- ~~Enter does not submit the sign-in form.~~ **CLOSED.** Both fields' `enterPressed()` now run
+  the same handler the button does — named and shared, so the three entry points cannot drift.
+  This diverges from `contact_form_section.cpp`'s house pattern deliberately: sign-in is the
+  most-used interaction here and the one place habit makes Enter the expected way through. The
+  contact form still does not submit on Enter, which is now an inconsistency on purpose rather
+  than by default. **Still worth a check with real keyboard users** — the automated test proves
+  Enter produces what the button produces, not that the flow feels right.
 - **`actor_id == 0` is overloaded inside `user_db`** — it means both "the system" (bypasses the
   actor-authority check on `change_role`/`remove_user`) and "exclude nothing" in the manager
   count. Harmless unless a row is ever hand-inserted with id `0`; do not do that.
-- **`change_role` has no write-side validation of the new role, and a malformed stored role can
-  wedge every demotion.** An out-of-range value would store `role_name=""` — unreachable from
-  the shipped combo-box UI, which guards `currentIndex() < 0`, but reachable by hand-editing the
-  database (see the auth-database note above). If zero rows parse as a managing role,
-  `change_role` refuses *every* demotion with `last_manager`. That fails closed correctly, but
-  the message gives no hint that the real cause is a corrupted role column rather than an
-  actual last-manager situation.
+- ~~`change_role` has no write-side validation of the new role, and a malformed stored role can
+  wedge every demotion.~~ **CLOSED.** An out-of-range role is refused with
+  `admin_error::invalid_role` before anything is written — the check lives in the storage layer
+  precisely because the combo box's own guard protects only the combo box. And
+  `manager_tally_locked` now reports how many rows it could not parse, so `change_role` answers
+  `admin_error::corrupt_role_data` instead of `last_manager` when the count is untrustworthy.
+  Both still refuse the write, which was always right; what changed is that the operator is told
+  to look at the role column rather than for a manager who is not missing.
 - **`change_role`/`remove_user` refuse when called from inside another transaction**, with
   `admin_error::nested_transaction`. The write lock cannot be taken before the last-manager
   read from inside someone else's transaction, so the call does not act at all rather than
