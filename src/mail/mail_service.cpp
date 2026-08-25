@@ -46,8 +46,13 @@ namespace mail
 			m_queue = std::make_unique<queue>(m_db_path);
 		}
 
-		m_running = true;
-		m_thread  = std::thread{[this] { loop(); }};
+		// Cleared here, before the thread is spawned, so a service that was
+		// previously stopped and is now being restarted is not born already
+		// stopping — a stale m_stopping = true from an earlier stop() would
+		// make the very first tick's drain bail out immediately.
+		m_stopping = false;
+		m_running  = true;
+		m_thread   = std::thread{[this] { loop(); }};
 	}
 
 	void service::stop()
@@ -67,7 +72,8 @@ namespace mail
 			// atomic so loop()'s while-condition and running() can still read
 			// it without the lock.
 			std::lock_guard<std::mutex> lock{m_wake_mutex};
-			m_running = false;
+			m_stopping = true;
+			m_running  = false;
 		}
 		m_wake.notify_all();
 		if(m_thread.joinable())
@@ -97,6 +103,15 @@ namespace mail
 		{
 			return;
 		}
+
+		// m_queue's Wt::Dbo::Session is not thread-safe, and tick_now() is
+		// the documented seam a caller can invoke directly at any time —
+		// including while the loop thread is mid-tick. This mutex is what
+		// makes that safe: it serialises the loop's own tick against any
+		// direct call, so the two can never share the session concurrently,
+		// and the lazy `if(!m_queue)` build just below cannot race the one
+		// in start().
+		std::lock_guard<std::mutex> tick_lock{m_tick_mutex};
 
 		try
 		{
@@ -167,8 +182,13 @@ namespace mail
 			smtp_transport transport{m_config};
 			// should_stop lets a shutdown mid-drain bail out between
 			// messages rather than block on a dead SMTP host's connect for
-			// each one — see sender.hpp.
-			sender s{q, transport, 5, [this] { return !m_running; }};
+			// each one — see sender.hpp. Deliberately m_stopping, not
+			// m_running: m_running is false for the whole duration of any
+			// direct tick_now() call (it is only ever true while the loop
+			// thread runs), so using it here made a direct call's drain
+			// give up after its very first message — silently defeating the
+			// seam tick_now() is documented as being.
+			sender s{q, transport, 5, [this] { return m_stopping.load(); }};
 			s.drain_once();
 		}
 		catch(const std::exception& e)

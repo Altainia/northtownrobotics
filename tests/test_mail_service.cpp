@@ -103,6 +103,54 @@ TEST_CASE("a configured service starts and stops cleanly")
 	CHECK_NOTHROW(service.stop());
 }
 
+TEST_CASE("tick_now() called directly actually drains the queue, not just enqueues")
+{
+	// Finding 2: tick_now() used to pass `[this] { return !m_running; }` as
+	// drain_once()'s cancellation predicate. m_running is only ever true
+	// while the loop thread is running, so for a call made directly — the
+	// seam tick_now()'s own header comment documents it as being, "the seam
+	// a test drives instead of waiting fifteen minutes" — m_running is false
+	// from the very first instant, so the predicate was already true and
+	// drain_once() stopped before attempting even the first message. The
+	// documented seam could enqueue a digest but never actually send it.
+	//
+	// A host that refuses the connection (127.0.0.1:1) proves the transport
+	// was genuinely reached: the message fails TEMPORARILY (see
+	// test_smtp_transport.cpp) rather than being sent, so it stays pending
+	// but its attempts counter moves from 0 to 1. That only happens if
+	// drain_once() actually ran past its should_stop check — which is
+	// exactly what a short-circuited predicate prevents.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-direct-drain");
+	std::filesystem::remove(db_path);
+
+	{
+		mail::queue seed{db_path.string()};
+		mail::message m;
+		m.to      = "someone@example.org";
+		m.subject = "direct drain test";
+		m.body    = "Body.";
+		seed.enqueue(m);
+	}
+
+	mail::config cfg;
+	cfg.smtp_host    = "127.0.0.1";
+	cfg.smtp_port    = 1; // nothing listens; the send fails temporarily, not permanently
+	cfg.from_address = "site@example.org";
+	// contact_notify_to left empty: this test is about whether drain_once()
+	// runs against a message already sitting in the queue, not about digest
+	// composition, which the other tests in this file already cover.
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.tick_now();
+
+	mail::queue check{db_path.string()};
+	const auto  pending = check.pending(10);
+	REQUIRE(pending.size() == 1);
+	CHECK(pending.front().attempts == 1);
+
+	std::filesystem::remove(db_path);
+}
+
 TEST_CASE("the first tick for a fresh recipient stamps the watermark and sends nothing")
 {
 	// Finding 2: submissions_since(all, nullopt) returns EVERY submission the

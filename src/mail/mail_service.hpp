@@ -63,8 +63,29 @@ namespace mail
 		std::unique_ptr<queue> m_queue;
 
 		std::atomic<bool>       m_running{false};
+
+		// Set true (alongside m_running = false) by stop(), under
+		// m_wake_mutex, and cleared by start() before the thread is spawned.
+		// Distinct from m_running: m_running means "the loop thread is
+		// alive", which is false for the whole duration of any direct
+		// tick_now() call — using it as the drain's should_stop predicate
+		// made drain_once() give up after its first iteration whenever
+		// tick_now() was called directly, silently defeating the seam this
+		// class documents tick_now() as being. m_stopping means "abort work
+		// now", which is only ever true once stop() has actually been asked
+		// for.
+		std::atomic<bool>       m_stopping{false};
 		std::thread             m_thread;
 		std::mutex              m_wake_mutex;
 		std::condition_variable m_wake;
+
+		// m_queue is a single Wt::Dbo::Session, which is not thread-safe.
+		// tick_now() is documented as callable directly by a test (or,
+		// someday, another caller) while the loop thread may also be
+		// running its own tick — this mutex serialises the two so they can
+		// never share that session concurrently, and so the lazy
+		// `if(!m_queue)` build in tick_now() cannot race the one in
+		// start(). Held for the whole body of tick_now(); see its .cpp.
+		std::mutex m_tick_mutex;
 	};
 } // namespace mail
