@@ -1282,3 +1282,13 @@ add_executable(test_mail_sender test_mail_sender.cpp
 target_include_directories(test_mail_sender PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_sender PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_mail_sender)
+
+# test_mail_scheduler — the due rule, which is pure and therefore fully
+# testable: not before their time, not twice in a day, again tomorrow, and
+# LATE rather than never when the site was down across the window. is_due
+# takes an already-local time so none of this needs a timezone database.
+add_executable(test_mail_scheduler test_mail_scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp)
+target_include_directories(test_mail_scheduler PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_mail_scheduler PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_mail_scheduler)
