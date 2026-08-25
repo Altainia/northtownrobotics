@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <iostream>
+#include <optional>
 #include <utility>
 
 #include "contact/contact_db.hpp"
@@ -10,6 +11,25 @@
 
 namespace mail
 {
+	namespace
+	{
+		// The row key a task digest's watermark is stored under — PREFIXED,
+		// never the bare address.
+		//
+		// email_digest_watermark is keyed on `recipient`, and the contact
+		// digest already stores a row under NORTHTOWN_CONTACT_NOTIFY_TO. That
+		// is a team address a coach plausibly also holds as their personal
+		// member address — and a coach is the most likely person to turn a
+		// task digest on. Sharing one row would make each digest advance the
+		// other's watermark, so each would silently suppress the other
+		// roughly every other day: the contact digest goes out, stamps the
+		// row, and the task digest reads it as "already sent today".
+		//
+		// A prefix rather than a second table, so this stays a change of key
+		// and needs no `email` migration.
+		std::string task_watermark_key(const std::string& address) { return "task:" + address; }
+	} // namespace
+
 	service::service(config cfg, std::string db_path, std::string site_url):
 	  m_config{std::move(cfg)},
 	  m_db_path{std::move(db_path)},
@@ -181,6 +201,69 @@ namespace mail
 				}
 			}
 
+			// Per-member task digests. Deliberately after the contact half and
+			// before the drain: whatever is enqueued here goes out on this
+			// same tick rather than waiting fifteen minutes for the next one.
+			if(m_task_digest_source)
+			{
+				const auto& zone = m_config.digest_timezone;
+				// The instant read at the top of this tick, converted — not a
+				// second reading of the clock. Reading it twice is what let a
+				// stamped watermark end up in a different clock base from the
+				// comparison that guards it.
+				const auto now_local = to_local(now_utc, zone);
+
+				for(const auto& r: m_task_digest_source())
+				{
+					// Each recipient in its own try: one bad address, or one
+					// corrupt row, must not stop everyone after it in the list
+					// from being mailed.
+					try
+					{
+						const auto key    = task_watermark_key(r.address);
+						const auto stored = q.digest_watermark(key);
+
+						// Stored as a UTC instant, compared as local: is_due
+						// takes a wall-clock time of day, and handing it a raw
+						// UTC watermark against a local `now` is exactly the
+						// mix that let a digest re-report what the previous
+						// one already covered.
+						const std::optional<Wt::WDateTime> watermark_local =
+						  stored.has_value() ? std::optional<Wt::WDateTime>{to_local(*stored, zone)}
+						                     : std::nullopt;
+
+						if(!is_due(now_local, r.digest_at_minutes, watermark_local))
+						{
+							continue;
+						}
+
+						const auto composed = compose_task_digest(r.items, r.address, m_site_url, zone);
+						if(!composed.has_value())
+						{
+							// Nothing unread. The watermark is deliberately
+							// NOT advanced: advancing it here would mean the
+							// items that arrive later today are treated as
+							// already covered by a digest that was never sent.
+							//
+							// Unlike the contact half, that costs nothing —
+							// a task digest's contents are bounded by the
+							// member's read marks, not by "every row since the
+							// watermark", so a member who is never due-and-
+							// empty-then-busy is not at risk of one enormous
+							// first mail.
+							continue;
+						}
+
+						q.enqueue(*composed);
+						q.set_digest_watermark(key, now_utc);
+					}
+					catch(const std::exception& e)
+					{
+						std::cerr << "mail: task digest for one recipient failed: " << e.what() << "\n";
+					}
+				}
+			}
+
 			smtp_transport transport{m_config};
 			// should_stop lets a shutdown mid-drain bail out between
 			// messages rather than block on a dead SMTP host's connect for
@@ -200,6 +283,11 @@ namespace mail
 			// until the next restart.
 			std::cerr << "mail: tick failed: " << e.what() << "\n";
 		}
+	}
+
+	void service::set_task_digest_source(std::function<std::vector<task_digest_recipient>()> source)
+	{
+		m_task_digest_source = std::move(source);
 	}
 
 	void service::send_now(const message& m)

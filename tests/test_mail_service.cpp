@@ -14,10 +14,15 @@
 #include <string>
 #include <thread>
 
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include "contact/contact_db.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_queue.hpp"
 #include "mail/mail_service.hpp"
+#include "mail/scheduler.hpp"
 
 namespace
 {
@@ -51,6 +56,118 @@ namespace
 		e.body        = "Body text.";
 		e.received_at = received_at;
 		return e;
+	}
+
+	// Everything the outbox holds for one address, whether it is still
+	// pending or has been abandoned. This file has no fake transport — the
+	// configured host is 127.0.0.1:1, so every drain fails TEMPORARILY and
+	// leaves the row where it is — so "was this person mailed" is read off
+	// the queue rather than off a transport spy.
+	std::vector<mail::queued_message> queued_for(const std::filesystem::path& db_path, const std::string& address)
+	{
+		mail::queue                       check{db_path.string()};
+		std::vector<mail::queued_message> out;
+		for(const auto& m: check.pending(100))
+		{
+			if(m.msg.to == address)
+			{
+				out.push_back(m);
+			}
+		}
+		for(const auto& m: check.failures())
+		{
+			if(m.msg.to == address)
+			{
+				out.push_back(m);
+			}
+		}
+		return out;
+	}
+
+	// The fixture's substitute for controlling "now".
+	//
+	// mail::service reads the clock itself, but the ZONE it reads it in is
+	// ours, and the zones span twenty-six hours of offset — so one of these
+	// always puts this instant somewhere in the first half of its own local
+	// day. That is what lets a test place a digest time reliably BEFORE or
+	// AFTER "now" without faking a clock or being flaky for one minute a day
+	// around a fixed zone's midnight.
+	//
+	// Self-verifying: it asks mail::local_now, the very function the service
+	// uses, so a zone this build has no tzdata for (to_local falls back to
+	// UTC) is judged on the time it actually yields, not the one its name
+	// implies.
+	std::string morning_zone()
+	{
+		static const char* const candidates[] = {
+		  "UTC",           "America/Chicago",    "Asia/Tokyo",       "Europe/Berlin",
+		  "Pacific/Auckland", "America/Los_Angeles", "Asia/Kolkata",  "Pacific/Kiritimati",
+		  "Pacific/Midway", "America/Sao_Paulo",  "Asia/Dubai",      "Australia/Adelaide"};
+		for(const char* const zone: candidates)
+		{
+			const auto local   = mail::local_now(zone);
+			const int  minutes = local.time().hour() * 60 + local.time().minute();
+			// An hour clear of midnight at either end of the window, so the
+			// test's own "an hour later today" arithmetic cannot wrap.
+			if(minutes >= 60 && minutes <= 660)
+			{
+				return zone;
+			}
+		}
+		return "UTC"; // unreachable: the candidates above cover every hour
+	}
+
+	int local_minutes_now(const std::string& zone)
+	{
+		const auto local = mail::local_now(zone);
+		return local.time().hour() * 60 + local.time().minute();
+	}
+
+	mail::digest_item some_item()
+	{
+		mail::digest_item d;
+		d.task_id     = 7;
+		d.task_title  = "Wire the elevator";
+		d.actor_name  = "Grace";
+		d.kind        = "commented";
+		d.occurred_at = Wt::WDateTime::currentDateTime().addSecs(-600);
+		return d;
+	}
+
+	mail::service::task_digest_recipient due_recipient(const std::string& address)
+	{
+		mail::service::task_digest_recipient r;
+		r.address           = address;
+		r.digest_at_minutes = 0; // midnight: due at any hour of the test's day
+		r.items             = {some_item()};
+		return r;
+	}
+
+	// Corrupts ONE address's watermark lookup, and only that one.
+	//
+	// The fixture has no transport to make refuse a single address, and
+	// nothing in compose_task_digest can fail — so the per-recipient failure
+	// is injected where a per-recipient failure actually lives: the watermark
+	// read. email_digest_watermark has no unique index on `recipient`, and
+	// queue::digest_watermark uses resultValue(), which throws
+	// NoUniqueResultException when a duplicate row exists. A real database
+	// anomaly, isolated to one recipient — exactly what the per-recipient try
+	// exists for.
+	void duplicate_watermark_rows(const std::filesystem::path& db_path, const std::string& key)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		session.mapClass<mail::digest_watermark_record>("email_digest_watermark");
+
+		Wt::Dbo::Transaction t{session};
+		for(int i = 0; i < 2; ++i)
+		{
+			auto row          = std::make_unique<mail::digest_watermark_record>();
+			row->recipient    = key;
+			row->sent_through = Wt::WDateTime::currentDateTime().addDays(-2);
+			session.add(std::move(row));
+		}
+		t.commit();
 	}
 } // namespace
 
@@ -416,6 +533,244 @@ TEST_CASE("send_now returns promptly even while the loop is mid-drain on a slow 
 
 	service.stop();
 	fake_server.join();
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a due recipient with unread activity is sent a digest")
+{
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-due");
+	std::filesystem::remove(db_path);
+
+	auto cfg              = configured_digest_cfg(""); // contact digest off: this is about tasks
+	cfg.digest_timezone   = morning_zone();
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([] {
+		return std::vector<mail::service::task_digest_recipient>{due_recipient("ada@example.org")};
+	});
+	service.tick_now();
+
+	const auto sent = queued_for(db_path, "ada@example.org");
+	REQUIRE(sent.size() == 1);
+	CHECK(sent.front().msg.body.find("Wire the elevator") != std::string::npos);
+	// The digest lane, never the immediate one: a task digest must not be
+	// able to wake the loop out of turn.
+	CHECK(sent.front().msg.kind == mail::message_kind::digest);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a recipient with nothing unread is sent nothing, and their watermark does not move")
+{
+	// compose_task_digest returns nullopt, and the tick must treat that as
+	// "no message", not as an error and not as an empty send.
+	//
+	// The watermark half matters as much as the send half: advancing it here
+	// would mean whatever arrives LATER today is treated as already covered
+	// by a digest that was never sent, and is silently never mailed.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-empty");
+	std::filesystem::remove(db_path);
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([] {
+		mail::service::task_digest_recipient r;
+		r.address           = "ada@example.org";
+		r.digest_at_minutes = 0;
+		r.items             = {};
+		return std::vector<mail::service::task_digest_recipient>{r};
+	});
+	service.tick_now();
+
+	CHECK(queued_for(db_path, "ada@example.org").empty());
+
+	mail::queue check{db_path.string()};
+	CHECK_FALSE(check.digest_watermark("task:ada@example.org").has_value());
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a second tick the same day sends the task digest nothing more")
+{
+	// The whole reason the watermark exists: the loop ticks every fifteen
+	// minutes, and without this a member gets four digests an hour.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-once");
+	std::filesystem::remove(db_path);
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([] {
+		return std::vector<mail::service::task_digest_recipient>{due_recipient("ada@example.org")};
+	});
+	service.tick_now();
+	service.tick_now();
+	service.tick_now();
+
+	CHECK(queued_for(db_path, "ada@example.org").size() == 1);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a recipient whose time has not come today is not sent yet")
+{
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-not-yet");
+	std::filesystem::remove(db_path);
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	// An hour from now in the site's zone — still today, so this is "not
+	// yet", not "already passed". morning_zone() guarantees the hour does
+	// not wrap past midnight.
+	const int later_today = local_minutes_now(cfg.digest_timezone) + 60;
+	REQUIRE(later_today < 24 * 60);
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([later_today] {
+		auto r              = due_recipient("ada@example.org");
+		r.digest_at_minutes = later_today;
+		return std::vector<mail::service::task_digest_recipient>{r};
+	});
+	service.tick_now();
+
+	CHECK(queued_for(db_path, "ada@example.org").empty());
+	// Not due is not the same as done: nothing may be stamped, or this
+	// afternoon's digest never goes out.
+	mail::queue check{db_path.string()};
+	CHECK_FALSE(check.digest_watermark("task:ada@example.org").has_value());
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("with mail unconfigured the task digest source is never even asked")
+{
+	// tick_now returns before any of this when !configured(). Asking the
+	// source anyway would run two database queries on every tick of a site
+	// that has no mail at all — today's production.
+	mail::config  cfg; // no smtp_host
+	mail::service service{cfg, "/nonexistent-directory-for-mail-test/mail.db",
+	                      "https://northtownrobotics.com"};
+
+	bool asked = false;
+	service.set_task_digest_source([&asked] {
+		asked = true;
+		return std::vector<mail::service::task_digest_recipient>{};
+	});
+	service.tick_now();
+
+	CHECK_FALSE(asked);
+}
+
+TEST_CASE("no task digest source set is not an error")
+{
+	// main.cpp sets one, but tick_now is a documented seam a test can call
+	// directly, and every other test in this file constructs a service
+	// without one.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-unset");
+	std::filesystem::remove(db_path);
+
+	mail::service service{configured_digest_cfg(""), db_path.string(), "https://northtownrobotics.com"};
+	CHECK_NOTHROW(service.tick_now());
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("one recipient's failure does not stop the next")
+{
+	// Two recipients, the first of whose watermark row has been duplicated
+	// so the lookup throws (see duplicate_watermark_rows). The second must
+	// still be enqueued: a digest loop that gives up on the first bad
+	// recipient silently stops mailing everyone after it.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-one-bad");
+	std::filesystem::remove(db_path);
+
+	{
+		// Creates the tables the corruption below writes into.
+		mail::queue seed{db_path.string()};
+		(void)seed.pending(1);
+	}
+	duplicate_watermark_rows(db_path, "task:ada@example.org");
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([] {
+		return std::vector<mail::service::task_digest_recipient>{due_recipient("ada@example.org"),
+		                                                         due_recipient("bob@example.org")};
+	});
+
+	// The failure is logged, not thrown; keep it out of the test's output.
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	service.tick_now();
+	std::cerr.rdbuf(old_buf);
+
+	CHECK(queued_for(db_path, "ada@example.org").empty());
+	CHECK(queued_for(db_path, "bob@example.org").size() == 1);
+	CHECK(captured.str().find("task digest") != std::string::npos);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a member whose address is also the contact-notify address gets both digests")
+{
+	// email_digest_watermark is keyed on `recipient`, and the CONTACT digest
+	// already stores a row under NORTHTOWN_CONTACT_NOTIFY_TO — a team address
+	// a coach plausibly also holds as their personal member address, and a
+	// coach is the most likely person to turn a task digest on. Keyed on the
+	// bare address, the two digests would share one row, each advancing the
+	// other's watermark, and each would silently suppress the other roughly
+	// every other day. The task digest's key is prefixed for exactly this.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-shared-address");
+	std::filesystem::remove(db_path);
+
+	const std::string coach = "coach@example.org";
+
+	const auto previous_watermark = Wt::WDateTime::currentDateTime().addDays(-2);
+	{
+		contact_db seed{db_path.string()};
+		seed.record(make_submission("ada", previous_watermark.addSecs(3600)));
+	}
+	{
+		// A contact digest that is genuinely due: a stamped watermark from two
+		// days ago, with a submission after it.
+		mail::queue seed{db_path.string()};
+		seed.set_digest_watermark(coach, previous_watermark);
+	}
+
+	auto cfg              = configured_digest_cfg(coach);
+	cfg.digest_timezone   = morning_zone();
+	cfg.contact_digest_at = "00:00"; // due at any hour of the test's day
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([coach] {
+		return std::vector<mail::service::task_digest_recipient>{due_recipient(coach)};
+	});
+	service.tick_now();
+
+	const auto sent = queued_for(db_path, coach);
+	REQUIRE(sent.size() == 2);
+
+	bool saw_contact = false;
+	bool saw_task    = false;
+	for(const auto& m: sent)
+	{
+		saw_task    = saw_task || m.msg.body.find("Wire the elevator") != std::string::npos;
+		saw_contact = saw_contact || m.msg.body.find("ada") != std::string::npos;
+	}
+	CHECK(saw_task);
+	CHECK(saw_contact);
+
+	// Two rows, not one: the proof the keys never collided.
+	mail::queue check{db_path.string()};
+	CHECK(check.digest_watermark(coach).has_value());
+	CHECK(check.digest_watermark("task:" + coach).has_value());
 
 	std::filesystem::remove(db_path);
 }

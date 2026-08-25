@@ -266,6 +266,7 @@ add_executable(test_members_section test_members_section.cpp
   # own tick_now() reads the contact digest through contact_db, which none of
   # this target's other sources construct.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -535,6 +536,7 @@ add_executable(test_history_view test_history_view.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -615,6 +617,7 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -678,6 +681,7 @@ add_executable(test_page_editor test_page_editor.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -742,6 +746,7 @@ add_executable(test_entity_editors test_entity_editors.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -802,6 +807,7 @@ add_executable(test_inbox_view test_inbox_view.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -865,6 +871,7 @@ add_executable(test_media_editor test_media_editor.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -922,6 +929,7 @@ add_executable(test_people_editor test_people_editor.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -1322,6 +1330,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # without all of them, not a missing screen. Same full set test_mail_service
   # links.
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
@@ -1470,6 +1479,7 @@ catch_discover_tests(test_smtp_transport)
 # deployment and every dev machine are in, so it has to be uneventful.
 add_executable(test_mail_service test_mail_service.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp

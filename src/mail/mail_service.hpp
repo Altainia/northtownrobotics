@@ -2,15 +2,18 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "mail/config.hpp"
 #include "mail/mail_queue.hpp"
 #include "mail/sender.hpp"
 #include "mail/smtp_transport.hpp"
+#include "mail/task_digest.hpp"
 
 namespace mail
 {
@@ -49,6 +52,27 @@ namespace mail
 		// the site's most common configuration (unconfigured, in production
 		// today and on every development machine).
 		bool configured() const { return m_config.configured(); }
+
+		// One thing to mail one member, already resolved by the caller: the
+		// address is VERIFIED (auth::user_db::verified_email), the time came
+		// from their preferences, and the items are what they have not read.
+		// This class does none of that work — it holds no task_db and no
+		// user_db, and injecting the result is what keeps mail/ free of both.
+		struct task_digest_recipient
+		{
+			std::string              address;
+			int                      digest_at_minutes{0};
+			std::vector<digest_item> items;
+		};
+
+		// Called once per tick, only when mail is configured. Not set in
+		// tests that do not care; an unset source is a no-op, not an error.
+		//
+		// Set it BEFORE start(): it is read by the tick, and this setter takes
+		// no lock (m_tick_mutex is held across a whole drain, which on an
+		// unreachable host is minutes — a setter that waited for it would
+		// stall its caller for exactly that long).
+		void set_task_digest_source(std::function<std::vector<task_digest_recipient>()> source);
 
 		// One pass, on the calling thread. The seam a test drives instead of
 		// waiting fifteen minutes for a thread to wake up.
@@ -111,6 +135,11 @@ namespace mail
 		std::thread             m_thread;
 		std::mutex              m_wake_mutex;
 		std::condition_variable m_wake;
+
+		// Who is owed a task digest, and what it should say. Empty until
+		// main.cpp injects the adapter over task_db and user_db; see
+		// set_task_digest_source above.
+		std::function<std::vector<task_digest_recipient>()> m_task_digest_source;
 
 		// m_queue is a single Wt::Dbo::Session, which is not thread-safe.
 		// tick_now() is documented as callable directly by a test (or,
