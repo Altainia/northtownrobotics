@@ -37,8 +37,13 @@ namespace admin
 		// The snapshot does not parse, or carries a different entity_kind
 		// than the revision claims.
 		unreadable_snapshot,
-		// The entity has been deleted. Permanent — see docs/known-issues.md.
-		entity_deleted,
+		// The entity was deleted AND its old id now belongs to something
+		// else, so restoring it would overwrite a live row. Distinct from
+		// slug_unusable: that one is about the name, this one about the row.
+		// Not reachable through ordinary content creation — the content
+		// tables AUTOINCREMENT and never reuse an id — but restore is the one
+		// write whose id comes from a caller.
+		id_taken,
 		// Restoring the snapshot's slug would collide with content that has
 		// since taken it, break the reserved-prefix rule, or restore a slug
 		// no URL can carry.

@@ -612,12 +612,13 @@ TEST_CASE("a snapshot recorded under the wrong kind is refused, not fabricated")
 	CHECK(revisions.history_for(admin::entity_kind::robot, r.id).size() == 1);
 }
 
-TEST_CASE("reverting an entity that no longer exists refuses")
+TEST_CASE("reverting an entity that no longer exists restores it under its own id")
 {
-	// delete_page cascades to its sections, so there is nothing left to write
-	// the snapshot back onto: add_page would issue a NEW id, orphaning every
-	// revision keyed on the old one. Refusing leaves the history intact and
-	// legible rather than silently forking it.
+	// This used to refuse, and the reason was real: add_page issues a NEW id,
+	// which would orphan every revision keyed on the old one and silently fork
+	// the history. content_db::restore_page removed that reason by putting the
+	// row back where it was — so the id below is the assertion that matters,
+	// not merely that a page exists again.
 	content_db         content{":memory:"};
 	admin::revision_db revisions{":memory:"};
 
@@ -632,9 +633,15 @@ TEST_CASE("reverting an entity that no longer exists refuses")
 
 	content.delete_page(p.id);
 
-	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7));
-	CHECK_FALSE(content.find_page_by_id(p.id).has_value());
-	CHECK(revisions.history_for(admin::entity_kind::page, p.id).size() == 1);
+	CHECK(admin::revert_to(rev, content, revisions, 7));
+
+	const auto restored = content.find_page_by_id(p.id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->id == p.id);
+	CHECK(restored->title == "Gone");
+	// The restore is written down too, so the history keeps describing every
+	// change made through this path.
+	CHECK(revisions.history_for(admin::entity_kind::page, p.id).size() == 2);
 }
 
 TEST_CASE("reverting a robot restores its fields and appends a revision")
@@ -1123,10 +1130,15 @@ TEST_CASE("every refusal reports the reason that actually applies")
 	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7, &reason));
 	CHECK(reason == admin::revert_error::slug_unusable);
 
-	// Entity deleted.
+	// Entity deleted. Deleting it no longer refuses on its own — revert_to
+	// restores a deleted entity now — but page b above still holds the slug
+	// this revision would restore, so the slug rule refuses it, and that rule
+	// applies to a restore exactly as it does to a revert.
 	content.delete_page(a.id);
 	CHECK_FALSE(admin::revert_to(rev, content, revisions, 7, &reason));
-	CHECK(reason == admin::revert_error::entity_deleted);
+	CHECK(reason == admin::revert_error::slug_unusable);
+	// Refused means refused: the page is still gone.
+	CHECK_FALSE(content.find_page_by_id(a.id).has_value());
 
 	// A successful revert clears it, so a caller reading the reason after a
 	// true return is never looking at a stale value.
@@ -1208,7 +1220,7 @@ TEST_CASE("each refusal reason has its own sentence and none of them is empty")
 	// fell through to a shared default would put the whole finding back.
 	const std::array<admin::revert_error, 5> refusals{admin::revert_error::unknown_revision,
 	                                                  admin::revert_error::unreadable_snapshot,
-	                                                  admin::revert_error::entity_deleted,
+	                                                  admin::revert_error::id_taken,
 	                                                  admin::revert_error::slug_unusable,
 	                                                  admin::revert_error::write_failed};
 

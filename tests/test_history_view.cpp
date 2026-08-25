@@ -165,7 +165,7 @@ TEST_CASE("pressing Revert on a corrupt revision reports and writes nothing")
 	CHECK(message.find("Nothing was reverted") != std::string::npos);
 }
 
-TEST_CASE("a page deleted after the screen rendered is refused, not written")
+TEST_CASE("a page deleted after the screen rendered is restored, not refused")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -173,11 +173,15 @@ TEST_CASE("a page deleted after the screen rendered is refused, not written")
 	editor_fixture fx;
 	const auto     target = make_edited_page(fx, 7);
 
-	// Rendered while the page still exists, so the row really does carry a
+	// Rendered while the page still exists, so the row carries an ordinary
 	// Revert button — then deleted underneath it, by another coach or another
-	// tab. Suppressing the button at render time cannot cover this: the handler
-	// keeps its own refusal because the screen's view of the world is always
-	// one action out of date.
+	// tab. The screen's view of the world is always one action out of date,
+	// which is why the handler decides for itself rather than trusting what it
+	// rendered.
+	//
+	// This used to assert a refusal, and that was the right answer while
+	// restoring was impossible. Now the same button covers both: the handler
+	// finds no live page and puts it back under its own id.
 	auto ctx  = fx.context();
 	auto view = admin::make_history_view(ctx);
 	REQUIRE(render(*view).find("revert-" + std::to_string(target.revision_id)) != std::string::npos);
@@ -185,9 +189,10 @@ TEST_CASE("a page deleted after the screen rendered is refused, not written")
 	fx.content.delete_page(target.page_id);
 	click(*view, "revert-" + std::to_string(target.revision_id));
 
-	CHECK_FALSE(fx.content.find_page_by_id(target.page_id).has_value());
-	CHECK(fx.revisions.history_for(admin::entity_kind::page, target.page_id).size() == 1);
-	CHECK(text_of(*view, "history-summary").find("Nothing was reverted") != std::string::npos);
+	const auto restored = fx.content.find_page_by_id(target.page_id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->id == target.page_id);
+	CHECK(text_of(*view, "history-summary").find("Nothing was reverted") == std::string::npos);
 }
 
 TEST_CASE("pressing Revert restores a robot through the screen")
@@ -293,7 +298,7 @@ TEST_CASE("a revision by a removed account renders as (deleted user)")
 	CHECK(html.find("Changed title") != std::string::npos);
 }
 
-TEST_CASE("a revision whose entity was deleted stays listed but offers no Revert")
+TEST_CASE("a revision whose entity was deleted stays listed and offers Restore")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -318,16 +323,21 @@ TEST_CASE("a revision whose entity was deleted stays listed but offers no Revert
 	CHECK(html.find("#" + std::to_string(target.page_id) + " (deleted)") != std::string::npos);
 	CHECK(html.find("Changed title") != std::string::npos);
 
-	// But NO button. revert_to refuses a revision whose page is gone —
-	// add_page would issue a new id and orphan every revision keyed on the old
-	// one — and a control that always answers "nothing was reverted" teaches a
-	// coach to distrust the ones that work.
-	CHECK(html.find("revert-" + std::to_string(target.revision_id)) == std::string::npos);
-	CHECK(html.find("Deleted — cannot be restored") != std::string::npos);
+	// A button, where there used to be none. It used to be suppressed because
+	// revert_to refused a deleted entity outright; content_db::restore_page
+	// removed that reason, so withholding the control now hides a working
+	// action rather than protecting anyone from a broken one.
+	CHECK(html.find("revert-" + std::to_string(target.revision_id)) != std::string::npos);
+	CHECK(html.find("Deleted — cannot be restored") == std::string::npos);
 
-	// And the intro says so up front, rather than leaving it to be discovered
-	// by pressing something.
-	CHECK(html.find("cannot be reverted") != std::string::npos);
+	// Labelled for what it will actually do — and the accessible name follows
+	// the visible word, as WCAG 2.5.3 requires.
+	CHECK(html.find("Restore") != std::string::npos);
+	CHECK(html.find("Restore Page") != std::string::npos);
+
+	// And the intro no longer claims deletion is permanent, which it is not.
+	CHECK(html.find("cannot be reverted") == std::string::npos);
+	CHECK(html.find("no longer permanent") != std::string::npos);
 }
 
 TEST_CASE("an empty history says so rather than rendering a headings-only table")
@@ -488,8 +498,12 @@ TEST_CASE("the screen shows the reason a revert refused, not a generic guess")
 	CHECK(fx.revisions.history_for(admin::entity_kind::page, a.id).size() == 1);
 }
 
-TEST_CASE("a deleted entity's refusal says deletion is permanent, not that the snapshot is broken")
+TEST_CASE("reverting a revision of a deleted page restores it, under its original id")
 {
+	// This used to be refused outright, and known-issues called deletion
+	// permanent. It was refused for a real reason — add_page issues a NEW id,
+	// which would leave every revision keyed on the old one pointing at
+	// nothing — and content_db::restore_page is what removed that reason.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
@@ -500,12 +514,114 @@ TEST_CASE("a deleted entity's refusal says deletion is permanent, not that the s
 	auto view = admin::make_history_view(ctx);
 	REQUIRE(render(*view).find("revert-" + std::to_string(target.revision_id)) != std::string::npos);
 
-	fx.content.delete_page(target.page_id);
+	REQUIRE(fx.content.delete_page(target.page_id));
+	REQUIRE_FALSE(fx.content.find_page_by_id(target.page_id).has_value());
+
 	click(*view, "revert-" + std::to_string(target.revision_id));
 
+	// Back, under the SAME id — which is what keeps the rest of its history
+	// pointing at it.
+	const auto restored = fx.content.find_page_by_id(target.page_id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->id == target.page_id);
+	CHECK(restored->slug == "frc");
+	CHECK(restored->title == "Original title");
+
+	// The sections come back too: the snapshot is the page/sections pair by
+	// design, and a page restored without its content is not the page.
+	const auto sections = fx.content.load_sections(target.page_id);
+	REQUIRE(sections.size() == 1);
+	CHECK(sections.front().body == "Original body.");
+}
+
+TEST_CASE("restoring a deleted page is itself recorded in the history")
+{
+	// Every other write through this screen records what it did. A restore
+	// that left no trace would be the one way to change the site invisibly.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     target = make_edited_page(fx, 7);
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+
+	const auto before = fx.revisions.history_for(admin::entity_kind::page, target.page_id).size();
+	REQUIRE(fx.content.delete_page(target.page_id));
+	click(*view, "revert-" + std::to_string(target.revision_id));
+
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, target.page_id).size() > before);
+}
+
+TEST_CASE("a restore is refused when the slug has been taken since the deletion")
+{
+	// The slug rules are the same ones page_editor::save() applies, and a
+	// restore is the third way a slug gets written. Two live pages sharing a
+	// slug is the failure find_page() resolves through resultValue(), which
+	// 500s BOTH of them.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     target = make_edited_page(fx, 7);
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+
+	REQUIRE(fx.content.delete_page(target.page_id));
+
+	// Somebody makes a new page at the freed slug.
+	page_entry replacement;
+	replacement.slug  = "frc";
+	replacement.title = "A newer FRC page";
+	const auto replacement_id = fx.content.add_page(replacement);
+	REQUIRE(replacement_id > 0);
+
+	click(*view, "revert-" + std::to_string(target.revision_id));
+
+	// Refused, and nothing written: the old page is still gone and the new
+	// one still holds the slug alone.
+	CHECK_FALSE(fx.content.find_page_by_id(target.page_id).has_value());
+	const auto live = fx.content.find_page("frc");
+	REQUIRE(live.has_value());
+	CHECK(live->id == replacement_id);
+
+	// "web address", not "slug" — the refusal messages are written for a
+	// coach, and describe() deliberately never uses the internal word.
 	const auto message = text_of(*view, "history-summary");
 	INFO("message: " << message);
-	CHECK(message.find("deleted") != std::string::npos);
-	CHECK(message.find("permanent") != std::string::npos);
-	CHECK(message.find("could not be read") == std::string::npos);
+	CHECK(message.find("web address") != std::string::npos);
+}
+
+TEST_CASE("a deleted robot is restored the same way a deleted page is")
+{
+	// The simple-entity path is a separate function from the page one
+	// (revert_simple_entity), so "pages can be restored" says nothing about
+	// the other three kinds.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+
+	robot_entry r;
+	r.slug  = "tim-2016";
+	r.name  = "Tim";
+	r.year  = 2016;
+	r.id    = fx.content.add_robot(r);
+	REQUIRE(r.id > 0);
+
+	const auto revision_id =
+	  fx.revisions.record(admin::entity_kind::robot, r.id, admin::to_json(r), 7, "Before deletion");
+
+	auto ctx  = fx.context();
+	auto view = admin::make_history_view(ctx);
+
+	REQUIRE(fx.content.delete_robot(r.id));
+	click(*view, "revert-" + std::to_string(revision_id));
+
+	const auto restored = fx.content.find_robot_by_id(r.id);
+	REQUIRE(restored.has_value());
+	CHECK(restored->slug == "tim-2016");
+	CHECK(restored->name == "Tim");
 }

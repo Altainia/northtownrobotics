@@ -26,9 +26,10 @@ namespace admin
 		{
 			std::string label;
 			// False once the entity has been deleted. The row still renders —
-			// history is append-only — but revert_to refuses a revision whose
-			// entity is gone, so the screen must not offer a button that
-			// cannot work.
+			// history is append-only — and now so does its button: revert_to
+			// restores a deleted entity rather than refusing it, so this flag
+			// chooses the button's LABEL (Restore rather than Revert) instead
+			// of suppressing it.
 			bool        exists{false};
 		};
 
@@ -95,6 +96,14 @@ namespace admin
 		std::string revert_summary(const revision_entry& revision)
 		{
 			return "State before an attempted revert to revision " + std::to_string(revision.revision_no);
+		}
+
+		// A restore's history entry says something different on purpose: there
+		// was no state before it, so "State before…" would be a lie in the one
+		// place the history is supposed to be literal.
+		std::string restore_summary(const revision_entry& revision)
+		{
+			return "Restored from revision " + std::to_string(revision.revision_no);
 		}
 
 		// Whether `slug` is free for the entity that already holds `owner_id`
@@ -202,15 +211,12 @@ namespace admin
 				case entity_kind::robot:
 				{
 					const auto snapshot = robot_from_json(revision.snapshot_json);
-					const auto live     = content.find_robot_by_id(revision.entity_id);
-					if(!snapshot.has_value() || !live.has_value())
+					if(!snapshot.has_value())
 					{
-						std::cerr << "admin: revision " << revision.id
-						          << " has an unreadable snapshot or names a robot that no longer exists; revert "
-						             "refused\n";
-						return refuse(!snapshot.has_value() ? revert_error::unreadable_snapshot
-						                                   : revert_error::entity_deleted);
+						std::cerr << "admin: revision " << revision.id << " has an unreadable snapshot; revert refused\n";
+						return refuse(revert_error::unreadable_snapshot);
 					}
+					const auto live = content.find_robot_by_id(revision.entity_id);
 
 					// A robot slug reaches find_robot(), which resolves it
 					// through resultValue() exactly as find_page() does, so a
@@ -225,65 +231,84 @@ namespace admin
 					}
 
 					// The state being overwritten, recorded before it is
-					// overwritten, so this revert is itself revertible.
+					// overwritten, so this revert is itself revertible. When
+					// the row is GONE there is no such state — that is what
+					// deleted means — so what goes down is the state being
+					// restored, which is what the site will say once this
+					// succeeds.
 					revisions.record(entity_kind::robot,
 					                 revision.entity_id,
-					                 to_json(*live),
+					                 live.has_value() ? to_json(*live) : revision.snapshot_json,
 					                 actor_id,
-					                 revert_summary(revision));
+					                 live.has_value() ? revert_summary(revision) : restore_summary(revision));
 
 					auto restored = *snapshot;
 					// The snapshot carries no id: it describes what the row
 					// said, not which row it was. The revision is what says
 					// which row, and it is the only thing allowed to.
 					restored.id = revision.entity_id;
-					return content.update_robot(restored);
+					if(live.has_value())
+					{
+						return content.update_robot(restored);
+					}
+					return content.restore_robot(restored, revision.entity_id) ? true
+					                                                           : refuse(revert_error::id_taken);
 				}
 				case entity_kind::sponsor:
 				{
 					const auto snapshot = sponsor_from_json(revision.snapshot_json);
-					const auto live     = content.find_sponsor_by_id(revision.entity_id);
-					if(!snapshot.has_value() || !live.has_value())
+					if(!snapshot.has_value())
 					{
-						std::cerr << "admin: revision " << revision.id
-						          << " has an unreadable snapshot or names a sponsor that no longer exists; revert "
-						             "refused\n";
-						return refuse(!snapshot.has_value() ? revert_error::unreadable_snapshot
-						                                   : revert_error::entity_deleted);
+						std::cerr << "admin: revision " << revision.id << " has an unreadable snapshot; revert refused\n";
+						return refuse(revert_error::unreadable_snapshot);
 					}
+					const auto live = content.find_sponsor_by_id(revision.entity_id);
 
+					// See the robot branch: with the row gone there is no
+					// current state to record, so the restored state is what
+					// goes down.
 					revisions.record(entity_kind::sponsor,
 					                 revision.entity_id,
-					                 to_json(*live),
+					                 live.has_value() ? to_json(*live) : revision.snapshot_json,
 					                 actor_id,
-					                 revert_summary(revision));
+					                 live.has_value() ? revert_summary(revision) : restore_summary(revision));
 
 					auto restored = *snapshot;
 					restored.id   = revision.entity_id;
-					return content.update_sponsor(restored);
+					if(live.has_value())
+					{
+						return content.update_sponsor(restored);
+					}
+					return content.restore_sponsor(restored, revision.entity_id) ? true
+					                                                        : refuse(revert_error::id_taken);
 				}
 				case entity_kind::event:
 				{
 					const auto snapshot = event_from_json(revision.snapshot_json);
-					const auto live     = content.find_event_by_id(revision.entity_id);
-					if(!snapshot.has_value() || !live.has_value())
+					if(!snapshot.has_value())
 					{
-						std::cerr << "admin: revision " << revision.id
-						          << " has an unreadable snapshot or names an event that no longer exists; revert "
-						             "refused\n";
-						return refuse(!snapshot.has_value() ? revert_error::unreadable_snapshot
-						                                   : revert_error::entity_deleted);
+						std::cerr << "admin: revision " << revision.id << " has an unreadable snapshot; revert refused\n";
+						return refuse(revert_error::unreadable_snapshot);
 					}
+					const auto live = content.find_event_by_id(revision.entity_id);
 
+					// See the robot branch: with the row gone there is no
+					// current state to record, so the restored state is what
+					// goes down.
 					revisions.record(entity_kind::event,
 					                 revision.entity_id,
-					                 to_json(*live),
+					                 live.has_value() ? to_json(*live) : revision.snapshot_json,
 					                 actor_id,
-					                 revert_summary(revision));
+					                 live.has_value() ? revert_summary(revision) : restore_summary(revision));
 
 					auto restored = *snapshot;
 					restored.id   = revision.entity_id;
-					return content.update_event(restored);
+					if(live.has_value())
+					{
+						return content.update_event(restored);
+					}
+					return content.restore_event(restored, revision.entity_id) ? true
+					                                                        : refuse(revert_error::id_taken);
 				}
 				case entity_kind::page:
 					// Unreachable: revert_to handles pages itself and never
@@ -360,9 +385,9 @@ namespace admin
 			intro->setInline(false);
 			set_plain_text(intro,
 			               "Every saved change, newest first. Reverting restores what the site looked like before that "
-			               "change, and records the revert itself — so a revert can be reverted. Changes to something "
-			               "that has since been deleted cannot be reverted: deleting a page, robot, sponsor or event "
-			               "is permanent.");
+			               "change, and records the revert itself — so a revert can be reverted. If the page, robot, "
+			               "sponsor or event has since been deleted, the button says Restore instead: it brings the "
+			               "content back exactly as that change left it. Deleting is no longer permanent.");
 
 			const auto revisions = m_revisions.recent(history_row_limit);
 
@@ -417,21 +442,13 @@ namespace admin
 				auto* const action = row->addNew<Wt::WContainerWidget>();
 				action->setHtmlTagName("td");
 
-				if(!entity.exists)
-				{
-					// No button at all. revert_to refuses a revision whose
-					// entity has been deleted — add_page would issue a NEW id,
-					// orphaning every revision keyed on the old one — and an
-					// offered control that always answers "nothing was
-					// reverted" teaches a coach to distrust the ones that do
-					// work. The row itself stays: history is append-only, and
-					// this is exactly the row someone asking "what happened to
-					// that page" is looking for.
-					auto* const note = action->addNew<Wt::WText>();
-					note->setStyleClass("revision-unrevertable");
-					set_plain_text(note, "Deleted — cannot be restored");
-					continue;
-				}
+				// A deleted entity used to get no button and a "cannot be
+				// restored" note, because revert_to refused it: add_page
+				// issues a NEW id, which would orphan every revision keyed on
+				// the old one. content_db::restore_page and its three siblings
+				// removed that reason, so the row gets a real control — the
+				// same one, labelled for what it will actually do.
+				const bool restoring = !entity.exists;
 
 				// A button, never a link. This mutates live content, and a
 				// link would put a destructive act behind a GET that a
@@ -440,7 +457,7 @@ namespace admin
 				// in one), so it submits with JavaScript disabled — and this
 				// screen adds no <form> of its own, because HTML5 forbids
 				// nesting one inside another.
-				auto* const button = action->addNew<Wt::WPushButton>("Revert");
+				auto* const button = action->addNew<Wt::WPushButton>(restoring ? "Restore" : "Revert");
 				button->setId("revert-" + std::to_string(revision.id));
 				button->setStyleClass("button button-secondary");
 				// Every button on the screen would otherwise be named
@@ -448,9 +465,14 @@ namespace admin
 				// nothing that says which change they are about to undo. The
 				// visible word stays inside the accessible name, as WCAG 2.5.3
 				// requires.
+				// The visible word stays inside the accessible name, as WCAG
+				// 2.5.3 requires — which means it has to follow the label,
+				// not be hard-coded to "Revert" while the button says
+				// "Restore".
 				button->setAttributeValue("aria-label",
-				                          Wt::WString::fromUTF8("Revert " + kind_word(revision.kind) + " " +
-				                                                entity.label + " to revision " +
+				                          Wt::WString::fromUTF8(std::string{restoring ? "Restore " : "Revert "} +
+				                                                kind_word(revision.kind) + " " + entity.label +
+				                                                (restoring ? " from revision " : " to revision ") +
 				                                                std::to_string(revision.revision_no)));
 
 				const auto target = revision.id;
@@ -508,9 +530,9 @@ namespace admin
 			case revert_error::unreadable_snapshot:
 				return "That change's saved copy could not be read, so nothing was reverted. "
 				       "Reverting it would have blanked the content rather than restored it.";
-			case revert_error::entity_deleted:
-				return "That content has been deleted, so there is nothing to restore it onto. "
-				       "Deleting a page, robot, sponsor or event is permanent.";
+			case revert_error::id_taken:
+				return "That content cannot be restored: the record it used to occupy now belongs to "
+				       "something else. Nothing was changed.";
 			case revert_error::slug_unusable:
 				// The one refusal reachable purely through ordinary use of the
 				// CMS, so it is the one that has to tell a coach what to DO.
@@ -570,28 +592,90 @@ namespace admin
 			return refuse(revert_error::unreadable_snapshot);
 		}
 
-		// Snapshot the CURRENT state first, so the revert is itself revertible
-		// before anything is overwritten.
-		const auto live = content.find_page_by_id(revision->entity_id);
-		if(!live.has_value())
-		{
-			// The page was deleted. There is nothing to write the snapshot
-			// back onto: add_page would issue a NEW id, orphaning every
-			// revision keyed on the old one and silently forking the history
-			// this screen exists to keep honest.
-			std::cerr << "admin: revision " << revision_id << " names a page that no longer exists; revert refused\n";
-			return refuse(revert_error::entity_deleted);
-		}
-
 		// All three slug rules page_editor::save() applies, re-run because a
-		// revert is the other way a slug gets written. Checked BEFORE the
-		// current-state revision is recorded, so a refusal leaves the history
-		// exactly as it found it.
+		// revert is the other way a slug gets written — and a RESTORE is the
+		// third. Checked before the live/deleted split below so it covers both
+		// paths: a deleted page excludes nothing from the uniqueness check, so
+		// a slug taken since the deletion is refused here rather than
+		// producing two live pages sharing one, which find_page() resolves
+		// through resultValue() and 500s BOTH of.
+		//
+		// Before the current-state revision is recorded either way, so a
+		// refusal leaves the history exactly as it found it.
 		if(!page_slug_usable(content, snapshot->page.slug, revision->entity_id))
 		{
 			std::cerr << "admin: revision " << revision_id << " would restore the page slug '" << snapshot->page.slug
 			          << "', which is taken, reserved, or not a usable URL segment; revert refused\n";
 			return refuse(revert_error::slug_unusable);
+		}
+
+		// Snapshot the CURRENT state first, so the revert is itself revertible
+		// before anything is overwritten.
+		const auto live = content.find_page_by_id(revision->entity_id);
+		if(!live.has_value())
+		{
+			// The page was deleted, so this is a RESTORE rather than a revert.
+			// It used to be refused here: add_page issues a new id, which
+			// would orphan every revision keyed on the old one and silently
+			// fork the history this screen exists to keep honest.
+			// content_db::restore_page puts the row back under its original
+			// id, which is what removed that reason.
+			//
+			// The slug was already checked above, against every live page —
+			// a deleted page excludes nothing, so a slug taken since the
+			// deletion is correctly refused before reaching this point.
+			//
+			// Recorded BEFORE the write, for the reason the revert path's own
+			// comment below gives at length: revision_db is a separate
+			// connection, and recording from inside a content scope would
+			// block on a lock this thread holds. There is no current state to
+			// record — that is what "deleted" means — so what goes down is
+			// the state being restored, which is what the site will say once
+			// this succeeds.
+			try
+			{
+				revisions.record(entity_kind::page,
+				                 revision->entity_id,
+				                 revision->snapshot_json,
+				                 actor_id,
+				                 "Restored from revision " + std::to_string(revision->revision_no));
+
+				content_db::transaction_scope scope{content};
+
+				auto restored = snapshot->page;
+				restored.id   = revision->entity_id;
+				if(!content.restore_page(restored, revision->entity_id))
+				{
+					// The id is occupied. Cannot happen through ordinary
+					// content creation — these tables AUTOINCREMENT and never
+					// reuse an id — but restore is the one write that takes
+					// its id from a caller, so it is checked rather than
+					// assumed.
+					std::cerr << "admin: revision " << revision_id
+					          << " cannot be restored because its id is in use; revert refused\n";
+					return refuse(revert_error::id_taken);
+				}
+
+				// The sections travel with the page: the snapshot is the pair
+				// by design (entity_snapshot.hpp), and a page restored without
+				// its content is not the page. Fresh section ids, which costs
+				// nothing — no revision is keyed on a section id.
+				for(const auto& section: snapshot->sections)
+				{
+					auto s   = section;
+					s.id      = 0;
+					s.page_id = revision->entity_id;
+					content.add_section(s);
+				}
+
+				scope.commit();
+				return true;
+			}
+			catch(const std::exception& e)
+			{
+				std::cerr << "admin: restoring revision " << revision_id << " failed: " << e.what() << "\n";
+				return refuse(revert_error::write_failed);
+			}
 		}
 
 		page_snapshot current;
@@ -637,9 +721,16 @@ namespace admin
 				// an update that matched no row must not be reported as a
 				// successful revert, and the scope's destructor rolls back
 				// whatever did land.
+				//
+				// Reported as write_failed, not as a deleted entity: by the
+				// time control reaches here a current-state revision has
+				// already been recorded and a scope is open, so this is a
+				// write that rolled back — not the "there is nothing here"
+				// case the branch above handles by restoring. Pressing the
+				// button again takes that path and succeeds.
 				std::cerr << "admin: revision " << revision_id
 				          << " names a page that was deleted mid-revert; rolled back\n";
-				return refuse(revert_error::entity_deleted);
+				return refuse(revert_error::write_failed);
 			}
 
 			// The section SET is restored, not just each section's fields: a
