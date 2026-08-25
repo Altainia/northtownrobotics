@@ -91,6 +91,9 @@ private:
 	// The email panel's own budget — see render_context.hpp's own comment on
 	// email_limiter for why it is not one of the two sign-in limiters above.
 	static contact::rate_limiter&       shared_email_limiter();
+	// The forgot-password form's own budget — separate from the email panel's
+	// for the reason render_context.hpp's comment on reset_limiter gives.
+	static contact::rate_limiter&       shared_reset_limiter();
 	// Built fresh per render so it always reflects the current session.
 	render_context                      make_render_context();
 

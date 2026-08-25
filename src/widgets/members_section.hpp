@@ -35,6 +35,7 @@ public:
 	                contact::rate_limiter&                    login_ip_limiter,
 	                contact::rate_limiter&                    login_username_limiter,
 	                contact::rate_limiter&                    email_limiter,
+	                contact::rate_limiter&                    reset_limiter,
 	                std::string                               source_ip,
 	                std::function<void(const std::string&)>   on_signed_in,
 	                std::function<void()>                     on_signed_out,
@@ -76,6 +77,19 @@ private:
 	// 5/hour, keyed by username the same way sign-in's per-username limiter
 	// is, since this button also sends mail to an address someone typed.
 	contact::rate_limiter&                  m_email_limiter;
+	// The forgot-password form's own budget, separate again from
+	// m_email_limiter. Sharing one instance made the two forms spend each
+	// other's slots, and the two are keyed on different things: this one on
+	// a username an UNAUTHENTICATED stranger typed, m_email_limiter on the
+	// username of whoever is signed in. Five submissions naming "ada" cost
+	// an attacker five slots of their own 100/hour per-IP budget and left
+	// ada's own address panel answering "Too many attempts" for the rest of
+	// the hour -- repeatable hourly, and aimed at a named individual, which
+	// is to say a cheap way to stop that member ever confirming an address
+	// and so ever gaining self-service reset at all. Same 5/hour cap: the
+	// reasoning for the number is unchanged, it is the budget that must not
+	// be shared.
+	contact::rate_limiter&                  m_reset_limiter;
 	std::string                             m_source_ip;
 	std::function<void(const std::string&)> m_on_signed_in;
 	std::function<void()>                   m_on_signed_out;
@@ -102,6 +116,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   contact::rate_limiter&                  login_ip_limiter,
                                                   contact::rate_limiter&                  login_username_limiter,
                                                   contact::rate_limiter&                  email_limiter,
+                                                  contact::rate_limiter&                  reset_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out,

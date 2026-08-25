@@ -58,6 +58,26 @@ namespace
 		static contact::rate_limiter limiter{5};
 		return limiter;
 	}
+
+	// The forgot-password form's own budget, and NOT the panel's above. Both
+	// are keyed by username, but by different usernames: this one by a name
+	// an unauthenticated stranger typed, that one by the name of whoever is
+	// signed in. Sharing one instance meant five reset submissions naming
+	// "ada" -- five slots of the attacker's own 100/hour per-IP budget --
+	// left ada's own address panel refusing for the rest of the hour, and
+	// repeating that hourly stopped a named member ever confirming an
+	// address, which is to say ever gaining self-service reset at all.
+	//
+	// Same 5/hour cap as the panel's: the number was never the problem, and
+	// it is still the right size for a control that triggers mail. The
+	// flood bound on this form is the 100/hour per-IP limiter it checks
+	// first; this one exists to stop the site being used to mail one person
+	// repeatedly.
+	contact::rate_limiter& shared_reset_limiter_impl()
+	{
+		static contact::rate_limiter limiter{5};
+		return limiter;
+	}
 } // namespace
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
@@ -256,6 +276,11 @@ contact::rate_limiter& northtown_app::shared_email_limiter()
 	return shared_email_limiter_impl();
 }
 
+contact::rate_limiter& northtown_app::shared_reset_limiter()
+{
+	return shared_reset_limiter_impl();
+}
+
 render_context northtown_app::make_render_context()
 {
 	return render_context{*m_content,
@@ -300,7 +325,8 @@ render_context northtown_app::make_render_context()
 	                      *m_tasks,
 	                      m_mail,
 	                      m_site_url,
-	                      shared_email_limiter()};
+	                      shared_email_limiter(),
+	                      shared_reset_limiter()};
 }
 
 void northtown_app::show_not_found()

@@ -115,6 +115,7 @@ members_section::members_section(const section_entry&                    section
                                  contact::rate_limiter&                  login_ip_limiter,
                                  contact::rate_limiter&                  login_username_limiter,
                                  contact::rate_limiter&                  email_limiter,
+                                 contact::rate_limiter&                  reset_limiter,
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
                                  std::function<void()>                   on_signed_out,
@@ -127,6 +128,7 @@ members_section::members_section(const section_entry&                    section
   m_login_ip_limiter{login_ip_limiter},
   m_login_username_limiter{login_username_limiter},
   m_email_limiter{email_limiter},
+  m_reset_limiter{reset_limiter},
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
   m_on_signed_out{std::move(on_signed_out)},
@@ -373,9 +375,18 @@ void members_section::build_reset_form()
 		// Both budgets: per username and per source. This button sends mail to
 		// an address the visitor does not control and cannot see, so without a
 		// limit it is a way to have the site repeatedly mail somebody else.
-		// The EMAIL budget, not the sign-in per-username one — a member who
-		// asks for a reset must not thereby be locked out of signing in, and
-		// the person hitting that has already forgotten their password.
+		//
+		// This form's OWN per-username budget — not the sign-in one, and not
+		// the address panel's either. Not the sign-in one because a member
+		// who asks for a reset must not thereby be locked out of signing in,
+		// and the person hitting that has already forgotten their password.
+		// Not the panel's because the two key the same limiter on different
+		// things: this name was typed by an unauthenticated stranger, the
+		// panel's is the name of whoever is signed in. Sharing one instance
+		// let five submissions naming a member — five slots of the sender's
+		// own per-IP budget — shut that member's address panel for the hour,
+		// and hourly repetition kept them from ever confirming an address,
+		// which is the only way anyone gains self-service reset at all.
 		const auto now = now_ms();
 
 		// Per SOURCE first, and the order is load-bearing rather than
@@ -416,7 +427,7 @@ void members_section::build_reset_form()
 		// (see the comment on signin_failure_message). It is bounded by the
 		// per-IP cap checked immediately above, which every request has now
 		// paid into before it can get here.
-		if(!m_email_limiter.allow(typed, now))
+		if(!m_reset_limiter.allow(typed, now))
 		{
 			// Logged with the reason, and without the name: this is an
 			// unauthenticated form and a username is half a credential.
@@ -801,6 +812,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   contact::rate_limiter&                  login_ip_limiter,
                                                   contact::rate_limiter&                  login_username_limiter,
                                                   contact::rate_limiter&                  email_limiter,
+                                                  contact::rate_limiter&                  reset_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out,
@@ -814,6 +826,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         login_ip_limiter,
 	                                         login_username_limiter,
 	                                         email_limiter,
+	                                         reset_limiter,
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
 	                                         std::move(on_signed_out),

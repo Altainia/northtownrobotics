@@ -103,4 +103,20 @@ struct render_context
 	// could exhaust a member's own sign-in attempts for the hour — see
 	// members_section.cpp's save handler.
 	contact::rate_limiter&  email_limiter;
+
+	// APPENDED for the same reason email_limiter above was, and it is the
+	// third same-typed reference now: insert anything ahead of it and the
+	// aggregate initialisers in tests/admin_test_fixture.hpp rebind silently
+	// and still compile.
+	//
+	// The forgot-password form's own budget. It used to share
+	// email_limiter's instance, but the two are keyed on different things --
+	// this one on a username an UNAUTHENTICATED stranger typed, that one on
+	// the username of whoever is signed in -- so five reset submissions
+	// naming a member, costing five slots of an attacker's own 100/hour
+	// per-IP budget, left that member's address panel refusing for the rest
+	// of the hour. Repeated hourly it prevents a named individual from ever
+	// confirming an address, and so from ever gaining self-service reset.
+	// Same 5/hour cap; it is the sharing that was wrong, not the number.
+	contact::rate_limiter&  reset_limiter;
 };
