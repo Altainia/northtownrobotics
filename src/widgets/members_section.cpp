@@ -365,12 +365,24 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	{
 		status->setText("Your address is confirmed.");
 	}
-	else
+	else if(!m_email_notification_failed && m_mail.configured())
 	{
 		// Never implies the address is usable. Unverified is treated exactly
 		// as absent by every sender, and the screen must say the same thing
 		// the code does.
 		status->setText("Your address is not confirmed yet. Check your inbox for the link.");
+	}
+	else
+	{
+		// Reached whenever this address's confirmation link is NOT actually
+		// on its way: mail is unconfigured (production today, and every
+		// development machine — the site's most common state), or this
+		// instance's own last save attempt minted no token to send. Saying
+		// "check your inbox" here would be a lie the code itself already
+		// knows is false — nothing was ever handed to m_mail. Never tells
+		// them to check anything; tells them who can actually help.
+		status->setText("Your address is saved but not confirmed — the site could not send a "
+		                "confirmation link. Ask a coach.");
 	}
 
 	const auto field =
@@ -412,6 +424,14 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		const auto token = m_users.mint_verification_token(m_session.user_id, m_session.user_id);
 		if(token.has_value())
 		{
+			// A real link exists to send, whether or not m_mail can actually
+			// carry it right now — send_now() is itself a no-op when
+			// unconfigured, so THIS flag tracks only whether minting
+			// succeeded, and the unconfigured case is read straight off
+			// m_mail.configured() in build_email_panel instead of being
+			// duplicated here.
+			m_email_notification_failed = false;
+
 			mail::message m;
 			m.to      = typed;
 			m.subject = "Confirm your Northtown Robotics email address";
@@ -422,6 +442,18 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 			            "unless the link is opened.\n";
 			m.kind = mail::message_kind::immediate;
 			m_mail.send_now(m);
+		}
+		else
+		{
+			// A real failure, not the supported "mail unconfigured" state —
+			// mint_verification_token() only returns nothing when something
+			// actually went wrong minting the token itself, so this is worth
+			// an operator's attention the way every other unexpected failure
+			// in this file is. Logged here, not inside mint_verification_token:
+			// that function has no way to know whether its caller was about
+			// to route the result to a person waiting on a screen.
+			std::cerr << "auth: minting a verification token failed for user " << m_session.user_id << "\n";
+			m_email_notification_failed = true;
 		}
 
 		rebuild();

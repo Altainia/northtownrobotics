@@ -40,6 +40,16 @@ namespace mail
 		void stop();
 		bool running() const { return m_running; }
 
+		// Whether this instance has anywhere to send mail at all. m_config
+		// already answers this internally (start(), send_now() and tick_now()
+		// all consult it before doing anything) — exposed here so a caller
+		// that enqueues nothing itself, like members_section's confirmation
+		// link, can tell "the link is on its way" apart from "there is no
+		// possible way to deliver it", rather than claiming the former in
+		// the site's most common configuration (unconfigured, in production
+		// today and on every development machine).
+		bool configured() const { return m_config.configured(); }
+
 		// One pass, on the calling thread. The seam a test drives instead of
 		// waiting fifteen minutes for a thread to wake up.
 		void tick_now();

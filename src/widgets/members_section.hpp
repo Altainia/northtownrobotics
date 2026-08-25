@@ -25,11 +25,10 @@
 class members_section: public Wt::WContainerWidget
 {
 public:
-	// site_url defaults for the same reason task_editor.hpp's media_dir
-	// does: most of this file's call sites (every existing test) do not
-	// exercise the confirmation link's exact host, so they need no change
-	// for this parameter to exist. section_renderers.cpp, the one
-	// production call site, passes ctx.site_url explicitly.
+	// site_url carries no default: a defaulted host fails silently as a
+	// wrong-host verification link rather than as a compile error, and
+	// every call site — production and test alike — has a real value to
+	// hand it.
 	members_section(const section_entry&                      section,
 	                auth::user_db&                            users,
 	                auth::session_data&                       session,
@@ -40,7 +39,7 @@ public:
 	                std::function<void()>                     on_signed_out,
 	                tasks::task_db&                           tasks_store,
 	                mail::service&                            mail_service,
-	                std::string                               site_url = "https://northtownrobotics.com");
+	                std::string                               site_url);
 
 private:
 	// Tears down and rebuilds the body, so signing in or out swaps the whole
@@ -72,6 +71,15 @@ private:
 	// captured render_context, per this class's own header comment.
 	mail::service&                          m_mail;
 	std::string                             m_site_url;
+	// True only while this widget instance's own most recent save attempt
+	// minted an address but could not hand a link to m_mail (mint_verification_token
+	// returned no value — a real failure, logged when it happens). Read
+	// alongside m_mail.configured() in build_email_panel: a fresh instance
+	// defaults to false, so an address saved in an earlier session still
+	// reads as "check your inbox" whenever mail is actually configured: only
+	// THIS instance's own failed attempt, or mail being unconfigured at all,
+	// downgrades the message to "ask a coach".
+	bool                                     m_email_notification_failed{false};
 	Wt::WContainerWidget*                   m_body{nullptr};
 };
 
@@ -85,4 +93,4 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::function<void()>                   on_signed_out,
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
-                                                  std::string site_url = "https://northtownrobotics.com");
+                                                  std::string                             site_url);
