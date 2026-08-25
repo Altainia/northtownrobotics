@@ -645,15 +645,19 @@ namespace auth
 
 		Wt::Dbo::Transaction t{m_dbo};
 
+		// Before the user lookup, for create_user's / mint_claim_token's
+		// reason: an actor who may not act must not learn from the response
+		// which ids exist. The holder themselves, or somebody who
+		// administers accounts.
+		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		{
+			return email_error::not_permitted;
+		}
+
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return email_error::not_found;
-		}
-		// The holder themselves, or somebody who administers accounts.
-		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
-		{
-			return email_error::not_permitted;
 		}
 
 		user.modify()->email = address;
@@ -680,14 +684,17 @@ namespace auth
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
+		// Same order as set_email, for the same reason: an actor who may not
+		// act must not learn from the response which ids exist.
+		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		{
+			return email_error::not_permitted;
+		}
+
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return email_error::not_found;
-		}
-		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
-		{
-			return email_error::not_permitted;
 		}
 
 		user.modify()->email             = "";
@@ -729,9 +736,20 @@ namespace auth
 		return state.address;
 	}
 
-	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id)
+	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id, long long actor_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
+
+		// Same actor check as set_email, in the same order, for the same
+		// reason: without it, anyone able to call mint and redeem could flip
+		// ANY account's currently-typed address to verified with nobody
+		// having read mail at it — and a verified address is exactly what
+		// password reset trusts. Before the user lookup, so an actor who may
+		// not act cannot learn from the response which ids exist.
+		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		{
+			return std::unexpected{email_error::not_permitted};
+		}
 
 		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)

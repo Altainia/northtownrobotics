@@ -51,7 +51,7 @@ TEST_CASE("redeeming a verification token verifies the address, once")
 	const auto    id = make_member(db, "ada");
 	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
 
-	const auto token = db.mint_verification_token(id);
+	const auto token = db.mint_verification_token(id, id);
 	REQUIRE(token.has_value());
 
 	CHECK(db.redeem_verification(*token));
@@ -85,7 +85,7 @@ TEST_CASE("changing the address un-verifies it and kills outstanding tokens")
 	const auto    id = make_member(db, "ada");
 	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
 
-	const auto token = db.mint_verification_token(id);
+	const auto token = db.mint_verification_token(id, id);
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
 	REQUIRE(db.email_for(id).verified);
@@ -103,7 +103,7 @@ TEST_CASE("an outstanding token does not survive an address change")
 	const auto    id = make_member(db, "ada");
 	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
 
-	const auto token = db.mint_verification_token(id);
+	const auto token = db.mint_verification_token(id, id);
 	REQUIRE(token.has_value());
 
 	// The address moves before the first link is followed.
@@ -119,7 +119,7 @@ TEST_CASE("removing the address clears it and its verification")
 	auth::user_db db{":memory:"};
 	const auto    id = make_member(db, "ada");
 	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
-	const auto token = db.mint_verification_token(id);
+	const auto token = db.mint_verification_token(id, id);
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
 
@@ -179,7 +179,7 @@ TEST_CASE("setting, verifying and removing an address are all recorded in the au
 	const auto    id = make_member(db, "ada");
 
 	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
-	const auto token = db.mint_verification_token(id);
+	const auto token = db.mint_verification_token(id, id);
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
 	REQUIRE(db.remove_email(id, id) == auth::email_error::none);
@@ -192,4 +192,36 @@ TEST_CASE("setting, verifying and removing an address are all recorded in the au
 	CHECK(has("email_set"));
 	CHECK(has("email_verified"));
 	CHECK(has("email_removed"));
+}
+
+TEST_CASE("another member cannot mint a verification token for an account they do not hold")
+{
+	// Otherwise A mints for B, redeems it, and B's address is marked proved
+	// without B ever reading mail — and a proved address is what password
+	// reset trusts.
+	auth::user_db db{":memory:"};
+	const auto    ada   = make_member(db, "ada");
+	const auto    grace = make_member(db, "grace");
+	REQUIRE(db.set_email(ada, "ada@example.org", ada) == auth::email_error::none);
+
+	const auto minted = db.mint_verification_token(ada, grace);
+	REQUIRE_FALSE(minted.has_value());
+	CHECK(minted.error() == auth::email_error::not_permitted);
+	CHECK_FALSE(db.email_for(ada).verified);
+}
+
+TEST_CASE("an unprivileged actor cannot tell a real account from one that does not exist")
+{
+	// Authority first, exactly as create_user and mint_claim_token do it:
+	// otherwise the response is an id oracle.
+	auth::user_db db{":memory:"};
+	const auto    ada   = make_member(db, "ada");
+	const auto    grace = make_member(db, "grace");
+
+	const auto real_target   = db.set_email(ada, "x@example.org", grace);
+	const auto absent_target = db.set_email(4242, "x@example.org", grace);
+
+	CHECK(real_target == auth::email_error::not_permitted);
+	CHECK(absent_target == auth::email_error::not_permitted);
+	CHECK(real_target == absent_target);
 }

@@ -268,8 +268,13 @@ namespace auth
 		std::optional<std::string> verified_email(long long user_id);
 
 		// The raw token, returned once and never stored — only its SHA-256 is.
-		// Mirrors mint_claim_token exactly.
-		std::expected<std::string, email_error> mint_verification_token(long long user_id);
+		// Mirrors mint_claim_token exactly, including the actor check: the
+		// holder themselves, or a manage_users holder, exactly as set_email
+		// requires. Without it, anyone able to call mint and redeem could
+		// flip ANY account's currently-typed address to verified with nobody
+		// having read mail at it — and a verified address is exactly what
+		// password reset trusts.
+		std::expected<std::string, email_error> mint_verification_token(long long user_id, long long actor_id);
 
 		// True when the token was current and its address still matches the
 		// one on the account. Single use: the row is removed on success.
