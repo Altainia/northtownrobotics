@@ -6,6 +6,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,75 @@ namespace
 		}
 		t.commit();
 		return out;
+	}
+
+	// Every column of `table` -- name, declared TYPE, and NOT NULL flag, as
+	// SQLite reports them -- one row per set element. This, not schema_of's
+	// raw CREATE TABLE text, is what an actual table-equality assertion
+	// uses: SQLite splices ALTER TABLE ADD COLUMN's new column into a
+	// table's stored SQL text verbatim, without the multi-line indentation
+	// Wt::Dbo's own generator produces for a column present since CREATE
+	// TABLE, so digest_at_minutes' raw SQL differs by formatting alone even
+	// when the migration is correct. Worse, SQLite requires a NOT NULL
+	// column added via ALTER TABLE to carry a DEFAULT so it can backfill
+	// existing rows -- a constraint a brand-new table's CREATE TABLE has no
+	// rows to justify and so does not carry the same way. Comparing raw SQL
+	// text would fail a CORRECT migration on both counts. See
+	// tests/test_auth_migration.cpp's columns_of(), which hit this exact
+	// wall for auth_user's own first ALTER TABLE ADD COLUMN and set this
+	// precedent, including leaving dflt_value out of the comparison for
+	// the same reason.
+	//
+	// Type and nullability both stay IN the comparison, though: a
+	// name-only comparison here would call `digest_at_minutes integer` and
+	// `digest_at_minutes text` "the same table", which is exactly the
+	// weakness auth's own columns_of() comment records catching a wrong
+	// column type slip past.
+	std::set<std::string> columns_of(const std::string& path, const std::string& table)
+	{
+		Wt::Dbo::Session     s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		std::set<std::string> out;
+		// "notnull" is quoted as an identifier -- unquoted, SQLite parses it
+		// as the NOTNULL keyword rather than this column's name.
+		for(const auto& row: s.query<std::string>("select name || ' ' || type || ' ' || \"notnull\" "
+		                                           "from pragma_table_info('" +
+		                                           table + "')")
+		                        .resultList())
+		{
+			out.insert(row);
+		}
+		t.commit();
+		return out;
+	}
+
+	// Every table and index NAME on one side must exist on the other; each
+	// index's raw DDL must match exactly (indexes are never touched by
+	// ALTER TABLE, so schema_of's byte-for-byte text is stable for them and
+	// worth comparing literally); each table's columns must match by
+	// columns_of, which is immune to the ALTER-vs-CREATE formatting and
+	// default-value noise described there.
+	void require_same_schema(const std::string& a_path, const std::string& b_path)
+	{
+		const auto a = schema_of(a_path);
+		const auto b = schema_of(b_path);
+
+		REQUIRE(a.size() == b.size());
+		for(const auto& [name, sql]: b)
+		{
+			INFO("object: " << name);
+			REQUIRE(a.count(name) == 1);
+			if(name.rfind("table:", 0) == 0)
+			{
+				const auto table = name.substr(std::string{"table:"}.size());
+				CHECK(columns_of(a_path, table) == columns_of(b_path, table));
+			}
+			else
+			{
+				CHECK(a.at(name) == sql);
+			}
+		}
 	}
 
 	// Counts every top-level BEGIN/COMMIT pair Wt::Dbo actually issues on
@@ -79,6 +149,64 @@ namespace
 		// fresh file is created and stamped at the baseline.
 		db::migrator::run(s, "tasks", {});
 	}
+
+	// task_user_prefs as migration 2 actually left it, before Part D: three
+	// columns, no digest_at_minutes. A frozen snapshot purely so its SQL can
+	// be GENERATED the same way part_b_creation_sql() generates the real
+	// thing, rather than hand-typed and liable to drift from whatever
+	// Wt::Dbo actually emits.
+	struct task_user_prefs_record_v2
+	{
+		long long user_id{0};
+		bool      watch_on_assign{true};
+		bool      watch_on_create{true};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, user_id, "user_id");
+			Wt::Dbo::field(a, watch_on_assign, "watch_on_assign");
+			Wt::Dbo::field(a, watch_on_create, "watch_on_create");
+		}
+	};
+
+	// A database as it stood at the end of Part B, stamped at version 2 --
+	// this is production's ACTUAL state before this task ships (see
+	// CLAUDE.md: task tracking's Part A and Part B are both already
+	// merged). Deliberately NOT built via build_part_a_database() plus the
+	// real task_migrations(): migration 2's CREATE TABLE is GENERATED from
+	// persist() as it stands right NOW, so if it built task_user_prefs from
+	// the CURRENT (four-column) struct, this database would already have
+	// digest_at_minutes before migration 3 ever ran, and a forgotten ALTER
+	// TABLE in migration 3 would go completely unnoticed -- exactly the gap
+	// this helper exists to close. Every other Part B table is unaffected
+	// by this task, so those six are still built from the live structs.
+	void build_version_2_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<tasks::task_record>("task");
+		s.mapClass<tasks::task_type_record>("task_type");
+		s.mapClass<tasks::task_assignee_record>("task_assignee");
+		s.mapClass<tasks::task_event_record>("task_event");
+		s.mapClass<tasks::task_field_change_record>("task_field_change");
+		s.mapClass<tasks::task_settings_record>("task_settings");
+		s.mapClass<tasks::task_settings_event_record>("task_settings_event");
+		s.mapClass<tasks::task_comment_record>("task_comment");
+		s.mapClass<tasks::task_comment_event_record>("task_comment_event");
+		s.mapClass<tasks::task_read_mark_record>("task_read_mark");
+		s.mapClass<tasks::task_watch_record>("task_watch");
+		s.mapClass<tasks::task_mention_record>("task_mention");
+		s.mapClass<task_user_prefs_record_v2>("task_user_prefs");
+		s.mapClass<tasks::task_attachment_record>("task_attachment");
+		s.createTables();
+
+		Wt::Dbo::Transaction t{s};
+		s.execute("CREATE TABLE IF NOT EXISTS schema_version ("
+		          "domain text primary key, version integer not null)");
+		s.execute("INSERT INTO schema_version (domain, version) VALUES ('tasks', 2)");
+		t.commit();
+	}
 } // namespace
 
 TEST_CASE("a Part A database gains Part B's tables", "[migration]")
@@ -88,10 +216,11 @@ TEST_CASE("a Part A database gains Part B's tables", "[migration]")
 
 	REQUIRE(schema_of(file.path()).count("table:task_comment") == 0);
 
-	// Opening a Part B task_db must migrate it.
+	// Opening a task_db must migrate it -- all the way to the domain's
+	// current version, not just to Part B's.
 	{
 		tasks::task_db db{file.path()};
-		CHECK(db.schema_version() == 2);
+		CHECK(db.schema_version() == 3);
 	}
 
 	const auto after = schema_of(file.path());
@@ -106,33 +235,62 @@ TEST_CASE("a Part A database gains Part B's tables", "[migration]")
 
 TEST_CASE("a migrated database and a fresh one have identical schemas", "[migration]")
 {
-	// THE test in this task. A fresh database gets its schema from
-	// createTables(); an upgraded one gets it from the migration's generated
-	// SQL. If the two ever disagree, a query behaves differently on one
-	// deployment than the other and nothing else would notice.
+	// THE test in this task -- and, since Part D, the whole point of the
+	// domain's migration discipline generally: production's northtown.db
+	// is upgraded in place and must end up structurally identical to what a
+	// fresh install would have produced. A column added to persist() but
+	// forgotten in the migration passes every other test in this suite and
+	// diverges only here. Opening task_db always runs every pending
+	// migration, so both sides land on the domain's actual latest version
+	// (3, as of Part D's digest-time column) rather than a number pinned in
+	// this test.
 	temp_db upgraded{"tasks-migrate-upgraded"};
 	temp_db fresh{"tasks-migrate-fresh"};
 
 	build_part_a_database(upgraded.path());
 	{
 		tasks::task_db db{upgraded.path()};
-		REQUIRE(db.schema_version() == 2);
+		REQUIRE(db.schema_version() == 3);
 	}
 	{
 		tasks::task_db db{fresh.path()};
-		REQUIRE(db.schema_version() == 2);
+		REQUIRE(db.schema_version() == 3);
 	}
 
-	const auto a = schema_of(upgraded.path());
-	const auto b = schema_of(fresh.path());
+	require_same_schema(upgraded.path(), fresh.path());
+}
 
-	REQUIRE(a.size() == b.size());
-	for(const auto& [name, sql]: b)
+TEST_CASE("a database migrated from version 2 matches a freshly created one", "[migration]")
+{
+	// Isolates migration 3 the way the test above cannot: starting from a
+	// Part A database exercises migrations 2 and 3 together, and migration
+	// 2's table-creation SQL is generated from persist() as it stands NOW
+	// -- so it would already include digest_at_minutes regardless of
+	// whether migration 3's own ALTER TABLE was ever written, silently
+	// hiding a forgotten one. Starting from version 2, production's actual
+	// state, migration 3 is the ONLY thing standing between this database
+	// and the fresh one's schema.
+	temp_db upgraded{"tasks-migrate-v2-to-v3-upgraded"};
+	temp_db fresh{"tasks-migrate-v2-to-v3-fresh"};
+
+	build_version_2_database(upgraded.path());
 	{
-		INFO("table: " << name);
-		REQUIRE(a.count(name) == 1);
-		CHECK(a.at(name) == sql);
+		tasks::task_db db{upgraded.path()};
+		REQUIRE(db.schema_version() == 3);
 	}
+	{
+		tasks::task_db db{fresh.path()};
+		REQUIRE(db.schema_version() == 3);
+	}
+
+	require_same_schema(upgraded.path(), fresh.path());
+}
+
+TEST_CASE("the tasks domain is at version 3", "[migration]")
+{
+	temp_db file{"tasks-migrate-v3-version"};
+	tasks::task_db db{file.path()};
+	CHECK(db.schema_version() == 3);
 }
 
 TEST_CASE("migrating twice is a no-op", "[migration]")
@@ -141,7 +299,7 @@ TEST_CASE("migrating twice is a no-op", "[migration]")
 	build_part_a_database(file.path());
 	{
 		tasks::task_db db{file.path()};
-		REQUIRE(db.schema_version() == 2);
+		REQUIRE(db.schema_version() == 3);
 	}
 	// Reopening must not attempt the CREATE TABLEs again — they would throw
 	// "table already exists" and take the whole constructor with them.
@@ -163,7 +321,7 @@ TEST_CASE("a stamp stuck behind its already-created tables recovers instead of t
 	build_part_a_database(file.path());
 	{
 		tasks::task_db db{file.path()};
-		REQUIRE(db.schema_version() == 2);
+		REQUIRE(db.schema_version() == 3);
 	}
 
 	// Force the database back into that state by hand: tables all present,
@@ -179,7 +337,7 @@ TEST_CASE("a stamp stuck behind its already-created tables recovers instead of t
 	// Reopening must recover -- not re-throw "table already exists" -- and
 	// land back on the correct version.
 	tasks::task_db db{file.path()};
-	CHECK(db.schema_version() == 2);
+	CHECK(db.schema_version() == 3);
 }
 
 TEST_CASE("a migration's delta and its version stamp commit as a single transaction", "[migration]")

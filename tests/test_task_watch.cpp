@@ -158,6 +158,72 @@ TEST_CASE("preferences default to on and round-trip", "[watch]")
 	CHECK_FALSE(db.prefs_for(77).watch_on_create);
 }
 
+TEST_CASE("a member with no preferences row has no digest", "[watch]")
+{
+	// The default every existing account lands on after the migration.
+	temp_db        file{"tasks-watch-prefs-digest-default"};
+	tasks::task_db db{file.path()};
+
+	CHECK(db.prefs_for(77).digest_at_minutes == -1);
+}
+
+TEST_CASE("a digest time round-trips", "[watch]")
+{
+	temp_db        file{"tasks-watch-prefs-digest-roundtrip"};
+	tasks::task_db db{file.path()};
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = 8 * 60;
+	db.set_prefs(77, next);
+	CHECK(db.prefs_for(77).digest_at_minutes == 480);
+}
+
+TEST_CASE("a digest time off the quarter hour is forced onto it", "[watch]")
+{
+	// 7:03 would never fire: the tick lands on :00/:15/:30/:45 and is_due
+	// compares against an exact instant.
+	temp_db        file{"tasks-watch-prefs-digest-round"};
+	tasks::task_db db{file.path()};
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = 7 * 60 + 3;
+	db.set_prefs(77, next);
+	CHECK(db.prefs_for(77).digest_at_minutes == 7 * 60);
+}
+
+TEST_CASE("an out-of-range digest time is clamped, not stored", "[watch]")
+{
+	temp_db        file{"tasks-watch-prefs-digest-clamp"};
+	tasks::task_db db{file.path()};
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = 99999;
+	db.set_prefs(77, next);
+	CHECK(db.prefs_for(77).digest_at_minutes == 1425);
+}
+
+TEST_CASE("setting a digest time leaves the watch preferences alone", "[watch]")
+{
+	// set_prefs writes the whole row, so a panel that saves one field must
+	// not silently reset the other two.
+	temp_db        file{"tasks-watch-prefs-digest-preserve"};
+	tasks::task_db db{file.path()};
+
+	tasks::user_prefs_entry first;
+	first.watch_on_assign = false;
+	first.watch_on_create = false;
+	db.set_prefs(77, first);
+
+	auto next = db.prefs_for(77);
+	next.digest_at_minutes = 18 * 60;
+	db.set_prefs(77, next);
+
+	const auto after = db.prefs_for(77);
+	CHECK(after.digest_at_minutes == 1080);
+	CHECK_FALSE(after.watch_on_assign);
+	CHECK_FALSE(after.watch_on_create);
+}
+
 TEST_CASE("the composite unique indexes on task_watch, task_read_mark and task_user_prefs "
           "are real database constraints, not just set_watching_seeded/set_prefs/mark_read's "
           "own check-then-insert",

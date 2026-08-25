@@ -324,6 +324,11 @@ namespace tasks
 		long long user_id{0};
 		bool      watch_on_assign{true};
 		bool      watch_on_create{true};
+		// Minutes from midnight, local, on the quarter hour. -1 means no
+		// digest, and is the default: a member verified an address so they
+		// could reset their own password, and turning that into a daily mail
+		// they did not ask for is not ours to decide for them.
+		int       digest_at_minutes{-1};
 
 		template<class Action>
 		void persist(Action& a)
@@ -331,6 +336,7 @@ namespace tasks
 			Wt::Dbo::field(a, user_id, "user_id");
 			Wt::Dbo::field(a, watch_on_assign, "watch_on_assign");
 			Wt::Dbo::field(a, watch_on_create, "watch_on_create");
+			Wt::Dbo::field(a, digest_at_minutes, "digest_at_minutes");
 		}
 	};
 
@@ -522,6 +528,7 @@ namespace tasks
 	{
 		bool watch_on_assign{true};
 		bool watch_on_create{true};
+		int  digest_at_minutes{-1};
 	};
 
 	// One unread thing, already resolved to what the list needs to render.

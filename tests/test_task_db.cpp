@@ -12,15 +12,16 @@
 
 TEST_CASE("a fresh database is stamped at the current tasks version")
 {
-	// createTables() builds every mapped table — Part A's seven and Part B's
-	// seven alike — in one pass on a fresh file, so migrator::run stamps it
-	// straight to the latest version (2, since part_b_migrations() added a
-	// delta) rather than the pre-Part-B baseline of 1. See
+	// createTables() builds every mapped table — Part A's seven, Part B's
+	// seven, and Part D's digest column on task_user_prefs alike — in one
+	// pass on a fresh file, so migrator::run stamps it straight to the
+	// latest version (3, since task_migrations() added a Part D delta on
+	// top of Part B's) rather than the pre-Part-B baseline of 1. See
 	// tests/test_task_migration.cpp for the upgrade path this differs from.
 	temp_db        file{"tasks-baseline"};
 	tasks::task_db db{file.path()};
 
-	CHECK(db.schema_version() == 2);
+	CHECK(db.schema_version() == 3);
 }
 
 TEST_CASE("a created task is readable back with its fields intact")

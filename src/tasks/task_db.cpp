@@ -61,30 +61,65 @@ namespace tasks
 			return scratch.tableCreationSql();
 		}
 
-		std::vector<db::migrator::migration> part_b_migrations()
+		std::vector<db::migrator::migration> task_migrations()
 		{
 			return {db::migrator::migration{
-			  2, "Part B: comments, watching, mentions, notifications, attachments",
-			  [](Wt::Dbo::Session& session) {
-				  // Statement by statement: Session::execute() takes one.
-				  // tableCreationSql() separates them with ";\n".
-				  const auto sql = part_b_creation_sql();
-				  std::size_t start = 0;
-				  while(start < sql.size())
-				  {
-					  const auto end  = sql.find(";\n", start);
-					  const auto stmt = sql.substr(start, end == std::string::npos ? end : end - start);
-					  if(stmt.find_first_not_of(" \t\r\n") != std::string::npos)
-					  {
-						  session.execute(stmt);
-					  }
-					  if(end == std::string::npos)
-					  {
-						  break;
-					  }
-					  start = end + 2;
-				  }
-			  }}};
+			          2, "Part B: comments, watching, mentions, notifications, attachments",
+			          [](Wt::Dbo::Session& session) {
+				          // Statement by statement: Session::execute() takes one.
+				          // tableCreationSql() separates them with ";\n".
+				          const auto sql = part_b_creation_sql();
+				          std::size_t start = 0;
+				          while(start < sql.size())
+				          {
+					          const auto end = sql.find(";\n", start);
+					          const auto stmt =
+					            sql.substr(start, end == std::string::npos ? end : end - start);
+					          if(stmt.find_first_not_of(" \t\r\n") != std::string::npos)
+					          {
+						          session.execute(stmt);
+					          }
+					          if(end == std::string::npos)
+					          {
+						          break;
+					          }
+					          start = end + 2;
+				          }
+			          }},
+			        db::migrator::migration{
+			          3, "Part D: a per-member task digest time",
+			          [](Wt::Dbo::Session& session) {
+				          // One statement, so no splitting loop: unlike
+				          // version 2 this adds a column rather than creating
+				          // tables. SQLite's ALTER TABLE ADD COLUMN fills
+				          // existing rows with the DEFAULT, which is what
+				          // leaves every member opted out until they choose a
+				          // time.
+				          //
+				          // Guarded, unlike every other migration here: a
+				          // database still at version 1 applies this delta in
+				          // the same run as version 2's, and version 2's
+				          // CREATE TABLE is GENERATED from persist() as it
+				          // stands NOW -- not as it stood when version 2 was
+				          // written -- so a version-1-to-3 jump already has
+				          // this column before this statement runs. Every
+				          // real deployment (northtown.db included) is
+				          // already stamped at version 2, genuinely lacks the
+				          // column, and needs the ALTER TABLE to run for
+				          // real; this is what lets both starting points use
+				          // the same migration list.
+				          const auto already =
+				            session
+				              .query<int>("select count(*) from pragma_table_info('task_user_prefs') "
+				                          "where name = 'digest_at_minutes'")
+				              .resultValue();
+				          if(already == 0)
+				          {
+					          session.execute(
+					            "alter table \"task_user_prefs\" add column "
+					            "\"digest_at_minutes\" integer not null default -1");
+				          }
+			          }}};
 		}
 	} // namespace
 
@@ -113,7 +148,7 @@ namespace tasks
 		// database and stamps the baseline. Calling createTables() here first
 		// would hide that, leaving the domain permanently at version 0 — see
 		// content_db, user_db and revision_db, which all say the same.
-		db::migrator::run(m_dbo, "tasks", part_b_migrations());
+		db::migrator::run(m_dbo, "tasks", task_migrations());
 
 		// set_watching_seeded, set_prefs and mark_read are all check-then-
 		// insert: read by composite key, insert if absent. Each session owns

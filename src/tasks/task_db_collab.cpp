@@ -568,8 +568,9 @@ namespace tasks
 		user_prefs_entry out;
 		if(row)
 		{
-			out.watch_on_assign = row->watch_on_assign;
-			out.watch_on_create = row->watch_on_create;
+			out.watch_on_assign    = row->watch_on_assign;
+			out.watch_on_create    = row->watch_on_create;
+			out.digest_at_minutes  = row->digest_at_minutes;
 		}
 		t.commit();
 		return out;
@@ -577,20 +578,34 @@ namespace tasks
 
 	void task_db::set_prefs(long long user_id, const user_prefs_entry& next)
 	{
+		// Anything not -1 is forced onto the quarter hour and into a real
+		// day. The UI only offers valid values, but set_prefs is a public
+		// method on the store and a stored 7:03 would silently never fire —
+		// is_due compares against an exact instant the 15-minute tick lands
+		// on.
+		int minutes = next.digest_at_minutes;
+		if(minutes != -1)
+		{
+			minutes = std::clamp(minutes, 0, 1425);
+			minutes = (minutes / 15) * 15;
+		}
+
 		Wt::Dbo::Transaction t{m_dbo};
 		auto row =
 		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
 		if(row)
 		{
-			row.modify()->watch_on_assign = next.watch_on_assign;
-			row.modify()->watch_on_create = next.watch_on_create;
+			row.modify()->watch_on_assign   = next.watch_on_assign;
+			row.modify()->watch_on_create   = next.watch_on_create;
+			row.modify()->digest_at_minutes = minutes;
 		}
 		else
 		{
-			auto fresh             = std::make_unique<task_user_prefs_record>();
-			fresh->user_id         = user_id;
-			fresh->watch_on_assign = next.watch_on_assign;
-			fresh->watch_on_create = next.watch_on_create;
+			auto fresh               = std::make_unique<task_user_prefs_record>();
+			fresh->user_id           = user_id;
+			fresh->watch_on_assign   = next.watch_on_assign;
+			fresh->watch_on_create   = next.watch_on_create;
+			fresh->digest_at_minutes = minutes;
 			m_dbo.add(std::move(fresh));
 		}
 		t.commit();
