@@ -234,6 +234,33 @@ namespace auth
 		// on success — a rejected password leaves the link usable.
 		claim_result redeem_claim(const std::string& raw_token, const std::string& password);
 
+		// What a reset needs in order to be sent: where it goes, and the link.
+		struct reset_request
+		{
+			std::string address;   // the verified address the link must go to
+			std::string raw_token; // the claim token, shown once and never stored
+		};
+
+		// Start a self-service password reset for `username`.
+		//
+		// Takes a USERNAME and no actor, deliberately. The caller is an
+		// unauthenticated web form, and `actor_id == 0` is exempt from every
+		// permission check in this class — so a function taking an id and an
+		// actor would be one careless refactor away from letting a visitor
+		// mint a takeover link for any account they can name. Here the caller
+		// cannot choose a victim and cannot choose an authority.
+		//
+		// nullopt for EVERY refusal — unknown username, no address on file,
+		// address present but unverified — because the caller must not be
+		// able to tell them apart, and neither must the person using it.
+		//
+		// Mints an ordinary claim token: `redeem_claim` already sets a
+		// password on an already-claimed account, so Part C reuses the whole
+		// mechanism rather than inventing a second one. mint_claim_token
+		// already replaces any previous claim token for the account, so
+		// asking twice leaves ONE live link rather than two.
+		std::optional<reset_request> begin_password_reset(const std::string& username);
+
 		// "Can this person sign in?" — the question every caller should ask
 		// instead of testing password_hash directly. Today it has one term.
 		// A second sign-in method adds a term here and nowhere else.

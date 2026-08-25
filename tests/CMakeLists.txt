@@ -1508,3 +1508,17 @@ target_include_directories(test_verify_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_verify_page PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_verify_page)
+
+# test_password_reset — the self-service reset's dangerous half. The
+# assertions that matter: an unverified address gets NOTHING (a claim link
+# is a complete account takeover), an unknown username mints nothing at all,
+# and asking twice leaves ONE live link rather than two.
+add_executable(test_password_reset test_password_reset.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_password_reset PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_password_reset PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_password_reset)

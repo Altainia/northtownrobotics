@@ -589,6 +589,65 @@ namespace auth
 		return claim_result{claim_error::none, password_problem::none, user_id};
 	}
 
+	std::optional<user_db::reset_request> user_db::begin_password_reset(const std::string& username)
+	{
+		if(username.empty())
+		{
+			return std::nullopt;
+		}
+
+		// The lookup is exact, matching authenticate()'s own `where("username = ?")`.
+		// Normalising here would let somebody request a reset for an account by
+		// approximating its name.
+		long long user_id = 0;
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			const auto           user =
+			  m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+			if(!user)
+			{
+				return std::nullopt;
+			}
+			user_id = user.id();
+			t.commit();
+		}
+
+		// A VERIFIED address or nothing. verified_email() already collapses
+		// "absent" and "present but unverified" into the same answer, which is
+		// exactly the distinction this function must not make either — a
+		// claim link is a complete account takeover, so mailing one to an
+		// unproved address hands the account over.
+		const auto address = verified_email(user_id);
+		if(!address.has_value())
+		{
+			return std::nullopt;
+		}
+
+		// actor_id 0 — the system — because there is no actor: nobody is
+		// signed in. That is safe HERE and only here, because this function
+		// chose user_id itself from a username and refuses unless that
+		// account has already proved the address the link will go to. It
+		// would not be safe in a function whose caller supplied the id.
+		//
+		// mint_claim_token already replaces any previous claim token for the
+		// account before minting this one, so a second request leaves ONE
+		// live link rather than two, and it records its own "claim_reissued"
+		// event.
+		const auto token = mint_claim_token(user_id, 0);
+		if(!token.has_value())
+		{
+			return std::nullopt;
+		}
+
+		{
+			Wt::Dbo::Transaction t{m_dbo};
+			record_event_locked(user_id, user_id, "reset_requested");
+			t.commit();
+		}
+
+		return reset_request{*address, *token};
+	}
+
 	bool user_db::has_usable_credential_locked(long long user_id)
 	{
 		const auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
