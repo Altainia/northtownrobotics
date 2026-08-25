@@ -1522,3 +1522,13 @@ target_include_directories(test_password_reset PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_password_reset PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_password_reset)
+
+# test_reset_mail — what the reset message says, and what it does not: no
+# username (half a credential), no repeated address, a link built from the
+# site URL it was handed rather than a hardcoded host, and an explicit "if
+# you did not ask for this, ignore it".
+add_executable(test_reset_mail test_reset_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp)
+target_include_directories(test_reset_mail PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_reset_mail PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_reset_mail)
