@@ -13,6 +13,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include "auth/auth_migrations.hpp"
 #include "auth_event.hpp"
 #include "claim_token.hpp"
 #include "db/migrator.hpp"
@@ -117,11 +118,26 @@ namespace auth
 		m_dbo.mapClass<session_token_record>("auth_session_token");
 		m_dbo.mapClass<claim_token_record>("auth_claim_token");
 		m_dbo.mapClass<auth_event_record>("auth_event");
+		// Schema-only, until Task 3 maps its own real record type in this
+		// spot — see auth_migrations.hpp's comment on map_pending_tables.
+		// Without this, a brand-new database (which never runs
+		// part_b_migrations()'s SQL — db::migrator::run's brand-new-database
+		// path calls createTables() and skips every delta) would come up
+		// missing auth_verification_token, while every UPGRADED database
+		// gets it from the migration. Mapping it here keeps the two the
+		// same shape.
+		auth::map_pending_tables(m_dbo);
 
 		// db::migrator::run calls createTables() itself on a brand-new database
 		// and stamps the baseline. Calling createTables() here first would hide
 		// that, leaving the domain permanently at version 0 — see contact_db.
-		db::migrator::run(m_dbo, "auth", {});
+		//
+		// part_b_migrations() is the auth domain's first real migration: every
+		// auth database in existence up to now got its schema from
+		// createTables() alone. The upgrade path is the one that matters —
+		// northtown.db holds every account, the whole task board and every
+		// contact submission, and CLAUDE.md forbids deleting it to re-seed.
+		db::migrator::run(m_dbo, "auth", part_b_migrations());
 
 		// create_user's check-then-insert is not atomic: northtown_app will hold
 		// one user_db per session (Task 9), so two concurrent creations of the

@@ -6,10 +6,14 @@
 
 #include <string>
 
-// An account. There is deliberately no email column: nothing in this
-// sub-project sends mail, and an email address is person-identifying data with
-// no current use. When a second sign-in method arrives, its email lives on that
-// method's own row, for display only.
+// An account.
+//
+// This used to say there is deliberately no email column: nothing in that
+// sub-project sent mail, and an email address is person-identifying data with
+// no current use. That reasoning was correct for a sub-project that sent no
+// mail. Outbound email is a decision to change it, not a correction of an
+// error — hence the two fields below, added by the auth domain's first
+// migration rather than by re-seeding.
 struct user_record
 {
 	std::string   username;
@@ -24,6 +28,18 @@ struct user_record
 	std::string   role_name;
 	Wt::WDateTime created_at;
 
+	// Optional, and never prompted for. Most members of this team are minors;
+	// an email address is a choice they make, and an account without one is
+	// fully functional forever.
+	//
+	// Empty means no address, exactly as an empty password_hash means no
+	// password. A null email_verified_at means the address is not verified,
+	// and UNVERIFIED IS TREATED EXACTLY AS ABSENT by every sender: a claim
+	// link is a complete account takeover, so mailing one to an address
+	// nobody proved they hold would hand the account over.
+	std::string   email;
+	Wt::WDateTime email_verified_at;
+
 	template<class Action>
 	void persist(Action& a)
 	{
@@ -32,5 +48,7 @@ struct user_record
 		Wt::Dbo::field(a, password_hash, "password_hash");
 		Wt::Dbo::field(a, role_name, "role_name");
 		Wt::Dbo::field(a, created_at, "created_at");
+		Wt::Dbo::field(a, email, "email");
+		Wt::Dbo::field(a, email_verified_at, "email_verified_at");
 	}
 };

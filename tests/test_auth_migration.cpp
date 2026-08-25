@@ -1,0 +1,251 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <Wt/Dbo/Dbo.h>
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/WtSqlTraits.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+#include <Wt/WDateTime.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <memory>
+#include <set>
+#include <string>
+#include <unistd.h>
+
+#include "auth/auth_event.hpp"
+#include "auth/claim_token.hpp"
+#include "auth/session_token.hpp"
+#include "auth/user_db.hpp"
+#include "db/migrator.hpp"
+
+namespace
+{
+	std::filesystem::path temp_path(const std::string& stem)
+	{
+		return std::filesystem::temp_directory_path() /
+		       (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+	}
+
+	// Every column of a table, as SQLite reports it. Comparing these is how
+	// "an upgraded database and a fresh one are the same database" becomes an
+	// assertion rather than a hope.
+	std::set<std::string> columns_of(const std::string& db_path, const std::string& table)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+
+		std::set<std::string> out;
+		Wt::Dbo::Transaction  t{session};
+		// pragma_table_info is a table-valued function, so this reads as an
+		// ordinary query rather than needing a separate pragma statement.
+		for(const auto& name:
+		    session.query<std::string>("select name from pragma_table_info('" + table + "')").resultList())
+		{
+			out.insert(name);
+		}
+		t.commit();
+		return out;
+	}
+
+	bool table_exists(const std::string& db_path, const std::string& table)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+		Wt::Dbo::Transaction t{session};
+		const auto           rows =
+		  session.query<int>("select 1 from sqlite_master where type = 'table' and name = ?")
+		    .bind(table)
+		    .resultList();
+		t.commit();
+		return !rows.empty();
+	}
+
+	// The auth_user shape from before this task: no email, no
+	// email_verified_at. Mirrored by hand, rather than reusing user_record,
+	// for the same reason build_part_a_database in
+	// tests/test_task_migration.cpp reconstructs Part A's shape rather than
+	// importing it: the whole point is to represent what a PRE-Part-B
+	// database looked like, which the current (post-Part-B) user_record can
+	// no longer do once it carries the new fields.
+	struct pre_email_user_record
+	{
+		std::string   username;
+		std::string   display_name;
+		std::string   password_hash;
+		std::string   role_name;
+		Wt::WDateTime created_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, username, "username");
+			Wt::Dbo::field(a, display_name, "display_name");
+			Wt::Dbo::field(a, password_hash, "password_hash");
+			Wt::Dbo::field(a, role_name, "role_name");
+			Wt::Dbo::field(a, created_at, "created_at");
+		}
+	};
+
+	// A database as it stood at the baseline: auth_user without the email
+	// columns, plus the three tables that have always existed alongside it
+	// (auth_session_token, auth_claim_token, auth_event — all unchanged by
+	// this task, so the REAL record types are reused rather than mirrored),
+	// stamped at version 1. This is production before this task's migration
+	// runs.
+	void build_baseline_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<pre_email_user_record>("auth_user");
+		s.mapClass<session_token_record>("auth_session_token");
+		s.mapClass<claim_token_record>("auth_claim_token");
+		s.mapClass<auth_event_record>("auth_event");
+		// Exactly what a pre-Part-B user_db did: empty migration list, so a
+		// fresh file is created from these four classes and stamped at the
+		// baseline.
+		db::migrator::run(s, "auth", {});
+	}
+} // namespace
+
+TEST_CASE("a fresh auth database is stamped at the current version")
+{
+	const auto path = temp_path("auth-fresh");
+	std::filesystem::remove(path);
+
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 2);
+	}
+
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("an auth database created before the email columns is upgraded in place")
+{
+	// The path that actually matters. northtown.db holds every account, the
+	// whole task board and every contact submission, and CLAUDE.md forbids
+	// deleting it to re-seed — so the upgrade is the only route a live
+	// database can take.
+	const auto path = temp_path("auth-upgrade");
+	std::filesystem::remove(path);
+
+	build_baseline_database(path.string());
+	REQUIRE(columns_of(path.string(), "auth_user").count("email") == 0);
+	REQUIRE(!table_exists(path.string(), "auth_verification_token"));
+
+	long long id = 0;
+	{
+		// Opening it runs the migration.
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 2);
+
+		// And the rows that were there before still work.
+		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, 0);
+		REQUIRE(created.has_value());
+		id = created->user_id;
+	}
+
+	const auto upgraded = columns_of(path.string(), "auth_user");
+	CHECK(upgraded.contains("email"));
+	CHECK(upgraded.contains("email_verified_at"));
+
+	// The table Task 3 will map reached this database ONLY because the
+	// migration created it — createTables() runs on fresh databases only,
+	// and this database was not fresh.
+	REQUIRE(table_exists(path.string(), "auth_verification_token"));
+	const auto token_columns = columns_of(path.string(), "auth_verification_token");
+	CHECK(token_columns ==
+	      std::set<std::string>{"id", "version", "token_hash", "user_id", "address", "expires_at"});
+
+	std::filesystem::remove(path);
+	CHECK(id > 0);
+}
+
+TEST_CASE("an upgraded auth database has the same columns as a fresh one")
+{
+	// The single highest-value assertion in this task: a migration that
+	// produces a DIFFERENT shape from createTables() is a database that works
+	// today and breaks on whatever the next migration assumes. Covers both
+	// auth_user (gains the two email columns) and auth_verification_token
+	// (a table that did not exist before this task at all).
+	//
+	// auth_verification_token has no mapped C++ record yet — Task 3 adds
+	// one — so a genuinely fresh user_db could not otherwise reach it via
+	// createTables(): db::migrator::run's brand-new-database path calls
+	// createTables() and skips every delta entirely, on the assumption that
+	// createTables() already reflects them for every mapped class. See
+	// auth_migrations.hpp's map_pending_tables: user_db's constructor maps a
+	// schema-only placeholder for this one table so that assumption holds
+	// here too, and a fresh database and northtown.db end up the same
+	// shape.
+	const auto fresh_path    = temp_path("auth-shape-fresh");
+	const auto upgraded_path = temp_path("auth-shape-upgraded");
+	std::filesystem::remove(fresh_path);
+	std::filesystem::remove(upgraded_path);
+
+	{
+		auth::user_db fresh{fresh_path.string()};
+		CHECK(fresh.schema_version() == 2);
+	}
+
+	build_baseline_database(upgraded_path.string());
+	{
+		auth::user_db upgraded{upgraded_path.string()};
+		CHECK(upgraded.schema_version() == 2);
+	}
+
+	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
+	CHECK(columns_of(fresh_path.string(), "auth_verification_token") ==
+	      columns_of(upgraded_path.string(), "auth_verification_token"));
+
+	std::filesystem::remove(fresh_path);
+	std::filesystem::remove(upgraded_path);
+}
+
+TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
+{
+	// claim_token_record (src/auth/claim_token.hpp) is the existing table
+	// this new one mirrors: token_hash, user_id, expires_at, plus Wt::Dbo's
+	// own id and version. This checks the migrated auth_verification_token
+	// table's column TYPES against claim_token's real,
+	// already-createTables()-generated ones for the columns they share, and
+	// that `address` is a plain text column like every other free-text
+	// column on auth_user — so a hand-typed mistake in the migration's SQL
+	// (see auth_migrations.cpp's verification_token_creation_sql helper)
+	// would show up here as a type mismatch rather than passing silently.
+	const auto path = temp_path("auth-token-shape");
+	std::filesystem::remove(path);
+
+	{
+		auth::user_db db{path.string()};
+		REQUIRE(db.schema_version() == 2);
+	}
+
+	Wt::Dbo::Session session;
+	session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+	Wt::Dbo::Transaction t{session};
+
+	auto type_of = [&](const std::string& table, const std::string& column) {
+		const auto rows =
+		  session
+		    .query<std::string>("select type from pragma_table_info('" + table + "') where name = ?")
+		    .bind(column)
+		    .resultList();
+		REQUIRE(!rows.empty());
+		return *rows.begin();
+	};
+
+	CHECK(type_of("auth_verification_token", "token_hash") == type_of("auth_claim_token", "token_hash"));
+	CHECK(type_of("auth_verification_token", "user_id") == type_of("auth_claim_token", "user_id"));
+	CHECK(type_of("auth_verification_token", "expires_at") == type_of("auth_claim_token", "expires_at"));
+	CHECK(type_of("auth_verification_token", "id") == type_of("auth_claim_token", "id"));
+	CHECK(type_of("auth_verification_token", "version") == type_of("auth_claim_token", "version"));
+	// address is new -- no sibling column on auth_claim_token -- so it is
+	// checked against another free-text column instead.
+	CHECK(type_of("auth_verification_token", "address") == type_of("auth_user", "username"));
+
+	t.commit();
+	std::filesystem::remove(path);
+}
