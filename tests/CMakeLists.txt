@@ -1269,3 +1269,16 @@ add_executable(test_mail_queue test_mail_queue.cpp
 target_include_directories(test_mail_queue PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_queue PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_mail_queue)
+
+# test_mail_sender — the drain policy against a fake transport: success
+# clears the row, a temporary failure keeps it (SMTP down for a minute must
+# not lose a password reset), a permanent one abandons immediately rather
+# than burning retries behind it, and the attempt cap stops a queue that
+# would never drain.
+add_executable(test_mail_sender test_mail_sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_mail_sender PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_mail_sender PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_mail_sender)
