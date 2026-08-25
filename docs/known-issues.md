@@ -1380,8 +1380,10 @@ not have to be a reachable server, because nothing in the a11y run submits the f
 on delivery. To actually put the reset form in front of axe, export a non-empty
 `NORTHTOWN_SMTP_HOST` (any value; `smtp.example.invalid` is fine) before running the suite —
 Playwright's `webServer` inherits the parent process's environment, so `cd e2e && \
-NORTHTOWN_SMTP_HOST=smtp.example.invalid npm test` is enough. Nobody has run it that way yet;
-this is recorded so the next person does, not as a claim that it has already passed.
+NORTHTOWN_SMTP_HOST=smtp.example.invalid npm test` is enough. That was run by hand while the
+form was being built — `a11y.spec.ts` passed 24/24 with the form rendered — but by hand is the
+whole problem: no gate repeats it, so the next change to this form is unguarded again unless
+somebody remembers. Recorded so they do.
 
 **The response floor and Wt's thread pool.** Every non-rate-limited request is held back to a
 250ms floor (`reset_response_floor` in `members_section.cpp`) before answering, deliberately:
