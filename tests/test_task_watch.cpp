@@ -202,6 +202,35 @@ TEST_CASE("an out-of-range digest time is clamped, not stored", "[watch]")
 	CHECK(db.prefs_for(77).digest_at_minutes == 1425);
 }
 
+TEST_CASE("a negative digest time that is not the sentinel is still off, not midnight",
+          "[watch]")
+{
+	// std::clamp's lower bound of 0 would otherwise turn any negative
+	// value other than the exact -1 sentinel into 0 -- midnight -- which
+	// silently turns the digest ON for a member who never opted in. Most
+	// members here are minors; the failure direction matters more than the
+	// exact number. -5 is arbitrary; the point is "not -1, but negative"
+	// must still mean off.
+	temp_db        file{"tasks-watch-prefs-digest-negative"};
+	tasks::task_db db{file.path()};
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = -5;
+	db.set_prefs(77, next);
+	CHECK(db.prefs_for(77).digest_at_minutes == -1);
+}
+
+TEST_CASE("the sentinel itself still round-trips as off", "[watch]")
+{
+	temp_db        file{"tasks-watch-prefs-digest-sentinel"};
+	tasks::task_db db{file.path()};
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = -1;
+	db.set_prefs(77, next);
+	CHECK(db.prefs_for(77).digest_at_minutes == -1);
+}
+
 TEST_CASE("setting a digest time leaves the watch preferences alone", "[watch]")
 {
 	// set_prefs writes the whole row, so a panel that saves one field must

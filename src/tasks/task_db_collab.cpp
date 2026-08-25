@@ -582,9 +582,15 @@ namespace tasks
 		// day. The UI only offers valid values, but set_prefs is a public
 		// method on the store and a stored 7:03 would silently never fire —
 		// is_due compares against an exact instant the 15-minute tick lands
-		// on.
+		// on. Any negative value means "off", not just the exact sentinel:
+		// std::clamp's lower bound of 0 would otherwise turn a stray -5 or
+		// -1440 into midnight, silently enabling mail nobody opted into.
 		int minutes = next.digest_at_minutes;
-		if(minutes != -1)
+		if(minutes < 0)
+		{
+			minutes = -1;
+		}
+		else
 		{
 			minutes = std::clamp(minutes, 0, 1425);
 			minutes = (minutes / 15) * 15;
