@@ -657,9 +657,19 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	// this runs.
 	save->clicked().connect([this, assign_box, create_box, digest_select, offered, live] {
 		tasks::user_prefs_entry next;
-		next.watch_on_assign   = assign_box->isChecked();
-		next.watch_on_create   = create_box->isChecked();
-		next.digest_at_minutes = offered.at(static_cast<std::size_t>(digest_select->currentIndex()));
+		next.watch_on_assign = assign_box->isChecked();
+		next.watch_on_create = create_box->isChecked();
+		// `index < 0 ? 0 : index` is the same guard user_admin_widget.cpp
+		// applies at both its own combo boxes, for the same reason.
+		// WComboBox::setFormData takes whatever stoi() makes of the posted
+		// value and only corrects an index ABOVE count() - 1, or one that is
+		// exactly -1 — so a posted "-5" survives, casts to a huge size_t, and
+		// .at() throws out of this click handler, ending the member's session
+		// with an internal error. Index 0 is "Don't email me", which is the
+		// right landing spot for a nonsense value: mail nobody asked for is
+		// the worse failure, exactly as the setCurrentIndex fallback above says.
+		const auto chosen      = digest_select->currentIndex();
+		next.digest_at_minutes = offered.at(static_cast<std::size_t>(chosen < 0 ? 0 : chosen));
 		m_tasks_store.set_prefs(m_session.user_id, next);
 		live->setText("Preferences saved.");
 	});

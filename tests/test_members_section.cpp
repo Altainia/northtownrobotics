@@ -1797,6 +1797,38 @@ TEST_CASE("choosing a time saves it")
 	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == 480);
 }
 
+TEST_CASE("a negative combo index saves \"off\", not a crash")
+{
+	// WComboBox does not clamp below zero. setFormData() takes whatever
+	// Utils::stoi() makes of the posted value, and makeCurrentIndexValid()
+	// corrects only an index ABOVE count() - 1 or one that is exactly -1 — so
+	// a posted "-5" reaches currentIndex() intact. Cast to std::size_t it is
+	// enormous, and offered.at() then throws out of the click handler, which
+	// ends the member's session with an internal error rather than saving
+	// anything.
+	//
+	// setCurrentIndex(-5) reaches the identical state through the public API:
+	// newIndex = min(-5, count() - 1) is -5, and makeCurrentIndexValid()
+	// leaves it alone for the same reason it leaves a posted -5 alone. No
+	// form-post seam is needed to reproduce it.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+	const auto           widget = fixture.render();
+
+	auto* const box = combo_box(widget.get(), "task-pref-digest-at");
+	box->setCurrentIndex(-5);
+	REQUIRE(box->currentIndex() == -5); // the guard is guarding something real
+
+	CHECK_NOTHROW(click(widget.get(), "task-preferences-save"));
+
+	// Index 0 is "Don't email me". A nonsense value must not turn a daily
+	// mail ON — the same reasoning the setCurrentIndex fallback in
+	// members_section.cpp gives for an unrecognised STORED value.
+	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == -1);
+}
+
 TEST_CASE("a saved time is what the panel shows on the next render")
 {
 	Wt::Test::WTestEnvironment env;
