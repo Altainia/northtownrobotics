@@ -245,6 +245,35 @@ sqlite_exec() {
 	docker run --rm --user root -v "$WORK/data":/data --entrypoint sqlite3 "$SQLITE_IMAGE" /data/northtown.db "$1"
 }
 
+# Whether mailpit holds a message addressed to $1 whose subject contains $2.
+# Prints "found", "missing", or "unreadable" — the last meaning the message
+# list could not be parsed at all, which is a broken fixture and must skip
+# rather than fail.
+#
+# Parsed, not grepped. Counting '"To"' occurrences the way this section used
+# to says only that SOME message arrived: with two digests in flight — the
+# team's contact digest and a member's task digest — each would pass on the
+# other's message, and a feature that never sent anything would look fine.
+mailpit_has() {
+	docker exec ntr-verify-smtp sh -c 'wget -qO- http://localhost:8025/api/v1/messages 2>/dev/null' \
+		>"$WORK/mailpit.json" 2>/dev/null || true
+	python3 - "$WORK/mailpit.json" "$1" "$2" <<'PYMAIL'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    print("unreadable")
+    raise SystemExit(0)
+want, fragment = sys.argv[2], sys.argv[3]
+for m in (data.get("messages") or []):
+    tos = [t.get("Address", "") for t in (m.get("To") or [])]
+    if want in tos and fragment in (m.get("Subject") or ""):
+        print("found")
+        raise SystemExit(0)
+print("missing")
+PYMAIL
+}
+
 # NORTHTOWN_SMTP_ENCRYPTION=none below is a deliberate LOCAL-ONLY choice, not
 # a template for production: mailpit is a throwaway sink on this script's own
 # private docker network with nothing to eavesdrop, and it does not advertise
@@ -342,16 +371,113 @@ VALUES (0, 'Deployment Verification', 'verify@example.org', 'Deployment check',
 			-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
 		sleep 8
 
-		delivered=$(docker exec ntr-verify-smtp sh -c 'wget -qO- http://localhost:8025/api/v1/messages 2>/dev/null' | grep -c '"To"' || true)
-		if [ "${delivered:-0}" != "0" ]; then
-			pass "a message reached a real SMTP server"
-		else
-			# The check the spec promised: a fresh contact submission was seeded
-			# and the watermark backdated so this digest is genuinely due, so
-			# zero delivered here means real delivery is broken, not that there
-			# was nothing to send.
-			fail "the seeded contact submission never reached the SMTP server"
-		fi
+		# The check the spec promised: a fresh contact submission was seeded
+		# and the watermark backdated so this digest is genuinely due, so
+		# nothing here means real delivery is broken, not that there was
+		# nothing to send.
+		#
+		# Asserted on the RECIPIENT and the subject, not on a message count.
+		# This used to count '"To"' occurrences, which was sound while the
+		# contact digest was the only thing the site sent — the task digest
+		# below now also lands in this same mailbox, and a count would let
+		# either check pass on the other's message.
+		case "$(mailpit_has team@example.org 'new contact submission')" in
+			found)
+				pass "the contact digest reached a real SMTP server, addressed to the team" ;;
+			unreadable)
+				printf '  SKIP  SMTP delivery check (mailpit'"'"'s message list could not be parsed — fixture, not product)\n' ;;
+			*)
+				fail "the seeded contact submission never reached the SMTP server" ;;
+		esac
+	fi
+
+	# The per-member task digest (Part D). Its own block rather than an
+	# extension of the contact fixture above, and its own seed flag: the two
+	# must be able to fail independently, or a broken contact fixture would
+	# take this check down with it and the failure would name the wrong
+	# feature.
+	#
+	# Five things have to be true at once before one task digest is owed,
+	# which is exactly why this is worth checking against a real stack rather
+	# than only in unit tests:
+	#   - the member's role still holds use_task_board ('student' does;
+	#     'parent' holds no capabilities at all, and tasks::digest_recipients
+	#     drops them for it),
+	#   - their address is present AND verified — unverified is treated
+	#     exactly as absent by every sender,
+	#   - task_user_prefs.digest_at_minutes is not -1, the default, so nobody
+	#     who has not asked is ever mailed,
+	#   - they watch a task carrying something they have not read, by somebody
+	#     other than themselves (their own actions never notify them),
+	#   - and mail::is_due says their time has come round since the last one.
+	# digest_at_minutes = 0 is midnight, so the last of those is true at
+	# whatever hour this script happens to run.
+	#
+	# Same fixture discipline as the contact seeding above: an image pull
+	# problem or SQLITE_BUSY against the running app container is a broken
+	# FIXTURE, and reporting it as "the digest was never sent" would name the
+	# wrong culprit.
+	DIGEST_TO=digest@example.org
+	task_seed_failed=0
+	if ! sqlite_exec "
+INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at)
+VALUES (0, 'digest-watcher', 'Digest Watcher', '', 'student', '2026-01-01T00:00:00.000',
+        '${DIGEST_TO}', '2026-01-01T00:00:00.000');
+INSERT INTO auth_user (version, username, display_name, password_hash, role_name, created_at, email, email_verified_at)
+VALUES (0, 'digest-teammate', 'Digest Teammate', '', 'coach', '2026-01-01T00:00:00.000', '', NULL);
+INSERT INTO task (version, status, title, description, type_id, start_date, end_date, sort_order, is_archived, created_at)
+VALUES (0, 'todo', 'Deployment check: the daily digest', '', 0, NULL, NULL, 0, 0, '2026-01-01T00:00:00.000');
+INSERT INTO task_watch (version, user_id, task_id, is_watching)
+VALUES (0, (SELECT id FROM auth_user WHERE username = 'digest-watcher'),
+           (SELECT id FROM task WHERE title = 'Deployment check: the daily digest'), 1);
+INSERT INTO task_comment (version, task_id, author_id, body, is_deleted, created_at)
+VALUES (0, (SELECT id FROM task WHERE title = 'Deployment check: the daily digest'),
+           (SELECT id FROM auth_user WHERE username = 'digest-teammate'),
+           'Something on this task worth being told about.', 0, '2026-01-01T00:00:00.000');
+INSERT INTO task_user_prefs (version, user_id, watch_on_assign, watch_on_create, digest_at_minutes)
+VALUES (0, (SELECT id FROM auth_user WHERE username = 'digest-watcher'), 1, 1, 0);
+UPDATE email_digest_watermark SET sent_through = '2020-01-01T00:00:00.000'
+ WHERE recipient = 'task:${DIGEST_TO}';
+"; then
+		task_seed_failed=1
+		printf '  SKIP  seeding the task digest fixture (sqlite_exec failed — image pull problem or SQLITE_BUSY against the running app container, not a product defect)\n'
+	fi
+
+	# The UPDATE above normally matches nothing, and that is correct rather
+	# than a mistake: this member has never been sent a digest, so no
+	# watermark row exists, and mail::is_due treats a missing watermark as
+	# "owed their next one" — due as soon as their time of day has passed.
+	# It is here for a re-run against a data directory that already has a
+	# row, and to say out loud that the task digest's watermark is keyed
+	# 'task:' + address, never the bare address: the contact digest owns the
+	# bare-address row, and sharing one would make each digest suppress the
+	# other about every other day.
+
+	if [ "$task_seed_failed" = 1 ]; then
+		printf '  SKIP  task digest delivery check (fixture seeding failed above, so there is nothing to have been delivered)\n'
+	else
+		docker rm -f "$APP" >/dev/null 2>&1
+		docker run -d --name "$APP" --network "$NET" \
+			-e NORTHTOWN_SMTP_HOST=ntr-verify-smtp \
+			-e NORTHTOWN_SMTP_PORT=1025 \
+			-e NORTHTOWN_SMTP_FROM=site@example.org \
+			-e NORTHTOWN_CONTACT_NOTIFY_TO=team@example.org \
+			-e NORTHTOWN_CONTACT_DIGEST_AT=00:00 \
+			-e NORTHTOWN_SMTP_ENCRYPTION=none \
+			-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+		sleep 8
+
+		# Addressed to the MEMBER, and carrying the task digest's own
+		# subject. A count would pass on the contact digest's message alone
+		# and never notice this feature had not run at all.
+		case "$(mailpit_has "$DIGEST_TO" 'on tasks you watch')" in
+			found)
+				pass "a task digest reached the SMTP server, addressed to the member who asked for it" ;;
+			unreadable)
+				printf '  SKIP  task digest delivery check (mailpit'"'"'s message list could not be parsed — fixture, not product)\n' ;;
+			*)
+				fail "no task digest addressed to $DIGEST_TO ever reached the SMTP server" ;;
+		esac
 	fi
 else
 	printf '  SKIP  SMTP check (could not start a mailpit container)\n'

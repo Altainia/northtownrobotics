@@ -1,5 +1,10 @@
 # Outbound email — design
 
+**Date:** 2026-08-24
+**Status:** Approved. Implemented and merged 2026-08-25 — Parts A, B, C and D, all six
+milestones below.
+**Sub-project:** 5
+
 Sub-project 5. The site has never sent a message of any kind. This adds that, in the
 smallest form that is actually useful, and does it without collecting an email address from
 anyone who does not volunteer one.
@@ -206,6 +211,18 @@ Watchers with a verified address receive one daily message covering the comments
 assignments they have not yet been emailed about, governed by the preferences panel already on
 `/members`.
 
+**Amended at implementation, 2026-08-25.** What shipped lists what the member has not *read*,
+and `email_digest_watermark` bounds how often a digest goes out rather than what is in one — so
+an entry that is emailed and then ignored appears again the next morning, until the task is
+opened. Per-item "not yet emailed" filtering was not built, deliberately: what was emailed and
+what was read are different facts, and dropping an item because it was once emailed loses it
+entirely for a member who never opened the mail. The mail's own first line says what it is.
+`docs/known-issues.md`, under "The task digest (Part D)", carries the full note.
+
+**Also added at implementation, and not anticipated here:** the digest is gated on
+`use_task_board` as well as on a verified address, because `change_role` purges neither the
+preference nor the watch rows.
+
 **The digest time is one of those preferences.** A member picks the time of day their digest
 arrives — 08:00 before school, 18:00 after practice — on the quarter hour, in the site's
 timezone. It joins `task_user_prefs`, which already exists and already holds this member's
@@ -248,14 +265,28 @@ run; mail has more failure modes than either, and the same discipline applies.
 
 ## Milestones
 
-1. `mail::message`, `mail::queue`, the `"email"` migrator domain.
-2. `mail::sender` with an injected transport; retry, backoff, redaction.
-3. `mail::scheduler`, and the contact digest as its first caller. **End of Part A.**
-4. The `auth` domain's first migration, account email columns, verification tokens, the
-   `/members` UI. **End of Part B.**
-5. Self-service password reset. **End of Part C.**
-6. The `tasks` domain's third migration for the per-member digest time, the task digest, and
-   its preferences. **End of Part D.**
+All six are delivered. Nothing in this list was dropped or reduced.
+
+1. **Done.** `mail::message`, `mail::queue`, the `"email"` migrator domain.
+2. **Done.** `mail::sender` with an injected transport; retry, backoff, redaction.
+3. **Done.** `mail::scheduler`, and the contact digest as its first caller. **End of Part A.**
+4. **Done.** The `auth` domain's first migration, account email columns, verification tokens,
+   the `/members` UI. **End of Part B.**
+5. **Done.** Self-service password reset. **End of Part C.**
+6. **Done.** The `tasks` domain's third migration for the per-member digest time, the task
+   digest, and its preferences. **End of Part D.**
+
+Two decisions taken during implementation that this document did not anticipate, both recorded
+in `docs/known-issues.md` under "The task digest (Part D)":
+
+- The task digest's watermark row is keyed `"task:" + address` rather than the bare address,
+  because the contact digest already owns the bare-address row and a coach may hold both.
+- The digest is gated on `use_task_board`, not only on a verified address: `change_role` purges
+  neither the digest preference nor the watch rows, so a demoted member would otherwise keep
+  being mailed about a board that 404s them.
+
+Milestone 6 also carries the deployment check the "Verification" section promised: an end-to-end
+task digest through a real SMTP server in `scripts/verify-deployment.sh`.
 
 ## Open questions
 

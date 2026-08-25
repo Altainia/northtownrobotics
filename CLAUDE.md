@@ -17,6 +17,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-08-17-team-ops-tasks-design.md` — sub-project 4's task-tracking
   half, and its own Part A (the board, editor, timeline, settings) / Part B (comments, watching,
   notifications, mentions, attachments) split
+- `docs/superpowers/specs/2026-08-24-outbound-email-design.md` — sub-project 5, and its Part A
+  (the sending layer and the contact digest) / Part B (optional verified account email) / Part C
+  (self-service password reset) / Part D (the per-member task digest) split
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -25,6 +28,11 @@ tracking, and attendance. Task tracking is merged — Part A (the board) and Par
 watching, notifications, mentions, attachments) both, plus the archiving UI (the editor's
 Archive button and the `/tasks/archive` screen) that Part A and Part B each left as
 data-layer-only. Attendance remains unspecced and deferred; see `docs/known-issues.md`.
+Sub-project 5 (outbound email) is complete and merged, Parts A–D: the outbox and sending
+thread, the contact digest, optional verified account email, self-service password reset, and
+the per-member task digest. **Mail is optional throughout** — with no `NORTHTOWN_SMTP_HOST`
+every one of those degrades to the site's pre-Part-A behaviour, which is a supported way to
+run and not a degraded one.
 
 ## Project-specific hazards
 
@@ -69,12 +77,19 @@ attachment is added.
 nothing — edit through `/admin` instead, and use `--export-content <dir>` to write the
 result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file now
 holds the team's entire task board — every task, its full edit history, the settings
-change log, every comment and its edit history, every watch row and notification preference,
-every read mark, and every attachment row — alongside every contact submission. None of it is
-reproducible from `content/*.json`, and re-seeding discards all of it at once. The `tasks`
-domain also carries this project's first real schema migration (`db::migrator`, version 2):
-a fresh database gets Part B's tables from `createTables()`, but an existing one is upgraded in
-place, which is exactly the path that matters for a database you must not delete.
+change log, every comment and its edit history, every watch row, notification preference and
+digest time, every read mark, and every attachment row — alongside every contact submission,
+every account's email address and verification state, and the mail outbox. None of it is
+reproducible from `content/*.json`, and re-seeding discards all of it at once.
+
+**Two domains carry real migrations, and the `tasks` one is at version 3.** A fresh database
+gets every table from `createTables()`; an existing one is upgraded in place by
+`db::migrator::run`, which is the only path that matters for a database you must not delete.
+`tasks` has version 2 (Part B's seven tables) and version 3 (`task_user_prefs.digest_at_minutes`);
+`auth` has one (version 2, the account email columns and the verification-token table). **Every `tasks` migration must be idempotent** —
+version 2 generates its SQL from today's `persist()` definitions, so it already emits columns
+that later migrations add, and version 3 needs a `pragma_table_info` guard because of it. See
+`docs/known-issues.md`; the next field added to a Part B record will need the same guard.
 
 ## Testing
 

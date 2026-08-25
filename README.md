@@ -100,6 +100,11 @@ never cost security, only convenience.
 how many arrived and who from, and links to `/admin/inbox`. It never carries
 a submission's text or address: the inbox stays the single place those live.
 
+**Task activity is digested too, per member**, at a quarter-hour time each member
+picks for themselves — see [Accounts](#accounts). `NORTHTOWN_DIGEST_TZ` is the zone
+both digests are scheduled and printed in; `NORTHTOWN_CONTACT_DIGEST_AT` governs
+only the contact one.
+
 ## Prerequisites
 
 - Wt 4.13.1
@@ -253,6 +258,28 @@ that has none looks exactly like submitting one that does — deliberately, or
 the form would report which accounts exist — and no mail is sent. A member in
 that position still asks a coach for a new claim link. With mail unconfigured,
 the form is not shown at all.
+
+**A member who watches tasks can ask for one daily summary by email**, and it is
+**off until they turn it on**. The control is on `/members`, under **Task board
+notifications**: "Email me a daily summary at", offering every quarter hour of the
+day plus "Don't email me" — which is the first option, the stored default, and
+where every account stays until its owner changes it. Nobody is opted in by having
+confirmed an address: a member confirms one so they can reset their own password,
+and turning that into daily mail they never asked for is not the site's decision to
+make.
+
+The summary lists activity on tasks they watch that they have **not** already read
+in the app — everything currently unread, not only what has happened since the last
+one, so an entry they ignore is in tomorrow's summary too until they open the task.
+A member who keeps up with the notification badge therefore gets no mail at all,
+which is the intended outcome and not a fault. Each entry is a time, who acted,
+what they did, and the task's title, followed by a link back to that task; **a
+comment's text is never in the mail**, because the thread lives behind the members
+gate and mail does not. At most ten entries are listed and the rest become "and N
+more", though the count in the subject line is the true total. Quarter hours are
+what is offered because the sending loop wakes every fifteen minutes, so the mail
+can be up to fifteen minutes late and a finer setting would promise a punctuality
+it cannot keep. The notification badge remains the real-time channel.
 
 The Members admin list shows whether each account has **no address**, an
 address that is **not confirmed**, or a **confirmed** one — never the address
@@ -435,6 +462,11 @@ member's own **Task board notifications** panel on the `/members` page, on by de
 and independent of each other, so a member can be notified about tasks they create without
 being notified about every one they're added to, or the reverse.
 
+That same panel is where a member turns on the **daily email summary** of what they have not
+read on the tasks they watch — off by default, at a quarter-hour time of their choosing, and
+described under [Accounts](#accounts). It needs a confirmed address and configured mail; the
+in-app badge needs neither and is the only channel that is real-time.
+
 **Mentions use a person's display name, not their username** — type `@` followed by their name
 as it appears on the board (`@Alice Nguyen`), not a handle. This is deliberate, not a missing
 feature: the roster that mentions are matched against already exposes id and display name only,
@@ -572,8 +604,8 @@ records archive) and replacing the marker with real content — not guessing.
 
 ## Where this is going
 
-Four sub-projects. 1 (the public site), 2 (accounts and roles) and 3 (the admin CMS) are
-complete and merged.
+Five sub-projects. 1 (the public site), 2 (accounts and roles), 3 (the admin CMS) and 5
+(outbound email) are complete and merged; 4 (team ops) is complete on its task-tracking half.
 
 **3, the admin CMS, is complete.** Part A — tier-1 editing for pages, sections, robots,
 sponsors and events, the revision history and revert, and `--export-content` — merged first.
@@ -581,15 +613,28 @@ Part B adds the rest, and it is now merged too: the contact inbox, the tier-2 ed
 (`/admin/media` and `/admin/media/people`) and `manifest_writer`, media upload with metadata
 stripping, the takedown backup purge, the SVG CSP in `media_resource` and the `Caddyfile`, and
 the tier-2 axe fixtures that closed the coverage hole `docs/known-issues.md` used to name.
-[Administering the site](#administering-the-site) now describes both parts. Nothing from the
-spec was silently dropped; what it deliberately defers — outbound email, a consent affirmation
-on upload, thumbnails and re-encoding, revision pruning — is recorded in
-`docs/known-issues.md`.
+[Administering the site](#administering-the-site) now describes both parts. What that spec
+deliberately deferred — a consent affirmation on upload, thumbnails and re-encoding, revision
+pruning — is recorded in `docs/known-issues.md`; the fourth item it deferred, outbound email,
+became sub-project 5 and is now built.
 
-4, team ops — badge-in attendance and task tracking — has not started. Each gets its own
-spec, plan, and implementation cycle; deployment and cutover happen when the team is ready
-to take the domain, not as a numbered stage.
+**4, team ops, is two halves.** Task tracking is merged — Part A (the board, editor, timeline
+and settings), Part B (comments, watching, notifications, mentions and attachments), and the
+archiving UI both parts had left as data-layer-only. See [Using the task
+board](#using-the-task-board) and [Comments, watching, notifications and
+attachments](#comments-watching-notifications-and-attachments). Badge-in attendance is still
+unspecced and deferred.
+
+**5, outbound email, is complete in four parts.** Part A is the sending layer, the outbox and
+the contact digest; Part B optional verified account email; Part C self-service password reset;
+Part D the per-member task digest. All of it degrades to the site's previous behaviour when no
+SMTP host is configured — see [Outbound email](#outbound-email).
+
+Deployment and cutover happen when the team is ready to take the domain, not as a numbered
+stage.
 
 - [`specs/2026-07-30-public-site-recreation-design.md`](docs/superpowers/specs/2026-07-30-public-site-recreation-design.md) — sub-project 1, and why this is four projects rather than one
 - [`specs/2026-08-01-accounts-and-roles-design.md`](docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md) — sub-project 2
 - [`specs/2026-08-03-admin-cms-design.md`](docs/superpowers/specs/2026-08-03-admin-cms-design.md) — sub-project 3, and the Part A / Part B split
+- [`specs/2026-08-17-team-ops-tasks-design.md`](docs/superpowers/specs/2026-08-17-team-ops-tasks-design.md) — sub-project 4's task-tracking half, and its own Part A / Part B split
+- [`specs/2026-08-24-outbound-email-design.md`](docs/superpowers/specs/2026-08-24-outbound-email-design.md) — sub-project 5, and the Part A–D split

@@ -890,6 +890,29 @@ the Part A schema from the current headers rather than pinning what production a
 Real production would, in that scenario, silently lack the column, and nothing here would flag
 the gap.
 
+**Every migration in the `tasks` domain has to be idempotent, and the reason is not the usual
+one.** Migration 2 carries no frozen SQL: it *generates* Part B's seven `CREATE TABLE`
+statements from a throwaway session mapping the `persist()` definitions as they stand today
+(`part_b_creation_sql`, `task_db.cpp`). That means migration 2 already emits every column a
+*later* migration adds. A database still stamped at version 1 runs 2 and then 3 in one pass, so
+version 3's `alter table task_user_prefs add column digest_at_minutes` hits SQLite's
+`duplicate column name` — on the very column a version-2 database genuinely lacks and genuinely
+needs. Version 3 guards itself with a `pragma_table_info` existence check for exactly that, and
+**the next field added to any Part B record will need the same guard for the same reason.** This
+is a different failure from the test-side drift the previous entry describes: that one is about
+production's Part A tables not matching today's headers, this one is about the delta list
+disagreeing with itself.
+
+**Freezing migration 2 to literal SQL would not remove the need for that guard**, which is worth
+writing down before somebody tries it as the obviously-correct fix. `db::migrator::run`
+auto-recovers a throwing migration only when the exception text contains `"already exists"` —
+deliberately narrow, so a genuine failure is never stamped forward as success (see two entries
+up). SQLite says `duplicate column name: …` for a repeated `ADD COLUMN`, not `already exists`,
+so the recovery path never catches it however migration 2 is written; the guard is what lets a
+version-1 start and a version-2 start share one migration list. What generated SQL does cost is
+real and is accepted rather than fixed: a version-1 database passes through a "version 2" state
+that never historically existed, invisible today only because the end state is right.
+
 ~~**Still no archiving UI.**~~ **CLOSED by the archiving UI**, after Part B. See the
 sub-project 4 Part A note above for what landed. The axe fixtures now populate an archived task
 too, created through the editor's own Archive button rather than a direct database write.
@@ -1517,6 +1540,105 @@ the same way, since that budget would then need re-deriving independently. Recor
 trade, not a bug: the cost is a shared-IP lockout risk that is already true of sign-in itself
 (see "Sign-in rate limiting is per-process and in-memory," above), the benefit is one limiter
 whose arithmetic is checked once rather than two whose interaction has to be checked together.
+
+### The task digest (Part D)
+
+**The digest is deliberately late, by up to fifteen minutes.** The sending loop wakes every
+`mail::tick_minutes` (15) and mails whoever has come due since the previous pass, so a member
+who chose 07:00 may receive it at 07:14. The quarter-hour choices the `/members` control offers
+exist because of that number and nothing else: offering 07:03 would promise a punctuality this
+design cannot honour. The in-app notification badge is the real-time channel — the digest never
+was one, and making it one would mean a mail per event.
+
+**A digest that was composed is not a digest that arrived.** The tick *enqueues* it and then
+drains the outbox in the same pass — the task half deliberately runs before
+`sender::drain_once()` so nothing waits fifteen minutes for the next tick — but enqueued is
+still not sent. A failing delivery is retried on later ticks up to the sender's attempt cap
+(5), and a message that exhausts it keeps its recipient, subject and error while **losing its
+body** (see Part A above). Nothing tells the member their summary was dropped, and nothing on
+`/members` reports whether the last one went out — the only trace is the redacted outbox row
+and a line in the log.
+
+**The watermark bounds how often a digest goes out, not what is in one.** This is the entry most
+worth reading before changing anything here, because the plan that produced Part D described it
+as two filters — "unread *and* not already emailed" — and the code has only one. `unread_for`
+returns everything *currently* unread on the member's watched tasks; `email_digest_watermark` is
+read by `is_due` alone, to stop a fifteen-minute tick sending four digests in an hour. It filters
+no items. So an entry that was in yesterday's digest and still has not been read in the app is in
+today's as well, and will be in tomorrow's, until the member opens the task. The mail's own first
+line says what it actually is — "Activity on tasks you watch that you have not read yet" — and
+that is accurate; it is the shorthand "what is new since the last digest" that is not. Making the
+watermark an item filter is the obvious-looking change and would be wrong: what was emailed and
+what was read are different facts, and dropping an item because it was once emailed silently
+loses it for a member who never opened the mail.
+
+**A member who keeps up with the notification badge receives no mail at all**, however busy the
+board is: nothing unread means `compose_task_digest` returns `nullopt` and nothing is enqueued.
+That is the intended behaviour, and it will read as a bug to anyone working from the spec's
+"watchers receive one daily message" alone.
+
+**The subject counts everything; the body lists ten.** `compose_task_digest` caps the listing at
+`digest_entry_cap` (10) and adds "and N more", but the count in the subject line is the true
+number of unread things, not the number that fit — `tasks::digest_recipients` deliberately calls
+`unread_for(user, 0)`, uncapped, so the cap is the mail's formatting decision rather than a
+truncated query.
+
+**The watermark is not advanced when there was nothing to send** — the exact opposite of the
+contact digest's rule at the top of this section, which advances unconditionally. Advancing here would mean
+activity arriving later the same day was treated as covered by a digest that never went out.
+The contact digest can afford the other rule because its content is "every submission since the
+watermark", so a stalled watermark eventually costs one enormous mail; a task digest's content
+is bounded by the member's own read marks instead, so a permanently-due-and-empty recipient
+costs nothing but a composed-and-discarded empty digest per tick.
+
+**Every recipient gets its own `try`, and so does building the list.** One bad address or one
+corrupt row must not stop everybody after it in the list from being mailed; the failure goes to
+`std::cerr` and nowhere else — nothing surfaces it in the UI, and nobody is told they were
+skipped. Building the recipient list has a second, separate `try` *outside* the loop and outside
+`tick_now`'s own outer catch, because it opens a `task_db` and a `user_db` of its own (running
+the migrator each time): left to the outer catch, one transient SQLite lock there would skip
+`sender::drain_once()` entirely and a password-reset link somebody is waiting on would sit in the
+outbox another fifteen minutes for a reason that has nothing to do with it.
+
+**The task digest's watermark row is keyed `"task:" + address`, never the bare address.**
+`email_digest_watermark` is keyed on `recipient`, and Part A's contact digest already stores a
+row under `NORTHTOWN_CONTACT_NOTIFY_TO`. That is a team address a coach plausibly also holds as
+their personal member address — and the coach is the single most likely person on this site to
+turn a task digest on. Sharing one row would make each digest advance the other's watermark, so
+each would silently suppress the other roughly every other day: the contact digest goes out,
+stamps the row, and the task digest reads it as "already sent today". The prefix is a change of
+key only and needed no `email` migration; see `task_watermark_key` in `src/mail/mail_service.cpp`.
+A consequence worth knowing: **a member who changes their address starts from a fresh watermark**
+and receives one catch-up digest of everything still unread, because the new key has no row and
+a missing watermark means "owed their next digest".
+
+**The digest is gated on `use_task_board`, and it is the one egress path where that gate matters
+after the fact.** `tasks::digest_recipients` (`src/tasks/digest_source.cpp`) checks
+`capabilities_for(member->user_role)` before it resolves an address, exactly as the `/tasks`
+route, the notification badge, the `/members` preferences panel and
+`attachment_resource::authorized` all do. It has to, and the reason is specific rather than
+defensive symmetry: `role::parent` holds no capabilities at all, and `change_role` purges
+neither the member's digest preference nor their watch rows. Without the check, a student moved
+to parent would keep receiving a daily mail of task titles, actor names and event kinds — for a
+board that now returns the site's ordinary 404 to them. Every other way off this board is a
+request somebody makes; this is the one that keeps sending after they have stopped visiting.
+
+**A member can choose a digest time they will never be mailed at, and nothing says so.** The
+"Email me a daily summary at" control on `/members` is gated on `use_task_board` and on nothing
+else — not on the member having an address, not on that address being verified, and not on mail
+being configured for the site at all. So on a deployment with no `NORTHTOWN_SMTP_HOST` the
+control is offered while the email panel right below it is not rendered at all, and a member
+with an unverified address can pick 07:00 and receive nothing forever. The preference is stored
+faithfully and honoured the moment the missing piece appears, which is the argument for leaving
+it: the alternative is a control that vanishes and reappears for reasons a member cannot see.
+The absence of any "you have no verified address" note next to it is the real gap.
+
+**Nothing in `ctest` or Playwright sends a task digest either.** Same as Part A's entry for the
+contact digest: `scripts/verify-deployment.sh` is the only thing that puts one through a real
+SMTP server, seeding a watched task, a comment from somebody else, a verified address, a role
+holding `use_task_board` and a `digest_at_minutes` of 0 straight into the container's SQLite,
+then asserting on the **recipient address**, not on a message count — a count would have passed
+on the contact digest's message and never noticed the feature had not run.
 
 ---
 
