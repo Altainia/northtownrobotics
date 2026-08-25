@@ -4,6 +4,7 @@
 #include <iostream>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "contact/contact_db.hpp"
 #include "mail/contact_digest.hpp"
@@ -213,7 +214,25 @@ namespace mail
 				// comparison that guards it.
 				const auto now_local = to_local(now_utc, zone);
 
-				for(const auto& r: m_task_digest_source())
+				// Its own try, and NOT the outer one: building this list opens
+				// a task_db and a user_db of its own, which runs the migrator,
+				// so a throw here is a real possibility rather than a
+				// hypothetical one. Left to the outer catch it would skip
+				// sender::drain_once() entirely, and an immediate message — a
+				// password reset somebody is waiting on — would sit in the
+				// outbox another fifteen minutes for a reason that has nothing
+				// to do with it.
+				std::vector<task_digest_recipient> recipients;
+				try
+				{
+					recipients = m_task_digest_source();
+				}
+				catch(const std::exception& e)
+				{
+					std::cerr << "mail: building the task digest list failed: " << e.what() << "\n";
+				}
+
+				for(const auto& r: recipients)
 				{
 					// Each recipient in its own try: one bad address, or one
 					// corrupt row, must not stop everyone after it in the list

@@ -22,6 +22,7 @@
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
 #include "tasks/attachment_resource.hpp"
+#include "tasks/digest_source.hpp"
 #include "tasks/task_db.hpp"
 
 namespace
@@ -493,57 +494,20 @@ int main(int argc, char** argv)
 		    db_path,
 		    site_url};
 
-		// The adapter: task_db knows who opted in and what is unread, user_db
-		// knows which addresses are verified, and mail::service knows neither.
-		// Composing them here is what keeps that true — mail/ depends on
-		// neither tasks/ nor auth/.
+		// The digest source: who is owed a task digest each tick, and what it
+		// should say. The composition itself lives in tasks::digest_recipients
+		// — mail/ depends on neither tasks/ nor auth/, and its two egress gates
+		// (a verified address, a role that still holds use_task_board) are
+		// reachable by a test there and by nothing here.
 		//
 		// Its own task_db and user_db, opened per tick and NOT the
 		// request-scoped ones: this runs on the sending thread, and a
 		// Wt::Dbo::Session is neither thread-safe nor safe to hold open for
 		// weeks across other sessions' writes.
 		mail_service.set_task_digest_source([db_path] {
-			std::vector<mail::service::task_digest_recipient> out;
-
 			tasks::task_db tasks_store{db_path};
 			auth::user_db  users{db_path};
-
-			for(const auto& candidate: tasks_store.digest_candidates())
-			{
-				const auto address = users.verified_email(candidate.user_id);
-				if(!address.has_value())
-				{
-					// No address, or an unverified one — the two are
-					// deliberately indistinguishable here, as everywhere.
-					continue;
-				}
-
-				mail::service::task_digest_recipient r;
-				r.address           = *address;
-				r.digest_at_minutes = candidate.digest_at_minutes;
-
-				// 0 means uncapped: the digest's own entry cap decides what is
-				// listed, and the count in its subject line must be the true
-				// number of unread things, not the number that fit.
-				for(const auto& n: tasks_store.unread_for(candidate.user_id, 0))
-				{
-					mail::digest_item d;
-					d.task_id    = n.task_id;
-					d.task_title = n.task_title;
-					// The SAME resolution the notifications list, the badge and
-					// the comment thread all use — find_user_by_id, falling back
-					// to "a removed member" — so a name in a digest never
-					// disagrees with the name on the screen it links to.
-					const auto actor = users.find_user_by_id(n.actor_id);
-					d.actor_name     = actor.has_value() ? actor->display_name : std::string{"a removed member"};
-					d.kind           = n.kind;
-					d.occurred_at    = n.occurred_at;
-					r.items.push_back(d);
-				}
-
-				out.push_back(std::move(r));
-			}
-			return out;
+			return tasks::digest_recipients(tasks_store, users);
 		});
 
 		server.addEntryPoint(Wt::EntryPointType::Application,

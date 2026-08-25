@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -771,6 +772,53 @@ TEST_CASE("a member whose address is also the contact-notify address gets both d
 	mail::queue check{db_path.string()};
 	CHECK(check.digest_watermark(coach).has_value());
 	CHECK(check.digest_watermark("task:" + coach).has_value());
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a throwing task digest source costs the digest, not the drain")
+{
+	// The source builds its own task_db and user_db on every tick, which runs
+	// the migrator each time — so a throw here is a real possibility, not a
+	// hypothetical one. Left to the tick's outer catch it would skip
+	// sender::drain_once() entirely, and an immediate message somebody is
+	// waiting on (a password reset) would sit in the outbox another fifteen
+	// minutes for a reason that has nothing to do with it.
+	//
+	// "The drain ran" is read the way this file's direct-drain test reads it:
+	// against a host that refuses the connection, a pending message's attempts
+	// counter moves from 0 to 1 only if drain_once() was actually reached.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-throws");
+	std::filesystem::remove(db_path);
+
+	{
+		mail::queue   seed{db_path.string()};
+		mail::message m;
+		m.to      = "someone@example.org";
+		m.subject = "queued before the tick";
+		m.body    = "Body.";
+		seed.enqueue(m);
+	}
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([]() -> std::vector<mail::service::task_digest_recipient> {
+		throw std::runtime_error{"the digest list could not be built"};
+	});
+
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	CHECK_NOTHROW(service.tick_now());
+	std::cerr.rdbuf(old_buf);
+
+	CHECK(captured.str().find("task digest list") != std::string::npos);
+
+	mail::queue check{db_path.string()};
+	const auto  pending = check.pending(10);
+	REQUIRE(pending.size() == 1);
+	CHECK(pending.front().attempts == 1);
 
 	std::filesystem::remove(db_path);
 }

@@ -1018,6 +1018,23 @@ target_include_directories(test_task_notifications PRIVATE ${CMAKE_SOURCE_DIR}/s
 target_link_libraries(test_task_notifications PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notifications)
 
+# test_task_digest_source — who a daily task digest is actually built for. The
+# only place auth/ and tasks/ meet for mail, and the only place the digest's
+# two egress gates (a verified address, a role that still holds use_task_board)
+# are reachable by a test: main.cpp is linked into no test binary.
+add_executable(test_task_digest_source test_task_digest_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/digest_source.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_digest_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_digest_source PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_task_digest_source)
+
 # test_task_migration — the Part A -> Part B upgrade path. Production's
 # northtown.db takes this path and no other; a fresh file never does.
 add_executable(test_task_migration test_task_migration.cpp
