@@ -123,6 +123,17 @@ namespace
 		button->clicked().emit(Wt::WMouseEvent{});
 	}
 
+	// Presses Enter in a field, exactly as a member does after typing their
+	// password. WFormWidget::enterPressed() is the signal a browser raises for
+	// that key; emitting it here is the same seam click() above uses for the
+	// button, and the only way to exercise it without a real browser.
+	void press_enter(Wt::WWidget* root, const std::string& id)
+	{
+		auto* const control = dynamic_cast<Wt::WFormWidget*>(find_by_id(root, id));
+		REQUIRE(control != nullptr);
+		control->enterPressed().emit();
+	}
+
 	std::string summary_text(Wt::WWidget* root)
 	{
 		auto* const summary = dynamic_cast<Wt::WText*>(find_by_id(root, "signin-summary"));
@@ -1492,4 +1503,53 @@ TEST_CASE("signing in in place shows the task preferences section without recons
 	REQUIRE(session.logged_in);
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
 	CHECK(find_by_style_class(widget.get(), "task-preferences") != nullptr);
+}
+
+TEST_CASE("Enter submits the sign-in form from either field")
+{
+	// The most-used interaction on this site, and it did nothing: the form
+	// connected the submit button's clicked() and never enterPressed(), so a
+	// member who typed their password and pressed Enter — as habit and every
+	// other site trains them to — got silence, with no clue that the button
+	// was the only way through.
+	//
+	// Asserted against what the BUTTON produces rather than a literal message:
+	// the claim is "Enter does what the button does", and pinning it to the
+	// button's own result keeps the two from drifting apart. A failing sign-in
+	// deliberately — a success navigates away from the form this test holds,
+	// while a refusal is observable in place.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	const auto attempt = [](const std::string& how, const std::string& field) {
+		auth::user_db         db{":memory:"};
+		auth::session_data    session;
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		tasks::task_db         tasks_store{":memory:"};
+		const auto            widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, "203.0.113.10",
+		  [](const std::string&) {}, [] {}, tasks_store);
+
+		type_into(widget.get(), "signin-username", "ghost");
+		type_into(widget.get(), "signin-password", "does-not-matter");
+
+		if(how == "click")
+		{
+			click(widget.get(), "button-primary");
+		}
+		else
+		{
+			press_enter(widget.get(), field);
+		}
+		return summary_text(widget.get());
+	};
+
+	const auto by_click = attempt("click", "");
+	// Not merely "the two agree" — two empty strings would agree too, and that
+	// is precisely the bug: a form where nothing happens.
+	REQUIRE_FALSE(by_click.empty());
+
+	CHECK(attempt("enter", "signin-password") == by_click);
+	CHECK(attempt("enter", "signin-username") == by_click);
 }

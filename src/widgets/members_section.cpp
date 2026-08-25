@@ -105,7 +105,9 @@ void members_section::build_signin_form()
 	auto* const submit = form->addNew<Wt::WPushButton>("Sign in");
 	submit->setStyleClass("button button-primary");
 
-	submit->clicked().connect([this, summary, username, password] {
+	// Named, so the button and both fields' Enter key run the SAME handler
+	// rather than two copies free to drift apart.
+	const auto attempt_signin = [this, summary, username, password] {
 		clear_field_error(username);
 		clear_field_error(password);
 		summary->hide();
@@ -159,7 +161,24 @@ void members_section::build_signin_form()
 		m_session = candidate;
 		m_on_signed_in(m_users.create_session_token(candidate.user_id));
 		rebuild();
-	});
+	};
+
+	submit->clicked().connect(attempt_signin);
+
+	// Enter submits, from either field. This site's house pattern is that a
+	// form is submitted by its button (contact_form_section.cpp does not do
+	// this), and sign-in diverges from it deliberately: it is the most-used
+	// interaction here and the one place habit makes Enter the expected way
+	// through. Without these, typing a password and pressing Enter did
+	// NOTHING — no error, no attempt, no hint that the button was the only
+	// path.
+	//
+	// Both fields, not just the password: a member who corrects their
+	// username and presses Enter there expects the same thing, and a form
+	// where the key works in one field and not its neighbour is worse than
+	// one where it never works at all.
+	username.control->enterPressed().connect(attempt_signin);
+	password.control->enterPressed().connect(attempt_signin);
 }
 
 void members_section::build_account_panel()
