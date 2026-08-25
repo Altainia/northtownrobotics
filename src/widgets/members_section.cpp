@@ -323,10 +323,6 @@ void members_section::build_reset_form()
 
 		const auto typed = username.control->valueText().toUTF8();
 
-		// One place the response is set, reached by every path below. Not one
-		// setText per branch: a future edit must not be able to make a single
-		// branch say something different by touching only that branch, which
-		// is exactly how this form would become an oracle.
 		// The ONE place the sentence is set. Every exit below goes through it,
 		// including the per-IP one that deliberately skips the floor, so
 		// splitting the timing did not split the wording: there is still
