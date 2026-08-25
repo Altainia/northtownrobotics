@@ -13,8 +13,9 @@ namespace mail
 		m.subject = "Set a new password for Northtown Robotics";
 
 		// No username, and the address is not repeated into the body — see the
-		// header comment. The link, what it does, how long it lasts, and what
-		// to do if you did not ask for it.
+		// header comment for what that does and does not buy (the link itself
+		// shows the username to whoever opens it). The link, what it does, how
+		// long it lasts, and what to do if you did not ask for it.
 		m.body = "Somebody asked to set a new password for a Northtown Robotics account "
 		         "using this address.\n\n"
 		         "Open this link to choose a new password:\n\n  " +

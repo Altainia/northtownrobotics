@@ -1366,8 +1366,12 @@ username, and refuses unless that account has already proved the address the lin
 **Asking twice replaces the first link rather than adding a second.** Somebody who asks again
 because the first mail was slow must not end up with two live takeover links for their account.
 
-**A reset is recorded as `reset_requested` in the account's history**, so an admin reading it
-can see that somebody asked — including when it was not the account holder.
+**A reset writes a `reset_requested` row, and nothing anywhere displays it.** The row is
+recorded, but no screen reads it: `auth::user_db::events_for` has no caller outside tests, and
+`/admin/history` is the content revision log, not the account audit trail. So the only way to
+see that somebody asked for a reset — including when it was not the account holder — is to
+open `northtown.db` with a SQLite client. Nobody is notified and no admin is shown anything.
+The row is there for the day a screen is built for it, not for anyone reading today.
 
 **The standing accessibility gate never renders this form.** `e2e/specs/a11y.spec.ts` runs
 axe-core with zero exclusions against every route in `publishedRoutes`, `/members` included —
