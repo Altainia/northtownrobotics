@@ -44,6 +44,23 @@ namespace mail
 		// waiting fifteen minutes for a thread to wake up.
 		void tick_now();
 
+		// Enqueue a message and ask the loop to send it NOW rather than at the
+		// next quarter-hour tick.
+		//
+		// This is what makes message_kind::immediate mean anything. The loop
+		// waits with a predicate, and wait_for RE-WAITS when that predicate is
+		// false — so a bare notify_all() does not wake it. m_wake_requested is
+		// the predicate's other term, and this is what sets it.
+		//
+		// A no-op when unconfigured, like every other entry point here.
+		void send_now(const message& m);
+
+		// Whether a wake has been asked for and not yet consumed. Exists
+		// because "the loop was asked to wake" has no other observable form in
+		// a test that does not want to wait fifteen minutes for the
+		// alternative.
+		bool wake_requested_for_test() const { return m_wake_requested; }
+
 	private:
 		void loop();
 
@@ -75,6 +92,12 @@ namespace mail
 		// now", which is only ever true once stop() has actually been asked
 		// for.
 		std::atomic<bool>       m_stopping{false};
+
+		// Set by send_now, cleared by the loop when it wakes. Separate from
+		// m_stopping because "wake up and work" and "wake up and exit" are
+		// different instructions and the loop must be able to tell them apart.
+		std::atomic<bool> m_wake_requested{false};
+
 		std::thread             m_thread;
 		std::mutex              m_wake_mutex;
 		std::condition_variable m_wake;

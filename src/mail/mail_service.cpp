@@ -86,14 +86,16 @@ namespace mail
 	{
 		while(m_running)
 		{
+			m_wake_requested = false;
 			tick_now();
 
-			// Waits on the condition variable rather than sleeping, so stop()
-			// returns promptly instead of after up to fifteen minutes. A
-			// shutdown that hangs for a quarter of an hour looks exactly like
-			// a crash to whoever is watching it.
 			std::unique_lock<std::mutex> lock{m_wake_mutex};
-			m_wake.wait_for(lock, std::chrono::minutes{tick_minutes}, [this] { return !m_running; });
+			// Two terms, not one. m_stopping means leave; m_wake_requested
+			// means an immediate message is waiting and fifteen minutes is too
+			// long to hold it. Without the second term wait_for re-waits and
+			// send_now's notify is swallowed.
+			m_wake.wait_for(lock, std::chrono::minutes{tick_minutes},
+			                [this] { return m_stopping.load() || m_wake_requested.load(); });
 		}
 	}
 
@@ -198,5 +200,32 @@ namespace mail
 			// until the next restart.
 			std::cerr << "mail: tick failed: " << e.what() << "\n";
 		}
+	}
+
+	void service::send_now(const message& m)
+	{
+		if(!m_config.configured())
+		{
+			return;
+		}
+
+		{
+			// Under the same mutex the loop waits on, for the reason stop()
+			// takes it: a flag stored outside it can be set between the loop's
+			// predicate check and its wait, and the notify then lands on a
+			// thread that is not yet waiting.
+			std::lock_guard<std::mutex> lock{m_tick_mutex};
+			if(!m_queue)
+			{
+				m_queue = std::make_unique<queue>(m_db_path);
+			}
+			m_queue->enqueue(m);
+		}
+
+		{
+			std::lock_guard<std::mutex> lock{m_wake_mutex};
+			m_wake_requested = true;
+		}
+		m_wake.notify_all();
 	}
 } // namespace mail

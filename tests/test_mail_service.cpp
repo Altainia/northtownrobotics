@@ -262,3 +262,47 @@ TEST_CASE("a digest excludes what an earlier one already covered and includes on
 
 	std::filesystem::remove(db_path);
 }
+
+TEST_CASE("send_now enqueues and asks the loop to wake")
+{
+	// message_kind::immediate shipped inert in Part A: the loop's wait_for
+	// re-waits when its predicate is false, so a bare notify does nothing and
+	// an immediate message waits up to fifteen minutes. A verification link
+	// that arrives a quarter of an hour after someone pressed a button is a
+	// broken form — they will press it again.
+	mail::config cfg;
+	cfg.smtp_host         = "127.0.0.1";
+	cfg.smtp_port         = 1; // nothing listens; the drain fails temporarily
+	cfg.from_address      = "site@example.org";
+	cfg.contact_notify_to = "team@example.org";
+
+	mail::service service{cfg, ":memory:", "https://northtownrobotics.com"};
+
+	mail::message m;
+	m.to      = "member@example.org";
+	m.subject = "Confirm your email address";
+	m.body    = "Follow this link.";
+	m.kind    = mail::message_kind::immediate;
+
+	service.send_now(m);
+
+	CHECK(service.wake_requested_for_test());
+}
+
+TEST_CASE("an unconfigured service ignores send_now without throwing")
+{
+	// Same rule as everything else in this class: with no SMTP host there is
+	// no thread, no database, and nothing for a caller to guard against.
+	mail::config  cfg; // no smtp_host
+	mail::service service{cfg, "/nonexistent-directory-for-mail-test/mail.db",
+	                      "https://northtownrobotics.com"};
+
+	mail::message m;
+	m.to      = "member@example.org";
+	m.subject = "Confirm your email address";
+	m.body    = "Follow this link.";
+	m.kind    = mail::message_kind::immediate;
+
+	CHECK_NOTHROW(service.send_now(m));
+	CHECK_FALSE(service.wake_requested_for_test());
+}
