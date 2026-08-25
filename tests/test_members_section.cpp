@@ -1934,6 +1934,15 @@ TEST_CASE("every offered time is on the quarter hour")
 	// Exactly one "off" plus the whole day on the quarter hour: a shorter
 	// list would silently drop hours a member could otherwise have picked.
 	REQUIRE(offered.size() == static_cast<std::size_t>(((24 * 60) / 15) + 1));
+
+	// minutes_of_option_text() answers -1 for BOTH "Don't email me" and any
+	// option text it cannot parse, so the loop below would skip an
+	// unparseable option rather than fail on it — a change from "HH:mm" to
+	// "H:mm" would leave every hour before ten reading as -1 and this case
+	// still green. Pinning that there is exactly one -1, and that it is the
+	// first option, is what makes the skip below safe: everything the loop
+	// skips is the off option and nothing else.
+	CHECK(std::count(offered.begin(), offered.end(), -1) == 1);
 	CHECK(offered.front() == -1);
 	for(const auto minutes: offered)
 	{
