@@ -57,6 +57,7 @@ changes. That is a supported way to run, not a degraded one.
     NORTHTOWN_SMTP_USER         (optional; enables PLAIN auth when set)
     NORTHTOWN_SMTP_PASSWORD
     NORTHTOWN_SMTP_FROM         the address mail comes from
+    NORTHTOWN_SMTP_ENCRYPTION   starttls (default), tls, or none
     NORTHTOWN_CONTACT_NOTIFY_TO the team address contact digests go to
     NORTHTOWN_CONTACT_DIGEST_AT 07:30 (default), 24-hour local time
     NORTHTOWN_DIGEST_TZ         America/Chicago (default)
@@ -64,6 +65,13 @@ changes. That is a supported way to run, not a degraded one.
 
 Credentials go in the environment rather than `wt_config.xml`, because the
 Dockerfile bakes that file into the image — see `docs/known-issues.md`.
+
+`NORTHTOWN_SMTP_ENCRYPTION` picks the transport encryption Wt's mail client
+uses to talk to the server: `starttls` (the default, and what a real
+provider on port 587 expects), `tls` for an implicit-TLS provider on port
+465, or `none` for a plain local relay. An unrecognised value falls back to
+`starttls` rather than downgrading to `none` — a typo in this setting must
+never cost security, only convenience.
 
 **Contact submissions are digested, not forwarded.** One message a day lists
 how many arrived and who from, and links to `/admin/inbox`. It never carries

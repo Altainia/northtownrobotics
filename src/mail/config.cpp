@@ -70,6 +70,7 @@ namespace mail
 			}
 		}
 
+		c.smtp_encryption   = or_default(read, "NORTHTOWN_SMTP_ENCRYPTION", c.smtp_encryption);
 		c.contact_digest_at = or_default(read, "NORTHTOWN_CONTACT_DIGEST_AT", c.contact_digest_at);
 		c.digest_default_at = or_default(read, "NORTHTOWN_DIGEST_DEFAULT_AT", c.digest_default_at);
 		c.digest_timezone   = or_default(read, "NORTHTOWN_DIGEST_TZ", c.digest_timezone);

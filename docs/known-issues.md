@@ -1282,6 +1282,18 @@ address therefore takes five ticks to give up on rather than one.
 Otherwise a quiet week leaves the recipient permanently due and every tick
 rebuilds an empty digest.
 
+**An unrecognised `NORTHTOWN_SMTP_ENCRYPTION` value falls back to the secure
+default (`starttls`), not to `none`.** The three other config strings this
+module reads (`contact_digest_at`, `digest_default_at`, `digest_timezone`)
+all fall back to a sensible default on a typo, and none of those typos costs
+anything but a slightly wrong schedule. Encryption is different: falling
+back to `none` on a typo would silently send credentials and message bodies
+in the clear, which is strictly worse than refusing to start — and worse in
+a way an operator watching for a startup failure would never see. Falling
+back to `starttls` instead means the worst a typo costs is a connection
+that fails loudly (against a server that genuinely does not support
+STARTTLS) rather than one that "succeeds" insecurely.
+
 **`local_now()` falls back to UTC on an unknown timezone** rather than
 throwing, because throwing would take the sending loop down over a
 configuration typo. A digest arriving some hours off is visible and

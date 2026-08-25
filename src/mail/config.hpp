@@ -19,6 +19,12 @@ namespace mail
 		std::string smtp_password;
 		std::string from_address;
 
+		// "starttls" (default), "tls", or "none" — case-insensitive. Read
+		// here as a plain string, not mapped to Wt's enum, so this header
+		// never needs a Wt Mail include; see smtp_transport.hpp's
+		// encryption_from() for the mapping and its fallback rule.
+		std::string smtp_encryption{"starttls"};
+
 		// The team address contact digests go to. Part A sends to this and to
 		// nothing else — no member data is involved anywhere in this part.
 		std::string contact_notify_to;

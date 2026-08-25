@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Mail/Client.h>
+
 #include <string>
 
 #include "mail/config.hpp"
@@ -28,6 +30,29 @@ namespace
 		return m;
 	}
 } // namespace
+
+TEST_CASE("encryption_from maps the three recognised names, case-insensitively")
+{
+	CHECK(mail::encryption_from("starttls") == Wt::Mail::TransportEncryption::StartTLS);
+	CHECK(mail::encryption_from("StartTLS") == Wt::Mail::TransportEncryption::StartTLS);
+	CHECK(mail::encryption_from("STARTTLS") == Wt::Mail::TransportEncryption::StartTLS);
+
+	CHECK(mail::encryption_from("tls") == Wt::Mail::TransportEncryption::TLS);
+	CHECK(mail::encryption_from("TLS") == Wt::Mail::TransportEncryption::TLS);
+
+	CHECK(mail::encryption_from("none") == Wt::Mail::TransportEncryption::None);
+	CHECK(mail::encryption_from("None") == Wt::Mail::TransportEncryption::None);
+}
+
+TEST_CASE("encryption_from falls back to starttls, never to none, on an unrecognised value")
+{
+	// The one failure mode that must cost security rather than function: a
+	// typo ("STARTTSL", an empty string from some future misconfiguration)
+	// must never silently downgrade to an unencrypted connection.
+	CHECK(mail::encryption_from("") == Wt::Mail::TransportEncryption::StartTLS);
+	CHECK(mail::encryption_from("ssl") == Wt::Mail::TransportEncryption::StartTLS);
+	CHECK(mail::encryption_from("STARTTSL") == Wt::Mail::TransportEncryption::StartTLS);
+}
 
 TEST_CASE("an unreachable server is a TEMPORARY failure, not a permanent one")
 {

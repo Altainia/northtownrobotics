@@ -5,11 +5,41 @@
 #include <Wt/Mail/Message.h>
 #include <Wt/WString.h>
 
+#include <algorithm>
+#include <cctype>
 #include <exception>
+#include <iostream>
 #include <utility>
 
 namespace mail
 {
+	Wt::Mail::TransportEncryption encryption_from(const std::string& name)
+	{
+		std::string lower = name;
+		std::transform(lower.begin(), lower.end(), lower.begin(),
+		                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+		if(lower == "starttls")
+		{
+			return Wt::Mail::TransportEncryption::StartTLS;
+		}
+		if(lower == "tls")
+		{
+			return Wt::Mail::TransportEncryption::TLS;
+		}
+		if(lower == "none")
+		{
+			return Wt::Mail::TransportEncryption::None;
+		}
+
+		// Fall back to the secure default rather than to None. A typo here
+		// must cost nothing but convenience — never quietly send credentials
+		// or a message in the clear.
+		std::cerr << "mail: unrecognised NORTHTOWN_SMTP_ENCRYPTION value \"" << name
+		          << "\"; falling back to starttls\n";
+		return Wt::Mail::TransportEncryption::StartTLS;
+	}
+
 	smtp_transport::smtp_transport(config cfg): m_config{std::move(cfg)} {}
 
 	send_result smtp_transport::send(const message& m)
@@ -34,7 +64,7 @@ namespace mail
 				client.enableAuthentication(m_config.smtp_user, m_config.smtp_password,
 				                             Wt::Mail::AuthenticationMethod::Plain);
 			}
-			client.setTransportEncryption(Wt::Mail::TransportEncryption::StartTLS);
+			client.setTransportEncryption(encryption_from(m_config.smtp_encryption));
 
 			if(!client.connect(m_config.smtp_host, m_config.smtp_port))
 			{

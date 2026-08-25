@@ -40,6 +40,21 @@ TEST_CASE("a host alone is enough to be configured, and the port defaults")
 	CHECK(cfg.smtp_port == 587);
 }
 
+TEST_CASE("transport encryption defaults to starttls, and is read when supplied")
+{
+	// Finding 1: the transport used to hard-code StartTLS with no
+	// configuration path at all, which fails against an implicit-TLS
+	// provider (port 465) and against any server that does not advertise
+	// STARTTLS support — mailpit, the deployment script's SMTP sink, among
+	// them.
+	const auto defaults = mail::config_from(env_from({{"NORTHTOWN_SMTP_HOST", "h"}}));
+	CHECK(defaults.smtp_encryption == "starttls");
+
+	const auto supplied = mail::config_from(
+	  env_from({{"NORTHTOWN_SMTP_HOST", "h"}, {"NORTHTOWN_SMTP_ENCRYPTION", "none"}}));
+	CHECK(supplied.smtp_encryption == "none");
+}
+
 TEST_CASE("digest times default, and are read when supplied")
 {
 	const auto defaults = mail::config_from(env_from({{"NORTHTOWN_SMTP_HOST", "h"}}));
