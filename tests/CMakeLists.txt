@@ -1292,3 +1292,13 @@ add_executable(test_mail_scheduler test_mail_scheduler.cpp
 target_include_directories(test_mail_scheduler PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_scheduler PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_mail_scheduler)
+
+# test_contact_digest — what the digest says and, more importantly, what it
+# does not: counts, names and a link, never a submission's body or address.
+# A stored submission is person-identifying data the team chose to keep in
+# one place, and mail spreads it to every inbox that address forwards to.
+add_executable(test_contact_digest test_contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp)
+target_include_directories(test_contact_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_contact_digest PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_contact_digest)
