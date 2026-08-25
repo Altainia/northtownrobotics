@@ -1443,6 +1443,16 @@ target_include_directories(test_contact_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_digest PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_contact_digest)
 
+# test_task_digest — what the task digest says and, more importantly, what it
+# does not: a title, an actor's name, what happened and a link, never a
+# comment's thread content, which stays behind the members gate.
+add_executable(test_task_digest test_task_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp)
+target_include_directories(test_task_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_digest PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_task_digest)
+
 # test_smtp_transport — the two things testable without a server: an
 # unreachable host is TEMPORARY (abandoning it would lose a password reset
 # because SMTP restarted), and send() never throws, because it runs on the

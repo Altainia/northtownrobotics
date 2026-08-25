@@ -1,0 +1,112 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <Wt/WDate.h>
+#include <Wt/WTime.h>
+
+#include <string>
+#include <vector>
+
+#include "mail/task_digest.hpp"
+
+namespace
+{
+	mail::digest_item item(const std::string& title, const std::string& actor, const std::string& kind,
+	                       int hour_utc)
+	{
+		mail::digest_item d;
+		d.task_id     = 7;
+		d.task_title  = title;
+		d.actor_name  = actor;
+		d.kind        = kind;
+		d.occurred_at = Wt::WDateTime{Wt::WDate{2026, 8, 25}, Wt::WTime{hour_utc, 0}};
+		return d;
+	}
+
+	std::vector<mail::digest_item> many(int count)
+	{
+		std::vector<mail::digest_item> items;
+		for(int i = 0; i < count; ++i)
+		{
+			items.push_back(item("Task " + std::to_string(i), "Ada", "commented", 12));
+		}
+		return items;
+	}
+} // namespace
+
+TEST_CASE("nothing to report composes no message at all")
+{
+	// Not an empty message, and not "nothing happened today" — a digest that
+	// arrives every morning saying nothing is how a sender gets filtered to
+	// trash. This is the same rule compose_contact_digest follows.
+	CHECK_FALSE(mail::compose_task_digest({}, "ada@example.org",
+	                                       "https://northtownrobotics.com", "America/Chicago")
+	              .has_value());
+}
+
+TEST_CASE("a digest names the task, the actor and what happened")
+{
+	const auto m = mail::compose_task_digest({item("Rebuild the intake", "Ada", "commented", 12)},
+	                                          "ada@example.org", "https://northtownrobotics.com",
+	                                          "America/Chicago");
+	REQUIRE(m.has_value());
+	CHECK(m->to == "ada@example.org");
+	CHECK(m->body.find("Rebuild the intake") != std::string::npos);
+	CHECK(m->body.find("Ada") != std::string::npos);
+	CHECK(m->body.find("commented") != std::string::npos);
+}
+
+TEST_CASE("every entry links back to its task rather than reproducing it")
+{
+	const auto m = mail::compose_task_digest({item("Rebuild the intake", "Ada", "commented", 12)},
+	                                          "ada@example.org", "https://northtownrobotics.com",
+	                                          "America/Chicago");
+	REQUIRE(m.has_value());
+	CHECK(m->body.find("https://northtownrobotics.com/tasks/7") != std::string::npos);
+}
+
+TEST_CASE("times are shown in the display zone, not UTC")
+{
+	// 12:00 UTC is 07:00 in Chicago on this date. A digest printing UTC would
+	// name an hour nothing happened at.
+	const auto m = mail::compose_task_digest({item("Rebuild the intake", "Ada", "commented", 12)},
+	                                          "ada@example.org", "https://northtownrobotics.com",
+	                                          "America/Chicago");
+	REQUIRE(m.has_value());
+	CHECK(m->body.find("07:00") != std::string::npos);
+	CHECK(m->body.find("12:00") == std::string::npos);
+}
+
+TEST_CASE("at most ten entries are listed")
+{
+	const auto m = mail::compose_task_digest(many(14), "ada@example.org",
+	                                          "https://northtownrobotics.com", "America/Chicago");
+	REQUIRE(m.has_value());
+	CHECK(m->body.find("Task 9") != std::string::npos);
+	CHECK(m->body.find("Task 10") == std::string::npos);
+}
+
+TEST_CASE("a truncated digest says how many it left out")
+{
+	const auto m = mail::compose_task_digest(many(14), "ada@example.org",
+	                                          "https://northtownrobotics.com", "America/Chicago");
+	REQUIRE(m.has_value());
+	CHECK(m->body.find("and 4 more") != std::string::npos);
+}
+
+TEST_CASE("exactly ten entries are not truncated")
+{
+	// The off-by-one that would say "and 0 more".
+	const auto m = mail::compose_task_digest(many(10), "ada@example.org",
+	                                          "https://northtownrobotics.com", "America/Chicago");
+	REQUIRE(m.has_value());
+	CHECK(m->body.find("more") == std::string::npos);
+}
+
+TEST_CASE("the subject says how much there is without naming any of it")
+{
+	const auto m = mail::compose_task_digest(many(3), "ada@example.org",
+	                                          "https://northtownrobotics.com", "America/Chicago");
+	REQUIRE(m.has_value());
+	CHECK(m->subject.find("3") != std::string::npos);
+	CHECK(m->subject.find("Task 0") == std::string::npos);
+}

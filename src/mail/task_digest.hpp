@@ -1,0 +1,51 @@
+#pragma once
+
+#include <Wt/WDateTime.h>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "mail/message.hpp"
+
+namespace mail
+{
+	// At most this many entries are listed; the rest become "and N more".
+	// Ten fits a phone screen without scrolling, which is what makes the mail
+	// readable as a summary rather than a wall. The spec left the number to
+	// implementation.
+	inline constexpr std::size_t digest_entry_cap = 10;
+
+	// One thing that happened, already resolved to what the mail needs to
+	// print.
+	//
+	// Deliberately NOT tasks::notification_entry, which this could otherwise
+	// have taken the way compose_contact_digest takes a contact type: that
+	// struct carries actor_id but no name, so this function would need an id
+	// resolver it has no business holding, and mail/ would gain a dependency
+	// on tasks/. The adapter that resolves ids lives at the wiring site.
+	struct digest_item
+	{
+		long long     task_id{0};
+		std::string   task_title;
+		std::string   actor_name;
+		// "commented" | "mentioned" | a task_event type ("edited", "moved", …)
+		std::string   kind;
+		Wt::WDateTime occurred_at; // UTC, converted on print
+	};
+
+	// nullopt when there is nothing to report. A digest that arrives every
+	// morning saying "nothing happened" is the fastest way to teach someone
+	// to filter this sender to trash.
+	//
+	// Carries a title, an actor's name, what happened and a link — never a
+	// comment's text. The thread is behind the members gate; mail is not.
+	//
+	// `display_zone` is an IANA zone name: each occurred_at (stored UTC) goes
+	// through mail::to_local before printing, so a Chicago team reads Chicago
+	// times.
+	std::optional<message> compose_task_digest(const std::vector<digest_item>& items,
+	                                            const std::string&              to,
+	                                            const std::string&              site_url,
+	                                            const std::string&              display_zone);
+} // namespace mail
