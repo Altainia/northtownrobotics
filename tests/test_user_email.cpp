@@ -1,0 +1,195 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <string>
+
+#include "auth/role.hpp"
+#include "auth/user_db.hpp"
+
+namespace
+{
+	long long make_member(auth::user_db& db, const std::string& username)
+	{
+		const auto created = db.create_user(username, username, auth::role::student, 0);
+		REQUIRE(created.has_value());
+		return created->user_id;
+	}
+} // namespace
+
+TEST_CASE("an account starts with no email and is not verified")
+{
+	// The default, and the state most accounts will stay in forever. Nothing
+	// prompts for an address.
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+
+	const auto state = db.email_for(id);
+	CHECK(state.address.empty());
+	CHECK_FALSE(state.verified);
+	CHECK_FALSE(db.verified_email(id).has_value());
+}
+
+TEST_CASE("setting an address stores it UNVERIFIED")
+{
+	// The security boundary. An address nobody has proved they hold must be
+	// invisible to every sender — a claim link is a complete account takeover.
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+
+	CHECK(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+
+	const auto state = db.email_for(id);
+	CHECK(state.address == "ada@example.org");
+	CHECK_FALSE(state.verified);
+	// The whole point: present but unverified reads as absent to a sender.
+	CHECK_FALSE(db.verified_email(id).has_value());
+}
+
+TEST_CASE("redeeming a verification token verifies the address, once")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+
+	const auto token = db.mint_verification_token(id);
+	REQUIRE(token.has_value());
+
+	CHECK(db.redeem_verification(*token));
+
+	CHECK(db.email_for(id).verified);
+	REQUIRE(db.verified_email(id).has_value());
+	CHECK(*db.verified_email(id) == "ada@example.org");
+
+	// Single use, exactly as a claim token is: a link that keeps working is a
+	// link that keeps being a way in.
+	CHECK_FALSE(db.redeem_verification(*token));
+}
+
+TEST_CASE("an unknown or malformed verification token is refused")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+
+	CHECK_FALSE(db.redeem_verification("not-a-real-token"));
+	CHECK_FALSE(db.redeem_verification(""));
+	CHECK_FALSE(db.email_for(id).verified);
+}
+
+TEST_CASE("changing the address un-verifies it and kills outstanding tokens")
+{
+	// Otherwise someone could verify an address they control, change it to
+	// somebody else's, and keep the verified flag — which is a way to have the
+	// site mail a takeover link to an address its owner never proved.
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+
+	const auto token = db.mint_verification_token(id);
+	REQUIRE(token.has_value());
+	REQUIRE(db.redeem_verification(*token));
+	REQUIRE(db.email_for(id).verified);
+
+	CHECK(db.set_email(id, "someone-else@example.org", id) == auth::email_error::none);
+
+	CHECK(db.email_for(id).address == "someone-else@example.org");
+	CHECK_FALSE(db.email_for(id).verified);
+	CHECK_FALSE(db.verified_email(id).has_value());
+}
+
+TEST_CASE("an outstanding token does not survive an address change")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+
+	const auto token = db.mint_verification_token(id);
+	REQUIRE(token.has_value());
+
+	// The address moves before the first link is followed.
+	REQUIRE(db.set_email(id, "moved@example.org", id) == auth::email_error::none);
+
+	// The old link must not verify the NEW address.
+	CHECK_FALSE(db.redeem_verification(*token));
+	CHECK_FALSE(db.email_for(id).verified);
+}
+
+TEST_CASE("removing the address clears it and its verification")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	const auto token = db.mint_verification_token(id);
+	REQUIRE(token.has_value());
+	REQUIRE(db.redeem_verification(*token));
+
+	CHECK(db.remove_email(id, id) == auth::email_error::none);
+
+	CHECK(db.email_for(id).address.empty());
+	CHECK_FALSE(db.email_for(id).verified);
+	CHECK_FALSE(db.verified_email(id).has_value());
+}
+
+TEST_CASE("an address with no @ is refused, and nothing is stored")
+{
+	// Deliberately the shallowest possible check. A regex that tries to decide
+	// what a valid address looks like refuses real ones; the actual proof that
+	// an address works is that its owner followed the link sent to it.
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+
+	CHECK(db.set_email(id, "not-an-address", id) == auth::email_error::invalid_address);
+	CHECK(db.set_email(id, "", id) == auth::email_error::invalid_address);
+	CHECK(db.email_for(id).address.empty());
+}
+
+TEST_CASE("only the account holder or a manager may change an address")
+{
+	auth::user_db db{":memory:"};
+	const auto    ada   = make_member(db, "ada");
+	const auto    grace = make_member(db, "grace");
+
+	// A member editing somebody else's account.
+	CHECK(db.set_email(ada, "hijack@example.org", grace) == auth::email_error::not_permitted);
+	CHECK(db.email_for(ada).address.empty());
+}
+
+TEST_CASE("two accounts may hold the same address")
+{
+	// No uniqueness constraint, deliberately. Reset looks up by USERNAME, so
+	// uniqueness buys nothing — and enforcing it would disclose that some
+	// other account already uses that address.
+	auth::user_db db{":memory:"};
+	const auto    ada   = make_member(db, "ada");
+	const auto    grace = make_member(db, "grace");
+
+	CHECK(db.set_email(ada, "shared@example.org", ada) == auth::email_error::none);
+	CHECK(db.set_email(grace, "shared@example.org", grace) == auth::email_error::none);
+
+	CHECK(db.email_for(ada).address == "shared@example.org");
+	CHECK(db.email_for(grace).address == "shared@example.org");
+}
+
+TEST_CASE("setting, verifying and removing an address are all recorded in the audit")
+{
+	// Same rule every other account change follows: an admin reading the
+	// history must be able to see that an address was attached, proved, or
+	// taken off.
+	auth::user_db db{":memory:"};
+	const auto    id = make_member(db, "ada");
+
+	REQUIRE(db.set_email(id, "ada@example.org", id) == auth::email_error::none);
+	const auto token = db.mint_verification_token(id);
+	REQUIRE(token.has_value());
+	REQUIRE(db.redeem_verification(*token));
+	REQUIRE(db.remove_email(id, id) == auth::email_error::none);
+
+	const auto events = db.events_for(id);
+	const auto has = [&events](const std::string& type) {
+		return std::any_of(events.begin(), events.end(),
+		                   [&type](const auto& e) { return e.event_type == type; });
+	};
+	CHECK(has("email_set"));
+	CHECK(has("email_verified"));
+	CHECK(has("email_removed"));
+}

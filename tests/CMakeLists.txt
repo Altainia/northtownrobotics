@@ -1369,3 +1369,18 @@ target_include_directories(test_auth_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_auth_migration PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_auth_migration)
+
+# test_user_email — the optional account address: stored unverified, proved
+# once by a single-use token, un-verified again by any change, and invisible
+# to senders until proved. verified_email() is the function every sender
+# asks, and "present but unverified reads as absent" is the assertion that
+# matters most in this file.
+add_executable(test_user_email test_user_email.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_user_email PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_user_email PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_user_email)

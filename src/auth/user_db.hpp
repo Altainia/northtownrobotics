@@ -29,6 +29,33 @@ namespace auth
 	// handed over and forgotten does not stay live for a season.
 	inline constexpr int claim_lifetime_days = 7;
 
+	// Same reasoning as claim_lifetime_days: long enough to get to a
+	// computer and check mail, short enough that a forgotten link does not
+	// stay live for a season.
+	inline constexpr int verification_lifetime_days = 7;
+
+	// Why a change to an address failed. Distinct from admin_error because
+	// these are a member's own actions on their own account, not an
+	// administrator's on someone else's.
+	enum class email_error
+	{
+		none,
+		not_found,
+		// The actor is neither the account holder nor a manage_users holder.
+		not_permitted,
+		// The address does not contain an '@'. Deliberately the shallowest
+		// possible check: a regex that decides what a valid address looks
+		// like refuses real ones, and the actual proof is that its owner
+		// follows the link.
+		invalid_address,
+	};
+
+	struct email_state
+	{
+		std::string address;
+		bool        verified{false};
+	};
+
 	enum class claim_error
 	{
 		none,
@@ -221,6 +248,32 @@ namespace auth
 		// enabling removal means editing this body and implementing
 		// unset_password, not hunting for a suppressed condition in a widget.
 		bool can_remove_credential(long long user_id);
+
+		// ── Email ─────────────────────────────────────────────────────────────
+		// An address is optional and never prompted for. Setting one always
+		// leaves it UNVERIFIED, and clears any outstanding verification token
+		// — otherwise a link minted for the previous address would verify the
+		// new one.
+		email_error set_email(long long user_id, const std::string& address, long long actor_id);
+		email_error remove_email(long long user_id, long long actor_id);
+
+		// What the member's own screen shows: the address as typed, and
+		// whether it has been proved.
+		email_state email_for(long long user_id);
+
+		// What a SENDER asks. Empty unless an address is present AND verified:
+		// unverified and absent are the same answer, because a claim link is a
+		// complete account takeover and mailing one to an unproved address
+		// hands the account over.
+		std::optional<std::string> verified_email(long long user_id);
+
+		// The raw token, returned once and never stored — only its SHA-256 is.
+		// Mirrors mint_claim_token exactly.
+		std::expected<std::string, email_error> mint_verification_token(long long user_id);
+
+		// True when the token was current and its address still matches the
+		// one on the account. Single use: the row is removed on success.
+		bool redeem_verification(const std::string& raw_token);
 
 		// ── Sign-in ───────────────────────────────────────────────────────────
 		// Fills `out` and returns true on success. On failure `out` is left

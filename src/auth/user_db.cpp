@@ -624,6 +624,195 @@ namespace auth
 		return false;
 	}
 
+	namespace
+	{
+		// The shallowest check that is still worth making. Anything more
+		// clever refuses addresses that work; the real proof of an address is
+		// that somebody reads mail sent to it.
+		bool looks_like_an_address(const std::string& value)
+		{
+			const auto at = value.find('@');
+			return at != std::string::npos && at > 0 && at + 1 < value.size();
+		}
+	} // namespace
+
+	email_error user_db::set_email(long long user_id, const std::string& address, long long actor_id)
+	{
+		if(!looks_like_an_address(address))
+		{
+			return email_error::invalid_address;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return email_error::not_found;
+		}
+		// The holder themselves, or somebody who administers accounts.
+		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		{
+			return email_error::not_permitted;
+		}
+
+		user.modify()->email = address;
+		// ALWAYS unverified, even if the address is unchanged. Re-typing the
+		// same address is not proof of anything, and treating it as a no-op
+		// would leave a verified flag attached to a value the caller believes
+		// they just re-entered.
+		user.modify()->email_verified_at = Wt::WDateTime{};
+
+		// Any outstanding link is for the previous address. Leaving it alive
+		// would let it verify the new one.
+		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		record_event_locked(actor_id, user_id, "email_set");
+
+		t.commit();
+		return email_error::none;
+	}
+
+	email_error user_db::remove_email(long long user_id, long long actor_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return email_error::not_found;
+		}
+		if(actor_id != user_id && !actor_is_permitted_locked(actor_id))
+		{
+			return email_error::not_permitted;
+		}
+
+		user.modify()->email             = "";
+		user.modify()->email_verified_at = Wt::WDateTime{};
+
+		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		record_event_locked(actor_id, user_id, "email_removed");
+
+		t.commit();
+		return email_error::none;
+	}
+
+	email_state user_db::email_for(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto                 user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+
+		email_state state;
+		if(user)
+		{
+			state.address  = user->email;
+			state.verified = !user->email.empty() && user->email_verified_at.isValid();
+		}
+		t.commit();
+		return state;
+	}
+
+	std::optional<std::string> user_db::verified_email(long long user_id)
+	{
+		const auto state = email_for(user_id);
+		if(!state.verified)
+		{
+			return std::nullopt;
+		}
+		return state.address;
+	}
+
+	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return std::unexpected{email_error::not_found};
+		}
+		if(user->email.empty())
+		{
+			return std::unexpected{email_error::invalid_address};
+		}
+
+		// One live verification link per account, same as claim tokens: a
+		// re-requested link should invalidate the previous one rather than
+		// leave two working links outstanding.
+		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		const auto raw     = random_token_hex();
+		auto       token   = std::make_unique<verification_token_record>();
+		token->token_hash  = sha256_hex(raw);
+		token->user_id     = user_id;
+		// The address is captured HERE, so this link proves THIS address and
+		// not whatever the account holds when it is opened.
+		token->address     = user->email;
+		token->expires_at  = Wt::WDateTime::currentDateTime().addDays(verification_lifetime_days);
+		m_dbo.add(std::move(token));
+
+		t.commit();
+		return raw;
+	}
+
+	bool user_db::redeem_verification(const std::string& raw_token)
+	{
+		if(raw_token.empty())
+		{
+			return false;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto row = m_dbo.find<verification_token_record>()
+		             .where("token_hash = ?")
+		             .bind(sha256_hex(raw_token))
+		             .resultValue();
+		if(!row)
+		{
+			return false;
+		}
+		if(row->expires_at < Wt::WDateTime::currentDateTime())
+		{
+			return false;
+		}
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+		if(!user)
+		{
+			return false;
+		}
+		// The address must still be the one this link was minted for. If it
+		// changed, set_email already deleted this row — this is the second
+		// guard, for the case where two links raced.
+		if(user->email != row->address)
+		{
+			return false;
+		}
+
+		user.modify()->email_verified_at = Wt::WDateTime::currentDateTime();
+
+		// Copy what the audit call needs into locals BEFORE removing the row:
+		// row.remove() invalidates the Dbo::ptr, and reading row->user_id
+		// after removal is reading a removed row.
+		const long long removed_user_id = row->user_id;
+		row.remove();
+		record_event_locked(removed_user_id, removed_user_id, "email_verified");
+
+		t.commit();
+		return true;
+	}
+
 	bool user_db::fill_session_locked(long long user_id, session_data& out)
 	{
 		const auto entry = entry_from_id_locked(user_id);
