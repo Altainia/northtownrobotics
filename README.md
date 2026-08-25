@@ -20,6 +20,19 @@ over from GoDaddy, not before. See [Where this is going](#where-this-is-going).
       -v /srv/northtown/media:/app/media \
       northtown
 
+The container does not run as root. It takes the uid and gid from whoever owns the directory
+mounted at `/app/data` and drops to them before the app starts, so `northtown.db`, the media
+manifest, uploaded images and task attachments all come back on the host owned by that account
+rather than by root — which matters because `media/` is a directory you also provision and edit
+by hand. Nothing needs setting up for this: the command above is already correct. Pass
+`--user` yourself if you want a specific uid and the container will step aside.
+
+Two consequences worth knowing. A directory that already has content in it is never chowned —
+if the uid cannot write it, the container refuses to start and prints the `chown` to run,
+rather than booting and failing later on a save that does not save. And a **pre-existing
+deployment whose files are already root-owned** needs a one-time `chown -R` to the account that
+should own them; the container will tell you if you forget.
+
 The container seeds `<data>/content` from the image on first boot and never touches it again,
 so the operator's own edits (made through `/admin`, exported with `--export-content`) are
 safe across restarts. Create the first account against the same volumes:

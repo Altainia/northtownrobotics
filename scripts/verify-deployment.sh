@@ -29,12 +29,26 @@ pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 cleanup() {
-	docker rm -f "$APP" "$PROXY" ntr-verify-smtp >/dev/null 2>&1 || true
+	docker rm -f "$APP" "$PROXY" ntr-verify-smtp ntr-verify-asuser ntr-verify-locked >/dev/null 2>&1 || true
+	# The locked fixture is chmod 555 while its check runs; if the script dies
+	# in that window, rm -rf below cannot descend into it.
+	chmod 755 "$WORK/locked" 2>/dev/null || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
-	# The container runs as root, so the volumes it wrote are root-owned and
-	# this script cannot remove them directly — see docs/known-issues.md.
-	docker run --rm -v "$WORK":/w --entrypoint sh "$IMAGE" -c 'rm -rf /w/*' >/dev/null 2>&1 || true
-	rmdir "$WORK" >/dev/null 2>&1 || true
+	# A plain rm, deliberately. This used to need a throwaway root container
+	# because the app ran as root and everything it wrote was uid 0. Now that
+	# it drops privilege, the scratch tree belongs to whoever ran this script
+	# — and a failure here means something is writing as root again, which is
+	# worth hearing about rather than papering over.
+	# The --user 12345 fixture leaves files owned by 12345 on purpose, so it
+	# gets swept by a privileged throwaway first. Without this, the plain rm
+	# below fails on it and reports a root-writer that does not exist.
+	[ -d "$WORK/asuser" ] && docker run --rm -v "$WORK/asuser":/w --entrypoint sh "$IMAGE" \
+		-c 'rm -rf /w/*' >/dev/null 2>&1 || true
+	if ! rm -rf "$WORK" 2>/dev/null; then
+		echo "cleanup: could not remove $WORK — something in the stack wrote files as root" >&2
+		docker run --rm -v "$WORK":/w --entrypoint sh "$IMAGE" -c 'rm -rf /w/*' >/dev/null 2>&1 || true
+		rmdir "$WORK" >/dev/null 2>&1 || true
+	fi
 }
 trap cleanup EXIT
 
@@ -85,6 +99,68 @@ echo "==> the site serves"
 [ "$(code /wt-resources/themes/default/wt.css)" = 200 ] \
 	&& pass "Wt's own resources are 200" || fail "Wt's resources 404 — /app/resources/wt-resources is missing"
 
+echo "==> the container does not run as root"
+# The app writes northtown.db, the media manifest, uploaded images and task
+# attachments straight onto bind mounts. Running as root means every one of
+# those lands on the host owned by uid 0 — a coach who provisions media/ by
+# hand then needs sudo to touch their own photograph store, and this script
+# needed a throwaway root container just to delete its own scratch directory.
+# The owner of /proc/1 is the uid of the container's main process; `docker
+# exec` would report the image's default user instead, which is not the
+# question.
+app_uid() { docker exec "$APP" stat -c %u /proc/1 2>/dev/null; }
+[ "$(app_uid)" != 0 ] && pass "the app process is not uid 0 (it is $(app_uid))" \
+	|| fail "the app process is uid 0 — everything it writes lands on the host as root"
+# The point of deriving the uid from the mount rather than baking one in: a
+# file the app creates comes back owned by whoever owns the host directory.
+db_owner=$(stat -c %u "$WORK/data/northtown.db" 2>/dev/null || echo missing)
+[ "$db_owner" = "$(id -u)" ] && pass "northtown.db on the bind mount is owned by the invoking user" \
+	|| fail "northtown.db is owned by uid $db_owner, not $(id -u) — the uid was not taken from the mount"
+
+echo "==> an operator's own --user still wins"
+docker rm -f ntr-verify-asuser >/dev/null 2>&1 || true
+mkdir -p "$WORK/asuser"
+# World-writable on purpose: an operator who passes --user 12345 would have
+# made this directory writable by 12345. Without that the check tests the
+# fixture's permissions, not the entrypoint's behaviour.
+chmod 777 "$WORK/asuser"
+# `id -u`, not `stat %u /proc/self`: the /proc entry for a short-lived process
+# does not reliably report its uid, and asking through that proxy said 0 for a
+# container that `id` showed was 12345. The pid-1 check above still uses stat,
+# where it is the right tool — `docker exec` would report the image's default
+# user rather than the uid the main process is actually running as.
+asuser_out=$(timeout 60 docker run --rm --name ntr-verify-asuser --user 12345:12345 \
+	-v "$WORK/asuser":/app/data --entrypoint /app/docker-entrypoint.sh "$IMAGE" \
+	id -u 2>&1 | tail -1) || true
+[ "$asuser_out" = 12345 ] && pass "--user is respected, not overridden" \
+	|| fail "--user 12345 produced '$asuser_out' — the entrypoint overrode the operator's choice"
+
+echo "==> an unwritable media mount fails loudly, not silently"
+# A directory with content in it is the operator's own tree and must never be
+# chowned. If the app cannot write it, that has to be a startup failure that
+# names the path — not a site that boots and then cannot save a manifest.
+mkdir -p "$WORK/locked/img"
+touch "$WORK/locked/img/existing.png"
+chmod 555 "$WORK/locked"
+# timeout, and a bounded one: the whole point is that this container should
+# REFUSE TO START. An image that starts anyway runs the web server in the
+# foreground and never returns, so an unbounded run here hangs the script
+# rather than failing the check — which is exactly what the first version of
+# this check did, for fifty minutes.
+docker rm -f ntr-verify-locked >/dev/null 2>&1 || true
+locked_out=$(timeout 45 docker run --rm --name ntr-verify-locked \
+	-v "$WORK/data2":/app/data -v "$WORK/locked":/app/media \
+	"$IMAGE" 2>&1 </dev/null; echo "rc=$?")
+docker rm -f ntr-verify-locked >/dev/null 2>&1 || true
+chmod 755 "$WORK/locked"
+case "$locked_out" in
+	# 124 is timeout(1) killing a container that was still happily serving.
+	*rc=124*) fail "an unwritable media mount started anyway — the failure would surface later, as a save that does not save" ;;
+	*rc=0*)   fail "an unwritable media mount exited cleanly — it neither refused nor ran" ;;
+	*chown*)  pass "an unwritable media mount refuses to start and names the fix" ;;
+	*)        fail "an unwritable media mount failed without telling the operator to chown it: $locked_out" ;;
+esac
+
 echo "==> the media block (CUTOVER BLOCKER headers)"
 [ "$(hdr /asset/img/probe.png Content-Security-Policy)" = "$HARD" ] \
 	&& pass "/asset/img/* carries the hardened CSP" || fail "/asset/img/* CSP is not the hardened one"
@@ -128,9 +204,9 @@ sleep 3
 
 # The one throwaway image in this script with a real sqlite3 CLI: the app
 # image only links libsqlite3 (the app embeds Wt::Dbo), it does not carry the
-# sqlite3 binary. --user root because the app writes northtown.db as root
-# (the app container runs as root too — see cleanup() above), and this
-# image's own default user can read that file but not write it.
+# sqlite3 binary. --user root so this container can write northtown.db
+# whatever uid owns it: the app now writes it as the bind mount's owner, and
+# this image's own default user is neither that uid nor root.
 SQLITE_IMAGE=keinos/sqlite3
 sqlite_exec() {
 	docker run --rm --user root -v "$WORK/data":/data --entrypoint sqlite3 "$SQLITE_IMAGE" /data/northtown.db "$1"

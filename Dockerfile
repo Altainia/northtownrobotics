@@ -48,10 +48,20 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNORTHTOWN_BUILD_TESTS=OFF \
 
 FROM ubuntu:24.04
 
+# gosu drops privilege in the entrypoint. su/sudo are the wrong tools here:
+# both fork, so the app would not be pid 1 and would stop receiving the
+# signals docker sends it. gosu execs, keeping the app as pid 1.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libboost-thread1.83.0 libboost-program-options1.83.0 libboost-filesystem1.83.0 \
-      libssl3t64 libsqlite3-0 libcmark0.30.2 ca-certificates \
+      libssl3t64 libsqlite3-0 libcmark0.30.2 ca-certificates gosu \
     && rm -rf /var/lib/apt/lists/*
+
+# The fallback identity, used ONLY when the approot is owned by root — a
+# docker-managed volume rather than a bind mount. With a bind mount the
+# entrypoint takes the uid from the mount instead, so the files the app
+# writes come back owned by whoever owns the host directory. See
+# docker-entrypoint.sh for the whole reasoning.
+RUN groupadd -g 10001 northtown && useradd -u 10001 -g 10001 -M -s /usr/sbin/nologin northtown
 
 COPY --from=build /usr/local/lib/libwt*.so* /usr/local/lib/
 RUN ldconfig
@@ -78,6 +88,11 @@ COPY --from=build /usr/local/share/Wt/resources /app/resources/wt-resources
 
 # The media store is a mounted volume: it is never baked into the image and
 # never committed, because it holds student photographs.
+# No USER directive, deliberately. The entrypoint needs root for exactly two
+# things — reading the mount's ownership and chowning a freshly-created empty
+# volume — and then execs gosu to drop to an unprivileged uid before the app
+# starts. An operator who passes --user overrides all of that and the
+# entrypoint steps aside; see docker-entrypoint.sh.
 VOLUME ["/app/media", "/app/data"]
 
 EXPOSE 8080

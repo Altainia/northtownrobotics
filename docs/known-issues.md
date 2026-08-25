@@ -277,16 +277,42 @@ the exact failure the Dockerfile's own comment warned about. A restart re-seeds 
 database persists. `/contact`, `/schedule` and `/alumni` 404 correctly (they ship unpublished;
 the e2e suite publishes them in its own copy), as does `/tasks` for a signed-out visitor.
 
-**The image runs as root, so everything it writes into a bind-mounted volume is root-owned.**
-`northtown.db`, the seeded `content/`, and anything uploaded end up owned by uid 0 on the host,
-where the operator cannot back them up, edit them or delete them without `sudo` — which also
-means the hand-editing of the auth and task databases that this file documents elsewhere needs
-`sudo` too. Adding a `USER` needs a uid that matches the host's, so it is a deployment decision
-rather than a one-line fix, and it is deliberately left to whoever wires the host up.
+**The image no longer runs as root — CLOSED.** It used to, and everything it wrote into a
+bind-mounted volume came back owned by uid 0: `northtown.db`, the seeded `content/`, and every
+upload, none of which the operator could back up, edit or delete without `sudo`. That included
+the hand-editing of the auth and task databases this file documents elsewhere. The entry used
+to say a `USER` line needed a uid matching the host's and so was a deployment decision rather
+than a one-line fix. That was the right diagnosis and the wrong conclusion: the uid does not
+have to be *baked in*, it can be *read* — `docker-entrypoint.sh` stats the directory mounted at
+the approot and `gosu`es to its owner, so files come back owned by whoever owns the host
+directory and the README's plain `docker run` is correct with no operator setup at all.
+
+Three things about that are worth knowing before changing it:
+
+- **A non-empty directory is never chowned.** Only an empty one is claimed, on the reasoning
+  that an empty directory is a volume docker just created while a populated one is the
+  operator's own tree — and `media/` in particular is a photograph store a coach provisions
+  and edits by hand. If the target uid cannot write a populated mount, the container refuses
+  to start and prints the `chown` to run. Booting anyway would surface the problem much later
+  and much worse, as a manifest save that silently does not save.
+- **A root-owned approot is ambiguous** and is resolved by guessing, loudly. A fresh
+  docker-managed volume and a bind mount the operator created with `sudo` both `stat` as uid
+  0; the entrypoint treats it as the former, falls back to uid 10001, and says so in the log
+  rather than deciding it silently.
+- **An existing deployment is not migrated.** Files already owned by root stay that way and
+  the container will refuse to start until someone runs the `chown -R` it names. That is
+  deliberate — the alternative is a container that rewrites ownership across an operator's
+  existing tree on first boot.
+
+`gosu`, not `su` or `sudo`: both of those fork, which would leave the app off pid 1 and no
+longer receiving the signals docker sends it. `gosu` execs.
 
 **Nothing here tests the image automatically.** No CI builds it, and `ctest`/Playwright never
 start a container. `scripts/verify-deployment.sh` is the gate instead: it builds the image,
-stands it up behind a real Caddy using the real `Caddyfile`, and checks sixteen things. Run it
+stands it up behind a real Caddy using the real `Caddyfile`, and checks twenty-one things —
+including, since the privilege drop above, that the app process is not uid 0, that a file it
+writes on a bind mount comes back owned by the invoking user, that an operator's own `--user`
+is not overridden, and that an unwritable media mount refuses to start instead of booting. Run it
 by hand after touching either deployment file, `CMakeLists.txt`'s install/copy targets, or the
 base images.
 
