@@ -594,6 +594,64 @@ TEST_CASE("a recipient with nothing unread is sent nothing, and their watermark 
 	std::filesystem::remove(db_path);
 }
 
+TEST_CASE("a recipient who is empty at their time and busy later the same day is still mailed, once")
+{
+	// The sequence the rest of this file misses. due-then-empty and
+	// due-then-full are both covered above; this is empty-THEN-full, and it is
+	// the case where the two deliberate decisions in this feature compose:
+	// nothing is composed and NOTHING IS STAMPED at the member's chosen time
+	// (see "a recipient with nothing unread..."), and is_due goes on returning
+	// true for every tick once today's instant has passed. So the member stays
+	// due all day and is mailed at the first tick after something appears —
+	// which is why the chosen time is the EARLIEST a digest can arrive rather
+	// than the expected one (README, and docs/known-issues.md under "The task
+	// digest (Part D)").
+	//
+	// Exactly once is the other half: the send stamps the watermark, so the
+	// afternoon's remaining ticks must add nothing.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-empty-then-busy");
+	std::filesystem::remove(db_path);
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	// Midnight, so "their time" has passed on every tick of the test's day —
+	// the same device due_recipient() uses.
+	bool busy = false;
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([&busy] {
+		auto r  = due_recipient("ada@example.org");
+		r.items = busy ? std::vector<mail::digest_item>{some_item()} : std::vector<mail::digest_item>{};
+		return std::vector<mail::service::task_digest_recipient>{r};
+	});
+
+	// Their chosen time, caught up: no mail, and nothing stamped.
+	service.tick_now();
+	REQUIRE(queued_for(db_path, "ada@example.org").empty());
+	{
+		// CHECK, not REQUIRE: this is the mechanism, and the mail below is the
+		// consequence. Aborting here would hide whether the consequence
+		// actually follows.
+		mail::queue check{db_path.string()};
+		CHECK_FALSE(check.digest_watermark("task:ada@example.org").has_value());
+	}
+
+	// Later the same day, something lands. Without the unstamped watermark
+	// above this member would already read as "done for today" and this
+	// activity would never be mailed at all.
+	busy = true;
+	service.tick_now();
+	CHECK(queued_for(db_path, "ada@example.org").size() == 1);
+
+	// And still just the one, however many ticks are left in the day.
+	service.tick_now();
+	service.tick_now();
+	CHECK(queued_for(db_path, "ada@example.org").size() == 1);
+
+	std::filesystem::remove(db_path);
+}
+
 TEST_CASE("a second tick the same day sends the task digest nothing more")
 {
 	// The whole reason the watermark exists: the loop ticks every fifteen

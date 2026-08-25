@@ -277,9 +277,16 @@ what they did, and the task's title, followed by a link back to that task; **a
 comment's text is never in the mail**, because the thread lives behind the members
 gate and mail does not. At most ten entries are listed and the rest become "and N
 more", though the count in the subject line is the true total. Quarter hours are
-what is offered because the sending loop wakes every fifteen minutes, so the mail
-can be up to fifteen minutes late and a finer setting would promise a punctuality
-it cannot keep. The notification badge remains the real-time channel.
+what is offered because the sending loop wakes every fifteen minutes, and a finer
+setting would promise a punctuality it cannot keep.
+
+The time a member picks is the **earliest** their digest can arrive, not the
+expected one. The first tick at or after it sends only if something is unread
+right then; a member who is caught up at 07:00 is not mailed at 07:00, and stays
+due for the rest of the day, so their summary goes out on the first tick after
+something new appears — which may be that evening. That is deliberate: it is
+still at most one message a day, and the day's first activity is never held over
+until tomorrow. The notification badge remains the real-time channel.
 
 The Members admin list shows whether each account has **no address**, an
 address that is **not confirmed**, or a **confirmed** one — never the address

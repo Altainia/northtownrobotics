@@ -1543,12 +1543,25 @@ whose arithmetic is checked once rather than two whose interaction has to be che
 
 ### The task digest (Part D)
 
-**The digest is deliberately late, by up to fifteen minutes.** The sending loop wakes every
-`mail::tick_minutes` (15) and mails whoever has come due since the previous pass, so a member
-who chose 07:00 may receive it at 07:14. The quarter-hour choices the `/members` control offers
-exist because of that number and nothing else: offering 07:03 would promise a punctuality this
-design cannot honour. The in-app notification badge is the real-time channel — the digest never
-was one, and making it one would mean a mail per event.
+**The chosen time is the earliest a digest can arrive, not the expected one.** Two deliberate
+decisions compose here, and neither is visible from the other's file. `mail::is_due`
+(`src/mail/scheduler.cpp`) returns true for *every* tick once today's chosen instant has passed
+and the stored watermark predates it — it is a "has their time come today" test, not a
+"has this tick landed on their time" one. And the task half of `tick_now` deliberately does
+*not* stamp the watermark when there was nothing to compose (see "The watermark is not advanced
+when there was nothing to send", below). So a member who is caught up at 07:00 is not mailed at
+07:00: nothing is composed, nothing is stamped, and they stay due for the rest of the day. Their
+digest goes out on the first tick after something on a task they watch changes, which can be
+23:50. This is left as it is rather than "fixed" by stamping on an empty pass — that would treat
+the day's first activity as covered by a mail that never went out and hold it over to tomorrow.
+It is still at most one message a day, and nothing waits a full day to be reported.
+
+**The fifteen minutes is the other half of the imprecision.** The sending loop wakes every
+`mail::tick_minutes` (15), so even a member with something already unread at 07:00 is mailed on
+the first tick at or after it — up to 07:14. The quarter-hour choices the `/members` control
+offers exist because of that number and nothing else: offering 07:03 would promise a punctuality
+this design cannot honour. The in-app notification badge is the real-time channel — the digest
+never was one, and making it one would mean a mail per event.
 
 **A digest that was composed is not a digest that arrived.** The tick *enqueues* it and then
 drains the outbox in the same pass — the task half deliberately runs before
