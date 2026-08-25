@@ -209,20 +209,26 @@ namespace mail
 			return;
 		}
 
+		// Deliberately NOT m_queue, and NOT m_tick_mutex. tick_now() holds
+		// m_tick_mutex across the whole of sender::drain_once(), which can
+		// perform up to 25 blocking Wt::Mail::Client sends with no timeout —
+		// when the configured host is unreachable, that is minutes. This
+		// function runs on a request thread (a member pressing Save), and
+		// sharing m_tick_mutex here would make their page hang behind
+		// whatever the drain is doing, exactly the failure the queue-and-
+		// return design exists to prevent. A queue of its own — opened,
+		// written to, and destructed within this call — touches no state the
+		// drain holds a lock on, so it cannot be blocked by one in progress.
 		{
-			// Under the same mutex the loop waits on, for the reason stop()
-			// takes it: a flag stored outside it can be set between the loop's
-			// predicate check and its wait, and the notify then lands on a
-			// thread that is not yet waiting.
-			std::lock_guard<std::mutex> lock{m_tick_mutex};
-			if(!m_queue)
-			{
-				m_queue = std::make_unique<queue>(m_db_path);
-			}
-			m_queue->enqueue(m);
+			queue q{m_db_path};
+			q.enqueue(m);
 		}
 
 		{
+			// Under m_wake_mutex — the mutex the loop actually waits on, NOT
+			// m_tick_mutex above: a flag stored outside it can be set between
+			// the loop's predicate check and its wait, and the notify then
+			// lands on a thread that is not yet waiting.
 			std::lock_guard<std::mutex> lock{m_wake_mutex};
 			m_wake_requested = true;
 		}

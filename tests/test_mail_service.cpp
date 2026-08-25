@@ -2,12 +2,17 @@
 
 #include <Wt/WDateTime.h>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "contact/contact_db.hpp"
 #include "mail/config.hpp"
@@ -305,4 +310,112 @@ TEST_CASE("an unconfigured service ignores send_now without throwing")
 
 	CHECK_NOTHROW(service.send_now(m));
 	CHECK_FALSE(service.wake_requested_for_test());
+}
+
+TEST_CASE("send_now returns promptly even while the loop is mid-drain on a slow connect")
+{
+	// Finding C1: send_now() used to take m_tick_mutex, the SAME mutex
+	// tick_now() holds across the whole of sender::drain_once() — up to 25
+	// blocking Wt::Mail::Client sends, no connect timeout of their own (see
+	// sender.hpp). An SMTP host that is merely unreachable (127.0.0.1:1, the
+	// host every other test in this file uses) fails instantly, which is
+	// exactly why it is safe for a test suite to depend on — but it means it
+	// cannot exercise THIS bug: a refused connection returns before the
+	// drain is ever "mid" anything, so send_now would look prompt whether or
+	// not it shared the lock.
+	//
+	// So this stands up a real, tiny TCP listener instead: it accepts one
+	// connection and then holds it open and silent for `slow_hold` before
+	// closing it — standing in for "connect timeouts", C1's actual
+	// production trigger, without waiting out a real unreachable host's SYN
+	// timeout (which sender.hpp documents as roughly two minutes) or
+	// depending on how fast this environment's kernel refuses a closed
+	// port. Wt::Mail::Client::connect() blocks reading the server's initial
+	// greeting line as part of connecting (Wt/Mail/Client.C), so the
+	// service's background thread blocks for the full `slow_hold` once it
+	// reaches our fake server — with the C1 bug, that is also how long
+	// send_now() would block behind it.
+	const int listen_fd = ::socket(AF_INET, SOCK_STREAM, 0);
+	REQUIRE(listen_fd >= 0);
+	const int reuse = 1;
+	::setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
+	sockaddr_in addr{};
+	addr.sin_family      = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	addr.sin_port        = 0; // let the OS pick a free port
+	REQUIRE(::bind(listen_fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+
+	socklen_t bound_len = sizeof(addr);
+	REQUIRE(::getsockname(listen_fd, reinterpret_cast<sockaddr*>(&addr), &bound_len) == 0);
+	const int bound_port = ntohs(addr.sin_port);
+	REQUIRE(::listen(listen_fd, 1) == 0);
+
+	constexpr auto slow_hold = std::chrono::milliseconds{1500};
+
+	std::thread fake_server{[listen_fd, slow_hold] {
+		const int client_fd = ::accept(listen_fd, nullptr, nullptr);
+		if(client_fd >= 0)
+		{
+			// Silence, not a banner: the client is left blocked reading one
+			// for the whole of slow_hold before the connection goes away.
+			std::this_thread::sleep_for(slow_hold);
+			::close(client_fd);
+		}
+		::close(listen_fd);
+	}};
+
+	mail::config cfg;
+	cfg.smtp_host    = "127.0.0.1";
+	cfg.smtp_port    = bound_port;
+	cfg.from_address = "site@example.org";
+
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-send-now-not-blocked");
+	std::filesystem::remove(db_path);
+
+	{
+		// Queued before the service ever starts, so the loop's very first
+		// tick has something to drain against our slow fake server right
+		// away.
+		mail::queue seed{db_path.string()};
+		mail::message m;
+		m.to      = "someone@example.org";
+		m.subject = "queued before start";
+		m.body    = "Body.";
+		seed.enqueue(m);
+	}
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.start();
+
+	// Give the background thread time to reach the slow connect. TCP
+	// handshake and the DNS-free loopback resolve are on the order of
+	// microseconds; this margin is generous even on a loaded machine, and
+	// it is comfortably inside slow_hold, so the drain is still in
+	// progress (with the C1 bug, still holding m_tick_mutex) when send_now
+	// runs below.
+	std::this_thread::sleep_for(std::chrono::milliseconds{300});
+
+	mail::message immediate;
+	immediate.to      = "member@example.org";
+	immediate.subject = "Confirm your email address";
+	immediate.body    = "Follow this link.";
+	immediate.kind    = mail::message_kind::immediate;
+
+	const auto before = std::chrono::steady_clock::now();
+	service.send_now(immediate);
+	const auto elapsed = std::chrono::steady_clock::now() - before;
+
+	// Comfortably under slow_hold (the drain's remaining hold time), and
+	// comfortably above what send_now legitimately costs — opening its own
+	// mail::queue and writing one row. The C1 bug made this call wait out
+	// the rest of the drain by sharing m_tick_mutex with tick_now(); this
+	// bound catches that without being so tight a slow CI box trips it on
+	// nothing but its own overhead.
+	CHECK(elapsed < std::chrono::milliseconds{1000});
+
+	service.stop();
+	fake_server.join();
+
+	std::filesystem::remove(db_path);
 }
