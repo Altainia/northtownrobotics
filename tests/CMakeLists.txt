@@ -1302,3 +1302,15 @@ add_executable(test_contact_digest test_contact_digest.cpp
 target_include_directories(test_contact_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_digest PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_contact_digest)
+
+# test_smtp_transport — the two things testable without a server: an
+# unreachable host is TEMPORARY (abandoning it would lose a password reset
+# because SMTP restarted), and send() never throws, because it runs on the
+# sending thread and an escape would take every queued message with it.
+# Real delivery is covered by scripts/verify-deployment.sh.
+add_executable(test_smtp_transport test_smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+target_include_directories(test_smtp_transport PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_smtp_transport PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_smtp_transport)
