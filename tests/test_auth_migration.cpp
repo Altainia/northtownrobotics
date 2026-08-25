@@ -28,10 +28,11 @@ namespace
 		       (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
 	}
 
-	// Every column of a table, as SQLite reports it. Comparing these is how
-	// "an upgraded database and a fresh one are the same database" becomes an
-	// assertion rather than a hope.
-	std::set<std::string> columns_of(const std::string& db_path, const std::string& table)
+	// Column NAMES only, for presence checks ("does auth_user have an email
+	// column yet?") where the exact type does not matter. columns_of below
+	// is the one to reach for whenever two tables' shapes need to actually
+	// agree.
+	std::set<std::string> column_names_of(const std::string& db_path, const std::string& table)
 	{
 		Wt::Dbo::Session session;
 		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
@@ -44,6 +45,47 @@ namespace
 		    session.query<std::string>("select name from pragma_table_info('" + table + "')").resultList())
 		{
 			out.insert(name);
+		}
+		t.commit();
+		return out;
+	}
+
+	// Every column of a table — name, declared TYPE, and NOT NULL flag, as
+	// SQLite reports them — encoded one row per set element. Comparing these
+	// (not just names) is how "an upgraded database and a fresh one are the
+	// same database" becomes an assertion rather than a hope: two tables can
+	// share a column name while disagreeing on type or nullability, and a
+	// name-only comparison would call that "the same". A prior version of
+	// this helper compared names only and missed exactly this — a mutation
+	// to `email_verified_at integer` (wrong type for a WDateTime column)
+	// passed every assertion in this file.
+	//
+	// dflt_value is deliberately left OUT of the comparison: `email`'s
+	// `default ''` legitimately differs between the two paths even for a
+	// CORRECT migration. SQLite requires a NOT NULL column added via ALTER
+	// TABLE ADD COLUMN to carry a default, which is why the migration says
+	// `not null default ''`; Wt::Dbo's own createTables() output for the
+	// same NOT NULL field on a fresh database need not spell the default
+	// the same way. Comparing dflt_value would make a correct migration
+	// fail this test.
+	std::set<std::string> columns_of(const std::string& db_path, const std::string& table)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
+
+		std::set<std::string> out;
+		Wt::Dbo::Transaction  t{session};
+		// "notnull" is quoted as an identifier -- unquoted, SQLite parses it
+		// as the NOTNULL keyword (shorthand for IS NOT NULL) rather than as
+		// this column's name, and refuses the statement with a syntax
+		// error.
+		for(const auto& row: session
+		                        .query<std::string>("select name || ' ' || type || ' ' || \"notnull\" "
+		                                             "from pragma_table_info('" +
+		                                             table + "')")
+		                        .resultList())
+		{
+			out.insert(row);
 		}
 		t.commit();
 		return out;
@@ -132,7 +174,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 	std::filesystem::remove(path);
 
 	build_baseline_database(path.string());
-	REQUIRE(columns_of(path.string(), "auth_user").count("email") == 0);
+	REQUIRE(column_names_of(path.string(), "auth_user").count("email") == 0);
 	REQUIRE(!table_exists(path.string(), "auth_verification_token"));
 
 	long long id = 0;
@@ -147,15 +189,15 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 		id = created->user_id;
 	}
 
-	const auto upgraded = columns_of(path.string(), "auth_user");
+	const auto upgraded = column_names_of(path.string(), "auth_user");
 	CHECK(upgraded.contains("email"));
 	CHECK(upgraded.contains("email_verified_at"));
 
-	// The table Task 3 will map reached this database ONLY because the
+	// The table Task 3's record maps reached this database ONLY because the
 	// migration created it — createTables() runs on fresh databases only,
 	// and this database was not fresh.
 	REQUIRE(table_exists(path.string(), "auth_verification_token"));
-	const auto token_columns = columns_of(path.string(), "auth_verification_token");
+	const auto token_columns = column_names_of(path.string(), "auth_verification_token");
 	CHECK(token_columns ==
 	      std::set<std::string>{"id", "version", "token_hash", "user_id", "address", "expires_at"});
 
@@ -169,17 +211,20 @@ TEST_CASE("an upgraded auth database has the same columns as a fresh one")
 	// produces a DIFFERENT shape from createTables() is a database that works
 	// today and breaks on whatever the next migration assumes. Covers both
 	// auth_user (gains the two email columns) and auth_verification_token
-	// (a table that did not exist before this task at all).
+	// (a table that did not exist before this task at all), and compares
+	// full column shape (name, type, notnull — see columns_of), not just
+	// names.
 	//
-	// auth_verification_token has no mapped C++ record yet — Task 3 adds
-	// one — so a genuinely fresh user_db could not otherwise reach it via
-	// createTables(): db::migrator::run's brand-new-database path calls
-	// createTables() and skips every delta entirely, on the assumption that
-	// createTables() already reflects them for every mapped class. See
-	// auth_migrations.hpp's map_pending_tables: user_db's constructor maps a
-	// schema-only placeholder for this one table so that assumption holds
-	// here too, and a fresh database and northtown.db end up the same
-	// shape.
+	// auth_verification_token could easily NOT reach a genuinely fresh
+	// database: db::migrator::run's brand-new-database path calls
+	// createTables() and skips every delta migration entirely, on the
+	// assumption that createTables() already reflects them for every mapped
+	// class. That assumption only holds because user_db.cpp's constructor
+	// maps verification_token_record (src/auth/verification_token.hpp) in
+	// the same commit as this migration — exactly the shape
+	// src/tasks/task_db.cpp uses for its own Part B classes — so a fresh
+	// database and an upgraded one both end up with the table, from the
+	// same mapped type either way.
 	const auto fresh_path    = temp_path("auth-shape-fresh");
 	const auto upgraded_path = temp_path("auth-shape-upgraded");
 	std::filesystem::remove(fresh_path);

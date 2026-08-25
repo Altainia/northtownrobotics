@@ -4,55 +4,65 @@
 #include <Wt/Dbo/Session.h>
 #include <Wt/Dbo/WtSqlTraits.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
-#include <Wt/WDateTime.h>
 
+#include <cstddef>
 #include <memory>
 #include <string>
+
+#include "auth/verification_token.hpp"
 
 namespace auth
 {
 	namespace
 	{
-		// Schema-generation only. This mirrors claim_token_record
-		// (src/auth/claim_token.hpp) plus one extra text column, `address` —
-		// the shape Task 3's real mapped struct will use to read and write
-		// this table. Defining it here rather than hand-typing the CREATE
-		// TABLE statement means the DDL this migration executes comes from
-		// Wt::Dbo's own generator, exactly like tableCreationSql() would
-		// produce for Task 3's struct, rather than hand-written SQL that
-		// could silently diverge from it on some column's exact type.
-		//
-		// This struct is intentionally NOT the public record Task 3 will
-		// add: it exists only inside this translation unit, to generate SQL
-		// once, and is never mapped on a real session or used to read a row.
-		struct verification_token_shape
-		{
-			std::string   token_hash;
-			long long     user_id{0};
-			std::string   address;
-			Wt::WDateTime expires_at;
-
-			template<class Action>
-			void persist(Action& a)
-			{
-				Wt::Dbo::field(a, token_hash, "token_hash");
-				Wt::Dbo::field(a, user_id, "user_id");
-				Wt::Dbo::field(a, address, "address");
-				Wt::Dbo::field(a, expires_at, "expires_at");
-			}
-		};
-
-		// The CREATE TABLE statement Wt::Dbo would emit for
-		// verification_token_shape, mapped as "auth_verification_token". The
-		// throwaway session's in-memory connection exists only so Dbo knows
-		// the dialect; it never touches the real file — same technique as
-		// tasks::part_b_creation_sql() in src/tasks/task_db.cpp.
+		// The CREATE TABLE statement(s) Wt::Dbo emits for
+		// verification_token_record, mapped as "auth_verification_token".
+		// The throwaway session's in-memory connection exists only so Dbo
+		// knows the dialect; it never touches the real file — same
+		// technique as tasks::part_b_creation_sql() in
+		// src/tasks/task_db.cpp. Generating this from the REAL record (the
+		// one user_db.cpp also maps) rather than a private mirror struct is
+		// what keeps the migration's DDL and a fresh database's
+		// createTables() output identical by construction: both come from
+		// mapping the exact same type.
 		std::string verification_token_creation_sql()
 		{
 			Wt::Dbo::Session scratch;
 			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
-			scratch.mapClass<verification_token_shape>("auth_verification_token");
+			scratch.mapClass<verification_token_record>("auth_verification_token");
 			return scratch.tableCreationSql();
+		}
+
+		// tableCreationSql() can return more than one statement (a table
+		// plus its relations' indexes/tables), separated by ";\n", and
+		// Session::execute() accepts exactly one. auth_verification_token
+		// has no relations today, so this migration would work without
+		// splitting — but src/tasks/task_db.cpp's part_b_creation_sql()
+		// already hit this exact trap once relations entered the picture,
+		// and its comment is explicit about why: the moment a mapped
+		// struct gains a belongsTo, createRelations() emits a second
+		// statement that a single execute() call would silently drop, on
+		// the upgrade path only (a fresh database still gets it correctly,
+		// from createTables() itself) — the path that matters, since it is
+		// the one northtown.db takes. Matching that precedent here rather
+		// than relying on "no relations today" staying true.
+		void execute_statements(Wt::Dbo::Session& session, const std::string& sql)
+		{
+			std::size_t start = 0;
+			while(start < sql.size())
+			{
+				const auto end  = sql.find(";\n", start);
+				const auto stmt = sql.substr(start, end == std::string::npos ? end : end - start);
+				if(stmt.find_first_not_of(" \t\r\n") != std::string::npos)
+				{
+					session.execute(stmt);
+				}
+				if(end == std::string::npos)
+				{
+					break;
+				}
+				start = end + 2;
+			}
 		}
 
 		// One version for one logical change. The brief that seeded this
@@ -64,6 +74,16 @@ namespace auth
 		// — "auth_user gains email support" is one change, not two, and a
 		// reader of schema_version should not have to know it took two
 		// ALTER statements to get there.
+		//
+		// Note for anyone tracing db::migrator's "already exists" recovery
+		// path (src/db/migrator.cpp): it can never fire for this migration.
+		// That recovery matches SQLite's "... already exists" error, which
+		// CREATE TABLE and CREATE INDEX raise; a duplicate `alter table ...
+		// add column` instead raises "duplicate column name: email", a
+		// different string, so a database stuck mid-migration on the ALTER
+		// statements would rethrow rather than recover. Nothing to do about
+		// that here — just don't expect the recovery test's scenario to
+		// apply to this migration.
 		void apply_version_2(Wt::Dbo::Session& session)
 		{
 			// Existing rows get the empty string, which is what "no address"
@@ -74,20 +94,15 @@ namespace auth
 			session.execute("alter table \"auth_user\" add column \"email_verified_at\" text");
 
 			// A new table reaches an existing database ONLY through a
-			// migration — createTables() runs on fresh databases only, and
-			// Task 3 (which maps this table's real record) has not landed
-			// yet. Leaving this table out here would make the feature work
-			// on a fresh developer database and throw "no such table" on
-			// northtown.db, the one database CLAUDE.md forbids deleting to
-			// re-seed.
-			session.execute(verification_token_creation_sql());
+			// migration — createTables() runs on fresh databases only.
+			// Leaving this out here would make the feature work on a fresh
+			// developer database (which gets it from createTables(), since
+			// user_db.cpp maps verification_token_record) and throw "no
+			// such table" on northtown.db, the one database CLAUDE.md
+			// forbids deleting to re-seed.
+			execute_statements(session, verification_token_creation_sql());
 		}
 	} // namespace
-
-	void map_pending_tables(Wt::Dbo::Session& session)
-	{
-		session.mapClass<verification_token_shape>("auth_verification_token");
-	}
 
 	std::vector<db::migrator::migration> part_b_migrations()
 	{

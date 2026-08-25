@@ -14,6 +14,7 @@
 #include <stdexcept>
 
 #include "auth/auth_migrations.hpp"
+#include "auth/verification_token.hpp"
 #include "auth_event.hpp"
 #include "claim_token.hpp"
 #include "db/migrator.hpp"
@@ -118,15 +119,18 @@ namespace auth
 		m_dbo.mapClass<session_token_record>("auth_session_token");
 		m_dbo.mapClass<claim_token_record>("auth_claim_token");
 		m_dbo.mapClass<auth_event_record>("auth_event");
-		// Schema-only, until Task 3 maps its own real record type in this
-		// spot — see auth_migrations.hpp's comment on map_pending_tables.
-		// Without this, a brand-new database (which never runs
-		// part_b_migrations()'s SQL — db::migrator::run's brand-new-database
-		// path calls createTables() and skips every delta) would come up
-		// missing auth_verification_token, while every UPGRADED database
-		// gets it from the migration. Mapping it here keeps the two the
-		// same shape.
-		auth::map_pending_tables(m_dbo);
+		// Mapped here, in the same commit as the migration that creates it
+		// on an upgraded database — the same shape src/tasks/task_db.cpp
+		// uses for its own Part B classes. Without this, a brand-new
+		// database (whose schema comes from createTables(), which only
+		// builds tables for MAPPED classes — db::migrator::run's
+		// brand-new-database path calls createTables() and skips every
+		// delta migration entirely) would come up missing
+		// auth_verification_token, while every UPGRADED database gets it
+		// from the migration's generated SQL. Mapping the same struct here
+		// that the migration generates its DDL from keeps the two shapes
+		// identical.
+		m_dbo.mapClass<verification_token_record>("auth_verification_token");
 
 		// db::migrator::run calls createTables() itself on a brand-new database
 		// and stamps the baseline. Calling createTables() here first would hide
