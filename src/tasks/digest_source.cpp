@@ -26,9 +26,9 @@ namespace tasks
 			// which operate on an already-built list. Every fallible
 			// per-member call is in this loop instead: find_user_by_id and
 			// verified_email each open a lookup that resolves through
-			// resultValue(), and unread_for() runs two queries per watched
-			// task plus a mention lookup per comment, all of them through
-			// resultValue() too. Without this, one throwing row for one
+			// resultValue(), and unread_for() runs four queries per watched
+			// task plus a mention lookup per surviving comment, all of them
+			// through resultValue() too. Without this, one throwing row for one
 			// member abandons the whole list, and NOBODY is mailed — that
 			// tick and every tick after it.
 			try
