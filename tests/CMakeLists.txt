@@ -1258,3 +1258,14 @@ add_executable(test_mail_config test_mail_config.cpp
 target_include_directories(test_mail_config PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_mail_config PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_mail_config)
+
+# test_mail_queue — the outbox: round-trip, delete-on-success (a queued
+# message can carry a live takeover link, so it lives no longer than
+# delivery takes), the body redaction on permanent failure, and the
+# per-recipient digest watermark that is deliberately NOT task_read_mark.
+add_executable(test_mail_queue test_mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_mail_queue PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_mail_queue PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_mail_queue)
