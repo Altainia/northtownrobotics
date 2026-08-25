@@ -18,6 +18,19 @@ public:
 	// identifiers referenced from tier 1 fixtures, so re-provisioning the media
 	// store must never duplicate a row.
 	void upsert_asset(const asset_entry& e);
+	// Identified by (asset_key, album), so one photo can appear in several
+	// albums — teams reuse a good picture across years. Keyed on asset_key
+	// alone, the second album silently OVERWROTE the first: no error, no
+	// warning, one album quietly missing a picture.
+	//
+	// `year` is deliberately NOT part of the identity. load_album_names()'s own
+	// comment records that an album can span two years, and load_album() fetches
+	// by album name alone — so the year describes an appearance rather than
+	// identifying one, and correcting it edits the row in place. Including it
+	// would let the same photo appear twice in one gallery, which is a visual
+	// duplicate rather than a feature.
+	//
+	// Mirrors upsert_alumni's (name, grad_year) and upsert_staff's (name, role).
 	void upsert_media_item(const media_item_entry& e);
 	void upsert_alumni(const alumni_entry& e);
 	void upsert_staff(const staff_entry& e);
@@ -28,7 +41,11 @@ public:
 	int prune_assets(const std::vector<std::string>& keep_keys);
 	int prune_staff(const std::vector<std::pair<std::string, std::string>>& keep_name_role);
 	int prune_alumni(const std::vector<std::pair<std::string, int>>& keep_name_year);
-	int prune_media_items(const std::vector<std::string>& keep_asset_keys);
+	// Keyed on (asset_key, album), the same pair upsert_media_item identifies a
+	// row by — and they MUST agree: keyed on asset_key alone, keeping one
+	// album's appearance kept every other album's too, so a photo withdrawn
+	// from one gallery stayed on the site.
+	int prune_media_items(const std::vector<std::pair<std::string, std::string>>& keep_asset_key_album);
 
 	std::optional<asset_entry>    find_asset(const std::string& key);
 	std::vector<media_item_entry> load_album(const std::string& album);

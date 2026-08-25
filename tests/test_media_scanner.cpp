@@ -501,3 +501,53 @@ TEST_CASE("referenced_asset_keys collects keys from sections, robots, and sponso
 	REQUIRE(keys[1] == "robot.unnamed.hero");
 	REQUIRE(keys[2] == "sponsor.alpha");
 }
+
+TEST_CASE("one photo listed in two albums survives a scan, and its withdrawal from one is honoured")
+{
+	// The end-to-end shape of the defect: the manifest is the source of truth,
+	// and it could list a photo in two albums perfectly legitimately. The
+	// upsert then overwrote one appearance with the other, and reconciliation
+	// — keyed the same way — could not tell them apart either. A team reusing
+	// a good picture across years lost a gallery entry with no error anywhere.
+	const auto dir = make_media_dir("shared-photo");
+	write_file(dir / "img" / "chassis.jpg", "fake-jpg");
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"media.chassis","file":"img/chassis.jpg","alt":"The chassis on the bench"}
+	  ],
+	  "media_items": [
+	    {"album":"build-season","year":2016,"caption":"In the shop","asset_key":"media.chassis","ordinal":1},
+	    {"album":"highlights","year":2016,"caption":"Our favourite build","asset_key":"media.chassis","ordinal":1}
+	  ]
+	})");
+
+	media_db   db{":memory:"};
+	const auto result = media::scan(db, dir);
+
+	REQUIRE(result.errors.empty());
+	CHECK(result.media_items_upserted == 2);
+	CHECK(result.media_items_removed == 0);
+
+	REQUIRE(db.load_album("build-season").size() == 1);
+	CHECK(db.load_album("build-season").front().caption == "In the shop");
+	REQUIRE(db.load_album("highlights").size() == 1);
+	CHECK(db.load_album("highlights").front().caption == "Our favourite build");
+
+	// Now the team withdraws it from one album only — a real takedown shape,
+	// and the half reconciliation used to get wrong in the other direction:
+	// keeping either appearance kept both.
+	write_file(dir / "manifest.json", R"({
+	  "assets": [
+	    {"key":"media.chassis","file":"img/chassis.jpg","alt":"The chassis on the bench"}
+	  ],
+	  "media_items": [
+	    {"album":"build-season","year":2016,"caption":"In the shop","asset_key":"media.chassis","ordinal":1}
+	  ]
+	})");
+
+	const auto second = media::scan(db, dir);
+	REQUIRE(second.errors.empty());
+	CHECK(second.media_items_removed == 1);
+	CHECK(db.load_album("build-season").size() == 1);
+	CHECK(db.load_album("highlights").empty());
+}

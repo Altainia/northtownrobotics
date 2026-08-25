@@ -122,11 +122,19 @@ void media_db::upsert_asset(const asset_entry& e)
 void media_db::upsert_media_item(const media_item_entry& e)
 {
 	Wt::Dbo::Transaction t{m_dbo};
-	auto                 existing = m_dbo.find<media_item_record>().where("asset_key = ?").bind(e.asset_key).resultValue();
+	auto                 existing = m_dbo.find<media_item_record>()
+	                  .where("asset_key = ? and album = ?")
+	                  .bind(e.asset_key)
+	                  .bind(e.album)
+	                  .resultValue();
 	if(!existing)
 	{
 		auto r       = std::make_unique<media_item_record>();
 		r->asset_key = e.asset_key;
+		// Set here as well as below, because it is half the identity: an
+		// insert that left it to the assignment further down would briefly
+		// exist as a row this same function could not find again.
+		r->album     = e.album;
 		existing     = m_dbo.add(std::move(r));
 	}
 	existing.modify()->year    = e.year;
@@ -190,11 +198,11 @@ int media_db::prune_alumni(const std::vector<std::pair<std::string, int>>& keep_
 	  m_dbo, [&](const Wt::Dbo::ptr<alumni_record>& r) { return keep.contains({r->name, r->grad_year}); });
 }
 
-int media_db::prune_media_items(const std::vector<std::string>& keep_asset_keys)
+int media_db::prune_media_items(const std::vector<std::pair<std::string, std::string>>& keep_asset_key_album)
 {
-	const std::unordered_set<std::string> keep{keep_asset_keys.begin(), keep_asset_keys.end()};
+	const std::set<std::pair<std::string, std::string>> keep{keep_asset_key_album.begin(), keep_asset_key_album.end()};
 	return prune<media_item_record>(
-	  m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) { return keep.contains(r->asset_key); });
+	  m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) { return keep.contains({r->asset_key, r->album}); });
 }
 
 std::optional<asset_entry> media_db::find_asset(const std::string& key)

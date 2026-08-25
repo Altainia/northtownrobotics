@@ -159,3 +159,74 @@ TEST_CASE("load_asset_paths returns every asset's path")
 	CHECK(std::find(paths.begin(), paths.end(), "img/one.png") != paths.end());
 	CHECK(std::find(paths.begin(), paths.end(), "img/two.png") != paths.end());
 }
+
+// ── One photo, many albums ────────────────────────────────────────────────
+
+namespace
+{
+	media_item_entry make_item(const std::string& asset_key, const std::string& album, int year,
+	                           const std::string& caption)
+	{
+		media_item_entry e;
+		e.asset_key = asset_key;
+		e.album     = album;
+		e.year      = year;
+		e.caption   = caption;
+		e.ordinal   = 1;
+		return e;
+	}
+} // namespace
+
+TEST_CASE("one asset can belong to two albums")
+{
+	// Teams reuse a good photo across years. Keyed on asset_key alone, the
+	// second album silently OVERWROTE the first — no error, no warning, one
+	// album quietly missing a picture it was supposed to have.
+	media_db db{":memory:"};
+
+	db.upsert_media_item(make_item("img.chassis", "build-season", 2016, "In the shop"));
+	db.upsert_media_item(make_item("img.chassis", "highlights", 2016, "Our favourite build"));
+
+	const auto build = db.load_album("build-season");
+	REQUIRE(build.size() == 1);
+	CHECK(build.front().caption == "In the shop");
+
+	const auto highlights = db.load_album("highlights");
+	REQUIRE(highlights.size() == 1);
+	CHECK(highlights.front().caption == "Our favourite build");
+}
+
+TEST_CASE("re-upserting the same asset in the same album updates rather than duplicates")
+{
+	// The other half of the key: (asset_key, album) identifies ONE appearance,
+	// so a second scan of an unchanged manifest must not grow the album.
+	media_db db{":memory:"};
+
+	db.upsert_media_item(make_item("img.chassis", "build-season", 2016, "First caption"));
+	db.upsert_media_item(make_item("img.chassis", "build-season", 2017, "Corrected caption"));
+
+	const auto items = db.load_album("build-season");
+	REQUIRE(items.size() == 1);
+	CHECK(items.front().caption == "Corrected caption");
+	// Year is an attribute of the appearance, not part of its identity — so
+	// correcting it edits the row in place instead of creating a second one.
+	CHECK(items.front().year == 2017);
+}
+
+TEST_CASE("pruning removes one album's appearance and leaves the other")
+{
+	// Reconciliation keys on the same pair the upsert does. Keyed on
+	// asset_key alone, keeping either appearance kept BOTH — so a photo
+	// withdrawn from one album stayed on the site.
+	media_db db{":memory:"};
+
+	db.upsert_media_item(make_item("img.chassis", "build-season", 2016, "In the shop"));
+	db.upsert_media_item(make_item("img.chassis", "highlights", 2016, "Our favourite build"));
+
+	// The manifest now lists it only under build-season.
+	const std::vector<std::pair<std::string, std::string>> keep{{"img.chassis", "build-season"}};
+	CHECK(db.prune_media_items(keep) == 1);
+
+	CHECK(db.load_album("build-season").size() == 1);
+	CHECK(db.load_album("highlights").empty());
+}

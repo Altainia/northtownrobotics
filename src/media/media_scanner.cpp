@@ -50,7 +50,10 @@ namespace media
 		// the store whose identity is not in these lists — but only when the
 		// whole scan came back with zero errors.
 		std::vector<std::string>                         seen_asset_keys;
-		std::vector<std::string>                         seen_media_item_keys;
+		// (asset_key, album), not asset_key alone: one photo can appear in
+		// several albums, and reconciliation has to be able to withdraw it
+		// from one without withdrawing it from all of them.
+		std::vector<std::pair<std::string, std::string>> seen_media_item_keys;
 		std::vector<std::pair<std::string, int>>         seen_alumni;
 		std::vector<std::pair<std::string, std::string>> seen_staff;
 
@@ -64,7 +67,7 @@ namespace media
 		{
 			db.upsert_media_item(e);
 			++result.media_items_upserted;
-			seen_media_item_keys.push_back(e.asset_key);
+			seen_media_item_keys.emplace_back(e.asset_key, e.album);
 		}
 		for(const auto& e: accepted.alumni)
 		{
