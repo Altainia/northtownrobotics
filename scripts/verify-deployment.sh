@@ -126,6 +126,16 @@ echo "==> mail leaves the building"
 docker run -d --name ntr-verify-smtp --network "$NET" axllent/mailpit >/dev/null 2>&1 || true
 sleep 3
 
+# The one throwaway image in this script with a real sqlite3 CLI: the app
+# image only links libsqlite3 (the app embeds Wt::Dbo), it does not carry the
+# sqlite3 binary. --user root because the app writes northtown.db as root
+# (the app container runs as root too — see cleanup() above), and this
+# image's own default user can read that file but not write it.
+SQLITE_IMAGE=keinos/sqlite3
+sqlite_exec() {
+	docker run --rm --user root -v "$WORK/data":/data --entrypoint sqlite3 "$SQLITE_IMAGE" /data/northtown.db "$1"
+}
+
 if docker ps --filter name=ntr-verify-smtp --format '{{.Names}}' | grep -q ntr-verify-smtp; then
 	docker rm -f "$APP" >/dev/null 2>&1
 	docker run -d --name "$APP" --network "$NET" \
@@ -137,22 +147,49 @@ if docker ps --filter name=ntr-verify-smtp --format '{{.Names}}' | grep -q ntr-v
 		-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
 	sleep 8
 
-	# 00:00 means the digest is due on the first tick of any day, so this needs
-	# no clock manipulation — only a submission to report.
 	if docker logs "$APP" 2>&1 | grep -q "outbound email is disabled"; then
 		fail "mail stayed disabled despite an SMTP host being configured"
 	else
 		pass "the app starts with mail enabled"
 	fi
 
+	# This fixture's database has no contact submissions and no prior mail
+	# activity, so without help nothing would ever reach mailpit: a
+	# recipient's first-ever tick only stamps its watermark and sends
+	# nothing (a new recipient is owed their NEXT digest, not the site's
+	# entire history — see mail_service.cpp's tick_now()), and that first
+	# tick already ran, above, before mail had anything to report.
+	#
+	# So: insert a contact submission, and backdate the watermark that first
+	# tick just stamped so the NEXT tick is actually due. Talk to the app's
+	# own SQLite file directly, the way an operator restoring a backup would
+	# — not through the contact form, which would need a browser session.
+	sqlite_exec "
+UPDATE email_digest_watermark SET sent_through = '2020-01-01T00:00:00.000' WHERE recipient = 'team@example.org';
+INSERT INTO contact_submission (version, name, email, subject, body, received_at, source_ip, handled)
+VALUES (0, 'Deployment Verification', 'verify@example.org', 'Deployment check',
+        'Verifying that mail leaves the building.', '2026-01-01T00:00:00.000', '127.0.0.1', 0);
+"
+
+	docker rm -f "$APP" >/dev/null 2>&1
+	docker run -d --name "$APP" --network "$NET" \
+		-e NORTHTOWN_SMTP_HOST=ntr-verify-smtp \
+		-e NORTHTOWN_SMTP_PORT=1025 \
+		-e NORTHTOWN_SMTP_FROM=site@example.org \
+		-e NORTHTOWN_CONTACT_NOTIFY_TO=team@example.org \
+		-e NORTHTOWN_CONTACT_DIGEST_AT=00:00 \
+		-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+	sleep 8
+
 	delivered=$(docker exec ntr-verify-smtp sh -c 'wget -qO- http://localhost:8025/api/v1/messages 2>/dev/null' | grep -c '"To"' || true)
 	if [ "${delivered:-0}" != "0" ]; then
 		pass "a message reached a real SMTP server"
 	else
-		# Not a failure: an empty contact inbox is the ordinary case on a fresh
-		# database, and there is then nothing to digest. What matters is that
-		# the sender started and did not report itself disabled.
-		printf '  SKIP  no message to deliver (no contact submissions in this fixture)\n'
+		# The check the spec promised: a fresh contact submission was seeded
+		# and the watermark backdated so this digest is genuinely due, so
+		# zero delivered here means real delivery is broken, not that there
+		# was nothing to send.
+		fail "the seeded contact submission never reached the SMTP server"
 	fi
 else
 	printf '  SKIP  SMTP check (could not start a mailpit container)\n'
