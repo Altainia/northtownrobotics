@@ -274,7 +274,18 @@ namespace auth
 		// flip ANY account's currently-typed address to verified with nobody
 		// having read mail at it — and a verified address is exactly what
 		// password reset trusts.
-		std::expected<std::string, email_error> mint_verification_token(long long user_id, long long actor_id);
+		//
+		// expected_address must match the account's CURRENT address or this
+		// refuses with invalid_address and mints nothing. set_email() and
+		// this call are separate transactions, so two sessions on the same
+		// account can interleave — A:set(X), B:set(Y), A:mint — without this
+		// check A's mint would capture Y (the account's address by the time
+		// it runs) but the caller believes it just minted a link for X, and
+		// hands that link to X's mailbox: the reader at X follows it and
+		// verifies Y, an address X's owner never read mail at. Passing the
+		// address the caller itself just set closes that window.
+		std::expected<std::string, email_error> mint_verification_token(long long user_id, long long actor_id,
+		                                                                const std::string& expected_address);
 
 		// True when the token was current and its address still matches the
 		// one on the account. Single use: the row is removed on success.
@@ -432,6 +443,12 @@ namespace auth
 		// Present for tests and for operational inspection.
 		std::size_t session_token_count();
 		std::size_t claim_token_count();
+		// Same purpose as the two above, added alongside remove_user's third
+		// purge loop: a count is what actually proves the orphaned row is
+		// gone, where redeem_verification() alone cannot — it already
+		// returns false once the account row itself is gone, whether or not
+		// the token row was ever purged.
+		std::size_t verification_token_count();
 
 	private:
 		// Assumes the caller holds a transaction.

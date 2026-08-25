@@ -117,7 +117,7 @@ TEST_CASE("the members list shows whether an account can receive mail")
 	REQUIRE(confirmed.has_value());
 	REQUIRE(db.set_email(confirmed->user_id, "kath@example.org", confirmed->user_id) ==
 	        auth::email_error::none);
-	const auto token = db.mint_verification_token(confirmed->user_id, confirmed->user_id);
+	const auto token = db.mint_verification_token(confirmed->user_id, confirmed->user_id, "kath@example.org");
 	REQUIRE(token.has_value());
 	REQUIRE(db.redeem_verification(*token));
 

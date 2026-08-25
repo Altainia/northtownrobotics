@@ -915,18 +915,32 @@ TEST_CASE("removing a user removes their tokens too")
 
 	const auto session_raw = db.create_session_token(id);
 	REQUIRE(db.mint_claim_token(id, admin_id).has_value());
+	// A verification token too, mirroring the two above: remove_user's third
+	// purge loop is what this pins. Ids are AUTOINCREMENT, so no future
+	// account could ever be bound to a leftover row -- but the row itself
+	// would keep this address forever, which is exactly what "nothing of
+	// the person remains" rules out.
+	REQUIRE(db.set_email(id, "alice@example.org", id) == auth::email_error::none);
+	const auto verification_raw = db.mint_verification_token(id, id, "alice@example.org");
+	REQUIRE(verification_raw.has_value());
 	REQUIRE(db.session_token_count() == 1);
 	REQUIRE(db.claim_token_count() == 1);
+	REQUIRE(db.verification_token_count() == 1);
 
 	CHECK(db.remove_user(id, admin_id) == auth::admin_error::none);
 
 	CHECK_FALSE(db.find_user("alice").has_value());
 	CHECK(db.session_token_count() == 0);
 	CHECK(db.claim_token_count() == 0);
+	CHECK(db.verification_token_count() == 0);
 
 	// Their live session dies with them.
 	auth::session_data session;
 	CHECK_FALSE(db.verify_session_token(session_raw, session));
+
+	// And the link, if it somehow survived, could not have verified anyone:
+	// the account row it pointed to is gone.
+	CHECK_FALSE(db.redeem_verification(*verification_raw));
 }
 
 TEST_CASE("removal keeps the audit trail but not the name")

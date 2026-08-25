@@ -736,7 +736,8 @@ namespace auth
 		return state.address;
 	}
 
-	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id, long long actor_id)
+	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id, long long actor_id,
+	                                                                        const std::string& expected_address)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 
@@ -757,6 +758,16 @@ namespace auth
 			return std::unexpected{email_error::not_found};
 		}
 		if(user->email.empty())
+		{
+			return std::unexpected{email_error::invalid_address};
+		}
+		// set_email() and this call are separate transactions, so two
+		// sessions on the same account can interleave between them — see
+		// this function's header comment for the exact race. Refusing here
+		// whenever the account has moved on from the address the caller
+		// believes it just set is what closes it: no link is minted for an
+		// address the caller did not just save.
+		if(user->email != expected_address)
 		{
 			return std::unexpected{email_error::invalid_address};
 		}
@@ -1209,6 +1220,15 @@ namespace auth
 		{
 			row.remove();
 		}
+		// Ids are AUTOINCREMENT, so no future account can ever be bound to a
+		// token row left behind here — but the row itself would keep the
+		// departed member's address forever, which is exactly what the
+		// README's "nothing of the person remains" promise rules out. Same
+		// purge as the two loops above, same table shape.
+		for(auto row: m_dbo.find<verification_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
 
 		// Before the row goes, so a hook that wants to read the account still
 		// can. Inside this transaction, so a rollback takes the purge with
@@ -1259,5 +1279,11 @@ namespace auth
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		return static_cast<std::size_t>(m_dbo.find<claim_token_record>().resultList().size());
+	}
+
+	std::size_t user_db::verification_token_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return static_cast<std::size_t>(m_dbo.find<verification_token_record>().resultList().size());
 	}
 } // namespace auth
