@@ -268,6 +268,14 @@ confirmed an address: a member confirms one so they can reset their own password
 and turning that into daily mail they never asked for is not the site's decision to
 make.
 
+With mail unconfigured, the control is not shown at all — the same rule the email
+panel and the forgot-password form follow, since no summary could ever be
+delivered. With mail configured but the member's address unconfirmed, the control
+*is* shown, with a note saying it needs a confirmed address; the address panel is
+right below it. A time chosen in that state is stored and starts working the moment
+the address is confirmed. The watch checkboxes above it are always shown: they
+drive the in-app notification list and the badge, which need no mail.
+
 The summary lists activity on tasks they watch that they have **not** already read
 in the app — everything currently unread, not only what has happened since the last
 one, so an entry they ignore is in tomorrow's summary too until they open the task.

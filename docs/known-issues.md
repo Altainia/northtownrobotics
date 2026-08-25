@@ -1607,11 +1607,15 @@ costs nothing but a composed-and-discarded empty digest per tick.
 **Every recipient gets its own `try` — in both files — and so does building the list.** One bad
 address or one corrupt row must not stop everybody after it in the list from being mailed. That
 takes two `try`s, not one, and the second was missing until it was noticed that the first could
-not deliver the promise on its own: `mail_service.cpp` wraps the watermark read, the compose and
-the enqueue, all of which work on an ALREADY-BUILT list, while every fallible *per-member* call
-(`find_user_by_id`, `verified_email`, `unread_for`, each resolving through `resultValue()`) sits
-inside `tasks::digest_recipients`. The isolation was built in one file and the fallible work then
-moved to another when the adapter left `main.cpp`. Both loops now carry one. Either way the
+not deliver the promise on its own: `mail_service.cpp` wraps its guard's watermark read, the
+compose and the enqueue, all of which work on an ALREADY-BUILT list, while every fallible
+*per-member* call (`find_user_by_id`, `verified_email`, the due-predicate, `unread_for`, each
+resolving through `resultValue()`) sits inside `tasks::digest_recipients`. The isolation was
+built in one file and the fallible work then moved to another when the adapter left `main.cpp`.
+Both loops now carry one. Note that the *first* watermark read is now one of the per-member calls
+— the due-predicate reads it, and the predicate is called from inside the source's per-candidate
+`try` — so a duplicate `email_digest_watermark` row costs one member their digest rather than
+aborting the list before it is built. Either way the
 failure goes to `std::cerr` and nowhere else — nothing surfaces it in the UI, and nobody is told they were
 skipped. Building the recipient list has a second, separate `try` *outside* the loop and outside
 `tick_now`'s own outer catch, because it opens a `task_db` and a `user_db` of its own (running
@@ -1619,33 +1623,44 @@ the migrator each time): left to the outer catch, one transient SQLite lock ther
 `sender::drain_once()` entirely and a password-reset link somebody is waiting on would sit in the
 outbox another fifteen minutes for a reason that has nothing to do with it.
 
-**Every candidate's unread set is built on every tick, whether that member is due or not.**
-`tasks::digest_recipients` fills `items` for every candidate unconditionally, and `mail::is_due`
-is consulted only afterwards, in `mail_service.cpp`, against a list that has already been built
-in full. The work is therefore done for everybody 96 times a day and discarded 95 of those times
-for each member.
+**Only a member who is actually due has their board scanned.** This was the other way round
+until the Part D cleanups: `tasks::digest_recipients` filled `items` for every candidate and
+`mail::is_due` was consulted afterwards, in `mail_service.cpp`, against a list already built in
+full — so the opted-in half of the board was re-scanned 96 times a day and 95 of those scans
+discarded, plus one more each time `send_now()` woke the loop for somebody's password-reset link.
 
-What one tick costs: a `task_db` and a `user_db` opened from scratch (each constructor runs
+What that scan costs, and why it was worth skipping: `unread_for(user, 0)` is deliberately
+uncapped (the subject line must count the true total), and it is a query for the watch list plus
+four per watched task (the task row, the read mark, every event, every comment), plus one mention
+lookup for each comment that survives the actor and read-mark filters. For the opted-in half of a
+fifty-person board that was most of the board, every fifteen minutes.
+
+The fix was a layering change, and the shape of it is the thing to understand before touching
+either file. Skipping the scan needs `is_due`, which needs the clock, the member's chosen minute
+*and* their stored watermark — and the watermark lives in `mail::queue`, which `tasks/` does not
+and must not know about. So the *question* travels in rather than the *answer* travelling out:
+`mail::digest_due_predicate` (`src/mail/task_digest.hpp`) is a `bool(address, digest_at_minutes)`
+that `mail::service::tick_now` builds over this tick's `now_local` and its own watermark rows, and
+`digest_recipients` takes it as a parameter. The source asks it once it has a real *verified*
+address to key on — after the capability gate, after `verified_email`, and before it touches the
+board — and `continue`s on false. The clock and the watermark stay in `mail/`, the board queries
+stay in `tasks/`, and both egress gates are still testable in
+`tests/test_task_digest_source.cpp` with no mail service in sight.
+
+What one tick still costs: a `task_db` and a `user_db` opened from scratch (each constructor runs
 `db::migrator::run`, and `user_db`'s also issues its `CREATE UNIQUE INDEX IF NOT EXISTS`), then
-per opted-in member a `find_user_by_id`, a `verified_email`, and `unread_for(user, 0)` —
-deliberately uncapped, because the subject line must count the true total. That last one is a
-query for the watch list plus four per watched task (the task row, the read mark, every event,
-every comment), plus one mention lookup for each comment that survives the actor and read-mark
-filters. For the opted-in half of a fifty-person board it is most of the board re-scanned every
-fifteen minutes. And not only on the timed ticks: `send_now()` wakes the loop, so a member
-pressing "Email me a link" on the password-reset form pays for a full rescan before their own
-message drains.
+per opted-in member a `find_user_by_id`, a `verified_email` and one indexed watermark row read.
+The expensive part runs only for members who are owed a digest right now.
 
-It was left alone because the fix is a layering change, not a local one. Skipping the scan
-requires `is_due`, which requires the clock, the member's chosen minute *and* their stored
-watermark — and the watermark lives in `mail::queue`, which `tasks/` does not and must not know
-about. `digest_recipients` answers "who is owed a digest and what does it say"; "is now their
-time" is `mail_service`'s question alone, and that separation is what lets both egress gates be
-tested in `tests/test_task_digest_source.cpp` with no mail service in sight. The shape that would
-fix it — splitting the source into a cheap "who" and a per-member "what" that `mail_service` calls
-only for the due ones — changes that seam and its whole test surface. Recorded as a known cost
-rather than a bug: at this board's size it is measurable, not painful, and it is the first thing
-to revisit if the loop ever shows up in a profile.
+**`mail_service` still applies `is_due` itself, and that is deliberate rather than leftover.**
+Having handed the predicate to the source, the per-recipient loop calls the *same* closure again
+before composing. It is not redundant work of the expensive kind — one indexed row read for a
+member already known to be owed a digest, against the whole watch-list scan the predicate saves
+for everyone who is not — and it is the only thing standing between an injected source that
+ignores the predicate and four digests an hour. Every fake source in
+`tests/test_mail_service.cpp` is exactly such a source, which is why several cases there still
+pin the once-a-day rule. The two checks cannot disagree: they are the same closure over the same
+`now_local` and the same `queue`.
 
 **The task digest's watermark row is keyed `"task:" + address`, never the bare address.**
 `email_digest_watermark` is keyed on `recipient`, and Part A's contact digest already stores a
@@ -1670,15 +1685,34 @@ to parent would keep receiving a daily mail of task titles, actor names and even
 board that now returns the site's ordinary 404 to them. Every other way off this board is a
 request somebody makes; this is the one that keeps sending after they have stopped visiting.
 
-**A member can choose a digest time they will never be mailed at, and nothing says so.** The
-"Email me a daily summary at" control on `/members` is gated on `use_task_board` and on nothing
-else — not on the member having an address, not on that address being verified, and not on mail
-being configured for the site at all. So on a deployment with no `NORTHTOWN_SMTP_HOST` the
-control is offered while the email panel right below it is not rendered at all, and a member
-with an unverified address can pick 07:00 and receive nothing forever. The preference is stored
-faithfully and honoured the moment the missing piece appears, which is the argument for leaving
-it: the alternative is a control that vanishes and reappears for reasons a member cannot see.
-The absence of any "you have no verified address" note next to it is the real gap.
+**The digest control answers "mail is off site-wide" and "your address is unconfirmed"
+differently, on purpose.** `build_task_preferences` used to gate on `use_task_board` and nothing
+else, so a deployment with no `NORTHTOWN_SMTP_HOST` offered the control while the email panel
+right below it rendered nothing, and a member with an unverified address could pick 07:00 and
+receive nothing forever. It now splits the two:
+
+- **Mail unconfigured site-wide** — no digest control at all, matching `build_email_panel`. No
+  heading change, no note, nothing. There is nothing the member can do about a missing SMTP host,
+  and an explanation would only puzzle somebody who was never offered the feature.
+- **Mail configured, this member's address unconfirmed** — the control *is* rendered, with a note
+  ("Daily summaries need a confirmed email address. You can add one below.") tied to the select by
+  `aria-describedby="task-pref-digest-note"`. That is actionable, and the panel that acts on it is
+  the next one on the same page.
+
+The watch checkboxes and the section's `<h2>` are unchanged in both cases: they drive the in-app
+notification list and the badge, which need no mail at all. The note is real markup associated
+with the control rather than a floating sentence beside it, because `/members` is rendered signed
+out *and* signed in by the e2e suite under axe-core with zero exclusions, and no new heading level
+is introduced for the same reason.
+
+The consequence to know: with the control not rendered, the Save handler carries the stored
+`digest_at_minutes` through unchanged instead of reading an index that does not exist. `set_prefs`
+writes the whole row, so without that a member on a mail-less site who ticked a watch checkbox
+would have silently cleared a digest time set while mail was working — and it would have surfaced
+as "off" the day an operator configured SMTP. An unconfirmed member may still *choose* a time and
+it is stored faithfully: the note explains, it does not disable, and
+`tasks::digest_recipients` resolves through `verified_email()` so nothing goes to an unproved
+address in the meantime.
 
 **Nothing in `ctest` or Playwright sends a task digest through a real SMTP server.** The unit
 suite does send one — `tests/test_mail_service.cpp` drives a whole digest through an injected
