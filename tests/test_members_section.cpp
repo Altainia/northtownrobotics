@@ -274,6 +274,17 @@ namespace
 	// renders once and declares its dependencies inline; a saved preference
 	// can only be judged on the next render, which needs the store to
 	// outlive the first widget.
+	// The three states build_task_preferences distinguishes. `confirmed` is
+	// the default because it is the only one in which the digest control is
+	// offered plainly, and every case in this file that is about the control
+	// itself rather than about its absence wants that.
+	enum class digest_mail_state
+	{
+		confirmed,   // mail configured, and this member's address proved
+		unconfirmed, // mail configured, but no confirmed address
+		unconfigured // no SMTP host at all
+	};
+
 	struct board_member_fixture
 	{
 		auth::user_db         db{":memory:"};
@@ -282,14 +293,30 @@ namespace
 		contact::rate_limiter email_limiter{5};
 		contact::rate_limiter reset_limiter{5};
 		tasks::task_db        tasks_store{":memory:"};
+		// Both of these are in the init list rather than inline: mail::service
+		// copies the config in its constructor, so a fixture body that changed
+		// mail_cfg afterwards would leave the service configured differently
+		// from the config the tests read.
 		mail::config          mail_cfg;
-		mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+		mail::service         mail_service;
 		auth::session_data    session;
 		long long             user_id{0};
 
-		board_member_fixture()
+		explicit board_member_fixture(digest_mail_state state = digest_mail_state::confirmed):
+		  mail_cfg{state == digest_mail_state::unconfigured ? mail::config{}
+		                                                    : configured_unreachable_mail_cfg()},
+		  mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"}
 		{
 			user_id = make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+			if(state == digest_mail_state::confirmed)
+			{
+				// The whole dance, because verified_email() — which is what
+				// build_task_preferences asks — answers for nothing less.
+				REQUIRE(db.set_email(user_id, "alice@example.org", user_id) == auth::email_error::none);
+				const auto token = db.mint_verification_token(user_id, user_id, "alice@example.org");
+				REQUIRE(token.has_value());
+				REQUIRE(db.redeem_verification(*token));
+			}
 			REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 		}
 
@@ -1953,6 +1980,132 @@ TEST_CASE("every offered time is on the quarter hour")
 		INFO("offered minutes: " << minutes);
 		CHECK(minutes % 15 == 0);
 	}
+}
+
+TEST_CASE("with mail unconfigured, no digest control is offered at all")
+{
+	// The same rule build_email_panel follows, and for the same reason: with
+	// no SMTP host no daily summary can ever be delivered, so a control that
+	// silently stores a time nothing will ever act on is worse than no
+	// control. No explanation either — a member who was never offered the
+	// feature does not need to be told it exists.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture{digest_mail_state::unconfigured};
+	const auto           widget = fixture.render();
+
+	CHECK(find_by_id(widget.get(), "task-pref-digest-at") == nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-note") == nullptr);
+
+	// The rest of the panel is untouched: the watch checkboxes drive the
+	// in-app notification list and the badge, neither of which needs mail.
+	REQUIRE(find_by_style_class(widget.get(), "task-preferences") != nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-watch-on-assign") != nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-watch-on-create") != nullptr);
+	CHECK(render(*widget).find("Task board notifications") != std::string::npos);
+	// The heading is still the h2 it was, and still the only heading level
+	// this section contributes — /members is rendered under axe with zero
+	// exclusions and a skipped level fails there and nowhere in ctest.
+	CHECK(render(*widget).find("<h3") == std::string::npos);
+}
+
+TEST_CASE("with mail unconfigured, saving does not silently clear a stored digest time")
+{
+	// set_prefs writes the WHOLE row. With the control not rendered there is
+	// no index to read, and a handler that let digest_at_minutes fall back to
+	// its struct default would turn a member's chosen time off the first time
+	// they touched a watch checkbox — and it would surface as "off" the
+	// moment an operator finally configured SMTP.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture{digest_mail_state::unconfigured};
+
+	tasks::user_prefs_entry chosen;
+	chosen.digest_at_minutes = 7 * 60;
+	fixture.tasks_store.set_prefs(fixture.user_id, chosen);
+
+	const auto widget = fixture.render();
+	REQUIRE(find_by_id(widget.get(), "task-pref-digest-at") == nullptr);
+
+	auto* const assign = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
+	REQUIRE(assign != nullptr);
+	assign->setChecked(false);
+	click(widget.get(), "task-preferences-save");
+
+	const auto after = fixture.tasks_store.prefs_for(fixture.user_id);
+	CHECK_FALSE(after.watch_on_assign);
+	CHECK(after.digest_at_minutes == 7 * 60);
+}
+
+TEST_CASE("with mail configured but no confirmed address, the control carries a note")
+{
+	// The opposite call from the unconfigured case above: this IS something
+	// the member can act on, and the panel that lets them act on it is the
+	// next one on the same page. So the control stays and says what it needs.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture{digest_mail_state::unconfirmed};
+	const auto           widget = fixture.render();
+
+	auto* const control = dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "task-pref-digest-at"));
+	REQUIRE(control != nullptr);
+
+	auto* const note = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "task-pref-digest-note"));
+	REQUIRE(note != nullptr);
+	CHECK_FALSE(note->text().toUTF8().empty());
+
+	// Real markup tied to the control, not prose that merely sits near it:
+	// aria-describedby is the only thing that makes a screen reader announce
+	// this note when the select takes focus.
+	CHECK(control->attributeValue("aria-describedby").toUTF8() == "task-pref-digest-note");
+	CHECK(render(*widget).find("aria-describedby=\"task-pref-digest-note\"") != std::string::npos);
+
+	// The label is still the control's name — the note describes, it does not
+	// replace.
+	REQUIRE(control->label() != nullptr);
+	CHECK_FALSE(control->label()->text().toUTF8().empty());
+
+	// And the heading order is unchanged.
+	CHECK(render(*widget).find("<h3") == std::string::npos);
+}
+
+TEST_CASE("with a confirmed address, the digest control carries no note")
+{
+	// Nothing is missing, so nothing is explained. The note appearing here
+	// would be a permanent nag on the one member for whom the feature works.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture{digest_mail_state::confirmed};
+	const auto           widget = fixture.render();
+
+	REQUIRE(find_by_id(widget.get(), "task-pref-digest-at") != nullptr);
+	CHECK(find_by_id(widget.get(), "task-pref-digest-note") == nullptr);
+
+	auto* const control = dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "task-pref-digest-at"));
+	REQUIRE(control != nullptr);
+	CHECK(control->attributeValue("aria-describedby").toUTF8().empty());
+}
+
+TEST_CASE("an unconfirmed member may still choose a time, and it is stored")
+{
+	// The note explains; it does not disable. The preference is honoured the
+	// moment the address is confirmed, and a control that refused the choice
+	// would make the member confirm an address before they could discover
+	// what it was for.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture{digest_mail_state::unconfirmed};
+	const auto           widget = fixture.render();
+
+	select_minutes(widget.get(), "task-pref-digest-at", 8 * 60);
+	click(widget.get(), "task-preferences-save");
+
+	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == 480);
 }
 
 TEST_CASE("signing in in place shows the task preferences section without reconstruction")

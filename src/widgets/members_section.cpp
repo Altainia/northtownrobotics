@@ -609,42 +609,93 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	create_label->setText("Notify me when I create a task");
 	create_label->setBuddy(create_box);
 
-	auto* const digest_row = section->addNew<Wt::WContainerWidget>();
-	digest_row->setStyleClass("task-preference-row");
-	// Label first here, control second — the reverse of the two checkboxes
-	// above, which read "[x] Notify me when...". A select reads as a
-	// sentence the other way round, and setBuddy() emits <label for=...>
-	// either way, which is what the accessibility gate on /members judges.
-	auto* const digest_label = digest_row->addNew<Wt::WLabel>();
-	digest_label->setTextFormat(Wt::TextFormat::Plain);
-	digest_label->setText("Email me a daily summary at");
-	auto* const digest_select = digest_row->addWidget(std::make_unique<Wt::WComboBox>());
-	digest_select->setId("task-pref-digest-at");
-	digest_label->setBuddy(digest_select);
-
-	// Quarter-hour steps, because the mail loop wakes every
-	// mail::tick_minutes (15) minutes and matches the stored value against
-	// the tick: a 07:03 offered here would be a time that silently never
-	// arrives. The stored value is minutes past midnight; -1 is off, and it
-	// is the FIRST option, so a member who has never touched this control —
-	// and prefs_for()'s default for everyone — lands on "no mail".
+	// The digest control, and the two ways it can be missing. The watch
+	// checkboxes above are offered in every case: they drive the in-app
+	// notification list and the badge, which need no mail at all.
 	//
-	// offered[] is the index-to-value table: WComboBox has no per-option
-	// value of its own, so the position in this vector is the only thing
-	// tying the text a member reads to the number that gets saved.
-	digest_select->addItem("Don't email me");
+	// Mail unconfigured site-wide — production today, and every development
+	// machine — renders NOTHING here, exactly as build_email_panel does below
+	// and for the same reason: no digest can ever be delivered, there is
+	// nothing this member can do about that, and an explanation would only
+	// puzzle somebody who was never offered the feature.
+	//
+	// Mail configured but this member's address unconfirmed is the other
+	// case, and it gets the opposite treatment: the control IS offered, with
+	// a note saying what it still needs. That is something they can act on,
+	// and the panel that lets them act on it is the next one on this same
+	// page. The preference is stored faithfully either way and starts
+	// working the moment the address is confirmed — no digest goes out to an
+	// unproved address in the meantime, because tasks::digest_recipients
+	// resolves through verified_email() and treats unverified as absent.
+	//
+	// digest_select stays null when nothing is rendered; the save handler
+	// below reads that and leaves the stored time alone.
+	Wt::WComboBox*   digest_select = nullptr;
 	std::vector<int> offered{-1};
-	for(int minutes = 0; minutes < 24 * 60; minutes += 15)
+	if(m_mail.configured())
 	{
-		const Wt::WTime at{minutes / 60, minutes % 60};
-		digest_select->addItem(at.toString("HH:mm").toUTF8());
-		offered.push_back(minutes);
+		auto* const digest_row = section->addNew<Wt::WContainerWidget>();
+		digest_row->setStyleClass("task-preference-row");
+		// Label first here, control second — the reverse of the two checkboxes
+		// above, which read "[x] Notify me when...". A select reads as a
+		// sentence the other way round, and setBuddy() emits <label for=...>
+		// either way, which is what the accessibility gate on /members judges.
+		auto* const digest_label = digest_row->addNew<Wt::WLabel>();
+		digest_label->setTextFormat(Wt::TextFormat::Plain);
+		digest_label->setText("Email me a daily summary at");
+		digest_select = digest_row->addWidget(std::make_unique<Wt::WComboBox>());
+		digest_select->setId("task-pref-digest-at");
+		digest_label->setBuddy(digest_select);
+
+		// Quarter-hour steps, because the mail loop wakes every
+		// mail::tick_minutes (15) minutes and matches the stored value against
+		// the tick: a 07:03 offered here would be a time that silently never
+		// arrives. The stored value is minutes past midnight; -1 is off, and it
+		// is the FIRST option, so a member who has never touched this control —
+		// and prefs_for()'s default for everyone — lands on "no mail".
+		//
+		// offered[] is the index-to-value table: WComboBox has no per-option
+		// value of its own, so the position in this vector is the only thing
+		// tying the text a member reads to the number that gets saved.
+		digest_select->addItem("Don't email me");
+		for(int minutes = 0; minutes < 24 * 60; minutes += 15)
+		{
+			const Wt::WTime at{minutes / 60, minutes % 60};
+			digest_select->addItem(at.toString("HH:mm").toUTF8());
+			offered.push_back(minutes);
+		}
+		const auto current = std::find(offered.begin(), offered.end(), prefs.digest_at_minutes);
+		// An unrecognised stored value falls back to "off" rather than to some
+		// arbitrary nearby time: mail nobody asked for is the worse failure.
+		digest_select->setCurrentIndex(
+		  current == offered.end() ? 0 : static_cast<int>(std::distance(offered.begin(), current)));
+
+		if(!m_users.verified_email(m_session.user_id).has_value())
+		{
+			// A sibling of the row rather than a child of it:
+			// .task-preference-row is a flex line, and a note dropped inside
+			// would sit beside the select instead of under it.
+			//
+			// Tied to the control by aria-describedby, never left as a
+			// floating sentence near it — /members is rendered signed in AND
+			// signed out by the e2e suite under axe-core with zero
+			// exclusions, and prose that merely happens to be adjacent names
+			// nothing. A <p>, not a heading: the panel's h2 is the only
+			// heading this section may contribute, and inserting another
+			// would skip a level.
+			auto* const note = section->addNew<Wt::WText>();
+			note->setId("task-pref-digest-note");
+			note->setInline(false);
+			note->setStyleClass("field-help");
+			note->setTextFormat(Wt::TextFormat::Plain);
+			// Says what is missing and where the fix is, without implying an
+			// address is required — most members of this team are minors and
+			// most will never set one, which is the same line
+			// build_email_panel's own explanation walks.
+			note->setText("Daily summaries need a confirmed email address. You can add one below.");
+			digest_select->setAttributeValue("aria-describedby", "task-pref-digest-note");
+		}
 	}
-	const auto current = std::find(offered.begin(), offered.end(), prefs.digest_at_minutes);
-	// An unrecognised stored value falls back to "off" rather than to some
-	// arbitrary nearby time: mail nobody asked for is the worse failure.
-	digest_select->setCurrentIndex(
-	  current == offered.end() ? 0 : static_cast<int>(std::distance(offered.begin(), current)));
 
 	auto* const save = section->addNew<Wt::WPushButton>("Save");
 	save->setStyleClass("button task-preferences-save");
@@ -655,7 +706,8 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	// have turned a member's chosen digest back off on their next save.
 	// offered is captured BY VALUE: it is a local vector, gone by the time
 	// this runs.
-	save->clicked().connect([this, assign_box, create_box, digest_select, offered, live] {
+	save->clicked().connect([this, assign_box, create_box, digest_select, offered, live,
+	                         stored_digest_at = prefs.digest_at_minutes] {
 		tasks::user_prefs_entry next;
 		next.watch_on_assign = assign_box->isChecked();
 		next.watch_on_create = create_box->isChecked();
@@ -668,8 +720,22 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 		// with an internal error. Index 0 is "Don't email me", which is the
 		// right landing spot for a nonsense value: mail nobody asked for is
 		// the worse failure, exactly as the setCurrentIndex fallback above says.
-		const auto chosen      = digest_select->currentIndex();
-		next.digest_at_minutes = offered.at(static_cast<std::size_t>(chosen < 0 ? 0 : chosen));
+		//
+		// And when the control was never rendered at all (mail unconfigured),
+		// the stored value is carried through unchanged rather than defaulted:
+		// set_prefs writes the whole row, so a member on a mail-less site
+		// ticking a watch checkbox would otherwise silently clear a digest
+		// time they set while mail was working — and it would come back
+		// wrong, as "off", the moment an operator configured SMTP.
+		if(digest_select == nullptr)
+		{
+			next.digest_at_minutes = stored_digest_at;
+		}
+		else
+		{
+			const auto chosen      = digest_select->currentIndex();
+			next.digest_at_minutes = offered.at(static_cast<std::size_t>(chosen < 0 ? 0 : chosen));
+		}
 		m_tasks_store.set_prefs(m_session.user_id, next);
 		live->setText("Preferences saved.");
 	});
