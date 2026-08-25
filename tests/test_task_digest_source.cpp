@@ -15,8 +15,10 @@
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "auth/user_db.hpp"
 #include "tasks/digest_source.hpp"
@@ -79,6 +81,30 @@ namespace
 		return comment_id;
 	}
 
+	// The due-predicate every case that is not ABOUT dueness passes in: yes to
+	// everybody, so those cases keep testing the gate they are named for.
+	// mail::service's real one reads a watermark row and the clock, neither of
+	// which exists in this file.
+	const mail::digest_due_predicate always_due = [](const std::string&, int) { return true; };
+
+	const mail::digest_due_predicate never_due = [](const std::string&, int) { return false; };
+
+	// Records what the source asked about, so a test can pin WHEN it was
+	// asked as well as what came back. `answer` is what every call returns.
+	struct recording_predicate
+	{
+		std::vector<std::pair<std::string, int>> calls;
+		bool                                     answer{true};
+
+		mail::digest_due_predicate as_predicate()
+		{
+			return [this](const std::string& address, int digest_at_minutes) {
+				calls.emplace_back(address, digest_at_minutes);
+				return answer;
+			};
+		}
+	};
+
 	// Corrupts ONE member's unread scan, and only that one.
 	//
 	// Nothing in digest_recipients can be made to fail from the outside — the
@@ -125,7 +151,7 @@ TEST_CASE("an opted-in member with a verified address and the board is a recipie
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
 
-	const auto recipients = tasks::digest_recipients(board, users);
+	const auto recipients = tasks::digest_recipients(board, users, always_due);
 	REQUIRE(recipients.size() == 1);
 	CHECK(recipients[0].address == "ada@example.org");
 	CHECK(recipients[0].digest_at_minutes == 8 * 60);
@@ -151,7 +177,7 @@ TEST_CASE("a member whose role no longer holds use_task_board is sent nothing",
 	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
 	verify_address(users, ada, "ada@example.org");
 	opt_in_with_unread(board, ada, admin);
-	REQUIRE(tasks::digest_recipients(board, users).size() == 1);
+	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 1);
 
 	REQUIRE(users.change_role(ada, auth::role::parent, admin) == auth::admin_error::none);
 
@@ -161,7 +187,7 @@ TEST_CASE("a member whose role no longer holds use_task_board is sent nothing",
 	REQUIRE(users.verified_email(ada).has_value());
 	REQUIRE(!board.unread_for(ada, 0).empty());
 
-	CHECK(tasks::digest_recipients(board, users).empty());
+	CHECK(tasks::digest_recipients(board, users, always_due).empty());
 }
 
 TEST_CASE("a member whose address was never verified is sent nothing", "[task_digest_source]")
@@ -177,7 +203,7 @@ TEST_CASE("a member whose address was never verified is sent nothing", "[task_di
 	REQUIRE(users.set_email(ada, "ada@example.org", ada) == auth::email_error::none);
 	opt_in_with_unread(board, ada, admin);
 
-	CHECK(tasks::digest_recipients(board, users).empty());
+	CHECK(tasks::digest_recipients(board, users, always_due).empty());
 }
 
 TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_source]")
@@ -195,7 +221,7 @@ TEST_CASE("a candidate whose account is gone is sent nothing", "[task_digest_sou
 	REQUIRE(users.remove_user(ada, admin) == auth::admin_error::none);
 
 	REQUIRE(board.digest_candidates().size() == 1);
-	CHECK(tasks::digest_recipients(board, users).empty());
+	CHECK(tasks::digest_recipients(board, users, always_due).empty());
 }
 
 TEST_CASE("one member's bad row does not cost everybody else their digest",
@@ -225,7 +251,7 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	verify_address(users, bob, "bob@example.org");
 	opt_in_with_unread(board, bob, admin);
 
-	REQUIRE(tasks::digest_recipients(board, users).size() == 2);
+	REQUIRE(tasks::digest_recipients(board, users, always_due).size() == 2);
 
 	duplicate_mention_rows(file.path(), ada_comment, ada);
 	// The injection is real: the call the loop makes for Ada now throws.
@@ -235,12 +261,158 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	std::ostringstream captured;
 	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
 	std::vector<mail::task_digest_recipient> recipients;
-	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users));
+	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, always_due));
 	std::cerr.rdbuf(old_buf);
 
 	// Ada's digest is the only casualty.
 	REQUIRE(recipients.size() == 1);
 	CHECK(recipients[0].address == "bob@example.org");
 	CHECK(recipients[0].items.size() == 1);
+	CHECK(captured.str().find("task digest") != std::string::npos);
+}
+
+TEST_CASE("a candidate who is not due is never scanned at all", "[task_digest_source]")
+{
+	// The whole point of passing the predicate IN rather than filtering the
+	// finished list. unread_for() is a watch-list query plus four per watched
+	// task plus a mention lookup per surviving comment, and on 95 of the day's
+	// 96 ticks it is thrown away.
+	//
+	// "Never scanned" is read the only way it can be from the outside: Ada's
+	// mention rows are duplicated, so unread_for() THROWS for her. If the due
+	// check ran after the scan the way it used to, that throw would be caught
+	// and logged by the per-candidate try. Nothing is logged, so nothing was
+	// scanned.
+	temp_db        file{"tasks-digest-source-not-due-unscanned"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	const auto ada_comment = opt_in_with_unread(board, ada, admin);
+
+	duplicate_mention_rows(file.path(), ada_comment, ada);
+	REQUIRE_THROWS(board.unread_for(ada, 0));
+
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::vector<mail::task_digest_recipient> recipients;
+	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, never_due));
+	std::cerr.rdbuf(old_buf);
+
+	CHECK(recipients.empty());
+	// Nothing failed, because nothing was attempted.
+	CHECK(captured.str().empty());
+}
+
+TEST_CASE("the predicate is asked with the member's verified address and chosen time",
+          "[task_digest_source]")
+{
+	// mail's watermark rows are keyed by ADDRESS, so a predicate handed a user
+	// id, or an unverified address, or the wrong minute would look up the
+	// wrong row and answer a question about somebody else.
+	temp_db        file{"tasks-digest-source-predicate-args"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	opt_in_with_unread(board, ada, admin);
+
+	recording_predicate asked;
+	const auto recipients = tasks::digest_recipients(board, users, asked.as_predicate());
+
+	REQUIRE(asked.calls.size() == 1);
+	CHECK(asked.calls[0].first == "ada@example.org");
+	CHECK(asked.calls[0].second == 8 * 60);
+	CHECK(recipients.size() == 1);
+}
+
+TEST_CASE("a candidate the capability gate rejects is never asked about at all",
+          "[task_digest_source]")
+{
+	// Ordering, not politeness: the predicate is asked AFTER the role gate.
+	// Asking first would put a demoted member's address to mail's watermark
+	// table, and — since a "yes" would then be followed by the capability
+	// check anyway — buy nothing for the row read it costs.
+	temp_db        file{"tasks-digest-source-predicate-after-role"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	opt_in_with_unread(board, ada, admin);
+	REQUIRE(users.change_role(ada, auth::role::parent, admin) == auth::admin_error::none);
+
+	recording_predicate asked;
+	CHECK(tasks::digest_recipients(board, users, asked.as_predicate()).empty());
+	CHECK(asked.calls.empty());
+}
+
+TEST_CASE("a candidate with no verified address is never asked about at all",
+          "[task_digest_source]")
+{
+	// The other half of the ordering: the predicate needs a real address to
+	// key on, so it cannot be asked before verified_email() has answered. An
+	// unverified address must never reach it — it is the key a watermark row
+	// would be written under.
+	temp_db        file{"tasks-digest-source-predicate-after-address"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	REQUIRE(users.set_email(ada, "ada@example.org", ada) == auth::email_error::none);
+	opt_in_with_unread(board, ada, admin);
+
+	recording_predicate asked;
+	CHECK(tasks::digest_recipients(board, users, asked.as_predicate()).empty());
+	CHECK(asked.calls.empty());
+}
+
+TEST_CASE("a throwing predicate costs one member their digest, not the list",
+          "[task_digest_source]")
+{
+	// The predicate reads mail's watermark row through resultValue(), which
+	// throws on a duplicate — a real anomaly the outbox has no unique index
+	// against (see tests/test_mail_service.cpp's duplicate_watermark_rows).
+	// That read used to happen in mail_service, outside this loop; moving the
+	// question in here means it must be inside the per-candidate try, or one
+	// corrupt row stops the whole board being mailed.
+	temp_db        file{"tasks-digest-source-predicate-throws"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+
+	// Ada first, so she is ahead of Bob in digest_candidates(), which has no
+	// orderBy and so comes back in insertion order.
+	const auto ada = make_member(users, "ada", "Ada", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	opt_in_with_unread(board, ada, admin);
+
+	const auto bob = make_member(users, "bob", "Bob", auth::role::student, admin);
+	verify_address(users, bob, "bob@example.org");
+	opt_in_with_unread(board, bob, admin);
+
+	const mail::digest_due_predicate throws_for_ada = [](const std::string& address, int) {
+		if(address == "ada@example.org")
+		{
+			throw std::runtime_error{"duplicate watermark row"};
+		}
+		return true;
+	};
+
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	std::vector<mail::task_digest_recipient> recipients;
+	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users, throws_for_ada));
+	std::cerr.rdbuf(old_buf);
+
+	REQUIRE(recipients.size() == 1);
+	CHECK(recipients[0].address == "bob@example.org");
 	CHECK(captured.str().find("task digest") != std::string::npos);
 }

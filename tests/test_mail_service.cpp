@@ -547,7 +547,7 @@ TEST_CASE("a due recipient with unread activity is sent a digest")
 	cfg.digest_timezone   = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([] {
+	service.set_task_digest_source([](const mail::digest_due_predicate&) {
 		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org")};
 	});
 	service.tick_now();
@@ -577,7 +577,7 @@ TEST_CASE("a recipient with nothing unread is sent nothing, and their watermark 
 	cfg.digest_timezone = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([] {
+	service.set_task_digest_source([](const mail::digest_due_predicate&) {
 		mail::task_digest_recipient r;
 		r.address           = "ada@example.org";
 		r.digest_at_minutes = 0;
@@ -620,7 +620,7 @@ TEST_CASE("a recipient who is empty at their time and busy later the same day is
 	bool busy = false;
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([&busy] {
+	service.set_task_digest_source([&busy](const mail::digest_due_predicate&) {
 		auto r  = due_recipient("ada@example.org");
 		r.items = busy ? std::vector<mail::digest_item>{some_item()} : std::vector<mail::digest_item>{};
 		return std::vector<mail::task_digest_recipient>{r};
@@ -663,7 +663,7 @@ TEST_CASE("a second tick the same day sends the task digest nothing more")
 	cfg.digest_timezone = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([] {
+	service.set_task_digest_source([](const mail::digest_due_predicate&) {
 		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org")};
 	});
 	service.tick_now();
@@ -690,7 +690,7 @@ TEST_CASE("a recipient whose time has not come today is not sent yet")
 	REQUIRE(later_today < 24 * 60);
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([later_today] {
+	service.set_task_digest_source([later_today](const mail::digest_due_predicate&) {
 		auto r              = due_recipient("ada@example.org");
 		r.digest_at_minutes = later_today;
 		return std::vector<mail::task_digest_recipient>{r};
@@ -706,6 +706,64 @@ TEST_CASE("a recipient whose time has not come today is not sent yet")
 	std::filesystem::remove(db_path);
 }
 
+TEST_CASE("the tick hands the source a due-predicate it can trust")
+{
+	// The predicate is the whole of Part D's cleanup: without it the source
+	// scans every opted-in member's watch list on all 96 of the day's ticks
+	// and throws 95 of those scans away. A predicate that always said yes
+	// would still pass every other test in this file — the guard below the
+	// source's own call would suppress the extra sends — so this pins the
+	// answers themselves.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-predicate");
+	std::filesystem::remove(db_path);
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	// An hour from now in the site's zone — still today, so this is "not
+	// yet" rather than "already passed". morning_zone() guarantees the hour
+	// does not wrap past midnight.
+	const int later_today = local_minutes_now(cfg.digest_timezone) + 60;
+	REQUIRE(later_today < 24 * 60);
+
+	std::vector<bool> answers;
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([&answers, later_today](const mail::digest_due_predicate& due) {
+		// Midnight, so their time has passed on every tick of the test's day
+		// — the same device due_recipient() uses.
+		answers.push_back(due("ada@example.org", 0));
+		// The same member, at a time that has not come today.
+		answers.push_back(due("ada@example.org", later_today));
+
+		std::vector<mail::task_digest_recipient> out;
+		if(answers[0])
+		{
+			out.push_back(due_recipient("ada@example.org"));
+		}
+		return out;
+	});
+
+	service.tick_now();
+
+	REQUIRE(answers.size() == 2);
+	CHECK(answers[0]);       // no watermark row yet, and midnight has passed
+	CHECK_FALSE(answers[1]); // this afternoon has not
+	CHECK(queued_for(db_path, "ada@example.org").size() == 1);
+
+	// The send stamped the watermark, so the same question now answers no —
+	// which is exactly what lets a source skip the scan for the rest of the
+	// day rather than build a digest the tick would then discard.
+	answers.clear();
+	service.tick_now();
+
+	REQUIRE(answers.size() == 2);
+	CHECK_FALSE(answers[0]);
+	CHECK(queued_for(db_path, "ada@example.org").size() == 1);
+
+	std::filesystem::remove(db_path);
+}
+
 TEST_CASE("with mail unconfigured the task digest source is never even asked")
 {
 	// tick_now returns before any of this when !configured(). Asking the
@@ -716,7 +774,7 @@ TEST_CASE("with mail unconfigured the task digest source is never even asked")
 	                      "https://northtownrobotics.com"};
 
 	bool asked = false;
-	service.set_task_digest_source([&asked] {
+	service.set_task_digest_source([&asked](const mail::digest_due_predicate&) {
 		asked = true;
 		return std::vector<mail::task_digest_recipient>{};
 	});
@@ -759,7 +817,7 @@ TEST_CASE("one recipient's failure does not stop the next")
 	cfg.digest_timezone = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([] {
+	service.set_task_digest_source([](const mail::digest_due_predicate&) {
 		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org"),
 		                                                         due_recipient("bob@example.org")};
 	});
@@ -808,7 +866,7 @@ TEST_CASE("a member whose address is also the contact-notify address gets both d
 	cfg.contact_digest_at = "00:00"; // due at any hour of the test's day
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([coach] {
+	service.set_task_digest_source([coach](const mail::digest_due_predicate&) {
 		return std::vector<mail::task_digest_recipient>{due_recipient(coach)};
 	});
 	service.tick_now();
@@ -862,7 +920,8 @@ TEST_CASE("a throwing task digest source costs the digest, not the drain")
 	cfg.digest_timezone = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([]() -> std::vector<mail::task_digest_recipient> {
+	service.set_task_digest_source(
+	  [](const mail::digest_due_predicate&) -> std::vector<mail::task_digest_recipient> {
 		throw std::runtime_error{"the digest list could not be built"};
 	});
 

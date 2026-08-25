@@ -2,6 +2,7 @@
 
 #include <Wt/WDateTime.h>
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -51,6 +52,23 @@ namespace mail
 		int                      digest_at_minutes{0};
 		std::vector<digest_item> items;
 	};
+
+	// "Is this member owed a digest right now?", asked of the caller that owns
+	// the clock and the watermark table — which is mail::service and nothing
+	// in tasks/.
+	//
+	// Passed INTO the source rather than applied to its result. Building a
+	// recipient means scanning every task that member watches (four queries
+	// each, plus a mention lookup per surviving comment) and that scan is
+	// wasted on all 95 of the 96 daily ticks where their time has not come, or
+	// has come and been served. The source therefore asks this the moment it
+	// has a real address and before it touches the board, and skips the member
+	// entirely on false.
+	//
+	// The address, not the user id: mail's watermark rows are keyed by address
+	// (see task_watermark_key in mail_service.cpp), and mail:: has no idea
+	// what a user id is.
+	using digest_due_predicate = std::function<bool(const std::string& address, int digest_at_minutes)>;
 
 	// nullopt when there is nothing to report. A digest that arrives every
 	// morning saying "nothing happened" is the fastest way to teach someone

@@ -214,6 +214,30 @@ namespace mail
 				// comparison that guards it.
 				const auto now_local = to_local(now_utc, zone);
 
+				// The question the source cannot answer for itself: it is an
+				// adapter over task_db and user_db, and neither the clock nor
+				// the watermark table is anywhere near it. Handing it in — as
+				// opposed to filtering the finished list below — is what stops
+				// a member's whole watch list being scanned on every one of
+				// the day's 96 ticks, including the extra ones send_now()
+				// provokes when somebody asks for a password-reset link.
+				//
+				// Closes over now_local (the instant read at the top of this
+				// tick, never a second reading of the clock) and over q, whose
+				// session this call is already synchronous on.
+				const digest_due_predicate due = [&q, &now_local, &zone](const std::string& address,
+				                                                          int digest_at_minutes) {
+					const auto stored = q.digest_watermark(task_watermark_key(address));
+					// Stored as a UTC instant, compared as local: is_due takes a
+					// wall-clock time of day, and handing it a raw UTC watermark
+					// against a local `now` is exactly the mix that let a digest
+					// re-report what the previous one already covered.
+					const std::optional<Wt::WDateTime> watermark_local =
+					  stored.has_value() ? std::optional<Wt::WDateTime>{to_local(*stored, zone)}
+					                     : std::nullopt;
+					return is_due(now_local, digest_at_minutes, watermark_local);
+				};
+
 				// Its own try, and NOT the outer one: building this list opens
 				// a task_db and a user_db of its own, which runs the migrator,
 				// so a throw here is a real possibility rather than a
@@ -225,7 +249,7 @@ namespace mail
 				std::vector<task_digest_recipient> recipients;
 				try
 				{
-					recipients = m_task_digest_source();
+					recipients = m_task_digest_source(due);
 				}
 				catch(const std::exception& e)
 				{
@@ -239,19 +263,20 @@ namespace mail
 					// from being mailed.
 					try
 					{
-						const auto key    = task_watermark_key(r.address);
-						const auto stored = q.digest_watermark(key);
+						const auto key = task_watermark_key(r.address);
 
-						// Stored as a UTC instant, compared as local: is_due
-						// takes a wall-clock time of day, and handing it a raw
-						// UTC watermark against a local `now` is exactly the
-						// mix that let a digest re-report what the previous
-						// one already covered.
-						const std::optional<Wt::WDateTime> watermark_local =
-						  stored.has_value() ? std::optional<Wt::WDateTime>{to_local(*stored, zone)}
-						                     : std::nullopt;
-
-						if(!is_due(now_local, r.digest_at_minutes, watermark_local))
+						// Kept, though the source was given `due` above and a
+						// well-behaved one returns only recipients it said yes
+						// to. It is not redundant work of the expensive kind:
+						// this is one indexed row read for a member already
+						// known to be owed a digest, against the watch-list
+						// scan the predicate saves for everyone who is not. And
+						// it is the only thing standing between an injected
+						// source that ignores the predicate — every fake in
+						// tests/test_mail_service.cpp does — and four digests
+						// an hour. The two agree by construction: `due` closes
+						// over the same now_local and the same q as this does.
+						if(!due(r.address, r.digest_at_minutes))
 						{
 							continue;
 						}
@@ -304,7 +329,8 @@ namespace mail
 		}
 	}
 
-	void service::set_task_digest_source(std::function<std::vector<task_digest_recipient>()> source)
+	void service::set_task_digest_source(
+	  std::function<std::vector<task_digest_recipient>(const digest_due_predicate&)> source)
 	{
 		m_task_digest_source = std::move(source);
 	}

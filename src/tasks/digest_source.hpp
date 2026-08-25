@@ -22,5 +22,15 @@ namespace tasks
 	// The two stores are taken by reference, not opened here: the caller owns
 	// their lifetime, which on the sending thread means opening them per tick
 	// rather than holding a Wt::Dbo::Session open for weeks.
-	std::vector<mail::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users);
+	//
+	// `is_due` is asked, per candidate, once there is a real verified address
+	// to ask about and BEFORE anything is read off the board. It is the
+	// caller's question — only mail::service holds the clock and the watermark
+	// row that answer it — and passing it in rather than filtering the result
+	// afterwards is what stops the expensive half of this function running for
+	// every opted-in member on all 96 ticks of the day. See
+	// mail::digest_due_predicate.
+	std::vector<mail::task_digest_recipient> digest_recipients(task_db&                          tasks_store,
+	                                                           auth::user_db&                    users,
+	                                                           const mail::digest_due_predicate& is_due);
 } // namespace tasks

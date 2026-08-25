@@ -10,7 +10,9 @@
 
 namespace tasks
 {
-	std::vector<mail::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users)
+	std::vector<mail::task_digest_recipient> digest_recipients(task_db&                          tasks_store,
+	                                                           auth::user_db&                    users,
+	                                                           const mail::digest_due_predicate& is_due)
 	{
 		std::vector<mail::task_digest_recipient> out;
 
@@ -57,6 +59,28 @@ namespace tasks
 				{
 					// No address, or an unverified one — the two are deliberately
 					// indistinguishable here, as everywhere.
+					continue;
+				}
+
+				// The due check, HERE rather than applied to the finished list
+				// by mail_service afterwards. Everything below this line is the
+				// expensive half — unread_for() is a watch-list query plus four
+				// per watched task plus a mention lookup per surviving comment —
+				// and on 95 of the day's 96 ticks the answer is that this member
+				// is not owed anything, so none of it should run. It sits after
+				// the capability gate and after the address lookup because the
+				// predicate is keyed on a real VERIFIED address: mail's watermark
+				// rows are keyed by address, and there is nothing to look one up
+				// under until here.
+				//
+				// Deliberately INSIDE this candidate's try, not above the loop.
+				// Answering it reads mail's watermark row through resultValue(),
+				// which throws on a duplicate — so a corrupt watermark row now
+				// costs exactly the one member their digest, the same way a
+				// corrupt mention row does, instead of aborting the list and
+				// mailing nobody.
+				if(!is_due(*address, candidate.digest_at_minutes))
+				{
 					continue;
 				}
 

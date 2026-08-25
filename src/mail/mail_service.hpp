@@ -56,11 +56,20 @@ namespace mail
 		// Called once per tick, only when mail is configured. Not set in
 		// tests that do not care; an unset source is a no-op, not an error.
 		//
+		// The source is handed a due-predicate built from this tick's clock
+		// and this queue's watermark rows, and is expected to ask it before
+		// doing any per-member work: building one recipient means scanning
+		// every task that member watches, and on 95 of the day's 96 ticks that
+		// scan is thrown away. Neither the clock nor the watermark can live in
+		// the source — it is an adapter over task_db and user_db — so the
+		// question travels in rather than the answer travelling out.
+		//
 		// Set it BEFORE start(): it is read by the tick, and this setter takes
 		// no lock (m_tick_mutex is held across a whole drain, which on an
 		// unreachable host is minutes — a setter that waited for it would
 		// stall its caller for exactly that long).
-		void set_task_digest_source(std::function<std::vector<task_digest_recipient>()> source);
+		void set_task_digest_source(
+		  std::function<std::vector<task_digest_recipient>(const digest_due_predicate&)> source);
 
 		// One pass, on the calling thread. The seam a test drives instead of
 		// waiting fifteen minutes for a thread to wake up.
@@ -127,7 +136,7 @@ namespace mail
 		// Who is owed a task digest, and what it should say. Empty until
 		// main.cpp injects the adapter over task_db and user_db; see
 		// set_task_digest_source above.
-		std::function<std::vector<task_digest_recipient>()> m_task_digest_source;
+		std::function<std::vector<task_digest_recipient>(const digest_due_predicate&)> m_task_digest_source;
 
 		// m_queue is a single Wt::Dbo::Session, which is not thread-safe.
 		// tick_now() is documented as callable directly by a test (or,

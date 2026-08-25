@@ -504,10 +504,16 @@ int main(int argc, char** argv)
 		// request-scoped ones: this runs on the sending thread, and a
 		// Wt::Dbo::Session is neither thread-safe nor safe to hold open for
 		// weeks across other sessions' writes.
-		mail_service.set_task_digest_source([db_path] {
+		//
+		// `due` is the service's own question, handed straight through: it
+		// closes over the tick's clock and the outbox's watermark rows, and
+		// digest_recipients asks it before it reads anything off the board, so
+		// a member whose time has not come costs nothing but a role check and
+		// an address lookup.
+		mail_service.set_task_digest_source([db_path](const mail::digest_due_predicate& due) {
 			tasks::task_db tasks_store{db_path};
 			auth::user_db  users{db_path};
-			return tasks::digest_recipients(tasks_store, users);
+			return tasks::digest_recipients(tasks_store, users, due);
 		});
 
 		server.addEntryPoint(Wt::EntryPointType::Application,
