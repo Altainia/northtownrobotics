@@ -42,6 +42,22 @@ seed_content() {
 	fi
 }
 
+# Same rule as content, for the same reason: seeded once, never overwritten.
+# A config file that the image rewrote on every boot would silently discard
+# the operator's settings, which is worse than not having one — the whole
+# point of moving it out of the image is that an edit survives a restart.
+#
+# Mode 600: this file may carry the SMTP password (see
+# mail::prefer_environment), and it sits in a bind-mounted directory whose
+# other contents are deliberately readable.
+seed_config() {
+	if [ ! -f "$APPROOT/wt_config.xml" ]; then
+		echo "entrypoint: no wt_config.xml in $APPROOT — seeding from the image's pristine copy"
+		cp -a /app/wt_config-seed.xml "$APPROOT/wt_config.xml"
+	fi
+	chmod 600 "$APPROOT/wt_config.xml"
+}
+
 # The operator's own --user wins, and none of the uid logic below runs: they
 # have already made the choice this script exists to make for them, and we are
 # not root any more anyway, so chown and gosu would both fail. Content still
@@ -49,6 +65,7 @@ seed_content() {
 # which is the right place for it to fail.
 if [ "$(id -u)" -ne 0 ]; then
 	seed_content
+	seed_config
 	exec "$@"
 fi
 
@@ -104,6 +121,8 @@ require_writable "$MEDIA"
 # Seeded as the target uid, not as root: files copied in here are read and
 # rewritten by the app for the life of the deployment.
 seed_content
+seed_config
 chown -R "${target_uid}:${target_gid}" "$APPROOT/content"
+chown "${target_uid}:${target_gid}" "$APPROOT/wt_config.xml"
 
 exec gosu "${target_uid}:${target_gid}" "$@"

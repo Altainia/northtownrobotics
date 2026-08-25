@@ -51,6 +51,25 @@ namespace mail
 	// binary, and a test that set a variable would leak into the next.
 	config config_from(const std::function<std::string(const char*)>& read);
 
+	// Composes the two places a setting may come from into the single reader
+	// config_from() takes: the environment first, the wt_config.xml properties
+	// behind it.
+	//
+	// The environment wins deliberately. wt_config.xml is seeded into the data
+	// volume so an operator can edit it, which makes it the natural home for
+	// settings they want written down — but a deployment that already passes
+	// these as `docker run -e` must keep behaving exactly as it did, and the
+	// more immediate source is the one to honour when both are present.
+	//
+	// A BLANK environment value counts as unset and falls through to the
+	// file. getenv() cannot distinguish "set to empty" from "not set" through
+	// the std::string reader this module uses, and treating blank as a real
+	// value would let `-e NORTHTOWN_SMTP_HOST=` silently disable mail while
+	// the file plainly says otherwise.
+	std::function<std::string(const char*)> prefer_environment(
+	    std::function<std::string(const char*)> environment,
+	    std::function<std::string(const char*)> file);
+
 	// Minutes from midnight for a strict "HH:MM", or nullopt.
 	//
 	// Strict on purpose. Coercing "8am" or "25:00" to a default would send a

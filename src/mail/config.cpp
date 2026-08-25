@@ -1,6 +1,7 @@
 #include "mail/config.hpp"
 
 #include <charconv>
+#include <utility>
 
 namespace mail
 {
@@ -44,6 +45,17 @@ namespace mail
 			return std::nullopt;
 		}
 		return hours * 60 + minutes;
+	}
+
+	std::function<std::string(const char*)> prefer_environment(
+	    std::function<std::string(const char*)> environment,
+	    std::function<std::string(const char*)> file)
+	{
+		return [environment = std::move(environment),
+		        file        = std::move(file)](const char* name) -> std::string {
+			auto value = environment(name);
+			return value.empty() ? file(name) : value;
+		};
 	}
 
 	config config_from(const std::function<std::string(const char*)>& read)

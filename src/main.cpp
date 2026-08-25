@@ -468,12 +468,29 @@ int main(int argc, char** argv)
 		// mounted and immediately before the server takes over: a queued
 		// message written during startup is picked up by the first tick, and a
 		// failure to start mail must not stop the site from serving pages.
-		mail::service mail_service{mail::config_from([](const char* name) {
-			                           const char* value = std::getenv(name);
-			                           return value == nullptr ? std::string{} : std::string{value};
-		                           }),
-		                           db_path,
-		                           site_url};
+		// Two sources, environment first. wt_config.xml is seeded into the
+		// data volume rather than baked into the image, so an operator can
+		// write these settings down and have them survive a restart — but a
+		// deployment already passing them as `docker run -e` must keep
+		// behaving identically, which is what the precedence guarantees. See
+		// mail::prefer_environment for why a blank environment value counts
+		// as unset.
+		//
+		// readConfigurationProperty is safe to hand a credential: the only
+		// property Wt ever writes to a log is `appRoot`, on a name collision
+		// (Configuration.C's LOG_WARN), and these names never collide with it.
+		mail::service mail_service{
+		    mail::config_from(mail::prefer_environment(
+		        [](const char* name) {
+			        const char* value = std::getenv(name);
+			        return value == nullptr ? std::string{} : std::string{value};
+		        },
+		        [&server](const char* name) {
+			        std::string value;
+			        return server.readConfigurationProperty(name, value) ? value : std::string{};
+		        })),
+		    db_path,
+		    site_url};
 
 		server.addEntryPoint(Wt::EntryPointType::Application,
 		                     [db_path, &manifest, media_dir, &mail_service, site_url](const Wt::WEnvironment& env) {

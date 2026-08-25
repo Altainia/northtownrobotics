@@ -41,22 +41,25 @@ safe across restarts. Create the first account against the same volumes:
       northtown /app/northtown --approot /app/data --media-dir /app/media \
       --create-admin <username> --config /app/wt_config.xml
 
-Two things to know before relying on it: the container runs as **root**, so everything it
-writes into a bind-mounted volume is root-owned on the host; and **nothing in the test suites
-builds or starts the image**, so it is verified by hand and not by a gate. `docs/known-issues.md`
-covers both, and the four defects the first real build turned up.
+One thing to know before relying on it: **nothing in the test suites builds or starts the
+image**, so it is verified by hand and not by a gate. `docs/known-issues.md` covers that, and
+the four defects the first real build turned up. (The container used to run as root, making
+everything it wrote into a bind mount root-owned on the host; it now drops to the uid that owns
+the data mount.)
 
 **The `Caddyfile` runs too**, and `scripts/verify-deployment.sh` is what checks both artifacts:
 it builds the image, stands it up behind a real Caddy using the real `Caddyfile`, and asserts
-sixteen things — the site serves, the media and attachment blocks carry their hardened headers,
-member-gated routes 404 for an anonymous visitor, and a real sign-in round-trips in a browser.
+twenty-six things — the site serves, the container is not running as root, `wt_config.xml` is
+the operator's file rather than the image's, the media and attachment blocks carry their
+hardened headers, member-gated routes 404 for an anonymous visitor, and a real sign-in
+round-trips in a browser.
 Run it after touching either deployment file. It is not wired into `ctest` or Playwright, so it
 is a gate you run, not one that runs itself.
 
 That last check is the important one: the `Caddyfile`'s CSP was missing `'unsafe-eval'`, which
 Wt needs because it evaluates server-sent JavaScript for every UI update — and with it missing,
-every page rendered and returned 200 while the entire site was dead to the touch. Fifteen of the
-sixteen checks pass in that state. See `docs/known-issues.md` for what that costs and why it is
+every page rendered and returned 200 while the entire site was dead to the touch. Every other
+check passed in that state — it was the only one that noticed. See `docs/known-issues.md` for what that costs and why it is
 unavoidable with Wt.
 
 ### Outbound email
@@ -76,8 +79,15 @@ changes. That is a supported way to run, not a degraded one.
     NORTHTOWN_DIGEST_TZ         America/Chicago (default)
     NORTHTOWN_SITE_URL          used for links inside messages
 
-Credentials go in the environment rather than `wt_config.xml`, because the
-Dockerfile bakes that file into the image — see `docs/known-issues.md`.
+These may equally be set in `wt_config.xml`, as `<property name="NORTHTOWN_SMTP_HOST">`
+and so on — the template ships them commented out. The container seeds that file into the data
+volume rather than baking it into the image, so an edit survives a restart and needs no rebuild.
+
+**The environment wins where both set the same value.** That keeps a deployment already passing
+`-e` flags behaving exactly as it did, and lets the file be the durable store for anyone else.
+A blank environment value counts as unset and falls through to the file, so
+`-e NORTHTOWN_SMTP_HOST=` cannot silently disable mail while the file plainly configures it.
+The seeded file is mode 600, because it may hold the SMTP password.
 
 `NORTHTOWN_SMTP_ENCRYPTION` picks the transport encryption Wt's mail client
 uses to talk to the server: `starttls` (the default, and what a real

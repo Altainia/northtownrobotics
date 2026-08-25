@@ -29,7 +29,7 @@ pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 
 cleanup() {
-	docker rm -f "$APP" "$PROXY" ntr-verify-smtp ntr-verify-asuser ntr-verify-locked >/dev/null 2>&1 || true
+	docker rm -f "$APP" "$PROXY" ntr-verify-smtp ntr-verify-asuser ntr-verify-locked ntr-verify-cfg ntr-verify-filemail >/dev/null 2>&1 || true
 	# The locked fixture is chmod 555 while its check runs; if the script dies
 	# in that window, rm -rf below cannot descend into it.
 	chmod 755 "$WORK/locked" 2>/dev/null || true
@@ -161,6 +161,39 @@ case "$locked_out" in
 	*)        fail "an unwritable media mount failed without telling the operator to chown it: $locked_out" ;;
 esac
 
+echo "==> wt_config.xml is the operator's file, not the image's"
+# It used to be baked into the image, which made having a config file
+# pointless: changing a setting meant a rebuild. It is now seeded into the
+# data volume the same way content/ is, so these three properties are what
+# an operator can actually change.
+[ -f "$WORK/data/wt_config.xml" ] && pass "wt_config.xml is seeded into the data volume" \
+	|| fail "no wt_config.xml in the data volume — it is still baked into the image"
+# It will hold an SMTP password, so it must not be world-readable.
+cfg_mode=$(stat -c %a "$WORK/data/wt_config.xml" 2>/dev/null || echo missing)
+[ "$cfg_mode" = 600 ] && pass "the seeded config is mode 600" \
+	|| fail "the seeded config is mode $cfg_mode — it will hold an SMTP password"
+
+# The point of the whole change: an edit survives and takes effect. Flip
+# progressive-bootstrap off and watch the app report the new value back.
+docker rm -f ntr-verify-cfg >/dev/null 2>&1 || true
+chmod u+w "$WORK/data/wt_config.xml" 2>/dev/null || true
+sed -i 's|<progressive-bootstrap>true</progressive-bootstrap>|<progressive-bootstrap>false</progressive-bootstrap>|' \
+	"$WORK/data/wt_config.xml" 2>/dev/null || true
+cfg_edit=$(timeout 60 docker run --rm --name ntr-verify-cfg \
+	-v "$WORK/data":/app/data -v "$WORK/media":/app/media \
+	--entrypoint sh "$IMAGE" -c 'grep -c "progressive-bootstrap>false" /app/data/wt_config.xml' 2>&1 | tail -1) || true
+[ "$cfg_edit" = 1 ] && pass "an operator's edit survives into the container" \
+	|| fail "the container did not see the edited config (got '$cfg_edit') — it is reading a baked copy"
+# ...and re-seeding must not clobber it on the next boot.
+# `|| true`, not `|| echo 0`: grep -c already PRINTS 0 when it matches
+# nothing, and exits non-zero as well — appending an echo makes this "0\n0",
+# which compares equal to neither 0 nor 1.
+cfg_after=$(grep -c "progressive-bootstrap>false" "$WORK/data/wt_config.xml" 2>/dev/null || true)
+[ "$cfg_after" = 1 ] && pass "re-seeding does not overwrite an existing config" \
+	|| fail "the entrypoint overwrote the operator's edited config on restart"
+sed -i 's|<progressive-bootstrap>false</progressive-bootstrap>|<progressive-bootstrap>true</progressive-bootstrap>|' \
+	"$WORK/data/wt_config.xml" 2>/dev/null || true
+
 echo "==> the media block (CUTOVER BLOCKER headers)"
 [ "$(hdr /asset/img/probe.png Content-Security-Policy)" = "$HARD" ] \
 	&& pass "/asset/img/* carries the hardened CSP" || fail "/asset/img/* CSP is not the hardened one"
@@ -236,6 +269,34 @@ if docker ps --filter name=ntr-verify-smtp --format '{{.Names}}' | grep -q ntr-v
 	else
 		pass "the app starts with mail enabled"
 	fi
+
+	# The other half of making wt_config.xml the operator's file: settings can
+	# live IN it, credentials included, with no environment at all. Same
+	# properties, no -e flags. mail::prefer_environment is what reads them.
+	docker rm -f ntr-verify-filemail >/dev/null 2>&1 || true
+	chmod u+w "$WORK/data/wt_config.xml" 2>/dev/null || true
+	python3 - "$WORK/data/wt_config.xml" <<'PYCFG' || true
+import sys
+p = sys.argv[1]
+s = open(p).read()
+props = """      <property name="NORTHTOWN_SMTP_HOST">ntr-verify-smtp</property>
+      <property name="NORTHTOWN_SMTP_PORT">1025</property>
+      <property name="NORTHTOWN_SMTP_FROM">site@example.org</property>
+      <property name="NORTHTOWN_SMTP_ENCRYPTION">none</property>
+"""
+s = s.replace('      <property name="resourcesURL">wt-resources/</property>',
+              '      <property name="resourcesURL">wt-resources/</property>\n' + props, 1)
+open(p, "w").write(s)
+PYCFG
+	docker run -d --name ntr-verify-filemail --network "$NET" \
+		-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+	sleep 8
+	if docker logs ntr-verify-filemail 2>&1 | grep -q "outbound email is disabled"; then
+		fail "SMTP settings in wt_config.xml were ignored — the file cannot carry them"
+	else
+		pass "SMTP settings work from wt_config.xml with no environment at all"
+	fi
+	docker rm -f ntr-verify-filemail >/dev/null 2>&1 || true
 
 	# This fixture's database has no contact submissions and no prior mail
 	# activity, so without help nothing would ever reach mailpit: a

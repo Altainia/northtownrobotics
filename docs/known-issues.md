@@ -307,12 +307,45 @@ Three things about that are worth knowing before changing it:
 `gosu`, not `su` or `sudo`: both of those fork, which would leave the app off pid 1 and no
 longer receiving the signals docker sends it. `gosu` execs.
 
+**`wt_config.xml` is the operator's file now, not the image's — CLOSED.** The Dockerfile used
+to `COPY` the template to `/app/wt_config.xml` *inside the image*, which made having a
+configuration file close to pointless: changing a setting meant rebuilding. The README papered
+over it by saying credentials go in the environment "because the Dockerfile bakes that file into
+the image — see `docs/known-issues.md`", which was a dangling reference: no such entry existed.
+
+The template is now copied to `/app/wt_config-seed.xml`, outside the volume, and the entrypoint
+seeds it into `$APPROOT/wt_config.xml` on first boot only — the same never-overwrite rule
+`content/` already follows, and for the same reason: a file the image rewrote on every boot
+would silently discard the operator's settings, which is worse than not having one.
+
+SMTP settings may live in it, credentials included. `mail::config_from` already took an injected
+reader, so the change is one composition: `mail::prefer_environment(getenv, readConfigurationProperty)`.
+
+Three things about that are worth knowing:
+
+- **The environment wins.** A deployment already passing `docker run -e` behaves exactly as it
+  did; the file is the durable store for anyone else. Both sources combine per setting, so
+  keeping the password in the environment and everything else in the file works.
+- **A blank environment value counts as unset** and falls through to the file. `getenv` cannot
+  distinguish "set to empty" from "not set" through this reader, and treating blank as a real
+  value would let `-e NORTHTOWN_SMTP_HOST=` silently disable mail while the file plainly
+  configures it.
+- **The seeded file is mode 600**, owned by the app uid, because it may hold the SMTP password
+  and it sits in a bind mount whose other contents are deliberately readable.
+
+Handing a credential to `readConfigurationProperty` was checked rather than assumed: the only
+property Wt ever writes to a log is `appRoot`, on a name collision (`Configuration.C`'s
+`LOG_WARN`), and these names never collide with it.
+
 **Nothing here tests the image automatically.** No CI builds it, and `ctest`/Playwright never
 start a container. `scripts/verify-deployment.sh` is the gate instead: it builds the image,
-stands it up behind a real Caddy using the real `Caddyfile`, and checks twenty-one things —
+stands it up behind a real Caddy using the real `Caddyfile`, and checks twenty-six things —
 including, since the privilege drop above, that the app process is not uid 0, that a file it
 writes on a bind mount comes back owned by the invoking user, that an operator's own `--user`
-is not overridden, and that an unwritable media mount refuses to start instead of booting. Run it
+is not overridden, and that an unwritable media mount refuses to start instead of booting —
+and, since `wt_config.xml` moved out of the image, that the seeded config is mode 600, that an
+operator's edit to it survives into the container, that re-seeding does not overwrite it, and
+that SMTP settings work from the file with no environment at all. Run it
 by hand after touching either deployment file, `CMakeLists.txt`'s install/copy targets, or the
 base images.
 

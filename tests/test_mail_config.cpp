@@ -86,3 +86,58 @@ TEST_CASE("an unparseable time of day is refused rather than coerced")
 		CHECK_FALSE(mail::minutes_from_midnight(bad).has_value());
 	}
 }
+
+// --- prefer_environment: the config file as a fallback store ---------------
+//
+// wt_config.xml is seeded into the data volume and edited by the operator, so
+// settings may live there instead of in the environment. The environment wins
+// where both are present, which is what keeps every existing deployment
+// behaving exactly as it did before the file could carry these at all.
+
+TEST_CASE("a value set only in the config file is used")
+{
+	const auto read = mail::prefer_environment(env_from({}),
+	                                            env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
+	const auto c    = mail::config_from(read);
+	CHECK(c.smtp_host == "smtp.file.example");
+	CHECK(c.configured());
+}
+
+TEST_CASE("the environment beats the config file for the same setting")
+{
+	const auto read = mail::prefer_environment(env_from({{"NORTHTOWN_SMTP_HOST", "smtp.env.example"}}),
+	                                            env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
+	CHECK(mail::config_from(read).smtp_host == "smtp.env.example");
+}
+
+TEST_CASE("the two sources combine per setting, not all-or-nothing")
+{
+	// The case an operator actually lands in: credentials kept out of the
+	// image in the environment, everything else written down in the file.
+	const auto read = mail::prefer_environment(
+	    env_from({{"NORTHTOWN_SMTP_PASSWORD", "from-the-environment"}}),
+	    env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"},
+	              {"NORTHTOWN_SMTP_USER", "site@example.org"},
+	              {"NORTHTOWN_SMTP_PASSWORD", "from-the-file"}}));
+	const auto c = mail::config_from(read);
+	CHECK(c.smtp_host == "smtp.file.example");
+	CHECK(c.smtp_user == "site@example.org");
+	CHECK(c.smtp_password == "from-the-environment");
+}
+
+TEST_CASE("an empty environment value does not mask the config file")
+{
+	// getenv returns "" for a variable that is set but blank, and the reader
+	// this module already uses cannot tell that from unset. Treating blank as
+	// "not set" is what makes `docker run -e NORTHTOWN_SMTP_HOST=` fall
+	// through to the file rather than silently disabling mail.
+	const auto read = mail::prefer_environment(env_from({{"NORTHTOWN_SMTP_HOST", ""}}),
+	                                            env_from({{"NORTHTOWN_SMTP_HOST", "smtp.file.example"}}));
+	CHECK(mail::config_from(read).smtp_host == "smtp.file.example");
+}
+
+TEST_CASE("with neither source set, mail stays unconfigured")
+{
+	const auto read = mail::prefer_environment(env_from({}), env_from({}));
+	CHECK_FALSE(mail::config_from(read).configured());
+}

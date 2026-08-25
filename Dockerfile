@@ -69,7 +69,13 @@ RUN ldconfig
 WORKDIR /app
 COPY --from=build /src/build/northtown        /app/northtown
 COPY --from=build /src/build/resources        /app/resources
-COPY --from=build /src/wt_config.template.xml /app/wt_config.xml
+# NOT /app/wt_config.xml, and for the same reason content/ is not baked in
+# place below: a file inside the image can only be changed by rebuilding the
+# image, which defeats the point of having a configuration file at all. This
+# is the pristine copy the entrypoint seeds into the data volume, where an
+# operator can edit it and have the edit survive a restart. It can also carry
+# the SMTP settings, credentials included — see mail::prefer_environment.
+COPY --from=build /src/wt_config.template.xml /app/wt_config-seed.xml
 
 # NOT /app/content, and not /app/data/content either. The app reads fixtures
 # from <approot>/content, and the approot is a VOLUME — anything baked there
@@ -105,4 +111,4 @@ CMD ["/app/northtown", \
      "--media-dir", "/app/media", \
      "--http-address", "0.0.0.0", \
      "--http-port", "8080", \
-     "--config", "/app/wt_config.xml"]
+     "--config", "/app/data/wt_config.xml"]

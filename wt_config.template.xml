@@ -43,6 +43,34 @@
          future page might legitimately want to use. -->
     <properties>
       <property name="resourcesURL">wt-resources/</property>
+      <!-- Outbound email. The container seeds THIS FILE into the data volume
+           rather than baking it into the image, so these can be set here and
+           survive a restart, with no rebuild.
+
+           The environment wins where it also sets one of these: a deployment
+           already passing `docker run -e` keeps behaving exactly as it did.
+           A blank environment value counts as unset and falls through to
+           this file, so `-e NORTHTOWN_SMTP_HOST=` cannot silently disable
+           mail while this file plainly configures it. See
+           mail::prefer_environment.
+
+           The seeded copy is mode 600 because of the password below. If you
+           put a password here, keep it that way.
+
+           Every one of these is optional. With no SMTP host, in this file or
+           the environment, mail stays off and the site runs normally — that
+           is a supported state, not a broken one.
+      <property name="NORTHTOWN_SMTP_HOST">smtp.example.org</property>
+      <property name="NORTHTOWN_SMTP_PORT">587</property>
+      <property name="NORTHTOWN_SMTP_USER">site@example.org</property>
+      <property name="NORTHTOWN_SMTP_PASSWORD">put-it-here-or-in-the-environment</property>
+      <property name="NORTHTOWN_SMTP_FROM">site@example.org</property>
+      <property name="NORTHTOWN_SMTP_ENCRYPTION">starttls</property>
+      <property name="NORTHTOWN_CONTACT_NOTIFY_TO">team@example.org</property>
+      <property name="NORTHTOWN_CONTACT_DIGEST_AT">07:30</property>
+      <property name="NORTHTOWN_DIGEST_TZ">America/Chicago</property>
+      <property name="NORTHTOWN_SITE_URL">https://northtownrobotics.com</property>
+      -->
     </properties>
     <debug>false</debug>
     <!-- This site faces the public: never show a stack trace in the browser. -->
