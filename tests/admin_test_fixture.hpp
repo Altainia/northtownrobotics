@@ -21,6 +21,8 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/revision_db.hpp"
+#include "mail/config.hpp"
+#include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/render_context.hpp"
@@ -116,6 +118,12 @@ namespace
 		admin::revision_db     revisions;
 		media::manifest_writer manifest;
 		tasks::task_db         tasks_store;
+		// Unconfigured (mail_cfg is default-constructed), exactly as
+		// test_members_section.cpp's own fixtures build one: no admin test here
+		// exercises outbound mail, only render_context's requirement that a
+		// mail::service& exists to hand to members_section.
+		mail::config           mail_cfg;
+		mail::service          mail_service;
 		contact::rate_limiter  contact_limiter{10};
 		contact::rate_limiter  login_ip_limiter{100};
 		contact::rate_limiter  login_username_limiter{10};
@@ -134,7 +142,8 @@ namespace
 		  users{db_path.string()},
 		  revisions{db_path.string()},
 		  manifest{media, media_root},
-		  tasks_store{db_path.string()}
+		  tasks_store{db_path.string()},
+		  mail_service{mail_cfg, db_path.string(), "https://northtownrobotics.com"}
 		{
 			// media_root MUST stay under the system temp directory: the
 			// destructor below recursively deletes it, and media_root's own
@@ -197,7 +206,9 @@ namespace
 			                      [] {},
 			                      manifest,
 			                      media_root,
-			                      tasks_store};
+			                      tasks_store,
+			                      mail_service,
+			                      "https://northtownrobotics.com"};
 		}
 
 		// An image file on disk, so validate_manifest accepts an asset naming

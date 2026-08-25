@@ -10,6 +10,7 @@
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "content/content_db.hpp"
+#include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 #include "tasks/task_db.hpp"
@@ -25,7 +26,7 @@ class northtown_app: public Wt::WApplication
 {
 public:
 	northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
-	              std::filesystem::path media_dir);
+	              std::filesystem::path media_dir, mail::service& mail_service, std::string site_url);
 
 private:
 	std::unique_ptr<content_db>         m_content;
@@ -48,6 +49,17 @@ private:
 	// mutex) on every session.
 	media::manifest_writer&             m_manifest;
 	std::filesystem::path               m_media_dir;
+	// The one process-wide mail sender, constructed once in main() and handed
+	// in by reference for the same reason m_manifest is: a per-session
+	// mail::service would spawn its own background thread and its own
+	// outbox-table connection per browser tab, which defeats the single
+	// sending loop mail::service documents itself as owning.
+	mail::service&                      m_mail;
+	// The value main.cpp already read once from NORTHTOWN_SITE_URL to build
+	// m_mail. Copied here, not re-read, so make_render_context() can hand it
+	// to members_section without a second std::getenv call anywhere in the
+	// request path.
+	std::string                         m_site_url;
 	auth::session_data                  m_session;
 	std::string                         m_source_ip;
 	site_shell*                         m_shell{nullptr};

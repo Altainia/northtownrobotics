@@ -185,7 +185,9 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		                            ctx.source_ip,
 		                            ctx.on_signed_in,
 		                            ctx.on_signed_out,
-		                            ctx.tasks_store);
+		                            ctx.tasks_store,
+		                            ctx.mail,
+		                            ctx.site_url);
 	}
 
 	// Unreachable: the registry check above already rejected anything with

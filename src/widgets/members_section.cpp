@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "form_field.hpp"
+#include "paths.hpp"
 #include "user_admin_widget.hpp"
 
 namespace
@@ -42,7 +43,9 @@ members_section::members_section(const section_entry&                    section
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
                                  std::function<void()>                   on_signed_out,
-                                 tasks::task_db&                         tasks_store):
+                                 tasks::task_db&                         tasks_store,
+                                 mail::service&                          mail_service,
+                                 std::string                             site_url):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -51,7 +54,9 @@ members_section::members_section(const section_entry&                    section
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
   m_on_signed_out{std::move(on_signed_out)},
-  m_tasks_store{tasks_store}
+  m_tasks_store{tasks_store},
+  m_mail{mail_service},
+  m_site_url{std::move(site_url)}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -241,6 +246,7 @@ void members_section::build_account_panel()
 	});
 
 	build_task_preferences(panel);
+	build_email_panel(panel);
 
 	if(auth::can(m_session.capabilities, auth::capability::manage_users))
 	{
@@ -312,6 +318,127 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	});
 }
 
+void members_section::build_email_panel(Wt::WContainerWidget* panel)
+{
+	auto* const section = panel->addNew<Wt::WContainerWidget>();
+	section->setStyleClass("account-email");
+
+	auto* const heading = section->addNew<Wt::WText>();
+	heading->setInline(false);
+	heading->setTextFormat(Wt::TextFormat::Plain);
+	heading->setText("Email address (optional)");
+	// h2, a sibling of "Sign-in methods" and "Task board notifications"
+	// above, for the identical reason build_task_preferences' own comment
+	// gives: the members_gate section's own heading is always empty in
+	// production, so nothing renders an h2 above this one either. An h3
+	// here would skip a level exactly the way the original regression did
+	// — see "the account panel's sign-in methods heading is an h2, not an
+	// h3" in tests/test_members_section.cpp, which pins that no <h3>
+	// appears anywhere in the signed-in render at all.
+	heading->setHtmlTagName("h2");
+
+	auto* const explain = section->addNew<Wt::WText>();
+	explain->setInline(false);
+	explain->setStyleClass("field-help");
+	explain->setTextFormat(Wt::TextFormat::Plain);
+	// Says what it is FOR and that it is a choice. A screen that implies an
+	// address is required is exactly what this design refuses — most members
+	// of this team are minors and most will never set one.
+	explain->setText("You do not need one. If you add an address and confirm it, the site can send "
+	                 "you a password reset link, and task notifications if you turn them on. "
+	                 "You can remove it at any time.");
+
+	auto* const summary = add_error_summary(section, "email-summary");
+
+	const auto state = m_users.email_for(m_session.user_id);
+
+	auto* const status = section->addNew<Wt::WText>();
+	status->setInline(false);
+	status->setId("email-status");
+	status->setStyleClass("email-status");
+	status->setTextFormat(Wt::TextFormat::Plain);
+	if(state.address.empty())
+	{
+		status->setText("No address on this account.");
+	}
+	else if(state.verified)
+	{
+		status->setText("Your address is confirmed.");
+	}
+	else
+	{
+		// Never implies the address is usable. Unverified is treated exactly
+		// as absent by every sender, and the screen must say the same thing
+		// the code does.
+		status->setText("Your address is not confirmed yet. Check your inbox for the link.");
+	}
+
+	const auto field =
+	  add_form_field(section, "email-address", "Email address", std::make_unique<Wt::WLineEdit>(), false);
+	field.control->setValueText(Wt::WString::fromUTF8(state.address));
+	field.control->setAttributeValue("autocomplete", "email");
+
+	auto* const save = section->addNew<Wt::WPushButton>("Save and send a confirmation link");
+	save->setId("email-save");
+	save->setStyleClass("button button-primary");
+	save->clicked().connect([this, summary, field] {
+		clear_field_error(field);
+		summary->hide();
+
+		const auto typed = field.control->valueText().toUTF8();
+
+		// Both limiters, as sign-in uses them: this button sends mail to an
+		// address the person typed, so without a limit it is a way to have the
+		// site mail-bomb anyone.
+		const auto now = now_ms();
+		if(!m_login_ip_limiter.allow(m_source_ip, now) ||
+		   !m_login_username_limiter.allow(m_session.username, now))
+		{
+			summary->setText("Too many attempts. Wait a while and try again.");
+			summary->show();
+			summary->setFocus();
+			return;
+		}
+
+		if(m_users.set_email(m_session.user_id, typed, m_session.user_id) != auth::email_error::none)
+		{
+			set_field_error(field, "That does not look like an email address.");
+			summary->setText("Your address was not saved.");
+			summary->show();
+			summary->setFocus();
+			return;
+		}
+
+		const auto token = m_users.mint_verification_token(m_session.user_id, m_session.user_id);
+		if(token.has_value())
+		{
+			mail::message m;
+			m.to      = typed;
+			m.subject = "Confirm your Northtown Robotics email address";
+			m.body    = "Somebody added this address to a Northtown Robotics account.\n\n"
+			            "Confirm it by opening this link:\n\n  " +
+			            m_site_url + std::string{paths::verify_prefix} + *token +
+			            "\n\nIf that was not you, ignore this message — nothing will be sent here "
+			            "unless the link is opened.\n";
+			m.kind = mail::message_kind::immediate;
+			m_mail.send_now(m);
+		}
+
+		rebuild();
+	});
+
+	if(!state.address.empty())
+	{
+		auto* const remove = section->addNew<Wt::WPushButton>("Remove my address");
+		remove->setId("email-remove");
+		remove->setStyleClass("button");
+		remove->clicked().connect([this] {
+			m_users.remove_email(m_session.user_id, m_session.user_id);
+			rebuild();
+		});
+	}
+}
+
 std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,
                                                   auth::user_db&                          users,
                                                   auth::session_data&                     session,
@@ -320,7 +447,9 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
                                                   std::function<void()>                   on_signed_out,
-                                                  tasks::task_db&                         tasks_store)
+                                                  tasks::task_db&                         tasks_store,
+                                                  mail::service&                          mail_service,
+                                                  std::string                             site_url)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -330,5 +459,7 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
 	                                         std::move(on_signed_out),
-	                                         tasks_store);
+	                                         tasks_store,
+	                                         mail_service,
+	                                         std::move(site_url));
 }

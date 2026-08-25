@@ -263,7 +263,9 @@ namespace
 		                      [] {},
 		                      writer,
 		                      fixture.media_root,
-		                      fixture.tasks_store};
+		                      fixture.tasks_store,
+		                      fixture.mail_service,
+		                      "https://northtownrobotics.com"};
 	}
 } // namespace
 

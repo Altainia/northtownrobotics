@@ -450,23 +450,36 @@ int main(int argc, char** argv)
 			legacy_mounts.push_back(std::move(resource));
 		}
 
-		server.addEntryPoint(Wt::EntryPointType::Application,
-		                     [db_path, &manifest, media_dir](const Wt::WEnvironment& env) {
-			                     return std::make_unique<northtown_app>(env, db_path, manifest, media_dir);
-		                     });
+		// Read once, here, and reused everywhere the site needs to know its own
+		// host: mail::service needs it to build unsubscribe/verification links,
+		// and northtown_app needs the same value to hand to members_section for
+		// the confirmation link it sends. A second std::getenv call in either
+		// place risks the two disagreeing if the environment is ever read
+		// between them.
+		std::string site_url = std::getenv("NORTHTOWN_SITE_URL") == nullptr
+		                         ? std::string{"https://northtownrobotics.com"}
+		                         : std::string{std::getenv("NORTHTOWN_SITE_URL")};
 
-		// Started here, after every resource is mounted and immediately before
-		// the server takes over: a queued message written during startup is
-		// picked up by the first tick, and a failure to start mail must not
-		// stop the site from serving pages.
+		// Constructed here, before the entry point is registered, so the entry
+		// point lambda can capture it by reference the same way it already
+		// captures `manifest` — every session shares this one instance, the
+		// same way every session shares one manifest::writer. Its background
+		// thread is not started until start() below, after every resource is
+		// mounted and immediately before the server takes over: a queued
+		// message written during startup is picked up by the first tick, and a
+		// failure to start mail must not stop the site from serving pages.
 		mail::service mail_service{mail::config_from([](const char* name) {
 			                           const char* value = std::getenv(name);
 			                           return value == nullptr ? std::string{} : std::string{value};
 		                           }),
 		                           db_path,
-		                           std::getenv("NORTHTOWN_SITE_URL") == nullptr
-		                             ? std::string{"https://northtownrobotics.com"}
-		                             : std::string{std::getenv("NORTHTOWN_SITE_URL")}};
+		                           site_url};
+
+		server.addEntryPoint(Wt::EntryPointType::Application,
+		                     [db_path, &manifest, media_dir, &mail_service, site_url](const Wt::WEnvironment& env) {
+			                     return std::make_unique<northtown_app>(env, db_path, manifest, media_dir,
+			                                                            mail_service, site_url);
+		                     });
 		mail_service.start();
 
 		server.run();

@@ -50,7 +50,8 @@ namespace
 } // namespace
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
-                             std::filesystem::path media_dir): Wt::WApplication{env},
+                             std::filesystem::path media_dir, mail::service& mail_service,
+                             std::string site_url): Wt::WApplication{env},
                                                                                        m_content{std::make_unique<content_db>(db_path)},
                                                                                        m_media{std::make_unique<media_db>(db_path)},
                                                                                        m_contact{std::make_unique<contact_db>(db_path)},
@@ -59,6 +60,8 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_tasks{std::make_unique<tasks::task_db>(db_path)},
                                                                                        m_manifest{manifest},
                                                                                        m_media_dir{std::move(media_dir)},
+                                                                                       m_mail{mail_service},
+                                                                                       m_site_url{std::move(site_url)},
                                                                                        m_source_ip{env.clientAddress()},
                                                                                        m_secure_connection{env.urlScheme() == "https"}
 {
@@ -278,7 +281,9 @@ render_context northtown_app::make_render_context()
 	                      },
 	                      m_manifest,
 	                      m_media_dir,
-	                      *m_tasks};
+	                      *m_tasks,
+	                      m_mail,
+	                      m_site_url};
 }
 
 void northtown_app::show_not_found()

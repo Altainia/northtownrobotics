@@ -10,6 +10,7 @@
 #include "contact/contact_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/content_db.hpp"
+#include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 #include "tasks/task_db.hpp"
@@ -76,4 +77,19 @@ struct render_context
 	// same-typed one rebinds later references to the wrong object and still
 	// compiles.
 	tasks::task_db&         tasks_store;
+
+	// APPENDED, as every comment above requires. The one process-wide
+	// mail::service — Task 5's members_section panel takes it (and the site
+	// URL below) as its own reference member, exactly as it already does for
+	// tasks_store, never by holding onto this struct itself: render_context
+	// is a stack local that dies when the render returns, and capturing IT
+	// into a widget member is what caused the use-after-return task_editor.hpp
+	// documents. This field only exists so the section renderer that builds
+	// that widget has something to copy the reference out of.
+	mail::service&          mail;
+	// The same value main.cpp reads once from NORTHTOWN_SITE_URL for
+	// mail::service itself — copied here, not re-read, so the confirmation
+	// link members_section builds always names the same host mail::service
+	// would use for any other outgoing message.
+	std::string             site_url;
 };

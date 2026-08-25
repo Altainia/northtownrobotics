@@ -258,7 +258,21 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: members_section now holds a mail::service&, and mail_service.cpp
+  # itself calls into every other mail/*.cpp file below — an undefined
+  # reference at link time without all of them, not a missing screen. Same
+  # full set test_mail_service links, plus contact_db.cpp: mail::service's
+  # own tick_now() reads the contact digest through contact_db, which none of
+  # this target's other sources construct.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp)
 target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_members_section)
@@ -510,7 +524,19 @@ add_executable(test_history_view test_history_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_history_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_history_view)
@@ -578,7 +604,19 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp)
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
 catch_discover_tests(test_admin_shell)
@@ -625,7 +663,19 @@ add_executable(test_page_editor test_page_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_page_editor)
@@ -677,7 +727,19 @@ add_executable(test_entity_editors test_entity_editors.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_entity_editors)
@@ -725,7 +787,19 @@ add_executable(test_inbox_view test_inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_inbox_view)
@@ -776,7 +850,19 @@ add_executable(test_media_editor test_media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_media_editor)
@@ -821,7 +907,19 @@ add_executable(test_people_editor test_people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_people_editor)
@@ -1209,7 +1307,19 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 target_include_directories(test_tasks_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tasks_shell PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
