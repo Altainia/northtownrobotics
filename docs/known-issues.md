@@ -1131,9 +1131,14 @@ Small, none urgent, roughly in order of how likely they are to matter.
   back out. That last point corrects `delete_page`'s own comment, which says orphaned sections
   would "reappear under whatever page next takes that id" — they would not, for the same
   reason.
-- **`upsert_media_item` keys on `asset_key` alone**, so one photo can belong to only one
-  album, and reusing an asset key silently overwrites the earlier row. Teams do reuse a good
-  photo across two years.
+- ~~`upsert_media_item` keys on `asset_key` alone.~~ **CLOSED.** A media item is identified by
+  `(asset_key, album)` now, so one photo can appear in as many albums as the manifest lists it
+  in. `prune_media_items` moved to the same pair in the same commit, and had to: keyed on
+  `asset_key` alone it could not tell two appearances apart either, so keeping one album's
+  entry kept every other album's — and fixing only the upsert would have left the next scan
+  deleting what it had just written. `year` is deliberately not part of the identity (an album
+  can span two years, and `load_album` fetches by album name alone), so correcting a year edits
+  the row in place.
 - ~~The two sRGB luminance breakpoints disagree.~~ **CLOSED.** Both now say `0.04045` (the sRGB
   spec's value; `0.03928` is WCAG 2.0's published erratum). The old note called this "inert:
   all eight pairs compute identically" — the truth is stronger and is why the change needed no
