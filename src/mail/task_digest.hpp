@@ -34,6 +34,24 @@ namespace mail
 		Wt::WDateTime occurred_at; // UTC, converted on print
 	};
 
+	// One thing to mail one member, already resolved by the caller: the
+	// address is VERIFIED (auth::user_db::verified_email), the time came from
+	// their preferences, and the items are what they have not read.
+	//
+	// Beside digest_item rather than nested in mail::service, which is where
+	// it started: naming it there forced tasks/digest_source.hpp to include
+	// the whole of mail_service.hpp — the queue, the sender, the SMTP
+	// transport, a thread and its atomics — to name a struct of three plain
+	// fields. It is the type digest_item is packed INTO, so this is where it
+	// belongs; mail::service still owns the sending, and holds no task_db and
+	// no user_db to build one of these itself.
+	struct task_digest_recipient
+	{
+		std::string              address;
+		int                      digest_at_minutes{0};
+		std::vector<digest_item> items;
+	};
+
 	// nullopt when there is nothing to report. A digest that arrives every
 	// morning saying "nothing happened" is the fastest way to teach someone
 	// to filter this sender to trash.

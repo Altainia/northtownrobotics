@@ -10,9 +10,9 @@
 
 namespace tasks
 {
-	std::vector<mail::service::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users)
+	std::vector<mail::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users)
 	{
-		std::vector<mail::service::task_digest_recipient> out;
+		std::vector<mail::task_digest_recipient> out;
 
 		for(const auto& candidate: tasks_store.digest_candidates())
 		{
@@ -60,7 +60,7 @@ namespace tasks
 					continue;
 				}
 
-				mail::service::task_digest_recipient r;
+				mail::task_digest_recipient r;
 				r.address           = *address;
 				r.digest_at_minutes = candidate.digest_at_minutes;
 

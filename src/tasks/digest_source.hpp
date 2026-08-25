@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "auth/user_db.hpp"
-#include "mail/mail_service.hpp"
+#include "mail/task_digest.hpp"
 #include "tasks/task_db.hpp"
 
 namespace tasks
@@ -22,5 +22,5 @@ namespace tasks
 	// The two stores are taken by reference, not opened here: the caller owns
 	// their lifetime, which on the sending thread means opening them per tick
 	// rather than holding a Wt::Dbo::Session open for weeks.
-	std::vector<mail::service::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users);
+	std::vector<mail::task_digest_recipient> digest_recipients(task_db& tasks_store, auth::user_db& users);
 } // namespace tasks

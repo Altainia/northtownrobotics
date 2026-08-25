@@ -53,18 +53,6 @@ namespace mail
 		// today and on every development machine).
 		bool configured() const { return m_config.configured(); }
 
-		// One thing to mail one member, already resolved by the caller: the
-		// address is VERIFIED (auth::user_db::verified_email), the time came
-		// from their preferences, and the items are what they have not read.
-		// This class does none of that work — it holds no task_db and no
-		// user_db, and injecting the result is what keeps mail/ free of both.
-		struct task_digest_recipient
-		{
-			std::string              address;
-			int                      digest_at_minutes{0};
-			std::vector<digest_item> items;
-		};
-
 		// Called once per tick, only when mail is configured. Not set in
 		// tests that do not care; an unset source is a no-op, not an error.
 		//

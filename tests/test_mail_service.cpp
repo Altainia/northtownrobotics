@@ -135,9 +135,9 @@ namespace
 		return d;
 	}
 
-	mail::service::task_digest_recipient due_recipient(const std::string& address)
+	mail::task_digest_recipient due_recipient(const std::string& address)
 	{
-		mail::service::task_digest_recipient r;
+		mail::task_digest_recipient r;
 		r.address           = address;
 		r.digest_at_minutes = 0; // midnight: due at any hour of the test's day
 		r.items             = {some_item()};
@@ -548,7 +548,7 @@ TEST_CASE("a due recipient with unread activity is sent a digest")
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([] {
-		return std::vector<mail::service::task_digest_recipient>{due_recipient("ada@example.org")};
+		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org")};
 	});
 	service.tick_now();
 
@@ -578,11 +578,11 @@ TEST_CASE("a recipient with nothing unread is sent nothing, and their watermark 
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([] {
-		mail::service::task_digest_recipient r;
+		mail::task_digest_recipient r;
 		r.address           = "ada@example.org";
 		r.digest_at_minutes = 0;
 		r.items             = {};
-		return std::vector<mail::service::task_digest_recipient>{r};
+		return std::vector<mail::task_digest_recipient>{r};
 	});
 	service.tick_now();
 
@@ -623,7 +623,7 @@ TEST_CASE("a recipient who is empty at their time and busy later the same day is
 	service.set_task_digest_source([&busy] {
 		auto r  = due_recipient("ada@example.org");
 		r.items = busy ? std::vector<mail::digest_item>{some_item()} : std::vector<mail::digest_item>{};
-		return std::vector<mail::service::task_digest_recipient>{r};
+		return std::vector<mail::task_digest_recipient>{r};
 	});
 
 	// Their chosen time, caught up: no mail, and nothing stamped.
@@ -664,7 +664,7 @@ TEST_CASE("a second tick the same day sends the task digest nothing more")
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([] {
-		return std::vector<mail::service::task_digest_recipient>{due_recipient("ada@example.org")};
+		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org")};
 	});
 	service.tick_now();
 	service.tick_now();
@@ -693,7 +693,7 @@ TEST_CASE("a recipient whose time has not come today is not sent yet")
 	service.set_task_digest_source([later_today] {
 		auto r              = due_recipient("ada@example.org");
 		r.digest_at_minutes = later_today;
-		return std::vector<mail::service::task_digest_recipient>{r};
+		return std::vector<mail::task_digest_recipient>{r};
 	});
 	service.tick_now();
 
@@ -718,7 +718,7 @@ TEST_CASE("with mail unconfigured the task digest source is never even asked")
 	bool asked = false;
 	service.set_task_digest_source([&asked] {
 		asked = true;
-		return std::vector<mail::service::task_digest_recipient>{};
+		return std::vector<mail::task_digest_recipient>{};
 	});
 	service.tick_now();
 
@@ -760,7 +760,7 @@ TEST_CASE("one recipient's failure does not stop the next")
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([] {
-		return std::vector<mail::service::task_digest_recipient>{due_recipient("ada@example.org"),
+		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org"),
 		                                                         due_recipient("bob@example.org")};
 	});
 
@@ -809,7 +809,7 @@ TEST_CASE("a member whose address is also the contact-notify address gets both d
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([coach] {
-		return std::vector<mail::service::task_digest_recipient>{due_recipient(coach)};
+		return std::vector<mail::task_digest_recipient>{due_recipient(coach)};
 	});
 	service.tick_now();
 
@@ -862,7 +862,7 @@ TEST_CASE("a throwing task digest source costs the digest, not the drain")
 	cfg.digest_timezone = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
-	service.set_task_digest_source([]() -> std::vector<mail::service::task_digest_recipient> {
+	service.set_task_digest_source([]() -> std::vector<mail::task_digest_recipient> {
 		throw std::runtime_error{"the digest list could not be built"};
 	});
 

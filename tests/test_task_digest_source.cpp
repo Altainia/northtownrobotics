@@ -234,7 +234,7 @@ TEST_CASE("one member's bad row does not cost everybody else their digest",
 	// The failure is logged, not thrown; keep it out of the test's output.
 	std::ostringstream captured;
 	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
-	std::vector<mail::service::task_digest_recipient> recipients;
+	std::vector<mail::task_digest_recipient> recipients;
 	CHECK_NOTHROW(recipients = tasks::digest_recipients(board, users));
 	std::cerr.rdbuf(old_buf);
 
