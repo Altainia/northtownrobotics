@@ -31,6 +31,20 @@ namespace mail
 	            int                                 minutes_from_midnight,
 	            const std::optional<Wt::WDateTime>& watermark);
 
+	// Converts a UTC instant to wall-clock time in `iana_zone`.
+	//
+	// The ONE conversion path in this module: local_now() below is just this
+	// applied to the current instant, and mail_service.cpp uses it directly
+	// to convert a stored (UTC) watermark for the is_due comparison, without
+	// ever mixing a local value into a comparison that expects UTC — that mix
+	// is exactly what let a digest re-report what the previous one already
+	// covered.
+	//
+	// On an unknown zone name or a build with no tzdata, returns `utc`
+	// unchanged rather than throwing — an exception here would take the
+	// sending thread down over a configuration typo.
+	Wt::WDateTime to_local(const Wt::WDateTime& utc, const std::string& iana_zone);
+
 	// Now, in the site's configured zone. Thin on purpose: it is the only part
 	// of the scheduler that a unit test cannot pin down, so it holds no policy.
 	Wt::WDateTime local_now(const std::string& iana_zone);

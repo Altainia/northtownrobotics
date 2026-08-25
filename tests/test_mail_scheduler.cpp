@@ -79,3 +79,33 @@ TEST_CASE("the tick is coarse enough that the preference cannot promise more tha
 	CHECK(mail::tick_minutes == 15);
 	CHECK(60 % mail::tick_minutes == 0);
 }
+
+TEST_CASE("to_local converts a known UTC instant to the expected wall-clock time")
+{
+	// 12:00 UTC on 2 March 2026 (no DST ambiguity at noon) is 06:00 in
+	// America/Chicago, which is UTC-6 in March. If this ever comes back
+	// equal to the UTC input, to_local has silently become an identity
+	// function again — exactly finding 1's bug.
+	const auto utc   = at(2026, 3, 2, 12, 0);
+	const auto local = mail::to_local(utc, "America/Chicago");
+
+	CHECK(local.date() == Wt::WDate{2026, 3, 2});
+	CHECK(local.time() == Wt::WTime{6, 0});
+	CHECK(local != utc);
+}
+
+TEST_CASE("to_local round-trips: converting to UTC's own zone changes nothing")
+{
+	const auto utc = at(2026, 3, 2, 12, 0);
+	CHECK(mail::to_local(utc, "UTC") == utc);
+}
+
+TEST_CASE("to_local falls back to the input unchanged for a bogus zone name")
+{
+	// An unknown zone, or a build with no tzdata: this must not throw and
+	// must not guess, because a guess (e.g. UTC) is silently wrong by some
+	// hours, and this function feeds a sending thread that must not die over
+	// a configuration typo.
+	const auto utc = at(2026, 3, 2, 12, 0);
+	CHECK(mail::to_local(utc, "Not/A_Real_Zone") == utc);
+}

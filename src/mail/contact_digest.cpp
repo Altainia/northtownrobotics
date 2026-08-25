@@ -1,5 +1,7 @@
 #include "mail/contact_digest.hpp"
 
+#include "mail/scheduler.hpp"
+
 namespace mail
 {
 	std::vector<contact_submission_entry> submissions_since(const std::vector<contact_submission_entry>& all,
@@ -21,7 +23,8 @@ namespace mail
 
 	std::optional<message> compose_contact_digest(const std::vector<contact_submission_entry>& since,
 	                                              const std::string&                          to,
-	                                              const std::string&                          site_url)
+	                                              const std::string&                          site_url,
+	                                              const std::string&                          display_zone)
 	{
 		if(since.empty())
 		{
@@ -39,10 +42,11 @@ namespace mail
 		                   (count == 1 ? " new message" : " new messages") + ".\n\n";
 		for(const auto& submission: since)
 		{
-			// The name and when it arrived. Deliberately not the subject line,
-			// the address, or a word of the body — see this function's header.
+			// The name and when it arrived, in the site's zone rather than
+			// UTC — see this function's header. Deliberately not the subject
+			// line, the address, or a word of the body.
 			body += "  - " + submission.name + ", " +
-			        submission.received_at.toString("yyyy-MM-dd HH:mm").toUTF8() + "\n";
+			        to_local(submission.received_at, display_zone).toString("yyyy-MM-dd HH:mm").toUTF8() + "\n";
 		}
 		body += "\nRead them at " + site_url + "/admin/inbox\n";
 

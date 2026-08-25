@@ -30,12 +30,11 @@ namespace mail
 		return *watermark < today_at;
 	}
 
-	Wt::WDateTime local_now(const std::string& iana_zone)
+	Wt::WDateTime to_local(const Wt::WDateTime& utc, const std::string& iana_zone)
 	{
-		const auto now = std::chrono::system_clock::now();
 		try
 		{
-			const std::chrono::zoned_time zoned{iana_zone, now};
+			const std::chrono::zoned_time zoned{iana_zone, utc.toTimePoint()};
 			const auto                    local = zoned.get_local_time();
 			const auto days  = std::chrono::floor<std::chrono::days>(local);
 			const std::chrono::year_month_day ymd{days};
@@ -49,10 +48,13 @@ namespace mail
 		}
 		catch(const std::exception&)
 		{
-			// An unknown zone name, or a build with no tzdata. UTC is wrong by
-			// some hours, which is visible and complainable; throwing here
-			// would take the sending loop down over a configuration typo.
-			return Wt::WDateTime::currentDateTime();
+			// An unknown zone name, or a build with no tzdata. Returning the
+			// UTC instant unchanged is wrong by some hours, which is visible
+			// and complainable; throwing here would take the sending loop
+			// down over a configuration typo.
+			return utc;
 		}
 	}
+
+	Wt::WDateTime local_now(const std::string& iana_zone) { return to_local(Wt::WDateTime::currentDateTime(), iana_zone); }
 } // namespace mail

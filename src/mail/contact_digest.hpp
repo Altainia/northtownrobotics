@@ -28,7 +28,12 @@ namespace mail
 	// Carries counts, names and a link — never a submission's body or address.
 	// A stored submission is person-identifying data the team chose to keep in
 	// one place, and mail spreads it to every inbox that address forwards to.
+	//
+	// `display_zone` is an IANA zone name: each entry's received_at (stored
+	// UTC) is converted through mail::to_local before it is printed, so a
+	// Chicago team reads Chicago times rather than UTC.
 	std::optional<message> compose_contact_digest(const std::vector<contact_submission_entry>& since,
 	                                              const std::string&                          to,
-	                                              const std::string&                          site_url);
+	                                              const std::string&                          site_url,
+	                                              const std::string&                          display_zone);
 } // namespace mail
