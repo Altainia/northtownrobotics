@@ -272,6 +272,10 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/config.cpp
+  # Part C: build_reset_form() composes its message through
+  # mail::compose_password_reset — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp)
 target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -616,7 +620,11 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp
+  # Part C: build_reset_form() composes its message through
+  # mail::compose_password_reset — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp)
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
 catch_discover_tests(test_admin_shell)

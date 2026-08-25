@@ -47,6 +47,10 @@ private:
 	// panel without a page load — and renders identically on a fresh request.
 	void rebuild();
 	void build_signin_form();
+	// The "Forgot your password?" form, shown to a signed-out visitor beneath
+	// the sign-in form — and only when mail is configured, because a control
+	// that cannot work is worse than no control.
+	void build_reset_form();
 	void build_account_panel();
 	// The board-preference checkboxes, appended to the account panel only for
 	// a session holding use_task_board — a real capability check, not a role

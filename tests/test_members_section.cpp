@@ -124,6 +124,23 @@ namespace
 		return created->user_id;
 	}
 
+	// An account with a CONFIRMED address — the only state a password reset
+	// may ever act on. The same three steps tests/test_password_reset.cpp's
+	// own fixture takes, because begin_password_reset() judges exactly this:
+	// set the address, mint a verification token, redeem it.
+	long long make_confirmed_member(auth::user_db&     db,
+	                                const std::string& username,
+	                                const std::string& password,
+	                                const std::string& address)
+	{
+		const auto id = make_signed_up_user(db, username, auth::role::student, password);
+		REQUIRE(db.set_email(id, address, id) == auth::email_error::none);
+		const auto token = db.mint_verification_token(id, id, address);
+		REQUIRE(token.has_value());
+		REQUIRE(db.redeem_verification(*token));
+		return id;
+	}
+
 	// Types into a rendered field. The widget only exposes ids, not the
 	// form_field handles it built them from, so tests reach controls the
 	// same way a screen reader or the DOM would: by id.
@@ -2098,4 +2115,340 @@ TEST_CASE("saving an address sends a link naming the site, and never claims the 
 	CHECK(pending.front().msg.body.find("https://northtownrobotics.com/verify/") != std::string::npos);
 
 	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a signed-out visitor is offered a way to reset a forgotten password")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session; // signed out
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                         username_limiter, email_limiter, "203.0.113.10",
+	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	REQUIRE(find_by_id(widget.get(), "reset-username") != nullptr);
+	REQUIRE(find_by_id(widget.get(), "reset-request") != nullptr);
+
+	// A real <label for=...>, not a placeholder standing in for one. This
+	// page is the one the e2e suite renders SIGNED OUT under axe with zero
+	// exclusions, so an unlabelled input fails there — several minutes and
+	// a browser away from here.
+	auto* const control = dynamic_cast<Wt::WFormWidget*>(find_by_id(widget.get(), "reset-username"));
+	REQUIRE(control != nullptr);
+	REQUIRE(control->label() != nullptr);
+	CHECK_FALSE(control->label()->text().toUTF8().empty());
+
+	// The same heading-order property "the account panel's sign-in methods
+	// heading is an h2, not an h3" pins for the signed-in render, now that
+	// the signed-out one has a heading below the section's own at all: an
+	// h3 here skips a level and axe fails the page.
+	const auto html = render(*widget);
+	CHECK(html.find("<h2") != std::string::npos);
+	CHECK(html.find("<h3") == std::string::npos);
+}
+
+TEST_CASE("with mail unconfigured, no reset form is offered at all")
+{
+	// The rule the email panel already follows: with no mail server there is
+	// no way to deliver a link, and a button that cannot work teaches people
+	// that this site's buttons do not work. Production is in this state
+	// today, so this is the state most visitors actually see.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session; // signed out
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg; // unconfigured on purpose: no smtp_host
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                         username_limiter, email_limiter, "203.0.113.10",
+	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	CHECK(find_by_id(widget.get(), "reset-username") == nullptr);
+	CHECK(find_by_id(widget.get(), "reset-request") == nullptr);
+	CHECK(find_by_id(widget.get(), "reset-summary") == nullptr);
+
+	// Signing in itself still works: hiding the reset form must not take the
+	// form beside it with it.
+	CHECK(find_by_id(widget.get(), "signin-username") != nullptr);
+	CHECK(find_by_id(widget.get(), "signin-password") != nullptr);
+}
+
+TEST_CASE("an unknown username gets the SAME sentence as a real one")
+{
+	// The whole point of this form. Any difference between these two strings
+	// turns it into an oracle for which usernames exist and which members
+	// have a confirmed address on file — and most members of this team are
+	// minors.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	auth::session_data real_session;
+	const auto         real_widget = make_members_section(
+	  members_gate_section(), db, real_session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(real_widget.get(), "reset-username", "ada");
+	click(real_widget.get(), "reset-request");
+	const auto real_response = summary_of(real_widget.get(), "reset-summary");
+
+	// A fresh widget, standing in for a different visitor entirely — the
+	// attacker comparing the two screens is not the member.
+	auth::session_data unknown_session;
+	const auto         unknown_widget = make_members_section(
+	  members_gate_section(), db, unknown_session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(unknown_widget.get(), "reset-username", "nobody-by-that-name");
+	click(unknown_widget.get(), "reset-request");
+	const auto unknown_response = summary_of(unknown_widget.get(), "reset-summary");
+
+	CHECK_FALSE(real_response.empty());
+	CHECK(real_response == unknown_response);
+}
+
+TEST_CASE("an account with an unverified address gets that same sentence too")
+{
+	// Unverified is treated exactly as absent by every sender, so a reset for
+	// this account sends nothing — but nothing on the screen may reveal that
+	// the address is unconfirmed, or the form answers "does this member have
+	// a confirmed address?" for anyone who asks.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	// Set but never verified: set_email() always leaves an address unproved.
+	const auto grace = make_signed_up_user(db, "grace", auth::role::student, "another-passphrase");
+	REQUIRE(db.set_email(grace, "grace@example.org", grace) == auth::email_error::none);
+	REQUIRE_FALSE(db.email_for(grace).verified);
+
+	auth::session_data confirmed_session;
+	const auto         confirmed_widget = make_members_section(
+	  members_gate_section(), db, confirmed_session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(confirmed_widget.get(), "reset-username", "ada");
+	click(confirmed_widget.get(), "reset-request");
+	const auto success_response = summary_of(confirmed_widget.get(), "reset-summary");
+
+	auth::session_data unverified_session;
+	const auto         unverified_widget = make_members_section(
+	  members_gate_section(), db, unverified_session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(unverified_widget.get(), "reset-username", "grace");
+	click(unverified_widget.get(), "reset-request");
+	const auto unverified_response = summary_of(unverified_widget.get(), "reset-summary");
+
+	CHECK_FALSE(success_response.empty());
+	CHECK(unverified_response == success_response);
+}
+
+TEST_CASE("a reset for a confirmed account enqueues a message to the confirmed address")
+{
+	// Reads the message back out of the real outbox mail::service enqueued
+	// into, the way "saving an address sends a link naming the site" above
+	// does. That needs a real file: a second ":memory:" connection is a
+	// second, empty database, not the same one.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+
+	mail::config cfg  = configured_unreachable_mail_cfg();
+	const auto   db_path = std::filesystem::temp_directory_path() /
+	  ("ntr-test-members-section-reset-sent-" + std::to_string(::getpid()) + ".sqlite3");
+	std::filesystem::remove(db_path);
+	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(widget.get(), "reset-username", "ada");
+	click(widget.get(), "reset-request");
+
+	mail::queue check{db_path.string()};
+	const auto  pending = check.pending(10);
+	REQUIRE(pending.size() == 1);
+	// The address on file, never the one somebody typed: the form takes a
+	// username precisely so a visitor cannot choose where the link goes.
+	CHECK(pending.front().msg.to == "ada@example.org");
+	CHECK(pending.front().msg.body.find("https://northtownrobotics.com/claim/") != std::string::npos);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a reset for an unknown username enqueues nothing")
+{
+	// The response is identical to the success one — that is the point above
+	// — but the mail is not. Nothing may be sent on behalf of an account
+	// that does not exist.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+
+	mail::config cfg  = configured_unreachable_mail_cfg();
+	const auto   db_path = std::filesystem::temp_directory_path() /
+	  ("ntr-test-members-section-reset-unknown-" + std::to_string(::getpid()) + ".sqlite3");
+	std::filesystem::remove(db_path);
+	mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(widget.get(), "reset-username", "nobody-by-that-name");
+	click(widget.get(), "reset-request");
+
+	// The screen still says something — the same sentence a real account
+	// gets — so an empty outbox is the only observable difference, and it is
+	// observable only to the operator.
+	CHECK_FALSE(summary_of(widget.get(), "reset-summary").empty());
+
+	mail::queue check{db_path.string()};
+	CHECK(check.pending(10).empty());
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("requesting a reset spends the email budget, not the sign-in budget")
+{
+	// This button mails an address the visitor does not control and cannot
+	// see, so it must be capped — but capped against the EMAIL budget. A
+	// member who asks for a reset and is thereby locked out of signing in is
+	// exactly the failure the separation added for the address panel (I3)
+	// exists to prevent, and it would be worse here: the person hitting it
+	// has already forgotten their password.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	// Two scoped blocks rather than two Catch SECTIONs: a SECTION re-runs
+	// the whole TEST_CASE body, which would construct a second WApplication
+	// on the same thread for no gain here.
+	{ // a spent email budget refuses a second request
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{1}; // spent by the first request below
+		tasks::task_db        tasks_store{":memory:"};
+
+		mail::config cfg  = configured_unreachable_mail_cfg();
+		const auto   db_path = std::filesystem::temp_directory_path() /
+		  ("ntr-test-members-section-reset-budget-" + std::to_string(::getpid()) + ".sqlite3");
+		std::filesystem::remove(db_path);
+		mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
+
+		make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+		auth::session_data session;
+		const auto         widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+		  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+		type_into(widget.get(), "reset-username", "ada");
+		click(widget.get(), "reset-request");
+		const auto allowed_response = summary_of(widget.get(), "reset-summary");
+
+		click(widget.get(), "reset-request");
+		const auto refused_response = summary_of(widget.get(), "reset-summary");
+
+		mail::queue check{db_path.string()};
+		// One, not two: the second request was refused.
+		CHECK(check.pending(10).size() == 1);
+
+		// And the screen said the same thing both times. A distinct "too many
+		// attempts" here would tell a visitor they had found a real account —
+		// the refusal path is the one most likely to grow its own wording
+		// later, because it is the one that feels like an error.
+		CHECK_FALSE(allowed_response.empty());
+		CHECK(refused_response == allowed_response);
+
+		std::filesystem::remove(db_path);
+	}
+
+	{ // a reset request leaves the sign-in username budget unspent
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{1};
+		contact::rate_limiter email_limiter{5};
+		tasks::task_db        tasks_store{":memory:"};
+		mail::config          mail_cfg = configured_unreachable_mail_cfg();
+		mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+		make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+		auth::session_data session;
+		const auto         widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+		  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+		type_into(widget.get(), "reset-username", "ada");
+		click(widget.get(), "reset-request");
+
+		// The member remembers their password after all. A brand-new gate,
+		// standing in for that next visit: the limiter above is shared state,
+		// so if the request had spent it, this sign-in would be refused by
+		// the limiter rather than by a wrong password. Both fields are
+		// correct, so a refusal here can only be the limiter.
+		auth::session_data fresh_session;
+		const auto         second_widget = make_members_section(
+		  members_gate_section(), db, fresh_session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+		  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+		type_into(second_widget.get(), "signin-username", "ada");
+		type_into(second_widget.get(), "signin-password", "a-fine-passphrase");
+		click(second_widget.get(), "button-primary");
+
+		CHECK(fresh_session.logged_in);
+		CHECK(find_by_style_class(second_widget.get(), "account-panel") != nullptr);
+	}
 }

@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "form_field.hpp"
+#include "mail/reset_mail.hpp"
 #include "paths.hpp"
 #include "user_admin_widget.hpp"
 
@@ -33,6 +34,17 @@ namespace
 	// way: pay the cost, then say the same thing.
 	constexpr auto signin_failure_message =
 	  "We could not sign you in. Check your username and password and try again.";
+
+	// One sentence, every outcome of a password-reset request: sent, unknown
+	// username, no address on file, address present but unconfirmed, rate
+	// limited. It lives out here, beside signin_failure_message and for the
+	// identical reason — the moment the success and refusal paths say
+	// different things, this form answers "does this username exist?" and
+	// "does this member have a confirmed address?" for anybody who asks, and
+	// most members of this team are minors.
+	constexpr auto reset_response =
+	  "If that account has a confirmed email address, a link is on its way. "
+	  "It works once and expires in 7 days.";
 
 	// Mirrors auth::user_db's own shallow check (looks_like_an_address in
 	// user_db.cpp) exactly. Duplicated rather than exposed from user_db
@@ -96,6 +108,7 @@ void members_section::rebuild()
 	else
 	{
 		build_signin_form();
+		build_reset_form();
 	}
 }
 
@@ -197,6 +210,121 @@ void members_section::build_signin_form()
 	// one where it never works at all.
 	username.control->enterPressed().connect(attempt_signin);
 	password.control->enterPressed().connect(attempt_signin);
+}
+
+void members_section::build_reset_form()
+{
+	// The same rule build_email_panel follows: with no mail server there is
+	// no way to deliver a link, and offering the control anyway teaches
+	// people that this site's buttons do not work. Production is in this
+	// state today.
+	if(!m_mail.configured())
+	{
+		return;
+	}
+
+	// Not a <form> element, for the reason build_signin_form gives above:
+	// Wt's progressive-bootstrap fallback already wraps the page body in one.
+	auto* const form = m_body->addNew<Wt::WContainerWidget>();
+	form->setStyleClass("members-form reset-form");
+
+	auto* const heading = form->addNew<Wt::WText>();
+	heading->setInline(false);
+	// h2, never h3. The members_gate section's own heading is empty in
+	// production (content/pages.json — the page's <h1> already says
+	// "Members"), so nothing renders an h2 above this one; an h3 skips a
+	// level, and this is the page the e2e suite renders SIGNED OUT under axe
+	// with zero exclusions. The same regression the account panel's
+	// "Sign-in methods" heading already carries a comment about.
+	heading->setHtmlTagName("h2");
+	heading->setTextFormat(Wt::TextFormat::Plain);
+	heading->setText("Forgot your password?");
+
+	auto* const explain = form->addNew<Wt::WText>();
+	explain->setInline(false);
+	explain->setStyleClass("field-help");
+	explain->setTextFormat(Wt::TextFormat::Plain);
+	// Says plainly that this only works with a confirmed address, so somebody
+	// without one is not left waiting for mail that will never come. Saying
+	// it here, before anything is typed, is not a leak: it is true of the
+	// form, not of any particular account.
+	explain->setText("If you have confirmed an email address on your account, we can send you a "
+	                 "link to set a new password. If you have not, ask a coach for a new link "
+	                 "instead.");
+
+	auto* const summary = add_error_summary(form, "reset-summary");
+
+	const auto username =
+	  add_form_field(form, "reset-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
+	username.control->setAttributeValue("autocomplete", "username");
+
+	auto* const submit = form->addNew<Wt::WPushButton>("Email me a link");
+	submit->setId("reset-request");
+	submit->setStyleClass("button");
+
+	// Named, so the button and the field's Enter key run the SAME handler
+	// rather than two copies free to drift apart — build_signin_form's own
+	// convention.
+	const auto request_reset = [this, summary, username] {
+		const auto typed = username.control->valueText().toUTF8();
+
+		// One place the response is set, reached by every path below. Not one
+		// setText per branch: a future edit must not be able to make a single
+		// branch say something different by touching only that branch, which
+		// is exactly how this form would become an oracle.
+		const auto respond = [summary] {
+			summary->setText(reset_response);
+			summary->show();
+			// Focus moves here so a screen-reader user hears the answer rather
+			// than silently re-reading the field.
+			summary->setFocus();
+		};
+
+		// Blank costs nothing: validate before spending, the convention
+		// build_signin_form and build_email_panel both follow. A mistake must
+		// not cost somebody their remaining attempts.
+		if(typed.empty())
+		{
+			respond();
+			return;
+		}
+
+		// Both budgets: per username and per source. This button sends mail to
+		// an address the visitor does not control and cannot see, so without a
+		// limit it is a way to have the site repeatedly mail somebody else.
+		// The EMAIL budget, not the sign-in per-username one — a member who
+		// asks for a reset must not thereby be locked out of signing in, and
+		// the person hitting that has already forgotten their password.
+		const auto now = now_ms();
+		if(!m_email_limiter.allow(typed, now) || !m_login_ip_limiter.allow(m_source_ip, now))
+		{
+			// Logged with the reason; shown without it. A distinct "too many
+			// attempts" on screen would tell a visitor they had found a real
+			// account.
+			std::cerr << "auth: password-reset rate limit reached for " << m_source_ip << "\n";
+			respond();
+			return;
+		}
+
+		// nullopt for every refusal — unknown username, no address, address
+		// unverified — and deliberately indistinguishable. Nothing here tries
+		// to tell them apart, and the raw token goes into the composed message
+		// and nowhere else: never a log line, never the rendered page.
+		if(const auto request = m_users.begin_password_reset(typed); request.has_value())
+		{
+			m_mail.send_now(
+			  mail::compose_password_reset(request->address, request->raw_token, m_site_url));
+		}
+
+		// Outside the if, always. The response does not depend on what
+		// happened, which is the entire security property of this form.
+		respond();
+	};
+
+	submit->clicked().connect(request_reset);
+	// Enter submits, as the sign-in form beside it does — same kind of form,
+	// same habit.
+	username.control->enterPressed().connect(request_reset);
 }
 
 void members_section::build_account_panel()
