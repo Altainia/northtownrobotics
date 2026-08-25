@@ -596,21 +596,45 @@ namespace auth
 			return std::nullopt;
 		}
 
+		// One outer transaction for the whole function, matching this
+		// file's own convention (see create_user()): every early return
+		// below skips t.commit(), and only the success path reaches it.
+		// Wt::Dbo::Transaction objects nest on one session — only the
+		// OUTERMOST ever reaches the connection (Wt/Dbo/Transaction.C,
+		// Transaction::Impl::open(); also documented on
+		// db::immediate_sqlite3) — so the Transaction each of
+		// verified_email(), mint_claim_token() and record_event_locked()'s
+		// callers open internally becomes a no-op that defers to this one.
+		// That closes the gap where a throw between the mint and the audit
+		// row would have left a live takeover token with no trail of it:
+		// either everything below commits together, or an exception rolls
+		// all of it back together.
+		//
+		// It does NOT, by itself, close the window against a CONCURRENT
+		// set_email()/remove_email() landing between the address read and
+		// the mint. This is Wt::Dbo's ordinary deferred BEGIN, and per
+		// db/immediate_sqlite3.hpp's own rationale a deferred transaction
+		// takes only a SHARED lock on read — it does not block another
+		// connection's write from committing in between. Fully closing that
+		// would need the same request_immediate_next_transaction()
+		// escalation change_role() and remove_user() use before their own
+		// read. Left as ordinary deferred here: the outcome of losing this
+		// race is a link minted for an address that WAS verified at the
+		// instant this function read it and has since changed — not an
+		// unverified address getting a link — a narrower exposure than the
+		// last-manager race those two functions guard, and closing it was
+		// not asked for here.
+		Wt::Dbo::Transaction t{m_dbo};
+
 		// The lookup is exact, matching authenticate()'s own `where("username = ?")`.
 		// Normalising here would let somebody request a reset for an account by
 		// approximating its name.
-		long long user_id = 0;
+		const auto user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		if(!user)
 		{
-			Wt::Dbo::Transaction t{m_dbo};
-			const auto           user =
-			  m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
-			if(!user)
-			{
-				return std::nullopt;
-			}
-			user_id = user.id();
-			t.commit();
+			return std::nullopt;
 		}
+		const long long user_id = user.id();
 
 		// A VERIFIED address or nothing. verified_email() already collapses
 		// "absent" and "present but unverified" into the same answer, which is
@@ -632,19 +656,20 @@ namespace auth
 		// mint_claim_token already replaces any previous claim token for the
 		// account before minting this one, so a second request leaves ONE
 		// live link rather than two, and it records its own "claim_reissued"
-		// event.
+		// event, itself with actor_id 0 for the same reason below.
 		const auto token = mint_claim_token(user_id, 0);
 		if(!token.has_value())
 		{
 			return std::nullopt;
 		}
 
-		{
-			Wt::Dbo::Transaction t{m_dbo};
-			record_event_locked(user_id, user_id, "reset_requested");
-			t.commit();
-		}
+		// actor_id 0, not user_id: an unauthenticated stranger who typed a
+		// username into a form is not the account holder acting. 0 is this
+		// class's convention for "the system" (see auth_event.hpp), and
+		// matches the claim_reissued row mint_claim_token() just wrote.
+		record_event_locked(0, user_id, "reset_requested");
 
+		t.commit();
 		return reset_request{*address, *token};
 	}
 
