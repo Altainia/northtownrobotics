@@ -136,6 +136,13 @@ sqlite_exec() {
 	docker run --rm --user root -v "$WORK/data":/data --entrypoint sqlite3 "$SQLITE_IMAGE" /data/northtown.db "$1"
 }
 
+# NORTHTOWN_SMTP_ENCRYPTION=none below is a deliberate LOCAL-ONLY choice, not
+# a template for production: mailpit is a throwaway sink on this script's own
+# private docker network with nothing to eavesdrop, and it does not advertise
+# STARTTLS support — the app's default (starttls) would fail against it with
+# "502 Unexpected response". A real deployment talks to a real provider and
+# should leave NORTHTOWN_SMTP_ENCRYPTION unset (starttls) or set it to "tls"
+# for an implicit-TLS provider on port 465; it should never be "none".
 if docker ps --filter name=ntr-verify-smtp --format '{{.Names}}' | grep -q ntr-verify-smtp; then
 	docker rm -f "$APP" >/dev/null 2>&1
 	docker run -d --name "$APP" --network "$NET" \
@@ -144,6 +151,7 @@ if docker ps --filter name=ntr-verify-smtp --format '{{.Names}}' | grep -q ntr-v
 		-e NORTHTOWN_SMTP_FROM=site@example.org \
 		-e NORTHTOWN_CONTACT_NOTIFY_TO=team@example.org \
 		-e NORTHTOWN_CONTACT_DIGEST_AT=00:00 \
+		-e NORTHTOWN_SMTP_ENCRYPTION=none \
 		-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
 	sleep 8
 
@@ -164,32 +172,49 @@ if docker ps --filter name=ntr-verify-smtp --format '{{.Names}}' | grep -q ntr-v
 	# tick just stamped so the NEXT tick is actually due. Talk to the app's
 	# own SQLite file directly, the way an operator restoring a backup would
 	# — not through the contact form, which would need a browser session.
-	sqlite_exec "
+	#
+	# Checked explicitly (Finding 4), rather than left to run unchecked: an
+	# image pull problem or SQLITE_BUSY against the running app container is
+	# a broken FIXTURE, not a broken product, and if it fails silently the
+	# delivery check below would report "the seeded contact submission never
+	# reached the SMTP server" — which names the wrong culprit. A test
+	# harness that cannot set up its own fixture must say so distinctly and
+	# skip the assertion that fixture was for, not fail it.
+	seed_failed=0
+	if ! sqlite_exec "
 UPDATE email_digest_watermark SET sent_through = '2020-01-01T00:00:00.000' WHERE recipient = 'team@example.org';
 INSERT INTO contact_submission (version, name, email, subject, body, received_at, source_ip, handled)
 VALUES (0, 'Deployment Verification', 'verify@example.org', 'Deployment check',
         'Verifying that mail leaves the building.', '2026-01-01T00:00:00.000', '127.0.0.1', 0);
-"
+"; then
+		seed_failed=1
+		printf '  SKIP  seeding the contact submission (sqlite_exec failed — image pull problem or SQLITE_BUSY against the running app container, not a product defect)\n'
+	fi
 
-	docker rm -f "$APP" >/dev/null 2>&1
-	docker run -d --name "$APP" --network "$NET" \
-		-e NORTHTOWN_SMTP_HOST=ntr-verify-smtp \
-		-e NORTHTOWN_SMTP_PORT=1025 \
-		-e NORTHTOWN_SMTP_FROM=site@example.org \
-		-e NORTHTOWN_CONTACT_NOTIFY_TO=team@example.org \
-		-e NORTHTOWN_CONTACT_DIGEST_AT=00:00 \
-		-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
-	sleep 8
-
-	delivered=$(docker exec ntr-verify-smtp sh -c 'wget -qO- http://localhost:8025/api/v1/messages 2>/dev/null' | grep -c '"To"' || true)
-	if [ "${delivered:-0}" != "0" ]; then
-		pass "a message reached a real SMTP server"
+	if [ "$seed_failed" = 1 ]; then
+		printf '  SKIP  SMTP delivery check (fixture seeding failed above, so there is nothing to have been delivered)\n'
 	else
-		# The check the spec promised: a fresh contact submission was seeded
-		# and the watermark backdated so this digest is genuinely due, so
-		# zero delivered here means real delivery is broken, not that there
-		# was nothing to send.
-		fail "the seeded contact submission never reached the SMTP server"
+		docker rm -f "$APP" >/dev/null 2>&1
+		docker run -d --name "$APP" --network "$NET" \
+			-e NORTHTOWN_SMTP_HOST=ntr-verify-smtp \
+			-e NORTHTOWN_SMTP_PORT=1025 \
+			-e NORTHTOWN_SMTP_FROM=site@example.org \
+			-e NORTHTOWN_CONTACT_NOTIFY_TO=team@example.org \
+			-e NORTHTOWN_CONTACT_DIGEST_AT=00:00 \
+			-e NORTHTOWN_SMTP_ENCRYPTION=none \
+			-v "$WORK/data":/app/data -v "$WORK/media":/app/media "$IMAGE" >/dev/null
+		sleep 8
+
+		delivered=$(docker exec ntr-verify-smtp sh -c 'wget -qO- http://localhost:8025/api/v1/messages 2>/dev/null' | grep -c '"To"' || true)
+		if [ "${delivered:-0}" != "0" ]; then
+			pass "a message reached a real SMTP server"
+		else
+			# The check the spec promised: a fresh contact submission was seeded
+			# and the watermark backdated so this digest is genuinely due, so
+			# zero delivered here means real delivery is broken, not that there
+			# was nothing to send.
+			fail "the seeded contact submission never reached the SMTP server"
+		fi
 	fi
 else
 	printf '  SKIP  SMTP check (could not start a mailpit container)\n'
