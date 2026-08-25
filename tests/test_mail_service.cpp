@@ -1,11 +1,53 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/WDateTime.h>
+
+#include <unistd.h>
+
+#include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <string>
 
+#include "contact/contact_db.hpp"
 #include "mail/config.hpp"
+#include "mail/mail_queue.hpp"
 #include "mail/mail_service.hpp"
+
+namespace
+{
+	// A real file, not ":memory:" — these tests need a second connection
+	// (a fresh mail::queue or contact_db) to read back what the service
+	// wrote, the same way northtown.db is shared by every domain in
+	// production. One path per test, keyed on the pid so parallel ctest runs
+	// cannot collide.
+	std::filesystem::path unique_temp_db_path(const std::string& stem)
+	{
+		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+	}
+
+	mail::config configured_digest_cfg(const std::string& contact_notify_to = "team@example.org")
+	{
+		mail::config cfg;
+		cfg.smtp_host         = "127.0.0.1";
+		cfg.smtp_port         = 1; // nothing listens; the tick must not hang
+		cfg.from_address      = "site@example.org";
+		cfg.contact_notify_to = contact_notify_to;
+		cfg.digest_timezone   = "America/Chicago"; // a real, nonzero UTC offset
+		return cfg;
+	}
+
+	contact_submission_entry make_submission(const std::string& name, const Wt::WDateTime& received_at)
+	{
+		contact_submission_entry e;
+		e.name        = name;
+		e.email       = name + "@example.org";
+		e.subject     = "A question";
+		e.body        = "Body text.";
+		e.received_at = received_at;
+		return e;
+	}
+} // namespace
 
 TEST_CASE("an unconfigured service does not start, and says so rather than throwing")
 {
@@ -59,4 +101,116 @@ TEST_CASE("a configured service starts and stops cleanly")
 	// Stopping twice is not an error: main() may stop a service that already
 	// stopped itself, and a crash on shutdown is the worst time to have one.
 	CHECK_NOTHROW(service.stop());
+}
+
+TEST_CASE("the first tick for a fresh recipient stamps the watermark and sends nothing")
+{
+	// Finding 2: submissions_since(all, nullopt) returns EVERY submission the
+	// site has ever recorded, so if a fresh recipient's nullopt watermark
+	// were treated as "due", the very first tick after enabling mail would
+	// send one message naming every person who ever used the contact form.
+	// A submission already sitting in the database (recorded before mail was
+	// ever configured) is exactly the trap: proves the guard, not just an
+	// empty inbox that would pass either way.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-first-tick");
+	std::filesystem::remove(db_path);
+
+	{
+		contact_db seed{db_path.string()};
+		seed.record(make_submission("ada", Wt::WDateTime::currentDateTime().addSecs(-3600)));
+	}
+
+	mail::service service{configured_digest_cfg(), db_path.string(), "https://northtownrobotics.com"};
+	// tick_now() directly, on this thread — the documented seam, and the
+	// only reliable way to force exactly one tick: start() immediately
+	// followed by stop() races the background thread's very first loop
+	// iteration and can join it before tick_now() ever runs.
+	service.tick_now();
+
+	mail::queue check{db_path.string()};
+	CHECK(check.pending(10).empty());
+	CHECK(check.digest_watermark("team@example.org").has_value());
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("the digest watermark it stores is the true UTC instant, not the site's local wall-clock reading")
+{
+	// Finding 1: mail_service used to stamp the watermark from local_now(),
+	// a WDateTime built from the zone's wall-clock fields, and store THAT.
+	// contact_submission_entry::received_at is a genuine UTC instant
+	// (Wt::WDateTime::currentDateTime()). On America/Chicago the two differ
+	// by five or six hours, so every later comparison against received_at
+	// was comparing a UTC instant against a value that was really six hours
+	// earlier than it claimed to be — which is exactly what makes a digest
+	// re-list whatever arrived in that gap since the one before it.
+	//
+	// Proven here without waiting on a real day boundary: bound the stored
+	// watermark against the wall-clock instant captured immediately before
+	// and after the tick. A value shifted by the zone's offset falls hours
+	// outside that window; the fix falls inside it regardless of what zone
+	// is configured.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-watermark-utc");
+	std::filesystem::remove(db_path);
+
+	// A couple of seconds of slack either side, not for the timezone skew
+	// (Chicago is five or six hours — four orders of magnitude past this
+	// margin) but because Wt::Dbo round-trips WDateTime through SQLite at
+	// whole-second precision: an in-memory `before` a few hundred
+	// milliseconds newer than the truncated-on-storage instant compares as
+	// LATER even when nothing is actually wrong, and a naive bound would flag
+	// that as a failure.
+	const auto before = Wt::WDateTime::currentDateTime().addSecs(-2);
+
+	{
+		mail::service service{configured_digest_cfg(), db_path.string(), "https://northtownrobotics.com"};
+		service.tick_now();
+	}
+
+	const auto after = Wt::WDateTime::currentDateTime().addSecs(2);
+
+	mail::queue check{db_path.string()};
+	const auto  stored = check.digest_watermark("team@example.org");
+	REQUIRE(stored.has_value());
+	CHECK(*stored >= before);
+	CHECK(*stored <= after);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a digest excludes what an earlier one already covered and includes only what is new")
+{
+	// End-to-end proof that submissions_since receives the RAW UTC
+	// watermark, never a locally-converted one: a submission timestamped
+	// exactly at the watermark ("the previous digest already reported this")
+	// must not reappear, while one after it must.
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-no-rereport");
+	std::filesystem::remove(db_path);
+
+	const auto now_utc            = Wt::WDateTime::currentDateTime();
+	const auto previous_watermark = now_utc.addDays(-2); // dwarfs any zone offset
+
+	{
+		contact_db seed{db_path.string()};
+		// Already covered by the previous digest: at, not after, the
+		// watermark — submissions_since is strictly-after.
+		seed.record(make_submission("ada", previous_watermark));
+		// New since the previous digest.
+		seed.record(make_submission("grace", previous_watermark.addSecs(3600)));
+	}
+	{
+		mail::queue seed_watermark{db_path.string()};
+		seed_watermark.set_digest_watermark("team@example.org", previous_watermark);
+	}
+
+	mail::service service{configured_digest_cfg(), db_path.string(), "https://northtownrobotics.com"};
+	service.tick_now();
+
+	mail::queue check{db_path.string()};
+	const auto  pending = check.pending(10);
+	REQUIRE(pending.size() == 1);
+	CHECK(pending.front().msg.body.find("grace") != std::string::npos);
+	CHECK(pending.front().msg.body.find("ada") == std::string::npos);
+
+	std::filesystem::remove(db_path);
 }

@@ -51,6 +51,17 @@ namespace mail
 		std::string m_db_path;
 		std::string m_site_url;
 
+		// Built once, on the main thread, in start() — before the
+		// background thread is spawned. Building it lazily on the first
+		// tick would run db::migrator::run() (createTables() on a fresh
+		// database) on the background thread, concurrently with live Wt
+		// sessions holding their own connections to the same SQLite file,
+		// risking the DDL exceeding the busy timeout: the domain gets
+		// stamped but the tables never get created, and mail fails
+		// permanently with "no such table". Left null when unconfigured,
+		// so an unconfigured service still opens no database at all.
+		std::unique_ptr<queue> m_queue;
+
 		std::atomic<bool>       m_running{false};
 		std::thread             m_thread;
 		std::mutex              m_wake_mutex;

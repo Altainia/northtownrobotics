@@ -124,6 +124,55 @@ TEST_CASE("a message is abandoned after max_attempts temporary failures")
 	CHECK(q.failures().front().msg.body.empty());
 }
 
+TEST_CASE("a should_stop predicate that goes true stops the drain early, leaving the rest pending")
+{
+	// Finding 5: Wt::Mail::Client has no connect timeout, so a firewalled-off
+	// SMTP host blocks each connect for the kernel's SYN timeout — roughly
+	// two minutes. Without a way to bail out mid-batch, stop() joining a
+	// drain of up to 25 such messages can run far longer than a deployment's
+	// shutdown grace period. should_stop is checked before every message, so
+	// a shutdown in progress can cut a drain short instead of finishing it.
+	mail::queue    q{":memory:"};
+	fake_transport t;
+
+	q.enqueue(make_message());
+	q.enqueue(make_message());
+	q.enqueue(make_message());
+
+	// True from the very first check: nothing should be sent at all.
+	mail::sender s{q, t, /*max_attempts=*/5, [] { return true; }};
+
+	const auto report = s.drain_once();
+
+	CHECK(report.sent == 0);
+	CHECK(report.retried == 0);
+	CHECK(report.abandoned == 0);
+	CHECK(t.sent.empty());
+	CHECK(q.pending(10).size() == 3);
+}
+
+TEST_CASE("should_stop is checked before every message, not just once before the batch")
+{
+	mail::queue    q{":memory:"};
+	fake_transport t;
+
+	q.enqueue(make_message());
+	q.enqueue(make_message());
+	q.enqueue(make_message());
+
+	int checks = 0;
+	// False the first time (one message goes out), true from then on — so
+	// the drain must stop after the first message, proving the check runs
+	// on every iteration rather than being read once up front.
+	mail::sender s{q, t, /*max_attempts=*/5, [&checks] { return checks++ >= 1; }};
+
+	const auto report = s.drain_once();
+
+	CHECK(report.sent == 1);
+	CHECK(t.sent.size() == 1);
+	CHECK(q.pending(10).size() == 2);
+}
+
 TEST_CASE("an empty queue is not an error and touches no transport")
 {
 	mail::queue    q{":memory:"};

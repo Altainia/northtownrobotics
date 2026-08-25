@@ -25,13 +25,25 @@ namespace mail
 		{
 			// Said once, at startup, so an operator who expected mail can see
 			// why there is none — and said as information, not as an error,
-			// because running without mail is a supported way to run.
+			// because running without mail is a supported way to run. Also
+			// why the queue is built below this check, not above it: an
+			// unconfigured service must open no database at all.
 			std::cout << "mail: no SMTP host configured; outbound email is disabled\n";
 			return;
 		}
 		if(m_running)
 		{
 			return;
+		}
+
+		// Built here, on the caller's thread, before the background thread
+		// exists — see the member's comment in mail_service.hpp for why that
+		// matters: this constructor runs db::migrator::run(), and a fresh
+		// database's createTables() has no business racing live Wt sessions
+		// on the background thread.
+		if(!m_queue)
+		{
+			m_queue = std::make_unique<queue>(m_db_path);
 		}
 
 		m_running = true;
@@ -88,7 +100,22 @@ namespace mail
 
 		try
 		{
-			queue q{m_db_path};
+			// tick_now() can be called directly by a test without going
+			// through start() (see its header comment); build the queue here
+			// too, on whichever thread that is, so it still works. In
+			// production the only caller is loop(), and start() has already
+			// built it on the main thread by the time loop() ever runs.
+			if(!m_queue)
+			{
+				m_queue = std::make_unique<queue>(m_db_path);
+			}
+			queue& q = *m_queue;
+
+			// One instant, used both for the local time-of-day comparison
+			// below and for whatever gets stamped as the watermark. Reading
+			// it twice (once local, once not) is what let the watermark end
+			// up in the wrong clock base in the first place.
+			const auto now_utc = Wt::WDateTime::currentDateTime();
 
 			// The contact digest goes to a team address, which has no
 			// preferences of its own — so it uses the configured time rather
@@ -97,29 +124,51 @@ namespace mail
 			const auto at = minutes_from_midnight(m_config.contact_digest_at);
 			if(at.has_value() && !m_config.contact_notify_to.empty())
 			{
-				const auto now       = local_now(m_config.digest_timezone);
 				const auto watermark = q.digest_watermark(m_config.contact_notify_to);
 
-				if(is_due(now, *at, watermark))
+				if(!watermark.has_value())
 				{
-					contact_db submissions{m_db_path};
-					const auto since = submissions_since(submissions.list_submissions(false), watermark);
-					const auto composed = compose_contact_digest(since, m_config.contact_notify_to, m_site_url);
+					// nullopt is not the epoch — a new recipient is owed
+					// their next digest, not every message the site has ever
+					// recorded (which submissions_since(all, nullopt) would
+					// otherwise return in full). Stamp now and let the next
+					// tick report whatever arrives after this instant.
+					q.set_digest_watermark(m_config.contact_notify_to, now_utc);
+				}
+				else
+				{
+					// Watermarks are stored as UTC instants; converted to
+					// local ONLY here, for the time-of-day comparison. Never
+					// pass a local value to submissions_since() below, which
+					// compares against received_at — a genuine UTC instant.
+					const auto now_local       = to_local(now_utc, m_config.digest_timezone);
+					const auto watermark_local = to_local(*watermark, m_config.digest_timezone);
 
-					if(composed.has_value())
+					if(is_due(now_local, *at, watermark_local))
 					{
-						q.enqueue(*composed);
-					}
+						contact_db submissions{m_db_path};
+						const auto since = submissions_since(submissions.list_submissions(false), watermark);
+						const auto composed =
+						  compose_contact_digest(since, m_config.contact_notify_to, m_site_url, m_config.digest_timezone);
 
-					// Advanced even when nothing was composed. Otherwise a
-					// quiet week leaves the recipient permanently "due", and
-					// every tick rebuilds an empty digest for nothing.
-					q.set_digest_watermark(m_config.contact_notify_to, now);
+						if(composed.has_value())
+						{
+							q.enqueue(*composed);
+						}
+
+						// Advanced even when nothing was composed. Otherwise a
+						// quiet week leaves the recipient permanently "due", and
+						// every tick rebuilds an empty digest for nothing.
+						q.set_digest_watermark(m_config.contact_notify_to, now_utc);
+					}
 				}
 			}
 
 			smtp_transport transport{m_config};
-			sender         s{q, transport};
+			// should_stop lets a shutdown mid-drain bail out between
+			// messages rather than block on a dead SMTP host's connect for
+			// each one — see sender.hpp.
+			sender s{q, transport, 5, [this] { return !m_running; }};
 			s.drain_once();
 		}
 		catch(const std::exception& e)

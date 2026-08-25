@@ -1,11 +1,14 @@
 #include "mail/sender.hpp"
 
+#include <utility>
+
 namespace mail
 {
-	sender::sender(queue& q, transport& t, int max_attempts):
+	sender::sender(queue& q, transport& t, int max_attempts, std::function<bool()> should_stop):
 	  m_queue{q},
 	  m_transport{t},
-	  m_max_attempts{max_attempts}
+	  m_max_attempts{max_attempts},
+	  m_should_stop{std::move(should_stop)}
 	{
 	}
 
@@ -15,6 +18,14 @@ namespace mail
 
 		for(const auto& queued: m_queue.pending(batch))
 		{
+			// Checked before every send, not after: a dead SMTP host can
+			// block for the SYN timeout on the connect itself, so the check
+			// has to run before that call is even made.
+			if(m_should_stop && m_should_stop())
+			{
+				break;
+			}
+
 			const auto result = m_transport.send(queued.msg);
 
 			if(result.ok)
