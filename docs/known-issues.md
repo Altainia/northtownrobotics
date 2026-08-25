@@ -1633,8 +1633,11 @@ faithfully and honoured the moment the missing piece appears, which is the argum
 it: the alternative is a control that vanishes and reappears for reasons a member cannot see.
 The absence of any "you have no verified address" note next to it is the real gap.
 
-**Nothing in `ctest` or Playwright sends a task digest either.** Same as Part A's entry for the
-contact digest: `scripts/verify-deployment.sh` is the only thing that puts one through a real
+**Nothing in `ctest` or Playwright sends a task digest through a real SMTP server.** The unit
+suite does send one — `tests/test_mail_service.cpp` drives a whole digest through an injected
+transport, and `test_task_digest.cpp` and `test_task_digest_source.cpp` cover composition and
+recipient selection — but an injected transport proves nothing about a server on the other end.
+Same as Part A's entry for the contact digest: `scripts/verify-deployment.sh` is the only thing that puts one through a real
 SMTP server, seeding a watched task, a comment from somebody else, a verified address, a role
 holding `use_task_board` and a `digest_at_minutes` of 0 straight into the container's SQLite,
 then asserting on the **recipient address**, not on a message count — a count would have passed
