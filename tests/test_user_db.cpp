@@ -943,6 +943,62 @@ TEST_CASE("removing a user removes their tokens too")
 	CHECK_FALSE(db.redeem_verification(*verification_raw));
 }
 
+TEST_CASE("redeeming a claim link ends that account's existing sessions")
+{
+	// Self-service reset is the remedy offered to a member whose account is
+	// compromised. Without this, it does not remedy: the attacker's cookie
+	// keeps full access for the rest of session_lifetime_days, silently.
+	// The purge is unconditional, so the coach-minted provisioning path
+	// takes it too -- redeeming ANY claim link ends that account's sessions.
+	auth::user_db db{":memory:"};
+	const auto    id  = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	const auto    bob = make_signed_up_user(db, "bob", "Bob", auth::role::student, "another-passphrase");
+
+	const auto laptop = db.create_session_token(id);
+	const auto phone  = db.create_session_token(id);
+	const auto theirs = db.create_session_token(bob);
+
+	const auto token = db.mint_claim_token(id, 0);
+	REQUIRE(token.has_value());
+	REQUIRE(db.redeem_claim(*token, "a-brand-new-passphrase").error == auth::claim_error::none);
+
+	auth::session_data session;
+	CHECK_FALSE(db.verify_session_token(laptop, session));
+	CHECK_FALSE(db.verify_session_token(phone, session));
+
+	// This account's, and nobody else's.
+	CHECK(db.verify_session_token(theirs, session));
+}
+
+TEST_CASE("a refused redeem leaves the account's sessions alone")
+{
+	// The other half of the guarantee above, and the more important half:
+	// if a failed redeem purged sessions, anybody who can POST a guess at a
+	// token could sign a named member out at will, over and over.
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	const auto laptop = db.create_session_token(id);
+
+	// A token that never existed.
+	CHECK(db.redeem_claim(std::string(64, 'a'), "a-fine-passphrase").error == auth::claim_error::invalid_token);
+
+	// A real token for this very account, expired.
+	const auto expired = db.mint_claim_token(id, 0, -1);
+	REQUIRE(expired.has_value());
+	CHECK(db.redeem_claim(*expired, "a-fine-passphrase").error == auth::claim_error::invalid_token);
+
+	// A live token, refused on the password: the token survives this, so the
+	// session must too, or a rejected first attempt would sign the member out
+	// mid-reset.
+	const auto live = db.mint_claim_token(id, 0);
+	REQUIRE(live.has_value());
+	CHECK(db.redeem_claim(*live, "short").error == auth::claim_error::weak_password);
+
+	auth::session_data session;
+	CHECK(db.verify_session_token(laptop, session));
+}
+
 TEST_CASE("removal keeps the audit trail but not the name")
 {
 	// This test carries the branch's headline privacy guarantee, so what it

@@ -583,6 +583,26 @@ namespace auth
 		const long long user_id = row->user_id;
 		row.remove();
 
+		// Every live session for this account, gone. A self-service reset is
+		// what a member whose account is compromised is told to use, and an
+		// attacker's session token would otherwise survive it for the rest of
+		// session_lifetime_days -- a remedy that does not remedy. In the same
+		// transaction as the password change and the token consumption above,
+		// because the half-applied state (new password, attacker still signed
+		// in) is exactly the one that must not exist.
+		//
+		// Unconditional, so the coach-minted provisioning path takes it too.
+		// That is intended: redeeming ANY claim link is a fresh start for the
+		// account, and the cost of being wrong is a re-sign-in.
+		//
+		// Deliberately below every early return: a refused redeem -- unknown
+		// token, expired token, rejected password -- reaches none of this, or
+		// anybody able to POST a guess could sign a named member out at will.
+		for(auto stale: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			stale.remove();
+		}
+
 		record_event_locked(user_id, user_id, "claimed");
 
 		t.commit();
