@@ -43,10 +43,26 @@ function parseColor(text) {
   throw new Error(`contrast gate cannot parse colour: ${JSON.stringify(value)}`);
 }
 
+// The sRGB transfer function's breakpoint. This file used to say 0.03928 while
+// _contrast.scss said 0.04045 — the two implementations of the same rule
+// disagreeing, which docs/known-issues.md recorded as inert-but-worth-fixing.
+//
+// 0.04045 is the sRGB specification's actual value; 0.03928 is the number
+// printed in WCAG 2.0's relative-luminance text, a known erratum that many
+// implementations still carry. They are now the same number here and in the
+// SCSS, and the assertion further down proves the choice never mattered for
+// 8-bit colour anyway — which is a stronger statement than "inert today", and
+// the reason this was safe to change without re-deriving the palette.
+const SRGB_BREAKPOINT = 0.04045;
+
+function linearise(c) {
+  return c <= SRGB_BREAKPOINT ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
 function luminance(color) {
   const [r, g, b] = parseColor(color)
     .map((c) => c / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+    .map(linearise);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
@@ -104,5 +120,24 @@ assert.ok(
 );
 assert.ok(ratio('#161616', '#957acc') >= 4.5, 'ink on brand purple must pass AA');
 assert.ok(ratio('#8565c4', '#ffffff') >= 4.5, 'brand-ink on white must pass AA');
+
+// The two breakpoints this gate and _contrast.scss used to disagree on select
+// the same branch for every 8-bit channel value there is: the interval between
+// them spans 10.0164 to 10.3148 in channel units, and contains no integer. So
+// the disagreement could never have changed a single computed ratio.
+//
+// Asserted rather than merely written down, because the useful direction is
+// the future one: if either constant is ever changed to a value that DOES
+// divide the 0..255 range differently, this fails immediately instead of
+// silently shifting every contrast decision the palette rests on.
+for (let c = 0; c <= 255; c += 1) {
+  const channel = c / 255;
+  assert.equal(
+    channel <= 0.03928,
+    channel <= SRGB_BREAKPOINT,
+    `the sRGB breakpoint choice now changes the result for channel ${c} — ` +
+      're-derive the palette before changing it',
+  );
+}
 
 console.log(`contrast gate: ${checked} pairs checked, all pass`);
