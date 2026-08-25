@@ -192,10 +192,12 @@ expires after 7 days; if it lapses, create a new one — an existing username is
 refused, so re-run with a different name or press **New claim link** on that
 account's row on the Members page.
 
-That button is also the password reset: there is no way to change a password
-from inside the site, so a member who forgets theirs is handed a fresh link by
-a coach or admin. A new link invalidates any earlier one, and — like every
-claim link — it is displayed exactly once, because only its hash is stored.
+That button is also the password reset for a member with no confirmed
+address, or when mail is unconfigured: a coach or admin hands them a fresh
+link out-of-band. A member with a confirmed address can instead ask for a
+link themselves — see below. Either way, a new link invalidates any earlier
+one, and — like every claim link — it is displayed exactly once, because only
+its hash is stored.
 
 Roles are `student`, `parent`, `mentor`, `coach`, `admin`. Only `coach` and
 `admin` can administer accounts. Mentors deliberately hold nothing: being a
@@ -217,6 +219,13 @@ confirm it by following a link; until they do, nothing is sent to it. They can
 remove it at any time. Nothing prompts for an address and nothing depends on
 having one — password reset without an address is still a coach minting a
 claim link, exactly as before.
+
+**A member with a confirmed address can reset their own password.** The
+sign-in page offers "Forgot your password?"; the link that arrives sets a new
+password through the same `/claim/<token>` page a coach-minted link uses, and
+expires in 7 days. Without a confirmed address — or with mail unconfigured —
+the form is not shown, and a locked-out member still asks a coach for a new
+claim link.
 
 The Members admin list shows whether each account has **no address**, an
 address that is **not confirmed**, or a **confirmed** one — never the address

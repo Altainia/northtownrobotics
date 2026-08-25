@@ -1187,12 +1187,24 @@ Small, none urgent, roughly in order of how likely they are to matter.
 - **Sign-in rate limiting is per-process and in-memory**, like the contact form's. Sufficient
   for this single-process deployment; a shared store becomes necessary only if the site is ever
   run multi-process.
-- **There is no password reset without a coach.** A locked-out member needs someone with
-  `manage_users` to press **New claim link** on their row on the Members page, then hand the
-  link over out-of-band. Workable at fifty people, and the clearest argument for prioritising
-  outbound email as the next piece of work. Note what that control is: a fresh claim link is a
-  complete takeover of the account it names, so `mint_claim_token` enforces the same actor check
-  as `create_user`, `change_role` and `remove_user`, and records a `claim_reissued` audit event.
+- ~~There is no password reset without a coach.~~ **CLOSED by sub-project 5 Part C**, for
+  members who have confirmed an email address. `/members` offers "Forgot your password?", and
+  `user_db::begin_password_reset` mints an ordinary claim token and mails the link — reusing
+  the machinery whole rather than inventing a second token type. It calls `mint_claim_token`
+  with `actor_id` 0, the same "the system" convention `--create-admin` uses, and that is safe
+  here for a narrower reason than it is there: `begin_password_reset` chooses the account
+  itself from a username rather than accepting one from a caller, and refuses unless that
+  account has already proved the address the link will go to. A version that took an id and an
+  actor would have been one careless refactor away from letting a visitor mint a takeover link
+  for any account they can name.
+
+  **Still true for everyone else**, and deliberately: a member with no address, or an
+  unconfirmed one, still needs a coach to press **New claim link**. That is not a gap to close
+  later — most members of this team are minors, an address is optional and never prompted for,
+  and the coach path is the floor the whole design rests on. What that control is stays as
+  written: a fresh claim link is a complete takeover of the account it names, so
+  `mint_claim_token` enforces the same actor check as `create_user`, `change_role` and
+  `remove_user` for this caller, and records a `claim_reissued` audit event either way.
 - ~~**`--create-admin` has to run on the host.**~~ **CLOSED with the Dockerfile.** It runs in a
   container against the mounted volume:
   `docker run --rm -v <data>:/app/data -v <media>:/app/media <image> /app/northtown --approot
@@ -1210,6 +1222,11 @@ Small, none urgent, roughly in order of how likely they are to matter.
 - **`actor_id == 0` is overloaded inside `user_db`** — it means both "the system" (bypasses the
   actor-authority check on `change_role`/`remove_user`) and "exclude nothing" in the manager
   count. Harmless unless a row is ever hand-inserted with id `0`; do not do that.
+  `begin_password_reset` (sub-project 5 Part C) is a third use of "the system": it calls
+  `mint_claim_token(user_id, 0)` and `record_event_locked(0, user_id, "reset_requested")` from
+  an unauthenticated form, where there is no actor to pass. Safe there for a reason specific to
+  that function — see the closed password-reset entry above — not because `actor_id == 0` grew
+  any new protection.
 - ~~`change_role` has no write-side validation of the new role, and a malformed stored role can
   wedge every demotion.~~ **CLOSED.** An out-of-range role is refused with
   `admin_error::invalid_role` before anything is written — the check lives in the storage layer
@@ -1330,6 +1347,92 @@ the site mail-bomb an arbitrary person.
 
 **`/verify/` is the eleventh reserved prefix.** `seed_loader.cpp` refuses a
 page slug of `verify` at seed time.
+
+### Self-service password reset (Part C)
+
+**The form answers with one sentence whatever happens** — unknown username, no address on
+file, an unconfirmed address, a spent rate limit, or a link genuinely sent. Any difference
+would make it an oracle for which usernames exist and which members can receive mail. That
+means a member who mistypes their username sees the same reassuring sentence as one who did
+not, and will wait for mail that never arrives; the explanatory text above the field says so
+in advance, which is the only mitigation that does not reopen the oracle.
+
+**`begin_password_reset` takes a username and no actor.** `actor_id == 0` is exempt from every
+permission check in `user_db` — it is `--create-admin`'s convention — so a reset function that
+accepted an id and an actor would be one careless refactor away from letting a visitor mint a
+takeover link for any account they can name. The function chooses the account itself, from a
+username, and refuses unless that account has already proved the address the link will go to.
+
+**Asking twice replaces the first link rather than adding a second.** Somebody who asks again
+because the first mail was slow must not end up with two live takeover links for their account.
+
+**A reset is recorded as `reset_requested` in the account's history**, so an admin reading it
+can see that somebody asked — including when it was not the account holder.
+
+**The standing accessibility gate never renders this form.** `e2e/specs/a11y.spec.ts` runs
+axe-core with zero exclusions against every route in `publishedRoutes`, `/members` included —
+but `members_section::build_reset_form` returns immediately when `m_mail.configured()` is
+false, and `e2e/playwright.config.ts`'s `webServer.command` sets no `NORTHTOWN_SMTP_*`
+variable. So this run never sees the form at all: its markup was checked by hand and is
+covered by `tests/test_members_section.cpp`, not by the gate the README calls out as covering
+every route. `mail::config::configured()` only requires `smtp_host` to be non-empty — it does
+not have to be a reachable server, because nothing in the a11y run submits the form or waits
+on delivery. To actually put the reset form in front of axe, export a non-empty
+`NORTHTOWN_SMTP_HOST` (any value; `smtp.example.invalid` is fine) before running the suite —
+Playwright's `webServer` inherits the parent process's environment, so `cd e2e && \
+NORTHTOWN_SMTP_HOST=smtp.example.invalid npm test` is enough. Nobody has run it that way yet;
+this is recorded so the next person does, not as a claim that it has already passed.
+
+**The response floor and Wt's thread pool.** Every non-rate-limited request is held back to a
+250ms floor (`reset_response_floor` in `members_section.cpp`) before answering, deliberately:
+identical response *text* is not enough on its own, because a hit runs a write transaction
+(replace the prior token, insert the new one, insert an audit row, commit — an fsync) plus a
+mail-queue insert, while a miss costs a single `SELECT` or, for a blank field or a rate-limited
+address, no database work at all. That difference is small but it sits in the *mean*, which
+averaging recovers however small it is. The floor closes it from the other end: every path
+that has looked at an account answers at the same instant instead of after the same amount of
+work.
+
+That floor has a real cost, and it is worth stating in numbers rather than leaving it implicit.
+Wt's thread pool here is its default of **10** — `wt_config.template.xml` sets no
+`<num-threads>`, and neither the Dockerfile `CMD` nor the README's run instructions pass
+`--threads` — and it is one `WIOService` serving the whole site's accepts, static files and
+every page, not a pool belonging to this form. 10 threads ÷ 250ms is 40 floored requests a
+second, enough to starve the entire site, not just this screen. It stays bounded only because
+the per-IP rate-limit refusal is the one exit that does **not** pay the floor: it returns
+immediately, so one address can cost at most its 100-per-hour budget × 250ms = 25 seconds of
+thread time an hour, not 250ms × however many requests it can fire. **Anyone who raises the
+floor, or who makes the per-IP refusal pay it too, reopens the thread-starvation risk this
+paragraph describes** — the arithmetic above is the reason that refusal is the one place in
+this form that intentionally answers without waiting.
+
+**The sign-in form has the same exposure, and it predates this branch.** `pay_authentication_cost`
+— the function the rate-limited branch of `build_signin_form`'s `attempt_signin` calls instead
+of `authenticate()`, to keep the timing profile identical — runs a real bcrypt verify (`~300ms`
+at cost factor 12) *after* `m_login_ip_limiter`/`m_login_username_limiter` have already refused
+the attempt. So a rate-limited sign-in still pays roughly 300ms of CPU, per attempt, with no
+cap of its own beyond the sign-in limiters' own budgets. This is not new: it exists on `main`
+before this branch, exists after it, and this branch does not touch it. It is recorded here
+because it is the same shape of exposure as the reset form's floor, sitting right next to code
+this branch did change, and the next person reading `members_section.cpp` should not conclude
+it was fixed here — it was deliberately left alone, to keep this branch's diff to what Part C
+actually asked for.
+
+**The per-IP limiter is shared with sign-in, on purpose.** `m_login_ip_limiter` — wired once
+in `northtown_app.cpp` as `shared_login_ip_limiter()`, a single static `contact::rate_limiter`
+with a 100/hour cap — is the *same object* `build_signin_form` and `build_reset_form` both
+consult; it is not a separate reset-only budget. A visitor who exhausts it with repeated reset
+requests has also exhausted it for sign-in attempts from that address, and a NAT'd school
+sharing one IP could lock the whole building out of *signing in* through nothing more than
+mis-clicking "Email me a link." This was not missed, it was chosen: the previous entry's
+arithmetic — the per-IP refusal being the one path that skips the floor — is what keeps the
+thread pool safe, and that refusal has to run before anything database-shaped for that to
+work. Splitting the reset form onto its own limiter would remove the sign-in/reset coupling but
+would also mean the reset form's per-IP check no longer bounds *its own* thread-pool exposure
+the same way, since that budget would then need re-deriving independently. Recorded as a
+trade, not a bug: the cost is a shared-IP lockout risk that is already true of sign-in itself
+(see "Sign-in rate limiting is per-process and in-memory," above), the benefit is one limiter
+whose arithmetic is checked once rather than two whose interaction has to be checked together.
 
 ---
 
