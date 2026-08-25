@@ -283,6 +283,18 @@ TEST_CASE("members with no digest time are not candidates", "[task_digest_candid
 	temp_db        file{"tasks-digest-none"};
 	tasks::task_db db{file.path()};
 
+	// An empty store is only half the case, and the weaker half: with no
+	// task_user_prefs rows at all this asserts empty-on-empty, which
+	// `digest_at_minutes >= -1` would satisfy just as happily as
+	// `>= 0`. So materialise the row that actually sits on the boundary —
+	// a member who has SAVED "Don't email me", which is what
+	// user_prefs_entry's default writes and what /members' first option
+	// stores.
+	tasks::user_prefs_entry off;
+	REQUIRE(off.digest_at_minutes == -1);
+	db.set_prefs(7, off);
+	REQUIRE(db.prefs_for(7).digest_at_minutes == -1);
+
 	CHECK(db.digest_candidates().empty());
 }
 
