@@ -2620,3 +2620,211 @@ TEST_CASE("a reset request with nothing typed spends no budget at all")
 
 	std::filesystem::remove(db_path);
 }
+
+TEST_CASE("a per-IP refusal answers immediately; a per-username refusal does not")
+{
+	// The split, and why it is not arbitrary. A floored request holds a
+	// request thread, and this site runs on Wt's default pool of TEN (no
+	// <num-threads> in wt_config.template.xml, no --threads in the Dockerfile
+	// or the README), shared with every other page and every static file. At
+	// 250ms a floored refusal, 40 requests a second starve the whole site —
+	// so if the per-IP refusal paid the floor, one address could hold threads
+	// for as long as it liked and the cap would bound nothing. Returning
+	// immediately makes the cap bound the cost too: 100/hour x 250ms is 25
+	// seconds of thread time per address per hour.
+	//
+	// It gives nothing away, which is the other half of the argument: how
+	// fast this address has been submitting is a fact about the submitter,
+	// not about any account. The per-USERNAME refusal is the opposite — its
+	// budget is shared across every source, so a fast answer there would say
+	// "somebody has recently asked for a reset for this name".
+	//
+	// The upper bound below is the flaky direction, so it is given wide
+	// headroom: 150ms is 100ms clear of the work this path actually does
+	// (a limiter check and a setText, microseconds) and 100ms clear of the
+	// floor it must not be paying. A machine on which that no-op takes 150ms
+	// is one where nothing else in this file means anything either. The
+	// structural alternative was available — assert say() is reached without
+	// respond() — but nothing observable distinguishes the two exits except
+	// the duration, so pinning the duration is pinning the actual property.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	constexpr auto fast_upper_bound = std::chrono::milliseconds{150};
+	constexpr auto floor_lower_bound = std::chrono::milliseconds{200};
+	const std::string expected_response =
+	  "If that account has a confirmed email address, a link is on its way. "
+	  "It works once and expires in 7 days.";
+
+	std::string granted_response;
+	std::string ip_refused_response;
+	std::string username_refused_response;
+
+	{ // a per-IP refusal returns immediately
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{1}; // spent by the first request
+		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5}; // nowhere near its cap
+		tasks::task_db        tasks_store{":memory:"};
+
+		mail::config cfg     = configured_unreachable_mail_cfg();
+		const auto   db_path = std::filesystem::temp_directory_path() /
+		  ("ntr-test-members-section-reset-split-ip-" + std::to_string(::getpid()) + ".sqlite3");
+		std::filesystem::remove(db_path);
+		mail::service mail_service{cfg, db_path.string(), "https://northtownrobotics.com"};
+
+		make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+		auth::session_data session;
+		const auto         widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+		  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+		type_into(widget.get(), "reset-username", "ada");
+		click(widget.get(), "reset-request");
+		granted_response = summary_of(widget.get(), "reset-summary");
+
+		// The same real account again, refused now by the SOURCE's budget.
+		const auto started = std::chrono::steady_clock::now();
+		click(widget.get(), "reset-request");
+		const auto elapsed = std::chrono::steady_clock::now() - started;
+		ip_refused_response = summary_of(widget.get(), "reset-summary");
+
+		CHECK(elapsed < fast_upper_bound);
+
+		// Refused, so still exactly the one message from the first request.
+		mail::queue check{db_path.string()};
+		CHECK(check.pending(10).size() == 1);
+
+		std::filesystem::remove(db_path);
+	}
+
+	{ // a per-username refusal still pays the floor
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{100}; // deliberately roomy, so only the name's cap can bite
+		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{1}; // spent by the first request
+		tasks::task_db        tasks_store{":memory:"};
+		mail::config          mail_cfg = configured_unreachable_mail_cfg();
+		mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+		make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+		auth::session_data session;
+		const auto         widget = make_members_section(
+		  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+		  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+		type_into(widget.get(), "reset-username", "ada");
+		click(widget.get(), "reset-request");
+
+		const auto started = std::chrono::steady_clock::now();
+		click(widget.get(), "reset-request");
+		const auto elapsed = std::chrono::steady_clock::now() - started;
+		username_refused_response = summary_of(widget.get(), "reset-summary");
+
+		CHECK(elapsed >= floor_lower_bound);
+	}
+
+	// And after the split, all three still say the identical sentence. The
+	// per-IP exit is a SECOND way out of this handler, which is exactly the
+	// shape of edit that has broken this property before.
+	CHECK(granted_response == expected_response);
+	CHECK(ip_refused_response == expected_response);
+	CHECK(username_refused_response == expected_response);
+}
+
+TEST_CASE("repeating one username still reaches the per-IP cap")
+{
+	// Pins the ORDER of the two limiter checks, which is load-bearing rather
+	// than stylistic. They used to be one short-circuited condition with the
+	// per-username check first, so a visitor submitting the SAME name over
+	// and over spent that name's budget, was refused by it from then on, and
+	// never reached the per-IP check at all — the per-IP cap was never
+	// consumed, never tripped, and bounded nothing. That is the flood the cap
+	// exists to stop, and with the floor in place it is also the flood that
+	// holds threads from a pool of ten.
+	//
+	// "the per-IP cap binds across different usernames" cannot catch this:
+	// three different names never exhaust a per-name budget, so the order of
+	// the checks does not matter there. One name repeated is what tells them
+	// apart.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{2};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{1}; // spent by the first request, so every later one is refused
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg = configured_unreachable_mail_cfg();
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(widget.get(), "reset-username", "ada");
+	click(widget.get(), "reset-request"); // granted; spends IP slot 1 and the name's only slot
+	click(widget.get(), "reset-request"); // refused by the NAME, spends IP slot 2, pays the floor
+
+	// The third submission of the same name must now be refused by the
+	// SOURCE, which means answered immediately. Checked with the same wide
+	// headroom the split test uses.
+	const auto started = std::chrono::steady_clock::now();
+	click(widget.get(), "reset-request");
+	const auto elapsed = std::chrono::steady_clock::now() - started;
+
+	CHECK(elapsed < std::chrono::milliseconds{150});
+	CHECK(summary_of(widget.get(), "reset-summary") ==
+	      "If that account has a confirmed email address, a link is on its way. "
+	      "It works once and expires in 7 days.");
+}
+
+TEST_CASE("a failure while sending looks exactly like every other outcome")
+{
+	// A throw is reachable only from the HIT path — a locked database in the
+	// mint, a failure opening the outbox — so letting one escape the handler
+	// would make the loudest possible distinction between "this account
+	// exists with a confirmed address" and everything else: an error page or
+	// a dead session, exactly where every other outcome is a quiet sentence.
+	//
+	// The outbox path below cannot be opened, so send_now throws for real
+	// rather than through a fake. Without the catch, this exception escapes
+	// the click handler and Catch2 fails the test outright.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+
+	mail::config  cfg = configured_unreachable_mail_cfg();
+	mail::service mail_service{cfg, "/proc/no-such-directory/outbox.sqlite3",
+	                           "https://northtownrobotics.com"};
+
+	make_confirmed_member(db, "ada", "a-fine-passphrase", "ada@example.org");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, "203.0.113.10",
+	  [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	type_into(widget.get(), "reset-username", "ada");
+
+	const auto started = std::chrono::steady_clock::now();
+	click(widget.get(), "reset-request");
+	const auto elapsed = std::chrono::steady_clock::now() - started;
+
+	// The same sentence, and the same duration: a failure that answered
+	// quickly would be as much of a tell as one that said something else.
+	CHECK(summary_of(widget.get(), "reset-summary") ==
+	      "If that account has a confirmed email address, a link is on its way. "
+	      "It works once and expires in 7 days.");
+	CHECK(elapsed >= std::chrono::milliseconds{200});
+}

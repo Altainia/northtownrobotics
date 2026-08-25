@@ -75,6 +75,21 @@ namespace
 	// the same neighbourhood as the ~300ms every sign-in attempt on this same
 	// page already costs, so it is not a new kind of delay for this screen.
 	//
+	// What a floor COSTS, in this deployment's real numbers, because it is
+	// not a detail: a floored request holds a request thread, and this site
+	// runs on Wt's default pool of 10 — wt_config.template.xml sets no
+	// <num-threads>, and neither the Dockerfile nor the README passes
+	// --threads. That is one WIOService serving accepts, socket reads, static
+	// files and every page on the site, not a pool belonging to this form. So
+	// 10 / 250ms = 40 floored requests per second starves the WHOLE site, and
+	// 4/s costs a tenth of its capacity. That arithmetic is why the per-IP
+	// refusal below does NOT pay the floor: with it paying, one address could
+	// hold threads for as long as it cared to and the limiter bounded
+	// nothing. Without it, the per-IP cap of 100/hour is also a cap on how
+	// much of the pool one address can consume — 100 x 250ms = 25 seconds of
+	// thread time per hour, so starving the pool needs on the order of 1,440
+	// addresses rather than one.
+	//
 	// Residual, stated plainly: a floor only holds while the real work fits
 	// under it. If a request ever overruns 250ms — a badly contended disk, a
 	// database far larger than this team will ever have — that request is
@@ -312,24 +327,31 @@ void members_section::build_reset_form()
 		// setText per branch: a future edit must not be able to make a single
 		// branch say something different by touching only that branch, which
 		// is exactly how this form would become an oracle.
-		const auto respond = [summary, started] {
-			// The floor is applied HERE, at the one point every path already
-			// converges on, so the two properties this form depends on — one
-			// sentence, one duration — are guaranteed by the same three
-			// lines. A future edit cannot make one branch answer faster
-			// without first giving that branch its own exit, which is the
-			// same edit it would have to make to give it its own wording.
+		// The ONE place the sentence is set. Every exit below goes through it,
+		// including the per-IP one that deliberately skips the floor, so
+		// splitting the timing did not split the wording: there is still
+		// exactly one setText in this function, and a branch cannot say
+		// something different without first growing its own copy of it.
+		const auto say = [summary] {
+			summary->setText(reset_response);
+			summary->show();
+			// Focus moves here so a screen-reader user hears the answer rather
+			// than silently re-reading the field.
+			summary->setFocus();
+		};
+
+		// say(), held back to the floor. Everything that has looked at an
+		// account — or refused to say whether it looked — answers through
+		// this one, so the paths whose duration is a fact ABOUT AN ACCOUNT
+		// all share a single instant.
+		const auto respond = [say, started] {
 			const auto spent = std::chrono::steady_clock::now() - started;
 			if(spent < reset_response_floor)
 			{
 				std::this_thread::sleep_for(reset_response_floor - spent);
 			}
 
-			summary->setText(reset_response);
-			summary->show();
-			// Focus moves here so a screen-reader user hears the answer rather
-			// than silently re-reading the field.
-			summary->setFocus();
+			say();
 		};
 
 		// Blank spends no BUDGET: validate before spending, the convention
@@ -359,27 +381,52 @@ void members_section::build_reset_form()
 		// asks for a reset must not thereby be locked out of signing in, and
 		// the person hitting that has already forgotten their password.
 		const auto now = now_ms();
-		if(!m_email_limiter.allow(typed, now) || !m_login_ip_limiter.allow(m_source_ip, now))
+
+		// Per SOURCE first, and the order is load-bearing rather than
+		// stylistic. These were one short-circuited condition, which meant a
+		// visitor who kept submitting the SAME username spent that name's
+		// budget, was refused by it from then on, and never reached the
+		// per-IP check at all — so the per-IP cap was never consumed, never
+		// tripped, and bounded nothing. Checking the source first makes every
+		// request that gets this far cost a slot from the cap that is
+		// actually meant to stop a flood.
+		if(!m_login_ip_limiter.allow(m_source_ip, now))
 		{
-			// Logged with the reason; shown without it. A distinct "too many
-			// attempts" on screen would tell a visitor they had found a real
-			// account.
+			// NO floor, and this is the one exit that skips it. The reasoning
+			// is the blank-input reasoning above, word for word: how fast
+			// this address has been submitting is a fact about the submitter,
+			// who already knows it, and not a fact about any account. Nothing
+			// here has looked at an account, or even at the username — the
+			// answer would be the same for a name that exists, a name that
+			// does not, and no name at all.
 			//
-			// This path pays the floor too, deliberately, and it is the one
-			// place that is a real trade rather than a free one. Against it:
-			// a limiter exists partly so that refusals are CHEAP, and a
-			// refusal that holds a request thread for 250ms is a small
-			// self-inflicted denial of service. For it: the per-username
-			// bucket is keyed on the typed name and shared across every
-			// source, so a fast refusal here says "somebody else has recently
-			// asked for a reset for this name" — which is an account oracle
-			// by a longer route, and the exact shape of leak the sign-in
-			// form's own rate-limited path already chose to pay to close (see
-			// the comment on signin_failure_message). Consistency with that
-			// decision wins, and the cost is a sleeping thread rather than
-			// bcrypt's 300ms of CPU, so this is the cheaper version of a
-			// trade this file has already made once.
-			std::cerr << "auth: password-reset rate limit reached for " << m_source_ip << "\n";
+			// Making it pay would be strictly worse than useless: see the
+			// arithmetic on reset_response_floor. A floored refusal lets one
+			// address hold threads from a pool of 10 indefinitely, which
+			// leaves the per-IP limiter bounding the mail but not the cost of
+			// asking. Returning immediately is what turns the cap into a real
+			// bound on both.
+			std::cerr << "auth: password-reset per-address rate limit reached for " << m_source_ip << "\n";
+			say();
+			return;
+		}
+
+		// Per USERNAME, and this one keeps the floor. Its budget is keyed on
+		// the typed name and shared across every source, so a fast refusal
+		// here would say "somebody has recently asked for a reset for this
+		// name" — a fact about an ACCOUNT, reachable by an attacker who has
+		// spent none of their own budget on it. That is the same shape of
+		// leak the sign-in form's rate-limited path already pays to close
+		// (see the comment on signin_failure_message). It is bounded by the
+		// per-IP cap checked immediately above, which every request has now
+		// paid into before it can get here.
+		if(!m_email_limiter.allow(typed, now))
+		{
+			// Logged with the reason, and without the name: this is an
+			// unauthenticated form and a username is half a credential.
+			// Shown without the reason too — a distinct "too many attempts"
+			// on screen would tell a visitor they had found a real account.
+			std::cerr << "auth: password-reset per-account rate limit reached from " << m_source_ip << "\n";
 			respond();
 			return;
 		}
@@ -388,10 +435,33 @@ void members_section::build_reset_form()
 		// unverified — and deliberately indistinguishable. Nothing here tries
 		// to tell them apart, and the raw token goes into the composed message
 		// and nowhere else: never a log line, never the rendered page.
-		if(const auto request = m_users.begin_password_reset(typed); request.has_value())
+		try
 		{
-			m_mail.send_now(
-			  mail::compose_password_reset(request->address, request->raw_token, m_site_url));
+			if(const auto request = m_users.begin_password_reset(typed); request.has_value())
+			{
+				m_mail.send_now(
+				  mail::compose_password_reset(request->address, request->raw_token, m_site_url));
+			}
+		}
+		catch(const std::exception& e)
+		{
+			// Caught so that the answer stays the same one. A throw is
+			// reachable only from the HIT path — a locked database in the
+			// mint, a failure opening the outbox — so letting it escape would
+			// make the loudest possible distinction between "this account
+			// exists with a confirmed address" and everything else: an error
+			// page, or a killed session, exactly where every other outcome is
+			// a quiet sentence. Falling through to respond() below means a
+			// failure looks like a success, which is the same thing this
+			// whole handler already does for every refusal.
+			//
+			// e.what() is safe to log here despite the rule that the raw
+			// token goes into the composed message and nowhere else: the
+			// token only ever reaches the database as a BOUND PARAMETER, and
+			// neither Wt::Dbo's nor SQLite's error strings carry bound
+			// values — they carry the statement text. The username is kept
+			// out deliberately, as above.
+			std::cerr << "auth: password-reset request failed: " << e.what() << "\n";
 		}
 
 		// Outside the if, always. The response does not depend on what
