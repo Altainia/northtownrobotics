@@ -1,15 +1,21 @@
 #include "members_section.hpp"
 
 #include <Wt/WCheckBox.h>
+#include <Wt/WComboBox.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
+#include <Wt/WTime.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <iostream>
+#include <iterator>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "form_field.hpp"
 #include "mail/reset_mail.hpp"
@@ -603,12 +609,57 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	create_label->setText("Notify me when I create a task");
 	create_label->setBuddy(create_box);
 
+	auto* const digest_row = section->addNew<Wt::WContainerWidget>();
+	digest_row->setStyleClass("task-preference-row");
+	// Label first here, control second — the reverse of the two checkboxes
+	// above, which read "[x] Notify me when...". A select reads as a
+	// sentence the other way round, and setBuddy() emits <label for=...>
+	// either way, which is what the accessibility gate on /members judges.
+	auto* const digest_label = digest_row->addNew<Wt::WLabel>();
+	digest_label->setTextFormat(Wt::TextFormat::Plain);
+	digest_label->setText("Email me a daily summary at");
+	auto* const digest_select = digest_row->addWidget(std::make_unique<Wt::WComboBox>());
+	digest_select->setId("task-pref-digest-at");
+	digest_label->setBuddy(digest_select);
+
+	// Quarter-hour steps, because the mail loop wakes every
+	// mail::tick_minutes (15) minutes and matches the stored value against
+	// the tick: a 07:03 offered here would be a time that silently never
+	// arrives. The stored value is minutes past midnight; -1 is off, and it
+	// is the FIRST option, so a member who has never touched this control —
+	// and prefs_for()'s default for everyone — lands on "no mail".
+	//
+	// offered[] is the index-to-value table: WComboBox has no per-option
+	// value of its own, so the position in this vector is the only thing
+	// tying the text a member reads to the number that gets saved.
+	digest_select->addItem("Don't email me");
+	std::vector<int> offered{-1};
+	for(int minutes = 0; minutes < 24 * 60; minutes += 15)
+	{
+		const Wt::WTime at{minutes / 60, minutes % 60};
+		digest_select->addItem(at.toString("HH:mm").toUTF8());
+		offered.push_back(minutes);
+	}
+	const auto current = std::find(offered.begin(), offered.end(), prefs.digest_at_minutes);
+	// An unrecognised stored value falls back to "off" rather than to some
+	// arbitrary nearby time: mail nobody asked for is the worse failure.
+	digest_select->setCurrentIndex(
+	  current == offered.end() ? 0 : static_cast<int>(std::distance(offered.begin(), current)));
+
 	auto* const save = section->addNew<Wt::WPushButton>("Save");
 	save->setStyleClass("button task-preferences-save");
-	save->clicked().connect([this, assign_box, create_box, live] {
+	// set_prefs() writes the WHOLE row, so every field of user_prefs_entry
+	// must be filled in from the screen here. A field left at its struct
+	// default is not "unchanged" — it is silently reset. Before this
+	// control existed the handler set only the two checkboxes, which would
+	// have turned a member's chosen digest back off on their next save.
+	// offered is captured BY VALUE: it is a local vector, gone by the time
+	// this runs.
+	save->clicked().connect([this, assign_box, create_box, digest_select, offered, live] {
 		tasks::user_prefs_entry next;
-		next.watch_on_assign = assign_box->isChecked();
-		next.watch_on_create = create_box->isChecked();
+		next.watch_on_assign   = assign_box->isChecked();
+		next.watch_on_create   = create_box->isChecked();
+		next.digest_at_minutes = offered.at(static_cast<std::size_t>(digest_select->currentIndex()));
 		m_tasks_store.set_prefs(m_session.user_id, next);
 		live->setText("Preferences saved.");
 	});

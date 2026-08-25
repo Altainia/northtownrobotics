@@ -13,10 +13,14 @@
 #include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
@@ -201,6 +205,102 @@ namespace
 		REQUIRE(summary != nullptr);
 		return summary->text().toUTF8();
 	}
+
+	// ── The digest-time control ───────────────────────────────────────────
+	//
+	// A WComboBox carries no per-option value attribute — Wt renders its
+	// <option>s positionally — so these read the option TEXT and derive the
+	// time it promises, rather than trusting the index table the widget
+	// saves from. That is deliberate: it pins that the time a member READS
+	// is the time that gets stored, which is exactly what an index/value
+	// pairing drifting apart would break silently.
+	//
+	// -1 for anything that is not "HH:mm" — i.e. the "off" option.
+	int minutes_of_option_text(const std::string& text)
+	{
+		if(text.size() != 5 || text[2] != ':')
+		{
+			return -1;
+		}
+		for(const auto position: {0U, 1U, 3U, 4U})
+		{
+			if(std::isdigit(static_cast<unsigned char>(text[position])) == 0)
+			{
+				return -1;
+			}
+		}
+		return (std::stoi(text.substr(0, 2)) * 60) + std::stoi(text.substr(3, 2));
+	}
+
+	Wt::WComboBox* combo_box(Wt::WWidget* root, const std::string& id)
+	{
+		auto* const box = dynamic_cast<Wt::WComboBox*>(find_by_id(root, id));
+		REQUIRE(box != nullptr);
+		return box;
+	}
+
+	std::vector<int> option_minutes_of(Wt::WWidget* root, const std::string& id)
+	{
+		auto* const      box = combo_box(root, id);
+		std::vector<int> minutes;
+		for(int i = 0; i < box->count(); ++i)
+		{
+			minutes.push_back(minutes_of_option_text(box->itemText(i).toUTF8()));
+		}
+		return minutes;
+	}
+
+	int selected_minutes_of(Wt::WWidget* root, const std::string& id)
+	{
+		auto* const box = combo_box(root, id);
+		REQUIRE(box->currentIndex() >= 0);
+		return minutes_of_option_text(box->currentText().toUTF8());
+	}
+
+	// Chooses the option whose TEXT promises this many minutes past
+	// midnight; -1 picks the "off" option. Fails loudly rather than
+	// silently leaving the previous selection if no such option exists.
+	void select_minutes(Wt::WWidget* root, const std::string& id, int minutes)
+	{
+		const auto offered = option_minutes_of(root, id);
+		const auto found   = std::find(offered.begin(), offered.end(), minutes);
+		INFO("no option offers " << minutes << " minutes past midnight");
+		REQUIRE(found != offered.end());
+		combo_box(root, id)->setCurrentIndex(static_cast<int>(std::distance(offered.begin(), found)));
+	}
+
+	// Everything make_members_section needs, held together so the panel can
+	// be rendered MORE THAN ONCE against the same store. Every test above
+	// renders once and declares its dependencies inline; a saved preference
+	// can only be judged on the next render, which needs the store to
+	// outlive the first widget.
+	struct board_member_fixture
+	{
+		auth::user_db         db{":memory:"};
+		contact::rate_limiter ip_limiter{100};
+		contact::rate_limiter username_limiter{10};
+		contact::rate_limiter email_limiter{5};
+		contact::rate_limiter reset_limiter{5};
+		tasks::task_db        tasks_store{":memory:"};
+		mail::config          mail_cfg;
+		mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+		auth::session_data    session;
+		long long             user_id{0};
+
+		board_member_fixture()
+		{
+			user_id = make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+			REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+		}
+
+		std::unique_ptr<Wt::WWidget> render()
+		{
+			return make_members_section(members_gate_section(), db, session, ip_limiter,
+			                            username_limiter, email_limiter, reset_limiter,
+			                            "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store,
+			                            mail_service, "https://northtownrobotics.com");
+		}
+	};
 } // namespace
 
 TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
@@ -1644,6 +1744,173 @@ TEST_CASE("the task preferences section has a heading and both checkboxes have r
 		// reader has no name for the control at all.
 		REQUIRE(control->label() != nullptr);
 		CHECK_FALSE(control->label()->text().toUTF8().empty());
+	}
+}
+
+// ── Part D: the digest-time control ────────────────────────────────────────
+
+TEST_CASE("the preferences panel offers a digest time")
+{
+	// A real <select> with a real label: this page is rendered under axe
+	// with zero exclusions, signed out and signed in, and an unlabelled
+	// control fails there and nowhere in ctest.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+	const auto           widget = fixture.render();
+
+	auto* const control = dynamic_cast<Wt::WFormWidget*>(find_by_id(widget.get(), "task-pref-digest-at"));
+	REQUIRE(control != nullptr);
+	CHECK(dynamic_cast<Wt::WComboBox*>(control) != nullptr);
+	// setBuddy() is what emits <label for=...>; without it the label is
+	// decorative text and the control has no name at all.
+	REQUIRE(control->label() != nullptr);
+	CHECK_FALSE(control->label()->text().toUTF8().empty());
+}
+
+TEST_CASE("the digest is off until a member chooses a time")
+{
+	// Nobody is opted in to mail they did not ask for. A fresh store has no
+	// task_user_prefs row, so this is prefs_for()'s default arriving on
+	// screen as the option a member lands on.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+	const auto           widget = fixture.render();
+
+	CHECK(selected_minutes_of(widget.get(), "task-pref-digest-at") == -1);
+}
+
+TEST_CASE("choosing a time saves it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+	const auto           widget = fixture.render();
+
+	select_minutes(widget.get(), "task-pref-digest-at", 8 * 60);
+	click(widget.get(), "task-preferences-save");
+
+	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == 480);
+}
+
+TEST_CASE("a saved time is what the panel shows on the next render")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+
+	tasks::user_prefs_entry next;
+	next.digest_at_minutes = 18 * 60;
+	fixture.tasks_store.set_prefs(fixture.user_id, next);
+
+	const auto fresh = fixture.render();
+	CHECK(selected_minutes_of(fresh.get(), "task-pref-digest-at") == 1080);
+}
+
+TEST_CASE("turning the digest off saves that too")
+{
+	// The off option must store -1, not 00:00 — a member who turns mail off
+	// and is answered with a midnight digest has been ignored.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+
+	tasks::user_prefs_entry on;
+	on.digest_at_minutes = 8 * 60;
+	fixture.tasks_store.set_prefs(fixture.user_id, on);
+
+	const auto widget = fixture.render();
+	REQUIRE(selected_minutes_of(widget.get(), "task-pref-digest-at") == 480);
+
+	select_minutes(widget.get(), "task-pref-digest-at", -1);
+	click(widget.get(), "task-preferences-save");
+
+	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == -1);
+}
+
+TEST_CASE("saving a digest time does not reset the watch checkboxes")
+{
+	// set_prefs() writes the WHOLE user_prefs_entry, so the Save handler
+	// must fill in every field. A handler that forgot one would silently
+	// turn that preference back to its struct default on the next save —
+	// which is how the digest control could have quietly re-enabled two
+	// notification settings a member had deliberately turned off.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+
+	tasks::user_prefs_entry off;
+	off.watch_on_assign = false;
+	off.watch_on_create = false;
+	fixture.tasks_store.set_prefs(fixture.user_id, off);
+
+	const auto fresh = fixture.render();
+	select_minutes(fresh.get(), "task-pref-digest-at", 8 * 60);
+	click(fresh.get(), "task-preferences-save");
+
+	const auto after = fixture.tasks_store.prefs_for(fixture.user_id);
+	CHECK(after.digest_at_minutes == 480);
+	CHECK_FALSE(after.watch_on_assign);
+	CHECK_FALSE(after.watch_on_create);
+}
+
+TEST_CASE("saving the watch checkboxes does not reset a chosen digest time")
+{
+	// The mirror of the case above, and the one that actually bit: before
+	// this control existed the Save handler built a fresh
+	// user_prefs_entry from the two checkboxes alone, so digest_at_minutes
+	// took its -1 default and every save silently turned the digest off.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+
+	tasks::user_prefs_entry chosen;
+	chosen.digest_at_minutes = 7 * 60;
+	fixture.tasks_store.set_prefs(fixture.user_id, chosen);
+
+	const auto  fresh      = fixture.render();
+	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(fresh.get(), "task-pref-watch-on-assign"));
+	REQUIRE(assign_box != nullptr);
+	assign_box->setChecked(false);
+	click(fresh.get(), "task-preferences-save");
+
+	const auto after = fixture.tasks_store.prefs_for(fixture.user_id);
+	CHECK(after.digest_at_minutes == 420);
+	CHECK_FALSE(after.watch_on_assign);
+}
+
+TEST_CASE("every offered time is on the quarter hour")
+{
+	// The mail loop's tick is every fifteen minutes; offering 07:03 would
+	// promise a punctuality it cannot honour — that digest would simply
+	// never fire.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture fixture;
+	const auto           widget = fixture.render();
+
+	const auto offered = option_minutes_of(widget.get(), "task-pref-digest-at");
+	// Exactly one "off" plus the whole day on the quarter hour: a shorter
+	// list would silently drop hours a member could otherwise have picked.
+	REQUIRE(offered.size() == static_cast<std::size_t>(((24 * 60) / 15) + 1));
+	CHECK(offered.front() == -1);
+	for(const auto minutes: offered)
+	{
+		if(minutes == -1)
+		{
+			continue;
+		}
+		INFO("offered minutes: " << minutes);
+		CHECK(minutes % 15 == 0);
 	}
 }
 
