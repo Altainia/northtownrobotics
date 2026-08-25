@@ -52,7 +52,8 @@ fails loudly at seed time. `paths::claimed_prefixes` is the single list; add a l
 when mounting a resource or adding a static prefix. It currently holds eleven entries: `asset`,
 `claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`, `css`, `js`, `fonts` and
 `wt-resources`. `claim` and `verify` are reserved for the same reason `robots` is:
-`/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks` and `attachment` are reserved the same way `admin` is: each is dispatched
+`/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks` and
+`attachment` are reserved the same way `admin` is: each is dispatched
 before page lookup, and a signed-out or unprivileged visitor gets the site's ordinary 404,
 never a sign-in prompt or a 403. `attachment` is `/attachment/<id>.<kind>`, task attachment
 downloads, gated on `use_task_board` — and must reach the app over a reverse proxy in

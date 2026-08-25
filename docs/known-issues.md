@@ -1376,6 +1376,15 @@ coach presses **New claim link** again — and the failure is on stderr rather t
 the ordering is real and the window is not zero. Reversing it would mean enqueuing a token
 before it exists, so this is the cheaper of the two orderings, not an oversight.
 
+**Revoking sessions on redeem is a database change, so a tab that is already open keeps
+working.** `redeem_claim` deletes the account's `auth_session_token` rows, which is what evicts
+an attacker holding a stolen cookie: their next request fails verification and
+`northtown_app.cpp` removes the cookie. But a `WApplication` that is *already running* filled
+its in-memory session once, at construction, and keeps that authority until the page is
+reloaded or Wt's own session times out. So a reset evicts the attacker's cookie immediately and
+their live tab only eventually. Closing that properly means reaching into other live sessions,
+which Wt can do (`WServer::post`) and which nothing in this codebase does yet.
+
 **A reset writes a `reset_requested` row, and nothing anywhere displays it.** The row is
 recorded, but no screen reads it: `auth::user_db::events_for` has no caller outside tests, and
 `/admin/history` is the content revision log, not the account audit trail. So the only way to

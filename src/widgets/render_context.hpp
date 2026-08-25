@@ -105,7 +105,8 @@ struct render_context
 	contact::rate_limiter&  email_limiter;
 
 	// APPENDED for the same reason email_limiter above was, and it is the
-	// third same-typed reference now: insert anything ahead of it and the
+	// FIFTH `contact::rate_limiter&` in this struct (contact, login_ip,
+	// login_username, email, reset): insert anything ahead of it and the
 	// aggregate initialisers in tests/admin_test_fixture.hpp rebind silently
 	// and still compile.
 	//
