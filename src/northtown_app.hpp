@@ -85,6 +85,7 @@ private:
 	void show_robot(const robot_entry& robot);
 	bool try_robot_path(const std::string& path);
 	bool try_claim_path(const std::string& path);
+	bool try_verify_path(const std::string& path);
 	bool try_admin_path(const std::string& path);
 	bool try_tasks_path(const std::string& path);
 };

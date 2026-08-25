@@ -1384,3 +1384,17 @@ target_include_directories(test_user_email PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_email PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_user_email)
+
+# test_verify_page — the page behind a verification link: it confirms on
+# arrival, explains an invalid link rather than 404ing (whoever followed it
+# did nothing wrong), and prints neither the token nor the address.
+add_executable(test_verify_page test_verify_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/pages/verify_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_verify_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_verify_page PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_verify_page)

@@ -8,6 +8,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
+#include "pages/verify_page.hpp"
 #include "pages/content_page.hpp"
 #include "pages/not_found_page.hpp"
 #include "pages/robot_page.hpp"
@@ -153,6 +154,11 @@ void northtown_app::handle_path(const std::string& path)
 	m_shell->content()->clear();
 
 	if(try_claim_path(path))
+	{
+		return;
+	}
+
+	if(try_verify_path(path))
 	{
 		return;
 	}
@@ -328,6 +334,21 @@ bool northtown_app::try_claim_path(const std::string& path)
 	setInternalPathValid(true);
 	m_shell->set_active("");
 	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users);
+	return true;
+}
+
+bool northtown_app::try_verify_path(const std::string& path)
+{
+	if(!path.starts_with(paths::verify_prefix))
+	{
+		return false;
+	}
+
+	setTitle("Confirm your email address | Northtown Robotics");
+	// Valid or not, this is a real page — see claim_page's identical comment.
+	setInternalPathValid(true);
+	m_shell->set_active("");
+	m_shell->content()->addNew<verify_page>(path.substr(paths::verify_prefix.size()), *m_users);
 	return true;
 }
 

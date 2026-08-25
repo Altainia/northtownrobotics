@@ -16,8 +16,9 @@ namespace paths
 	inline constexpr std::string_view members_path  = "/members";
 
 	// ── Prefixes (include trailing slash) ─────────────────────────────────────
-	inline constexpr std::string_view robot_prefix = "/robots/";
-	inline constexpr std::string_view claim_prefix = "/claim/";
+	inline constexpr std::string_view robot_prefix  = "/robots/";
+	inline constexpr std::string_view claim_prefix  = "/claim/";
+	inline constexpr std::string_view verify_prefix = "/verify/";
 	// Must never be "/media/": that is one of the 19 real, indexed URLs from
 	// the live site being recreated here (the "Media" gallery page), and
 	// Wt's httpd claims whatever path prefix a resource is mounted at before
@@ -57,9 +58,10 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 10> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 11> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
+	  verify_prefix,     // "/verify/"
 	  robot_prefix,      // "/robots/"
 	  admin_prefix,      // "/admin/"
 	  tasks_prefix,      // "/tasks/"

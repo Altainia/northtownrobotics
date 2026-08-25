@@ -93,7 +93,7 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 10);
+	CHECK(paths::claimed_prefixes.size() == 11);
 }
 
 TEST_CASE("the attachment prefix reserves its slug")
@@ -106,4 +106,14 @@ TEST_CASE("the attachment prefix reserves its slug")
 	CHECK(paths::attachment_prefix == "/attachment/");
 	CHECK(paths::attachment_prefix.front() == '/');
 	CHECK(paths::attachment_prefix.back() == '/');
+}
+
+TEST_CASE("verify is a reserved prefix, so no page can take that slug")
+{
+	// seed_loader.cpp fails loudly when a page slug collides with one of
+	// these, and /verify/<token> is dispatched before page lookup — so a page
+	// at that slug would be unreachable in a way nobody would diagnose
+	// quickly.
+	CHECK(paths::claimed_prefixes.size() == 11);
+	CHECK(paths::reserved_slugs().contains("verify"));
 }
