@@ -15,6 +15,7 @@ import {
   gotoSettled,
   markUnscripted,
   submitForm,
+  waitForDomQuiet,
   type FormEntry,
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
@@ -258,6 +259,24 @@ const UPLOAD_FIXTURE_PNG = Buffer.from(
   'base64',
 );
 
+// The /admin/media/tasks fixture: one task on the board, one image attached
+// to it, both made by this file's own accessibility group.
+//
+// The title is distinct from anything tasks.spec.ts creates on purpose. The
+// suite runs three workers against ONE server and ONE database, so this file
+// putting a card on the shared board is visible to that spec too — its own
+// assertions are all scoped by title (`.board-card`, { hasText: ... }) or
+// are `not.toHaveCount(0)`, neither of which an extra card can break, and
+// the settings-log counts it does pin are a different table entirely.
+const A11Y_ATTACHMENT_TASK = 'E2E A11y Attachment Fixture';
+const A11Y_ATTACHMENT_FILE = 'e2e-a11y-attachment.png';
+// Real alt text rather than none, so the assertion below distinguishes an
+// attribute carrying what the uploader typed from an attribute that is
+// merely present. alt="" is also valid on this screen (the figcaption
+// carries the filename, size, uploader and date beside it) and
+// tasks.spec.ts's own no-alt upload puts that case on this same list.
+const A11Y_ATTACHMENT_ALT = 'A hand-drawn sketch of the intake, attached by the e2e fixture.';
+
 async function signIn(page: Page, who: Credentials) {
   await gotoSettled(page, '/members');
   await submitForm(
@@ -447,8 +466,18 @@ test.describe('the admin surface as a stranger sees it', () => {
     // /admin/media/people joined the implemented set in Part B and get the
     // identical check — a 404 on the six original screens and a live
     // sign-in prompt on these three would disclose exactly as much as no
-    // gate at all.
-    for (const path of ['/admin/pages', '/admin/robots', '/admin/history', '/admin/inbox', '/admin/media', '/admin/media/people']) {
+    // gate at all. /admin/media/tasks is here for a sharper reason than
+    // completeness: it is the one screen that puts every photograph on the
+    // board, minors included, on a single page.
+    for (const path of [
+      '/admin/pages',
+      '/admin/robots',
+      '/admin/history',
+      '/admin/inbox',
+      '/admin/media',
+      '/admin/media/people',
+      '/admin/media/tasks',
+    ]) {
       const sub = await gotoSettled(page, path);
       expect(sub?.status(), `${path} should answer 404 to a stranger`).toBe(404);
       await expect(page.locator('main h1')).toContainText('Page not found');
@@ -616,6 +645,7 @@ test.describe('the authorization boundary, with a session', () => {
       '/admin/inbox',
       '/admin/media',
       '/admin/media/people',
+      '/admin/media/tasks',
     ]) {
       const sub = await gotoSettled(page, path);
       expect(sub?.status(), `${path} should answer 404 to a signed-in mentor`).toBe(404);
@@ -1129,6 +1159,65 @@ test.describe('accessibility across the admin surface', () => {
         body: 'A fixture message so /admin/inbox is scanned populated, not empty.',
       });
     }
+
+    // /admin/media/tasks, populated by this hook and by nothing else.
+    //
+    // THIS IS THE POINT OF THE SCREEN'S SCAN, not a detail of it. An empty
+    // attachment list renders one paragraph saying there is nothing to
+    // review — no <img>, no figure, no caption, no Remove button — and axe
+    // reports nothing whatever about an element that is absent. A scan of
+    // that state would pass over a thumbnail with no alt attribute at all.
+    // docs/known-issues.md records three controls this sweep has already
+    // missed in exactly that shape (the password-reset form, the task
+    // digest's time select, the claim-link QR): each renders on a route the
+    // sweep does visit, in a state the sweep never puts the page into.
+    //
+    // So this uploads a real file through the real control, and the scan
+    // below asserts the thumbnail's `alt` attribute directly as well as
+    // running axe — because "axe found no violations" and "the row is not
+    // there" are indistinguishable outcomes otherwise.
+    //
+    // The sequence below is tasks.spec.ts's own uploadAttachment, copied
+    // rather than reasoned about afresh, and the copying is deliberate: the
+    // first version of this fixture reached the editor straight off
+    // perform_create()'s internal-path change and set the alt field through
+    // fillStable, and the file uploaded with alt="" every time. The row was
+    // there and the thumbnail was there; only the alt text was lost, which
+    // is exactly the failure this whole scan exists to catch, arriving in
+    // the fixture instead of the code. So: reach the editor by clicking its
+    // card from the board, plain fill on the alt field, then the file, then
+    // the submit — and then assert the alt text really landed, in the hook,
+    // rather than discovering it two tests later.
+    await gotoSettled(page, '/tasks');
+    await submitForm(page, [['#task-title', A11Y_ATTACHMENT_TASK]], '.board-new-task .button-primary');
+    // perform_create() sets the internal path straight to the new task's own
+    // editor — a client-side path change applied over the existing session,
+    // not a navigation, so this waits for THAT rather than trusting the click.
+    await waitForDomQuiet(page);
+    await expect(page.locator('.task-editor')).toBeVisible();
+
+    await gotoSettled(page, '/tasks');
+    await clickSettled(page, page.locator('.board-card', { hasText: A11Y_ATTACHMENT_TASK }).locator('.card-title'));
+    await waitForDomQuiet(page);
+    await expect(page.locator('.task-editor')).toBeVisible();
+
+    await page.locator('#attachment-alt').fill(A11Y_ATTACHMENT_ALT);
+    // WFileUpload's own <input type="file">, wherever its Ajax upgrade wraps
+    // it — the same reason the /admin/media upload above does not address it
+    // by id.
+    await page
+      .locator('.attachment-form input[type="file"]')
+      .setInputFiles({ name: A11Y_ATTACHMENT_FILE, mimeType: 'image/png', buffer: UPLOAD_FIXTURE_PNG });
+    await clickSettled(page, '#attachment-submit');
+    await expect(page.locator('.attachment', { hasText: A11Y_ATTACHMENT_FILE })).toBeVisible({
+      timeout: 20_000,
+    });
+    // The alt text, on the thread's own rendering of it. Without this the
+    // hook would happily hand the scan below a row whose alt attribute is
+    // empty — present and valid, and useless as evidence that a real one
+    // survives the round trip.
+    await expect(page.locator(`img[alt="${A11Y_ATTACHMENT_ALT}"]`)).toBeVisible();
+
     await context.close();
   });
 
@@ -1160,6 +1249,9 @@ test.describe('accessibility across the admin surface', () => {
     '/admin/history',
     '/admin/media',
     '/admin/media/people',
+    // Scanned with ROWS ON SCREEN, never empty — see the upload in this
+    // group's beforeAll for why that is the whole point of this entry.
+    '/admin/media/tasks',
     '/admin/inbox',
   ];
 
@@ -1198,6 +1290,30 @@ test.describe('accessibility across the admin surface', () => {
         await expect(uploadIframe).toHaveAttribute('tabindex', '-1');
       } else if (route === '/admin/media/people') {
         await expect(page.locator('.people-row')).not.toHaveCount(0);
+      } else if (route === '/admin/media/tasks') {
+        // attachment_review.cpp renders rows as "admin-form
+        // attachment-review-row" blocks, never a <table>, the same as the two
+        // media screens above.
+        await expect(page.locator('.attachment-review-row')).not.toHaveCount(0);
+
+        // The direct assertion, and it is NOT redundant with the axe scan
+        // below: axe's image-alt rule reports nothing about an <img> that is
+        // not on the page, so a scan that reached an empty list — or a row
+        // whose thumbnail failed to render at all — would be just as green as
+        // this one. This asserts the attribute is present AND carries what
+        // the uploader typed. Scoped to this file's own fixture row, because
+        // tasks.spec.ts uploads to the same board from another worker and one
+        // of its images deliberately has no alt text at all.
+        //
+        // .first() because the list is newest-first and a worker restart
+        // after any failure in this group re-runs the beforeAll above, which
+        // would attach a second copy of the same file; the newest row is
+        // this run's own.
+        const thumb = page
+          .locator('.attachment-review-row', { hasText: A11Y_ATTACHMENT_FILE })
+          .locator('img')
+          .first();
+        await expect(thumb).toHaveAttribute('alt', A11Y_ATTACHMENT_ALT);
       } else if (route !== '/admin' && !route.startsWith('/admin/pages/')) {
         await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
       }

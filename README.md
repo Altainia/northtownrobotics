@@ -353,7 +353,7 @@ single table routing and navigation both read):
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier |
 | Events | `/admin/events` | Event entries |
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
-| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/people` for staff and alumni |
+| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/people` for staff and alumni, and to `/admin/media/tasks` for every file attached to a task |
 | Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete |
 
 **Media and Inbox edit tier-2 data — real people's names, emails and photographs — so unlike
@@ -438,6 +438,41 @@ other content took that address after the deletion, rename that content first. R
 [`docs/known-issues.md`](docs/known-issues.md) for what history still does *not* cover —
 concurrent edits are last-write-wins.
 
+### Reviewing and removing task attachments
+
+`/admin/media/tasks` lists **every file attached to any task on the board**, newest first —
+photographs, drawings and documents alike. Each row shows the image itself as a thumbnail (a
+download link for anything that is not an image), its alt text in full, the filename, the size,
+who uploaded it, when, and a link to the task it is attached to. It is reached from
+`/admin/media`, not from the sub-nav: like `/admin/media/people` it has no screen row of its
+own, and it edits tier-2 data — photographs of students, and the captions describing them — so
+like that screen it has no revision history.
+
+Four things are worth knowing before using it:
+
+- **Who reaches it.** `/admin/media/tasks` is inside `/admin`, so it needs `administer_site`
+  like every other admin screen, and everyone else gets the site's ordinary 404. The **Remove**
+  button needs `manage_tasks` on top of that. Today `coach` and `admin` hold both and nobody
+  else holds either; no board setting on `/tasks/settings` can grant a removal.
+- **Archived tasks are included, and marked.** An archived task is read-only everywhere else on
+  the site — nothing can be added to it or changed on it — but archived tasks are where the
+  oldest photographs are, and a takedown request does not care that the work finished. This
+  screen is the one place that exception is made, and it is made per removal rather than by
+  unfreezing archived tasks generally. Rows on an archived task carry a plain "— Archived"
+  marker in words, next to the task link.
+- **Removal is permanent.** It deletes the database row *and* the file on disk, together. There
+  is no unpublish and no soft delete — unlike a person on `/admin/media/people`, who can be
+  unpublished instead of deleted, and unlike a deleted comment, whose row survives and keeps its
+  place in the thread. Afterwards the task's own timeline is
+  the only surviving record that the file ever existed: it gains an "Attachment removed" entry
+  naming the filename, and the reason if one was given. So **Remove** only opens a confirm step;
+  a second, separate press is what actually removes anything, and there is an optional
+  free-text reason field on that step.
+- **It is unpaged.** Every attachment on the board is on the one screen, exactly as
+  `/admin/media` lists every asset. See [`docs/known-issues.md`](docs/known-issues.md) for the
+  row count at which that stops being reasonable, and for what this screen deliberately does
+  not do.
+
 ## Using the task board
 
 `/tasks` is a kanban-style board for the team's own work — not editorial content, and not
@@ -466,8 +501,11 @@ posted as an ordinary comment by the archiver immediately before the task closes
 
 An archived task is **read-only**: its details, assignees, comments and attachments all stop
 changing, for a coach as much as for a member. It still opens and still reads in full — the
-conversation is usually the point of going back to one — but the only write left is Unarchive,
-on the same button, which puts it back. Watching stays available, so you can ask to be told if
+conversation is usually the point of going back to one — but the only write left on the task
+itself is Unarchive, on the same button, which puts it back. **The one exception is a takedown**:
+an attachment on an archived task can still be removed, from `/admin/media/tasks` and only from
+there. See [Reviewing and removing task
+attachments](#reviewing-and-removing-task-attachments). Watching stays available, so you can ask to be told if
 that happens. `docs/known-issues.md` covers what the freeze does not cover, and why.
 
 **Settings is the one screen a member may not reach**, the same way most of `/admin` is
@@ -539,6 +577,12 @@ empty-alt manifest asset. A member who can't see an attached photograph gets its
 uploader and upload date instead of its contents — real, and recorded in
 `docs/known-issues.md` rather than fixed, deliberately not a precedent for loosening the media
 manifest's own gate.
+
+**Nothing on a task removes an attachment once it has uploaded** — there is no per-file Delete in
+the thread, for the uploader or for anybody else. Removal happens on one screen only,
+`/admin/media/tasks`, where a coach can find any file on the board and take it down; see
+[Reviewing and removing task attachments](#reviewing-and-removing-task-attachments). That is
+also the only place the archived-task freeze is lifted.
 
 ## Test
 

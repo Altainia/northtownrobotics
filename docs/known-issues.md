@@ -15,6 +15,11 @@ three more: the tier-2 axe-coverage hole and the two axe-only-pinned fixes it na
 it, rather than deleted silently. Sub-project 4 Part B retires two more the same way: the
 assignment purge bypassing the version guard, and a no-op save bumping the version regardless.
 
+Sub-project 7 (task attachment review) retires one and rewrites it rather than deleting it:
+"there is no attachment takedown UI, and one attachment-holding member's departure leaves their
+files on disk" — retired because the screen exists, and rewritten because the entry had named
+the wrong subject. See "A takedown is about who is *in* a file" in the Attachments section.
+
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
 
@@ -774,35 +779,77 @@ needs `media/img/` — nothing creates it but `comment_thread.cpp`'s own
 from another environment without its `tasks/` subdirectory works until the first attachment is
 added.
 
-**There is no attachment takedown UI, and one attachment-holding member's departure leaves their
-files on disk.** The design spec says "orphan cleanup and takedown follow the media subsystem's
-existing story," but neither exists for task attachments the way `people_editor` and
-`manifest_writer::purge_backups()` exist for `media/manifest.json`:
+**A takedown is about who is *in* a file, not who uploaded it — and the screen that does it is
+`/admin/media/tasks`.** This entry used to say that the gap was departed uploaders leaving files
+on disk, and pointed at purging a removed account's attachments the way `purge_assignments_on`
+purges its `task_assignee` rows. **That was the wrong fix, and it is superseded rather than
+merely done.** The uploader is not the subject of a takedown request. A student who photographs
+the intake and then graduates should not have that photograph deleted out from under the
+teammates still building from it; account removal deliberately leaves `task_attachment` alone,
+and `resolve_name`'s "a removed member" fallback (`comment_thread.cpp:143`, and
+`attachment_review.cpp`'s copy of it) already degrades the byline so a departed member leaves a
+legible trail rather than a dangling name. The real gap was narrower and worse: **nobody could
+find or remove a specific file at all.** `task_db::delete_attachment` existed but was reachable
+only from `comment_thread.cpp`'s mid-upload rollback paths, so honouring "please take that
+photograph down" meant a hand-written `DELETE FROM task_attachment WHERE id = ?` against
+`northtown.db` and a matching `rm` under `<media-dir>/tasks/` — after finding the id by hand,
+with no screen anywhere that lists what exists. `/admin/media/tasks` closes that: every file
+attached to any task, newest first, thumbnails for images, with the alt text, filename, uploader,
+size, date and task link a reviewer needs to identify one, and a confirmed Remove that takes the
+row and the bytes together and records the removal — with an optional reason — on the task's own
+timeline.
 
-- **Nothing in `/admin` or `/tasks` removes an attachment.** `task_db::delete_attachment` is
-  real, tested, and (as of this task) unlinks the stored file as well as the row — but it is
-  reachable only from `comment_thread.cpp`'s own two upload-rollback paths (a failed
-  `create_directories` or a failed write, both mid-upload). Nothing calls it for an attachment
-  that uploaded successfully and someone later wants gone.
-- **Removing an account purges `task_assignee` (`purge_assignments_on`, `task_db.cpp`) but
-  nothing analogous exists for `task_attachment`.** A departed member's uploaded files — and the
-  rows naming them — outlive the account. `resolve_name`'s "a removed member" fallback
-  (`comment_thread.cpp`) softens the BYLINE, but the photograph or document itself stays served
-  at `/attachment/<id>.<kind>` to anyone holding `use_task_board`, indefinitely.
-- **Nothing scans `media/tasks/` for orphans** the way `media::scan` reconciles `media/img/`
-  against `media/manifest.json` on every start. A row whose file was hand-deleted, or a file
-  whose row was hand-deleted, has no automated path back into agreement.
+**The review screen is unpaged, and lists everything.** This is a club-sized board and `/admin/media` lists
+every asset too, so the decision is consistent rather than an oversight — but name the number so
+whoever hits it knows it was a decision. `all_attachments()` reads every `task_attachment` row
+and then does **one `task_record` lookup per row** to resolve the title and the archived flag
+(`task_db_collab.cpp`, and its own comment says why it is a loop rather than a join). Those
+sequential SQLite lookups start to cost real time in the **low thousands of rows — roughly 5,000
+and up**, where they add tens to low hundreds of milliseconds to every load of the screen, on top
+of rendering that many rows into one page. That is the point at which this needs paging, or a
+join, or both. **The number only grows**: attachments on archived tasks are listed and retained
+forever by design — archiving freezes a task, it does not clean up after it, and nothing anywhere
+deletes an attachment except a person pressing Remove on this screen.
 
-**Until this UI exists, a takedown request against a task attachment is a manual, two-part
-operation an operator does by hand**: delete the row with a direct `DELETE FROM task_attachment
-WHERE id = ?` (there is no CLI or admin-screen equivalent — this is the same class of manual
-intervention `docs/known-issues.md` already documents for `northtown.db`'s other tables), and
-remove the matching `<media-dir>/tasks/<id>.<kind>` file if the row's own deletion did not
-already do so (it does, via `delete_attachment`, for anything removed that way — this fallback
-only matters for a row removed by hand, which bypasses `delete_attachment` entirely). Given
-`CLAUDE.md`'s own opening note that `media/` holds student photographs, this gap is worth
-closing before task attachments see real use for anything a member might later ask removed;
-building the takedown UI itself is task-sized work, out of scope for this fix wave.
+**Two removal entry points exist in `task_db`, and both are meant to.** `delete_attachment` is
+unchanged: it still **refuses** on an archived task, still records nothing, still ignores its
+`actor_id`, and is called only by `comment_thread.cpp`'s two mid-upload rollback paths (a failed
+`create_directories`, a failed write). Those callers have no actor decision to make and run on a
+task that cannot be archived yet, so the refusal costs them nothing. `remove_attachment` is the
+coach's act: it records an `attachment_removed` event with the filename and the reason inside the
+same transaction as the row removal, and it takes an explicit `allow_archived` opt-in that every
+caller names at the call site. The refusal is therefore **lifted per call rather than deleted for
+everyone** — `/admin/media/tasks` is the only caller that passes `true`, because a takedown
+request does not care that a task was archived and archived tasks are where the oldest
+photographs are.
+
+**The screen concentrates minors' photographs on one page, and that is inherent to it.** Every
+image any member has ever attached to any task, live or archived, on a single scrollable screen
+behind one capability. That concentration is exactly what makes it useful — it is the only way to
+find the photograph somebody has asked to have removed — and it also makes it the highest-value
+screen on this site for a compromised coach account, ahead of `/admin/media` (which holds the
+photographs already published to the open web) and ahead of the accounts panel. **Not having the
+screen would not reduce the exposure**: the files are served at `/attachment/<id>.<kind>` to
+anyone holding `use_task_board` either way — every student on the board — and
+`attachment_resource` hands them over one id at a time to any of them who asks. All that the
+absence buys is that nobody can find one when asked to remove it. Recorded so the tradeoff is a decision on the record rather than something
+discovered during an incident.
+
+**Nothing scans `media/tasks/` for orphans** the way `media::scan` reconciles `media/img/`
+against `media/manifest.json` on every start. A row whose file was hand-deleted, or a file whose
+row was, still has no automated path back into agreement, and nothing reports the disagreement.
+Removal *through this screen* keeps the two together — `remove_attachment` unlinks the file after
+committing the row removal — so the only way to produce an orphan now is to edit the database or
+the directory by hand, which is precisely what an operator did before this screen existed.
+
+**No test covers the file really being gone in a deployed container.** The unlink is unit-tested,
+and thoroughly — `tests/test_comment_thread.cpp`'s `removal_fixture` writes a real file at
+`<media_dir>/tasks/<id>.<kind>` and asserts it is gone afterwards — but against a
+`temp_media_dir` under the test process's own filesystem, not a bind mount. `scripts/verify-deployment.sh`
+is where a real bind-mounted `media/` exists (it already checks that `/attachment/*` reaches the
+app rather than being answered by Caddy, and that an unwritable media mount refuses to start);
+a check there that a removal actually unlinks under the mount — where ownership and permissions
+are the container's, not the test runner's — is worth adding and has not been.
 
 **`/attachment/` is members-only, enforced in the application (`attachment_resource::authorized`
 checks `use_task_board` on every request) — and therefore must never get an
@@ -1007,13 +1054,21 @@ when driven straight past the missing control, and there are tests that do exact
 archived and stale is refused as archived — reporting stale would send the caller round a
 reload-and-retry loop that cannot end in a write.
 
-**Two writes are deliberately exempt.** The archive-flag write itself, or Unarchive would be
-unreachable
+**Three writes are deliberately exempt** — two of them from the start, and a third added with
+the attachment review screen. The archive-flag write itself, or Unarchive would be unreachable
 and the freeze permanent. And `purge_assignments_for_user` (with `purge_assignments_on`, the
 user-removal hook), because current state must not name someone who is gone — that is a system
 write, not a person editing, and an archive that kept naming departed members forever would be
-worse than the inconsistency. Both exemptions are pinned by their own test, mutation-checked in
-the over-reach direction, which is the one that matters for an exemption.
+worse than the inconsistency. Both of those exemptions are pinned by their own test,
+mutation-checked in the over-reach direction, which is the one that matters for an exemption.
+
+The third is `remove_attachment` with `allow_archived` **true**, and it is shaped differently
+from the other two on purpose: it is not an exemption the method grants itself, it is one the
+caller has to name at every call site, and `/admin/media/tasks` is the only caller that names
+it. `delete_attachment` — the same freeze, the same table — still refuses. So a takedown request
+reaches an archived task's photographs and nothing else does; see the Attachments section above
+for why archived tasks are exactly where the oldest photographs are. Pinned by its own tests in
+both directions: refused without the opt-in (row and file both still there), removed with it.
 
 **Watching an archived task is still allowed**, and is the one thing the freeze deliberately
 does not cover. A watch is the viewer's own subscription rather than task content, and the thing
@@ -1881,6 +1936,16 @@ violations for an element that is not on the page, so a passing scan alone would
 over a QR that failed to render. Unlike the reset form and the digest control, this one needs no
 environment variable: the state is reachable by pressing a button, so the gate reaches it for
 real.
+
+**The fourth instance was designed out rather than discovered.** `/admin/media/tasks` renders one
+paragraph and nothing else when no file has been attached to any task — no `<img>`, no figure, no
+caption, no Remove button — which is precisely the state in which axe has nothing to report. So
+`e2e/specs/admin.spec.ts`'s accessibility group uploads a real file through the real control in
+its own `beforeAll` and scans the screen with rows on it, and the scan asserts the thumbnail's
+`alt` attribute directly beside running axe, for the reason the QR test gives. That the fixture
+is the deliverable and the scan is the cheap part is now the third time this project has learned
+it (the tier-2 renderers, the QR, this); a new axe route that cannot say what put content on the
+screen should be treated as unscanned.
 
 ### A minted claim link — and now its QR — stays on screen until somebody navigates away
 

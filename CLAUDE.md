@@ -22,6 +22,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   (self-service password reset) / Part D (the per-member task digest) split
 - `docs/superpowers/specs/2026-08-25-claim-link-qr-design.md` — sub-project 6, the claim-link QR
   code, and why the encoder is ours rather than a library or a client-side script
+- `docs/superpowers/specs/2026-08-26-task-attachment-review-design.md` — sub-project 7, the
+  `/admin/media/tasks` review screen, and why a takedown is about who is *in* a file rather than
+  who uploaded it
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -37,6 +40,8 @@ every one of those degrades to the site's pre-Part-A behaviour, which is a suppo
 run and not a degraded one.
 Sub-project 6 (the claim-link QR code) is complete and merged: `src/qr/`, and a QR beside the
 claim link on `/members`.
+Sub-project 7 (task attachment review) is complete and merged: `src/admin/attachment_review.cpp`,
+the `/admin/media/tasks` screen, and `task_db::all_attachments` / `remove_attachment` under it.
 
 ## Project-specific hazards
 
@@ -75,7 +80,14 @@ never runs; see `docs/known-issues.md`.
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
 provisioned up front — a `media/` tree copied from elsewhere without it works until the first
-attachment is added.
+attachment is added. **`/admin/media/tasks` is the only screen that removes one**
+(`src/admin/attachment_review.cpp`, reached from `/admin/media`, not from the sub-nav): it lists
+every attachment on the board newest first, archived tasks included, and a confirmed Remove takes
+the row and the file together with no undo, recording the removal on the task's timeline. Nothing
+in `/tasks` removes an attachment at all. `task_db` has two entry points for a reason —
+`delete_attachment` is `comment_thread.cpp`'s mid-upload rollback and still refuses on an
+archived task; `remove_attachment` takes an explicit `allow_archived` opt-in, and this screen is
+its only caller. See `docs/known-issues.md` for what the screen deliberately does not do.
 
 **Tier-1 content seeds only once.** Editing `content/*.json` on an existing database does
 nothing — edit through `/admin` instead, and use `--export-content <dir>` to write the

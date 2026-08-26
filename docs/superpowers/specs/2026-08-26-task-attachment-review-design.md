@@ -1,7 +1,7 @@
 # Task attachment review and takedown — design
 
 **Date:** 2026-08-26
-**Status:** approved, not yet implemented
+**Status:** approved. Implemented and merged 2026-08-26 — the query, the takedown, the screen, and the axe coverage.
 **Sub-project:** 7 (standalone; depends on nothing in flight)
 
 ## The problem
@@ -71,6 +71,11 @@ for its own purpose.
 Listed newest first, and **unpaged**. This is a club-sized board; the media gallery lists
 everything too. If the board ever holds more than a few hundred attachments this needs paging,
 and that is the number to watch.
+
+> **Corrected after implementation.** "A few hundred" was a guess. `all_attachments()` does one
+> `task_record` lookup per attachment row, and those sequential lookups only start to cost real
+> time in the **low thousands — roughly 5,000 rows and up**, where they add tens to low hundreds
+> of milliseconds per load. That is the number to watch, and `docs/known-issues.md` carries it.
 
 ### Removal is coach-only, and lives only on this page
 
