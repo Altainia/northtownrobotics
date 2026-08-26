@@ -21,6 +21,7 @@
 #include "pages/permanent_redirect.hpp"
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
+#include "site_url.hpp"
 #include "tasks/attachment_resource.hpp"
 #include "tasks/digest_source.hpp"
 #include "tasks/task_db.hpp"
@@ -459,18 +460,26 @@ int main(int argc, char** argv)
 		// place risks the two disagreeing if the environment is ever read
 		// between them.
 		//
-		// A blank value counts as unset, not as an empty base — the same rule
-		// mail::prefer_environment applies, for the same reason. `export
-		// NORTHTOWN_SITE_URL=` would otherwise make every absolute link the
-		// site builds a bare path: a verification or unsubscribe link that is
-		// broken in a mail client, and a claim link whose QR code scans to
-		// `/claim/<token>` and opens nothing at all. The QR is the consumer
-		// whose failure is silent — the person holding the phone sees no error
-		// to report, so a blank must never reach it.
-		const char* configured_site_url = std::getenv("NORTHTOWN_SITE_URL");
-		std::string site_url = configured_site_url == nullptr || *configured_site_url == '\0'
-		                         ? std::string{"https://northtownrobotics.com"}
-		                         : std::string{configured_site_url};
+		// Blankness, shape and the fallback all live in site_url::resolve
+		// (src/site_url.hpp), deliberately NOT here: no test target compiles
+		// or links this file, so a rule decided in main.cpp is unobservable
+		// without standing up a server — which is how the shape of this value
+		// went unchecked while its blankness and its length were both
+		// reasoned about. tests/test_site_url.cpp pins every rule.
+		//
+		// A malformed value WARNS and the site starts anyway, with the value
+		// as configured; site_url::resolve carries the argument for that and
+		// for refusing to repair it. The one line goes to stderr because the
+		// consumer whose failure is silent is the claim-link QR: the student
+		// holding the phone lands nowhere and has no error to report, so the
+		// only place the mistake can surface is the operator's terminal, on
+		// the deploy that introduced it.
+		const auto resolved_site_url = site_url::resolve(std::getenv("NORTHTOWN_SITE_URL"));
+		if(resolved_site_url.warning.has_value())
+		{
+			std::cerr << *resolved_site_url.warning << "\n";
+		}
+		std::string site_url = resolved_site_url.value;
 
 		// Constructed here, before the entry point is registered, so the entry
 		// point lambda can capture it by reference the same way it already

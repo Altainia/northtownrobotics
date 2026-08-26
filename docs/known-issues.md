@@ -2201,20 +2201,66 @@ process, turns "it silently stopped working" into a message an operator meets th
 start the server on the new host, before any coach mints anything. Not done here because this task
 changed no code.
 
-**Length is checked; shape is not.** The final fix wave closed the case where
-`NORTHTOWN_SITE_URL` is set but *blank* — that used to pass the `nullptr` check, leaving both the
-link text and the QR carrying a bare `/claim/<token>` that scans to nothing. `main.cpp` now treats
-a blank value as unset and falls back to the default, matching what `mail::prefer_environment`
-already did for the mail settings.
+**Shape is checked now; it warns, and the site still starts.** Blankness was closed first —
+`NORTHTOWN_SITE_URL` set but empty used to pass the `nullptr` check, leaving both the link text and
+the QR carrying a bare `/claim/<token>` that scans to nothing. The **shape** went unchecked for
+longer, with an identical failure mode: a typo'd scheme, a missing host, or a trailing slash
+yields a QR that encodes cleanly, scans perfectly, and opens nothing, and the student reads that
+as "the QR is broken" rather than "the server is misconfigured".
 
-Nothing validates the value's **shape**, though, and the failure mode is identical: a typo'd
-scheme, a missing host, or a trailing slash yields a QR that encodes cleanly, scans perfectly, and
-opens nothing. The student sees their phone do something and land nowhere, which reads as "the QR
-is broken" rather than "the server is misconfigured". Worth a shape check beside the blank check,
-but it deserves its own small design pass — what counts as valid, and whether a bad value should
-refuse to start or warn and continue — rather than a rushed addition. There is also no test seam:
-no test target compiles or links `main.cpp`, so `site_url` is not observable without standing up a
-server.
+Both rules now live in **`site_url::resolve` (`src/site_url.hpp`)**, and the *location* is the
+first of the four decisions rather than an implementation detail. There is no test seam in
+`main.cpp` — **no test target compiles or links it** — so a rule decided beside the `std::getenv`
+is unobservable without standing up a server, which is precisely how this value's shape stayed
+unchecked while its blankness and its QR-capacity length were both reasoned about in this file.
+`resolve` is a pure function of the raw environment string (`nullptr` included), and
+`tests/test_site_url.cpp` pins every rule below.
+
+What counts as valid, and the reasoning for each:
+
+- **`http://` or `https://`, compared case-insensitively.** Schemes are case-insensitive per
+  RFC 3986 and browsers follow them, so `HTTPS://` is odd rather than broken and must not be
+  reported.
+- **A non-empty host.** `https://` and `http:///claim` name nothing to connect to.
+- **No trailing slash.** The likeliest typo of the lot, and it genuinely breaks: every link the
+  site builds is this value plus an *absolute* path, so one trailing slash gives
+  `https://x.org//claim/<token>`, whose first path segment is empty — `paths::take_segment`
+  never yields `claim`, the dispatch never matches, and the visitor gets the site's ordinary 404.
+- **No query string or fragment.** An absolute path appended after either is not merely wrong but
+  unrecognisable.
+- **No surrounding whitespace.** `NORTHTOWN_SITE_URL = https://x.org` in a `.env` file, or an
+  invisible trailing space.
+- **A path prefix is accepted.** `https://example.org/robotics` is a reverse proxy stripping a
+  mount point, which is a real deployment and must not be refused.
+
+Every problem with one value is reported at once, in a single line to stderr, so an operator fixes
+the whole thing on one restart instead of meeting the next typo on the next.
+
+**It warns and continues; it does not refuse to start.** A malformed origin breaks the site's
+absolute links and *nothing else* — browsing, sign-in, the board and every in-app link are
+path-relative and unaffected — and the warning arrives at the moment it is cheapest to act on: an
+operator's terminal, on the deploy that introduced it. Refusing to start would turn a
+mostly-working site into a total outage on a volunteer-run deployment that may be restarting
+unattended, and it would make this heuristic authoritative when it is only a heuristic: the path
+prefix above is accepted precisely because we cannot know the proxy, so a false positive must
+never be able to take the site down. The counter-argument is real and worth stating — a warning
+nobody reads is no better than no warning — but the alternative trades a silent wrong link for a
+silent dead site, and the dead site takes the public pages with it.
+
+**It continues with the CONFIGURED value, never the default.** A staging host whose origin is a
+typo would otherwise start minting links into *production*: links that resolve, pointing at the
+wrong site, which is far harder to notice than links that plainly fail.
+
+**It repairs nothing, not even the trailing slash.** Trimming one would fix the commonest typo,
+and it was the closest call here. Against it: the site's links would no longer equal
+`NORTHTOWN_SITE_URL`, which is the assumption `main.cpp`'s read-once comment and the QR capacity
+arithmetic above (`strlen + 71` against version 10's 213 bytes) both rest on; and a deployment
+that silently works is a deployment whose configuration never gets fixed. One rule — the value you
+set is the value used — is checkable by reading, where "sometimes silently rewritten" is not.
+
+The **length** check from the entry above is still not done, but it now has somewhere to go:
+`site_url::resolve` is the one place that already looks at this value and can already say
+something about it.
 
 ### The standing accessibility gate had never seen this widget, and the spec said it had
 

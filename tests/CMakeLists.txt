@@ -19,6 +19,12 @@ target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_paths PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_paths)
 
+# test_site_url — NORTHTOWN_SITE_URL's shape check; header-only, no extra libs
+add_executable(test_site_url test_site_url.cpp)
+target_include_directories(test_site_url PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_site_url PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_site_url)
+
 # test_migrator — schema migration engine
 add_executable(test_migrator test_migrator.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
