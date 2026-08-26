@@ -855,11 +855,41 @@ That fix now exists, in three parts:
    makes the window small: `reload-is-new-session` already closed it on a browser reload, and
    internal navigation is precisely the case that did not. An `account_gone` there deletes the
    session-token row, clears the cookie and empties the session — a sign-out, not a refusal.
-3. **The two irreversible writes re-check immediately before acting**, through
-   `src/admin/revocation.hpp`: the attachment takedown in `attachment_review.cpp`, and content
-   deletion in the CMS — `remove_page`, `remove_section`, `remove_robot`, `remove_sponsor` and
-   `remove_event`. Each refuses, re-renders and says the access changed; nothing is destroyed. A
-   removed account is signed out instead.
+3. **Every destructive control on the admin surface re-checks immediately before acting**,
+   through `src/admin/revocation.hpp`. Each refuses, re-renders and says the access changed;
+   nothing is destroyed, and a removed account is signed out instead. The controls themselves are
+   also gated on the refreshed capability, so the next navigation stops offering them at all.
+
+**This is the list, and it is a list rather than a count on purpose.** An earlier draft of this
+entry said "the two irreversible writes", which was already false when it was written — the survey
+behind it had gone looking for `content_db` calls and so missed the two *least* recoverable deletes
+on the site. A maintainer trusts a sentence like that instead of re-surveying, so it is enumerated
+here:
+
+| Screen | Handler | What is destroyed | Recoverable? |
+|---|---|---|---|
+| `/admin/media/people` | `people_editor.cpp` `delete_staff`, `delete_alumni` | the person, then `purge_backups()` discards the **whole** backup directory | **No.** No revision, no soft delete, no undo — and it is minors' and staff PII |
+| `/admin/inbox/<id>` | `inbox_view.cpp` `remove` | the contact submission | **No.** Hard delete; the screen's own copy says it cannot be recovered |
+| `/admin/media/tasks` | `attachment_review.cpp` `remove_now` | the attachment row and the file on disk | **No.** The task's timeline is the only surviving record |
+| `/admin/pages/<slug>` | `page_editor.cpp` `remove_page`, `remove_section` | the page (cascading to its sections), or one section | Yes — a revision is recorded first, revertible from `/admin/history` |
+| `/admin/robots/<id>`, `/admin/sponsors/<id>`, `/admin/events/<id>` | `robot_editor.cpp`, `sponsor_editor.cpp`, `event_editor.cpp` `remove_*` | the row | Yes — same revision-first shape |
+
+**Adding a new destructive control? Do these three things.** (1) Start the handler with
+`admin::content_delete_refusal(...)` — or `refresh_actor` plus your own capability test, if the
+capability is not `administer_site`, as `attachment_review` does for `take_down_attachments`.
+(2) Gate the control's construction on the refreshed capability too, so the next navigation stops
+offering it. (3) Write a test **for that file**, and verify it by deleting **that file's** guards
+alone and watching the suite go red. A union mutation — deleting every guard at once — proves only
+that the set is not entirely untested: `sponsor_editor.cpp` and `event_editor.cpp` were both
+individually unguarded by tests while a union mutation still looked convincing.
+
+**Reversible controls are deliberately left ungated**, and the line is drawn at "can this be undone
+from a screen on this site?". `Save` on every editor records a revision before it writes, so a
+demoted coach's worst Save is one navigation of bad content, revertible from `/admin/history`.
+Publish/Unpublish on the people screen and Mark-as-handled in the inbox each undo with one more
+press. `history_view.cpp`'s `delete_section` inside a revert is in the same class for the same
+reason — `revert_to` records `to_json(current)` first, so the revert is itself revertible. None of
+these are guarded, and that is the decision, not an omission.
 
 **What remains open, and it is not implied closed.** `content_db` and `task_db` hold **no
 capability knowledge at all**, by design — permission for the board lives in `tasks::permissions`,
@@ -873,14 +903,24 @@ belongs at the call site and a new delete handler has to remember it. `revocatio
 `content_delete_refusal` exists to make remembering it one line, and every existing handler starts
 with that line so a handler missing it reads wrong.
 
-Two smaller residuals worth naming. **Only the delete controls are gated on the refreshed
-capability**, not the Save controls beside them: a demoted coach's already-open editor can still
-save an edit until their next navigation, which the history screen records and can revert — the
-asymmetry is deliberate, and it is scoped to writes that cannot be taken back. And **`handle_path`
-itself has no direct test**: no test target constructs `northtown_app`, so the widget tests
-simulate the refresh the way `test_notification_badge.cpp` already simulates that function's badge
-re-check. Mutating the `refresh_session` call inside `handle_path` alone would not turn `ctest`
-red.
+**`handle_path`'s ordering has no direct test, and it is the line that matters most.** The refresh
+runs before `try_admin_path` and `try_tasks_path`, which is what 404s a demoted coach out of
+`/admin` and `/tasks` at all; refreshing *after* them would leave the account's previous authority
+deciding which screen it gets, and every widget test would still pass. Two things were done about
+that and one was not:
+
+- The sign-out half is no longer a second copy of the rule. `handle_path` calls
+  `admin::refresh_actor` — the same helper every guarded delete control calls — with
+  `northtown_app::forget_session` as its callback, and `forget_session` is now also the body of
+  the members gate's `on_signed_out`. So "a removed account is signed out rather than refused"
+  has one implementation, exercised by the widget tests.
+- The ordering itself is still untested. Closing it needs a test target that constructs
+  `northtown_app`, which means linking essentially the whole of `src/` (no test target does today,
+  despite a stale comment in the top-level `CMakeLists.txt` claiming several do), driving
+  `setInternalPath` under a `WTestEnvironment`, and asserting that a coach demoted mid-session gets
+  the site's 404 on `/admin` rather than the dashboard. That is a new target and a real refactor of
+  the test build, not a helper extraction, so it was recorded rather than attempted. **Mutating the
+  `refresh_actor` call inside `handle_path` alone would not turn `ctest` red.**
 
 **The screen concentrates minors' photographs on one page, and that is inherent to it.** Every
 image any member has ever attached to any task, live or archived, on a single scrollable screen
