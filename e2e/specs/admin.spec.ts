@@ -692,10 +692,12 @@ test.describe('the authorization boundary, with a session', () => {
 //      sentinel on `window` below is what tells the two apart: it survives an
 //      internal navigation and cannot survive a document load.
 //
-// Verified by mutation: moving the `admin::refresh_actor` call in
-// handle_path() to AFTER the try_*_path dispatch turns this test red (the
-// page editor renders under the demoted account's previous authority) and
-// leaves all 1094 unit tests green.
+// Verified by mutation, and the mutation that was actually RUN was deletion:
+// removing the `admin::refresh_actor` call from handle_path() turns this test
+// red — `main h1` reads "Pages", i.e. the page editor rendered under the
+// demoted account's previous authority — and leaves all 1094 unit tests green.
+// Moving the call after the try_*_path dispatch follows by the same mechanism
+// but was not measured, so it is not claimed here.
 test.describe('the authorization boundary, revoked mid-session', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
