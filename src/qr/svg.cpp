@@ -13,15 +13,10 @@ namespace qr
 		constexpr int quiet_zone = 4;
 
 		// Escapes text for placement inside a double-quoted HTML attribute.
-		// Beyond the classic four (&, <, >, ") this also neutralises =, '
-		// and ` — the characters that matter if a future edit ever quotes
-		// the attribute differently, or drops quoting altogether the way
-		// bare HTML attributes allow. Without escaping '=' in particular,
-		// an embedded "name=" fragment sits inert inside a properly
-		// quoted value today, but is exactly the kind of thing a later,
-		// less careful concatenation turns into a real second attribute —
-		// escaping it here means that mistake is caught in isolation
-		// rather than relying on every future caller to quote correctly.
+		// The attribute is always double-quoted, so the property that
+		// matters is that a raw '"' byte never reaches the output unescaped
+		// — that is what prevents breaking out of the attribute. & < >
+		// are escaped alongside it per the ordinary XML/HTML rule.
 		std::string escape_attribute(const std::string& text)
 		{
 			std::string out;
@@ -41,15 +36,6 @@ namespace qr
 						break;
 					case '"':
 						out += "&quot;";
-						break;
-					case '\'':
-						out += "&#39;";
-						break;
-					case '=':
-						out += "&#61;";
-						break;
-					case '`':
-						out += "&#96;";
 						break;
 					default:
 						out += c;

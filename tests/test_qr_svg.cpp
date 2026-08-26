@@ -32,14 +32,19 @@ TEST_CASE("the viewBox includes the quiet zone")
 	CHECK(svg->find("viewBox=\"0 0 29 29\"") != std::string::npos);
 }
 
-TEST_CASE("an aria label with a quote cannot break out of the attribute")
+TEST_CASE("a double quote in the aria label is escaped, not left to break out of the attribute")
 {
 	// The label is passed by the caller. Today's caller passes a constant,
 	// but an attribute built by string concatenation is exactly where the
-	// next one introduces an injection.
+	// next one introduces an injection. The property that matters is that
+	// a raw '"' byte never reaches the output unescaped, closing the
+	// attribute early and letting whatever follows be parsed as a new
+	// one. This pins both halves at once: the quote was escaped (so the
+	// attribute cannot be broken out of), and nothing else was needlessly
+	// mangled.
 	const auto svg = qr::svg_for("hi", "a \" onload=\"alert(1)");
 	REQUIRE(svg.has_value());
-	CHECK(svg->find("onload=") == std::string::npos);
+	CHECK(svg->find("aria-label=\"a &quot; onload=&quot;alert(1)\"") != std::string::npos);
 }
 
 TEST_CASE("the rendered module count matches the matrix")
