@@ -1,4 +1,8 @@
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WWidget.h>
 
@@ -60,16 +64,58 @@ namespace
 			fixture.session.capabilities = auth::capabilities_for(r);
 		}
 
+		// A second task, for the cases that need a live row and an archived
+		// one side by side. Not created up front: most cases want exactly one
+		// task, and a stray second title in the rendered HTML is noise every
+		// substring assertion then has to be careful of.
+		long long add_task(const std::string& title)
+		{
+			const auto id = fixture.tasks_store.create_task(minimal_task(title), coach_id);
+			REQUIRE(id != 0);
+			return id;
+		}
+
+		void archive(long long task_id)
+		{
+			REQUIRE(fixture.tasks_store
+			          .archive_task(task_id, fixture.tasks_store.find_task(task_id).value().version, coach_id)
+			          .has_value());
+		}
+
 		// The row only. No file on disk — enough for every listing assertion,
 		// and deliberately not enough for a takedown assertion, which needs
 		// attach_with_file below.
 		long long attach(const std::string& display_name, const std::string& alt_text,
 		                 const std::string& kind = "jpeg")
 		{
+			return attach_to(task_a, display_name, alt_text, kind);
+		}
+
+		long long attach_to(long long task_id, const std::string& display_name, const std::string& alt_text,
+		                    const std::string& kind = "jpeg")
+		{
 			const tasks::accepted_attachment accepted{kind, "fake-bytes", display_name};
-			const auto id = fixture.tasks_store.add_attachment(task_a, student_id, accepted, alt_text);
+			const auto id = fixture.tasks_store.add_attachment(task_id, student_id, accepted, alt_text);
 			REQUIRE(id != 0);
 			return id;
+		}
+
+		// Deletes the task row out from under an attachment, the way a hand
+		// edit would, through a second independent session on the same file —
+		// never through task_db's own write paths, which have no way to do
+		// this. The orphan it leaves is what all_attachments() deliberately
+		// surfaces with an empty title rather than hiding.
+		void orphan_task(long long task_id)
+		{
+			Wt::Dbo::Session session;
+			session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(fixture.db_path.string()));
+			session.mapClass<tasks::task_record>("task");
+
+			Wt::Dbo::Transaction t{session};
+			auto                 row = session.find<tasks::task_record>().where("id = ?").bind(task_id).resultValue();
+			REQUIRE(row);
+			row.remove();
+			t.commit();
 		}
 
 		// The row AND the file, written exactly where comment_thread's
@@ -105,6 +151,18 @@ namespace
 	Wt::WWidget* image_in(Wt::WWidget& root, const std::string& id)
 	{
 		return find_by_id<Wt::WWidget>(root, id);
+	}
+
+	std::size_t count_occurrences(const std::string& haystack, const std::string& needle)
+	{
+		std::size_t count = 0;
+		std::size_t pos   = 0;
+		while((pos = haystack.find(needle, pos)) != std::string::npos)
+		{
+			++count;
+			pos += needle.size();
+		}
+		return count;
 	}
 
 	std::string attribute(Wt::WWidget* widget, const std::string& name)
@@ -225,6 +283,78 @@ TEST_CASE("an archived task's attachment is listed and marked", "[attachment_rev
 
 	CHECK(html.find("photo.jpg") != std::string::npos);
 	CHECK(html.find("Archived") != std::string::npos);
+}
+
+TEST_CASE("a live task's attachment is NOT marked archived", "[attachment_review]")
+{
+	// The other half of the case above, and the half that was missing:
+	// without it, `if(entry.task_archived)` hardcoded to true passes every
+	// assertion in this file, on the one screen whose entire job is telling
+	// old rows from current ones.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	f.attach("photo.jpg", "");
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+
+	REQUIRE(html.find("photo.jpg") != std::string::npos);
+	CHECK(html.find("Archived") == std::string::npos);
+}
+
+TEST_CASE("the archived marker marks the archived row and only that one", "[attachment_review]")
+{
+	// Both rows on screen at once, so a marker that is right for one row and
+	// wrong for the other cannot hide behind a whole-page substring search.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     task_b = f.add_task("Order parts");
+	f.attach_to(f.task_a, "old.jpg", "");
+	f.attach_to(task_b, "current.jpg", "");
+	f.archive(f.task_a);
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+
+	REQUIRE(html.find("old.jpg") != std::string::npos);
+	REQUIRE(html.find("current.jpg") != std::string::npos);
+	// Exactly one. The intro paragraph says "archived tasks" in lower case,
+	// so the capital is the marker's alone.
+	CHECK(count_occurrences(html, "Archived") == 1);
+}
+
+TEST_CASE("an attachment whose task has gone still renders a link with a name",
+          "[attachment_review]")
+{
+	// all_attachments() lists an orphaned attachment with an EMPTY title
+	// rather than hiding it — deliberately, since that is precisely the
+	// photograph a takedown request has the hardest time finding. Rendered
+	// verbatim that is an <a> with no text: an axe `link-name` violation, and
+	// a link a coach can neither see nor click.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach("photo.jpg", "");
+	f.orphan_task(f.task_a);
+
+	REQUIRE(f.fixture.tasks_store.all_attachments().size() == 1);
+	REQUIRE(f.fixture.tasks_store.all_attachments().front().task_title.empty());
+
+	auto widget = f.open();
+
+	auto* const link = find_by_id<Wt::WAnchor>(*widget, "attachment-task-" + std::to_string(id));
+	REQUIRE(link != nullptr);
+	// A name, whatever it says. An empty one is the violation.
+	CHECK_FALSE(link->text().toUTF8().empty());
+	// And it names WHICH task, so the row can still be traced.
+	CHECK(link->text().toUTF8().find(std::to_string(f.task_a)) != std::string::npos);
+	// The row itself is still listed, marker and all.
+	CHECK(render(*widget).find("photo.jpg") != std::string::npos);
 }
 
 TEST_CASE("removing takes the row off the screen and the file off disk", "[attachment_review]")
@@ -353,4 +483,37 @@ TEST_CASE("a viewer without take_down_attachments sees no Remove control", "[att
 	// Still listed — looking is not taking down.
 	CHECK(render(*widget).find("photo.jpg") != std::string::npos);
 	CHECK(find_by_id<Wt::WPushButton>(*widget, "attachment-remove-" + std::to_string(id)) == nullptr);
+}
+
+TEST_CASE("a failed removal does not leave the previous success standing beside it",
+          "[attachment_review]")
+{
+	// The live region sits outside the container build() clears, precisely so
+	// a message survives the rebuild that produced it. That is also how an
+	// error summary ends up rendered next to "The file was removed." from the
+	// press before it — a pair that reads as though the removal both worked
+	// and did not.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     first  = f.attach_with_file("first.jpg");
+	const auto     second = f.attach_with_file("second.jpg");
+
+	auto widget = f.open();
+
+	// One that succeeds, leaving the live region populated.
+	click(*widget, "attachment-remove-" + std::to_string(first));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(first));
+	REQUIRE_FALSE(text_of(*widget, "attachment-review-live").empty());
+
+	// Then one that loses the race: the confirm step is open when somebody
+	// else takes the same file down.
+	click(*widget, "attachment-remove-" + std::to_string(second));
+	REQUIRE(f.fixture.tasks_store.remove_attachment(second, f.coach_id, "", /*allow_archived=*/false,
+	                                                f.fixture.media_root));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(second));
+
+	CHECK(text_of(*widget, "attachment-review-summary").find("no longer there") != std::string::npos);
+	CHECK(text_of(*widget, "attachment-review-live").empty());
 }

@@ -125,6 +125,14 @@ namespace admin
 
 		void attachment_review_screen::report(const std::string& message)
 		{
+			// The live region is cleared FIRST, not merely left alone. It sits
+			// outside m_host precisely so a message survives the rebuild that
+			// produced it — which means a failure that follows a success would
+			// otherwise render its error summary directly beside "The file was
+			// removed." from the press before it, and the pair reads as though
+			// the removal both worked and did not. announce() already hides
+			// the summary for the mirror-image reason.
+			set_plain_text(m_live, "");
 			set_plain_text(m_summary, message);
 			m_summary->show();
 			m_summary->setFocus();
@@ -261,7 +269,23 @@ namespace admin
 			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path} + "/" + std::to_string(entry.task_id)});
 			task_link->setId("attachment-task-" + id_text);
 			task_link->setTextFormat(Wt::TextFormat::Plain);
-			task_link->setText(Wt::WString::fromUTF8(entry.task_title));
+			// NEVER the raw task_title: all_attachments() deliberately lists an
+			// attachment whose task row has gone, with an EMPTY title rather
+			// than hiding the row (see task_db_collab.cpp's own comment — an
+			// orphaned photograph is precisely the one a takedown request has
+			// the hardest time finding). Rendered verbatim that is an anchor
+			// with no text at all: an axe `link-name` violation, and a link a
+			// coach can neither see nor click. The id stays the same either
+			// way, so nothing addressing this row has to know which case it
+			// got.
+			//
+			// Unreachable today — add_attachment refuses a task that does not
+			// exist, and tasks are archived rather than deleted — so this is
+			// consistency with the query's own choice to surface orphans, not
+			// a live defect being fixed.
+			task_link->setText(Wt::WString::fromUTF8(
+			  entry.task_title.empty() ? "task " + std::to_string(entry.task_id) + " (no longer on the board)"
+			                           : entry.task_title));
 
 			if(entry.task_archived)
 			{
