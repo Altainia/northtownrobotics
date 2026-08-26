@@ -1598,3 +1598,15 @@ add_executable(test_qr_encoder test_qr_encoder.cpp
 target_include_directories(test_qr_encoder PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_qr_encoder PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_qr_encoder)
+
+# test_qr_matrix — function patterns (finder, timing, alignment, dark
+# module, reserved format-information areas) and the zigzag data-placement
+# walk. Depends on encoder.cpp/galois.cpp for qr::encode() to produce the
+# symbol_data it places; the matrix itself has no dependency on either.
+add_executable(test_qr_matrix test_qr_matrix.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp)
+target_include_directories(test_qr_matrix PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_qr_matrix PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_qr_matrix)
