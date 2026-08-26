@@ -23,9 +23,9 @@ the wrong subject. See "A takedown is about who is *in* a file" in the Attachmen
 The accessibility-gate work retires two more and rewrites both in place: "the standing
 accessibility gate never renders this form" and "…never renders the digest control either". The
 e2e suite now runs mail-configured, and a second sweep — `e2e/specs/a11y-states.spec.ts` — scans
-named page *states* alongside the route sweep. It adds one new entry in exchange: turning mail on
-for the suite exposed a real no-JS defect on `/members`. See "The state registry" and "Two forms,
-one HTML form: the no-JS lockout" below.
+named page *states* alongside the route sweep. Turning mail on for the suite also exposed — and this
+branch fixes — a real no-JS defect on `/members`, whose entry stays open for the part
+`formnovalidate` does not close. See "The state registry" and "Two forms, one HTML form" below.
 
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
@@ -74,10 +74,23 @@ It is two sweeps, not one, and the split matters. `e2e/specs/a11y.spec.ts` scans
 route; `e2e/specs/a11y-states.spec.ts` scans named *states* — a form that only renders when mail
 is configured, a QR that only exists after a mint, an editor, an open dropdown. The route sweep
 alone missed five controls in a row, each rendering on a route it did visit in a state it never
-produced. Both sweeps now assert the thing they are scanning is genuinely on the page before the
-scan counts, because axe reports nothing at all about an absent element. What gate 3 still does
-not prove is that any *unregistered* state is accessible; see "The state registry — what it closes,
-and what it does not".
+produced. Both sweeps assert something before the scan counts, because axe reports nothing at all
+about an absent element — but they assert different amounts, and the difference matters:
+
+- **Every route** asserts its own `<h1>` matches the heading `e2e/routes.ts` declares for it, so a
+  route that quietly started 404ing, or resolved to the wrong page, cannot report a green scan.
+- **`/members` alone, among the routes,** additionally asserts specific controls (`.reset-form`,
+  `#reset-username`, its `label[for=…]`, `#reset-request`). No other published route has a
+  control list; `requiredControls` exists so adding one is a line.
+- **Every registered state** asserts its full control list, and asserts each is *visible*, not
+  merely present.
+
+What none of them assert is that a page has **content**: `/schedule` and `/alumni` render their
+headings whether or not `global-setup` provisioned a single event or alumnus, so an empty tier-2
+renderer still passes the route sweep. Populated scans exist for the admin and task surfaces
+(`admin.spec.ts`, `tasks.spec.ts`); the public tier-2 routes are scanned as `global-setup` leaves
+them. And gate 3 does not prove that any *unregistered* state is accessible at all; see "The state
+registry — what it closes, and what it does not".
 
 ### The tier-2 axe-coverage hole — CLOSED by Task 17 (sub-project 3 Part B)
 
@@ -2168,38 +2181,54 @@ state-gated scan, and is worth doing the next time that group is touched.
 
 ### Two forms, one HTML form: the no-JS lockout on a mail-configured `/members`
 
-**Open, and found by turning mail on for the e2e suite.** Not a live defect on the deployed site
-today, because production runs with no `NORTHTOWN_SMTP_HOST` — it is what the deployed site does
-the day somebody configures SMTP.
+**Fixed for the mouse, still open for the keyboard.** Found by turning mail on for the e2e suite;
+verified independently against the raw progressive-bootstrap HTML, which for a signed-out,
+mail-configured `/members` is one `<form method='post' id='Wt-form'>` wrapping the body with
+**three** `required` inputs and **two** submit buttons in it. Mail-unconfigured there are only the
+two sign-in fields, which is why this was latent until now rather than a live defect.
 
-Wt's progressive-bootstrap fallback wraps the **entire page body in one `<form id="Wt-form">`**, so
-every control on a page belongs to a single HTML form no matter how many logical forms the page
-renders. `add_form_field()` puts a real `required` attribute on each required control. With
-scripting on that is harmless: Wt intercepts the click and never performs a native submit, so the
-browser's constraint validation never runs. With scripting **off**, the click *is* a native submit
-— and the browser refuses it while any required control anywhere in that form is empty, including
-one belonging to a different logical form entirely.
+Wt's progressive-bootstrap fallback wraps the entire page body in that single form, so every
+control belongs to one HTML form however many logical forms are rendered, and `add_form_field()`
+puts a real `required` attribute on each required control. With scripting on that costs nothing:
+Wt intercepts the click and never performs a native submit, so constraint validation never runs.
+With scripting **off** the click *is* a native submit — and the browser refuses it while any
+required control anywhere in the form is empty, including one belonging to a different logical
+form. So a no-JS visitor could submit **neither** form: "Sign in" blocked by the empty reset
+field, "Email me a link" blocked by the empty sign-in fields, with Chrome silently focusing the
+offending control and nothing reaching the server. That defeats the stated reason the no-JS path
+exists at all — README's "a school-managed browser with scripting restricted".
 
-On a mail-configured site the signed-out `/members` page has two required groups in one HTML form
-— sign-in's username and password, and `build_reset_form`'s username — and a no-JS visitor can
-submit **neither**. "Sign in" is blocked by the empty reset field; "Email me a link" is blocked by
-the empty sign-in fields. Chrome silently focuses the offending control, nothing reaches the
-server, and the page simply appears not to respond.
+**The fix: `formnovalidate` on both submit buttons** (`members_section.cpp`, `build_signin_form`
+and `build_reset_form`). It disables constraint validation for that submission only. Nothing is
+load-bearing: with scripting on no native submit happens, so the attribute is never consulted;
+with scripting off the sign-in handler already fails fast on an empty username or password
+*before* consulting either limiter, and the reset handler answers a blank username with the same
+sentence it gives every other outcome. `required` stays in the markup, so the assistive-technology
+semantics are untouched — this attribute lives on the button, not the field.
 
-Measured, not reasoned about. With scripting disabled and mail configured, signing in fails; the
-identical submission with the *unrelated* reset username also filled in succeeds. Both are in
-`e2e/specs/members.spec.ts`: the first carries `test.fail()` (following the precedent in
-`tasks.spec.ts` — the assertion still runs, still fails for the real reason, and `test.fail()`
-itself errors the day it starts passing, so this cannot rot into a skipped test), and the second
-passes and pins the diagnosis. The no-JS sign-in path itself is therefore still covered end to end.
+Both directions are pinned in `e2e/specs/members.spec.ts`, and neither test covers the other's
+button: "sign-in works with JavaScript disabled" deliberately leaves `#reset-username` empty, and
+"requesting a password reset works with JavaScript disabled" deliberately leaves both sign-in
+fields empty. Verified by mutation, separately: deleting either `formnovalidate` turns exactly its
+own test red and leaves the other green.
 
-**Not fixed here**, because the accessibility-gate task that found it was scoped to test code. The
-fix when it is taken up is most likely `formnovalidate` on the affected submit buttons: with
-scripting on it changes nothing at all (no native submit happens), with scripting off it lets the
-submission reach the server, which validates both forms anyway — and it leaves the `required`
-attributes in place, which are what convey required-ness to assistive technology. Note that this
-is a property of **any** page that grows a second required group, not of `/members` specifically;
-`/members` signed out is simply the first page to have one.
+**What `formnovalidate` does NOT close: the reset form is mouse-reachable but not
+keyboard-reachable without scripting.** With scripting off, pressing Enter inside
+`#reset-username` triggers the browser's *implicit submission*, which fires the form's **default
+button** — the first submit in tree order, which is "Sign in". So a no-JS visitor who types a
+username and presses Enter gets a failed sign-in with empty credentials, not a reset request. The
+button *works*; only Enter goes to the wrong place.
+
+Left alone deliberately. The available fixes all cost something worse: reordering the buttons so
+"Email me a link" comes first would make it the default for the whole page and demote sign-in,
+which is the primary action; a hidden leading submit is a control screen-reader users can reach
+and cannot use. This is one page, one key, one degraded mode, against a change that would affect
+every no-JS visitor's main path. Recorded so the next reader does not assume `formnovalidate`
+closed the whole thing — it closed the lockout, not the keyboard route.
+
+**This is a property of the fallback form, not of `/members`.** Any page that grows a second
+required group inherits it. The check when adding one: does this page now have two required
+groups in one HTML form, and does each submit carry `formnovalidate`?
 
 ### A minted claim link — and now its QR — stays on screen until somebody navigates away
 

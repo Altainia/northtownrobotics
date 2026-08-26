@@ -125,6 +125,22 @@ it against something that did not.
 `ctest --test-dir build` covers unit tests plus the compiled-CSS contrast gate.
 `cd e2e && npm test` runs Playwright, including axe-core with zero exclusions.
 
+**The axe gate is two sweeps, and the second one is the one you have to maintain.**
+`e2e/specs/a11y.spec.ts` scans every published route. `e2e/specs/a11y-states.spec.ts` scans a
+registry of named page *states*, because the route sweep alone missed five controls in a row —
+each rendering on a route it *did* visit, in a state it never put the page into (a form gated on
+mail being configured, a QR that exists only after a mint, a confirm box nobody clicked). **If
+you add a control that only appears after a click, a toggle, a mint, an upload, or a
+configuration flag, add an entry to that file's `states` array** — a name, the session it needs,
+a `reach()`, and a `present[]` of selectors that must be VISIBLE before the scan counts. That is
+the whole procedure; it is not covered by the route its page lives on already being swept, which
+is exactly the reasoning that failed five times. Axe reports nothing at all about an element
+that is not on the page, so a green scan of a state you did not reach is indistinguishable from
+a green scan of one you did.
+
+The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
+`NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all.
+
 Widgets *can* be unit-tested despite needing an application context — use
 `Wt::Test::WTestEnvironment`, as `tests/test_staff_section.cpp` does. Several rounds of this
 project shipped tests that passed against broken code; when adding one, delete the code it

@@ -628,10 +628,13 @@ Three independent gates, each closing a gap the others can't see:
    (routes) and `e2e/specs/a11y-states.spec.ts` (states: a form that renders only when mail
    is configured, a QR that exists only after a mint, an open editor, an open dropdown). The
    route sweep alone missed five controls in a row — each on a route it *did* visit, in a
-   state it never produced — which is why the second sweep exists and why both now assert
-   the thing they are scanning is really on the page before the scan counts. **A new control
-   that only appears in one state belongs in the state registry**; adding it is one entry in
-   one array. See `docs/known-issues.md`.
+   state it never produced — which is why the second sweep exists. Both assert something
+   before the scan counts, in different amounts: every route checks its own `<h1>` is the one
+   `e2e/routes.ts` declares, `/members` alone among the routes also checks the mail-gated
+   controls, and every registered state checks its whole control list is *visible*. None of
+   them check a page has content, so an unpopulated tier-2 renderer still passes the route
+   sweep. **A new control that only appears in one state belongs in the state registry**;
+   adding it is one entry in one array. See `docs/known-issues.md`.
 
 Full detail, the palette, and the derived contrast-safe pairs: [`docs/style-guide.md`](docs/style-guide.md).
 
