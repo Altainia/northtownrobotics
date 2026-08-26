@@ -399,6 +399,58 @@ namespace tasks
 		return out;
 	}
 
+	std::vector<attachment_review_entry> task_db::all_attachments()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// NEWEST first -- the opposite of attachments_for's oldest-first,
+		// which matches a thread's reading order. A review screen wants
+		// the most recent uploads at the top. Ordered by created_at then
+		// id, matching contact_db's and revision_db's own "desc, id desc"
+		// idiom for a same-second tiebreak (WDateTime here is second
+		// resolution, and two uploads landing in the same second is not
+		// unusual in a test, or in a burst of real uploads).
+		auto rows = m_dbo.find<task_attachment_record>()
+		              .orderBy("created_at desc, id desc")
+		              .resultList();
+
+		// A per-row task_record lookup, not a join -- matching unread_for's
+		// own choice in this file. The board is small (fifty people,
+		// hundreds of tasks, and attachments fewer still), and a readable
+		// loop matters more here than a query plan: only two columns
+		// (title, is_archived) are needed off task_record, and a join
+		// alias would exist only to save this one lookup.
+		std::vector<attachment_review_entry> out;
+		out.reserve(rows.size());
+		for(const auto& row: rows)
+		{
+			attachment_review_entry e;
+			e.id           = row.id();
+			e.task_id      = row->task_id;
+			e.uploader_id  = row->uploader_id;
+			e.display_name = row->display_name;
+			e.byte_size    = row->byte_size;
+			e.kind         = row->kind;
+			e.alt_text     = row->alt_text;
+			e.created_at   = row->created_at;
+
+			auto task = m_dbo.find<task_record>().where("id = ?").bind(e.task_id).resultValue();
+			if(task)
+			{
+				e.task_title    = task->title;
+				e.task_archived = task->is_archived;
+			}
+			// A missing task never happens today -- tasks are archived,
+			// never deleted -- but leaving the row out entirely if it ever
+			// did would hide exactly the attachment a takedown request is
+			// looking for; the empty title says "look this one up" rather
+			// than disappearing it.
+			out.push_back(std::move(e));
+		}
+		t.commit();
+		return out;
+	}
+
 	bool task_db::delete_attachment(long long id, long long /*actor_id*/, const std::filesystem::path& media_dir)
 	{
 		Wt::Dbo::Transaction t{m_dbo};

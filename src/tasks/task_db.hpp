@@ -347,6 +347,16 @@ namespace tasks
 		// otherwise tell "already gone" from "never existed."
 		bool delete_attachment(long long id, long long actor_id, const std::filesystem::path& media_dir);
 
+		// Every attachment on the board, NEWEST first -- the opposite of
+		// attachments_for's oldest-first, which matches a thread's reading
+		// order. A review screen wants the most recent uploads at the top.
+		//
+		// Includes attachments on ARCHIVED tasks, deliberately: archived
+		// tasks are where old photographs accumulate, and a takedown
+		// request reaches for exactly those. task_archived says which, so
+		// the screen can mark them without a second query.
+		std::vector<attachment_review_entry> all_attachments();
+
 		// ── Part B: watching and preferences (task_db_collab.cpp) ─────────
 		//
 		// is_watching on task_watch is a STORED BOOLEAN, not row presence —

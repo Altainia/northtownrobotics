@@ -746,6 +746,160 @@ TEST_CASE("attachments_for returns every attachment on the task, oldest first", 
 	CHECK(attachments.back().id == second_id);
 }
 
+// ── task_db: all_attachments (board-wide review query) ────────────────────
+//
+// NEWEST first -- the opposite of attachments_for's oldest-first, which
+// matches a comment thread's reading order. A review screen wants the most
+// recently uploaded photograph at the top.
+
+TEST_CASE("an empty board has no attachments to review", "[task_db][attachment_review]")
+{
+	temp_db        file{"task-db-attachment-review-empty"};
+	tasks::task_db db{file.path()};
+
+	CHECK(db.all_attachments().empty());
+}
+
+TEST_CASE("every attachment on the board is listed, newest first", "[task_db][attachment_review]")
+{
+	temp_db        file{"task-db-attachment-review-order"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
+	const auto task_b = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment old_photo{"jpeg", "one", "old.jpg"};
+	const tasks::accepted_attachment new_photo{"jpeg", "two", "new.jpg"};
+	const auto                       first  = db.add_attachment(task_a, author->user_id, old_photo, "");
+	const auto                       second = db.add_attachment(task_b, author->user_id, new_photo, "");
+	REQUIRE(first != 0);
+	REQUIRE(second != 0);
+
+	const auto all = db.all_attachments();
+	REQUIRE(all.size() == 2);
+	CHECK(all[0].id == second);
+	CHECK(all[1].id == first);
+}
+
+TEST_CASE("an attachment carries its task's title", "[task_db][attachment_review]")
+{
+	// The whole point of the screen: a reviewer must be able to tell which
+	// task a photograph belongs to without opening it.
+	temp_db        file{"task-db-attachment-review-title"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
+
+	const tasks::accepted_attachment photo{"jpeg", "bytes", "photo.jpg"};
+	REQUIRE(db.add_attachment(task_a, author->user_id, photo, "") != 0);
+
+	const auto all = db.all_attachments();
+	REQUIRE(all.size() == 1);
+	CHECK(all[0].task_id == task_a);
+	CHECK(all[0].task_title == "Rebuild the intake");
+}
+
+TEST_CASE("attachments on ARCHIVED tasks are listed too", "[task_db][attachment_review]")
+{
+	// The single most important case in this file. Archived tasks are where
+	// old photographs accumulate, and a takedown request reaches for
+	// exactly those. A review screen that hid them would be useless for its
+	// own purpose.
+	temp_db        file{"task-db-attachment-review-archived"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	REQUIRE(author.has_value());
+	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
+
+	const tasks::accepted_attachment photo{"jpeg", "bytes", "photo.jpg"};
+	REQUIRE(db.add_attachment(task_a, author->user_id, photo, "") != 0);
+	REQUIRE(
+	  db.archive_task(task_a, db.find_task(task_a).value().version, author->user_id).has_value());
+
+	const auto all = db.all_attachments();
+	REQUIRE(all.size() == 1);
+	CHECK(all[0].task_archived);
+}
+
+TEST_CASE("the archived flag distinguishes the two", "[task_db][attachment_review]")
+{
+	// Without this, a flag hardcoded to true or false passes the test
+	// above.
+	temp_db        file{"task-db-attachment-review-flag"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::coach, 0);
+	REQUIRE(author.has_value());
+	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
+	const auto task_b = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	const tasks::accepted_attachment archived_photo{"jpeg", "one", "archived.jpg"};
+	const tasks::accepted_attachment live_photo{"jpeg", "two", "live.jpg"};
+	REQUIRE(db.add_attachment(task_a, author->user_id, archived_photo, "") != 0);
+	REQUIRE(db.add_attachment(task_b, author->user_id, live_photo, "") != 0);
+	REQUIRE(
+	  db.archive_task(task_a, db.find_task(task_a).value().version, author->user_id).has_value());
+
+	int archived = 0;
+	int live     = 0;
+	for(const auto& a: db.all_attachments())
+	{
+		a.task_archived ? ++archived : ++live;
+	}
+	CHECK(archived == 1);
+	CHECK(live == 1);
+}
+
+TEST_CASE("alt text and filename come back verbatim", "[task_db][attachment_review]")
+{
+	// Both are person-identifying text a reviewer is reading the screen to
+	// find. Silently trimming or normalising either would hide the thing
+	// they are looking for.
+	temp_db        file{"task-db-attachment-review-alt"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
+
+	const tasks::accepted_attachment photo{"jpeg", "bytes", "ada at competition.jpg"};
+	REQUIRE(db.add_attachment(task_a, author->user_id, photo, "Ada testing the intake") != 0);
+
+	const auto all = db.all_attachments();
+	REQUIRE(all.size() == 1);
+	CHECK(all[0].display_name == "ada at competition.jpg");
+	CHECK(all[0].alt_text == "Ada testing the intake");
+}
+
+TEST_CASE("an attachment with no alt text comes back with none", "[task_db][attachment_review]")
+{
+	// Allowed here, unlike the media manifest. The page has to render it.
+	temp_db        file{"task-db-attachment-review-no-alt"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_a = db.create_task(minimal_task("Rebuild the intake"), author->user_id);
+
+	const tasks::accepted_attachment photo{"jpeg", "bytes", "photo.jpg"};
+	REQUIRE(db.add_attachment(task_a, author->user_id, photo, "") != 0);
+
+	const auto all = db.all_attachments();
+	REQUIRE(all.size() == 1);
+	CHECK(all[0].alt_text.empty());
+}
+
 TEST_CASE("delete_attachment removes the row, and refuses an unknown id", "[task_db][attachment]")
 {
 	temp_db        file{"task-db-attachment-delete"};

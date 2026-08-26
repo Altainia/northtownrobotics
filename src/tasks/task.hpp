@@ -570,4 +570,28 @@ namespace tasks
 
 		bool is_image() const { return kind == "jpeg" || kind == "png"; }
 	};
+
+	// One row per attachment, board-wide -- what task_db::all_attachments()
+	// returns for the review screen. No stored_name: the page builds
+	// "/attachment/<id>.<kind>" itself, the same formula
+	// attachment_resource::stored_name_for and add_attachment's own comment
+	// both name; carrying a fourth copy of it here would be a fourth place
+	// to get it wrong. task_title and task_archived exist so a reviewer can
+	// tell which task a photograph belongs to, and whether that task is
+	// archived, without a second query per row.
+	struct attachment_review_entry
+	{
+		long long     id{0};
+		long long     task_id{0};
+		std::string   task_title;
+		bool          task_archived{false};
+		long long     uploader_id{0};
+		std::string   display_name;
+		long long     byte_size{0};
+		std::string   kind;
+		std::string   alt_text; // may be empty, by design
+		Wt::WDateTime created_at;
+
+		bool is_image() const { return kind == "jpeg" || kind == "png"; }
+	};
 } // namespace tasks
