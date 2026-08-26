@@ -828,26 +828,59 @@ everyone** — `/admin/media/tasks` is the only caller that passes `true`, becau
 request does not care that a task was archived and archived tasks are where the oldest
 photographs are.
 
-**`/admin/media/tasks` has no revocation check, and the comments that used to claim otherwise have
-been corrected.** Three comments in `attachment_review.cpp` and one in its header said the
-permission was re-derived at write time so that "a screen rendered before a coach's role changed
-must not act under the old rules." It could not do that: the screen copied
-`ctx.session.capabilities` into a `std::uint32_t` at construction, and `permissions_for`'s only
-other input is the board settings, which do not mention `take_down_attachments` at all — by design,
-since no toggle may make a takedown a student's. Re-running the function over a frozen number
-returns the frozen number.
+**Mid-session revocation is now checked, and here is exactly how far the check reaches.** The
+history matters because the comments in this file were wrong twice. First, three comments in
+`attachment_review.cpp` and one in its header claimed the permission was re-derived at write time
+so that "a screen rendered before a coach's role changed must not act under the old rules"; it
+could not do that, because the screen copied `ctx.session.capabilities` into a `std::uint32_t` at
+construction and `permissions_for`'s only other input is the board settings, which do not mention
+`take_down_attachments` at all — by design, since no toggle may make a takedown a student's.
+Re-running the function over a frozen number returns the frozen number. Second, the correction that
+replaced them said the screen held `auth::session_data&` by reference but still did **not** re-read
+the actor's row, so a coach demoted by another admin kept the screen's authority until their next
+page load, and named the real fix as "re-reading the actor's role at call time".
 
-The screen now holds `auth::session_data&` by reference, as `page_editor` and `event_editor`
-already do and as `user_db.hpp` names as this project's pattern; the lifetime is safe because the
-session lives in the `WApplication` that owns the widget tree, never in the stack-local
-`render_context`. **State plainly what that does and does not buy.** It does mean the write-time
-check reads whatever the session holds at that moment, and that sign-in and sign-out mutate that
-struct in place. It does **not** re-read the actor's row from the database, so **a coach demoted
-by another admin keeps this screen's authority until their next page load.** There is no
-escalation today — Wt keeps the `WApplication`'s session either way, so the pre-fix copy behaved
-identically — and the change is structural rather than a fix to a live hole. It was made because a
-false security comment on a control with no undo is how the real check never gets added; adding one
-means re-reading the actor's role at call time, and that has not been done.
+That fix now exists, in three parts:
+
+1. **`auth::user_db::refresh_session(session_data&)`** re-reads the actor's row by `user_id` and
+   overwrites `user_role` and `capabilities` in place. It is deliberately not
+   `verify_session_token`, which re-hashes the raw cookie and re-checks expiry — a different and
+   more expensive question. It answers only "what may this person do right now", leaves
+   `username`, `display_name` and `user_id` where `load_session` put them, and leaves a signed-out
+   session completely alone. It returns three answers, not two: **`account_gone` is not a
+   refusal.** A caller that folded it into one would leave a tab signed in as a deleted account,
+   merely unable to do the one thing it just tried.
+2. **`northtown_app::handle_path` calls it first**, before the notification-badge re-check and
+   before dispatch, so every screen renders under the account's current authority. That is what
+   makes the window small: `reload-is-new-session` already closed it on a browser reload, and
+   internal navigation is precisely the case that did not. An `account_gone` there deletes the
+   session-token row, clears the cookie and empties the session — a sign-out, not a refusal.
+3. **The two irreversible writes re-check immediately before acting**, through
+   `src/admin/revocation.hpp`: the attachment takedown in `attachment_review.cpp`, and content
+   deletion in the CMS — `remove_page`, `remove_section`, `remove_robot`, `remove_sponsor` and
+   `remove_event`. Each refuses, re-renders and says the access changed; nothing is destroyed. A
+   removed account is signed out instead.
+
+**What remains open, and it is not implied closed.** `content_db` and `task_db` hold **no
+capability knowledge at all**, by design — permission for the board lives in `tasks::permissions`,
+and the content store has never taken an actor. Every capability decision for the CMS and the whole
+task board is therefore made in a widget. So a `task_db` or `content_db` call is still reachable by
+a **future caller that skips the widget guard**: a new screen, a new handler on an existing screen,
+a CLI path, anything. The per-navigation refresh narrows the window for every existing surface; it
+does not and cannot make the stores refuse. Reversing that design — pushing actor checks down into
+the stores the way `user_db` has them — was considered and deliberately not done, so the guard
+belongs at the call site and a new delete handler has to remember it. `revocation.hpp`'s
+`content_delete_refusal` exists to make remembering it one line, and every existing handler starts
+with that line so a handler missing it reads wrong.
+
+Two smaller residuals worth naming. **Only the delete controls are gated on the refreshed
+capability**, not the Save controls beside them: a demoted coach's already-open editor can still
+save an edit until their next navigation, which the history screen records and can revert — the
+asymmetry is deliberate, and it is scoped to writes that cannot be taken back. And **`handle_path`
+itself has no direct test**: no test target constructs `northtown_app`, so the widget tests
+simulate the refresh the way `test_notification_badge.cpp` already simulates that function's badge
+re-check. Mutating the `refresh_session` call inside `handle_path` alone would not turn `ctest`
+red.
 
 **The screen concentrates minors' photographs on one page, and that is inherent to it.** Every
 image any member has ever attached to any task, live or archived, on a single scrollable screen
