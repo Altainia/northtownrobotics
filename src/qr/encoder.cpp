@@ -1,9 +1,9 @@
 #include "qr/encoder.hpp"
 
 #include <algorithm>
-#include <cassert>
 #include <iterator>
 #include <optional>
+#include <stdexcept>
 
 #include "qr/galois.hpp"
 
@@ -190,9 +190,32 @@ namespace qr
 
 		// This is an invariant of this function, not something a caller can
 		// trigger: the interleave must exactly fill the version's total
-		// codeword count. A mismatch is a bug here, not a too_long refusal.
-		assert(interleaved.size() == static_cast<std::size_t>(s.total_codewords));
+		// codeword count. A mismatch is a bug here, not a too_long refusal
+		// — and it must not compile out under -DNDEBUG (the Dockerfile's
+		// Release build), the only build that reaches production, so this
+		// is a real check rather than assert().
+		if(interleaved.size() != static_cast<std::size_t>(s.total_codewords))
+		{
+			throw std::logic_error{"qr::encode: interleaved codeword count did not match "
+			                        "the version's total — a bug in split_and_interleave "
+			                        "or build_data_codewords, not a caller error"};
+		}
 
 		return symbol_data{*version, std::move(interleaved)};
 	}
+
+	namespace detail
+	{
+		std::vector<std::uint8_t> build_data_codewords_for_testing(const std::string& text, int version)
+		{
+			return build_data_codewords(text, version);
+		}
+
+		int data_codewords_for_testing(int version) { return data_codewords(version); }
+
+		std::vector<std::uint8_t> interleave_for_testing(int version, const std::vector<std::uint8_t>& data)
+		{
+			return split_and_interleave(data, spec_for(version));
+		}
+	} // namespace detail
 } // namespace qr

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <vector>
 
 #include "qr/encoder.hpp"
 
@@ -98,4 +99,83 @@ TEST_CASE("padding alternates the two specified pad bytes")
 	CHECK(encoded->codewords[4] == 0xEC);
 	CHECK(encoded->codewords[5] == 0x11);
 	CHECK(encoded->codewords[6] == 0xEC);
+}
+
+TEST_CASE("the character count is 16 bits from version 10, not 8")
+{
+	// The exact discontinuity the capacity correction exists for: versions
+	// 1-9 use an 8-bit character-count field, version 10 uses 16 bits. A
+	// version-1-9 payload can't tell these apart (both fields are read the
+	// same way up to their own width), so this has to be a version-10 case.
+	//
+	// 213 bytes of 'A' (0x41, high nibble 0100) selects version 10. Mode is
+	// 0100, then the 16-bit count of 213 is 0000000011010101:
+	//   byte0 = mode(0100) + count[0:4](0000)   = 0x40
+	//   byte1 = count[4:12](00001101)           = 0x0D
+	//   byte2 = count[12:16](0101) + 'A' hi nibble(0100) = 0x54
+	// This checks the pre-interleave bit stream directly (not qr::encode's
+	// interleaved output): version 10 has five blocks, so encode()'s own
+	// codewords[1] and [2] are the *second* and *third* blocks' first
+	// codewords, not the header's continuation — see the interleave tests
+	// below for why that distinction matters.
+	const std::string text(213, 'A');
+	const auto         data = qr::detail::build_data_codewords_for_testing(text, 10);
+	REQUIRE(data.size() >= 3);
+	CHECK(data[0] == 0x40);
+	CHECK(data[1] == 0x0D);
+	CHECK(data[2] == 0x54);
+}
+
+TEST_CASE("interleaving pins the real block order for version 9")
+{
+	// Version 9 is 5 blocks in two unequal-sized groups: 3 of 36 data
+	// codewords, then 2 of 37. That unevenness is exactly what a naive
+	// block-concatenation can fake past every other test in this file:
+	// the length test only checks totals, and "hi" (version 1, a single
+	// block) makes interleaving the identity function. Synthetic data
+	// (data[i] == i) makes the block boundaries readable directly in the
+	// assertions instead of requiring the reader to decode a real bit
+	// stream: block offsets are 0, 36, 72, 108, 145.
+	const int                 n = qr::detail::data_codewords_for_testing(9);
+	REQUIRE(n == 182); // 3*36 + 2*37
+	std::vector<std::uint8_t> data(static_cast<std::size_t>(n));
+	for(std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i);
+
+	const auto result = qr::detail::interleave_for_testing(9, data);
+	REQUIRE(result.size() == 292); // 182 data + 5*22 EC
+
+	// idx=0 across all five blocks: each block's first data codeword.
+	const std::vector<std::uint8_t> head(result.begin(), result.begin() + 5);
+	CHECK(head == std::vector<std::uint8_t>{0, 36, 72, 108, 145});
+
+	// idx=35 is the last index the three 36-long group-1 blocks have, so
+	// all five blocks still contribute there; idx=36 only the two 37-long
+	// group-2 blocks do — this is the short-block skip a plain
+	// concatenation has no equivalent of.
+	const std::vector<std::uint8_t> tail(result.begin() + 175, result.begin() + 182);
+	CHECK(tail == std::vector<std::uint8_t>{35, 71, 107, 143, 180, 144, 181});
+}
+
+TEST_CASE("interleaving pins the real block order for version 10")
+{
+	// Version 10 is the version this encoder actually ships up to: 4
+	// blocks of 43 data codewords, then 1 of 44. Same synthetic-data
+	// technique as version 9's case, applied to the version whose
+	// interleave order matters most directly to what gets built.
+	const int                 n = qr::detail::data_codewords_for_testing(10);
+	REQUIRE(n == 216); // 4*43 + 1*44
+	std::vector<std::uint8_t> data(static_cast<std::size_t>(n));
+	for(std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i);
+
+	const auto result = qr::detail::interleave_for_testing(10, data);
+	REQUIRE(result.size() == 346); // 216 data + 5*26 EC
+
+	const std::vector<std::uint8_t> head(result.begin(), result.begin() + 5);
+	CHECK(head == std::vector<std::uint8_t>{0, 43, 86, 129, 172});
+
+	// idx=42 is the last index all five blocks share (the four 43-long
+	// blocks' last, and still within the 44-long fifth block); idx=43 only
+	// the fifth block has.
+	const std::vector<std::uint8_t> tail(result.begin() + 210, result.begin() + 216);
+	CHECK(tail == std::vector<std::uint8_t>{42, 85, 128, 171, 214, 215});
 }
