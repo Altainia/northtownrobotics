@@ -66,6 +66,21 @@ export const coachCredentials = { username: 'e2e-coach', password: 'northtown-fi
 // it is signed in and still gets a 404 from /admin.
 export const mentorCredentials = { username: 'e2e-mentor', password: 'northtown-fixture-two' };
 
+// Role `coach`, provisioned and then DEMOTED mid-session by admin.spec.ts's
+// revocation test. It is a fixture of its own rather than a reuse of
+// e2e-coach for a reason that is not tidiness: the demotion is a permanent
+// write to the shared database, and every other coach fixture in this file is
+// depended on by later tests in its own file and by other spec files running
+// in parallel workers. An account nothing else ever signs in as is the only
+// one that can safely lose its authority.
+//
+// It costs no --create-admin: the accounts panel mints it, from the session
+// admin.spec.ts's fixture group has already saved to coachStateFile.
+export const revokedCoachCredentials = {
+  username: 'e2e-revoked-coach',
+  password: 'northtown-fixture-six',
+};
+
 // Where admin.spec.ts parks the coach's signed-in cookie jar, written once and
 // reused by every test that drives the CMS.
 //

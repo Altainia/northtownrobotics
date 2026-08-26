@@ -8,6 +8,7 @@ import {
   coachCredentials,
   coachStateFile,
   mentorCredentials,
+  revokedCoachCredentials,
 } from '../playwright.config';
 import {
   clickSettled,
@@ -168,15 +169,27 @@ async function saveForm(page: Page, entries: FormEntry[], submitSelector: string
 
 // Every link on the page that points INTO the admin surface.
 //
-// Same-page fragment links are excluded, and that is not a loophole: the skip
-// link renders as "<current URL>#main-content", so on /admin itself its
-// pathname is /admin. It discloses nothing — it is the address the visitor
-// typed, echoed back — and counting it would make this assertion impossible to
-// satisfy without weakening it to something that checks nothing.
+// Two kinds of link are excluded, and neither is a loophole.
+//
+// The skip link, by its class. Wt emits it as a fully resolved absolute URL —
+// measured, not assumed: on /admin the attribute reads
+// "http://localhost:9120/admin#main-content" — and it is built once, when
+// site_shell is constructed. So a session that loads /admin and then navigates
+// INTERNALLY to /admin/pages still carries the /admin one, which is how the
+// revocation test below first failed: the link a demoted coach was reported to
+// have was the address they had typed themselves, echoed back by a control
+// that jumps to a heading. Excluding it by class rather than by resolved
+// pathname is what makes that exclusion independent of where the session has
+// since navigated.
+//
+// Same-page fragment links, by the pathname rule that was already here. Kept
+// for every other anchor: a fragment into the page you are already on
+// discloses nothing.
 async function adminLinkTargets(page: Page): Promise<string[]> {
   return page.locator('a[href]').evaluateAll((nodes) =>
     nodes
       .map((n) => n as HTMLAnchorElement)
+      .filter((a) => !a.classList.contains('skip-link'))
       .filter((a) => !(a.hash !== '' && a.pathname === window.location.pathname))
       .map((a) => a.pathname)
       .filter((pathname) => pathname === '/admin' || pathname.startsWith('/admin/')),
@@ -653,6 +666,159 @@ test.describe('the authorization boundary, with a session', () => {
     }
   });
 
+});
+
+// ── The authorization boundary, part three: revoked while the tab is open ───
+
+// northtown_app::handle_path re-reads the actor's role and capabilities on
+// EVERY internal path change, before try_admin_path and try_tasks_path. This
+// is the test for that ordering, and the ordering is the whole of it:
+// refreshing AFTER dispatch would leave the account's previous authority
+// deciding which screen it gets, and every unit test in the project would
+// still pass — no test target constructs northtown_app, so nothing below the
+// browser can see this.
+//
+// Three properties have to hold together or the test proves nothing:
+//
+//   1. The demotion is real, done by one account to another through the
+//      accounts panel — not a database poke — so the refreshed row is the row
+//      the UI actually wrote.
+//   2. The victim's session is ALREADY LIVE and already holds the admin
+//      surface, so there is a stale `auth::session_data` in memory to catch.
+//   3. The navigation that follows is an INTERNAL PATH CHANGE, not a reload.
+//      This is the load-bearing one. A reload builds a fresh WApplication and
+//      re-reads the session in the constructor, so it would 404 even with the
+//      refresh deleted — the assertion would pass against the bug. The
+//      sentinel on `window` below is what tells the two apart: it survives an
+//      internal navigation and cannot survive a document load.
+//
+// Verified by mutation: moving the `admin::refresh_actor` call in
+// handle_path() to AFTER the try_*_path dispatch turns this test red (the
+// page editor renders under the demoted account's previous authority) and
+// leaves all 1094 unit tests green.
+test.describe('the authorization boundary, revoked mid-session', () => {
+  test.describe.configure({ mode: 'default', retries: 0 });
+
+  // retries: 0 is not inherited decoration here, it is required: this test
+  // mints an account through a single-use claim link and then permanently
+  // demotes it, so a second attempt would find the username taken.
+  test('a coach demoted mid-session gets the 404 on the next internal navigation', async ({
+    browser,
+  }) => {
+    // ── The demoting coach: e2e-coach, from the state the fixture group saved.
+    const { context: demoter, page: demoterPage } = await coachBrowser(browser);
+    const victim = revokedCoachCredentials;
+
+    // ── Mint the victim, with role Coach, through the accounts panel.
+    //
+    // A fresh load first, and the role in the SAME submitForm group as the
+    // text fields, for the reasons the fixture group above records at length.
+    // The role matters more here than anywhere else in this file: an account
+    // silently created with the DEFAULT role would 404 out of /admin from the
+    // very first navigation, and this test would then pass without ever
+    // demoting anybody.
+    await gotoSettled(demoterPage, '/members');
+    await expect(demoterPage.locator('.user-admin')).toBeVisible();
+    await expect(demoterPage.locator('.claim-link')).toHaveCount(0);
+    await submitForm(
+      demoterPage,
+      [
+        ['#new-user-username', victim.username],
+        ['#new-user-display-name', victim.username],
+        ['#new-user-role', { option: 'Coach' }],
+      ],
+      '.create-user-submit',
+    );
+    await expect(demoterPage.locator('#user-admin-summary')).toContainText(
+      `Account created for '${victim.username}'`,
+    );
+    const claimPath =
+      ((await demoterPage.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+    expect(claimPath, `no claim link shown for ${victim.username}`).toMatch(CLAIM_LINK);
+
+    // ── The victim claims, signs in, and opens the admin surface for real.
+    const victimContext = await browser.newContext();
+    const victimPage = await victimContext.newPage();
+    await claimAccount(victimPage, claimPath, victim.password);
+    await signIn(victimPage, victim);
+
+    await gotoSettled(victimPage, '/admin');
+    // Not merely "not a 404": this is the state the demotion has to take
+    // away, so it is asserted positively. If the dashboard were never
+    // reached, the 404 below would be measuring nothing.
+    await expect(victimPage).toHaveTitle('Site administration | Northtown Robotics');
+    const adminNav = victimPage.locator('nav[aria-label="Admin sections"]');
+    await expect(adminNav).toBeVisible();
+    const pagesLink = adminNav.locator('a[href="/admin/pages"]');
+    await expect(pagesLink).toHaveCount(1);
+
+    // The sentinel. Property 3 above: this global belongs to THIS document,
+    // and a full page load replaces the document and takes it with it.
+    await victimPage.evaluate(() => {
+      (window as unknown as { __sessionSentinel?: string }).__sessionSentinel = 'live';
+    });
+
+    // ── The demotion, through the ids every row of the accounts panel gives.
+    //
+    // The row is found by the aria-label the panel puts on the select (the
+    // rows carry no other stable per-account hook), and the numeric id is
+    // then read back off it so the two controls this drives are the
+    // documented `role-select-<user_id>` / `apply-role-<user_id>` pair.
+    await gotoSettled(demoterPage, '/members');
+    const roleSelect = demoterPage.locator(`select[aria-label="Role for ${victim.username}"]`);
+    await expect(roleSelect).toBeVisible();
+    const selectId = (await roleSelect.getAttribute('id')) ?? '';
+    expect(selectId, 'the role select must carry its account id').toMatch(/^role-select-\d+$/);
+    const userId = selectId.slice('role-select-'.length);
+
+    // Mentor, not Parent: mentor keeps use_task_board, so what this removes
+    // is administer_site alone rather than every capability at once. A victim
+    // stripped of everything could 404 for a reason that has nothing to do
+    // with the admin gate.
+    await submitForm(
+      demoterPage,
+      [[`#role-select-${userId}`, { option: 'Mentor' }]],
+      `#apply-role-${userId}`,
+    );
+    await expect(demoterPage.locator('#user-admin-summary')).toContainText(
+      `Changed the role for '${victim.username}' to Mentor.`,
+    );
+
+    // ── The navigation under test: a click on a link already on the victim's
+    // screen. No reload, no goto, nothing that could rebuild the session.
+    await clickSettled(victimPage, pagesLink);
+    await victimPage.waitForURL(/\/admin\/pages(\?|$)/);
+    await waitForDomQuiet(victimPage);
+
+    // The navigation really was internal. Asserted BEFORE the 404, because a
+    // 404 reached by a full document load would be the reload-is-new-session
+    // rule passing for this test and telling us nothing about handle_path.
+    const sentinel = await victimPage.evaluate(
+      () => (window as unknown as { __sessionSentinel?: string }).__sessionSentinel,
+    );
+    expect(sentinel, 'the navigation must be an internal path change, not a page load').toBe(
+      'live',
+    );
+
+    // And the demoted coach gets the site's ordinary 404 — the same
+    // indistinguishable answer a stranger gets, not a 403 and not a prompt.
+    await expect(victimPage.locator('main h1')).toContainText('Page not found');
+    await expect(victimPage.locator('nav[aria-label="Admin sections"]')).toHaveCount(0);
+    expect(await adminLinkTargets(victimPage)).toEqual([]);
+    const body = (await victimPage.locator('body').textContent()) ?? '';
+    expect(body).not.toMatch(/Site administration|not authorised|not authorized|forbidden/i);
+
+    // Still signed in. What was revoked is the capability, not the session —
+    // and without this the test would also pass if the refresh had signed the
+    // account out, which is a different behaviour with a different meaning
+    // (that one is reserved for an account that no longer exists).
+    await gotoSettled(victimPage, '/members');
+    await expect(victimPage.locator('.account-panel')).toBeVisible();
+    await expect(victimPage.locator('.user-admin')).toHaveCount(0);
+
+    await victimContext.close();
+    await demoter.close();
+  });
 });
 
 // ── The editing cycle ───────────────────────────────────────────────────────
