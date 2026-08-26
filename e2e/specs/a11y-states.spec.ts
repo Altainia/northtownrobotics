@@ -71,7 +71,7 @@ interface PageState {
   /** Put the page into the state. Must leave the state's controls on screen. */
   reach: (page: Page) => Promise<void>;
   /**
-   * Selectors that must exist before scanning. Attribute selectors are
+   * Selectors that must be VISIBLE before scanning. Attribute selectors are
    * welcome and encouraged — `svg[role="img"]`, `[aria-describedby="..."]`,
    * `label[for="..."]` — because the association is usually the thing worth
    * pinning, and a scan alone cannot tell "correct" from "absent".
@@ -415,11 +415,23 @@ test.describe('accessibility, by page state', () => {
 
       await state.reach(page);
 
+      // toBeVisible(), NOT .not.toHaveCount(0) — and the difference is the
+      // whole point of this loop rather than a nicety. The notification
+      // panel's rows exist inside the CLOSED panel too: they are built in the
+      // constructor and merely hidden, so an existence check would pass over a
+      // display:none subtree, which is precisely the failure these assertions
+      // exist to prevent. That state is saved today by its own reach()
+      // asserting the panel visible, but a future entry copied from this
+      // pattern would get no protection at all.
+      //
+      // Consequence for anyone adding a state: `present[]` must name elements
+      // that are genuinely on screen in it. A control that is deliberately
+      // present-but-hidden belongs in reach()'s own assertions, not here.
       for (const selector of state.present) {
         await expect(
-          page.locator(selector),
-          `${state.name}: ${selector} is not on the page, so scanning it proves nothing`,
-        ).not.toHaveCount(0);
+          page.locator(selector).first(),
+          `${state.name}: ${selector} is not visible, so scanning it proves nothing`,
+        ).toBeVisible();
       }
 
       await scanPage(page, state.name);

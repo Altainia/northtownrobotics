@@ -431,42 +431,26 @@ test.describe('member accounts', () => {
     await expect(page.locator('#notification-toggle')).toBeHidden();
   });
 
-  // A REAL DEFECT, found by turning mail on for the suite — not a flaky test
-  // and not a fixture problem. Read the companion test below before touching
-  // either of them; it is the evidence for this one's diagnosis.
+  // WHY THIS TEST NEEDS TWO OF THEM NOW, and why the second one is not a
+  // duplicate: this one signs in with the password-reset form's username
+  // field left EMPTY, and that empty field is on the same HTML form.
   //
-  // Wt's progressive-bootstrap fallback wraps the ENTIRE page body in one
-  // <form id="Wt-form">, so every control on the page belongs to a single HTML
-  // form no matter how many logical forms the page renders. add_form_field()
+  // Wt's progressive-bootstrap fallback wraps the entire page body in one
+  // <form id="Wt-form">, so every control on the page belongs to a single
+  // HTML form however many logical forms are rendered, and add_form_field()
   // puts a real `required` attribute on each required control. With scripting
-  // ON that is harmless: Wt intercepts the click and never performs a native
-  // submit, so the browser's constraint validation never runs. With scripting
-  // OFF the click IS a native submit — and the browser refuses it while ANY
-  // required control in the form is empty, including one belonging to a
-  // different logical form entirely.
+  // ON that is invisible: Wt intercepts the click and never natively submits,
+  // so constraint validation never runs. With scripting OFF the click IS a
+  // native submit, and the browser refuses it while ANY required control in
+  // the form is empty — including one belonging to a different logical form.
   //
-  // So on a mail-configured site the signed-out /members page has two required
-  // groups in one HTML form (sign-in's username and password;
-  // build_reset_form's username) and a no-JS visitor can submit NEITHER of
-  // them: "Sign in" is blocked by the empty reset field, and "Email me a link"
-  // is blocked by the empty sign-in fields. Chrome silently focuses the
-  // offending control; nothing reaches the server at all, which is why the
-  // failure looks like "the click did nothing".
-  //
-  // This became reachable the moment playwright.config.ts started setting
-  // NORTHTOWN_SMTP_HOST. Production runs mail-unconfigured today, so it is not
-  // a live defect on the deployed site — it is what the deployed site does the
-  // day somebody configures SMTP. See docs/known-issues.md.
-  //
-  // test.fail(), following tasks.spec.ts's own precedent for a genuine finding
-  // this task's scope does not extend to fixing: the assertion below is
-  // unchanged, still runs, and still fails for the real reason — and the day
-  // the defect is fixed test.fail() itself errors, so this cannot rot into a
-  // silently-skipped test. What it buys is retries: an ordinary failing test
-  // here is "unexpected" and gets retried in a fresh worker, which re-runs
-  // this serial group from the top against an already-spent claim link.
+  // Measured, not theorised: once the suite began running mail-configured,
+  // this test failed, and the identical submission with the UNRELATED reset
+  // username also filled succeeded. members_section.cpp now sets
+  // `formnovalidate` on both submit buttons, which is what makes this pass.
+  // Leaving the reset field empty here is therefore the regression pin: strip
+  // either attribute and this goes red again.
   test('sign-in works with JavaScript disabled', async ({ browser }) => {
-    test.fail();
     // Progressive bootstrap means the first response is plain server-side
     // HTML. A gate that only works after the JS upgrade would lock out anyone
     // on a school-managed browser with scripting restricted.
@@ -478,6 +462,7 @@ test.describe('member accounts', () => {
     const page = await context.newPage();
 
     await gotoSettled(page, '/members');
+    // #reset-username is deliberately NOT filled — see the comment above.
     await submitForm(
       page,
       [
@@ -491,42 +476,41 @@ test.describe('member accounts', () => {
     await context.close();
   });
 
-  // THE DIAGNOSIS, pinned rather than asserted in a comment.
+  // The other half of the same pair, and the other direction of the same
+  // defect: with scripting off, pressing "Email me a link" used to be refused
+  // by the browser over the empty SIGN-IN fields, which have nothing to do
+  // with requesting a reset. This pins the reset button's own
+  // `formnovalidate`; the test above pins the sign-in button's, and neither
+  // covers the other.
   //
-  // Identical to the test above in every respect but one: it also fills the
-  // password-reset form's username, which has nothing to do with signing in
-  // and is never sent anywhere by this submission. That one extra keystroke
-  // is the difference between a sign-in that reaches the server and one the
-  // browser refuses to send — which is what makes "an unrelated empty
-  // required control blocks the submit" a measurement rather than a theory.
+  // It asserts the answer, not a redirect: request_reset() gives the same
+  // sentence for every outcome by design, so a real account and a nonexistent
+  // one are indistinguishable here — which is the anti-enumeration property,
+  // asserted in test_members_section.cpp and merely relied on here. A
+  // deliberately nonexistent username, so this spends no real account's
+  // per-username budget.
   //
-  // It also means the no-JS sign-in PATH itself is still covered: the server
-  // side of this flow is exercised here, so the test above failing does not
-  // leave progressive-bootstrap sign-in unproven.
-  //
-  // When the defect above is fixed, this test keeps passing and stops being
-  // interesting; delete it then, together with test.fail() above.
-  test('...and is blocked only by the reset form sharing one HTML form with it', async ({
-    browser,
-  }) => {
+  // KEYBOARD, NOT MOUSE, IS STILL BROKEN HERE, and no assertion below covers
+  // it: with scripting off, Enter inside #reset-username triggers implicit
+  // submission through the form's DEFAULT button — the first submit in tree
+  // order, which is "Sign in" — so it lands as a sign-in attempt with empty
+  // credentials rather than as a reset request. Left as-is: reordering the
+  // buttons to fix it would demote sign-in, the primary action. See
+  // docs/known-issues.md.
+  test('requesting a password reset works with JavaScript disabled', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
     markUnscripted(context);
     const page = await context.newPage();
 
     await gotoSettled(page, '/members');
-    // Both required groups filled, so the browser's constraint validation has
-    // nothing left to object to and the native submit actually goes.
-    await submitForm(
-      page,
-      [
-        ['#signin-username', adminCredentials.username],
-        ['#signin-password', adminCredentials.password],
-        ['#reset-username', 'not-sent-anywhere-by-this-submission'],
-      ],
-      '.button-primary',
-    );
+    // Only the reset form is filled; both sign-in fields stay empty, which is
+    // exactly what the browser used to refuse to submit over.
+    await submitForm(page, [['#reset-username', 'no-such-account-at-all']], '#reset-request');
 
-    await expect(page.locator('.account-panel')).toBeVisible();
+    await expect(page.locator('#reset-summary')).toContainText('a link is on its way');
+    // Still signed out: this submission is a reset request, not a sign-in
+    // attempt that happened to reach the server with blank credentials.
+    await expect(page.locator('.account-panel')).toHaveCount(0);
     await context.close();
   });
 });

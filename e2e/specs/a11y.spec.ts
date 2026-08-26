@@ -45,6 +45,26 @@ for (const route of publishedRoutes) {
   test(`${route.path} has no accessibility violations`, async ({ page }) => {
     await page.goto(route.path);
 
+    // The floor, for EVERY route: the page this scan is about actually
+    // rendered. Without it a route whose fixtures silently failed to
+    // provision — or which quietly started 404ing — scans a page that is not
+    // the one under test and reports the same green, which is the failure
+    // mode this whole file exists to warn about.
+    //
+    // Be precise about what this does and does not prove. It proves the route
+    // resolved and rendered its own page. It does NOT prove the page has
+    // CONTENT: /schedule and /alumni render their heading whether or not
+    // global-setup provisioned a single event or alumnus, so an empty tier-2
+    // renderer still passes here. Populated scans of those renderers are what
+    // admin.spec.ts and tasks.spec.ts do for the admin and task surfaces;
+    // the public tier-2 routes are still scanned as global-setup leaves them.
+    if (route.heading !== null) {
+      await expect(
+        page.locator('main h1'),
+        `${route.path}: this is not the page under test, so scanning it proves nothing`,
+      ).toHaveText(route.heading);
+    }
+
     for (const selector of requiredControls[route.path] ?? []) {
       await expect(
         page.locator(selector),

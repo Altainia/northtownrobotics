@@ -194,6 +194,33 @@ void members_section::build_signin_form()
 
 	auto* const submit = form->addNew<Wt::WPushButton>("Sign in");
 	submit->setStyleClass("button button-primary");
+	// formnovalidate, and it is load-bearing on exactly one path.
+	//
+	// Wt's progressive-bootstrap fallback wraps the ENTIRE page body in one
+	// <form id="Wt-form">, so every control on this page belongs to a single
+	// HTML form however many logical forms are rendered. add_form_field()
+	// puts a real `required` attribute on each required control. With
+	// scripting ON that costs nothing: Wt intercepts the click and never
+	// performs a native submit, so the browser's constraint validation never
+	// runs at all. With scripting OFF the click IS a native submit — and the
+	// browser refuses it while ANY required control in the form is empty,
+	// including one belonging to a different logical form entirely.
+	//
+	// Once mail is configured, build_reset_form() below adds a second
+	// required username to this same page. Without this attribute a no-JS
+	// visitor could then submit NEITHER form: Sign in blocked by the empty
+	// reset field, "Email me a link" blocked by the empty sign-in fields,
+	// with Chrome silently focusing the offending control and nothing
+	// reaching the server. That defeats the documented reason the no-JS path
+	// exists (README: "a school-managed browser with scripting restricted").
+	//
+	// Nothing is lost by skipping validation for this submission: the handler
+	// below fails fast on an empty username or password before consulting
+	// either limiter, so a blank submit is refused server-side and costs
+	// nobody their remaining attempts. `required` STAYS on the fields — it is
+	// what conveys required-ness to assistive technology, and this attribute
+	// does not remove it.
+	submit->setAttributeValue("formnovalidate", "formnovalidate");
 
 	// Named, so the button and both fields' Enter key run the SAME handler
 	// rather than two copies free to drift apart.
@@ -320,6 +347,13 @@ void members_section::build_reset_form()
 	auto* const submit = form->addNew<Wt::WPushButton>("Email me a link");
 	submit->setId("reset-request");
 	submit->setStyleClass("button");
+	// The other half of the pair — see build_signin_form's own comment above
+	// for the mechanism. Without this, a no-JS visitor pressing this button
+	// is refused by the browser over the empty sign-in fields, which have
+	// nothing to do with requesting a reset. The handler below already
+	// answers a blank username with the same sentence as every other outcome,
+	// so skipping client-side validation changes no observable behaviour.
+	submit->setAttributeValue("formnovalidate", "formnovalidate");
 
 	// Named, so the button and the field's Enter key run the SAME handler
 	// rather than two copies free to drift apart — build_signin_form's own
