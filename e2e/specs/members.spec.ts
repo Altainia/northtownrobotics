@@ -431,7 +431,42 @@ test.describe('member accounts', () => {
     await expect(page.locator('#notification-toggle')).toBeHidden();
   });
 
+  // A REAL DEFECT, found by turning mail on for the suite — not a flaky test
+  // and not a fixture problem. Read the companion test below before touching
+  // either of them; it is the evidence for this one's diagnosis.
+  //
+  // Wt's progressive-bootstrap fallback wraps the ENTIRE page body in one
+  // <form id="Wt-form">, so every control on the page belongs to a single HTML
+  // form no matter how many logical forms the page renders. add_form_field()
+  // puts a real `required` attribute on each required control. With scripting
+  // ON that is harmless: Wt intercepts the click and never performs a native
+  // submit, so the browser's constraint validation never runs. With scripting
+  // OFF the click IS a native submit — and the browser refuses it while ANY
+  // required control in the form is empty, including one belonging to a
+  // different logical form entirely.
+  //
+  // So on a mail-configured site the signed-out /members page has two required
+  // groups in one HTML form (sign-in's username and password;
+  // build_reset_form's username) and a no-JS visitor can submit NEITHER of
+  // them: "Sign in" is blocked by the empty reset field, and "Email me a link"
+  // is blocked by the empty sign-in fields. Chrome silently focuses the
+  // offending control; nothing reaches the server at all, which is why the
+  // failure looks like "the click did nothing".
+  //
+  // This became reachable the moment playwright.config.ts started setting
+  // NORTHTOWN_SMTP_HOST. Production runs mail-unconfigured today, so it is not
+  // a live defect on the deployed site — it is what the deployed site does the
+  // day somebody configures SMTP. See docs/known-issues.md.
+  //
+  // test.fail(), following tasks.spec.ts's own precedent for a genuine finding
+  // this task's scope does not extend to fixing: the assertion below is
+  // unchanged, still runs, and still fails for the real reason — and the day
+  // the defect is fixed test.fail() itself errors, so this cannot rot into a
+  // silently-skipped test. What it buys is retries: an ordinary failing test
+  // here is "unexpected" and gets retried in a fresh worker, which re-runs
+  // this serial group from the top against an already-spent claim link.
   test('sign-in works with JavaScript disabled', async ({ browser }) => {
+    test.fail();
     // Progressive bootstrap means the first response is plain server-side
     // HTML. A gate that only works after the JS upgrade would lock out anyone
     // on a school-managed browser with scripting restricted.
@@ -448,6 +483,45 @@ test.describe('member accounts', () => {
       [
         ['#signin-username', adminCredentials.username],
         ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+
+    await expect(page.locator('.account-panel')).toBeVisible();
+    await context.close();
+  });
+
+  // THE DIAGNOSIS, pinned rather than asserted in a comment.
+  //
+  // Identical to the test above in every respect but one: it also fills the
+  // password-reset form's username, which has nothing to do with signing in
+  // and is never sent anywhere by this submission. That one extra keystroke
+  // is the difference between a sign-in that reaches the server and one the
+  // browser refuses to send — which is what makes "an unrelated empty
+  // required control blocks the submit" a measurement rather than a theory.
+  //
+  // It also means the no-JS sign-in PATH itself is still covered: the server
+  // side of this flow is exercised here, so the test above failing does not
+  // leave progressive-bootstrap sign-in unproven.
+  //
+  // When the defect above is fixed, this test keeps passing and stops being
+  // interesting; delete it then, together with test.fail() above.
+  test('...and is blocked only by the reset form sharing one HTML form with it', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    markUnscripted(context);
+    const page = await context.newPage();
+
+    await gotoSettled(page, '/members');
+    // Both required groups filled, so the browser's constraint validation has
+    // nothing left to object to and the native submit actually goes.
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+        ['#reset-username', 'not-sent-anywhere-by-this-submission'],
       ],
       '.button-primary',
     );

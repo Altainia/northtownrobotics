@@ -1,24 +1,58 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { publishedRoutes } from '../routes';
+import { scanPage } from '../axe-scan';
+
+// THE ROUTE SWEEP: every published path, loaded and scanned.
+//
+// Its companion is a11y-states.spec.ts, which sweeps named page STATES rather
+// than paths. Read that file's header for why one sweep was never enough and
+// for which of the two a new control belongs in.
+
+// Controls that render on a route this sweep DOES visit, but only under some
+// configuration — and which the sweep therefore scanned for years without ever
+// seeing.
+//
+// Axe reports nothing whatever about an element that is not on the page, so
+// "no violations" over a page missing the control and "no violations" over the
+// control itself are the same green. docs/known-issues.md records five
+// controls that passed through this sweep unseen for exactly that reason.
+// These assertions are what make a green scan of /members mean something: when
+// the control is absent the test says so, instead of passing.
+//
+// The entries below exist only because playwright.config.ts's webServer sets
+// NORTHTOWN_SMTP_HOST — build_reset_form() returns immediately when
+// mail::config::configured() is false. Remove that env key and these fail
+// loudly, which is the entire point: the arrangement they replace failed
+// silently.
+//
+// SIGNED-IN controls do not belong here — this loop signs nobody in. The task
+// digest's time select and the account email panel are in a11y-states.spec.ts.
+const requiredControls: Record<string, string[]> = {
+  '/members': [
+    // build_reset_form(), src/widgets/members_section.cpp. The form, the
+    // field, its <label for> (setBuddy's output — an unlabelled input is
+    // precisely the violation this scan exists to be able to catch), and the
+    // submit button.
+    '.reset-form',
+    '#reset-username',
+    'label[for="reset-username"]',
+    '#reset-request',
+  ],
+};
 
 for (const route of publishedRoutes) {
   test(`${route.path} has no accessibility violations`, async ({ page }) => {
     await page.goto(route.path);
 
-    const results = await new AxeBuilder({ page }).analyze();
-
-    // Print the detail rather than only a count, so a failure is actionable.
-    if (results.violations.length > 0) {
-      console.error(
-        `${route.path}:\n` +
-          results.violations
-            .map((v) => `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`)
-            .join('\n'),
-      );
+    for (const selector of requiredControls[route.path] ?? []) {
+      await expect(
+        page.locator(selector),
+        `${route.path}: ${selector} is not on the page, so scanning it proves nothing`,
+      ).toHaveCount(1);
     }
 
-    expect(results.violations).toEqual([]);
+    await scanPage(page, route.path);
   });
 }
 

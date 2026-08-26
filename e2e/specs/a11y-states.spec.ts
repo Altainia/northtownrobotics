@@ -1,0 +1,437 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import {
+  a11yAdminClaimLinkFile,
+  a11yAdminCredentials,
+  a11yCoachCredentials,
+  a11yCoachStateFile,
+} from '../playwright.config';
+import { scanPage } from '../axe-scan';
+import { claimAccount } from '../claim-flow';
+import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+
+// THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
+// answer to a gap that shipped five times.
+//
+// a11y.spec.ts scans PATHS: goto, analyze, once per published route. Five
+// separate controls have now been missed identically by that shape, every one
+// of them caught by a human reviewer and never by the gate. All five are
+// written up in docs/known-issues.md; the shape they share is one sentence:
+//
+//   a control that renders on a route the sweep DOES visit, in a state the
+//   sweep never puts the page into.
+//
+// Axe reports nothing whatever about an element that is not on the page. A
+// green scan of /members with the reset form unrendered and a green scan of
+// the reset form itself are the same green, and nothing in the output tells
+// them apart. Two of the five were hidden by CONFIGURATION (mail unconfigured,
+// now fixed for the whole suite by playwright.config.ts's webServer `env`);
+// three were hidden by STATE — a button nobody pressed.
+//
+// So this file sweeps named STATES. Each entry says which session it needs,
+// how to reach the state, and what must be ON SCREEN before the scan is
+// allowed to mean anything. The presence assertions are not decoration and not
+// redundant with the scan: without them a setup that silently failed to reach
+// the state would report exactly the same green as one that reached it.
+//
+// ── ADDING A STATE ──────────────────────────────────────────────────────
+//
+// Add an entry to `states` below. That is the whole procedure. If you have
+// built a control that only appears after a click, a toggle, a mint, an
+// upload, or a configuration flag, it belongs here — not in a spec file of its
+// own, and NOT covered by the fact that the route it lives on is already in
+// the route sweep, because that is precisely the reasoning that failed five
+// times.
+//
+// Every click goes through clickSettled. Wt rebuilds the DOM in pieces at
+// moments the test does not control and a click issued into a half-applied
+// rebuild is lost rather than rejected — see wt-helpers.ts's header — and this
+// file runs with retries: 0, so a lost click is a hard failure, not a retry.
+
+const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
+
+// The board card this file creates, opens, and comments on, and the two
+// comments on it. The admin's is what makes the coach's notification panel
+// non-empty: unread_for excludes a viewer's own actions, so a thread the coach
+// alone wrote would leave that panel showing its empty-state sentence.
+const FIXTURE_TASK = 'A11y state fixture';
+const COACH_COMMENT = 'Checked the mount points.';
+const ADMIN_COMMENT = 'Looks right to me.';
+
+// Which signed-in session a state needs. 'signed out' is a state in its own
+// right here, not the absence of one: the reset form renders ONLY when nobody
+// is signed in, so it is unreachable from any of the sessions below.
+type Session = 'signed out' | 'coach';
+
+interface PageState {
+  /** Appears in the test name and in a failing scan's console line. */
+  name: string;
+  session: Session;
+  /** Put the page into the state. Must leave the state's controls on screen. */
+  reach: (page: Page) => Promise<void>;
+  /**
+   * Selectors that must exist before scanning. Attribute selectors are
+   * welcome and encouraged — `svg[role="img"]`, `[aria-describedby="..."]`,
+   * `label[for="..."]` — because the association is usually the thing worth
+   * pinning, and a scan alone cannot tell "correct" from "absent".
+   */
+  present: string[];
+}
+
+const states: PageState[] = [
+  {
+    // BLIND SPOT 1 of the five. members_section.cpp's build_reset_form()
+    // returns immediately when mail::config::configured() is false, and until
+    // playwright.config.ts gained its webServer `env` key the whole suite ran
+    // with no NORTHTOWN_SMTP_HOST — so no spec in this repository had ever
+    // rendered this form. Its markup was checked by hand, once.
+    name: '/members signed out, with the password-reset form rendered',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+    },
+    present: [
+      '.reset-form',
+      '#reset-username',
+      // setBuddy()'s output. An input with no associated label is exactly the
+      // violation this state exists to be able to catch.
+      'label[for="reset-username"]',
+      '#reset-request',
+      // The signed-out page really is signed out: the reset form does not
+      // render for a member who is already in.
+      '#signin-username',
+    ],
+  },
+  {
+    // BLIND SPOT 2 of the five: the task digest's time select, gated on the
+    // same m_mail.configured() — plus the account email panel, which shares
+    // the gate and had never been scanned either. Both are SIGNED-IN, so no
+    // amount of route sweeping reaches them: a11y.spec.ts signs nobody in.
+    name: '/members signed in, with the digest select and the email panel rendered',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.account-panel')).toBeVisible();
+    },
+    present: [
+      // build_task_preferences()'s select and its <label for> ...
+      '#task-pref-digest-at',
+      'label[for="task-pref-digest-at"]',
+      // ...and the note tied to it by aria-describedby rather than merely
+      // sitting near it. This fixture account has no verified address, which
+      // is the branch that renders the note.
+      '#task-pref-digest-note',
+      '#task-pref-digest-at[aria-describedby="task-pref-digest-note"]',
+      // build_email_panel(), whole.
+      '.account-email',
+      '#email-address',
+      'label[for="email-address"]',
+      '#email-save',
+    ],
+  },
+  {
+    // BLIND SPOT 3 of the five, and the first hidden by state rather than by
+    // configuration: the claim link and its QR exist only after somebody
+    // presses "New claim link". Every scan of the accounts panel ran with
+    // m_last_claim_path empty.
+    //
+    // Minted on the coach's OWN row, named explicitly rather than taken with
+    // .first(): re-issuing replaces any live link for the account it names,
+    // spec files run in parallel workers against one shared server, and other
+    // files hold single-use links of their own. This row's link was spent by
+    // this file's own fixture, so re-minting it costs nothing anyone else is
+    // holding.
+    name: '/members signed in as a coach, with a claim link minted and its QR on screen',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await clickSettled(
+        page,
+        page
+          .locator('.user-row', { hasText: a11yCoachCredentials.username })
+          .locator('.new-claim-link'),
+      );
+      await expect(page.locator('.claim-link')).toBeVisible();
+    },
+    present: [
+      '.claim-link',
+      // role and accessible name asserted as selectors, so "the QR rendered
+      // but unnamed" fails here rather than passing the scan silently.
+      '#claim-qr svg[role="img"]',
+      '#claim-qr svg[aria-label="QR code for this claim link"]',
+    ],
+  },
+  {
+    // A task editor, open on a populated task. Reached by clicking a card, the
+    // way a member reaches it. The editor carries controls the board does not
+    // — the watch toggle, the archive toggle, and the archive-reason textarea
+    // whose accessible name comes from aria-label with its explanation tied on
+    // by aria-describedby, none of which exist anywhere else in the app.
+    name: 'the task board with a task editor open',
+    session: 'coach',
+    // Reached by a DIRECT LOAD, never by clicking the card.
+    //
+    // Measured, not preferred: reaching this editor by an internal-path click
+    // and then scanning reports a FALSE `region` violation on the site-wide
+    // skip-link — "Some page content is not contained by landmarks", against
+    // the identical skip-link, in the identical off-screen state, that passes
+    // on every other page in this suite. It was the first result this state
+    // produced, and it is the same false positive tasks.spec.ts's own comment
+    // records having compared both ways back to back. A genuine gotoSettled()
+    // does not produce it.
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await expect(page.locator('.task-editor')).toBeVisible();
+    },
+    present: [
+      '.task-editor',
+      '#save-task',
+      '#watch-toggle',
+      '#archive-toggle',
+      '#archive-reason[aria-label="Reason for archiving"]',
+      '#archive-reason[aria-describedby="archive-reason-help"]',
+      '#archive-reason-help',
+      'label[for="task-editor-start-date"]',
+      '#task-editor-start-date[aria-describedby="task-editor-start-date-help task-editor-start-date-error"]',
+    ],
+  },
+  {
+    // A comment thread with its EDIT form open.
+    //
+    // Worth stating plainly, because the brief for this work asked for the
+    // thread's "delete-confirm step": comment_thread.cpp HAS NO CONFIRM STEP.
+    // Delete is wired straight to perform_delete() — there is no warning box,
+    // no reason field and no second button to scan. The confirm-box shape that
+    // does exist is the attachment takedown on /admin/media/tasks, which
+    // admin.spec.ts already scans in both its states (blind spot 5 of the
+    // five). What the thread does have that no scan had ever reached is the
+    // edit form: a textarea, its own <label for>, and two more buttons, none
+    // of which exist until somebody presses Edit.
+    name: 'a comment thread with its edit form open',
+    session: 'coach',
+    reach: async (page) => {
+      // A direct load, for the reason the task-editor state above gives.
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await expect(page.locator('.comment-thread li')).not.toHaveCount(0);
+      // button[...], not [id^=...]: add_form_field gives the edit textarea a
+      // sibling error <div> whose id is the textarea's own plus "-error", so
+      // the bare prefix matches two elements once the form is open.
+      await clickSettled(page, page.locator('button[id^="comment-edit-"]').first());
+      await expect(page.locator('textarea[id^="comment-edit-input-"]')).toBeVisible();
+    },
+    present: [
+      'textarea[id^="comment-edit-input-"]',
+      // add_form_field's <label for> on the edit textarea.
+      'label[for^="comment-edit-input-"]',
+      'button[id^="comment-save-"]',
+      'button[id^="comment-cancel-"]',
+    ],
+  },
+  {
+    // The notification badge's dropdown, open and POPULATED.
+    //
+    // Not one of the five recorded blind spots — a sixth of the same shape,
+    // found while building this registry. The panel is built hidden in
+    // notification_badge's constructor and shown by a click, so every axe scan
+    // in this suite has run against a display:none subtree; and it renders a
+    // <ul> of <li> rows with an anchor and a detail line per row, none of
+    // which a closed panel contains at all. It appears in the header of EVERY
+    // page for every signed-in member with use_task_board, which is what makes
+    // it worth its own entry.
+    //
+    // Populated, never empty: the fixture below has the bootstrap admin
+    // comment on a task the coach created (and therefore auto-watches), so
+    // this coach has a genuine unread row. An empty panel renders one
+    // sentence and no list, which passes axe trivially — the same trap this
+    // project has now recorded learning three times.
+    name: 'the notification badge panel, open and populated',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('#notification-toggle')).toBeVisible();
+      await clickSettled(page, '#notification-toggle');
+      await expect(page.locator('#notification-panel')).toBeVisible();
+    },
+    present: [
+      '#notification-toggle[aria-expanded="true"]',
+      '#notification-panel',
+      '#notification-panel ul li a',
+    ],
+  },
+];
+
+function readBootstrapClaimPath(): string {
+  const output = readFileSync(a11yAdminClaimLinkFile, 'utf8');
+  const match = output.match(CLAIM_LINK);
+  if (!match) {
+    throw new Error(`e2e: no claim link in --create-admin output:\n${output}`);
+  }
+  return match[0];
+}
+
+async function signIn(page: Page, who: { username: string; password: string }) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    '.button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+// The fixture task's own path, read off the board rather than carried in a
+// module-level variable.
+//
+// Not a stylistic preference. Playwright discards the worker after ANY failure
+// and runs the remaining tests in a fresh one, which re-imports this module —
+// so a path stashed by the fixture test above is an empty string for every
+// test that runs after the first failure, and each of them then fails on a
+// cause that has nothing to do with the one that started it. The board knows
+// the path; ask it.
+async function fixtureTaskPath(page: Page): Promise<string> {
+  await gotoSettled(page, '/tasks');
+  // A real <a> with an internal-path href (board_view.cpp's build_card), so
+  // the path is readable without clicking anything. .first() because a
+  // worker restart can re-run a fixture and leave two cards with this title.
+  const card = page.locator('.board-card', { hasText: FIXTURE_TASK }).locator('.card-title').first();
+  await expect(card).toBeVisible();
+  const href = await card.getAttribute('href');
+  expect(href, `no href on the ${FIXTURE_TASK} card`).toBeTruthy();
+  return new URL(href!, page.url()).pathname;
+}
+
+// ── The fixtures ─────────────────────────────────────────────────────────
+//
+// Its own bootstrap administrator and its own single-use claim link, for the
+// reason playwright.config.ts spells out at a11yAdminCredentials: spec files
+// run in separate worker processes against ONE shared server with no ordering
+// between them, so reaching for another file's account or its saved storage
+// state is a race that fails whichever way it falls.
+//
+// serial + retries: 0. A claim link works exactly once, so a retry would
+// re-run the claim against an already-spent link and fail on a cause that has
+// nothing to do with the failure that triggered it.
+test.describe('a11y state fixtures', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+
+  test('provisions a coach, a task, and an unread notification', async ({ page, context }) => {
+    // A claim, an account create, a second claim, two sign-ins, a task and two
+    // comments. The suite's 30s default was budgeted for "load a page, assert
+    // an h1".
+    test.setTimeout(120_000);
+
+    await claimAccount(page, readBootstrapClaimPath(), a11yAdminCredentials.password);
+    await signIn(page, a11yAdminCredentials);
+    await expect(page.locator('.user-admin')).toBeVisible();
+
+    await submitForm(
+      page,
+      [
+        ['#new-user-username', a11yCoachCredentials.username],
+        ['#new-user-display-name', a11yCoachCredentials.username],
+        ['#new-user-role', { option: 'Coach' }],
+      ],
+      '.create-user-submit',
+    );
+    await expect(page.locator('#user-admin-summary')).toContainText(
+      `Account created for '${a11yCoachCredentials.username}'`,
+    );
+
+    const link = page.locator('.claim-link');
+    await expect(link).toBeVisible();
+    const coachClaimPath = ((await link.textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+    expect(coachClaimPath, 'no claim link shown for the coach').toMatch(CLAIM_LINK);
+
+    // Claimed in its own context, signed out, exactly as a real member would.
+    const coachContext = await context.browser()!.newContext();
+    const coachPage = await coachContext.newPage();
+    await claimAccount(coachPage, coachClaimPath, a11yCoachCredentials.password);
+    await signIn(coachPage, a11yCoachCredentials);
+    await expect(coachPage.locator('.user-admin')).toBeVisible();
+
+    // The task, created BY THE COACH — which is what makes the coach a
+    // watcher of it (task_db::create's consider_auto_watch on create;
+    // watch_on_create defaults true), and therefore what makes the admin's
+    // comment below land in the coach's notification panel.
+    await gotoSettled(coachPage, '/tasks');
+    await submitForm(coachPage, [['#task-title', FIXTURE_TASK]], '.board-new-task .button-primary');
+    // perform_create() sets the internal path straight to the new task's own
+    // editor — a client-side path change applied over the existing session,
+    // not a navigation — so this waits for THAT rather than trusting the click.
+    await waitForDomQuiet(coachPage);
+    await expect(coachPage.locator('.task-editor')).toBeVisible();
+    const taskPath = new URL(coachPage.url()).pathname;
+
+    // The coach's own comment, so the thread is non-empty and carries an Edit
+    // button the state sweep can press.
+    //
+    // The assertion names the comment's OWN TEXT rather than checking the
+    // thread is non-empty, and that is a fix rather than a flourish: submitForm
+    // resolves when the click is dispatched, not when the server has answered
+    // it, and this hook goes on to close the context — which cancels whatever
+    // is still in flight. The first run of this fixture lost the admin's
+    // comment below exactly that way, and a "the thread has at least one row"
+    // assertion passed anyway, because the coach's comment was already in it.
+    await submitForm(coachPage, [['#comment-body', COACH_COMMENT]], '#comment-post');
+    await expect(coachPage.getByText(COACH_COMMENT)).toBeVisible();
+
+    // Saved AFTER the fixture work, so nothing below re-signs this account in
+    // — the per-username sign-in limiter caps attempts at ten, process-wide
+    // and outliving a session, and this file's sweep has six states to run.
+    await coachContext.storageState({ path: a11yCoachStateFile });
+    await coachContext.close();
+
+    // The admin comments on the coach's task: a DIFFERENT actor on a task the
+    // coach watches, which is the only way an unread notification exists for
+    // the coach at all (unread_for excludes a viewer's own actions).
+    await gotoSettled(page, taskPath);
+    await submitForm(page, [['#comment-body', ADMIN_COMMENT]], '#comment-post');
+    // By its own text — see the coach's comment above for what a weaker
+    // assertion here cost.
+    await expect(page.getByText(ADMIN_COMMENT)).toBeVisible();
+  });
+});
+
+// ── The sweep ────────────────────────────────────────────────────────────
+
+test.describe('accessibility, by page state', () => {
+  // retries: 0, and deliberately NOT serial. A retry restarts the worker,
+  // which re-runs the fixture group above against the same already-seeded
+  // server — a second claim of a spent link, and a second board card with the
+  // fixture title. Serial mode is the other half of that trade and is refused
+  // here: one flake would report every remaining scan as "did not run", and a
+  // run that silently skipped the accessibility gate looks almost exactly like
+  // a green one.
+  test.describe.configure({ retries: 0 });
+
+  for (const state of states) {
+    test(`${state.name} has no accessibility violations`, async ({ browser }) => {
+      const { context, page } = await openFor(browser, state.session);
+
+      await state.reach(page);
+
+      for (const selector of state.present) {
+        await expect(
+          page.locator(selector),
+          `${state.name}: ${selector} is not on the page, so scanning it proves nothing`,
+        ).not.toHaveCount(0);
+      }
+
+      await scanPage(page, state.name);
+
+      await context.close();
+    });
+  }
+});
+
+async function openFor(browser: Browser, session: Session) {
+  const context = await browser.newContext(
+    session === 'coach' ? { storageState: a11yCoachStateFile } : {},
+  );
+  return { context, page: await context.newPage() };
+}

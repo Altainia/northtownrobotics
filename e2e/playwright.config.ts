@@ -100,6 +100,25 @@ export const tasksAdminClaimLinkFile = path.join(TEST_DIR, 'tasks-admin-claim.tx
 // requirement.
 export const tasksAdminStateFile = path.join(TEST_DIR, 'tasks-admin-storage-state.json');
 
+// A FOURTH bootstrap administrator, used by a11y-states.spec.ts alone.
+//
+// Same reason as the two above, and it is not negotiable: a claim link works
+// exactly once, spec files run in separate worker processes against ONE shared
+// server, and there is no ordering guarantee between files. The state sweep
+// needs a signed-in session of its own — three of its five states are signed
+// in — so it bootstraps its own account rather than reaching for another
+// file's fixture or its saved storage state.
+const A11Y_ADMIN_USERNAME = 'e2e-a11y-admin';
+export const a11yAdminCredentials = { username: A11Y_ADMIN_USERNAME, password: 'e2e-a11y-passphrase' };
+export const a11yAdminClaimLinkFile = path.join(TEST_DIR, 'a11y-admin-claim.txt');
+
+// Role `coach`, provisioned through the accounts panel by that bootstrap
+// admin. The state sweep signs in as this account for every signed-in state,
+// so the claim-link/QR state is genuinely "a coach mints a link" rather than
+// an admin standing in for one.
+export const a11yCoachCredentials = { username: 'e2e-a11y-coach', password: 'northtown-fixture-five' };
+export const a11yCoachStateFile = path.join(TEST_DIR, 'a11y-coach-storage-state.json');
+
 // Role `coach` (manage_tasks + use_task_board), the task board's own fixture
 // — distinct from admin.spec.ts's `e2e-coach` for the identical reason
 // tasksAdminCredentials is distinct from cmsAdminCredentials above.
@@ -139,6 +158,9 @@ export default defineConfig({
       // tasks.spec.ts's own bootstrap account and claim link file — see
       // tasksAdminCredentials above for why it is not cmsAdminCredentials.
       `${BINARY} --approot ${TEST_DIR} --create-admin ${TASKS_ADMIN_USERNAME} > ${TEST_DIR}/tasks-admin-claim.txt &&`,
+      // a11y-states.spec.ts's own bootstrap account and claim link file — see
+      // a11yAdminCredentials above for why it is not one of the three above.
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${A11Y_ADMIN_USERNAME} > ${TEST_DIR}/a11y-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now
@@ -160,6 +182,27 @@ export default defineConfig({
       `--http-port ${PORT}`,
       `--config ${WT_CONFIG}`,
     ].join(' '),
+    // MAIL IS CONFIGURED FOR THE WHOLE SUITE, and that is a coverage decision
+    // rather than a convenience.
+    //
+    // Three controls render only when `mail::config::configured()` is true —
+    // the password-reset form on the signed-out /members, and the task
+    // digest's time select and the email panel on the signed-in one. Without
+    // this key the server ran with no NORTHTOWN_SMTP_HOST, so none of them
+    // existed for any spec, and `a11y.spec.ts`'s scan of /members reported no
+    // violations about markup that was simply not on the page. Two of the five
+    // blind spots docs/known-issues.md records are exactly that, and no
+    // environment variable set by hand at the shell is a gate.
+    //
+    // `configured()` tests only that `smtp_host` is non-empty (mail/config.hpp)
+    // — nothing here connects to it, because nothing in this suite submits the
+    // reset form or saves an address, so no message is ever enqueued and the
+    // sending thread never has anything to drain. `.invalid` is the reserved
+    // TLD from RFC 6761: it cannot resolve, by specification, so a host named
+    // under it can never accidentally become a real connection attempt.
+    env: {
+      NORTHTOWN_SMTP_HOST: 'smtp.example.invalid',
+    },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 15_000,
