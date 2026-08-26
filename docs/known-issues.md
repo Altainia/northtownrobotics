@@ -159,6 +159,60 @@ else on the page. This entry stayed open until every half was pinned, deliberate
 it after only one of the two headings was covered would have converted a known gap into an
 unknown one.
 
+**The skip link's `href` goes stale on internal navigation, and the residual is narrower than
+that sounds.** `site_shell` builds it once per `WApplication`, as
+`Wt::WLink{"#main-content"}` — but Wt does not emit that string. A `WLink` of type `Url` goes
+through `WApplication::resolveRelativeUrl()` at render time, and in a served session that returns
+a **fully resolved absolute URL** built from the address the SESSION STARTED at: load `/frc` and
+the attribute reads `http://localhost:9120/frc#main-content`. `site_shell` is constructed once and
+only `content()` is cleared and refilled, so after an internal navigation to `/sponsors` the
+attribute still says `/frc`. Measured, in a browser, on this branch.
+
+**What it does NOT do is send anyone to the wrong page**, and an earlier draft of this note said
+it did. `resources/js/nav.js`'s `wireSkipLink()` calls `preventDefault()` and focuses
+`#main-content`, and the anchor element itself survives internal navigation (same DOM id before
+and after — measured), so the listener survives with it. Activating the link does exactly what it
+should: URL unchanged, `document.activeElement` is `main-content`. **A session without JavaScript
+is unaffected entirely** — every navigation there is a full page load that rebuilds the shell, so
+the served href is always current. Nothing about the keyboard or screen-reader path this control
+exists for is broken, which is why no accessibility gate sees it and why it is recorded here
+rather than fixed under time pressure.
+
+**The residual is copy-link and open-in-new-tab.** Both hand the browser the *attribute*, with no
+click handler involved, so a scripted session that has navigated internally offers the address it
+started at. That is the whole of the defect.
+
+**Two fixes were attempted and both failed; the negative results are the useful part.**
+
+1. *Re-resolve the same `WLink` on `WApplication::internalPathChanged()`.* Cannot work even in
+   principle: `resolveRelativeUrl` resolves against a **per-session base URL** fixed at session
+   start, so re-resolving inside one session always returns the same string. Confirmed by loading
+   `/frc` directly (`.../frc#main-content`) versus reaching it internally (`.../#main-content`).
+2. *Recompute the href from `bookmarkUrl(internalPath())` on every navigation.* This works under
+   `Wt::Test::WTestEnvironment` — the rendered href becomes `frc#main-content` — and has **no
+   effect in a served session**, by two different routes into it. Driven from a
+   `WApplication::internalPathChanged()` connection made in `site_shell`'s constructor, the slot
+   is **never called**: the connection is provably made (the application pointer is non-null and
+   `connect()` runs for every session, both verified by instrumenting the constructor) and the
+   signal is provably emitted (`northtown_app`'s own slot on that same signal is the whole of
+   routing), yet the slot does not run. Driven instead from `site_shell::set_active()` — which
+   `northtown_app` calls on every branch of every dispatch, so it definitely runs — the href
+   still does not change. Why Wt behaves this way was not established.
+
+So a fix is **not** the one-line change it looks like, and anyone picking this up should budget
+for Wt-internals archaeology rather than an afternoon. A third route not yet tried: have
+`nav.js` normalise the attribute to the literal `#main-content` once at startup, leaving the
+browser to resolve it against `document.baseURI`, which does track `pushState` (verified: no
+`<base>` element is emitted, and `document.baseURI` follows the internal path). That would fix
+copy-link and open-in-new-tab for scripted sessions and change nothing for unscripted ones. It
+would be wrong in Wt's *fragment*-based internal-path mode, where the path lives in the `#` slot
+itself — a mode no current browser reaches here, since every session negotiates `htmlHistory=true`.
+
+**Nothing tests any of this**, in either direction. The stale href was found only because
+`admin.spec.ts`'s `adminLinkTargets` helper counted the skip link as a link into the admin
+surface after an internal navigation; that helper now excludes it by class, which removes the
+symptom from the test and leaves the defect exactly where it was.
+
 ---
 
 ## Operational behaviour worth knowing before you need it
@@ -968,10 +1022,13 @@ now, and the third is a boundary rather than a gap:
   The sentinel is checked *before* the 404 assertions, so a full load fails the test on the reason
   it actually failed for.
 
-**Verified by mutation, in both directions.** Deleting the `admin::refresh_actor` call from
-`handle_path` and rebuilding turns that one e2e test red — the page editor renders under the
-demoted account's previous authority, exactly the bug — and leaves **every one of the 1094 unit
-tests green**. So: **mutating the `refresh_actor` call inside `handle_path` alone still does not
+**Verified by mutation, in both directions, and the mutation that was RUN was deletion.**
+Deleting the `admin::refresh_actor` call from `handle_path` and rebuilding turns that one e2e test
+red — `main h1` reads "Pages", i.e. the page editor rendered under the demoted account's previous
+authority, exactly the bug — and leaves **every one of the 1094 unit tests green**. Note *where*
+it goes red: the `window` sentinel assertion still **passes** under the mutation, which is the
+proof rather than the argument that the navigation was internal. Moving the call to after the
+dispatch follows by the same mechanism but was not measured, and is not claimed. So: **mutating the `refresh_actor` call inside `handle_path` alone still does not
 turn `ctest` red.** That sentence is unchanged from the previous version of this entry and it is
 still true. `ctest` is not the gate for this line; `cd e2e && npm test` is, and a CI pipeline that
 runs only the unit tests reports green on a site that has lost mid-session revocation entirely.
@@ -983,7 +1040,8 @@ essentially the whole of `src/`. That was recorded here rather than attempted, a
 `CMakeLists.txt` comment that used to claim "several test targets compile site_shell.cpp and
 northtown_app.cpp directly" has been corrected: exactly one test target compiles `site_shell.cpp`
 and none compiles `northtown_app.cpp`. *(2)* The e2e test drives the **`/admin` half only**. It is
-one `refresh_actor` call ahead of both dispatchers, so moving or deleting it is caught; a change
+one `refresh_actor` call ahead of both dispatchers, so deleting it is caught (measured) and
+moving it is caught by the same mechanism; a change
 that refreshed for `try_admin_path` but not for `try_tasks_path` would not be. *(3)* It covers
 **demotion, not deletion** — the `account_gone` sign-out branch of `refresh_actor` is exercised on
 an internal navigation by nothing, only by the widget tests through the shared helper.
