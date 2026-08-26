@@ -80,7 +80,38 @@ export async function claimOutcome(page: Page, timeout = 8_000): Promise<ClaimOu
 // the extra attempts are nearly free on the failure that actually occurs, and
 // the poll below is capped at 8s so even an all-pending run stays inside the
 // callers' timeouts.
-export async function claimAccount(page: Page, claimPath: string, password: string) {
+// `spentAfterPendingIsClaimed` — for PROVISIONING callers only, and the
+// reasoning is specific rather than a shrug at a flaky test.
+//
+// 'spent' seen on the FIRST attempt means the link was gone before this call
+// ever posted anything: somebody else consumed it, and that is fatal however
+// it is dressed up. 'spent' seen after one of THIS call's own attempts came
+// back 'pending' is a different fact. 'pending' means the submission was never
+// announced — either it reached no handler (the link would be untouched, so
+// the next attempt could not read 'spent') or it reached one and the client
+// missed the announcement inside the poll. Only the second of those produces
+// 'spent' here, and it means our own post, carrying our own `password`,
+// succeeded. A rejection cannot be confused with it: claim_page validates
+// before it redeems, which is why "a rejected password must not consume the
+// link" is asserted directly in members.spec.ts.
+//
+// So the account exists with the password we asked for, and a provisioning
+// caller can carry on. It is opt-in rather than the default because
+// claimAccount's contract includes leaving the page on the claimed screen —
+// members.spec.ts asserts 'password is set' on the very next line, and it is
+// the spec that exists to test this flow. Recovering silently there would
+// trade a precise error for a vague one. The a11y fixture is the opposite
+// case: it is the suite's worst exposure to this race (two single-use claims,
+// two contexts, a dozen Wt round trips, sharing one server with two other
+// workers) and it is not testing the claim screen at all.
+export async function claimAccount(
+  page: Page,
+  claimPath: string,
+  password: string,
+  options: { spentAfterPendingIsClaimed?: boolean } = {},
+) {
+  let sawPending = false;
+
   for (let attempt = 1; attempt <= 5; attempt++) {
     await gotoSettled(page, claimPath);
     await expect(page.locator('#claim-password')).toBeVisible();
@@ -91,10 +122,24 @@ export async function claimAccount(page: Page, claimPath: string, password: stri
       return;
     }
     if (outcome === 'spent') {
+      if (options.spentAfterPendingIsClaimed && sawPending) {
+        // Said out loud: a run that recovered here did NOT leave the page on
+        // the claimed screen, and a reader comparing two runs deserves to
+        // know which one they have.
+        console.log(
+          `e2e: claim link spent after a pending attempt — this call's own submission ` +
+            `succeeded server-side without announcing it in time. Treating the account as ` +
+            `claimed; the page is NOT on the claimed screen.`,
+        );
+        return;
+      }
       throw new Error(
         `e2e: the claim link is already spent — an earlier attempt succeeded ` +
           `server-side without announcing it, so this account cannot be claimed again`,
       );
+    }
+    if (outcome === 'pending') {
+      sawPending = true;
     }
     // 'rejected' or 'pending': the link is still good. Reload and retype.
   }

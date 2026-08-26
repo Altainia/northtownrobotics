@@ -96,6 +96,30 @@ TEST_CASE("a query string or fragment is reported")
 	}
 }
 
+TEST_CASE("an authority with no host before the port is reported")
+{
+	// The probe that found the first version of this check too generous:
+	// it asked only whether the authority was empty, so ":8443" counted as
+	// a host and this resolved with nothing to say at all -- silently
+	// shipping the exact failure the feature exists to catch.
+	for(const char* bad: {"https://:8443", "http://:80/robotics", "https://:"})
+	{
+		INFO("value: " << bad);
+		const auto resolved = site_url::resolve(bad);
+		REQUIRE(resolved.warning.has_value());
+		CHECK(resolved.warning->find("host") != std::string::npos);
+	}
+}
+
+TEST_CASE("a host containing whitespace is reported")
+{
+	// "https://north town.org" resolved clean for the same reason. A space
+	// inside the authority is never a host; it is a mangled config line.
+	const auto resolved = site_url::resolve("https://north town.org");
+	REQUIRE(resolved.warning.has_value());
+	CHECK(resolved.warning->find("host") != std::string::npos);
+}
+
 TEST_CASE("surrounding whitespace is reported")
 {
 	// A .env file with `NORTHTOWN_SITE_URL = https://x.org` or a trailing
@@ -104,6 +128,42 @@ TEST_CASE("surrounding whitespace is reported")
 	const auto resolved = site_url::resolve(" https://northtownrobotics.com ");
 	REQUIRE(resolved.warning.has_value());
 	CHECK(resolved.warning->find("whitespace") != std::string::npos);
+}
+
+TEST_CASE("whitespace does not make the rest of the diagnosis lie")
+{
+	// The shape checks read a TRIMMED copy; only the report and the value
+	// use the raw string. Without that, surrounding whitespace corrupted
+	// every check after it, in both directions.
+	SECTION("a leading space does not fake a missing scheme")
+	{
+		// Reported "does not begin with http:// or https://" as well, which
+		// is false and sends the operator after the wrong mistake.
+		const auto resolved = site_url::resolve(" https://northtownrobotics.com");
+		REQUIRE(resolved.warning.has_value());
+		CHECK(resolved.warning->find("whitespace") != std::string::npos);
+		CHECK(resolved.warning->find("http://") == std::string::npos);
+	}
+
+	SECTION("a trailing space does not hide a trailing slash")
+	{
+		// Reported ONLY the whitespace, so the operator fixed one thing,
+		// restarted, and met the next -- the exact outcome the joined
+		// warning exists to prevent.
+		const auto resolved = site_url::resolve("https://northtownrobotics.com/ ");
+		REQUIRE(resolved.warning.has_value());
+		CHECK(resolved.warning->find("whitespace") != std::string::npos);
+		CHECK(resolved.warning->find("trailing slash") != std::string::npos);
+	}
+
+	SECTION("the value used and quoted back is still the raw one")
+	{
+		// No-repair stands: the diagnosis is trimmed, the value is not.
+		const auto resolved = site_url::resolve(" https://northtownrobotics.com ");
+		CHECK(resolved.value == std::string{" https://northtownrobotics.com "});
+		REQUIRE(resolved.warning.has_value());
+		CHECK(resolved.warning->find("\" https://northtownrobotics.com \"") != std::string::npos);
+	}
 }
 
 TEST_CASE("a malformed site URL is still the value the site uses")

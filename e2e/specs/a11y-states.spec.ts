@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 
 import {
@@ -393,7 +393,14 @@ test.describe('a11y state fixtures', () => {
     // an h1".
     test.setTimeout(120_000);
 
-    await claimAccount(page, readBootstrapClaimPath(), a11yAdminCredentials.password);
+    // spentAfterPendingIsClaimed: this fixture is the suite's worst exposure
+    // to the claim race — two single-use claims, two contexts and a dozen Wt
+    // round trips, against one server shared with two other workers — and when
+    // it loses, all six accessibility sweeps below go down with it. It is
+    // provisioning, not a test of the claim screen. See ../claim-flow.ts.
+    await claimAccount(page, readBootstrapClaimPath(), a11yAdminCredentials.password, {
+      spentAfterPendingIsClaimed: true,
+    });
     await signIn(page, a11yAdminCredentials);
     await expect(page.locator('.user-admin')).toBeVisible();
 
@@ -418,7 +425,9 @@ test.describe('a11y state fixtures', () => {
     // Claimed in its own context, signed out, exactly as a real member would.
     const coachContext = await context.browser()!.newContext();
     const coachPage = await coachContext.newPage();
-    await claimAccount(coachPage, coachClaimPath, a11yCoachCredentials.password);
+    await claimAccount(coachPage, coachClaimPath, a11yCoachCredentials.password, {
+      spentAfterPendingIsClaimed: true,
+    });
     await signIn(coachPage, a11yCoachCredentials);
     await expect(coachPage.locator('.user-admin')).toBeVisible();
 
@@ -520,6 +529,24 @@ async function runState(state: PageState, page: Page) {
 }
 
 async function openFor(browser: Browser, session: Session) {
+  // The state file is written by the fixture test above, at the END of its
+  // work. When that test fails, all six coach states fail here instead — and
+  // they used to fail with an ENOENT raised from inside browser.newContext(),
+  // whose stack points at this line and names a path, saying nothing about the
+  // test that was supposed to produce it. Six identical stack traces pointing
+  // at the wrong file is an hour of investigation every time it happens.
+  //
+  // This does NOT make the gate optional: it still fails, loudly, six times.
+  // It only says which failure to read first.
+  if (session === 'coach' && !existsSync(a11yCoachStateFile)) {
+    throw new Error(
+      `e2e: the a11y fixture did not run — no coach storage state at ${a11yCoachStateFile}. ` +
+        `This is a CONSEQUENCE, not the failure: read "provisions a coach, a task, and an ` +
+        `unread notification" in the beforeAll-style fixture test above, which writes this ` +
+        `file as its last act. Nothing here was scanned, and nothing here is broken.`,
+    );
+  }
+
   const context = await browser.newContext(
     session === 'coach' ? { storageState: a11yCoachStateFile } : {},
   );

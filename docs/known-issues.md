@@ -1528,6 +1528,33 @@ a reload "re-enters the bootstrap race and must therefore be riskier" is exactly
 The full note lives at the top of `claimAccount` in `e2e/claim-flow.ts` so nobody removes
 the reload without reading it.
 
+**The one failure the retry budget cannot recover, and what it looks like from six tests away.**
+`claimOutcome` reports `pending` when a submission is never announced — which covers two different
+facts: the post reached no handler (the link is untouched), or it reached one and the client missed
+"password is set" inside the 8s poll. Only the second is unrecoverable by retrying, and it announces
+itself on the next attempt as `spent`, because *our own* submission consumed the single-use link.
+
+`e2e/specs/a11y-states.spec.ts`'s fixture is the suite's worst exposure to it — two single-use
+claims, two browser contexts and a dozen Wt round trips, against one server shared with two other
+workers — and when it loses, **all six accessibility sweeps in that file fail with it**. That is
+not a silently vanishing gate (they fail loudly, and `retries: 0` there is deliberate), but it used
+to be an hour of investigation each time, because the six failures surfaced as an `ENOENT` raised
+inside `browser.newContext()` for a missing storage-state file: a stack pointing at `openFor`,
+naming a path, and saying nothing about the fixture that was supposed to write it. `openFor` now
+checks for the file first and throws a message that names the fixture test and says this is a
+consequence rather than the failure.
+
+Two things deliberately NOT done. The gate is not made optional — a missing coach state still
+fails every state that needs it. And `claimAccount` does not treat `spent` as success by default:
+its contract includes leaving the page on the claimed screen, and `members.spec.ts` asserts
+`password is set` on the line after it, being the spec that exists to test this flow. The recovery
+is opt-in (`spentAfterPendingIsClaimed`) and taken only by the a11y fixture, which is provisioning
+rather than testing the claim screen. It is sound rather than hopeful: `spent` following one of
+this call's own `pending` attempts can only mean our post, carrying our password, succeeded —
+`claim_page` validates before it redeems, so a refusal never consumes the link, which
+`members.spec.ts` asserts directly. A recovered run logs that it recovered, and says the page is
+not on the claimed screen.
+
 **The e2e contact rate limiter is a shared budget the suite runs close to, and a
 slow-confirmation retry can double-file a submission.** `contact::rate_limiter` defaults to 5
 submissions per IP per hour (`max_per_ip_per_hour`); in a representative full-suite run the
@@ -2047,7 +2074,11 @@ no — which is what the scan would cost if it were skipped:
 
 The first row is roughly this team. **Ten milliseconds every fifteen minutes is about a second of
 CPU a day**, on the sending thread, not on any request path — and the second row says a board
-five times the size of this one still costs under five seconds a day. That is the number the
+five times the size of this one still costs under five seconds a day. Ninety-six is a **floor**,
+not a constant: `service::loop` runs a full `tick_now()` on every `send_now()` wake, so each
+password-reset or verification mail buys one more caught-up scan (`mail_service.cpp` says as much
+where it builds the predicate). It moves the arithmetic by a handful of ticks a day on this site,
+not by an order of magnitude, and the conclusion is unchanged. That is the number the
 earlier version of this entry was missing when it called the saving "real but not yet measured".
 
 **The decision: the behaviour stands.** Not a residual and not a deferral — a saving of about a
@@ -2254,7 +2285,12 @@ What counts as valid, and the reasoning for each:
 - **`http://` or `https://`, compared case-insensitively.** Schemes are case-insensitive per
   RFC 3986 and browsers follow them, so `HTTPS://` is odd rather than broken and must not be
   reported.
-- **A non-empty host.** `https://` and `http:///claim` name nothing to connect to.
+- **A real host, not merely a non-empty authority.** `https://` and `http:///claim` name nothing
+  to connect to — and neither do `https://:8443` (a port with nothing in front of it) or
+  `https://north town.org` (a wrapped or mangled config line). The first version of this check
+  asked only whether the authority was empty, and those last two resolved with **nothing to say at
+  all**: the feature shipping silent on exactly the failure it exists to report. What must be
+  non-empty is the part *before* the `:`, and a host never contains a space.
 - **No trailing slash.** The likeliest typo of the lot, and it genuinely breaks: every link the
   site builds is this value plus an *absolute* path, so one trailing slash gives
   `https://x.org//claim/<token>`, whose first path segment is empty — `paths::take_segment`
@@ -2268,6 +2304,15 @@ What counts as valid, and the reasoning for each:
 
 Every problem with one value is reported at once, in a single line to stderr, so an operator fixes
 the whole thing on one restart instead of meeting the next typo on the next.
+
+**The shape checks read a trimmed copy; the value and the warning use the raw string.** That is
+what makes "every problem at once" true rather than aspirational, and both directions of getting
+it wrong were real. Checking the raw string made `" https://x.org"` also report *does not begin
+with http:// or https://* — false, and it sends the operator after the wrong mistake; and it made
+`"https://x.org/ "` report only the whitespace and **hide** the trailing slash, which is precisely
+the fix-one-thing-restart-meet-the-next outcome the joined warning exists to prevent. Trimming for
+the *diagnosis* is not repair: the value the site uses, and the value quoted back in the warning,
+are still exactly what was configured.
 
 **It warns and continues; it does not refuse to start.** A malformed origin breaks the site's
 absolute links and *nothing else* — browsing, sign-in, the board and every in-app link are

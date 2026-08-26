@@ -57,6 +57,29 @@ namespace site_url
 			return true;
 		}
 
+		// A view of sv with surrounding whitespace removed. Every shape check
+		// below reads THIS, never the raw value: whitespace is one problem to
+		// report, not a reason for the next five checks to answer a different
+		// question. Both directions of that were real — a leading space made
+		// " https://x.org" report a missing scheme, which is false and sends
+		// an operator after the wrong mistake; a trailing space made
+		// "https://x.org/ " report only the whitespace and HIDE the trailing
+		// slash, which is the fix-one-thing-restart-meet-the-next outcome the
+		// joined warning exists to prevent. The raw value is still what the
+		// site uses and what the warning quotes back — see the no-repair note.
+		inline std::string_view trimmed(std::string_view sv)
+		{
+			while(!sv.empty() && is_space(sv.front()))
+			{
+				sv.remove_prefix(1);
+			}
+			while(!sv.empty() && is_space(sv.back()))
+			{
+				sv.remove_suffix(1);
+			}
+			return sv;
+		}
+
 		// Schemes are case-insensitive per RFC 3986 and every browser follows
 		// them, so "HTTPS://" is odd rather than broken and must not be
 		// reported as a typo.
@@ -119,16 +142,19 @@ namespace site_url
 		const std::string        value{configured};
 		std::vector<std::string> problems;
 
-		if(detail::is_space(value.front()) || detail::is_space(value.back()))
+		// The raw value is what the site uses and what the warning quotes
+		// back; `shape` is what every check below reads. See detail::trimmed.
+		const std::string_view shape = detail::trimmed(value);
+
+		if(shape.size() != value.size())
 		{
 			// A `.env` line written `NORTHTOWN_SITE_URL = https://x.org`, or
-			// a trailing space nobody can see. Reported first because it
-			// makes every check below read the wrong string.
+			// a trailing space nobody can see.
 			problems.emplace_back("has leading or trailing whitespace");
 		}
 
 		const bool has_scheme =
-		  detail::starts_with_scheme(value, "https://") || detail::starts_with_scheme(value, "http://");
+		  detail::starts_with_scheme(shape, "https://") || detail::starts_with_scheme(shape, "http://");
 		bool host_missing = false;
 		if(!has_scheme)
 		{
@@ -137,21 +163,39 @@ namespace site_url
 		else
 		{
 			// Everything from after the "//" up to the first delimiter is the
-			// authority. Empty means there is nothing to connect to.
-			const auto authority_start = value.find("//") + 2;
-			auto       authority_end   = value.find_first_of("/?#", authority_start);
-			if(authority_end == std::string::npos)
+			// authority — host, optionally ":port".
+			const auto authority_start = shape.find("//") + 2;
+			auto       authority_end   = shape.find_first_of("/?#", authority_start);
+			if(authority_end == std::string_view::npos)
 			{
-				authority_end = value.size();
+				authority_end = shape.size();
 			}
-			host_missing = authority_end == authority_start;
+			const auto authority = shape.substr(authority_start, authority_end - authority_start);
+
+			// NOT merely "is the authority empty". That was the first version
+			// of this check and it was too generous by exactly the cases it
+			// most needed to catch: "https://:8443" and "https://north
+			// town.org" both have a non-empty authority, and both resolved
+			// with nothing to say at all — the feature shipping silent on the
+			// failure it exists to report. What must be non-empty is the part
+			// BEFORE the port, and a host never contains a space.
+			const auto port_at = authority.find(':');
+			const auto host    = port_at == std::string_view::npos ? authority : authority.substr(0, port_at);
+
+			host_missing = host.empty();
 			if(host_missing)
 			{
 				problems.emplace_back("names no host");
 			}
+			else if(authority.find_first_of(" \t\n\r\f\v") != std::string_view::npos)
+			{
+				// Interior whitespace, which the trim above cannot reach: a
+				// wrapped or mangled config line, never a hostname.
+				problems.emplace_back("has whitespace inside its host");
+			}
 		}
 
-		if(value.find('?') != std::string::npos || value.find('#') != std::string::npos)
+		if(shape.find('?') != std::string_view::npos || shape.find('#') != std::string_view::npos)
 		{
 			// An absolute path appended after either produces a link that is
 			// not merely wrong but unrecognisable.
@@ -161,7 +205,7 @@ namespace site_url
 		// Skipped when the host is missing: the only slash in "https://" is
 		// the scheme's own delimiter, and calling that a trailing slash sends
 		// an operator looking for the wrong mistake.
-		if(value.back() == '/' && !host_missing)
+		if(shape.back() == '/' && !host_missing)
 		{
 			// The likeliest typo, and it genuinely breaks: the site appends
 			// absolute paths, so one trailing slash yields
