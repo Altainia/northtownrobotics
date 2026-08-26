@@ -7,6 +7,13 @@
 #include "admin/inbox_view.hpp"
 #include "admin_test_fixture.hpp"
 
+// EVERY fixture here signs in as a real administrator, and that is not
+// decoration. The contact-submission delete re-reads the actor's row immediately
+// before it acts, so a session assembled by hand — capabilities set on a
+// user_id with no account behind it — is one the delete control correctly
+// refuses. Production reaches these screens only behind administer_site
+// anyway; the fixtures now say so.
+
 namespace
 {
 	long long add_submission(contact_db& store, const std::string& name, const std::string& body, bool handled)
@@ -33,6 +40,7 @@ TEST_CASE("the inbox renders a submission's text as plain text", "[inbox]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"inbox-escaping"};
+	fixture.sign_in_as(auth::role::admin);
 	// The whole point of this screen's rendering rules. A submission is the
 	// only genuinely attacker-controlled text on the site, and WText defaults
 	// to XHTML — so a helper that sets the text before the format would run
@@ -76,6 +84,7 @@ TEST_CASE("the inbox list shows every submission and marks which are handled", "
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"inbox-list"};
+	fixture.sign_in_as(auth::role::admin);
 	add_submission(fixture.contact_store, "Unhandled Person", "please reply", false);
 	add_submission(fixture.contact_store, "Handled Person", "already answered", true);
 
@@ -98,6 +107,7 @@ TEST_CASE("marking handled and deleting drive the store, not just the markup", "
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"inbox-actions"};
+	fixture.sign_in_as(auth::role::admin);
 	const auto     id = add_submission(fixture.contact_store, "Someone", "text", false);
 
 	auto ctx    = fixture.context();
@@ -118,9 +128,90 @@ TEST_CASE("an inbox detail path with no such submission renders nothing", "[inbo
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"inbox-missing"};
+	fixture.sign_in_as(auth::role::admin);
 	auto           ctx = fixture.context();
 
 	// nullptr, which routing turns into the site's 404 — the same answer a
 	// typo gets, rather than an empty frame that looks like a working screen.
 	CHECK(admin::make_inbox_detail(999, ctx) == nullptr);
+}
+
+// ── Mid-session revocation ────────────────────────────────────────────────────
+
+TEST_CASE("a demotion between the render and the press deletes no submission", "[inbox]")
+{
+	// contact_db::remove_submission is a hard delete with no revision, no
+	// soft-delete flag and no backup — this screen's own copy says "It cannot
+	// be recovered." That makes it strictly less recoverable than the page
+	// delete, which records a revertible revision first, so it needs the same
+	// re-read of the actor's row that the page delete got.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-revocation"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	const auto     id        = add_submission(fixture.contact_store, "Someone", "text", false);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+
+	// Only the ROW changes: this tab's session struct still says admin.
+	fixture.demote(editor_id, auth::role::student);
+
+	click(*widget, "inbox-delete");
+
+	CHECK(fixture.contact_store.find(id).has_value());
+	CHECK(text_of(*widget, "inbox-summary").find("access changed") != std::string::npos);
+	CHECK_FALSE(fixture.signed_out);
+}
+
+TEST_CASE("a demotion takes the inbox delete control off the next render", "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-revocation-render"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	const auto     id        = add_submission(fixture.contact_store, "Someone", "text", false);
+
+	{
+		auto ctx    = fixture.context();
+		auto widget = admin::make_inbox_detail(id, ctx);
+		REQUIRE(find_by_id<Wt::WPushButton>(*widget, "inbox-delete") != nullptr);
+	}
+
+	fixture.demote(editor_id, auth::role::student);
+	// What handle_path does at the top of every internal path change.
+	REQUIRE(fixture.users.refresh_session(fixture.session) == auth::refresh_result::refreshed);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "inbox-delete") == nullptr);
+	// Mark-as-handled is NOT gated: it is reversible from this same screen,
+	// and gating it would be a different decision from the one taken here.
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "inbox-mark-handled") != nullptr);
+}
+
+TEST_CASE("an account removed between the render and the press is signed out of the inbox", "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-removed"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	const auto     id        = add_submission(fixture.contact_store, "Someone", "text", false);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+
+	fixture.remove_account(editor_id);
+
+	click(*widget, "inbox-delete");
+
+	CHECK(fixture.contact_store.find(id).has_value());
+	CHECK(fixture.signed_out);
+	CHECK_FALSE(fixture.session.logged_in);
 }

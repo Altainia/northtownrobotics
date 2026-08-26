@@ -5,6 +5,7 @@
 #include <Wt/WText.h>
 
 #include "admin/admin_shell.hpp"
+#include "admin/revocation.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
@@ -163,7 +164,10 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 void northtown_app::handle_path(const std::string& path)
 {
 	// Authority first, before the badge and before dispatch, so every screen
-	// below renders under what this account may do RIGHT NOW.
+	// below renders under what this account may do RIGHT NOW. Before dispatch
+	// specifically because try_admin_path and try_tasks_path are what 404 a
+	// demoted coach out of /admin and /tasks at all; refreshing after them
+	// would leave the account's LAST authority deciding which screen it gets.
 	//
 	// The badge re-check below explains why a per-navigation refresh is the
 	// right shape for this class of problem; this is the same shape applied
@@ -175,22 +179,21 @@ void northtown_app::handle_path(const std::string& path)
 	// reload-is-new-session closes it on a browser reload; internal
 	// navigation is exactly the case that does not, and this is that case.
 	//
-	// One indexed lookup on a session that is signed in, and nothing at all
-	// on one that is not — refresh_session returns before opening a
-	// transaction for a signed-out visitor, which is every anonymous hit on
-	// the public site.
-	if(m_users->refresh_session(m_session) == auth::refresh_result::account_gone)
-	{
-		// Signed out, not refused: there is no account behind this tab any
-		// more. The token row is already gone (remove_user deletes it inside
-		// its own transaction), so this deletion is a no-op in the ordinary
-		// case and the correct thing to attempt in every other — an
-		// unparseable role_name reaches here with the row still present.
-		m_users->delete_session_token(m_session_token);
-		m_session_token.clear();
-		removeCookie(auth::make_removal_cookie());
-		m_session = auth::session_data{};
-	}
+	// Two indexed queries on a session that is signed in — entry_from_id_locked
+	// reads the row and then asks has_usable_credential_locked, which reads it
+	// again — and nothing at all on one that is not: refresh_session returns
+	// before opening a transaction for a signed-out visitor, which is every
+	// anonymous hit on the public site.
+	//
+	// Through admin::refresh_actor, the SAME helper every guarded delete
+	// control calls, rather than a second copy of the rule here: "a removed
+	// account is signed out rather than refused" must not be able to mean two
+	// different things in two places. The token row is normally already gone
+	// (remove_user deletes it inside its own transaction), so forget_session's
+	// deletion is a no-op in the ordinary case and the correct thing to
+	// attempt in every other — an unparseable role_name reaches here with the
+	// row still present.
+	admin::refresh_actor(*m_users, m_session, [this] { forget_session(); });
 
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see
@@ -311,6 +314,26 @@ contact::rate_limiter& northtown_app::shared_reset_limiter()
 	return shared_reset_limiter_impl();
 }
 
+void northtown_app::forget_session()
+{
+	// Delete the row, not just the browser's copy: a cookie that has been
+	// copied must stop working at sign-out rather than at expiry.
+	m_users->delete_session_token(m_session_token);
+	m_session_token.clear();
+	removeCookie(auth::make_removal_cookie());
+	// Immediately, not left for handle_path's next call: sign-out does not
+	// itself change the internal path (the visitor stays on /members), so
+	// nothing would otherwise re-check this until the next navigation --
+	// during which the badge would still be showing this member's count and
+	// panel to whoever is looking at the screen right now. See
+	// notification_badge::set_authorized's header comment for the
+	// shared-machine scenario this closes.
+	if(m_notification_badge)
+	{
+		m_notification_badge->set_authorized(false);
+	}
+}
+
 render_context northtown_app::make_render_context()
 {
 	return render_context{
@@ -328,29 +351,7 @@ render_context northtown_app::make_render_context()
 		                      m_session_token = raw_session_token;
 		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
 	                      },
-	                      .on_signed_out = [this] {
-		                      // Delete the row, not just the browser's copy: a
-		                      // cookie that has been copied must stop working
-		                      // at sign-out rather than at expiry.
-		                      m_users->delete_session_token(m_session_token);
-		                      m_session_token.clear();
-		                      removeCookie(auth::make_removal_cookie());
-		                      // Immediately, not left for handle_path's next
-		                      // call: sign-out does not itself change the
-		                      // internal path (the visitor stays on
-		                      // /members), so nothing would otherwise
-		                      // re-check this until the next navigation --
-		                      // during which the badge would still be
-		                      // showing this member's count and panel to
-		                      // whoever is looking at the screen right now.
-		                      // See notification_badge::set_authorized's
-		                      // header comment for the shared-machine
-		                      // scenario this closes.
-		                      if(m_notification_badge)
-		                      {
-			                      m_notification_badge->set_authorized(false);
-		                      }
-	                      },
+	                      .on_signed_out = [this] { forget_session(); },
 	                      .manifest = m_manifest,
 	                      .media_dir = m_media_dir,
 	                      .tasks_store = *m_tasks,

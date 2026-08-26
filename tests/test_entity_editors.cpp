@@ -1006,3 +1006,72 @@ TEST_CASE("an account removed between the render and the press is signed out, no
 	CHECK_FALSE(fx.session.logged_in);
 	CHECK(fx.session.capabilities == 0);
 }
+
+TEST_CASE("a demotion between the render and the press deletes no sponsor")
+{
+	// Its own case, not covered by the robot one. The three editors are three
+	// separate files with three separate handlers, and a union test — delete
+	// every guard at once and watch something fail — proves only that the set
+	// is not entirely untested. Deleting sponsor_editor.cpp's two guards alone
+	// left the whole suite green, which is what this case exists to stop.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+
+	sponsor_entry sp;
+	sp.name = "Example Foundation";
+	sp.tier = "Foundations";
+	sp.id   = fx.content.add_sponsor(sp);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(sp.id, ctx);
+	REQUIRE(ed != nullptr);
+	REQUIRE(find_by_id<Wt::WPushButton>(*ed, "delete-sponsor") != nullptr);
+
+	// Only the ROW changes: this tab's session struct still says admin.
+	fx.demote(editor_id, auth::role::student);
+
+	click(*ed, "delete-sponsor");
+
+	CHECK(fx.content.find_sponsor_by_id(sp.id).has_value());
+	CHECK(text_of(*ed, "sponsor-editor-summary").find("access changed") != std::string::npos);
+	CHECK_FALSE(fx.signed_out);
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sp.id).empty());
+	// The rebuild the refusal triggered reads the corrected session, so the
+	// control is gone with it — the render-time half of this file's guard,
+	// pinned here rather than in a fourth case.
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-sponsor") == nullptr);
+}
+
+TEST_CASE("a demotion between the render and the press deletes no event")
+{
+	// See the sponsor case: event_editor.cpp's own guards, pinned on their
+	// own file rather than inside a union.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+
+	event_entry ev;
+	ev.title     = "Kickoff";
+	ev.starts_at = Wt::WDateTime{Wt::WDate{2026, 1, 10}, Wt::WTime{9, 0}};
+	ev.id        = fx.content.add_event(ev);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_event_editor(ev.id, ctx);
+	REQUIRE(ed != nullptr);
+	REQUIRE(find_by_id<Wt::WPushButton>(*ed, "delete-event") != nullptr);
+
+	fx.demote(editor_id, auth::role::student);
+
+	click(*ed, "delete-event");
+
+	CHECK(fx.content.find_event_by_id(ev.id).has_value());
+	CHECK(text_of(*ed, "event-editor-summary").find("access changed") != std::string::npos);
+	CHECK_FALSE(fx.signed_out);
+	CHECK(fx.revisions.history_for(admin::entity_kind::event, ev.id).empty());
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-event") == nullptr);
+}

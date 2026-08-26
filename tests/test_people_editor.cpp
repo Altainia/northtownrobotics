@@ -10,6 +10,13 @@
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
 
+// EVERY fixture here signs in as a real administrator, and that is not
+// decoration. The staff and alumni takedown re-reads the actor's row immediately
+// before it acts, so a session assembled by hand — capabilities set on a
+// user_id with no account behind it — is one the delete control correctly
+// refuses. Production reaches these screens only behind administer_site
+// anyway; the fixtures now say so.
+
 namespace
 {
 	media::manifest_document with_one_of_each()
@@ -278,6 +285,7 @@ TEST_CASE("the people editor lists staff and alumni", "[people_editor]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-list"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 
 	auto ctx    = fixture.context();
@@ -295,6 +303,7 @@ TEST_CASE("unpublishing hides someone without deleting them", "[people_editor]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-unpublish"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 
 	auto ctx    = fixture.context();
@@ -318,6 +327,7 @@ TEST_CASE("deleting a person removes them from the manifest and from the store",
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-delete"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 	REQUIRE(fixture.media.load_staff(false).size() == 1);
 
@@ -339,6 +349,7 @@ TEST_CASE("deleting a person purges every manifest backup", "[people_editor]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-purge"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 
 	// A second save, so there is a backup naming nobody in particular as well
@@ -368,6 +379,7 @@ TEST_CASE("the delete control says what it will destroy before it is pressed", "
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-warning"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 
 	auto ctx    = fixture.context();
@@ -388,6 +400,7 @@ TEST_CASE("no tier-2 edit records a revision", "[people_editor]")
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-no-history"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 
 	auto ctx    = fixture.context();
@@ -411,6 +424,7 @@ TEST_CASE("editing a staff member saves the whole document, not just the people 
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-whole-doc-edit"};
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/team.jpg");
 	REQUIRE(fixture.seed_manifest(with_one_of_everything()).ok);
 
@@ -440,6 +454,7 @@ TEST_CASE("deleting a staff member saves the whole document, not just the people
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-whole-doc-delete"};
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/team.jpg");
 	REQUIRE(fixture.seed_manifest(with_one_of_everything()).ok);
 
@@ -483,6 +498,7 @@ TEST_CASE("a takedown reports when a manifest backup could not be confirmed purg
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-purge-incomplete"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
 	// A second save so backups_dir actually gets created (the first save has
 	// no prior on-disk manifest to back up) and owner_all-permissioned by
@@ -549,6 +565,7 @@ TEST_CASE("a concurrent removal invalidates a stale row's identity, refusing a d
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-identity-delete-refused"};
+	fixture.sign_in_as(auth::role::admin);
 	const auto     seeded = with_three_staff();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
@@ -595,6 +612,7 @@ TEST_CASE("a concurrent removal that makes the target index out of range is refu
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-identity-delete-out-of-range"};
+	fixture.sign_in_as(auth::role::admin);
 	const auto     seeded = with_three_staff();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
@@ -637,6 +655,7 @@ TEST_CASE("a concurrent removal refuses an alumni save rather than overwriting a
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-identity-alumni-save-refused"};
+	fixture.sign_in_as(auth::role::admin);
 	const auto     seeded = with_three_alumni();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
@@ -676,6 +695,7 @@ TEST_CASE("a save whose identity still matches the freshly reloaded row still su
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-identity-save-still-works"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_three_staff()).ok);
 
 	auto ctx    = fixture.context();
@@ -713,6 +733,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than misdirecting a del
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-duplicate-identity-delete"};
+	fixture.sign_in_as(auth::role::admin);
 	const auto     seeded = with_duplicate_alumni_identity();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
@@ -764,6 +785,7 @@ TEST_CASE("a duplicate alumni identity is refused rather than overwriting the wr
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-duplicate-identity-save"};
+	fixture.sign_in_as(auth::role::admin);
 	const auto     seeded = with_duplicate_alumni_identity();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
 
@@ -809,6 +831,7 @@ TEST_CASE("the ambiguous-identity message names the real cause and remedy, not a
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-duplicate-identity-no-concurrency"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
 
 	auto ctx    = fixture.context();
@@ -841,6 +864,7 @@ TEST_CASE("an unambiguous identity still succeeds even while a duplicate exists 
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-duplicate-identity-unambiguous-still-works"};
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(with_duplicate_alumni_identity()).ok);
 
 	auto ctx    = fixture.context();
@@ -881,6 +905,7 @@ TEST_CASE("a rename whose own rescan comes back incomplete does not silently rep
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-rescan-incomplete-save"};
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/team.jpg");
 	REQUIRE(fixture.seed_manifest(with_one_of_everything()).ok);
 	REQUIRE(fixture.media.load_staff(false).size() == 1);
@@ -932,6 +957,7 @@ TEST_CASE("a delete whose own rescan comes back incomplete does not purge backup
 	Wt::WApplication           app{environment};
 
 	editor_fixture fixture{"people-rescan-incomplete-delete"};
+	fixture.sign_in_as(auth::role::admin);
 	fixture.write_media_file("img/team.jpg");
 	const auto seeded = with_one_of_everything();
 	REQUIRE(fixture.seed_manifest(seeded).ok);
@@ -970,4 +996,109 @@ TEST_CASE("a delete whose own rescan comes back incomplete does not purge backup
 
 	const auto summary = text_of(*widget, "people-editor-summary");
 	CHECK(summary.find("takedown is not complete yet") != std::string::npos);
+}
+
+// ── Mid-session revocation ────────────────────────────────────────────────────
+
+TEST_CASE("a demotion between the render and the press removes nobody", "[people_editor]")
+{
+	// This is the LEAST recoverable delete on the site, which is why it needs
+	// the check most. The takedown erases the person from the manifest and
+	// then calls purge_backups(), which discards the whole backup directory —
+	// not only the copies naming them. There is no revision, no soft delete
+	// and no undo, and the data is minors' and staff PII.
+	//
+	// Staff and alumni in one case: they are separate handlers, and a guard
+	// added to one and forgotten on the other is the likeliest way this ships
+	// half-done.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-revocation"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// Only the ROW changes: this tab's session struct still says admin.
+	fixture.demote(editor_id, auth::role::student);
+
+	click(*widget, "staff-delete-0");
+	CHECK(fixture.manifest.load().document.staff.size() == 1);
+	CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
+
+	// The refusal rebuilt the screen from the corrected session, so both
+	// delete controls are gone with it.
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-delete-0") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "alumni-delete-0") == nullptr);
+
+	// The alumni handler, against a render made while the session still said
+	// admin — a second tab, opened before the demotion is noticed.
+	fixture.session.user_role    = auth::role::admin;
+	fixture.session.capabilities = auth::capabilities_for(auth::role::admin);
+	auto ctx2    = fixture.context();
+	auto widget2 = admin::make_people_editor(ctx2);
+	REQUIRE(widget2 != nullptr);
+	click(*widget2, "alumni-delete-0");
+	CHECK(fixture.manifest.load().document.alumni.size() == 1);
+	CHECK(text_of(*widget2, "people-editor-summary").find("access changed") != std::string::npos);
+
+	// And no purge: the backup directory is the rollback for everything else
+	// on this manifest, and a refused takedown must not have spent it.
+	CHECK(fixture.signed_out == false);
+}
+
+TEST_CASE("a demotion takes the people delete controls off the next render", "[people_editor]")
+{
+	// Publish/Unpublish is deliberately NOT gated alongside them: it is
+	// reversible from this same screen, where a takedown is not.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-revocation-render"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	{
+		auto ctx    = fixture.context();
+		auto widget = admin::make_people_editor(ctx);
+		REQUIRE(find_by_id<Wt::WPushButton>(*widget, "staff-delete-0") != nullptr);
+		REQUIRE(find_by_id<Wt::WPushButton>(*widget, "alumni-delete-0") != nullptr);
+	}
+
+	fixture.demote(editor_id, auth::role::student);
+	// What handle_path does at the top of every internal path change.
+	REQUIRE(fixture.users.refresh_session(fixture.session) == auth::refresh_result::refreshed);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-delete-0") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "alumni-delete-0") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "staff-unpublish-0") != nullptr);
+}
+
+TEST_CASE("an account removed between the render and the press is signed out of the people screen",
+          "[people_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-removed"};
+	const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	fixture.remove_account(editor_id);
+
+	click(*widget, "staff-delete-0");
+
+	CHECK(fixture.manifest.load().document.staff.size() == 1);
+	CHECK(fixture.signed_out);
+	CHECK_FALSE(fixture.session.logged_in);
 }

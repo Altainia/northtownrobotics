@@ -12,6 +12,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/revocation.hpp"
 #include "widgets/form_field.hpp"
 
 namespace admin
@@ -119,6 +120,13 @@ namespace admin
 			void report_needs_hand_repair(const std::vector<std::string>& detail);
 
 			media::manifest_writer& m_manifest;
+			auth::user_db&          m_users;
+			// render_context's own sign-out callback, copied by value the way
+			// members_section copies it. Both takedown handlers need it
+			// because a press by an account that has since been REMOVED must
+			// end the session rather than merely refuse — see revocation.hpp.
+			std::function<void()>   m_on_signed_out;
+			auth::session_data&     m_session;
 
 			Wt::WText*            m_summary{nullptr};
 			Wt::WText*            m_live{nullptr};
@@ -283,7 +291,11 @@ namespace admin
 		}
 
 		people_editor_screen::people_editor_screen(const render_context& ctx):
-		  admin_shell{screen::media, "Staff and alumni"}, m_manifest{ctx.manifest}
+		  admin_shell{screen::media, "Staff and alumni"},
+		  m_manifest{ctx.manifest},
+		  m_users{ctx.users},
+		  m_on_signed_out{ctx.on_signed_out},
+		  m_session{ctx.session}
 		{
 			const auto loaded = ctx.manifest.load();
 			m_document         = loaded.document;
@@ -458,6 +470,16 @@ namespace admin
 				  [this, index = i, identity_name, identity_role, next_published]
 				  { set_staff_published(index, identity_name, identity_role, next_published); });
 
+				// Not offered at all to a session that may no longer edit this
+				// site's content. Only the DELETE: Publish/Unpublish beside it
+				// is reversible from this same screen with one more press, and
+				// this site gates the writes that cannot be taken back. See
+				// delete_staff() for the write-time half.
+				if(!may_edit_content(m_session))
+				{
+					continue;
+				}
+
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("staff-delete-" + index_text);
 				delete_button->setStyleClass("button button-danger");
@@ -531,6 +553,16 @@ namespace admin
 				publish_button->clicked().connect(
 				  [this, index = i, identity_name, identity_grad_year, next_published]
 				  { set_alumni_published(index, identity_name, identity_grad_year, next_published); });
+
+				// Not offered at all to a session that may no longer edit this
+				// site's content. Only the DELETE: Publish/Unpublish beside it
+				// is reversible from this same screen with one more press, and
+				// this site gates the writes that cannot be taken back. See
+				// delete_alumni() for the write-time half.
+				if(!may_edit_content(m_session))
+				{
+					continue;
+				}
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("alumni-delete-" + index_text);
@@ -621,6 +653,29 @@ namespace admin
 
 		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role)
 		{
+			// The actor's ROW, re-read here and nowhere earlier, and this is
+			// the delete on this site that needs it most: apply() rewrites the
+			// manifest without the person and purge_backups() below then
+			// discards the WHOLE backup directory, not the copies naming them.
+			// No revision, no soft delete, no undo — and the data is minors'
+			// and staff PII. "removed", not "deleted", because that is the
+			// word every other message on this screen uses.
+			if(const auto refusal =
+			     content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
+			   !refusal.empty())
+			{
+				// The live region is cleared first: an EARLIER press on this
+				// same screen may have left "Removed. Their details are gone
+				// from the site and from every backup." sitting there, and a
+				// refusal rendered beside it reads as though the takedown both
+				// worked and did not — the same reason the two branches below
+				// clear it.
+				set_plain_text(m_live, "");
+				build();
+				report(refusal);
+				return;
+			}
+
 			const auto outcome = apply(
 			  [this, index, identity_name, identity_role](media::manifest_document& document) -> bool
 			  {
@@ -780,6 +835,24 @@ namespace admin
 
 		void people_editor_screen::delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year)
 		{
+			// See delete_staff's comment on this same guard — same
+			// purge_backups() below, same absence of any undo.
+			if(const auto refusal =
+			     content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
+			   !refusal.empty())
+			{
+				// The live region is cleared first: an EARLIER press on this
+				// same screen may have left "Removed. Their details are gone
+				// from the site and from every backup." sitting there, and a
+				// refusal rendered beside it reads as though the takedown both
+				// worked and did not — the same reason the two branches below
+				// clear it.
+				set_plain_text(m_live, "");
+				build();
+				report(refusal);
+				return;
+			}
+
 			const auto outcome = apply(
 			  [this, index, identity_name, identity_grad_year](media::manifest_document& document) -> bool
 			  {

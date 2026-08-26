@@ -97,6 +97,18 @@ private:
 	// Built fresh per render so it always reflects the current session.
 	render_context                      make_render_context();
 
+	// Ends this browser session in place: deletes the stored session-token
+	// row (so a copied cookie dies here rather than at expiry), clears the
+	// browser's copy, and de-authorizes the notification badge immediately.
+	//
+	// One body, two callers, and that is the point: the members gate's
+	// on_signed_out callback and handle_path's revocation check must sign
+	// out the SAME way, or a session ended by one route would keep something
+	// the other route drops. It does NOT clear m_session — the sign-out
+	// callback's own caller (members_section) resets that itself, and
+	// handle_path's revocation branch does it through admin::refresh_actor.
+	void forget_session();
+
 	void handle_path(const std::string& path);
 	void show_page(const page_entry& page);
 	void show_not_found();

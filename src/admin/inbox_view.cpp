@@ -10,6 +10,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/revocation.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
 
@@ -107,6 +108,13 @@ namespace admin
 			void remove();
 
 			contact_db&              m_store;
+			auth::user_db&           m_users;
+			// render_context's own sign-out callback, copied by value the way
+			// members_section copies it. remove() needs it because a delete
+			// pressed by an account that has since been REMOVED must end the
+			// session rather than merely refuse the press — see revocation.hpp.
+			std::function<void()>    m_on_signed_out;
+			auth::session_data&      m_session;
 			contact_submission_entry m_entry;
 
 			Wt::WText*            m_summary{nullptr};
@@ -115,7 +123,12 @@ namespace admin
 		};
 
 		inbox_detail_screen::inbox_detail_screen(contact_submission_entry entry, const render_context& ctx):
-		  admin_shell{screen::inbox, "Contact submission"}, m_store{ctx.contact_store}, m_entry{std::move(entry)}
+		  admin_shell{screen::inbox, "Contact submission"},
+		  m_store{ctx.contact_store},
+		  m_users{ctx.users},
+		  m_on_signed_out{ctx.on_signed_out},
+		  m_session{ctx.session},
+		  m_entry{std::move(entry)}
 		{
 			m_summary = add_error_summary(body(), "inbox-summary");
 			m_live    = add_live_region(body());
@@ -178,6 +191,18 @@ namespace admin
 			const bool next = !m_entry.handled;
 			toggle->clicked().connect([this, next] { mark(next); });
 
+			// Not offered at all to a session that may no longer edit this
+			// site's content. Only the DELETE: the toggle above it is
+			// reversible from this same screen with one more press, and this
+			// site gates the writes that cannot be taken back. handle_path
+			// refreshes before every internal navigation, so this reads the
+			// account's CURRENT authority — and remove() re-reads the row
+			// itself for the press that beats the next navigation to it.
+			if(!may_edit_content(m_session))
+			{
+				return;
+			}
+
 			auto* const destroy = actions->addNew<Wt::WPushButton>("Delete this message permanently");
 			destroy->setId("inbox-delete");
 			destroy->setStyleClass("button button-danger");
@@ -201,6 +226,21 @@ namespace admin
 
 		void inbox_detail_screen::remove()
 		{
+			// The actor's ROW, re-read here and nowhere earlier.
+			// remove_submission is a hard delete: no revision, no soft-delete
+			// flag, no backup — this screen's own success message says it
+			// cannot be recovered. That makes it strictly less recoverable
+			// than a page delete, so it gets the same check and not a weaker
+			// one.
+			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
+			{
+				build();
+				set_plain_text(m_summary, refusal);
+				m_summary->show();
+				m_summary->setFocus();
+				return;
+			}
+
 			if(!m_store.remove_submission(m_entry.id))
 			{
 				set_plain_text(m_summary, "This message is no longer in the inbox — someone else deleted it.");

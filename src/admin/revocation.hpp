@@ -131,9 +131,17 @@ namespace admin
 	// carry the same information; empty-means-yes keeps every call site to
 	// one `if` at the very top of its handler, which is what makes a handler
 	// that FORGOT the guard visible on sight rather than only under a test.
+	// `what_did_not_happen` is the verb the SCREEN uses for its own act —
+	// "deleted" for a page or a submission, "removed" for a person on the
+	// media screen, which is the word every other message on that screen
+	// already uses. The capability is the same one in every case:
+	// administer_site covers pages, robots, sponsors, events, the media
+	// manifest AND the contact inbox (see capability.hpp), which is exactly
+	// why it is not split per screen here.
 	inline std::string content_delete_refusal(auth::user_db&               users,
 	                                          auth::session_data&          session,
-	                                          const std::function<void()>& on_signed_out)
+	                                          const std::function<void()>& on_signed_out,
+	                                          const std::string&           what_did_not_happen = "deleted")
 	{
 		const auto actor = refresh_actor(users, session, on_signed_out);
 		if(may_edit_content(session))
@@ -141,7 +149,7 @@ namespace admin
 			return {};
 		}
 		return actor == actor_state::signed_out
-		         ? signed_out_message("deleted")
-		         : access_changed_message("deleted", "edit this site's content");
+		         ? signed_out_message(what_did_not_happen)
+		         : access_changed_message(what_did_not_happen, "edit this site's content");
 	}
 } // namespace admin
