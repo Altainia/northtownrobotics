@@ -1837,6 +1837,21 @@ process, turns "it silently stopped working" into a message an operator meets th
 start the server on the new host, before any coach mints anything. Not done here because this task
 changed no code.
 
+**Length is checked; shape is not.** The final fix wave closed the case where
+`NORTHTOWN_SITE_URL` is set but *blank* — that used to pass the `nullptr` check, leaving both the
+link text and the QR carrying a bare `/claim/<token>` that scans to nothing. `main.cpp` now treats
+a blank value as unset and falls back to the default, matching what `mail::prefer_environment`
+already did for the mail settings.
+
+Nothing validates the value's **shape**, though, and the failure mode is identical: a typo'd
+scheme, a missing host, or a trailing slash yields a QR that encodes cleanly, scans perfectly, and
+opens nothing. The student sees their phone do something and land nowhere, which reads as "the QR
+is broken" rather than "the server is misconfigured". Worth a shape check beside the blank check,
+but it deserves its own small design pass — what counts as valid, and whether a bad value should
+refuse to start or warn and continue — rather than a rushed addition. There is also no test seam:
+no test target compiles or links `main.cpp`, so `site_url` is not observable without standing up a
+server.
+
 ### The standing accessibility gate had never seen this widget, and the spec said it had
 
 **This is the third control with the same blind spot**, and it is worth naming the shape rather
