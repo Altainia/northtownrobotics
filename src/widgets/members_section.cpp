@@ -677,12 +677,18 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 			// would sit beside the select instead of under it.
 			//
 			// Tied to the control by aria-describedby, never left as a
-			// floating sentence near it — /members is rendered signed in AND
-			// signed out by the e2e suite under axe-core with zero
-			// exclusions, and prose that merely happens to be adjacent names
-			// nothing. A <p>, not a heading: the panel's h2 is the only
-			// heading this section may contribute, and inserting another
-			// would skip a level.
+			// floating sentence near it: prose that merely happens to be
+			// adjacent names nothing. A <div> (setInline(false)), not a
+			// heading: the panel's h2 is the only heading this section may
+			// contribute, and inserting another would skip a level.
+			//
+			// The evidence for that markup is tests/test_members_section.cpp,
+			// NOT the axe run. The standing e2e gate cannot see this control:
+			// it is gated on m_mail.configured() above, and
+			// e2e/playwright.config.ts starts the server with no
+			// NORTHTOWN_SMTP_HOST — the same blind spot the reset form has.
+			// To put it in front of axe, run the suite with a non-empty
+			// NORTHTOWN_SMTP_HOST; see docs/known-issues.md.
 			auto* const note = section->addNew<Wt::WText>();
 			note->setId("task-pref-digest-note");
 			note->setInline(false);

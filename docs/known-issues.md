@@ -1488,7 +1488,11 @@ Playwright's `webServer` inherits the parent process's environment, so `cd e2e &
 NORTHTOWN_SMTP_HOST=smtp.example.invalid npm test` is enough. That was run by hand while the
 form was being built — `a11y.spec.ts` passed 24/24 with the form rendered — but by hand is the
 whole problem: no gate repeats it, so the next change to this form is unguarded again unless
-somebody remembers. Recorded so they do.
+somebody remembers. Recorded so they do. **It is no longer the only control in this hole**: the
+task digest's time select in `build_task_preferences` joined it in the Part D cleanups, for the
+identical reason — see "The standing accessibility gate never renders the digest control either"
+in the sub-project 5 Part D section below. The same `NORTHTOWN_SMTP_HOST=smtp.example.invalid npm
+test` run renders both.
 
 **The response floor and Wt's thread pool.** Every non-rate-limited request is held back to a
 250ms floor (`reset_response_floor` in `members_section.cpp`) before answering, deliberately:
@@ -1718,9 +1722,26 @@ receive nothing forever. It now splits the two:
 
 The watch checkboxes and the section's `<h2>` are unchanged in both cases: they drive the in-app
 notification list and the badge, which need no mail at all. The note is real markup associated
-with the control rather than a floating sentence beside it, because `/members` is rendered signed
-out *and* signed in by the e2e suite under axe-core with zero exclusions, and no new heading level
-is introduced for the same reason.
+with the control rather than a floating sentence beside it, and no new heading level is
+introduced — but see the next entry for what does *not* check that.
+
+**The standing accessibility gate never renders the digest control either.** This is the second
+control with the reset form's blind spot, and it arrived the moment the control was gated on
+`m_mail.configured()` above: `e2e/specs/a11y.spec.ts` runs axe-core with zero exclusions against
+every route in `publishedRoutes`, `/members` included, but `e2e/playwright.config.ts`'s
+`webServer.command` sets no `NORTHTOWN_SMTP_*` variable, so `build_task_preferences` renders no
+select and no note on that run. Before the Part D cleanups the select rendered regardless and axe
+did scan it; it no longer does. The markup — the `aria-describedby="task-pref-digest-note"`
+association and the note's non-heading element — is therefore evidenced by
+`tests/test_members_section.cpp`, which asserts on both the widget tree and the rendered string,
+and not by the gate the README calls out as covering every route. To put the control in front of
+axe, export a non-empty `NORTHTOWN_SMTP_HOST` (any value; `smtp.example.invalid` is fine) before
+running the suite — Playwright's `webServer` inherits the parent process's environment, so `cd e2e
+&& NORTHTOWN_SMTP_HOST=smtp.example.invalid npm test` is enough, exactly as for the reset form.
+That one command now covers both blind spots at once; it is the run to remember when either the
+reset form or the digest control changes. Not fixed here by rearranging the e2e config, because
+making the standing run mail-configured changes what every other spec sees and is a bigger
+decision than the cleanup that surfaced it.
 
 The consequence to know: with the control not rendered, the Save handler carries the stored
 `digest_at_minutes` through unchanged instead of reading an index that does not exist. `set_prefs`
