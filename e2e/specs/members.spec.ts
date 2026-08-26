@@ -244,10 +244,16 @@ test.describe('member accounts', () => {
     // hold single-use links of their own — so the only safe row to press is
     // the one whose link this file already spent in the claim test above.
     // Minting touches no password, so the session and credentials survive it.
-    await page
-      .locator('.user-row', { hasText: adminCredentials.username })
-      .locator('.new-claim-link')
-      .click();
+    // clickSettled, not a bare .click(): this button sits in the tree Wt is
+    // still swapping in after the submitForm above, which is the exact race
+    // this file's header records being measured under load. A lost click here
+    // means .claim-link never appears and the QR's only e2e coverage goes red
+    // — and this group runs with retries: 0, so that is a hard failure rather
+    // than a retry.
+    await clickSettled(
+      page,
+      page.locator('.user-row', { hasText: adminCredentials.username }).locator('.new-claim-link'),
+    );
     await expect(page.locator('.claim-link')).toBeVisible();
 
     // The QR is an inline <svg> with role="img" and an accessible name, and

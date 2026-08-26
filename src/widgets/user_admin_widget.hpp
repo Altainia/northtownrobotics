@@ -48,11 +48,12 @@ private:
 	// Read on every build(), not cleared by it: a rebuild triggered by some
 	// other control on this panel re-renders the link (and the QR) rather
 	// than dropping them mid-task. What actually ends the display is a fresh
-	// panel — the next visit to /admin constructs a new widget with this
-	// empty — or a re-mint that failed, which clears it here so a dead link
-	// cannot sit under a failure message. Whatever the lifetime is, the link
-	// text and the QR share it exactly, because both hang off this one
-	// member.
+	// panel — this widget lives on /members, not /admin (members_section
+	// appends it to the signed-in account panel), and a navigation away and
+	// back constructs a new one with this empty — or a re-mint that failed,
+	// which clears it here so a dead link cannot sit under a failure message.
+	// Whatever the lifetime is, the link text and the QR share it exactly,
+	// because both hang off this one member.
 	std::string           m_last_claim_path;
 };
 

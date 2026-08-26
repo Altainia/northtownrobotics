@@ -319,7 +319,12 @@ TEST_CASE("the QR encodes exactly the URL the link text shows")
 
 TEST_CASE("no QR is shown when there is no claim link")
 {
-	// The panel renders on every visit to /admin; the QR only after a mint.
+	// The panel renders on every visit to /members — this widget is appended
+	// to the signed-in account panel by members_section, and never appears on
+	// any /admin route at all. That distinction is not pedantry: believing it
+	// lived under /admin is exactly what left this feature outside the axe
+	// sweep, because admin.spec.ts's route scans cannot reach it. The QR
+	// appears only after a mint.
 	claim_link_fixture f;
 
 	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
