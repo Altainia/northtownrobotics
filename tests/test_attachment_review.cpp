@@ -1,3 +1,5 @@
+#include <unistd.h>
+
 #include <Wt/Dbo/Session.h>
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
@@ -10,6 +12,8 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #include "admin/attachment_review.hpp"
 #include "admin_test_fixture.hpp"
@@ -163,6 +167,45 @@ namespace
 			pos += needle.size();
 		}
 		return count;
+	}
+
+	// Strips write permission from <media_root>/tasks so the unlink inside
+	// task_db::remove_attachment fails with EACCES -- the same technique
+	// tests/test_manifest_writer.cpp and tests/test_people_editor.cpp use to
+	// force a filesystem call to fail deterministically, and the same
+	// locked_tasks_dir tests/test_comment_thread.cpp uses on the store side of
+	// this. The destructor restores, so a REQUIRE that throws mid-test cannot
+	// leave the directory unwritable for the fixture's own teardown -- which
+	// means it must be declared AFTER the fixture it locks.
+	struct locked_tasks_dir
+	{
+		std::filesystem::path dir;
+
+		explicit locked_tasks_dir(std::filesystem::path d): dir{std::move(d)}
+		{
+			std::error_code ec;
+			std::filesystem::permissions(dir,
+			                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			                             std::filesystem::perm_options::replace, ec);
+			REQUIRE_FALSE(ec);
+		}
+
+		~locked_tasks_dir()
+		{
+			std::error_code ec;
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_all,
+			                             std::filesystem::perm_options::replace, ec);
+		}
+	};
+
+	void require_not_root()
+	{
+		if(::geteuid() == 0)
+		{
+			FAIL("running as root (uid 0): filesystem permissions are not enforced, so the unlink cannot be "
+			     "forced to fail and this screen's partial-failure message goes unexercised. Run as a "
+			     "non-root user.");
+		}
 	}
 
 	std::string attribute(Wt::WWidget* widget, const std::string& name)
@@ -377,6 +420,105 @@ TEST_CASE("removing takes the row off the screen and the file off disk", "[attac
 	CHECK_FALSE(std::filesystem::exists(f.stored_file(id)));
 }
 
+TEST_CASE("a takedown whose unlink fails says so, and names the file still being served",
+          "[attachment_review]")
+{
+	// The screen half of the finding pinned in tests/test_comment_thread.cpp.
+	// The row goes; the bytes do not. attachment_resource serves
+	// /attachment/<id>.<kind> straight off disk without reading the row, so
+	// "The file was removed." would be false in the one case it matters --
+	// and the row that was this screen's only way to LIST that file has just
+	// gone, so nobody can reach it from here to try again.
+	require_not_root();
+
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("ada-at-competition.jpg");
+	REQUIRE(std::filesystem::exists(f.stored_file(id)));
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+
+	const locked_tasks_dir locked{f.fixture.media_root / "tasks"};
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	const auto summary = text_of(*widget, "attachment-review-summary");
+	// The error summary, not the live region: this is a failure, and
+	// report() clears the live region so the two cannot stand side by side.
+	CHECK(summary.find("takedown is NOT complete") != std::string::npos);
+	// The path, because finishing the job by hand is the only route left.
+	CHECK(summary.find(f.stored_file(id).string()) != std::string::npos);
+	CHECK(text_of(*widget, "attachment-review-live").empty());
+
+	// The file really is still there, and the row really is gone -- without
+	// both, the message above would be describing a state that did not
+	// happen.
+	CHECK(std::filesystem::exists(f.stored_file(id)));
+	CHECK(f.fixture.tasks_store.all_attachments().empty());
+}
+
+TEST_CASE("the reason field says who will read it and that it is permanent", "[attachment_review]")
+{
+	// "(optional)" alone was the whole label, and it hid two facts a coach
+	// needs before typing. What lands here goes on the task's timeline as a
+	// task_field_change row, and task_editor::rebuild_history() is
+	// unconditional -- so EVERY use_task_board holder reads it, not only
+	// coaches. And nothing in this codebase deletes a task_field_change or a
+	// task_event: unlike a comment, which soft-deletes, this cannot be
+	// edited or withdrawn afterwards by any screen. A coach honouring a
+	// request about a student reaches for that student's name here by
+	// reflex, which would publish a new permanent disclosure while removing
+	// one.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach("photo.jpg", "");
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+
+	const auto html = render(*widget);
+	CHECK(html.find("every member of the task board can read this") != std::string::npos);
+	CHECK(html.find("cannot be edited or removed") != std::string::npos);
+	CHECK(html.find("do not name a student here") != std::string::npos);
+}
+
+TEST_CASE("a viewer who stops holding take_down_attachments between the render and the confirm cannot remove",
+          "[attachment_review]")
+{
+	// The screen reads permissions off the LIVE auth::session_data it holds
+	// by reference, not off a capability_set copied at construction. Against
+	// the copy this test cannot fail: re-running permissions_for() over a
+	// frozen number yields the frozen number, and the board settings --
+	// permissions_for()'s only other input -- do not mention
+	// take_down_attachments at all, by design.
+	//
+	// Note the scope this does NOT claim: nothing re-reads the actor's row
+	// from the database, so a role changed by another admin under an open
+	// page still takes effect only on the next load. See attachment_review.cpp
+	// beside m_session.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+
+	auto widget = f.open();
+	// The confirm step is open, built while the viewer was still a coach.
+	click(*widget, "attachment-remove-" + std::to_string(id));
+
+	f.sign_in_as(auth::role::student, f.student_id, "Ada Nguyen");
+
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	CHECK(text_of(*widget, "attachment-review-summary").find("not allowed") != std::string::npos);
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+	CHECK(std::filesystem::exists(f.stored_file(id)));
+}
+
 TEST_CASE("removal asks for confirmation first", "[attachment_review]")
 {
 	// The file is unlinked and there is no undo, unlike a comment's soft
@@ -511,7 +653,7 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 	// else takes the same file down.
 	click(*widget, "attachment-remove-" + std::to_string(second));
 	REQUIRE(f.fixture.tasks_store.remove_attachment(second, f.coach_id, "", /*allow_archived=*/false,
-	                                                f.fixture.media_root));
+	                                                f.fixture.media_root).row_removed);
 	click(*widget, "attachment-remove-confirm-" + std::to_string(second));
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("no longer there") != std::string::npos);

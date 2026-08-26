@@ -203,7 +203,7 @@ TEST_CASE("the history panel names each event in words, never its stored token")
 	// No file on disk: the unlink is best-effort and a missing file is not
 	// an error, and this case is about what the timeline SAYS.
 	REQUIRE(db.remove_attachment(db.all_attachments().front().id, 1, "", /*allow_archived=*/false,
-	                             std::filesystem::temp_directory_path()));
+	                             std::filesystem::temp_directory_path()).row_removed);
 
 	tasks::task_editor editor{db, id,
 	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),

@@ -14,7 +14,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
-#include "auth/capability.hpp"
+#include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "paths.hpp"
 #include "tasks/permissions.hpp"
@@ -60,8 +60,8 @@ namespace admin
 		// It is simpler in one way and harder in another. Simpler: rows carry
 		// a database id, so there is no index-versus-identity problem to
 		// solve, and a click that lands on a row somebody else already removed
-		// is caught by remove_attachment returning false rather than by a
-		// check here. Harder: the removal has NO undo at all, which is why the
+		// is caught by remove_attachment reporting no row removed rather than
+		// by a check here. Harder: the removal has NO undo at all, which is why the
 		// Remove button below only opens a confirm step and a second, distinct
 		// press is what actually calls remove_attachment.
 		class attachment_review_screen: public admin_shell
@@ -83,13 +83,35 @@ namespace admin
 			auth::user_db&        m_users;
 			std::filesystem::path m_media_dir;
 
-			// The viewer's capability set rather than a permissions struct
-			// computed once: permissions_for() is re-run at WRITE time as well
-			// as at render time, so a screen left open across a role change
-			// cannot act under the old rules. Keeping the raw set is what
-			// makes that possible.
-			auth::capability_set m_capabilities{0};
-			long long            m_actor_id{0};
+			// The live session by REFERENCE, never a capability_set copied at
+			// construction — the same thing page_editor and event_editor hold,
+			// and safe for the same reason: the session lives in the
+			// WApplication that owns this widget tree (northtown_app.cpp),
+			// never in the render_context, which is a stack temporary that
+			// dies when the render returns.
+			//
+			// This screen used to copy ctx.session.capabilities into a
+			// std::uint32_t member and re-run permissions_for() over that copy
+			// before writing, with a comment claiming the re-run meant "a
+			// screen rendered before a coach's role changed cannot act under
+			// the old rules." It did not and could not: re-reading a frozen
+			// number yields the frozen number, and permissions_for()'s only
+			// other input — the board settings — does not mention
+			// take_down_attachments at all (permissions.cpp), by design, since
+			// no toggle may make a takedown a student's.
+			//
+			// What the reference buys, stated exactly: the write-time check
+			// reads whatever the session holds AT THAT MOMENT, and sign-in and
+			// sign-out through the members gate mutate this struct in place
+			// (see render_context's own comment on why the member is
+			// non-const). What it does NOT buy, equally exactly: nothing
+			// re-reads the user's row from the database, so a coach demoted by
+			// another admin keeps this screen's authority until their next page
+			// load. That is a real gap and it is NOT closed here — this is the
+			// shape a proper revocation check would be added to (user_db's
+			// list_users/list_users_with_capability show what re-reading an
+			// actor's row at call time looks like), not the check itself.
+			auth::session_data& m_session;
 
 			// The one row whose confirm step is open, if any. A row rather
 			// than a screen-wide flag, so a coach can see which file the
@@ -110,8 +132,7 @@ namespace admin
 		  m_db{ctx.tasks_store},
 		  m_users{ctx.users},
 		  m_media_dir{ctx.media_dir},
-		  m_capabilities{ctx.session.capabilities},
-		  m_actor_id{ctx.session.user_id}
+		  m_session{ctx.session}
 		{
 			// Outside m_host, which build() clears: a message about what just
 			// happened must survive the rebuild it triggered.
@@ -159,8 +180,9 @@ namespace admin
 			m_reason = nullptr;
 
 			// Derived here for the controls, and derived AGAIN in remove_now
-			// before anything is written. See m_capabilities.
-			const auto permissions = tasks::permissions_for(m_capabilities, m_db.settings());
+			// off the live session before anything is written. See m_session
+			// for what that second derivation does and does not catch.
+			const auto permissions = tasks::permissions_for(m_session.capabilities, m_db.settings());
 
 			add_paragraph(m_host,
 			              "Every file attached to a task on the board, newest first — photographs, drawings and "
@@ -364,9 +386,25 @@ namespace admin
 			// at XHTML by default (see form_field.cpp), and display_name is
 			// the uploader's own text. Only one confirm step is ever open, so
 			// "this file" is unambiguous.
-			auto reason_field = add_form_field(box, "attachment-remove-reason-" + id_text,
-			                                   "Why is this being removed? (optional)",
-			                                   std::make_unique<Wt::WLineEdit>(), false);
+			//
+			// The copy says WHO SEES IT and THAT IT IS PERMANENT, and neither
+			// half is decoration. What is typed here goes onto the task's
+			// timeline as a task_field_change row, and task_editor's
+			// rebuild_history() is unconditional — every holder of
+			// use_task_board reads "Reason: → <this text>" on that task, not
+			// only coaches. And there is no delete path for task_field_change
+			// or task_event anywhere in this codebase: unlike a comment, which
+			// soft-deletes, this cannot be edited or removed afterwards by any
+			// screen or any store method. A coach honouring a request about a
+			// student will reach for that student's name here by reflex, and
+			// that would publish a new permanent disclosure in the course of
+			// removing one. "(optional)" alone did not say any of that.
+			auto reason_field =
+			  add_form_field(box, "attachment-remove-reason-" + id_text,
+			                 "Why is this being removed? (optional — every member of the task board can read "
+			                 "this on the task's timeline, permanently: it cannot be edited or removed "
+			                 "afterwards, so do not name a student here)",
+			                 std::make_unique<Wt::WLineEdit>(), false);
 			m_reason = reason_field.control;
 
 			auto* const actions = box->addNew<Wt::WContainerWidget>();
@@ -395,11 +433,12 @@ namespace admin
 			m_confirming.reset();
 			m_reason = nullptr;
 
-			// Re-derived at write time, never trusted from the render that
-			// built the button. A screen opened while its viewer still held
-			// manage_tasks must not act on a press that lands after they
-			// stopped holding it.
-			if(!tasks::permissions_for(m_capabilities, m_db.settings()).take_down_attachments)
+			// Re-derived at write time off the LIVE session, never trusted
+			// from the render that built the button. See m_session for the
+			// precise scope of that: it catches a session that stopped being
+			// signed in as this coach, and it does not catch a role changed in
+			// the database under an open page.
+			if(!tasks::permissions_for(m_session.capabilities, m_db.settings()).take_down_attachments)
 			{
 				build();
 				report("Nothing was removed: this account is not allowed to take down task attachments.");
@@ -414,11 +453,36 @@ namespace admin
 			//
 			// A blank or whitespace-only reason writes no reason row at all;
 			// remove_attachment decides that itself, so nothing here trims.
-			const bool removed = m_db.remove_attachment(id, m_actor_id, reason, /*allow_archived=*/true, m_media_dir);
+			//
+			// m_session.user_id, read now rather than captured at
+			// construction, for the same reason the permission above is: the
+			// actor written onto the task's timeline should be whoever is
+			// signed in when the row is written.
+			const auto outcome =
+			  m_db.remove_attachment(id, m_session.user_id, reason, /*allow_archived=*/true, m_media_dir);
 
 			build();
 
-			if(removed)
+			if(outcome.row_removed && outcome.file_remains)
+			{
+				// The row went and the BYTES DID NOT, so this is not a
+				// takedown yet — /attachment/<id>.<kind> is served straight off
+				// disk without consulting the row that just went, and the row
+				// was this screen's only way to list that file. Nobody can
+				// reach it from here again, so the path has to go in front of
+				// the operator now, in the error summary rather than the live
+				// region: this is the mirror of people_editor's "backups may
+				// remain in <dir>" and it is the same class of half-finished
+				// takedown.
+				report("Removed from the board, but the file itself could not be deleted from the server, so the "
+				       "takedown is NOT complete: it is still being served to everyone on the board. Delete "
+				       + outcome.file_path.string() + " by hand — the server said: " + outcome.file_error
+				       + ". The removal is recorded on the task's timeline either way, and this screen can no "
+				         "longer list this file.");
+				return;
+			}
+
+			if(outcome.row_removed)
 			{
 				announce("The file was removed. Its task's timeline records the removal, and the reason if one "
 				         "was given.");

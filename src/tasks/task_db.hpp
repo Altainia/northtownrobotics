@@ -352,7 +352,7 @@ namespace tasks
 		// delete_attachment stays exactly what it is: the mid-upload
 		// rollback comment_thread.cpp calls twice, on a task that cannot be
 		// archived yet, with no actor decision to make and nothing worth
-		// recording. This one is the coach's act, and it differs in three
+		// recording. This one is the coach's act, and it differs in four
 		// ways.
 		//
 		// It RECORDS. The row is gone afterwards and there is no soft
@@ -388,15 +388,36 @@ namespace tasks
 		// place that did would break the separation the whole module is
 		// built on.
 		//
-		// Unlinks <media_dir>/tasks/<stored_name> after the commit on
-		// exactly delete_attachment's terms -- best-effort, a missing file
-		// is not an error, and a file-removal failure never makes a
-		// successful row removal look failed. Returns false if no row with
-		// this id exists, or if the task is archived and `allow_archived`
-		// is false; in both cases nothing is written and nothing is
-		// unlinked.
-		bool remove_attachment(long long id, long long actor_id, const std::string& reason,
-		                       bool allow_archived, const std::filesystem::path& media_dir);
+		// It REPORTS A FAILED UNLINK, and this is the fourth difference --
+		// the one that makes the return type a struct rather than a bool.
+		// delete_attachment's best-effort unlink is right for what it is:
+		// there, the row is the subject and the file is tidying. Here the
+		// FILE is the subject. attachment_resource::handleRequest resolves
+		// <media_dir>/tasks/<id>.<kind> straight off disk and never looks at
+		// the task_attachment row, so deleting the row does not stop the
+		// bytes being served -- only the unlink does. A takedown that
+		// reported success while leaving the file served would be a lie
+		// about the one thing a takedown is for, and it would be
+		// unrecoverable through the UI: the row /admin/media/tasks lists the
+		// file BY is the row that just went, so nothing can find it again.
+		//
+		// So: <media_dir>/tasks/<stored_name> is unlinked after the commit,
+		// still with the error_code overload rather than the throwing one,
+		// and a MISSING file is still not an error (an already-gone file is
+		// the outcome a takedown wanted). Any OTHER failure -- a uid
+		// mismatch on a bind mount, a read-only mount, EBUSY -- comes back
+		// in takedown_result::file_remains, with the path and the system's
+		// message, for the caller to put in front of an operator. The row
+		// removal is NOT rolled back: the transaction is already committed,
+		// and the timeline entry recording the takedown is the one thing
+		// that must survive either way.
+		//
+		// takedown_result::row_removed is false if no row with this id
+		// exists, or if the task is archived and `allow_archived` is false;
+		// in both cases nothing is written, nothing is unlinked, and
+		// file_remains is false.
+		takedown_result remove_attachment(long long id, long long actor_id, const std::string& reason,
+		                                  bool allow_archived, const std::filesystem::path& media_dir);
 
 		// Every attachment on the board, NEWEST first -- the opposite of
 		// attachments_for's oldest-first, which matches a thread's reading

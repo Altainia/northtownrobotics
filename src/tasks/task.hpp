@@ -6,6 +6,7 @@
 #include <Wt/WDateTime.h>
 
 #include <array>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -593,5 +594,44 @@ namespace tasks
 		Wt::WDateTime created_at;
 
 		bool is_image() const { return kind == "jpeg" || kind == "png"; }
+	};
+
+	// What task_db::remove_attachment -- the TAKEDOWN -- reports back.
+	//
+	// A bool cannot carry this, and the difference is not cosmetic. For
+	// delete_attachment (the mid-upload rollback) the row IS the subject: the
+	// unlink is best-effort tidying, and a caller learns everything it needs
+	// from "the row is gone." For a takedown the BYTES are the subject.
+	// attachment_resource::handleRequest resolves
+	// "<media_dir>/tasks/<id>.<kind>" straight off disk and never consults
+	// the task_attachment row (see attachment_resource.cpp), so removing the
+	// row does not stop the file being served to anyone holding
+	// use_task_board -- only the unlink does. A takedown whose unlink failed
+	// has therefore taken nothing down, and it is WORSE than one that never
+	// ran: the row that was the only way to find that file through
+	// /admin/media/tasks is now gone, so the screen cannot list it again.
+	//
+	// Hence a struct with no operator bool. Reading this outcome as a plain
+	// success is exactly the mistake it exists to make impossible.
+	struct takedown_result
+	{
+		// The row. False means nothing was written and nothing was unlinked:
+		// there is no row with that id, or the task is archived and the
+		// caller did not pass allow_archived.
+		bool row_removed{false};
+
+		// The bytes. True means the row went and THE FILE DID NOT -- it is
+		// still on disk and still served. Only ever true alongside
+		// row_removed: the unlink runs after the commit, so a refusal never
+		// reaches it.
+		bool file_remains{false};
+
+		// Which file, so an operator can finish the job by hand. Set only
+		// when file_remains.
+		std::filesystem::path file_path;
+
+		// The system's own words for why (std::error_code::message()). Set
+		// only when file_remains.
+		std::string file_error;
 	};
 } // namespace tasks

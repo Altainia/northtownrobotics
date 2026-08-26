@@ -487,14 +487,16 @@ namespace tasks
 		return true;
 	}
 
-	bool task_db::remove_attachment(long long id, long long actor_id, const std::string& reason,
-	                                bool allow_archived, const std::filesystem::path& media_dir)
+	takedown_result task_db::remove_attachment(long long id, long long actor_id, const std::string& reason,
+	                                           bool allow_archived, const std::filesystem::path& media_dir)
 	{
+		takedown_result out;
+
 		Wt::Dbo::Transaction t{m_dbo};
 		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
-			return false;
+			return out;
 		}
 		// The ONE difference from delete_attachment's identical guard, and
 		// the whole point of the parameter: the refusal is still the
@@ -504,7 +506,7 @@ namespace tasks
 		// judged.
 		if(!allow_archived && task_is_archived_locked(row->task_id))
 		{
-			return false;
+			return out;
 		}
 
 		// All three captured before remove(): the row is gone once this
@@ -565,15 +567,43 @@ namespace tasks
 
 		t.commit();
 
-		// Exactly delete_attachment's unlink, on exactly its terms: after
-		// the commit, best-effort, an already-missing file harmless, and
-		// never allowed to make a successful row removal look failed. See
-		// its comment for why the error_code overload rather than the
-		// throwing one.
-		std::error_code ec;
-		std::filesystem::remove(media_dir / "tasks" / stored_name, ec);
+		out.row_removed = true;
 
-		return true;
+		// NOT delete_attachment's unlink, and this is the one place the two
+		// entry points genuinely diverge rather than agreeing.
+		//
+		// The mechanics are the same -- after the commit, the error_code
+		// overload rather than the throwing one, and an ALREADY-MISSING file
+		// is still not a failure (remove() returns false and leaves `ec`
+		// clear for that case, which is exactly the outcome a takedown
+		// wanted anyway). What is different is what happens when `ec` is
+		// actually set. delete_attachment swallows it, correctly: there the
+		// row is the subject and the unlink is tidying. Here the FILE is the
+		// subject -- attachment_resource::handleRequest resolves
+		// <media_dir>/tasks/<id>.<kind> off disk and never reads this row --
+		// so a swallowed error means the photograph is still served to every
+		// use_task_board holder while the screen says it was removed, and
+		// the row that was the only way to FIND it through
+		// /admin/media/tasks has just gone. Reported, therefore, with the
+		// path, so whoever pressed the button can finish the job by hand.
+		//
+		// Nothing is rolled back. The transaction is already committed by
+		// now, and un-removing the row would also un-write the timeline
+		// entry, which is the one durable record that a takedown was
+		// attempted at all. A reported partial failure is strictly better
+		// than a silent full reversal.
+		const auto file_path = media_dir / "tasks" / stored_name;
+
+		std::error_code ec;
+		std::filesystem::remove(file_path, ec);
+		if(ec)
+		{
+			out.file_remains = true;
+			out.file_path    = file_path;
+			out.file_error   = ec.message();
+		}
+
+		return out;
 	}
 
 	watch_state task_db::watch_for(long long user_id, long long task_id)

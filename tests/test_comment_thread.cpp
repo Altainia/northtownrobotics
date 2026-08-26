@@ -1061,7 +1061,7 @@ TEST_CASE("removing an attachment deletes the row and the file", "[task_db][atta
 	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
 	REQUIRE(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
 
-	CHECK(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/false, f.media.path()));
+	CHECK(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/false, f.media.path()).row_removed);
 
 	CHECK(f.db.all_attachments().empty());
 	// A takedown that left the bytes served at /attachment/<id>.<kind>
@@ -1080,7 +1080,7 @@ TEST_CASE("an archived task's attachment is refused without the opt-in",
 	REQUIRE(f.db.archive_task(f.task_a, f.db.find_task(f.task_a).value().version, f.coach_id)
 	          .has_value());
 
-	CHECK_FALSE(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/false, f.media.path()));
+	CHECK_FALSE(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/false, f.media.path()).row_removed);
 	CHECK(f.db.all_attachments().size() == 1);
 	CHECK(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
 }
@@ -1097,7 +1097,7 @@ TEST_CASE("an archived task's attachment IS removed with the opt-in",
 	REQUIRE(f.db.archive_task(f.task_a, f.db.find_task(f.task_a).value().version, f.coach_id)
 	          .has_value());
 
-	CHECK(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/true, f.media.path()));
+	CHECK(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/true, f.media.path()).row_removed);
 	CHECK(f.db.all_attachments().empty());
 	CHECK_FALSE(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
 }
@@ -1108,7 +1108,7 @@ TEST_CASE("a removal records an attachment_removed event on the task",
 	removal_fixture f;
 
 	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
-	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()));
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()).row_removed);
 
 	const auto events = f.db.events_for(f.task_a);
 	REQUIRE_FALSE(events.empty());
@@ -1125,7 +1125,7 @@ TEST_CASE("the filename is recorded, because the row is about to be gone",
 	removal_fixture f;
 
 	const auto id = f.attach_with_file(f.task_a, "ada-at-competition.jpg");
-	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()));
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()).row_removed);
 
 	const auto changes = f.db.events_for(f.task_a).back().changes;
 	REQUIRE_FALSE(changes.empty());
@@ -1139,7 +1139,7 @@ TEST_CASE("a reason is recorded when given", "[task_db][attachment_removal]")
 
 	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
 	REQUIRE(
-	  f.db.remove_attachment(id, f.coach_id, "Parent asked us to remove it", false, f.media.path()));
+	  f.db.remove_attachment(id, f.coach_id, "Parent asked us to remove it", false, f.media.path()).row_removed);
 
 	bool found = false;
 	for(const auto& c: f.db.events_for(f.task_a).back().changes)
@@ -1156,7 +1156,7 @@ TEST_CASE("no reason row is written when none is given", "[task_db][attachment_r
 	removal_fixture f;
 
 	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
-	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()));
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()).row_removed);
 
 	for(const auto& c: f.db.events_for(f.task_a).back().changes)
 	{
@@ -1170,7 +1170,7 @@ TEST_CASE("removing a missing attachment reports failure and records nothing",
 	removal_fixture f;
 
 	const auto before = f.db.events_for(f.task_a).size();
-	CHECK_FALSE(f.db.remove_attachment(999999, f.coach_id, "why", false, f.media.path()));
+	CHECK_FALSE(f.db.remove_attachment(999999, f.coach_id, "why", false, f.media.path()).row_removed);
 	CHECK(f.db.events_for(f.task_a).size() == before);
 }
 
@@ -1191,7 +1191,7 @@ TEST_CASE("a REFUSED removal leaves no event behind either", "[task_db][attachme
 	          .has_value());
 
 	const auto before = f.db.events_for(f.task_a).size();
-	CHECK_FALSE(f.db.remove_attachment(id, f.coach_id, "Parent asked", false, f.media.path()));
+	CHECK_FALSE(f.db.remove_attachment(id, f.coach_id, "Parent asked", false, f.media.path()).row_removed);
 	CHECK(f.db.events_for(f.task_a).size() == before);
 	for(const auto& e: f.db.events_for(f.task_a))
 	{
@@ -1209,7 +1209,7 @@ TEST_CASE("a whitespace-only reason is no reason at all", "[task_db][attachment_
 	removal_fixture f;
 
 	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
-	REQUIRE(f.db.remove_attachment(id, f.coach_id, "   \t  ", false, f.media.path()));
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "   \t  ", false, f.media.path()).row_removed);
 
 	for(const auto& c: f.db.events_for(f.task_a).back().changes)
 	{
@@ -1241,7 +1241,7 @@ TEST_CASE("a removal is ONE transaction, so the row and its event are one fact",
 
 	const auto before = f.db.transactions_opened();
 	REQUIRE(f.db.remove_attachment(id, f.coach_id, "Parent asked us to remove it", false,
-	                               f.media.path()));
+	                               f.media.path()).row_removed);
 	CHECK(f.db.transactions_opened() - before == 1);
 
 	// And the two things that transaction was for both actually happened --
@@ -1249,6 +1249,169 @@ TEST_CASE("a removal is ONE transaction, so the row and its event are one fact",
 	// in it would pass the count above.
 	CHECK(f.db.all_attachments().empty());
 	CHECK(f.db.events_for(f.task_a).back().event_type == "attachment_removed");
+}
+
+// ── The unlink that FAILS ─────────────────────────────────────────────────
+//
+// The case that made remove_attachment's return type a struct. The two tests
+// below are a matched pair, and the pair is the point: the SAME forced
+// failure is reported by remove_attachment and deliberately swallowed by
+// delete_attachment, because the row is the subject of one and the bytes are
+// the subject of the other.
+
+namespace
+{
+	// Strips write permission from <media_dir>/tasks so std::filesystem::
+	// remove() on a file inside it fails with EACCES -- deterministically,
+	// with no race and no seam in production code. The same technique
+	// tests/test_manifest_writer.cpp and tests/test_people_editor.cpp already
+	// use to force copy_file() and directory_iterator() to fail; search
+	// either for `perms::owner_read`.
+	//
+	// The restore is a destructor rather than a line at the bottom of the
+	// test, exactly as test_people_editor.cpp's own permission_restorer
+	// explains: a REQUIRE that throws mid-test would otherwise leave the
+	// directory unwritable for the fixture's own remove_all() teardown and
+	// for every test after it. Declare it AFTER the fixture so it destructs
+	// BEFORE the fixture's teardown, not after.
+	struct locked_tasks_dir
+	{
+		std::filesystem::path dir;
+
+		explicit locked_tasks_dir(std::filesystem::path d): dir{std::move(d)}
+		{
+			std::error_code ec;
+			std::filesystem::permissions(dir,
+			                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			                             std::filesystem::perm_options::replace, ec);
+			REQUIRE_FALSE(ec);
+		}
+
+		~locked_tasks_dir()
+		{
+			std::error_code ec;
+			std::filesystem::permissions(dir, std::filesystem::perms::owner_all,
+			                             std::filesystem::perm_options::replace, ec);
+		}
+	};
+
+	// Filesystem permissions are not enforced for uid 0, so under root the
+	// remove() below simply succeeds and the test would pass while proving
+	// nothing at all. Fail loudly instead -- the same refusal
+	// test_manifest_writer.cpp makes for its own permission-stripping case.
+	void require_not_root()
+	{
+		if(::geteuid() == 0)
+		{
+			FAIL("running as root (uid 0): filesystem permissions are not enforced, so remove() cannot be "
+			     "forced to fail by stripping write permission from <media_dir>/tasks, and the failed-unlink "
+			     "reporting in task_db::remove_attachment goes completely unexercised. Run as a non-root "
+			     "user.");
+		}
+	}
+} // namespace
+
+TEST_CASE("a takedown whose unlink fails says so, and names the file that is still served",
+          "[task_db][attachment_removal]")
+{
+	// The finding this test pins: remove_attachment used to swallow the
+	// error_code and return true, so the screen announced "The file was
+	// removed" while attachment_resource kept serving the bytes -- it
+	// resolves <media_dir>/tasks/<id>.<kind> straight off disk and never
+	// reads the task_attachment row, so the row's removal does nothing to
+	// stop it. And because the row WAS gone, /admin/media/tasks could no
+	// longer list that file: the only screen that could find it stopped
+	// showing it.
+	require_not_root();
+
+	removal_fixture f;
+
+	const auto id   = f.attach_with_file(f.task_a, "ada-at-competition.jpg");
+	const auto file = f.media.path() / "tasks" / (std::to_string(id) + ".jpeg");
+	REQUIRE(std::filesystem::exists(file));
+
+	const locked_tasks_dir locked{f.media.path() / "tasks"};
+
+	const auto outcome = f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/false, f.media.path());
+
+	// The row still goes, and is still reported as gone. The transaction is
+	// committed before the unlink is even attempted, and rolling it back
+	// would also un-write the timeline entry -- the one durable record that
+	// a takedown was attempted.
+	CHECK(outcome.row_removed);
+	CHECK(f.db.all_attachments().empty());
+	CHECK(f.db.events_for(f.task_a).back().event_type == "attachment_removed");
+
+	// And the half that did not happen is reported, with enough for an
+	// operator to finish it by hand.
+	CHECK(outcome.file_remains);
+	CHECK(outcome.file_path == file);
+	CHECK_FALSE(outcome.file_error.empty());
+	CHECK(std::filesystem::exists(file));
+}
+
+TEST_CASE("an ALREADY-MISSING file is still not a failure", "[task_db][attachment_removal]")
+{
+	// The boundary the test above must not have moved. remove() returns
+	// false with `ec` left CLEAR when the path does not exist, and that is
+	// the outcome a takedown wanted anyway -- so file_remains stays false.
+	// Without this, "report a failed unlink" could have been implemented as
+	// "report whenever remove() returns false", which would make every
+	// takedown of a hand-deleted file look broken.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	std::filesystem::remove(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg"));
+
+	const auto outcome = f.db.remove_attachment(id, f.coach_id, "", false, f.media.path());
+	CHECK(outcome.row_removed);
+	CHECK_FALSE(outcome.file_remains);
+	CHECK(outcome.file_error.empty());
+}
+
+TEST_CASE("an empty media_dir is still not a failure", "[task_db][attachment_removal]")
+{
+	// The other half of the same boundary, and the one every OTHER test in
+	// this file would trip over if it moved: several call remove_attachment
+	// with a media_dir holding no file, and tests/test_task_editor.cpp
+	// passes temp_directory_path() itself. "" / "tasks" / "<id>.jpeg" does
+	// not exist, which is the same clear-`ec` case as above.
+	removal_fixture f;
+
+	const tasks::accepted_attachment accepted{"jpeg", "fake-jpeg-bytes", "photo.jpg"};
+	const auto                       id = f.db.add_attachment(f.task_a, f.coach_id, accepted, "");
+	REQUIRE(id != 0);
+
+	const auto outcome = f.db.remove_attachment(id, f.coach_id, "", false, std::filesystem::path{});
+	CHECK(outcome.row_removed);
+	CHECK_FALSE(outcome.file_remains);
+}
+
+TEST_CASE("delete_attachment deliberately does NOT report the same failure",
+          "[task_db][attachment_removal]")
+{
+	// The negative control, and the reason the two entry points do not
+	// share one implementation. delete_attachment is comment_thread.cpp's
+	// mid-upload ROLLBACK: the row is its subject, the file it is unlinking
+	// is one whose own upload just failed, and neither caller has anywhere
+	// to put a partial-failure report. It swallows the identical error_code
+	// on purpose and keeps returning a plain bool. If this test ever starts
+	// failing because delete_attachment grew the same reporting, that is a
+	// behaviour change to argue for on its own merits, not a consistency
+	// fix.
+	require_not_root();
+
+	removal_fixture f;
+
+	const auto id   = f.attach_with_file(f.task_a, "photo.jpg");
+	const auto file = f.media.path() / "tasks" / (std::to_string(id) + ".jpeg");
+
+	const locked_tasks_dir locked{f.media.path() / "tasks"};
+
+	CHECK(f.db.delete_attachment(id, f.coach_id, f.media.path()));
+	CHECK(f.db.all_attachments().empty());
+	// Same orphan, reported by nobody -- which is correct HERE.
+	CHECK(std::filesystem::exists(file));
 }
 
 TEST_CASE("comment_thread's rollback path still works", "[task_db][attachment_removal]")

@@ -1345,23 +1345,82 @@ test.describe('accessibility across the admin surface', () => {
 
       // No rule-tag filter and no exclusions, matching a11y.spec.ts. A screen
       // that only passes a narrowed scan has not passed.
-      const results = await new AxeBuilder({ page }).analyze();
+      //
+      // A named function rather than one inline scan, because one route below
+      // is scanned in TWO states and both deserve the same reporting. `what`
+      // goes in the console line so a failure says which state produced it.
+      const scan = async (what: string) => {
+        const results = await new AxeBuilder({ page }).analyze();
 
-      if (results.violations.length > 0) {
-        console.error(
-          `${route}:\n` +
-            results.violations
-              .map(
-                (v) =>
-                  `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes
-                    .map((n) => n.target.join(' '))
-                    .join('\n    ')}`,
-              )
-              .join('\n'),
-        );
+        if (results.violations.length > 0) {
+          console.error(
+            `${route} (${what}):\n` +
+              results.violations
+                .map(
+                  (v) =>
+                    `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes
+                      .map((n) => n.target.join(' '))
+                      .join('\n    ')}`,
+                )
+                .join('\n'),
+          );
+        }
+
+        expect(results.violations).toEqual([]);
+      };
+
+      await scan('as first rendered');
+
+      if (route === '/admin/media/tasks') {
+        // THE SECOND STATE, and the reason it is here: pressing Remove builds
+        // a whole block that the list state does not contain — a
+        // .delete-warning box, a <strong> inside its paragraph, a WLineEdit
+        // with its own <label for>, and two more buttons. Scanning only the
+        // list said exactly nothing about any of it, which is the same blind
+        // spot docs/known-issues.md records four earlier instances of: axe
+        // reports no violations for elements that are not on the page, so a
+        // green scan of the state before the control is pressed reads
+        // identically to a green scan of the control itself.
+        //
+        // Scoped to this file's own fixture row for the reason the alt-text
+        // assertion above gives: tasks.spec.ts uploads to the same board from
+        // another worker, and a worker restart re-runs this group's beforeAll.
+        const row = page
+          .locator('.attachment-review-row', { hasText: A11Y_ATTACHMENT_FILE })
+          .first();
+        const rowId = await row.getAttribute('id');
+        // "attachment-row-<id>" — attachment_review.cpp builds every control
+        // in the row from that same <id>.
+        const attachmentId = (rowId ?? '').replace('attachment-row-', '');
+        expect(attachmentId).not.toBe('');
+
+        await clickSettled(page, `#attachment-remove-${attachmentId}`);
+
+        // Direct evidence the confirm step really rendered, NOT an inference
+        // from "axe found nothing" — a scan that reached a row whose confirm
+        // box failed to open would be just as green as this one.
+        await expect(page.locator(`#attachment-remove-confirm-box-${attachmentId}`)).toBeVisible();
+        await expect(page.locator(`#attachment-remove-warning-${attachmentId}`)).toBeVisible();
+        await expect(page.locator(`#attachment-remove-confirm-${attachmentId}`)).toBeVisible();
+        await expect(page.locator(`#attachment-remove-cancel-${attachmentId}`)).toBeVisible();
+        // The reason field and its label, which is what carries the
+        // "everyone on the board reads this, permanently" copy — an input
+        // with no associated label is precisely what this second scan exists
+        // to be able to catch.
+        const reason = page.locator(`#attachment-remove-reason-${attachmentId}`);
+        await expect(reason).toBeVisible();
+        await expect(
+          page.locator(`label[for="attachment-remove-reason-${attachmentId}"]`),
+        ).toContainText('every member of the task board can read this');
+
+        await scan('with the Remove confirm step open');
+
+        // Left as found, so nothing this scan did can affect another test:
+        // Cancel closes the box without touching the row or the file.
+        await clickSettled(page, `#attachment-remove-cancel-${attachmentId}`);
+        await expect(page.locator(`#attachment-remove-confirm-box-${attachmentId}`)).toHaveCount(0);
       }
 
-      expect(results.violations).toEqual([]);
       await coach.close();
     });
   }
