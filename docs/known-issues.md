@@ -828,6 +828,27 @@ everyone** — `/admin/media/tasks` is the only caller that passes `true`, becau
 request does not care that a task was archived and archived tasks are where the oldest
 photographs are.
 
+**`/admin/media/tasks` has no revocation check, and the comments that used to claim otherwise have
+been corrected.** Three comments in `attachment_review.cpp` and one in its header said the
+permission was re-derived at write time so that "a screen rendered before a coach's role changed
+must not act under the old rules." It could not do that: the screen copied
+`ctx.session.capabilities` into a `std::uint32_t` at construction, and `permissions_for`'s only
+other input is the board settings, which do not mention `take_down_attachments` at all — by design,
+since no toggle may make a takedown a student's. Re-running the function over a frozen number
+returns the frozen number.
+
+The screen now holds `auth::session_data&` by reference, as `page_editor` and `event_editor`
+already do and as `user_db.hpp` names as this project's pattern; the lifetime is safe because the
+session lives in the `WApplication` that owns the widget tree, never in the stack-local
+`render_context`. **State plainly what that does and does not buy.** It does mean the write-time
+check reads whatever the session holds at that moment, and that sign-in and sign-out mutate that
+struct in place. It does **not** re-read the actor's row from the database, so **a coach demoted
+by another admin keeps this screen's authority until their next page load.** There is no
+escalation today — Wt keeps the `WApplication`'s session either way, so the pre-fix copy behaved
+identically — and the change is structural rather than a fix to a live hole. It was made because a
+false security comment on a control with no undo is how the real check never gets added; adding one
+means re-reading the actor's role at call time, and that has not been done.
+
 **The screen concentrates minors' photographs on one page, and that is inherent to it.** Every
 image any member has ever attached to any task, live or archived, on a single scrollable screen
 behind one capability. That concentration is exactly what makes it useful — it is the only way to
@@ -840,12 +861,55 @@ anyone holding `use_task_board` either way — every student on the board — an
 absence buys is that nobody can find one when asked to remove it. Recorded so the tradeoff is a decision on the record rather than something
 discovered during an incident.
 
+**The takedown reason is published board-wide and can never be withdrawn, and that asymmetry is
+the opposite of what the design spec argued.** What a coach types into the confirm step's optional
+reason is written as a `task_field_change` row against the task, and `task_editor`'s
+`rebuild_history()` is unconditional — it runs in the editor's constructor for every viewer — so
+**every holder of `use_task_board` reads "Reason: → \<what the coach typed\>"** on that task, not
+only coaches. There is **no delete path for `task_field_change` or `task_event` anywhere in this
+codebase**: no store method, no screen, no admin control. A comment, by contrast, soft-deletes.
+
+So the reason is *more* permanent than the comment the design spec rejected in its favour. The
+spec's rationale said a comment "would outlive the thing it describes in a more person-identifying
+form than the timeline entry does"; on removability that is backwards, and the paragraph has been
+corrected in place in `docs/superpowers/specs/2026-08-26-task-attachment-review-design.md` rather
+than left to mislead. The practical hazard is specific: **a coach honouring a request about a
+student will reach for that student's name here by reflex**, creating a new permanent disclosure
+in the act of removing one. The mitigation shipped is copy, not code — the field's label now says
+who reads it and that it cannot be edited or removed afterwards, and is unit-tested for that
+wording. A real fix would need either a delete path for timeline rows or a coach-only field, and
+neither exists.
+
 **Nothing scans `media/tasks/` for orphans** the way `media::scan` reconciles `media/img/`
 against `media/manifest.json` on every start. A row whose file was hand-deleted, or a file whose
 row was, still has no automated path back into agreement, and nothing reports the disagreement.
-Removal *through this screen* keeps the two together — `remove_attachment` unlinks the file after
-committing the row removal — so the only way to produce an orphan now is to edit the database or
-the directory by hand, which is precisely what an operator did before this screen existed.
+Removal *through this screen* normally keeps the two together — `remove_attachment` unlinks the
+file after committing the row removal — but there are **three** ways to end up with an orphan, not
+one:
+
+1. **A hand edit** to the database or the directory, which is precisely what an operator did
+   before this screen existed.
+2. **A failed unlink during a takedown.** The row removal is committed before the unlink is
+   attempted, and the unlink can fail for reasons that have nothing to do with this code — a uid
+   mismatch on a bind mount, a `media/` tree restored from a backup with different ownership, a
+   read-only remount, `EBUSY`. The row is then gone and the file is not. **This is the worst
+   orphan of the three**, because `attachment_resource::handleRequest` resolves
+   `<media-dir>/tasks/<id>.<kind>` straight off disk and **never reads the `task_attachment`
+   row** — so the photograph somebody asked to have removed is still served to every
+   `use_task_board` holder, and the row that was `/admin/media/tasks`'s only way to *list* that
+   file has just gone, so nobody can find it from the UI to try again. `remove_attachment`
+   therefore returns a `tasks::takedown_result` rather than a bool, and the screen puts the full
+   path and the system's error message in its error summary: finishing the job by hand is the
+   only route left. Earlier in this branch it returned `true` and said "The file was removed",
+   which was false in exactly the case that matters.
+3. **`comment_thread.cpp`'s mid-upload rollback**, `delete_attachment`, which swallows the same
+   error deliberately and still returns a plain `bool`. That is correct there and is pinned by a
+   negative-control test: the row is that path's subject, the file it is unlinking is one whose
+   own upload just failed, and neither of its two callers has anywhere to put a partial-failure
+   report. Do not "fix" the inconsistency — the two entry points differ because a rollback and a
+   takedown are different acts.
+
+Nothing sweeps up after any of the three.
 
 **No test covers the file really being gone in a deployed container.** The unlink is unit-tested,
 and thoroughly — `tests/test_comment_thread.cpp`'s `removal_fixture` writes a real file at
@@ -1942,15 +2006,30 @@ over a QR that failed to render. Unlike the reset form and the digest control, t
 environment variable: the state is reachable by pressing a button, so the gate reaches it for
 real.
 
-**The fourth instance was designed out rather than discovered.** `/admin/media/tasks` renders one
-paragraph and nothing else when no file has been attached to any task — no `<img>`, no figure, no
-caption, no Remove button — which is precisely the state in which axe has nothing to report. So
-`e2e/specs/admin.spec.ts`'s accessibility group uploads a real file through the real control in
-its own `beforeAll` and scans the screen with rows on it, and the scan asserts the thumbnail's
-`alt` attribute directly beside running axe, for the reason the QR test gives. That the fixture
-is the deliverable and the scan is the cheap part is now the third time this project has learned
-it (the tier-2 renderers, the QR, this); a new axe route that cannot say what put content on the
-screen should be treated as unscanned.
+**The fourth instance was designed out — and the branch that designed it out shipped a fifth one
+anyway, in the same screen.** `/admin/media/tasks` renders one paragraph and nothing else when no
+file has been attached to any task — no `<img>`, no figure, no caption, no Remove button — which
+is precisely the state in which axe has nothing to report. So `e2e/specs/admin.spec.ts`'s
+accessibility group uploads a real file through the real control in its own `beforeAll` and scans
+the screen with rows on it, and the scan asserts the thumbnail's `alt` attribute directly beside
+running axe, for the reason the QR test gives.
+
+That closed the *list* state and left the *confirm* state open. Pressing Remove builds a whole
+block the list does not contain — a `.delete-warning` box, a `<strong>` inside its paragraph, a
+`WLineEdit` carrying the reason with its own `<label for>`, and two more buttons — and nothing
+clicked Remove, so none of it was ever scanned. It fell exactly between two tasks: one built that
+state, the next scanned the other one. **Being aware of this blind spot is demonstrably not
+sufficient to avoid it**; the entry above was already written when the gap was introduced. The
+review closed it: the same test now derives the row's attachment id from its `attachment-row-<id>`,
+`clickSettled`s `#attachment-remove-<id>`, asserts the confirm box, both buttons and the reason
+label are really on screen, runs a **second** `AxeBuilder` scan with them there, and clicks Cancel
+to leave the row as it found it. The scan helper takes a state name so a failure says which of the
+two produced it.
+
+That the fixture is the deliverable and the scan is the cheap part is now the third time this
+project has learned it (the tier-2 renderers, the QR, this); a new axe route that cannot say what
+put content on the screen should be treated as unscanned — and so should any route whose screen
+has a control that builds new markup when pressed.
 
 ### A minted claim link — and now its QR — stays on screen until somebody navigates away
 

@@ -120,9 +120,27 @@ already render their timeline read-only, so a takedown against an archived task 
 exactly where someone would look for it.
 
 This diverges from the archiving reason, which posts a **comment**. Archiving is a state change
-the thread is about; a takedown is an audit fact about a file that is now gone, and a comment
-saying "removed ada-test.jpg because…" would outlive the thing it describes in a more
-person-identifying form than the timeline entry does.
+the thread is about; a takedown is an audit fact about a file that is now gone, and the timeline
+is where an audit fact belongs.
+
+> **Corrected on review, after implementation.** The original rationale here went further and said
+> a comment "would outlive the thing it describes in a more person-identifying form than the
+> timeline entry does." **That is backwards on removability, and it was the wrong reason to pick
+> the timeline.** A comment soft-deletes; a `task_field_change` row cannot be deleted at all —
+> there is no delete path for `task_field_change` or `task_event` anywhere in the codebase, in any
+> store method or any screen. And the timeline is not narrower in audience either:
+> `task_editor::rebuild_history()` runs unconditionally in the editor's constructor, so **every
+> holder of `use_task_board` reads the reason**, exactly as every one of them would read a comment.
+> The timeline entry is therefore strictly *more* exposed and strictly *less* removable than the
+> comment this paragraph rejected.
+>
+> The choice itself still stands — an audit fact about a file that no longer exists does belong on
+> the timeline, and a comment on a thread whose attachment is gone reads worse — but it stands on
+> the audit argument alone, not on a privacy argument that runs the other way. The practical
+> consequence is that a coach honouring a request about a student, typing that student's name into
+> the reason, publishes a **new permanent disclosure while removing one**. The shipped mitigation
+> is the field's label, which now names the audience and the permanence; see `docs/known-issues.md`
+> for what a real fix would require.
 
 Adding `attachment_removed` and its two field names to `field_label()` is polish worth doing so
 the timeline reads well, not a requirement for it to render.
@@ -132,7 +150,7 @@ the timeline reads well, not a requirement for it to render.
 | Property | Why |
 |---|---|
 | The page is reachable only by `coach` and `admin` | It is `/admin`-gated, and those are the only roles holding `administer_site`. A signed-out or unprivileged visitor gets the site's ordinary 404, never a 403. |
-| Removal deletes the row **and** unlinks the file | A takedown that leaves the bytes served at `/attachment/<id>.<kind>` is not a takedown. `delete_attachment` already does both. |
+| Removal deletes the row **and** unlinks the file | A takedown that leaves the bytes served at `/attachment/<id>.<kind>` is not a takedown. **Corrected on review:** a best-effort unlink is not enough here. `attachment_resource` never reads the row, so a swallowed unlink error leaves the file served while the screen claims success — and removes the only row that could find it again. `remove_attachment` returns a `takedown_result` and the screen reports the partial failure with the path. `delete_attachment`, the mid-upload rollback, deliberately keeps the best-effort behaviour. |
 | The actor check is enforced in the store, not only the widget | The store gains its first admin-reachable caller; a widget-only check would be one refactor from being bypassed. |
 | Account removal does **not** delete attachments | Corrects the framing error above. The byline degrades; the artifact stays. |
 | Nothing new is served | The page embeds existing `/attachment/*` URLs. No new resource, no new route, no `data:` URI. |
