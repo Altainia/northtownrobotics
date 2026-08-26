@@ -20,6 +20,13 @@ Sub-project 7 (task attachment review) retires one and rewrites it rather than d
 files on disk" — retired because the screen exists, and rewritten because the entry had named
 the wrong subject. See "A takedown is about who is *in* a file" in the Attachments section.
 
+The accessibility-gate work retires two more and rewrites both in place: "the standing
+accessibility gate never renders this form" and "…never renders the digest control either". The
+e2e suite now runs mail-configured, and a second sweep — `e2e/specs/a11y-states.spec.ts` — scans
+named page *states* alongside the route sweep. It adds one new entry in exchange: turning mail on
+for the suite exposed a real no-JS defect on `/members`. See "The state registry" and "Two forms,
+one HTML form: the no-JS lockout" below.
+
 Design rationale lives in commit messages and code comments rather than here; this file is
 only the things that are *not* obvious from reading the code.
 
@@ -59,8 +66,18 @@ Gates 1 and 2 are only as strong as the discipline that no raw hex appears outsi
 `_variables.scss`. That currently holds — it was verified at merge — but nothing enforces it.
 A `color: #957acc` written directly into a component rule tomorrow would be invisible to both.
 
-**Gate 3 — axe-core across every route in the e2e suite.** This is what closes the raw-hex
-gap and the wrong-text-size gap, because it inspects rendered, computed colour.
+**Gate 3 — axe-core across every route in the e2e suite, AND across a registry of named page
+states.** This is what closes the raw-hex gap and the wrong-text-size gap, because it inspects
+rendered, computed colour.
+
+It is two sweeps, not one, and the split matters. `e2e/specs/a11y.spec.ts` scans every published
+route; `e2e/specs/a11y-states.spec.ts` scans named *states* — a form that only renders when mail
+is configured, a QR that only exists after a mint, an editor, an open dropdown. The route sweep
+alone missed five controls in a row, each rendering on a route it did visit in a state it never
+produced. Both sweeps now assert the thing they are scanning is genuinely on the page before the
+scan counts, because axe reports nothing at all about an absent element. What gate 3 still does
+not prove is that any *unregistered* state is accessible; see "The state registry — what it closes,
+and what it does not".
 
 ### The tier-2 axe-coverage hole — CLOSED by Task 17 (sub-project 3 Part B)
 
@@ -1677,29 +1694,25 @@ see that somebody asked for a reset — including when it was not the account ho
 open `northtown.db` with a SQLite client. Nobody is notified and no admin is shown anything.
 The row is there for the day a screen is built for it, not for anyone reading today.
 
-**The standing accessibility gate never renders this form.** `e2e/specs/a11y.spec.ts` runs
-axe-core with zero exclusions against every route in `publishedRoutes`, `/members` included —
-but `members_section::build_reset_form` returns immediately when `m_mail.configured()` is
-false, and `e2e/playwright.config.ts`'s `webServer.command` sets no `NORTHTOWN_SMTP_*`
-variable. So this run never sees the form at all: its markup was checked by hand and is
-covered by `tests/test_members_section.cpp`, not by the gate the README calls out as covering
-every route. `mail::config::configured()` only requires `smtp_host` to be non-empty — it does
-not have to be a reachable server, because nothing in the a11y run submits the form or waits
-on delivery. To actually put the reset form in front of axe, export a non-empty
-`NORTHTOWN_SMTP_HOST` (any value; `smtp.example.invalid` is fine) before running the suite —
-Playwright's `webServer` inherits the parent process's environment, so `cd e2e && \
-NORTHTOWN_SMTP_HOST=smtp.example.invalid npm test` is enough. That was run by hand while the
-form was being built — `a11y.spec.ts` passed 24/24 with the form rendered — but by hand is the
-whole problem: no gate repeats it, so the next change to this form is unguarded again unless
-somebody remembers. Recorded so they do. **It is no longer the only control in this hole**: the
-task digest's time select in `build_task_preferences` joined it in the Part D cleanups, for the
-identical reason — see "The standing accessibility gate never renders the digest control either"
-in the sub-project 5 Part D section below. The same `NORTHTOWN_SMTP_HOST=smtp.example.invalid npm
-test` run renders both. **A third instance arrived in sub-project 6** and is a variant rather
-than a repeat — the claim link's QR code was hidden from the sweep by *state* rather than by
-configuration, so no environment variable would have revealed it; see "The standing accessibility
-gate had never seen this widget" in the claim-link QR section below for the shape the three have
-in common.
+**The standing accessibility gate never rendered this form — CLOSED.** For the whole of Parts
+A–D `e2e/specs/a11y.spec.ts` ran axe-core with zero exclusions against every route in
+`publishedRoutes`, `/members` included, and never once saw this form:
+`members_section::build_reset_form` returns immediately when `m_mail.configured()` is false, and
+`e2e/playwright.config.ts`'s `webServer` set no `NORTHTOWN_SMTP_*` variable. The markup was
+checked by hand once, and by hand is not a gate.
+
+Two changes closed it. `webServer` now carries an `env` block setting
+`NORTHTOWN_SMTP_HOST=smtp.example.invalid`, so **the whole suite runs mail-configured** —
+`mail::config::configured()` only requires `smtp_host` to be non-empty, nothing connects to it,
+and `.invalid` is RFC 6761's reserved TLD, so it can never accidentally resolve. And the route
+sweep now **asserts the form is on the page before it scans**: `a11y.spec.ts`'s
+`requiredControls` names `.reset-form`, `#reset-username`, `label[for="reset-username"]` and
+`#reset-request`, so a run with the env key removed fails loudly rather than reporting a green
+scan of markup that is not there. The state sweep (`e2e/specs/a11y-states.spec.ts`) scans it
+again as a named state.
+
+Verified by mutation rather than assumed: changing this form's `<h2>` to an `<h4>` made both the
+route scan of `/members` and the state sweep's signed-out entry fail on axe's `heading-order`.
 
 **The response floor and Wt's thread pool.** Every non-rate-limited request is held back to a
 250ms floor (`reset_response_floor` in `members_section.cpp`) before answering, deliberately:
@@ -1932,25 +1945,25 @@ notification list and the badge, which need no mail at all. The note is real mar
 with the control rather than a floating sentence beside it, and no new heading level is
 introduced — but see the next entry for what does *not* check that.
 
-**The standing accessibility gate never renders the digest control either.** This is the second
-control with the reset form's blind spot — a third followed in sub-project 6, hidden by state
-rather than by configuration; see the claim-link QR section — and it arrived the moment the
-control was gated on
-`m_mail.configured()` above: `e2e/specs/a11y.spec.ts` runs axe-core with zero exclusions against
-every route in `publishedRoutes`, `/members` included, but `e2e/playwright.config.ts`'s
-`webServer.command` sets no `NORTHTOWN_SMTP_*` variable, so `build_task_preferences` renders no
-select and no note on that run. Before the Part D cleanups the select rendered regardless and axe
-did scan it; it no longer does. The markup — the `aria-describedby="task-pref-digest-note"`
-association and the note's non-heading element — is therefore evidenced by
-`tests/test_members_section.cpp`, which asserts on both the widget tree and the rendered string,
-and not by the gate the README calls out as covering every route. To put the control in front of
-axe, export a non-empty `NORTHTOWN_SMTP_HOST` (any value; `smtp.example.invalid` is fine) before
-running the suite — Playwright's `webServer` inherits the parent process's environment, so `cd e2e
-&& NORTHTOWN_SMTP_HOST=smtp.example.invalid npm test` is enough, exactly as for the reset form.
-That one command now covers both blind spots at once; it is the run to remember when either the
-reset form or the digest control changes. Not fixed here by rearranging the e2e config, because
-making the standing run mail-configured changes what every other spec sees and is a bigger
-decision than the cleanup that surfaced it.
+**The standing accessibility gate never rendered the digest control either — CLOSED.** This was
+the second control with the reset form's blind spot, and it arrived the moment the control was
+gated on `m_mail.configured()`: `e2e/playwright.config.ts`'s `webServer` set no `NORTHTOWN_SMTP_*`
+variable, so `build_task_preferences` rendered no select and no note on the standing run. Before
+the Part D cleanups the select rendered regardless and axe did scan it; it then stopped.
+
+Closed the same way the reset form was, plus one thing more. The suite now runs mail-configured
+(`webServer.env`), and — because this control is **signed in**, which no route sweep reaches —
+`e2e/specs/a11y-states.spec.ts` registers "/members signed in, with the digest select and the
+email panel rendered" as a named state. That entry asserts `#task-pref-digest-at`,
+`label[for="task-pref-digest-at"]`, `#task-pref-digest-note` and the
+`aria-describedby="task-pref-digest-note"` association are all really on screen before scanning.
+The account email panel rides along in the same state; it shared this gate and had never been
+scanned either.
+
+Verified by mutation: deleting `digest_label->setBuddy(digest_select)` failed that state on its
+`label[for=…]` presence assertion, and failed the sibling claim-link/QR state — same page, no
+such assertion — on axe's `select-name` (critical) and `label-title-only`. `tests/test_members_section.cpp`
+still carries the widget-level evidence; it is no longer the only evidence.
 
 The consequence to know: with the control not rendered, the Save handler carries the stored
 `digest_at_minutes` through unchanged instead of reading an index that does not exist. `set_prefs`
@@ -2060,8 +2073,8 @@ server.
 **This is the third control with the same blind spot**, and it is worth naming the shape rather
 than only the instance: a control that renders on a route the sweep *does* visit, in a state the
 sweep never puts the page into. The first two are the reset form and the task digest's time select
-— see "The standing accessibility gate never renders this form" in the Part C section and "The
-standing accessibility gate never renders the digest control either" in Part D. Those two are
+— see "The standing accessibility gate never rendered this form" in the Part C section and "The
+standing accessibility gate never rendered the digest control either" in Part D. Those two are
 hidden by configuration (`m_mail.configured()` is false in the standing run). This one was hidden
 by *state*: the claim link and the QR beside it exist only after somebody presses **New claim
 link**, and every axe scan of the accounts panel ran on the panel as loaded, with
@@ -2109,6 +2122,84 @@ That the fixture is the deliverable and the scan is the cheap part is now the th
 project has learned it (the tier-2 renderers, the QR, this); a new axe route that cannot say what
 put content on the screen should be treated as unscanned — and so should any route whose screen
 has a control that builds new markup when pressed.
+
+### The state registry — what it closes, and what it does not
+
+All five instances above were caught by a human reviewer and none of them by the gate, so the
+shape got a gate of its own: **`e2e/specs/a11y-states.spec.ts`, a registry of named page
+*states*.** Each entry declares which session it needs, a `reach()` that puts the page into the
+state, and a `present[]` list of selectors that must exist before the scan is allowed to mean
+anything. Adding a state is adding one entry to one array — which is the whole design goal, because
+the alternative that failed five times was "remember to think about it".
+
+It registers six states today: `/members` signed out with the reset form; `/members` signed in with
+the digest select and email panel; `/members` as a coach with a claim link minted and its QR on
+screen; a task editor open on a populated task; a comment thread with its edit form open; and the
+notification badge's dropdown, open and populated. The last of those was **a sixth instance of the
+same shape, found while building the registry** — the panel is built hidden in
+`notification_badge`'s constructor and shown by a click, so every axe scan in this suite had run
+against a `display:none` subtree, and it renders a `<ul>` of rows with an anchor and a detail line
+each that a closed panel does not contain at all. It appears in the header of every page for every
+signed-in member with `use_task_board`.
+
+Two things are worth stating precisely about what this does NOT close.
+
+**It closes the states somebody remembered to add, not the shape.** The next control that renders
+only in an unregistered state is exactly as invisible to the gate as the reset form was for four
+sub-projects. What has changed is the cost: closing it is one array entry with a `reach()` and a
+`present[]`, in a file whose header says so, rather than a new spec file and a new fixture chain.
+Cheap and obvious is the entire claim being made here — not complete.
+
+**Two of the six presence lists are the only reason their scans mean anything.** `present[]` is not
+decoration and not redundant with the scan. Axe reports nothing whatever about an element that is
+absent, so a `reach()` that silently failed and a `reach()` that worked produce the identical green.
+The registry was verified by mutation rather than by reasoning, three times: an `<h4>` in place of
+the reset form's `<h2>` failed the signed-out state on `heading-order`; emptying the notification
+row's anchor text failed the panel state on `link-name` (**and left all 24 route scans green** —
+the registry catching what the route sweep structurally cannot); and deleting the digest select's
+`setBuddy` failed one state on its `label[for=…]` presence assertion and a second on axe's
+`select-name`.
+
+**What is still only covered inline.** The `/admin/media/tasks` list and Remove-confirm states
+(instances 4 and 5) are still scanned inside `admin.spec.ts`'s own accessibility group rather than
+from the registry, because that group already owns the upload fixture they need. They are covered;
+they are just not covered *here*. Moving them would make the registry the single index of every
+state-gated scan, and is worth doing the next time that group is touched.
+
+### Two forms, one HTML form: the no-JS lockout on a mail-configured `/members`
+
+**Open, and found by turning mail on for the e2e suite.** Not a live defect on the deployed site
+today, because production runs with no `NORTHTOWN_SMTP_HOST` — it is what the deployed site does
+the day somebody configures SMTP.
+
+Wt's progressive-bootstrap fallback wraps the **entire page body in one `<form id="Wt-form">`**, so
+every control on a page belongs to a single HTML form no matter how many logical forms the page
+renders. `add_form_field()` puts a real `required` attribute on each required control. With
+scripting on that is harmless: Wt intercepts the click and never performs a native submit, so the
+browser's constraint validation never runs. With scripting **off**, the click *is* a native submit
+— and the browser refuses it while any required control anywhere in that form is empty, including
+one belonging to a different logical form entirely.
+
+On a mail-configured site the signed-out `/members` page has two required groups in one HTML form
+— sign-in's username and password, and `build_reset_form`'s username — and a no-JS visitor can
+submit **neither**. "Sign in" is blocked by the empty reset field; "Email me a link" is blocked by
+the empty sign-in fields. Chrome silently focuses the offending control, nothing reaches the
+server, and the page simply appears not to respond.
+
+Measured, not reasoned about. With scripting disabled and mail configured, signing in fails; the
+identical submission with the *unrelated* reset username also filled in succeeds. Both are in
+`e2e/specs/members.spec.ts`: the first carries `test.fail()` (following the precedent in
+`tasks.spec.ts` — the assertion still runs, still fails for the real reason, and `test.fail()`
+itself errors the day it starts passing, so this cannot rot into a skipped test), and the second
+passes and pins the diagnosis. The no-JS sign-in path itself is therefore still covered end to end.
+
+**Not fixed here**, because the accessibility-gate task that found it was scoped to test code. The
+fix when it is taken up is most likely `formnovalidate` on the affected submit buttons: with
+scripting on it changes nothing at all (no native submit happens), with scripting off it lets the
+submission reach the server, which validates both forms anyway — and it leaves the `required`
+attributes in place, which are what convey required-ness to assistive technology. Note that this
+is a property of **any** page that grows a second required group, not of `/members` specifically;
+`/members` signed out is simply the first page to have one.
 
 ### A minted claim link — and now its QR — stays on screen until somebody navigates away
 

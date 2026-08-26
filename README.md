@@ -620,10 +620,18 @@ Three independent gates, each closing a gap the others can't see:
    pair that passed at compile time but got clobbered downstream still gets caught. This is
    the gate that actually fails a build over a ratio, and it checks the emitted values, so
    it also catches the unreachable-pair case gate 1 lets through.
-3. **axe-core**, run across every route in the e2e suite — catches everything the first two
-   structurally cannot: a raw hex value written directly into a component rule, bypassing
-   `emit-contrast-pairs` entirely, is invisible to gates 1 and 2 because neither ever sees
-   that rule. Axe inspects rendered, computed color, so it closes that gap.
+3. **axe-core**, run in the e2e suite across every route *and* across a registry of named
+   page **states** — catches everything the first two structurally cannot: a raw hex value
+   written directly into a component rule, bypassing `emit-contrast-pairs` entirely, is
+   invisible to gates 1 and 2 because neither ever sees that rule. Axe inspects rendered,
+   computed color, so it closes that gap. The two sweeps are `e2e/specs/a11y.spec.ts`
+   (routes) and `e2e/specs/a11y-states.spec.ts` (states: a form that renders only when mail
+   is configured, a QR that exists only after a mint, an open editor, an open dropdown). The
+   route sweep alone missed five controls in a row — each on a route it *did* visit, in a
+   state it never produced — which is why the second sweep exists and why both now assert
+   the thing they are scanning is really on the page before the scan counts. **A new control
+   that only appears in one state belongs in the state registry**; adding it is one entry in
+   one array. See `docs/known-issues.md`.
 
 Full detail, the palette, and the derived contrast-safe pairs: [`docs/style-guide.md`](docs/style-guide.md).
 
