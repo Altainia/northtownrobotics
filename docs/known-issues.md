@@ -2449,8 +2449,8 @@ So the rule for a future editor is in two halves that point opposite ways:
 
 The unit suite — `tests/test_qr_galois.cpp`, `test_qr_encoder.cpp`, `test_qr_matrix.cpp`,
 `test_qr_svg.cpp` — checks this encoder stage by stage against known-answer vectors, and each
-penalty rule is mutation-tested individually — though rule 3 only in one of its two orientations;
-see "Penalty rule 3's column scan is untested" below. Every one of those tests was written from
+penalty rule is mutation-tested individually, rule 3 in both of its orientations (see "Penalty
+rule 3's column scan is tested now" below). Every one of those tests was written from
 the same reading of the specification that the encoder was written from. **If that reading is wrong, all of
 them pass anyway.** This project has shipped tests that passed against broken code before, and
 that is the failure mode they would reproduce.
@@ -2490,23 +2490,30 @@ The practical reading: a printed or photographed code tolerates a surprisingly l
 a scattering of small specks across the whole symbol is far more dangerous than one blot of the
 same total area, and almost no damage at all is tolerated near the three corner squares.
 
-### Penalty rule 3's column scan is untested
+### Penalty rule 3's column scan is tested now
 
-`penalty_finderlike` searches the 1:1:3:1:1 sequence in both orientations — every row and every
-column — and only the row half is covered. Deleting the column contribution from the score in
-`src/qr/matrix.cpp` leaves **all 22 test cases in `tests/test_qr_matrix.cpp` passing**; that is
-measured, not assumed. The rule 3 test lays its eleven modules along a single row, and nothing
-else in the suite happens to build a column that trips the rule.
+**Closed.** `penalty_finderlike` searches the 1:1:3:1:1 sequence in both orientations — every row
+and every column — and for a long time only the row half was covered: deleting the column
+contribution from the score in `src/qr/matrix.cpp` left **all 22 test cases in
+`tests/test_qr_matrix.cpp` passing**, measured rather than assumed. The rule 3 test laid its
+eleven modules along a single row, and nothing else in the suite happened to build a column that
+tripped the rule.
 
-The cost is bounded exactly the way the rest of rule 3 is — half a score picks a different mask,
-never an invalid symbol. It is written down anyway because it is the precise shape of gap this
-project's "tests that passed against broken code" discipline exists to record: a test that looks
-like it covers a function and covers one orientation of it.
+*penalty rule 3 scores the finder-like pattern down a column too* is the transposed variant that
+closes it: the same eleven modules written down column 10 instead of across row 10, asserting the
+same 40. Both halves are now pinned individually, and each mutation was run:
 
-What closes it: a transposed variant of the existing rule 3 test — the same eleven modules written
-down column 10 instead of across row 10, asserting the same 40. Confirmed as a spike: the
-transposed case scores 40 against today's code and reports `0 == 40` against the column half
-deleted, so it is a real test and not another one that passes either way.
+- column half deleted — the new case reports `0 == 40`, the row case still passes;
+- row half deleted — the row case reports `0 == 40`, the new case still passes.
+
+That is the property worth having, and it is stronger than "one more test": whichever half goes
+missing, exactly one of the two cases reads zero, so neither can be deleted under cover of the
+other. Kept written down rather than removed with the gap, because this was the precise shape of
+hole the project's "tests that passed against broken code" discipline exists to record — a test
+that looks like it covers a function and covers one orientation of it.
+
+The cost, while it stood, was bounded exactly the way the rest of rule 3 is: half a score picks a
+different mask, never an invalid symbol.
 
 ### `ctest -R qr` matches nothing
 

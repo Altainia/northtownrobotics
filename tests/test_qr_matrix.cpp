@@ -277,6 +277,24 @@ TEST_CASE("penalty rule 3 scores the finder-like pattern")
 	CHECK(qr::penalty_finderlike(m) == 40);
 }
 
+TEST_CASE("penalty rule 3 scores the finder-like pattern down a column too")
+{
+	// The transpose of the case above, and not a duplicate of it:
+	// penalty_finderlike scans rows AND columns, and deleting the column
+	// half of its score left all of this file's other cases passing. The
+	// row test lays its eleven modules along row 10; this one lays the
+	// same eleven down column 10, and asserts the same 40. Whichever half
+	// is missing, exactly one of the two now reads zero.
+	qr::matrix m{1};
+	const bool pattern[]{true, false, true, true, true, false, true,
+	                      false, false, false, false};
+	for(int i = 0; i < 11; ++i)
+	{
+		m.set(i, 10, pattern[i]);
+	}
+	CHECK(qr::penalty_finderlike(m) == 40);
+}
+
 TEST_CASE("penalty rule 4 scores the dark/light imbalance")
 {
 	// All light is 0% dark, 50 percentage points off, which is ten steps of
