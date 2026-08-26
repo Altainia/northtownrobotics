@@ -1315,6 +1315,16 @@ catch_discover_tests(test_qr_svg)
 #
 # The SOURCES target property preserves what add_executable was given, before
 # de-duplication, which is what makes this checkable at all.
+#
+# Two things it does NOT cover, stated here because a guard that looks
+# thorough is worse than one whose limits are written down:
+#
+#   * BUILDSYSTEM_TARGETS is per-directory, so this sees the executables
+#     declared in THIS file and nothing else. A duplicate in the top-level
+#     CMakeLists.txt would pass unnoticed.
+#   * It catches a source listed twice, never a source listed once and not
+#     needed — a target that pulls in a whole group for one file still links
+#     the rest, and only a reader notices. That remains a review question.
 get_property(ntr_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(ntr_target IN LISTS ntr_test_targets)
   get_target_property(ntr_type ${ntr_target} TYPE)

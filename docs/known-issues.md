@@ -1470,6 +1470,14 @@ A first pass reported "112 targets". That number was padded: it counted the 28
 `Continuous*`/`Experimental*`/`Nightly*` pseudo-targets `include(CTest)` creates, which have
 empty `DependInfo.cmake` files and compare equal for free. The real coverage is 84/84.
 
+**The configure-time guard has two limits, and they are written down rather than left to be
+assumed.** It walks `BUILDSYSTEM_TARGETS`, which is **per-directory** — it sees the executables
+declared in `tests/CMakeLists.txt` and nothing else, so a duplicate in the top-level
+`CMakeLists.txt` would still pass unnoticed. And it catches a source listed **twice**, never a
+source listed once and not needed: a target that pulls in a whole group for one file still links
+the rest, and only a reader notices. That second one is the failure the 41 literal lists below
+exist to avoid, and it remains a review question rather than something the build can answer.
+
 **43 of the 84 targets use a group; 41 keep literal lists on purpose.** That is the part worth
 not undoing. `test_password_rules`, `test_mentions`, `test_task_permissions`,
 `test_manifest_document`, `test_media_db`, the four `mail/*` unit tests and the `qr/*` ones
