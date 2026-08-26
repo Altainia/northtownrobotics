@@ -20,6 +20,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-08-24-outbound-email-design.md` — sub-project 5, and its Part A
   (the sending layer and the contact digest) / Part B (optional verified account email) / Part C
   (self-service password reset) / Part D (the per-member task digest) split
+- `docs/superpowers/specs/2026-08-25-claim-link-qr-design.md` — sub-project 6, the claim-link QR
+  code, and why the encoder is ours rather than a library or a client-side script
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -33,6 +35,8 @@ thread, the contact digest, optional verified account email, self-service passwo
 the per-member task digest. **Mail is optional throughout** — with no `NORTHTOWN_SMTP_HOST`
 every one of those degrades to the site's pre-Part-A behaviour, which is a supported way to
 run and not a degraded one.
+Sub-project 6 (the claim-link QR code) is complete and merged: `src/qr/`, and a QR beside the
+claim link on `/members`.
 
 ## Project-specific hazards
 
@@ -90,6 +94,19 @@ gets every table from `createTables()`; an existing one is upgraded in place by
 version 2 generates its SQL from today's `persist()` definitions, so it already emits columns
 that later migrations add, and version 3 needs a `pragma_table_info` guard because of it. See
 `docs/known-issues.md`; the next field added to a Part B record will need the same guard.
+
+**`src/qr/` is our own QR encoder, and its scope is deliberately narrow.** Byte mode,
+error-correction level M, versions 1 through 10 — not all 40 versions and not all four EC
+levels, because it has exactly one caller (the claim link on `/members`) and every extra table
+row is data with no test behind it. `qr::encode` **refuses** an input that does not fit version
+10 (`encode_error::too_long`) and `qr::svg_for` then renders nothing at all: it never truncates,
+never silently grows past the ceiling, and never emits a partial image. A truncated URL still
+scans — into a broken link — and the person holding the phone cannot tell. The live claim URL is
+100 bytes against version 6's 106, six bytes of headroom; `docs/known-issues.md` has what a
+longer host name costs. The rendered SVG is literal black on white and must stay that way — a
+theme token inherited onto it inverts the code. The unit tests check this encoder against our
+own reading of ISO 18004; only the e2e decoder round-trip in `e2e/specs/members.spec.ts` checks
+it against something that did not.
 
 ## Testing
 

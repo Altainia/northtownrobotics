@@ -1492,7 +1492,11 @@ somebody remembers. Recorded so they do. **It is no longer the only control in t
 task digest's time select in `build_task_preferences` joined it in the Part D cleanups, for the
 identical reason — see "The standing accessibility gate never renders the digest control either"
 in the sub-project 5 Part D section below. The same `NORTHTOWN_SMTP_HOST=smtp.example.invalid npm
-test` run renders both.
+test` run renders both. **A third instance arrived in sub-project 6** and is a variant rather
+than a repeat — the claim link's QR code was hidden from the sweep by *state* rather than by
+configuration, so no environment variable would have revealed it; see "The standing accessibility
+gate had never seen this widget" in the claim-link QR section below for the shape the three have
+in common.
 
 **The response floor and Wt's thread pool.** Every non-rate-limited request is held back to a
 250ms floor (`reset_response_floor` in `members_section.cpp`) before answering, deliberately:
@@ -1726,7 +1730,9 @@ with the control rather than a floating sentence beside it, and no new heading l
 introduced — but see the next entry for what does *not* check that.
 
 **The standing accessibility gate never renders the digest control either.** This is the second
-control with the reset form's blind spot, and it arrived the moment the control was gated on
+control with the reset form's blind spot — a third followed in sub-project 6, hidden by state
+rather than by configuration; see the claim-link QR section — and it arrived the moment the
+control was gated on
 `m_mail.configured()` above: `e2e/specs/a11y.spec.ts` runs axe-core with zero exclusions against
 every route in `publishedRoutes`, `/members` included, but `e2e/playwright.config.ts`'s
 `webServer.command` sets no `NORTHTOWN_SMTP_*` variable, so `build_task_preferences` renders no
@@ -1763,6 +1769,184 @@ then asserting on the **recipient address**, not on a message count — a count 
 on the contact digest's message and never noticed the feature had not run.
 
 ---
+
+## The claim-link QR code (sub-project 6)
+
+**No QR in email, deliberately.** Part C's self-service reset mails a link to the member's own
+verified address, and that member is already holding the device the link opens on — the gap a QR
+closes (coach's laptop, student's phone, two different devices in one room) does not exist there.
+A scannable takeover token sitting in an inbox is strictly worse than a link: it survives
+screenshotting and forwarding in a form people scan without reading, and a scanned code shows
+nobody the host it is about to open. Nothing in `src/qr/` is reachable from `mail::`, and the
+absence is the enforcement — there is no call to remove, so a future "just attach the QR to the
+reset mail" lands here first.
+
+**No image route, and no file, deliberately.** An `/admin/claim-qr/<token>` endpoint is the
+obvious implementation and it was rejected: it puts a complete account-takeover token into a URL,
+and URLs are exactly what reverse proxies write down — the Caddy layer in front of this site logs
+every request path. The same reasoning rules out a `data:` URI (which the browser may cache) and
+any download affordance. The module grid is built server-side and emitted as inline `<svg>` in the
+page body, so the token stays in the one place it already was: the response for the screen that
+was already showing it in plain text.
+
+**The QR is black on white regardless of theme, and must stay that way.** `svg.cpp` paints a
+literal `#fff` background rect and literal `#000` modules, and `_members.scss` deliberately sets
+no colour on `.claim-qr svg`. A scanner needs dark-on-light in that polarity; a dark-mode palette
+inherited onto this element inverts the code and many readers reject an inverted symbol. This
+looks like an oversight in a themed codebase and is not one — the comment in `svg.cpp` says so at
+the point somebody would "fix" it.
+
+### The encoder's ceiling, and the six bytes of headroom
+
+`src/qr/` does byte mode, error-correction level M, versions 1 through 10. Nothing else: not the
+other three EC levels, not versions 11–40. The live claim URL is **100 bytes** —
+`https://northtownrobotics.com` (29) + `/claim/` (7) + a 64-character hex token — which selects
+**version 6, 41×41 modules**. Version 6 at EC-M holds **106 bytes**.
+
+**That is six bytes of headroom, and it is the number a future host-name change will collide
+with.** A host two characters longer still fits; five characters longer does not, and the symbol
+grows to version 7 (122 bytes), which works — version-information blocks are implemented and
+tested, and a v7 symbol was decoded by an outside decoder during development. Growth is not the
+failure mode. The failure mode is the ceiling: version 10 at EC-M holds **213 bytes**, and
+`qr::encode` returns `encode_error::too_long` past that rather than truncating (a truncated URL
+still scans, into a broken link, and the person holding the phone cannot tell) or quietly growing
+into versions no test in this project covers.
+
+**What "refuses" actually looks like on screen is nothing at all, and that is the part to know.**
+`user_admin_widget` renders the QR only when `qr::svg_for` succeeded, and there is no `else`: on a
+refusal the coach sees the claim link exactly as before, with no QR beside it and no message
+saying why. That is deliberate — an error about an image they may never have noticed is noise on
+the one screen where they most need to read carefully, and the link still works — but it means the
+ceiling is loud in the return type and silent in the UI. Nothing logs it either. If
+`NORTHTOWN_SITE_URL` is ever set to something enormous, the symptom is a QR that stopped
+appearing, with nothing anywhere naming the cause.
+
+### The standing accessibility gate had never seen this widget, and the spec said it had
+
+**This is the third control with the same blind spot**, and it is worth naming the shape rather
+than only the instance: a control that renders on a route the sweep *does* visit, in a state the
+sweep never puts the page into. The first two are the reset form and the task digest's time select
+— see "The standing accessibility gate never renders this form" in the Part C section and "The
+standing accessibility gate never renders the digest control either" in Part D. Those two are
+hidden by configuration (`m_mail.configured()` is false in the standing run). This one was hidden
+by *state*: the claim link and the QR beside it exist only after somebody presses **New claim
+link**, and every axe scan of the accounts panel ran on the panel as loaded, with
+`m_last_claim_path` empty. A scan of the state where the elements do not exist says nothing
+whatever about them.
+
+It was compounded by a documentation error. `docs/superpowers/specs/2026-08-25-claim-link-qr-design.md`
+asserted that "`/admin` is in the e2e suite's axe sweep with zero exclusions, so this is gated".
+Two things were wrong with that at once: the panel does not render under `/admin` at all — it is
+appended to the signed-in account panel on **`/members`**, from `members_section.cpp`, and
+`admin.spec.ts`'s eleven route scans cannot reach it — and even the `/members` scans that could
+see it were scanning the empty state. The spec has been corrected in place rather than left to
+mislead the next reader; believing the panel lives under `/admin` is precisely what let the gap go
+unnoticed while the feature was designed.
+
+**Closed, and closed differently from the other two.** `e2e/specs/members.spec.ts`'s signed-in axe
+test now mints a link on the admin's own row and scans again with the link and the QR on screen,
+and it asserts `#claim-qr svg`'s `role` and `aria-label` directly — because axe reports no
+violations for an element that is not on the page, so a passing scan alone would be just as happy
+over a QR that failed to render. Unlike the reset form and the digest control, this one needs no
+environment variable: the state is reachable by pressing a button, so the gate reaches it for
+real.
+
+### A minted claim link — and now its QR — stays on screen until somebody navigates away
+
+The design table says "shown once, gone on the next `build()`", and that is not what the code
+does. `user_admin_widget::build()` clears `m_body` and rebuilds it, but it does **not** clear
+`m_last_claim_path`; the link block is inside `if(!m_last_claim_path.empty())`, so every rebuild
+of the panel re-renders the link and the QR. What actually ends the display is leaving the page —
+`northtown_app.cpp:188` clears the content on internal navigation — or a re-mint that fails, which
+clears the path. Closing the tab works too. Nothing else does.
+
+The consequence, stated plainly: a coach who mints a link and walks away leaves a live
+account-takeover token rendered on an unattended laptop, for as long as the tab stays open.
+
+**This was ruled acceptable for now, and the honest reason is that the attacker it protects
+against already has more than the token.** Anybody standing at that unlocked laptop holds a
+signed-in session with `manage_users`; they can press **New claim link** on any row and mint a
+fresh link for any account, including one that is not on screen. The rendered token grants nothing
+that walking up to the machine did not already grant.
+
+**What the QR genuinely changes is legibility at distance, and that part is not covered by the
+argument above.** Sixty-four hex characters are hard to lift from a doorway, from across a
+classroom, or from a photograph taken in passing — the failure mode is a mis-transcribed character
+and a link that does not work. A QR code is designed to survive exactly those conditions: a phone
+camera reads it from several feet away, off a photo, at an angle, with a good part of the data
+area damaged (see the measured margin below). It converts a shoulder-surfing attempt that would
+almost certainly fail into one that almost certainly succeeds, and it does so for somebody who
+never touches the keyboard and therefore never needs the session at all.
+
+**This is a follow-up worth doing, not a closed question.** The fix is small — clear
+`m_last_claim_path` after rendering it once, or put a "hide" control beside the code — and it has
+one real design question behind it (a coach who mints a link and then scrolls the panel must not
+lose the link they have not handed over yet, which is why "clear on the next `build()`" is not
+simply correct). It is recorded here rather than done in the rendering task because changing when
+the link disappears is a change to the mint flow, with its own tests, not a detail of drawing a
+square.
+
+### Penalty rules 3 and 4 are ambiguous in the standard, and we picked one reading
+
+ISO/IEC 18004's mask-penalty rules are not fully determined by the text, and two of the four have
+readings that real, widely used encoders disagree about. Both are documented at length in
+`matrix.cpp` at the functions that implement them.
+
+- **Rule 3** scores the 1:1:3:1:1 finder-like pattern "preceded or followed by light area 4
+  modules wide". The standard does not say whether the quiet zone counts as that light area. This
+  encoder requires all eleven modules to be inside the symbol; Nayuki's qrcodegen treats every row
+  and column as bordered by an infinite light margin, and zxing's checker likewise wants the
+  pattern in-symbol. On a pattern that begins at column 0 the two readings score 40 and 80.
+- **Rule 4** scores the dark/light imbalance. This encoder uses `k = floor(|dark% - 50| / 5)`;
+  qrcodegen computes the smallest `k` satisfying its interval condition, saturating at 9. The two
+  agree everywhere except exactly on the boundaries — when the dark proportion lands on a multiple
+  of five points.
+
+**The consequence is bounded and it is not correctness.** These rules only rank the eight mask
+candidates against each other. Every candidate is a valid symbol with correct data, correct error
+correction and correct format information; picking a different winner changes how robust the code
+is to bad lighting and odd angles, never what it decodes to. Measured, on four inputs: our mask
+choice is byte-for-byte identical to qrcodegen at version 1 and version 7, and differs at version
+2 and version 6 — and every one of the four decoded back to its exact input through an outside
+decoder. Version 6 is the one this feature actually ships.
+
+So: do not "fix" either rule to match another library on the strength of a diff alone. Changing
+them re-rolls the mask for the live claim URL, which is a scan-robustness change that no test in
+this project can currently detect, in exchange for agreement with one implementation over another.
+
+### What the tests cover, and the one that is not us marking our own work
+
+The unit suite — `tests/test_qr_galois.cpp`, `test_qr_encoder.cpp`, `test_qr_matrix.cpp`,
+`test_qr_svg.cpp` — checks this encoder stage by stage against known-answer vectors, and each
+penalty rule is mutation-tested individually. Every one of those tests was written from the same
+reading of the specification that the encoder was written from. **If that reading is wrong, all of
+them pass anyway.** This project has shipped tests that passed against broken code before, and
+that is the failure mode they would reproduce.
+
+The one check that does not share the premise is in `e2e/specs/members.spec.ts`: a coach mints a
+link, Chrome rasterises the inline `<svg>` (a Playwright element screenshot), and **jsQR** — a
+third-party pure-JS decoder, an `e2e/` devDependency that never ships to the site — reads the
+pixels back and is asserted to return the exact URL the link text on screen shows. Nothing in that
+chain has read `src/qr/`. Building the pixel grid ourselves from the `<rect>` elements would have
+been less code and would have proved much less, because it would re-use our own idea of what the
+SVG means.
+
+**The round-trip has teeth, and the margin is wildly asymmetric.** Measured by corrupting
+`svg.cpp` and re-running the suite:
+
+- Dropping **one** dark module — the first in raster order, which is the top-left corner of the
+  finder pattern — breaks it completely. jsQR returns *no code found*, not a wrong string. Finder
+  and format modules have no error-correction margin at all; they are what locates the symbol
+  before Reed-Solomon ever runs.
+- Blanking every dark module in a 15×15 block of the **data** region (rows and columns 10–24 of a
+  41×41 symbol) — **110 dark modules, inside a block covering 13% of the symbol's area** — still
+  decodes to the exact URL. Widening that block to 16×16 (122 dark modules) is where it finally fails. That is
+  the Reed-Solomon margin doing its job: EC level M on a version-6 symbol corrects up to 32 of its
+  172 codewords, and the interleaver spreads a contiguous blot across all four blocks.
+
+The practical reading of those two numbers: a printed or photographed code tolerates a
+surprising amount of smudging, and almost none of it near the three corner squares.
+
 
 ## Note for the `altinf` project
 

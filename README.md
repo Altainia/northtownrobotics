@@ -77,9 +77,17 @@ changes. That is a supported way to run, not a degraded one.
     NORTHTOWN_CONTACT_NOTIFY_TO the team address contact digests go to
     NORTHTOWN_CONTACT_DIGEST_AT 07:30 (default), 24-hour local time
     NORTHTOWN_DIGEST_TZ         America/Chicago (default)
-    NORTHTOWN_SITE_URL          used for links inside messages
+    NORTHTOWN_SITE_URL          the site's own https:// origin, no trailing slash
 
-These may equally be set in `wt_config.xml`, as `<property name="NORTHTOWN_SMTP_HOST">`
+`NORTHTOWN_SITE_URL` is how the site names itself in anything that has to work away from
+this browser tab: the links inside outbound mail, and — since sub-project 6 — the absolute
+claim URL and its QR code on the Members page. It defaults to
+`https://northtownrobotics.com`, so a deployment on any other host must set it or hand people
+links to production. **It is the one name in this list that is read from the environment only**
+(`std::getenv` in `main.cpp`, not the two-source lookup below); the `NORTHTOWN_SMTP_*`,
+`NORTHTOWN_CONTACT_*` and `NORTHTOWN_DIGEST_TZ` settings are the ones with a file fallback.
+
+Those may equally be set in `wt_config.xml`, as `<property name="NORTHTOWN_SMTP_HOST">`
 and so on — the template ships them commented out. The container seeds that file into the data
 volume rather than baking it into the image, so an edit survives a restart and needs no rebuild.
 
@@ -225,7 +233,32 @@ address, or when mail is unconfigured: a coach or admin hands them a fresh
 link out-of-band. A member with a confirmed address can instead ask for a
 link themselves — see below. Either way, a new link invalidates any earlier
 one, and — like every claim link — it is displayed exactly once, because only
-its hash is stored.
+its hash is stored: mint it, hand it over, and if it is lost, mint another.
+
+**A minted link comes with a QR code.** Pressing **New claim link** (or
+creating an account) shows the link and, beside it, a QR code encoding the
+same URL — so a coach can turn the laptop around and the member can scan it
+with the phone they will use the site on. It carries no second secret and
+grants nothing the link does not; it is the same URL in a form a camera can
+read. **The link text is still there and still first on the page** — anyone
+using a screen reader, anyone whose camera is broken, and anyone sending the
+link to a student who is not in the room reads it exactly as before. Both are
+shown together, once.
+
+The link shown on that page is an **absolute URL** — `https://host/claim/…`,
+not the bare `/claim/…` path it used to print, because a phone scanning a code
+needs the host. The host comes from `NORTHTOWN_SITE_URL` (default
+`https://northtownrobotics.com`), the same variable the mail layer uses for
+its links, so set it if you run this anywhere else or the QR will point at
+production. `--create-admin` still prints a bare path on the command line:
+that link is being opened by whoever ran the command, on a host they already
+know.
+
+The QR is drawn by this project's own encoder (`src/qr/`) straight into the
+page as inline SVG. There is no image URL and no file: a claim token is a
+complete account takeover, and URLs are the thing reverse proxies log. It is
+drawn black on white whatever theme the page is in, because a scanner needs
+the contrast that way round.
 
 Roles are `student`, `parent`, `mentor`, `coach`, `admin`. Only `coach` and
 `admin` can administer accounts. Mentors deliberately hold nothing: being a

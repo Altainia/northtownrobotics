@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
+import jsQR from 'jsqr';
+import { PNG } from 'pngjs';
 
 import { adminCredentials, claimLinkFile } from '../playwright.config';
 import {
@@ -34,6 +36,17 @@ function readClaimPath(): string {
     throw new Error(`e2e: no claim link in --create-admin output:\n${output}`);
   }
   return match[0];
+}
+
+// Decodes a PNG buffer with jsQR and returns the text, or null when it finds
+// no code. jsQR wants raw RGBA plus dimensions; pngjs is here only to get
+// from Chrome's PNG bytes to that array. Both are e2e devDependencies and
+// neither ships to the site: the encoder on the server stays ours, and the
+// page's CSP is untouched, because no decoding happens in the page.
+function decodeQrPng(png: Buffer): string | null {
+  const image = PNG.sync.read(png);
+  const found = jsQR(new Uint8ClampedArray(image.data), image.width, image.height);
+  return found === null ? null : found.data;
 }
 
 // Claiming is single-use, so it must happen exactly once for the whole run and
@@ -267,6 +280,71 @@ test.describe('member accounts', () => {
 
     const minted = await new AxeBuilder({ page }).analyze();
     expect(minted.violations).toEqual([]);
+  });
+
+  // The gate that matters, and the only one in the project that is not our
+  // own reading of ISO 18004 checking itself. The known-answer vectors, the
+  // per-rule mask-penalty mutations and the widget test that compares the
+  // rendered markup against qr::svg_for's own output all share one premise:
+  // that we read the specification correctly. Every one of them would still
+  // pass if we had not. This test hands the pixels a real browser painted to
+  // a decoder that never saw src/qr/, and asks it what the code says.
+  //
+  // The chain is deliberately end-to-end and shares nothing with the
+  // encoder: Chrome rasterises the inline <svg> (an element screenshot),
+  // pngjs turns those PNG bytes into raw RGBA, and jsQR reads them. Building
+  // the pixel grid ourselves from the <rect> elements would have been less
+  // code and would have proved much less — it would re-use our own idea of
+  // what the SVG means, which is the thing under test. jsQR and pngjs are
+  // devDependencies of e2e/ only; nothing decodes in the page, so the site's
+  // CSP is untouched and no decoder ships.
+  test('the rendered QR decodes, through a decoder that never read our encoder', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    // The admin's own row, named rather than taken with .first(), and
+    // clickSettled rather than a bare click — for the two reasons the axe
+    // test above spells out: other specs hold single-use links of their own,
+    // and this group runs with retries: 0.
+    await clickSettled(
+      page,
+      page.locator('.user-row', { hasText: adminCredentials.username }).locator('.new-claim-link'),
+    );
+    await expect(page.locator('.claim-link')).toBeVisible();
+
+    // Lifted out of the visible sentence, not rebuilt here from the token.
+    // That makes this an assertion about the two things that must agree —
+    // what a coach reads off the screen and what a phone scans off it —
+    // rather than two restatements of one constant in this file.
+    const linkText = (await page.locator('.claim-link').innerText()).trim();
+    const shown = linkText.match(/https?:\/\/\S+\/claim\/[0-9a-f]{64}/);
+    expect(shown, `no claim URL in the link text: ${JSON.stringify(linkText)}`).not.toBeNull();
+    const claimUrl = shown![0];
+
+    const qr = page.locator('#claim-qr svg');
+    await expect(qr).toBeVisible();
+    const painted = await qr.screenshot();
+
+    const decoded = decodeQrPng(painted);
+    // "expected X, got null" is not enough to debug an encoder: a decode
+    // that returns the WRONG string and a decode that finds no code at all
+    // are different bugs, in different stages, and the message has to say
+    // which happened.
+    expect(
+      decoded,
+      `QR round-trip failed. Expected ${JSON.stringify(claimUrl)}; jsQR returned ` +
+        (decoded === null ? 'no code found' : JSON.stringify(decoded)),
+    ).toBe(claimUrl);
   });
 
   test('the session survives a reload and ends at sign-out', async ({ page }) => {
