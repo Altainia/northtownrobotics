@@ -1577,3 +1577,14 @@ add_executable(test_reset_mail test_reset_mail.cpp
 target_include_directories(test_reset_mail PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_reset_mail PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_reset_mail)
+
+# test_qr_galois — GF(256) arithmetic and Reed-Solomon error-correction
+# codewords, the bottom layer of the claim-link QR encoder. Field structure
+# (commutativity, invertibility) plus a known-answer vector from the QR
+# specification's own worked example, which is the only check that catches
+# a generator built against the wrong primitive polynomial.
+add_executable(test_qr_galois test_qr_galois.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp)
+target_include_directories(test_qr_galois PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_qr_galois PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_qr_galois)
