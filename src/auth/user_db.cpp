@@ -1104,6 +1104,34 @@ namespace auth
 		return fill_session_locked(row->user_id, out);
 	}
 
+	refresh_result user_db::refresh_session(session_data& out)
+	{
+		// Before the transaction, not inside it: a signed-out session costs
+		// nothing to answer, and handle_path asks this question on every
+		// single internal navigation, including every anonymous one.
+		if(!out.logged_in)
+		{
+			return refresh_result::not_signed_in;
+		}
+
+		Wt::Dbo::Transaction t{m_dbo};
+
+		const auto entry = entry_from_id_locked(out.user_id);
+		if(!entry.has_value())
+		{
+			return refresh_result::account_gone;
+		}
+
+		// These two fields and no others — see the declaration for why
+		// identity is deliberately left where load_session() put it.
+		out.user_role = entry->user_role;
+		// Derived, never stored, exactly as fill_session_locked derives it:
+		// the role is the single source, so there is no second place a stale
+		// capability set could survive this call.
+		out.capabilities = capabilities_for(entry->user_role);
+		return refresh_result::refreshed;
+	}
+
 	void user_db::delete_session_token(const std::string& raw_token)
 	{
 		if(raw_token.empty())

@@ -496,10 +496,10 @@ TEST_CASE("a viewer who stops holding take_down_attachments between the render a
 	// permissions_for()'s only other input -- do not mention
 	// take_down_attachments at all, by design.
 	//
-	// Note the scope this does NOT claim: nothing re-reads the actor's row
-	// from the database, so a role changed by another admin under an open
-	// page still takes effect only on the next load. See attachment_review.cpp
-	// beside m_session.
+	// The row is left alone here on purpose — this account really is a
+	// student now, and the point is that the SESSION changing is enough. The
+	// mirror case, where the row changes and the session does not, is the
+	// revocation test at the end of this file.
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
 
@@ -514,7 +514,7 @@ TEST_CASE("a viewer who stops holding take_down_attachments between the render a
 
 	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
 
-	CHECK(text_of(*widget, "attachment-review-summary").find("not allowed") != std::string::npos);
+	CHECK(text_of(*widget, "attachment-review-summary").find("no longer permitted") != std::string::npos);
 	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
 	CHECK(std::filesystem::exists(f.stored_file(id)));
 }
@@ -658,4 +658,84 @@ TEST_CASE("a failed removal does not leave the previous success standing beside 
 
 	CHECK(text_of(*widget, "attachment-review-summary").find("no longer there") != std::string::npos);
 	CHECK(text_of(*widget, "attachment-review-live").empty());
+}
+
+// ── Mid-session revocation ────────────────────────────────────────────────────
+
+TEST_CASE("a coach demoted in the database cannot take a file down", "[attachment_review]")
+{
+	// Distinct from the case above, which changes the SESSION and leaves the
+	// row alone. This one changes the ROW and leaves the session alone, which
+	// is what another administrator's demotion actually looks like from
+	// inside an already-open tab — and against a screen that only re-derives
+	// permissions_for() over the frozen session it cannot fail.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+
+	auto widget = f.open();
+	// The confirm step is open, built while the row still said coach.
+	click(*widget, "attachment-remove-" + std::to_string(id));
+
+	f.fixture.demote(f.coach_id, auth::role::student);
+
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	CHECK(text_of(*widget, "attachment-review-summary").find("access changed") != std::string::npos);
+	// Nothing destroyed: the row and the bytes are both still there. There is
+	// no undo for either, so this is the whole point of the check.
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+	CHECK(std::filesystem::exists(f.stored_file(id)));
+	CHECK_FALSE(f.fixture.signed_out);
+}
+
+TEST_CASE("a demotion takes the Remove control off the next render", "[attachment_review]")
+{
+	// What a demoted coach actually sees. handle_path refreshes the session
+	// before it dispatches, so the next internal navigation renders under the
+	// account's current authority.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach("photo.jpg", "A robot");
+
+	{
+		auto widget = f.open();
+		REQUIRE(find_by_id<Wt::WPushButton>(*widget, "attachment-remove-" + std::to_string(id)) != nullptr);
+	}
+
+	f.fixture.demote(f.coach_id, auth::role::student);
+	REQUIRE(f.fixture.users.refresh_session(f.fixture.session) == auth::refresh_result::refreshed);
+
+	auto widget = f.open();
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "attachment-remove-" + std::to_string(id)) == nullptr);
+}
+
+TEST_CASE("a coach removed in the database is signed out, not refused", "[attachment_review]")
+{
+	// A refusal implies there is still somebody to refuse. Once the row is
+	// gone there is not, and a tab left signed in as a deleted account —
+	// merely unable to take files down — still believes it may do everything
+	// else this session was ever granted.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+
+	f.fixture.remove_account(f.coach_id);
+
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+	CHECK(std::filesystem::exists(f.stored_file(id)));
+	CHECK(f.fixture.signed_out);
+	CHECK_FALSE(f.fixture.session.logged_in);
+	CHECK(f.fixture.session.capabilities == 0);
 }

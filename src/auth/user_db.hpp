@@ -56,6 +56,27 @@ namespace auth
 		bool        verified{false};
 	};
 
+	// What refresh_session() found. Three answers, not two: "this account is
+	// gone" is not a refusal, and a caller that folded it into one would leave
+	// a tab signed in as a deleted account, merely unable to do the one thing
+	// it just tried.
+	enum class refresh_result
+	{
+		// `out.logged_in` was false, so there was no actor to re-read.
+		// Nothing was queried and nothing was written.
+		not_signed_in,
+		// The row is there, and `out` now carries the authority it grants.
+		refreshed,
+		// No readable row for `out.user_id`: removed, or carrying a
+		// role_name this build cannot parse (entry_from_id_locked refuses to
+		// guess, and a guess would be a silent change of authority). The
+		// caller must SIGN THE SESSION OUT rather than refuse the action —
+		// there is no longer an account behind the tab to refuse anything
+		// to, and everything else the session still believes it may do is
+		// equally unbacked.
+		account_gone,
+	};
+
 	enum class claim_error
 	{
 		none,
@@ -345,6 +366,30 @@ namespace auth
 		std::string create_session_token(long long user_id, int lifetime_days = session_lifetime_days);
 
 		bool verify_session_token(const std::string& raw_token, session_data& out);
+
+		// "What may this person do RIGHT NOW?" — re-reads the actor's row by
+		// `out.user_id` and overwrites `out.user_role` and `out.capabilities`
+		// with what it says.
+		//
+		// This exists because a Wt session derives its authority ONCE, when
+		// northtown_app is constructed, and never again: an account demoted
+		// or removed by another administrator kept every screen and every
+		// control it had a moment earlier for as long as the tab stayed open.
+		// The store classes below auth — content_db and task_db — hold no
+		// capability knowledge by design, so the re-read has to happen here
+		// and be called by the layer that decides.
+		//
+		// Deliberately NOT verify_session_token(): that one re-hashes the raw
+		// cookie and re-checks expiry, which is a different question ("is
+		// this token still good?") and more work. This one asks only about
+		// authority, and takes no token at all.
+		//
+		// A signed-out session is left completely alone — see
+		// refresh_result::not_signed_in. So are `username`, `display_name`
+		// and `user_id`: identity is load_session()'s business, and a second
+		// path that quietly rewrote it would be a second answer to who is
+		// signed in.
+		refresh_result refresh_session(session_data& out);
 
 		// Sign-out. Deletes the stored row, so a copied cookie dies here rather
 		// than at expiry. Silently does nothing for an unknown token.

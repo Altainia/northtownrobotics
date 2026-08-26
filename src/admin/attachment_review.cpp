@@ -14,6 +14,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/revocation.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "paths.hpp"
@@ -82,6 +83,13 @@ namespace admin
 			tasks::task_db&       m_db;
 			auth::user_db&        m_users;
 			std::filesystem::path m_media_dir;
+			// render_context's own sign-out callback, copied by value the way
+			// members_section copies it: the std::function captures the
+			// WApplication that owns this widget tree, never the stack-local
+			// render_context. remove_now() needs it because a takedown pressed
+			// by an account that has since been DELETED must end the session
+			// rather than merely refuse the press — see revocation.hpp.
+			std::function<void()> m_on_signed_out;
 
 			// The live session by REFERENCE, never a capability_set copied at
 			// construction — the same thing page_editor and event_editor hold,
@@ -100,17 +108,21 @@ namespace admin
 			// take_down_attachments at all (permissions.cpp), by design, since
 			// no toggle may make a takedown a student's.
 			//
-			// What the reference buys, stated exactly: the write-time check
-			// reads whatever the session holds AT THAT MOMENT, and sign-in and
-			// sign-out through the members gate mutate this struct in place
-			// (see render_context's own comment on why the member is
-			// non-const). What it does NOT buy, equally exactly: nothing
-			// re-reads the user's row from the database, so a coach demoted by
-			// another admin keeps this screen's authority until their next page
-			// load. That is a real gap and it is NOT closed here — this is the
-			// shape a proper revocation check would be added to (user_db's
-			// list_users/list_users_with_capability show what re-reading an
-			// actor's row at call time looks like), not the check itself.
+			// What the reference buys: the write-time check reads whatever the
+			// session holds AT THAT MOMENT, and sign-in and sign-out through
+			// the members gate mutate this struct in place (see
+			// render_context's own comment on why the member is non-const).
+			//
+			// The reference alone was never enough, and this comment used to
+			// say so: it does not re-read the user's ROW, so a coach demoted
+			// by another admin kept this screen's authority until their next
+			// page load. remove_now() now closes that by calling
+			// admin::refresh_actor immediately before the write, which is
+			// user_db::refresh_session — the same "re-read the actor at call
+			// time" that list_users and list_users_with_capability do. The
+			// reference is what that refresh writes THROUGH: it updates this
+			// very struct, so the permission derived on the next line is
+			// derived from the database, not from the render.
 			auth::session_data& m_session;
 
 			// The one row whose confirm step is open, if any. A row rather
@@ -132,6 +144,7 @@ namespace admin
 		  m_db{ctx.tasks_store},
 		  m_users{ctx.users},
 		  m_media_dir{ctx.media_dir},
+		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session}
 		{
 			// Outside m_host, which build() clears: a message about what just
@@ -180,8 +193,11 @@ namespace admin
 			m_reason = nullptr;
 
 			// Derived here for the controls, and derived AGAIN in remove_now
-			// off the live session before anything is written. See m_session
-			// for what that second derivation does and does not catch.
+			// off a session refreshed from the database before anything is
+			// written. build() itself does not refresh: it runs on every
+			// rebuild, including the ones a refusal triggers, and
+			// northtown_app::handle_path has already refreshed before this
+			// screen was constructed at all.
 			const auto permissions = tasks::permissions_for(m_session.capabilities, m_db.settings());
 
 			add_paragraph(m_host,
@@ -433,15 +449,24 @@ namespace admin
 			m_confirming.reset();
 			m_reason = nullptr;
 
-			// Re-derived at write time off the LIVE session, never trusted
-			// from the render that built the button. See m_session for the
-			// precise scope of that: it catches a session that stopped being
-			// signed in as this coach, and it does not catch a role changed in
-			// the database under an open page.
+			// The actor's ROW, re-read here and nowhere earlier. There is no
+			// undo for what the next call does — no soft delete, no
+			// unpublish, no restore — so this is the one write on this screen
+			// that must not run on authority derived at render time.
+			//
+			// A removed account is signed out rather than refused: see
+			// revocation.hpp. The refusal below then falls out of it anyway,
+			// because a cleared session holds no capabilities.
+			const auto actor = refresh_actor(m_users, m_session, m_on_signed_out);
+
+			// Re-derived from the session the refresh just wrote through,
+			// never trusted from the render that built the button.
 			if(!tasks::permissions_for(m_session.capabilities, m_db.settings()).take_down_attachments)
 			{
 				build();
-				report("Nothing was removed: this account is not allowed to take down task attachments.");
+				report(actor == actor_state::signed_out
+				         ? signed_out_message("removed")
+				         : access_changed_message("removed", "take down task attachments"));
 				return;
 			}
 

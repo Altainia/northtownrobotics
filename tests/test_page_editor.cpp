@@ -372,6 +372,10 @@ TEST_CASE("deleting a page records the sections the delete cascades away")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// A real signed-in administrator: the editor re-reads this account's row
+	// before it deletes anything, so a session with no row behind it is one
+	// the delete control now refuses to act for.
+	fx.sign_in_as(auth::role::admin);
 	const auto     frc    = fx.add_page("frc", true);
 	const auto     alumni = fx.add_page("alumni", true);
 	add_filled_section(fx, frc, 1, "First heading");
@@ -417,6 +421,9 @@ TEST_CASE("deleting a section removes only that section and records it first")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// See the page-delete case above: a section delete is re-checked the same
+	// way, so this needs a real account too.
+	fx.sign_in_as(auth::role::admin);
 	const auto     page = fx.add_page("frc", true);
 	const auto     kept_first  = add_filled_section(fx, page, 1, "Kept first");
 	const auto     doomed      = add_filled_section(fx, page, 2, "Doomed heading");
@@ -449,4 +456,53 @@ TEST_CASE("deleting a section removes only that section and records it first")
 	// section that has just stopped existing, or the delete is unrevertable.
 	CHECK(history.front().snapshot_json.find("Doomed heading") != std::string::npos);
 	CHECK(history.front().snapshot_json.find("Kept first") != std::string::npos);
+}
+
+// ── Mid-session revocation ────────────────────────────────────────────────────
+
+TEST_CASE("a demotion between the render and the press deletes no page and no section")
+{
+	// Both delete controls on this screen, in one case: they are separate
+	// handlers, and a guard added to one and forgotten on the other is the
+	// likeliest way this ships half-done.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+	const auto     page      = fx.add_page("frc", true);
+	const auto     section   = add_filled_section(fx, page, 1, "A heading");
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_page_editor("frc", ctx);
+	REQUIRE(ed != nullptr);
+
+	// Only the ROW changes: this tab's session struct still says admin,
+	// exactly as it does in production until the next navigation.
+	fx.demote(editor_id, auth::role::student);
+
+	click(*ed, "section-" + std::to_string(section) + "-delete");
+	CHECK(fx.content.load_sections(page).size() == 1);
+	CHECK(text_of(*ed, "page-editor-summary").find("access changed") != std::string::npos);
+	// The refusal rebuilds the screen, and the rebuild reads the session the
+	// re-read just corrected — so BOTH delete controls are gone afterwards,
+	// not only the one that was pressed.
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "section-" + std::to_string(section) + "-delete") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-page") == nullptr);
+
+	// The page's own Delete, against a render made while the session still
+	// said admin: a second editor, opened before the demotion is noticed, is
+	// exactly the tab this guard exists for.
+	fx.session.user_role    = auth::role::admin;
+	fx.session.capabilities = auth::capabilities_for(auth::role::admin);
+	auto ctx2 = fx.context();
+	auto ed2  = admin::make_page_editor("frc", ctx2);
+	REQUIRE(ed2 != nullptr);
+	click(*ed2, "delete-page");
+	CHECK(fx.content.find_page_by_id(page).has_value());
+	CHECK(text_of(*ed2, "page-editor-summary").find("access changed") != std::string::npos);
+
+	CHECK_FALSE(fx.signed_out);
+	// Nothing happened, so nothing is in the history to offer a revert of.
+	CHECK(fx.revisions.history_for(admin::entity_kind::page, page).empty());
 }

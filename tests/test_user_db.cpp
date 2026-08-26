@@ -1958,3 +1958,98 @@ TEST_CASE("a corrupted role column reports itself rather than masquerading as la
 	// the caller is told the count is unreliable because a row does not parse.
 	CHECK(db.change_role(admin_id, auth::role::mentor, admin_id) == auth::admin_error::corrupt_role_data);
 }
+
+// ── Mid-session revocation ────────────────────────────────────────────────────
+
+TEST_CASE("refreshing a session re-reads the actor's role and its capabilities")
+{
+	// The gap this closes: northtown_app fills auth::session_data once, in its
+	// constructor, and never again. A coach demoted by another admin therefore
+	// kept administer_site (and every screen it unlocks) for as long as their
+	// tab stayed open. refresh_session is the re-read.
+	auth::user_db db{":memory:"};
+
+	const auto admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
+
+	auth::session_data session;
+	REQUIRE(db.load_session(coach_id, session));
+	REQUIRE(auth::can(session.capabilities, auth::capability::administer_site));
+
+	REQUIRE(db.change_role(coach_id, auth::role::student, admin_id) == auth::admin_error::none);
+
+	CHECK(db.refresh_session(session) == auth::refresh_result::refreshed);
+	CHECK(session.user_role == auth::role::student);
+	CHECK_FALSE(auth::can(session.capabilities, auth::capability::administer_site));
+	CHECK_FALSE(auth::can(session.capabilities, auth::capability::manage_tasks));
+	// A student still holds the board, so this is a demotion and not a
+	// wholesale zeroing of the set — which a refresh that simply cleared the
+	// field would also have passed the two checks above.
+	CHECK(auth::can(session.capabilities, auth::capability::use_task_board));
+	// Still signed in: a demotion is not a sign-out.
+	CHECK(session.logged_in);
+}
+
+TEST_CASE("refreshing a removed account's session says the account is gone, not that it is refused")
+{
+	// The distinction the return type exists for. "Refused" implies there is
+	// still someone to refuse; there is not, and the caller must sign the
+	// session out rather than re-render a screen for nobody.
+	auth::user_db db{":memory:"};
+
+	const auto admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
+
+	auth::session_data session;
+	REQUIRE(db.load_session(coach_id, session));
+
+	REQUIRE(db.remove_user(coach_id, admin_id) == auth::admin_error::none);
+
+	CHECK(db.refresh_session(session) == auth::refresh_result::account_gone);
+}
+
+TEST_CASE("refreshing a signed-out session touches nothing")
+{
+	// A signed-out session has no actor to re-read, and must not come back
+	// from a refresh carrying anybody's authority — least of all user id 0,
+	// which every administrative call in this class treats as the system.
+	auth::user_db db{":memory:"};
+	REQUIRE(db.create_user("root", "Root", auth::role::admin, 0).has_value());
+
+	auth::session_data session;
+	CHECK(db.refresh_session(session) == auth::refresh_result::not_signed_in);
+	CHECK_FALSE(session.logged_in);
+	CHECK(session.user_id == 0);
+	CHECK(session.capabilities == 0);
+	CHECK(session.user_role == auth::role::student);
+}
+
+TEST_CASE("a refresh replaces authority and nothing else")
+{
+	// refresh_session answers one question — "what may this person do right
+	// now" — and writes only the two fields that answer it. Identity is not
+	// its business: the session's own username and display name are what the
+	// header and every audit row already read, and a refresh that rewrote
+	// them would make this call a second, silent identity path competing with
+	// load_session.
+	auth::user_db db{":memory:"};
+
+	const auto admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
+
+	auth::session_data session;
+	REQUIRE(db.load_session(coach_id, session));
+
+	// Deliberately made to disagree with the row, so "unchanged" is a real
+	// assertion rather than one the database would satisfy either way.
+	session.username     = "sentinel-username";
+	session.display_name = "Sentinel Display Name";
+
+	REQUIRE(db.change_role(coach_id, auth::role::mentor, admin_id) == auth::admin_error::none);
+	REQUIRE(db.refresh_session(session) == auth::refresh_result::refreshed);
+
+	CHECK(session.username == "sentinel-username");
+	CHECK(session.display_name == "Sentinel Display Name");
+	CHECK(session.user_id == coach_id);
+	CHECK(session.user_role == auth::role::mentor);
+}

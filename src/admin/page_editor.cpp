@@ -18,6 +18,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revision_db.hpp"
+#include "admin/revocation.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
@@ -226,9 +227,15 @@ namespace admin
 
 			// See page_list_screen: references to the stores, never to the
 			// render_context, which is a stack temporary.
-			content_db&         m_content;
-			revision_db&        m_revisions;
-			auth::session_data& m_session;
+			content_db&           m_content;
+			revision_db&          m_revisions;
+			auth::user_db&        m_users;
+			// render_context's own sign-out callback, copied by value the way
+			// members_section copies it. The two delete handlers need it
+			// because a press by an account that has since been REMOVED must
+			// end the session rather than merely refuse — see revocation.hpp.
+			std::function<void()> m_on_signed_out;
+			auth::session_data&   m_session;
 
 			long long m_page_id{0};
 
@@ -250,6 +257,8 @@ namespace admin
 		  admin_shell{screen::pages, "Edit page"},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
+		  m_users{ctx.users},
+		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
 		  m_page_id{page.id}
 		{
@@ -360,6 +369,16 @@ namespace admin
 			save_button->setId("save-page");
 			save_button->setStyleClass("button button-primary");
 			save_button->clicked().connect([this] { save(); });
+
+			// Not offered at all to a session that may no longer edit this
+			// site's content. handle_path refreshes before every internal
+			// navigation, so this reads the account's CURRENT authority —
+			// and remove_page() re-reads the row itself for the press that
+			// beats the next navigation to it.
+			if(!may_edit_content(m_session))
+			{
+				return;
+			}
 
 			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete page");
 			delete_button->setId("delete-page");
@@ -500,6 +519,16 @@ namespace admin
 					// help text silently unnames the error.
 					fields.asset_key.control->setAttributeValue("aria-describedby",
 					                                            asset_id + "-help " + asset_id + "-error");
+				}
+
+				// The same guard the page's own Delete carries, on the other
+				// control that destroys content. Two handlers, two guards:
+				// one added and the other forgotten is the likeliest way this
+				// ships half-done, which is why a single test presses both.
+				if(!may_edit_content(m_session))
+				{
+					m_sections.push_back(fields);
+					continue;
 				}
 
 				auto* const remove = block->addNew<Wt::WPushButton>("Delete section");
@@ -715,6 +744,15 @@ namespace admin
 
 		void page_editor_screen::remove_section(long long section_id)
 		{
+			// The actor's ROW, re-read here and nowhere earlier — see
+			// remove_page() below, and revocation.hpp.
+			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+
 			// Scoped to this page's sections, for the same reason save() is:
 			// delete_section matches on id alone, so an id from elsewhere would
 			// delete another page's section.
@@ -753,6 +791,18 @@ namespace admin
 
 		void page_editor_screen::remove_page()
 		{
+			// The actor's ROW, re-read here and nowhere earlier. delete_page
+			// cascades to every section, and the only way back is the
+			// revision this handler is about to record, so the authority it
+			// runs on must come from the database and not from the render
+			// that built the button.
+			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+
 			const auto current = m_content.find_page_by_id(m_page_id);
 			if(!current.has_value())
 			{

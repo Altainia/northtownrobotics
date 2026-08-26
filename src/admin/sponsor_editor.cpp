@@ -14,6 +14,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/revocation.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
 #include "content/section_types.hpp"
@@ -176,9 +177,15 @@ namespace admin
 			void report(const std::string& message);
 			void announce(const std::string& message);
 
-			content_db&         m_content;
-			revision_db&        m_revisions;
-			auth::session_data& m_session;
+			content_db&           m_content;
+			revision_db&          m_revisions;
+			auth::user_db&        m_users;
+			// render_context's own sign-out callback, copied by value the way
+			// members_section copies it. remove_sponsor() needs it because a delete
+			// pressed by an account that has since been REMOVED must end the
+			// session rather than merely refuse the press — see revocation.hpp.
+			std::function<void()> m_on_signed_out;
+			auth::session_data&   m_session;
 
 			long long m_sponsor_id{0};
 			// False when the stored tier is not one of the three the site
@@ -203,6 +210,8 @@ namespace admin
 		  admin_shell{screen::sponsors, "Edit sponsor"},
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
+		  m_users{ctx.users},
+		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
 		  m_sponsor_id{sponsor.id}
 		{
@@ -323,6 +332,17 @@ namespace admin
 			save_button->setStyleClass("button button-primary");
 			save_button->clicked().connect([this] { save(); });
 
+			// Not offered at all to a session that may no longer edit this
+			// site's content. handle_path refreshes the session before every
+			// internal navigation, so this reads the account's CURRENT
+			// authority rather than whatever it held when the tab was opened
+			// — and remove_sponsor() re-reads the row itself for the press that
+			// beats the next navigation to it.
+			if(!may_edit_content(m_session))
+			{
+				return;
+			}
+
 			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete sponsor");
 			delete_button->setId("delete-sponsor");
 			delete_button->setStyleClass("button button-danger");
@@ -401,6 +421,17 @@ namespace admin
 
 		void sponsor_editor_screen::remove_sponsor()
 		{
+			// The actor's ROW, re-read here and nowhere earlier. A delete
+			// cascades and the only way back is the revision this handler is
+			// about to record, so the authority it runs on must come from the
+			// database and not from the render that built the button.
+			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
+			{
+				build();
+				report(refusal);
+				return;
+			}
+
 			const auto current = m_content.find_sponsor_by_id(m_sponsor_id);
 			if(!current.has_value())
 			{

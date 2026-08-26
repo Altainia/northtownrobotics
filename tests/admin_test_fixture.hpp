@@ -21,6 +21,8 @@
 #include "admin/entity_snapshot.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/revision_db.hpp"
+#include "auth/role.hpp"
+#include "auth/user_db.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
@@ -206,7 +208,7 @@ namespace
 			                      // thing that discovers the fixture left them
 			                      // unset.
 			                      .on_signed_in = [](const std::string&) {},
-			                      .on_signed_out = [] {},
+			                      .on_signed_out = [this] { signed_out = true; },
 			                      .manifest = manifest,
 			                      .media_dir = media_root,
 			                      .tasks_store = tasks_store,
@@ -251,6 +253,55 @@ namespace
 			s.type    = type;
 			return content.add_section(s);
 		}
+
+		// A REAL account in the auth database, with the session filled from
+		// its row exactly as a sign-in fills it.
+		//
+		// Screens that delete something re-read this row immediately before
+		// they write, so a session invented by hand — capabilities assigned
+		// to a user_id with no row behind it — is a session those screens
+		// now (correctly) refuse to act for. Tests that press a delete
+		// control must sign in through here.
+		long long sign_in_as(auth::role r, const std::string& username = "editor",
+		                     const std::string& display_name = "The Editor")
+		{
+			const auto created = users.create_user(username, display_name, r, 0);
+			REQUIRE(created.has_value());
+			REQUIRE(users.load_session(created->user_id, session));
+			return created->user_id;
+		}
+
+		// A second manage_users holder, so that demoting or removing the
+		// signed-in one is not refused by the last-manager guard. Without it
+		// a test would be asserting against a role change that never
+		// happened, which passes for the wrong reason.
+		void ensure_second_manager()
+		{
+			const auto created =
+			  users.create_user("keeper-" + std::to_string(keeper_serial++), "Keeper", auth::role::admin, 0);
+			REQUIRE(created.has_value());
+		}
+
+		// What another administrator does to somebody else's account while
+		// their tab is still open: the ROW changes and the session struct is
+		// left exactly as it was.
+		void demote(long long user_id, auth::role r)
+		{
+			ensure_second_manager();
+			REQUIRE(users.change_role(user_id, r, 0) == auth::admin_error::none);
+		}
+
+		void remove_account(long long user_id)
+		{
+			ensure_second_manager();
+			REQUIRE(users.remove_user(user_id, 0) == auth::admin_error::none);
+		}
+
+		// Set by the on_signed_out callback context() hands out, so a test
+		// can tell "refused" from "signed out" — the two outcomes a removed
+		// account and a demoted one must not share.
+		bool signed_out{false};
+		int  keeper_serial{0};
 
 	private:
 		// Distinguishes two fixtures built in one process. Without it, a test

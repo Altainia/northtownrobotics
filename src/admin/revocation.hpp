@@ -1,0 +1,147 @@
+#pragma once
+
+#include <functional>
+#include <string>
+
+#include "auth/session_data.hpp"
+#include "auth/user_db.hpp"
+
+namespace admin
+{
+	// The check every irreversible admin write runs immediately before it
+	// acts.
+	//
+	// It exists because authority on this site is decided in the widgets:
+	// content_db and task_db hold no capability knowledge at all, by design
+	// (permission for the board lives in tasks::permissions, and the content
+	// store has never had an actor parameter). auth::user_db is the one layer
+	// that re-reads an actor's row at call time — change_role, remove_user,
+	// create_user, mint_claim_token, list_users and list_users_with_capability
+	// all do — and the screens below it had no equivalent, so a coach demoted
+	// by another administrator kept every delete control on every already-
+	// rendered screen until their tab was reloaded.
+	//
+	// northtown_app::handle_path refreshing on every internal navigation is
+	// what makes that window small. This is what makes it closed for the
+	// writes that cannot be taken back.
+	//
+	// Header-only and inline for the reason editor_widgets.hpp gives: it is a
+	// few lines, the top-level CMakeLists globs src/*.cpp, and a new
+	// translation unit would have to be added to nine test executables to buy
+	// nothing.
+
+	enum class actor_state
+	{
+		// The row was re-read. `session` now carries the authority it grants,
+		// which the caller must still test against its own capability — this
+		// function deliberately does not know what the caller is guarding.
+		present,
+		// There is no account behind this session any more, and it has been
+		// signed out here rather than left in place. NOT a refusal: a refusal
+		// implies somebody to refuse, and everything else the session still
+		// believed it could do was equally unbacked.
+		signed_out,
+	};
+
+	// Re-reads the actor's row and, if there is no longer one, ends the
+	// session in place.
+	//
+	// `on_signed_out` is render_context's callback: the application deletes
+	// the stored session-token row and clears the browser's cookie, so a
+	// copied cookie stops working here rather than at expiry. Cleared
+	// afterwards rather than before, so a callback that throws cannot leave a
+	// session that looks signed out but still has a live token behind it.
+	//
+	// A session that was never signed in reports `signed_out` too, and quite
+	// correctly — but without invoking the callback, because nothing was
+	// signed in to end. In production no admin screen is reachable that way
+	// (routing gates /admin on administer_site); a caller must still handle
+	// the answer rather than assume it.
+	inline actor_state refresh_actor(auth::user_db&               users,
+	                                 auth::session_data&          session,
+	                                 const std::function<void()>& on_signed_out)
+	{
+		switch(users.refresh_session(session))
+		{
+			case auth::refresh_result::refreshed:
+			{
+				return actor_state::present;
+			}
+			case auth::refresh_result::account_gone:
+			{
+				if(on_signed_out)
+				{
+					on_signed_out();
+				}
+				session = auth::session_data{};
+				return actor_state::signed_out;
+			}
+			case auth::refresh_result::not_signed_in:
+			{
+				break;
+			}
+		}
+		return actor_state::signed_out;
+	}
+
+	// What a screen says when the re-read finds the account gone. One
+	// sentence for every screen: a coach who meets this on a page and again
+	// on the media screen should read the same thing, and "you have been
+	// signed out" is the part that explains why the controls have all just
+	// disappeared.
+	inline std::string signed_out_message(const std::string& what_did_not_happen)
+	{
+		return "Nothing was " + what_did_not_happen
+		     + ": this account no longer exists, so you have been signed out.";
+	}
+
+	// And what it says when the account is still there but may no longer do
+	// this.
+	//
+	// "You are no longer permitted to <x>" is the sentence the task board
+	// already uses for exactly this refusal (task_editor.cpp,
+	// settings_view.cpp, board_view.cpp), so it is reused rather than
+	// reworded. The second sentence is the part those screens do not need and
+	// this one does: a board refuses a stale write against a row somebody
+	// else moved, where this refuses against the reader's own authority
+	// changing underneath them, and without saying so the screen simply reads
+	// as broken — it offered this control a moment ago and it is still on the
+	// page.
+	inline std::string access_changed_message(const std::string& what_did_not_happen,
+	                                          const std::string& permission_phrase)
+	{
+		return "Nothing was " + what_did_not_happen + ": you are no longer permitted to " + permission_phrase
+		     + ". Your access changed while this screen was open.";
+	}
+
+	// Whether the session may edit this site's content, right now. One
+	// spelling for the four editors, so a fifth screen cannot quietly test a
+	// different capability for the same act.
+	inline bool may_edit_content(const auth::session_data& session)
+	{
+		return auth::can(session.capabilities, auth::capability::administer_site);
+	}
+
+	// The whole guard for a content deletion, in the shape all five delete
+	// handlers need: re-read the actor, test administer_site against what the
+	// re-read wrote, and hand back the sentence to report if the answer is
+	// no.
+	//
+	// EMPTY means the delete may go ahead. A bool plus an out-parameter would
+	// carry the same information; empty-means-yes keeps every call site to
+	// one `if` at the very top of its handler, which is what makes a handler
+	// that FORGOT the guard visible on sight rather than only under a test.
+	inline std::string content_delete_refusal(auth::user_db&               users,
+	                                          auth::session_data&          session,
+	                                          const std::function<void()>& on_signed_out)
+	{
+		const auto actor = refresh_actor(users, session, on_signed_out);
+		if(may_edit_content(session))
+		{
+			return {};
+		}
+		return actor == actor_state::signed_out
+		         ? signed_out_message("deleted")
+		         : access_changed_message("deleted", "edit this site's content");
+	}
+} // namespace admin

@@ -365,6 +365,10 @@ TEST_CASE("the robots list creates a robot and the editor deletes it")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// A real signed-in administrator: the editor re-reads this account's row
+	// before it deletes anything, so a session with no row behind it is one
+	// the delete control now refuses to act for.
+	fx.sign_in_as(auth::role::admin);
 	auto           ctx  = fx.context();
 	auto           list = admin::make_robot_list(ctx);
 	REQUIRE(list != nullptr);
@@ -593,6 +597,9 @@ TEST_CASE("the sponsors list creates a sponsor and the editor deletes it")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// A real signed-in administrator — see the robots case above for why the
+	// delete control no longer acts for a hand-built session.
+	fx.sign_in_as(auth::role::admin);
 	auto           ctx  = fx.context();
 	auto           list = admin::make_sponsor_list(ctx);
 	REQUIRE(list != nullptr);
@@ -739,6 +746,9 @@ TEST_CASE("the events list creates an event and the editor deletes it")
 	Wt::WApplication           app{env};
 
 	editor_fixture fx;
+	// A real signed-in administrator — see the robots case above for why the
+	// delete control no longer acts for a hand-built session.
+	fx.sign_in_as(auth::role::admin);
 	auto           ctx  = fx.context();
 	auto           list = admin::make_event_list(ctx);
 	REQUIRE(list != nullptr);
@@ -885,4 +895,114 @@ TEST_CASE("every entity screen carries one h1, unskipped headings and scoped col
 	auto event = admin::make_event_editor(e.id, ctx);
 	REQUIRE(event != nullptr);
 	check_screen("event editor", *event);
+}
+
+// ── Mid-session revocation ────────────────────────────────────────────────────
+
+TEST_CASE("a demotion between the render and the press deletes no robot")
+{
+	// The gap this closes: auth::session_data is filled once, when the Wt
+	// session is constructed, and an editor rendered while somebody was a
+	// coach kept its Delete button — and its authority — after another admin
+	// demoted them. The re-read happens immediately before the write, so the
+	// press that lands after the demotion destroys nothing.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+
+	robot_entry r;
+	r.name = "Sparky";
+	r.slug = "sparky";
+	r.year = 2026;
+	r.id   = fx.content.add_robot(r);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	// Rendered as an admin. Only the ROW changes now — the session struct in
+	// this tab still says admin, exactly as it does in production.
+	fx.demote(editor_id, auth::role::student);
+
+	click(*ed, "delete-robot");
+
+	CHECK(fx.content.find_robot_by_id(r.id).has_value());
+	CHECK(text_of(*ed, "robot-editor-summary").find("access changed") != std::string::npos);
+	// Refused, not signed out: the account is still there, it simply may not
+	// do this any more.
+	CHECK_FALSE(fx.signed_out);
+	// And no revision either. A history row for a deletion that did not
+	// happen is worse than none: the history screen would offer to revert it.
+	CHECK(fx.revisions.history_for(admin::entity_kind::robot, r.id).empty());
+}
+
+TEST_CASE("a demotion takes the delete control off the next render")
+{
+	// The other half, and the one that matters far more often: the refusal
+	// above is the last line of defence, and this is what a demoted coach
+	// actually sees. northtown_app::handle_path refreshes the session before
+	// it dispatches, so the next internal navigation renders under the
+	// account's current authority rather than the authority it had when the
+	// tab was opened.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+
+	robot_entry r;
+	r.name = "Sparky";
+	r.slug = "sparky";
+	r.year = 2026;
+	r.id   = fx.content.add_robot(r);
+
+	{
+		auto ctx = fx.context();
+		auto ed  = admin::make_robot_editor(r.id, ctx);
+		REQUIRE(ed != nullptr);
+		REQUIRE(find_by_id<Wt::WPushButton>(*ed, "delete-robot") != nullptr);
+	}
+
+	fx.demote(editor_id, auth::role::student);
+	// What handle_path does at the top of every internal path change.
+	REQUIRE(fx.users.refresh_session(fx.session) == auth::refresh_result::refreshed);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(ed != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*ed, "delete-robot") == nullptr);
+}
+
+TEST_CASE("an account removed between the render and the press is signed out, not refused")
+{
+	// A refusal implies there is still somebody to refuse. Once the row is
+	// gone there is not, and leaving the tab signed in as a deleted account —
+	// merely unable to delete robots — is the wrong answer: everything else
+	// the session still believes it may do is equally unbacked.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+
+	robot_entry r;
+	r.name = "Sparky";
+	r.slug = "sparky";
+	r.year = 2026;
+	r.id   = fx.content.add_robot(r);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_robot_editor(r.id, ctx);
+	REQUIRE(ed != nullptr);
+
+	fx.remove_account(editor_id);
+
+	click(*ed, "delete-robot");
+
+	CHECK(fx.content.find_robot_by_id(r.id).has_value());
+	CHECK(fx.signed_out);
+	CHECK_FALSE(fx.session.logged_in);
+	CHECK(fx.session.capabilities == 0);
 }

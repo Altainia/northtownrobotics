@@ -162,6 +162,36 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 
 void northtown_app::handle_path(const std::string& path)
 {
+	// Authority first, before the badge and before dispatch, so every screen
+	// below renders under what this account may do RIGHT NOW.
+	//
+	// The badge re-check below explains why a per-navigation refresh is the
+	// right shape for this class of problem; this is the same shape applied
+	// to the thing the badge derives from. auth::session_data is filled once,
+	// by verify_session_token in this constructor, and used by every widget
+	// on the site to decide what to render — so without this, a coach demoted
+	// or removed by another administrator kept the admin panel, the whole
+	// task board and every delete control for as long as the tab stayed open.
+	// reload-is-new-session closes it on a browser reload; internal
+	// navigation is exactly the case that does not, and this is that case.
+	//
+	// One indexed lookup on a session that is signed in, and nothing at all
+	// on one that is not — refresh_session returns before opening a
+	// transaction for a signed-out visitor, which is every anonymous hit on
+	// the public site.
+	if(m_users->refresh_session(m_session) == auth::refresh_result::account_gone)
+	{
+		// Signed out, not refused: there is no account behind this tab any
+		// more. The token row is already gone (remove_user deletes it inside
+		// its own transaction), so this deletion is a no-op in the ordinary
+		// case and the correct thing to attempt in every other — an
+		// unparseable role_name reaches here with the row still present.
+		m_users->delete_session_token(m_session_token);
+		m_session_token.clear();
+		removeCookie(auth::make_removal_cookie());
+		m_session = auth::session_data{};
+	}
+
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see
 	// notification_badge.hpp's class comment for why this is a per-request
