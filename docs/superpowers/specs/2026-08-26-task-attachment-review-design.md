@@ -72,10 +72,14 @@ Listed newest first, and **unpaged**. This is a club-sized board; the media gall
 everything too. If the board ever holds more than a few hundred attachments this needs paging,
 and that is the number to watch.
 
-> **Corrected after implementation.** "A few hundred" was a guess. `all_attachments()` does one
-> `task_record` lookup per attachment row, and those sequential lookups only start to cost real
-> time in the **low thousands — roughly 5,000 rows and up**, where they add tens to low hundreds
-> of milliseconds per load. That is the number to watch, and `docs/known-issues.md` carries it.
+> **Revised after implementation, and still an estimate.** "A few hundred" was a guess, and so is
+> what replaces it. `all_attachments()` does one `task_record` lookup per attachment row, and
+> reasoning from that query shape puts the point where those sequential lookups start to cost real
+> time in the **low thousands — roughly 5,000 rows and up**, adding tens to low hundreds of
+> milliseconds per load. **Nobody has benchmarked it**: nothing in the repository measures
+> `all_attachments()` and no fixture puts more than a handful of rows on the board. The revision
+> is a better order of magnitude, not a measurement — measure before relying on it.
+> `docs/known-issues.md` carries the same caveat.
 
 ### Removal is coach-only, and lives only on this page
 

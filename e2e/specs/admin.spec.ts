@@ -1180,14 +1180,27 @@ test.describe('accessibility across the admin surface', () => {
     // The sequence below is tasks.spec.ts's own uploadAttachment, copied
     // rather than reasoned about afresh, and the copying is deliberate: the
     // first version of this fixture reached the editor straight off
-    // perform_create()'s internal-path change and set the alt field through
+    // perform_create()'s internal-path change AND set the alt field through
     // fillStable, and the file uploaded with alt="" every time. The row was
-    // there and the thumbnail was there; only the alt text was lost, which
-    // is exactly the failure this whole scan exists to catch, arriving in
-    // the fixture instead of the code. So: reach the editor by clicking its
-    // card from the board, plain fill on the alt field, then the file, then
-    // the submit — and then assert the alt text really landed, in the hook,
-    // rather than discovering it two tests later.
+    // there and the thumbnail was there; only the alt text was lost, which is
+    // exactly the failure this whole scan exists to catch, arriving in the
+    // fixture instead of the code.
+    //
+    // TWO variables changed between that version and this one, and which of
+    // them mattered was never established. Do not read this as a bug in
+    // fillStable — the more likely culprit is the other one: perform_create
+    // (board_view.cpp) ends in setInternalPath(..., true), which swaps the
+    // board out for the editor client-side, and a value written into a
+    // control that rebuild is about to replace is exactly the loss this
+    // file's header describes. setForm's write-then-verify loop would have
+    // re-queried and confirmed the value BEFORE that rebuild landed, and
+    // reported true. The helper is not known to be at fault and no
+    // investigation should start there.
+    //
+    // So: reach the editor by clicking its card from an already-settled
+    // board, plain fill on the alt field, then the file, then the submit —
+    // and then assert the alt text really landed, in the hook, rather than
+    // discovering it two tests later. Containment, not a diagnosis.
     await gotoSettled(page, '/tasks');
     await submitForm(page, [['#task-title', A11Y_ATTACHMENT_TASK]], '.board-new-task .button-primary');
     // perform_create() sets the internal path straight to the new task's own
@@ -1197,7 +1210,19 @@ test.describe('accessibility across the admin surface', () => {
     await expect(page.locator('.task-editor')).toBeVisible();
 
     await gotoSettled(page, '/tasks');
-    await clickSettled(page, page.locator('.board-card', { hasText: A11Y_ATTACHMENT_TASK }).locator('.card-title'));
+    // .first(), for the same reason the scan below uses it: Playwright
+    // restarts the worker after ANY failure in this group, which re-runs this
+    // beforeAll against the same already-seeded server and creates a SECOND
+    // card with this title. Without .first() this click then fails on a
+    // strict-mode violation instead — masking the original failure behind a
+    // locator error that has nothing to do with it. That is the exact
+    // cascade tasks.spec.ts's own test.fail() comment documents having been
+    // bitten by — two board-cards, then three, failing sibling tests that had
+    // nothing to do with the original break.
+    await clickSettled(
+      page,
+      page.locator('.board-card', { hasText: A11Y_ATTACHMENT_TASK }).locator('.card-title').first(),
+    );
     await waitForDomQuiet(page);
     await expect(page.locator('.task-editor')).toBeVisible();
 

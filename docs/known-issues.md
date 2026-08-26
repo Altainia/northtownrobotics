@@ -804,12 +804,17 @@ every asset too, so the decision is consistent rather than an oversight — but 
 whoever hits it knows it was a decision. `all_attachments()` reads every `task_attachment` row
 and then does **one `task_record` lookup per row** to resolve the title and the archived flag
 (`task_db_collab.cpp`, and its own comment says why it is a loop rather than a join). Those
-sequential SQLite lookups start to cost real time in the **low thousands of rows — roughly 5,000
-and up**, where they add tens to low hundreds of milliseconds to every load of the screen, on top
-of rendering that many rows into one page. That is the point at which this needs paging, or a
-join, or both. **The number only grows**: attachments on archived tasks are listed and retained
-forever by design — archiving freezes a task, it does not clean up after it, and nothing anywhere
-deletes an attachment except a person pressing Remove on this screen.
+sequential SQLite lookups are estimated to start costing real time in the **low thousands of rows
+— roughly 5,000 and up**, adding tens to low hundreds of milliseconds to every load of the screen,
+on top of rendering that many rows into one page. **That figure is estimated from the query shape,
+not measured**: nothing in this repository benchmarks `all_attachments()`, no fixture puts more
+than a handful of rows on the board, and the earlier "a few hundred" it replaced was a guess too.
+Treat it as the order of magnitude to plan against and measure before relying on it. That is
+roughly the point at which this needs paging, or a join, or both. **The number only grows**:
+attachments on archived tasks are listed and retained forever by design — archiving freezes a
+task, it does not clean up after it, and the only two things that ever delete an attachment are a
+person pressing Remove on this screen and `comment_thread.cpp`'s mid-upload rollback, which only
+ever removes a file whose own upload just failed. Nothing prunes, expires or garbage-collects.
 
 **Two removal entry points exist in `task_db`, and both are meant to.** `delete_attachment` is
 unchanged: it still **refuses** on an archived task, still records nothing, still ignores its
