@@ -696,8 +696,9 @@ records archive) and replacing the marker with real content — not guessing.
 
 ## Where this is going
 
-Five sub-projects. 1 (the public site), 2 (accounts and roles), 3 (the admin CMS) and 5
-(outbound email) are complete and merged; 4 (team ops) is complete on its task-tracking half.
+Seven sub-projects. 1 (the public site), 2 (accounts and roles), 3 (the admin CMS), 5
+(outbound email), 6 (the claim-link QR code) and 7 (task attachment review and takedown) are
+complete and merged; 4 (team ops) is complete on its task-tracking half.
 
 **3, the admin CMS, is complete.** Part A — tier-1 editing for pages, sections, robots,
 sponsors and events, the revision history and revert, and `--export-content` — merged first.
@@ -722,11 +723,25 @@ the contact digest; Part B optional verified account email; Part C self-service 
 Part D the per-member task digest. All of it degrades to the site's previous behaviour when no
 SMTP host is configured — see [Outbound email](#outbound-email).
 
+**6, the claim-link QR code, is complete.** A coach minting an account claim link gets a QR
+beside it, so a student can scan it instead of copying a 100-character URL. The encoder is in
+`src/qr/` — byte mode, error-correction level M, versions 1–10 — and the link text is now an
+absolute URL rather than the bare path it used to show.
+
+**7, task attachment review and takedown, is complete.** `/admin/media/tasks` lists every file
+attached to the board, archived tasks included, so a coach can find and permanently remove one
+when somebody asks. Until it existed there was no way to honour a takedown request through the
+site at all. See [Administering the site](#administering-the-site).
+
 Deployment and cutover happen when the team is ready to take the domain, not as a numbered
-stage.
+stage. **What stands between this and the live domain is content, not code** — see [Content owed
+by the team](docs/known-issues.md#content-owed-by-the-team): 35 `NEEDS-INPUT` markers, seven
+pages with no meta description, and an empty `content/events.json`.
 
 - [`specs/2026-07-30-public-site-recreation-design.md`](docs/superpowers/specs/2026-07-30-public-site-recreation-design.md) — sub-project 1, and why this is four projects rather than one
 - [`specs/2026-08-01-accounts-and-roles-design.md`](docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md) — sub-project 2
 - [`specs/2026-08-03-admin-cms-design.md`](docs/superpowers/specs/2026-08-03-admin-cms-design.md) — sub-project 3, and the Part A / Part B split
 - [`specs/2026-08-17-team-ops-tasks-design.md`](docs/superpowers/specs/2026-08-17-team-ops-tasks-design.md) — sub-project 4's task-tracking half, and its own Part A / Part B split
 - [`specs/2026-08-24-outbound-email-design.md`](docs/superpowers/specs/2026-08-24-outbound-email-design.md) — sub-project 5, and the Part A–D split
+- [`specs/2026-08-25-claim-link-qr-design.md`](docs/superpowers/specs/2026-08-25-claim-link-qr-design.md) — sub-project 6, and why the encoder is ours
+- [`specs/2026-08-26-task-attachment-review-design.md`](docs/superpowers/specs/2026-08-26-task-attachment-review-design.md) — sub-project 7, and why the uploader is not the subject
