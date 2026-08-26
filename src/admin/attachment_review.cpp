@@ -1,0 +1,416 @@
+#include "attachment_review.hpp"
+
+#include <Wt/WAnchor.h>
+#include <Wt/WFormWidget.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WLink.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <optional>
+#include <string>
+
+#include "admin/admin_shell.hpp"
+#include "admin/editor_widgets.hpp"
+#include "auth/capability.hpp"
+#include "auth/user_db.hpp"
+#include "paths.hpp"
+#include "tasks/permissions.hpp"
+#include "tasks/task.hpp"
+#include "tasks/task_db.hpp"
+#include "widgets/form_field.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		// "N bytes" under 1 KB, otherwise one decimal place. A near-copy of
+		// comment_thread.cpp's own human_size, duplicated rather than shared
+		// for the reason that file gives about its trim(): it is a dozen
+		// lines, it lives in an anonymous namespace, and reaching across the
+		// tasks/admin boundary for it would be the first time either module
+		// did. If one grows a unit the other should grow it too.
+		std::string human_size(long long bytes)
+		{
+			if(bytes < 1024)
+			{
+				return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
+			}
+			const double kb = static_cast<double>(bytes) / 1024.0;
+			if(kb < 1024.0)
+			{
+				char buf[32];
+				std::snprintf(buf, sizeof(buf), "%.1f KB", kb);
+				return buf;
+			}
+			char buf[32];
+			std::snprintf(buf, sizeof(buf), "%.1f MB", kb / 1024.0);
+			return buf;
+		}
+
+		// /admin/media/tasks. See attachment_review.hpp for the four rules
+		// this screen exists to hold.
+		//
+		// Structurally people_editor_screen's twin — an error summary and a
+		// live region OUTSIDE the container build() clears (a message about
+		// what just happened has to survive the rebuild it triggered), and
+		// every mutation rebuilding rather than patching the row it touched.
+		// It is simpler in one way and harder in another. Simpler: rows carry
+		// a database id, so there is no index-versus-identity problem to
+		// solve, and a click that lands on a row somebody else already removed
+		// is caught by remove_attachment returning false rather than by a
+		// check here. Harder: the removal has NO undo at all, which is why the
+		// Remove button below only opens a confirm step and a second, distinct
+		// press is what actually calls remove_attachment.
+		class attachment_review_screen: public admin_shell
+		{
+		public:
+			explicit attachment_review_screen(const render_context& ctx);
+
+		private:
+			void build();
+			void build_row(const tasks::attachment_review_entry& entry, bool can_take_down);
+			void build_confirm(Wt::WContainerWidget* row, const tasks::attachment_review_entry& entry);
+			void remove_now(long long id);
+
+			void        report(const std::string& message);
+			void        announce(const std::string& message);
+			std::string uploader_name(long long user_id) const;
+
+			tasks::task_db&       m_db;
+			auth::user_db&        m_users;
+			std::filesystem::path m_media_dir;
+
+			// The viewer's capability set rather than a permissions struct
+			// computed once: permissions_for() is re-run at WRITE time as well
+			// as at render time, so a screen left open across a role change
+			// cannot act under the old rules. Keeping the raw set is what
+			// makes that possible.
+			auth::capability_set m_capabilities{0};
+			long long            m_actor_id{0};
+
+			// The one row whose confirm step is open, if any. A row rather
+			// than a screen-wide flag, so a coach can see which file the
+			// warning is about.
+			std::optional<long long> m_confirming;
+			// The reason control inside that confirm step, valid only while it
+			// is on screen. Cleared before every build(), because build()
+			// destroys it.
+			Wt::WFormWidget* m_reason{nullptr};
+
+			Wt::WText*            m_summary{nullptr};
+			Wt::WText*            m_live{nullptr};
+			Wt::WContainerWidget* m_host{nullptr};
+		};
+
+		attachment_review_screen::attachment_review_screen(const render_context& ctx):
+		  admin_shell{screen::media, "Task attachments"},
+		  m_db{ctx.tasks_store},
+		  m_users{ctx.users},
+		  m_media_dir{ctx.media_dir},
+		  m_capabilities{ctx.session.capabilities},
+		  m_actor_id{ctx.session.user_id}
+		{
+			// Outside m_host, which build() clears: a message about what just
+			// happened must survive the rebuild it triggered.
+			m_summary = add_error_summary(body(), "attachment-review-summary");
+			m_live    = add_live_region(body());
+			m_live->setId("attachment-review-live");
+
+			m_host = body()->addNew<Wt::WContainerWidget>();
+			build();
+		}
+
+		void attachment_review_screen::report(const std::string& message)
+		{
+			set_plain_text(m_summary, message);
+			m_summary->show();
+			m_summary->setFocus();
+		}
+
+		void attachment_review_screen::announce(const std::string& message)
+		{
+			m_summary->hide();
+			set_plain_text(m_live, message);
+		}
+
+		std::string attachment_review_screen::uploader_name(long long user_id) const
+		{
+			const auto user = m_users.find_user_by_id(user_id);
+			// The same wording comment_thread uses for an id that no longer
+			// resolves. History keeps ids, never names, so a departed member
+			// still leaves a legible trail.
+			return user.has_value() ? user->display_name : std::string{"a removed member"};
+		}
+
+		void attachment_review_screen::build()
+		{
+			m_host->clear();
+			m_reason = nullptr;
+
+			// Derived here for the controls, and derived AGAIN in remove_now
+			// before anything is written. See m_capabilities.
+			const auto permissions = tasks::permissions_for(m_capabilities, m_db.settings());
+
+			add_paragraph(m_host,
+			              "Every file attached to a task on the board, newest first — photographs, drawings and "
+			              "documents alike, including the ones on archived tasks, which is where the oldest "
+			              "photographs are. Removing a file deletes it from the server, so Remove asks to be "
+			              "confirmed before it acts.");
+
+			add_heading(m_host, "h2", "Attachments");
+
+			const auto entries = m_db.all_attachments();
+			if(entries.empty())
+			{
+				// Never a bare empty container. A blank screen reads as
+				// broken, and "there is nothing to review" is a different
+				// thing from "this page failed to load".
+				auto* const empty =
+				  add_paragraph(m_host, "No files have been attached to any task yet, so there is nothing to review.");
+				empty->setId("attachment-review-empty");
+				return;
+			}
+
+			for(const auto& entry: entries)
+			{
+				build_row(entry, permissions.take_down_attachments);
+			}
+		}
+
+		void attachment_review_screen::build_row(const tasks::attachment_review_entry& entry, bool can_take_down)
+		{
+			const auto id_text = std::to_string(entry.id);
+
+			auto* const row = m_host->addNew<Wt::WContainerWidget>();
+			row->setId("attachment-row-" + id_text);
+			row->setStyleClass("admin-form attachment-review-row");
+
+			// h3 under the h2 above, under the shell's h1 — no level skipped.
+			// The same two levels people_editor uses, and for the same reason:
+			// this project's axe suite pins heading order and has caught a
+			// skip here before.
+			add_heading(row, "h3", entry.display_name);
+
+			auto* const figure = row->addNew<Wt::WContainerWidget>();
+			figure->setHtmlTagName("figure");
+			figure->setStyleClass("attachment");
+
+			// "/attachment/<id>.<kind>" — the route, never a file path. It is
+			// what runs the membership check; a direct path would bypass it.
+			const std::string url = std::string{paths::attachment_prefix} + id_text + "." + entry.kind;
+
+			if(entry.is_image())
+			{
+				// A plain <img> built by hand rather than Wt::WImage, exactly
+				// as comment_thread does and for its reason: WImage writes
+				// SOME alt attribute unconditionally, which would make
+				// "remove the alt attribute" an impossible mutation to
+				// express here and leave the test below with nothing to kill.
+				auto* const img = figure->addNew<Wt::WContainerWidget>();
+				img->setHtmlTagName("img");
+				img->setId("attachment-thumb-" + id_text);
+				img->setAttributeValue("src", url);
+				// alt="" — the correct explicit marker when the uploader gave
+				// none, NEVER an absent attribute, and never a description
+				// this code invented. Runs UNCONDITIONALLY, whether or not
+				// alt_text is empty: axe's image-alt rule accepts an explicit
+				// empty alt beside adjacent visible text (the figcaption
+				// below) and flags a missing one outright.
+				img->setAttributeValue("alt", Wt::WString::fromUTF8(entry.alt_text));
+			}
+			else
+			{
+				// A download link, never an <img>, for anything
+				// attachment_guard did not sniff as an image.
+				auto* const link = figure->addNew<Wt::WAnchor>(Wt::WLink{url});
+				link->setId("attachment-file-" + id_text);
+				// Plain BEFORE setText: display_name is the uploader's own
+				// filename. Constructing WAnchor with a text argument would
+				// build its WText at XHTML first.
+				link->setTextFormat(Wt::TextFormat::Plain);
+				link->setText(Wt::WString::fromUTF8(entry.display_name));
+			}
+
+			auto* const caption = figure->addNew<Wt::WText>();
+			caption->setHtmlTagName("figcaption");
+			// Not optional, ever: this is what makes alt="" honest rather than
+			// a loophole, and what someone who cannot see the image gets in
+			// its place.
+			caption->setTextFormat(Wt::TextFormat::Plain);
+			caption->setText(Wt::WString::fromUTF8(entry.display_name + " · " + human_size(entry.byte_size) + " · " +
+			                                       uploader_name(entry.uploader_id) + " · " +
+			                                       entry.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+
+			// The alt text in full, on its own line, because it is one of the
+			// two person-identifying fields a reviewer is reading this screen
+			// to find (the filename is the other) and the figcaption does not
+			// carry it.
+			add_paragraph(row, entry.alt_text.empty() ? std::string{"Alt text: none was given."}
+			                                          : "Alt text: " + entry.alt_text);
+
+			auto* const task_line = row->addNew<Wt::WContainerWidget>();
+			task_line->setHtmlTagName("p");
+
+			auto* const task_lead = task_line->addNew<Wt::WText>();
+			set_plain_text(task_lead, "On task: ");
+
+			auto* const task_link = task_line->addNew<Wt::WAnchor>(
+			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path} + "/" + std::to_string(entry.task_id)});
+			task_link->setId("attachment-task-" + id_text);
+			task_link->setTextFormat(Wt::TextFormat::Plain);
+			task_link->setText(Wt::WString::fromUTF8(entry.task_title));
+
+			if(entry.task_archived)
+			{
+				// Real words, never a colour or an icon alone: an archived
+				// task's attachment is the case this screen most exists for,
+				// and "which of these is old" must be legible to a screen
+				// reader too.
+				auto* const marker = task_line->addNew<Wt::WText>();
+				marker->setStyleClass("archived-marker");
+				set_plain_text(marker, " — Archived");
+			}
+
+			if(!can_take_down)
+			{
+				// Belt to the route's braces. /admin is gated on
+				// administer_site and coach and admin are the only roles
+				// holding both that and use_task_board today, but this control
+				// must not depend on that coincidence holding forever.
+				return;
+			}
+
+			if(m_confirming.has_value() && *m_confirming == entry.id)
+			{
+				build_confirm(row, entry);
+				return;
+			}
+
+			auto* const actions = row->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+
+			auto* const remove = actions->addNew<Wt::WPushButton>("Remove");
+			remove->setId("attachment-remove-" + id_text);
+			remove->setStyleClass("button button-danger");
+			// Opens the confirm step and nothing else. This press must never
+			// reach remove_attachment — see the header's rule about the undo
+			// that does not exist.
+			remove->clicked().connect(
+			  [this, id = entry.id]
+			  {
+				  m_confirming = id;
+				  build();
+			  });
+		}
+
+		void attachment_review_screen::build_confirm(Wt::WContainerWidget* row,
+		                                             const tasks::attachment_review_entry& entry)
+		{
+			const auto id_text = std::to_string(entry.id);
+
+			auto* const box = row->addNew<Wt::WContainerWidget>();
+			box->setId("attachment-remove-confirm-box-" + id_text);
+			box->setStyleClass("delete-warning");
+
+			// On the screen, not in window.confirm: the admin surface works
+			// with JavaScript off, so a scripted dialog is not the gate. The
+			// emphasis is a real <strong> element because set_plain_text would
+			// (correctly) escape markup inside a plain WText.
+			auto* const warning = box->addNew<Wt::WContainerWidget>();
+			warning->setHtmlTagName("p");
+			warning->setId("attachment-remove-warning-" + id_text);
+
+			auto* const warning_lead = warning->addNew<Wt::WText>();
+			set_plain_text(warning_lead, "Removing this file deletes it from the server and from its task's "
+			                             "thread immediately, and ");
+
+			auto* const warning_undo = warning->addNew<Wt::WText>();
+			warning_undo->setHtmlTagName("strong");
+			set_plain_text(warning_undo, "cannot be undone");
+
+			auto* const warning_tail = warning->addNew<Wt::WText>();
+			set_plain_text(warning_tail, ". There is no unpublish and no restore for an attachment, unlike a "
+			                             "person on the media screen or a deleted comment: after this, the task's "
+			                             "timeline is the only surviving record that the file ever existed.");
+
+			// The label is a fixed string, never the filename: WLabel renders
+			// at XHTML by default (see form_field.cpp), and display_name is
+			// the uploader's own text. Only one confirm step is ever open, so
+			// "this file" is unambiguous.
+			auto reason_field = add_form_field(box, "attachment-remove-reason-" + id_text,
+			                                   "Why is this being removed? (optional)",
+			                                   std::make_unique<Wt::WLineEdit>(), false);
+			m_reason = reason_field.control;
+
+			auto* const actions = box->addNew<Wt::WContainerWidget>();
+			actions->setStyleClass("admin-actions");
+
+			auto* const confirm = actions->addNew<Wt::WPushButton>("Confirm removal");
+			confirm->setId("attachment-remove-confirm-" + id_text);
+			confirm->setStyleClass("button button-danger");
+			confirm->clicked().connect([this, id = entry.id] { remove_now(id); });
+
+			auto* const cancel = actions->addNew<Wt::WPushButton>("Cancel");
+			cancel->setId("attachment-remove-cancel-" + id_text);
+			cancel->setStyleClass("button");
+			cancel->clicked().connect(
+			  [this]
+			  {
+				  m_confirming.reset();
+				  build();
+			  });
+		}
+
+		void attachment_review_screen::remove_now(long long id)
+		{
+			// Read BEFORE the rebuild below destroys the control.
+			const auto reason = m_reason == nullptr ? std::string{} : m_reason->valueText().toUTF8();
+			m_confirming.reset();
+			m_reason = nullptr;
+
+			// Re-derived at write time, never trusted from the render that
+			// built the button. A screen opened while its viewer still held
+			// manage_tasks must not act on a press that lands after they
+			// stopped holding it.
+			if(!tasks::permissions_for(m_capabilities, m_db.settings()).take_down_attachments)
+			{
+				build();
+				report("Nothing was removed: this account is not allowed to take down task attachments.");
+				return;
+			}
+
+			// allow_archived is TRUE here, and this screen is the only caller
+			// that passes it. A takedown request does not care that a task was
+			// archived, and archived tasks are where the oldest photographs
+			// live — see task_db::remove_attachment's own comment on why the
+			// exception is named per call rather than built into the method.
+			//
+			// A blank or whitespace-only reason writes no reason row at all;
+			// remove_attachment decides that itself, so nothing here trims.
+			const bool removed = m_db.remove_attachment(id, m_actor_id, reason, /*allow_archived=*/true, m_media_dir);
+
+			build();
+
+			if(removed)
+			{
+				announce("The file was removed. Its task's timeline records the removal, and the reason if one "
+				         "was given.");
+				return;
+			}
+			// Not an error worth a stack trace: the likeliest cause is that
+			// someone else took the same file down while this screen was open,
+			// which is a race with no bad outcome — the file is gone either
+			// way.
+			report("That file is no longer there — it was already removed while this screen was open. Nothing "
+			       "was changed.");
+		}
+	} // namespace
+
+	std::unique_ptr<Wt::WWidget> make_attachment_review(const render_context& ctx)
+	{
+		return std::make_unique<attachment_review_screen>(ctx);
+	}
+} // namespace admin

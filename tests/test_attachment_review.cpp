@@ -1,0 +1,356 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "admin/attachment_review.hpp"
+#include "admin_test_fixture.hpp"
+#include "auth/role.hpp"
+#include "tasks/attachment_guard.hpp"
+#include "tasks/task_db.hpp"
+#include "tasks_test_fixture.hpp"
+
+namespace
+{
+	// editor_fixture (admin_test_fixture.hpp) plus the two things this screen
+	// needs that no other admin screen does: a board with a task on it, and a
+	// signed-in viewer whose capabilities decide whether the Remove control
+	// is built at all.
+	//
+	// Extends the shared fixture rather than replacing it: render_context has
+	// twenty members and three construction sites already, and a fourth
+	// hand-rolled one is how one of them silently drifts.
+	struct review_fixture
+	{
+		editor_fixture fixture{"attachment-review"};
+
+		long long coach_id{0};
+		long long student_id{0};
+		long long task_a{0};
+
+		review_fixture()
+		{
+			const auto coach = fixture.users.create_user("cass", "Cass Reyes", auth::role::coach, 0);
+			REQUIRE(coach.has_value());
+			coach_id = coach->user_id;
+
+			const auto student = fixture.users.create_user("ada", "Ada Nguyen", auth::role::student, 0);
+			REQUIRE(student.has_value());
+			student_id = student->user_id;
+
+			task_a = fixture.tasks_store.create_task(minimal_task("Rebuild the intake"), coach_id);
+			REQUIRE(task_a != 0);
+
+			// A coach by default: this screen's subject is the takedown, and
+			// a viewer who cannot take anything down is the exception one
+			// case below tests for explicitly.
+			sign_in_as(auth::role::coach, coach_id, "Cass Reyes");
+		}
+
+		void sign_in_as(auth::role r, long long user_id, const std::string& display_name)
+		{
+			fixture.session.logged_in    = true;
+			fixture.session.user_id      = user_id;
+			fixture.session.display_name = display_name;
+			fixture.session.user_role    = r;
+			fixture.session.capabilities = auth::capabilities_for(r);
+		}
+
+		// The row only. No file on disk — enough for every listing assertion,
+		// and deliberately not enough for a takedown assertion, which needs
+		// attach_with_file below.
+		long long attach(const std::string& display_name, const std::string& alt_text,
+		                 const std::string& kind = "jpeg")
+		{
+			const tasks::accepted_attachment accepted{kind, "fake-bytes", display_name};
+			const auto id = fixture.tasks_store.add_attachment(task_a, student_id, accepted, alt_text);
+			REQUIRE(id != 0);
+			return id;
+		}
+
+		// The row AND the file, written exactly where comment_thread's
+		// store_attachment writes it: <media_dir>/tasks/<id>.<kind>. Both
+		// halves matter for a takedown — one removed without the other is the
+		// failure these cases exist to catch.
+		long long attach_with_file(const std::string& display_name)
+		{
+			const auto id = attach(display_name, "");
+			std::filesystem::create_directories(fixture.media_root / "tasks");
+			std::ofstream out{stored_file(id), std::ios::binary};
+			out << "fake-bytes";
+			return id;
+		}
+
+		std::filesystem::path stored_file(long long id) const
+		{
+			return fixture.media_root / "tasks" / (std::to_string(id) + ".jpeg");
+		}
+
+		std::unique_ptr<Wt::WWidget> open()
+		{
+			auto ctx    = fixture.context();
+			auto widget = admin::make_attachment_review(ctx);
+			REQUIRE(widget != nullptr);
+			return widget;
+		}
+	};
+
+	// The <img> a row built for an image carries. Built as a plain container
+	// with an "img" tag (the shape comment_thread uses), so the alt attribute
+	// is this code's own doing and a test can read it back.
+	Wt::WWidget* image_in(Wt::WWidget& root, const std::string& id)
+	{
+		return find_by_id<Wt::WWidget>(root, id);
+	}
+
+	std::string attribute(Wt::WWidget* widget, const std::string& name)
+	{
+		REQUIRE(widget != nullptr);
+		auto* const web = dynamic_cast<Wt::WWebWidget*>(widget);
+		REQUIRE(web != nullptr);
+		return web->attributeValue(name).toUTF8();
+	}
+} // namespace
+
+TEST_CASE("an empty board shows an empty state, not an empty page", "[attachment_review]")
+{
+	// A blank screen reads as broken. Say that there is nothing to review.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	auto           widget = f.open();
+
+	CHECK(render(*widget).find("No files have been attached") != std::string::npos);
+}
+
+TEST_CASE("every attachment is listed with its alt text and its task", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	f.attach("photo.jpg", "Ada testing the intake");
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+
+	CHECK(html.find("Ada testing the intake") != std::string::npos);
+	CHECK(html.find("photo.jpg") != std::string::npos);
+	// Which task it belongs to, without having to open it.
+	CHECK(html.find("Rebuild the intake") != std::string::npos);
+	// And who put it there, which is who a reviewer asks about it.
+	CHECK(html.find("Ada Nguyen") != std::string::npos);
+}
+
+TEST_CASE("an image renders as an image, from the attachment route", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach("photo.jpg", "Ada testing the intake");
+
+	auto widget = f.open();
+
+	// The same "/attachment/<id>.<kind>" convention comment_thread uses and
+	// attachment_resource parses — never a file path, which would bypass the
+	// membership gate that route exists to run.
+	CHECK(attribute(image_in(*widget, "attachment-thumb-" + std::to_string(id)), "src") ==
+	      "/attachment/" + std::to_string(id) + ".jpeg");
+}
+
+TEST_CASE("an image with no alt text renders alt=\"\" and a filename caption", "[attachment_review]")
+{
+	// Alt text is optional here, unlike the media manifest whose startup gate
+	// refuses an empty one. This is the exact shape comment_thread already
+	// uses to stay axe-clean without inventing a description: an EXPLICIT
+	// alt="" (axe flags an absent attribute, and accepts an empty one beside
+	// adjacent visible text) plus a figcaption naming the file.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach("photo.jpg", "");
+
+	auto widget = f.open();
+
+	auto* const img = image_in(*widget, "attachment-thumb-" + std::to_string(id));
+	REQUIRE(img != nullptr);
+	CHECK(attribute(img, "alt").empty());
+	// Present, not merely empty: an absent alt attribute is what axe flags.
+	CHECK(render(*widget).find("alt=\"\"") != std::string::npos);
+	CHECK(render(*widget).find("photo.jpg") != std::string::npos);
+}
+
+TEST_CASE("a non-image is listed too, with its text", "[attachment_review]")
+{
+	// A document can carry a student's name in its filename just as a
+	// photograph can, and a reviewer who only sees photographs misses it.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach("ada-notes.pdf", "Season notes", "pdf");
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+
+	CHECK(html.find("ada-notes.pdf") != std::string::npos);
+	CHECK(html.find("Season notes") != std::string::npos);
+	// Never an <img> for something attachment_guard did not sniff as an
+	// image.
+	CHECK(image_in(*widget, "attachment-thumb-" + std::to_string(id)) == nullptr);
+}
+
+TEST_CASE("an archived task's attachment is listed and marked", "[attachment_review]")
+{
+	// Deliberate: archived tasks are where old photographs accumulate, and a
+	// takedown request reaches for exactly those.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	f.attach("photo.jpg", "");
+	REQUIRE(f.fixture.tasks_store
+	          .archive_task(f.task_a, f.fixture.tasks_store.find_task(f.task_a).value().version, f.coach_id)
+	          .has_value());
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+
+	CHECK(html.find("photo.jpg") != std::string::npos);
+	CHECK(html.find("Archived") != std::string::npos);
+}
+
+TEST_CASE("removing takes the row off the screen and the file off disk", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+	REQUIRE(std::filesystem::exists(f.stored_file(id)));
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	CHECK(render(*widget).find("photo.jpg") == std::string::npos);
+	CHECK(f.fixture.tasks_store.all_attachments().empty());
+	// The row alone is not the takedown. The file is the thing somebody
+	// asked to have removed.
+	CHECK_FALSE(std::filesystem::exists(f.stored_file(id)));
+}
+
+TEST_CASE("removal asks for confirmation first", "[attachment_review]")
+{
+	// The file is unlinked and there is no undo, unlike a comment's soft
+	// delete or a person's Unpublish. Pressing Remove once must not be
+	// enough.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+
+	auto widget = f.open();
+	// The warning belongs to the confirm step, not to the resting screen —
+	// otherwise this case passes on a screen with no confirm step at all.
+	REQUIRE(render(*widget).find("cannot be undone") == std::string::npos);
+
+	click(*widget, "attachment-remove-" + std::to_string(id));
+
+	CHECK(std::filesystem::exists(f.stored_file(id)));
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+	CHECK(render(*widget).find("cannot be undone") != std::string::npos);
+}
+
+TEST_CASE("cancelling the confirm step leaves the file alone", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+	click(*widget, "attachment-remove-cancel-" + std::to_string(id));
+
+	CHECK(std::filesystem::exists(f.stored_file(id)));
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+	CHECK(render(*widget).find("cannot be undone") == std::string::npos);
+}
+
+TEST_CASE("the reason reaches the task's timeline", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+	type_into(*widget, "attachment-remove-reason-" + std::to_string(id), "Parent asked us to");
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	// events_for is oldest first, so the takedown is the last one.
+	const auto events = f.fixture.tasks_store.events_for(f.task_a);
+	REQUIRE_FALSE(events.empty());
+	CHECK(events.back().event_type == "attachment_removed");
+
+	bool found = false;
+	for(const auto& c: events.back().changes)
+	{
+		found = found || (c.field_name == "reason" && c.new_value == "Parent asked us to");
+	}
+	CHECK(found);
+}
+
+TEST_CASE("an archived task's attachment can be removed here", "[attachment_review]")
+{
+	// This screen is the caller that passes allow_archived. Without it the
+	// page cannot serve its own purpose: the oldest photographs are on the
+	// oldest, archived tasks.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("photo.jpg");
+	REQUIRE(f.fixture.tasks_store
+	          .archive_task(f.task_a, f.fixture.tasks_store.find_task(f.task_a).value().version, f.coach_id)
+	          .has_value());
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	CHECK(f.fixture.tasks_store.all_attachments().empty());
+	CHECK_FALSE(std::filesystem::exists(f.stored_file(id)));
+}
+
+TEST_CASE("a viewer without take_down_attachments sees no Remove control", "[attachment_review]")
+{
+	// Belt to the route's braces: /admin is gated on administer_site, and
+	// coach and admin are the only roles holding both that and
+	// use_task_board — but the control's own guard must not depend on that
+	// coincidence holding forever.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach("photo.jpg", "");
+	f.sign_in_as(auth::role::student, f.student_id, "Ada Nguyen");
+
+	auto widget = f.open();
+
+	// Still listed — looking is not taking down.
+	CHECK(render(*widget).find("photo.jpg") != std::string::npos);
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "attachment-remove-" + std::to_string(id)) == nullptr);
+}

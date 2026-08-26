@@ -217,6 +217,31 @@ TEST_CASE("the editor says so when the manifest on disk is already broken", "[me
 	// back a takedown-eligible screen that looks safe to use.
 	CHECK(html.find("asset-save-") == std::string::npos);
 	CHECK(html.find("media-people-link") == std::string::npos);
+	CHECK(html.find("media-attachments-link") == std::string::npos);
+}
+
+TEST_CASE("the media screen links onward to both tier-2 screens", "[media_editor]")
+{
+	// /admin/media/people and /admin/media/tasks are matched by an exact
+	// string compare in admin_shell rather than being rows in admin_screens,
+	// so neither appears in the sub-nav. This link is the only way to reach
+	// either from inside the admin surface — a screen nothing links to is a
+	// screen nobody finds.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-onward-links"};
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	// Slashless, for the reason test_admin_shell.cpp records: Wt renders an
+	// InternalPath link relative to the deployment path, so the emitted href
+	// has no leading slash in any mode.
+	CHECK(html.find("admin/media/people") != std::string::npos);
+	CHECK(html.find("admin/media/tasks") != std::string::npos);
 }
 
 // ── Added beyond the brief's list ───────────────────────────────────────

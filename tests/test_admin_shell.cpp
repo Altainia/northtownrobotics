@@ -163,6 +163,13 @@ TEST_CASE("the people screen answers on its exact path and nowhere else")
 	// resolve to nullptr — which routing turns into the site's 404 — rather
 	// than quietly falling through to the people screen for any suffix.
 	CHECK(admin::render_admin_screen("/admin/media/people/anything", ctx) == nullptr);
+
+	// The attachment review screen sits beside it under the same rules: an
+	// exact compare ahead of find_screen, and nothing under it.
+	const auto attachments_screen = admin::render_admin_screen("/admin/media/tasks", ctx);
+	REQUIRE(attachments_screen != nullptr);
+	CHECK(render(*attachments_screen).find("Attachments") != std::string::npos);
+	CHECK(admin::render_admin_screen("/admin/media/tasks/anything", ctx) == nullptr);
 }
 
 TEST_CASE("the inbox answers on its own paths and nowhere else")

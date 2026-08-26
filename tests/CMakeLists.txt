@@ -472,6 +472,21 @@ add_executable(test_revision_db test_revision_db.cpp
   # alone do not provide — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  # ... and task_db itself, which attachment_review.cpp calls for
+  # all_attachments/remove_attachment/settings. task_db_collab.cpp holds the
+  # Part B half of that class (mentions.cpp is what IT calls) — the three are
+  # one class split across three files, so linking one alone is an undefined
+  # reference.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -519,6 +534,13 @@ add_executable(test_history_view test_history_view.cpp
   # alone do not provide — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -582,6 +604,13 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # alone do not provide — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -670,6 +699,13 @@ add_executable(test_page_editor test_page_editor.cpp
   # alone do not provide — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -740,6 +776,13 @@ add_executable(test_entity_editors test_entity_editors.cpp
   # alone do not provide — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -798,6 +841,13 @@ add_executable(test_inbox_view test_inbox_view.cpp
   # alone do not provide — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
@@ -860,6 +910,13 @@ add_executable(test_media_editor test_media_editor.cpp
   # screen beneath the media screen; linking one without the other is an
   # undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -913,6 +970,13 @@ catch_discover_tests(test_media_editor)
 # but kept for parity with the list it was copied from.
 add_executable(test_people_editor test_people_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
   # for accept_upload, which media_scanner.cpp and manifest_document.cpp
@@ -963,6 +1027,71 @@ add_executable(test_people_editor test_people_editor.cpp
 target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_people_editor)
+
+# test_attachment_review — /admin/media/tasks: the board-wide list of every
+# attached file, and the takedown that unlinks one. Source and link lists
+# copied from test_people_editor for the reason that stanza gives — the
+# admin_shell this screen builds on routes into every other admin screen,
+# so linking one without the others is an undefined reference.
+add_executable(test_attachment_review test_attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
+  # does /admin/media/people, so linking admin_shell without this is an
+  # undefined reference, not a missing screen. tasks/permissions.cpp comes
+  # with it: the screen re-derives permissions::take_down_attachments at
+  # write time through permissions_for.
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
+  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
+  # alone do not provide — an undefined reference, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
+  # database bundle constructs one — an undefined reference at link time
+  # without this, not a missing screen.
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  # Task 5: render_context (and, for test_members_section, members_section
+  # itself) now holds a mail::service&. mail_service.cpp itself calls into
+  # every other mail/*.cpp file below — an undefined reference at link time
+  # without all of them, not a missing screen. Same full set test_mail_service
+  # links.
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+target_include_directories(test_attachment_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_attachment_review)
 
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
 # No database and no writing; this is the validator both startup and the CMS use.

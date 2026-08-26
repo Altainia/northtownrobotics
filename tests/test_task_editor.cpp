@@ -5,9 +5,12 @@
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include "tasks/attachment_guard.hpp"
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
@@ -179,6 +182,38 @@ TEST_CASE("the history panel lists every event")
 	const auto html = render(editor);
 	CHECK(html.find("Tracked") != std::string::npos);
 	CHECK(html.find("Renamed") != std::string::npos);
+}
+
+TEST_CASE("the history panel names each event in words, never its stored token")
+{
+	// The timeline used to print event_type raw, so a takedown read
+	// "attachment_removed (actor 3)" — a database value on a screen a coach
+	// reads, and the one event here somebody may have asked for and will be
+	// shown the record of.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"editor-history-labels"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Tracked"), 1);
+
+	const tasks::accepted_attachment photo{"jpeg", "bytes", "photo.jpg"};
+	REQUIRE(db.add_attachment(id, 1, photo, "") != 0);
+	// No file on disk: the unlink is best-effort and a missing file is not
+	// an error, and this case is about what the timeline SAYS.
+	REQUIRE(db.remove_attachment(db.all_attachments().front().id, 1, "", /*allow_archived=*/false,
+	                             std::filesystem::temp_directory_path()));
+
+	tasks::task_editor editor{db, id,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	const auto html = render(editor);
+	CHECK(html.find("Attachment removed") != std::string::npos);
+	CHECK(html.find("attachment_removed") == std::string::npos);
+	// And the events that were already there read as words too.
+	CHECK(html.find("Created") != std::string::npos);
 }
 
 TEST_CASE("a member who may not edit details, and holds none of the assignment "

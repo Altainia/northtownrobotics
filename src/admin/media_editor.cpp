@@ -203,6 +203,20 @@ namespace admin
 			people_link->setTextFormat(Wt::TextFormat::Plain);
 			people_link->setText("Staff and alumni — the people on the site");
 
+			// Beside it, because it answers the same question about the other
+			// place person-identifying media lives: a photograph attached to
+			// a task thread is as much a student's photograph as one in the
+			// gallery, and until this screen existed there was no way to find
+			// one. Its own paragraph, so the two links are not read as one.
+			auto* const attachments_line = m_host->addNew<Wt::WContainerWidget>();
+			attachments_line->setHtmlTagName("p");
+
+			auto* const attachments_link = attachments_line->addNew<Wt::WAnchor>(
+			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media/tasks"});
+			attachments_link->setId("media-attachments-link");
+			attachments_link->setTextFormat(Wt::TextFormat::Plain);
+			attachments_link->setText("Task attachments — every file attached to the board");
+
 			build_upload_section();
 			build_assets();
 			build_items();

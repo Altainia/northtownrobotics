@@ -1,0 +1,50 @@
+#pragma once
+
+#include <Wt/WWidget.h>
+
+#include <memory>
+
+#include "widgets/render_context.hpp"
+
+namespace admin
+{
+	// /admin/media/tasks — every file attached to a task on the board, newest
+	// first, with the takedown that removes one.
+	//
+	// It sits under /admin/media beside people_editor because it is the same
+	// kind of screen: tier-2, person-identifying content that somebody may
+	// one day ask to have removed. A photograph attached to a task thread is
+	// a student's photograph, and until this screen existed there was no way
+	// to find one, let alone take it down.
+	//
+	// Four rules it exists to hold:
+	//
+	//   ARCHIVED TASKS ARE LISTED, AND MARKED. Not an oversight — archived
+	//   tasks are precisely where old photographs accumulate, so a review
+	//   screen that hid them would be useless for its own purpose. This is
+	//   also the one caller that passes task_db::remove_attachment's
+	//   `allow_archived`, for the same reason: a takedown request does not
+	//   care that a task was frozen.
+	//
+	//   THE CONFIRM STEP IS NOT OPTIONAL. remove_attachment unlinks the file
+	//   and there is no undo, unlike a comment's soft delete or a person's
+	//   "Unpublish". One press of Remove must never be enough, and the
+	//   confirmation is on the screen rather than in window.confirm, because
+	//   the admin surface works with JavaScript off.
+	//
+	//   ALT TEXT IS OPTIONAL HERE, unlike the media manifest, whose startup
+	//   gate refuses an empty one. This screen renders images that have none
+	//   and must stay axe-clean doing it: an explicit alt="" plus a
+	//   <figcaption> naming the file, exactly the shape comment_thread
+	//   already uses. Never a description invented by this code.
+	//
+	//   AUTHORISATION IS RE-DERIVED AT WRITE TIME. permissions::
+	//   take_down_attachments gates the Remove control when the screen is
+	//   built AND again inside the handler — a screen rendered before a
+	//   coach's role changed must not act under the old rules. The route's
+	//   own administer_site gate is belt to that braces, not a substitute:
+	//   coach and admin happen to be the only roles holding both it and
+	//   use_task_board today, and this control must not depend on that
+	//   coincidence holding forever.
+	std::unique_ptr<Wt::WWidget> make_attachment_review(const render_context& ctx);
+} // namespace admin

@@ -150,6 +150,30 @@ namespace tasks
 			return field_name;
 		}
 
+		// The same treatment field_label gives a field name, for the event
+		// type beside it. task_db writes these tokens itself and they are
+		// never person-typed, but "attachment_removed (actor 3)" is a database
+		// value on a screen a coach reads, not a sentence — and a takedown is
+		// the one event here somebody may have asked for and will be shown.
+		//
+		// Unlike notifications_view::verb_phrase, an unrecognised token falls
+		// through to ITSELF rather than to a generic "updated this task".
+		// This panel is the task's whole history, and a raw token is at least
+		// the truth about what happened; a generic label would quietly erase
+		// a distinction the history exists to preserve. Same fallback, and
+		// same reasoning, as field_label directly above.
+		std::string event_type_label(const std::string& event_type)
+		{
+			if(event_type == "created") return "Created";
+			if(event_type == "edited") return "Edited";
+			if(event_type == "moved") return "Moved";
+			if(event_type == "archived") return "Archived";
+			if(event_type == "unarchived") return "Restored from the archive";
+			if(event_type == "assignee_purged") return "Departed member removed from the assignees";
+			if(event_type == "attachment_removed") return "Attachment removed";
+			return event_type;
+		}
+
 		std::map<long long, std::string> current_type_names(task_db& db)
 		{
 			std::map<long long, std::string> names;
@@ -1174,12 +1198,15 @@ namespace tasks
 			summary->setTextFormat(Wt::TextFormat::Plain);
 			// event_type is one of a fixed set task_db writes itself
 			// ("created", "edited", "moved", "archived", "unarchived",
-			// "assignee_purged") — not person-typed — but actor_id names no
+			// "assignee_purged", "attachment_removed") — not person-typed,
+			// but a stored token all the same, so it goes through
+			// event_type_label above rather than being printed raw. actor_id
+			// names no
 			// one: matching auth_event and revision_record, history keeps
 			// ids, never a name, so a removed account still leaves a
 			// legible trail.
-			summary->setText(event.event_type + " (actor " + std::to_string(event.actor_id) + ") on " +
-			                 event.occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
+			summary->setText(event_type_label(event.event_type) + " (actor " + std::to_string(event.actor_id) +
+			                 ") on " + event.occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
 
 			if(event.changes.empty())
 			{

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "admin/attachment_review.hpp"
 #include "admin/dashboard_view.hpp"
 #include "admin/event_editor.hpp"
 #include "admin/history_view.hpp"
@@ -176,6 +177,15 @@ namespace admin
 		if(path == "/admin/media/people")
 		{
 			return make_people_editor(ctx);
+		}
+
+		// Same reasoning, one screen along: /admin/media/tasks is the review
+		// screen for every file attached to a task. Before find_screen for
+		// the reason above, and exact rather than a prefix so
+		// /admin/media/tasks/anything resolves to nothing and becomes a 404.
+		if(path == "/admin/media/tasks")
+		{
+			return make_attachment_review(ctx);
 		}
 
 		const auto* const info = find_screen(path);
