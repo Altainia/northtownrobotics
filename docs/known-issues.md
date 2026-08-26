@@ -1077,12 +1077,16 @@ who reads it and that it cannot be edited or removed afterwards, and is unit-tes
 wording. A real fix would need either a delete path for timeline rows or a coach-only field, and
 neither exists.
 
-**Nothing scans `media/tasks/` for orphans** the way `media::scan` reconciles `media/img/`
-against `media/manifest.json` on every start. A row whose file was hand-deleted, or a file whose
-row was, still has no automated path back into agreement, and nothing reports the disagreement.
-Removal *through this screen* normally keeps the two together — `remove_attachment` unlinks the
-file after committing the row removal — but there are **three** ways to end up with an orphan, not
-one:
+**`media/tasks/` and the `task_attachment` table are now reconciled and reported, and nothing
+cleans up.** `tasks::find_attachment_orphans` (`src/tasks/attachment_orphans.hpp`) lists both
+directions — files under `<media_dir>/tasks/` with no row, and rows whose file is not on disk —
+plus a third category, names under that directory that are not `<id>.<kind>` at all and which
+`attachment_resource` would therefore refuse to serve. It surfaces on **`/admin/media/tasks`**,
+above the attachment list and above its empty state, as one quiet sentence when the two agree and
+a count with the specifics when they do not. Detection closed the half of this gap that was
+invisible; the cleanup half is refused on purpose, below. Removal *through this screen* normally
+keeps the two together — `remove_attachment` unlinks the file after committing the row removal —
+but there are **three** ways to end up with an orphan, not one:
 
 1. **A hand edit** to the database or the directory, which is precisely what an operator did
    before this screen existed.
@@ -1106,7 +1110,50 @@ one:
    report. Do not "fix" the inconsistency — the two entry points differ because a rollback and a
    takedown are different acts.
 
-Nothing sweeps up after any of the three.
+All three are now *reported*. **None of them is cleaned up, by this or by anything else**, and
+that is a decision rather than an unfinished edge — pinned by a unit test that fails if a control
+appears beside the orphan list, and stated in the screen's own copy so a coach reading a list of
+problems is given an answer instead of a gap.
+
+The reason is that the obvious precedent runs backwards here. `media::scan` **prunes database
+rows** the manifest no longer names, and is right to: `media/manifest.json` is that store's source
+of truth, the rows are derived from it, and deleting a person from the manifest is how a takedown
+takes effect. Task attachments are the opposite direction — the `task_attachment` row is
+authoritative and the file is derived from it, written at the name the row's own id and kind
+dictate. Copying the media instinct would therefore mean deleting files because the database did
+not mention them, and:
+
+* `media/` is not in git and has no second copy anywhere. There is no soft delete and no restore
+  for an attachment; the file is simply gone.
+* **A database restored from a backup legitimately names files its rows have not caught up with,
+  and a `media/` tree restored from a backup legitimately holds files whose rows are newer still.**
+  An automatic delete would turn either restore into permanent loss — at exactly the moment
+  somebody reached for this screen.
+* Deleting the failed-takedown orphan (case 2) automatically would be the right outcome by luck
+  and the wrong mechanism: nobody asked for it, nothing would record it, and the same code path
+  would take the restore case with it.
+
+So each line has to be settled by hand, on the server, by someone who knows which of the two sides
+is right. If the team ever wants a cleanup control it is its own decision with its own confirm
+step, on the model of the takedown itself — not a side effect of looking.
+
+Three things the scan deliberately does *not* treat as faults or as errors. A **missing
+`media/tasks/` directory** is normal, not a failure: CLAUDE.md records that it is created by the
+first upload rather than provisioned, so a deployment that has never used attachments has none —
+though every row is still reported as having lost its file, because with no directory that is the
+truth. An **unreadable directory** reports the error and leaves *both* lists empty rather than
+partially filled, following `media::scan_result::reconciliation_skipped`'s all-or-nothing rule for
+the same reason: a half-read directory would report every row it never reached as missing, which
+is indistinguishable from a store that really had lost everything. And a **file whose name is not
+`<id>.<kind>`** is reported rather than skipped — it is inert, since the serving route refuses it,
+but something nothing in this codebase wrote is in the folder, and silently ignoring that is how
+the hand edit in case 1 went unnoticed in the first place.
+
+One trap worth recording, because the first implementation had it. `std::filesystem::status(p, ec)`
+does **not** leave `ec` clear for a path that simply does not exist: libstdc++ returns
+`file_type::not_found` *and* sets `ec` to `ENOENT`. Testing `ec` before the returned status
+therefore reports the ordinary "nothing has ever been uploaded here" as a hard failure. The status
+is the answer; `ec` only distinguishes a real failure from it.
 
 **No test covers the file really being gone in a deployed container.** The unlink is unit-tested,
 and thoroughly — `tests/test_comment_thread.cpp`'s `removal_fixture` writes a real file at
