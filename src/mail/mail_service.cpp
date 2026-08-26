@@ -222,11 +222,15 @@ namespace mail
 				// the day's 96 ticks, including the extra ones send_now()
 				// provokes when somebody asks for a password-reset link.
 				//
-				// Closes over now_local (the instant read at the top of this
-				// tick, never a second reading of the clock) and over q, whose
-				// session this call is already synchronous on.
-				const digest_due_predicate due = [&q, &now_local, &zone](const std::string& address,
-				                                                          int digest_at_minutes) {
+				// now_local and zone are captured BY VALUE — a WDateTime and a
+				// std::string, both cheap — so a copy of this closure that
+				// outlived the tick would still read the right instant rather
+				// than a dangling one. q stays by reference because a queue is
+				// not copyable; what keeps that safe is the contract on
+				// digest_due_predicate (called on this thread, during this
+				// call, never stored), not the capture list.
+				const digest_due_predicate due = [&q, now_local, zone](const std::string& address,
+				                                                       int                digest_at_minutes) {
 					const auto stored = q.digest_watermark(task_watermark_key(address));
 					// Stored as a UTC instant, compared as local: is_due takes a
 					// wall-clock time of day, and handing it a raw UTC watermark

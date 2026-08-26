@@ -68,6 +68,14 @@ namespace mail
 	// The address, not the user id: mail's watermark rows are keyed by address
 	// (see task_watermark_key in mail_service.cpp), and mail:: has no idea
 	// what a user id is.
+	//
+	// CONTRACT: call it on the calling thread, during the call. Do not copy it,
+	// store it, or defer it. The implementation mail::service::tick_now hands
+	// over holds this tick's instant and a reference to the queue whose
+	// Wt::Dbo::Session the call is already synchronous on — so a deferred call
+	// would answer against a stale clock, and a concurrent one would use that
+	// session from two threads at once. std::function is copyable and nothing
+	// enforces this; the callers are the enforcement.
 	using digest_due_predicate = std::function<bool(const std::string& address, int digest_at_minutes)>;
 
 	// nullopt when there is nothing to report. A digest that arrives every
