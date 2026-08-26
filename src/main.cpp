@@ -458,9 +458,19 @@ int main(int argc, char** argv)
 		// the confirmation link it sends. A second std::getenv call in either
 		// place risks the two disagreeing if the environment is ever read
 		// between them.
-		std::string site_url = std::getenv("NORTHTOWN_SITE_URL") == nullptr
+		//
+		// A blank value counts as unset, not as an empty base — the same rule
+		// mail::prefer_environment applies, for the same reason. `export
+		// NORTHTOWN_SITE_URL=` would otherwise make every absolute link the
+		// site builds a bare path: a verification or unsubscribe link that is
+		// broken in a mail client, and a claim link whose QR code scans to
+		// `/claim/<token>` and opens nothing at all. The QR is the consumer
+		// whose failure is silent — the person holding the phone sees no error
+		// to report, so a blank must never reach it.
+		const char* configured_site_url = std::getenv("NORTHTOWN_SITE_URL");
+		std::string site_url = configured_site_url == nullptr || *configured_site_url == '\0'
 		                         ? std::string{"https://northtownrobotics.com"}
-		                         : std::string{std::getenv("NORTHTOWN_SITE_URL")};
+		                         : std::string{configured_site_url};
 
 		// Constructed here, before the entry point is registered, so the entry
 		// point lambda can capture it by reference the same way it already

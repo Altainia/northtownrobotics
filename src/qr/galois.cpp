@@ -24,9 +24,6 @@ namespace qr
 						x ^= 0x11D;
 					}
 				}
-				// exp is indexed by a sum of two logs, each at most 254, so
-				// the caller can reach 508 — reduced mod 255 before lookup.
-				exp[255] = exp[0];
 			}
 		};
 

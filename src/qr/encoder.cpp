@@ -69,7 +69,10 @@ namespace qr
 		{
 			for(int v = min_version; v <= max_version; ++v)
 			{
-				if(static_cast<long long>(text_size) * 8 <= capacity_bits(v)) return v;
+				if(static_cast<long long>(text_size) * 8 <= capacity_bits(v))
+				{
+					return v;
+				}
 			}
 			return std::nullopt;
 		}
@@ -84,8 +87,14 @@ namespace qr
 				for(int i = bit_count - 1; i >= 0; --i)
 				{
 					const bool bit = (value >> i) & 1u;
-					if(current_bits == 0) bytes.push_back(0);
-					if(bit) bytes.back() |= static_cast<std::uint8_t>(1u << (7 - current_bits));
+					if(current_bits == 0)
+					{
+						bytes.push_back(0);
+					}
+					if(bit)
+					{
+						bytes.back() |= static_cast<std::uint8_t>(1u << (7 - current_bits));
+					}
 					current_bits = (current_bits + 1) % 8;
 				}
 			}
@@ -106,7 +115,10 @@ namespace qr
 			bit_writer writer;
 			writer.append(0b0100, 4); // byte mode
 			writer.append(static_cast<std::uint32_t>(text.size()), count_bits_for(version));
-			for(unsigned char c: text) writer.append(c, 8);
+			for(unsigned char c: text)
+			{
+				writer.append(c, 8);
+			}
 
 			// Terminator: up to four 0 bits, but never past the data
 			// capacity.
@@ -115,10 +127,16 @@ namespace qr
 			  4 + count_bits_for(version) + static_cast<int>(text.size()) * 8;
 			const int terminator_bits =
 			  std::min(4, total_capacity_bits - used_bits_before_terminator);
-			if(terminator_bits > 0) writer.append(0, terminator_bits);
+			if(terminator_bits > 0)
+			{
+				writer.append(0, terminator_bits);
+			}
 
 			// Zero-pad to a byte boundary.
-			if(writer.bits_in_last_byte() != 0) writer.append(0, 8 - writer.bits_in_last_byte());
+			if(writer.bits_in_last_byte() != 0)
+			{
+				writer.append(0, 8 - writer.bits_in_last_byte());
+			}
 
 			std::vector<std::uint8_t> data = writer.take();
 
@@ -161,19 +179,35 @@ namespace qr
 			std::vector<std::vector<std::uint8_t>> ec_blocks;
 			ec_blocks.reserve(blocks.size());
 			for(const auto& block: blocks)
+			{
 				ec_blocks.push_back(ec_codewords(block, static_cast<std::size_t>(s.ec_per_block)));
+			}
 
 			std::vector<std::uint8_t> result;
 			result.reserve(static_cast<std::size_t>(s.total_codewords));
 
 			const int max_data_len = std::max(s.group1_data_cw, s.group2_data_cw);
 			for(int idx = 0; idx < max_data_len; ++idx)
+			{
 				for(const auto& block: blocks)
-					if(idx < static_cast<int>(block.size())) result.push_back(block[static_cast<std::size_t>(idx)]);
+				{
+					if(idx < static_cast<int>(block.size()))
+					{
+						result.push_back(block[static_cast<std::size_t>(idx)]);
+					}
+				}
+			}
 
 			for(int idx = 0; idx < s.ec_per_block; ++idx)
+			{
 				for(const auto& block: ec_blocks)
-					if(idx < static_cast<int>(block.size())) result.push_back(block[static_cast<std::size_t>(idx)]);
+				{
+					if(idx < static_cast<int>(block.size()))
+					{
+						result.push_back(block[static_cast<std::size_t>(idx)]);
+					}
+				}
+			}
 
 			return result;
 		}
@@ -182,7 +216,10 @@ namespace qr
 	std::expected<symbol_data, encode_error> encode(const std::string& text)
 	{
 		const std::optional<int> version = pick_version(text.size());
-		if(!version.has_value()) return std::unexpected{encode_error::too_long};
+		if(!version.has_value())
+		{
+			return std::unexpected{encode_error::too_long};
+		}
 
 		const version_spec&       s    = spec_for(*version);
 		const std::vector<std::uint8_t> data = build_data_codewords(text, *version);
