@@ -31,13 +31,15 @@ namespace tasks
 		attachment_orphan_report report;
 		const auto               dir = media_dir / attachments_subdir;
 
-		// What the directory holds, keyed by file name. Filled only if the
-		// directory can be listed at all -- see listing_failed's contract.
+		// The names of the files the SERVING route would actually hand out:
+		// parse_attachment_kind accepted the name AND it is a regular file, so
+		// attachment_resource::safe_resolve would resolve it. NOT every
+		// directory entry -- see the insert below for the misreport that
+		// produced. Filled only if the directory can be listed at all; see
+		// listing_failed's contract.
 		std::set<std::string> names_on_disk;
-		// The subset of those the SERVING route would actually hand out:
-		// parse_attachment_kind accepted the name, and it is a regular file,
-		// so attachment_resource::safe_resolve would resolve it. Everything
-		// else is inert and goes to unrecognised_files.
+		// The same set, carrying the detail a report line needs. Everything
+		// the two checks refuse is inert and goes to unrecognised_files.
 		std::vector<orphan_file> servable;
 
 		std::error_code ec;
@@ -84,7 +86,6 @@ namespace tasks
 			{
 				const auto& entry = *it;
 				const auto  name  = entry.path().filename().string();
-				names_on_disk.insert(name);
 
 				std::error_code entry_ec;
 				const bool      regular = entry.is_regular_file(entry_ec);
@@ -107,6 +108,22 @@ namespace tasks
 				// cannot be read is still a file being served.
 				file.byte_size = size_ec ? 0 : static_cast<long long>(size);
 
+				// Recorded as "on disk" ONLY here, after the entry has passed
+				// both checks -- never for every directory entry, which is
+				// what the first version of this loop did and which produced
+				// a misreport in the one feature whose whole job is accurate
+				// reporting. A DIRECTORY (or a dangling symlink, or a socket)
+				// named "<id>.<kind>" took the name, so the row matching it
+				// came back healthy; but safe_resolve requires a regular
+				// file, so that attachment serves nothing and is exactly as
+				// broken as one with no file at all. The coach was shown one
+				// confusing "nothing here recognises this" line instead of
+				// "this attachment's file is missing".
+				//
+				// The question this set answers is "is the row's file THERE",
+				// and a name is not a file. So the set is the SERVABLE
+				// entries and nothing else -- the same set `servable` is.
+				names_on_disk.insert(name);
 				servable.push_back(std::move(file));
 			}
 

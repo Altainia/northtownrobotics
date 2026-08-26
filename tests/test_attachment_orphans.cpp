@@ -366,3 +366,50 @@ TEST_CASE("many orphan files come back sorted", "[attachment_orphans]")
 	                     [](const tasks::orphan_file& a, const tasks::orphan_file& b)
 	                     { return a.stored_name < b.stored_name; }));
 }
+
+TEST_CASE("something that is not a regular file at a row's stored name does not make the row look healthy",
+          "[attachment_orphans]")
+{
+	// The disk side of this reconciliation is "is the row's file THERE", and
+	// a name is not a file. attachment_resource::safe_resolve requires a
+	// REGULAR file, so a directory (or a dangling symlink, or a socket) at
+	// <id>.<kind> serves nothing -- the attachment is just as broken as if
+	// nothing were there at all, and reporting the row as healthy because the
+	// NAME was taken is a misreport in the one feature whose whole job is
+	// reporting accurately.
+	//
+	// Both lines have to appear: the row is missing its file, AND there is
+	// something unrecognised in the folder. A coach shown only the second has
+	// been told the confusing half.
+	orphan_fixture f;
+	const auto     id = f.add_row("photo.jpg", "jpeg");
+	std::filesystem::create_directories(f.media_root / "tasks" / (std::to_string(id) + ".jpeg"));
+
+	const auto report = f.scan();
+
+	CHECK(names_row(report, id));
+	CHECK(names_unrecognised(report, std::to_string(id) + ".jpeg"));
+	CHECK(report.disagreement_count() == 2);
+	// Not claimed as a servable orphan either: nothing can serve a directory.
+	CHECK(report.files_without_rows.empty());
+}
+
+TEST_CASE("a dangling symlink at a row's stored name is the same broken row", "[attachment_orphans]")
+{
+	// The shape a restored media/ tree produces when the target it pointed at
+	// was not restored with it. is_regular_file follows the link and reports
+	// false, so this must land exactly where the directory above does.
+	orphan_fixture f;
+	const auto     id = f.add_row("photo.jpg", "jpeg");
+	std::filesystem::create_directories(f.media_root / "tasks");
+	std::error_code ec;
+	std::filesystem::create_symlink(f.media_root / "tasks" / "nothing-here", 
+	                                f.media_root / "tasks" / (std::to_string(id) + ".jpeg"), ec);
+	REQUIRE_FALSE(ec);
+
+	const auto report = f.scan();
+
+	CHECK(names_row(report, id));
+	CHECK(names_unrecognised(report, std::to_string(id) + ".jpeg"));
+	CHECK(report.files_without_rows.empty());
+}
