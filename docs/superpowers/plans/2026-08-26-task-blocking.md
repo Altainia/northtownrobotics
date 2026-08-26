@@ -93,14 +93,14 @@ no existing test target's source list needs editing.
 Append to `tests/test_task_migration.cpp`:
 
 ```cpp
-TEST_CASE("a fresh database is stamped at tasks version 4", "[task_migration]")
+TEST_CASE("a fresh database is stamped at tasks version 4", "[migration]")
 {
 	temp_db db{"task-migration-v4"};
 	tasks::task_db store{db.path()};
 	REQUIRE(store.schema_version() == 4);
 }
 
-TEST_CASE("the task_blocker table exists on a fresh database", "[task_migration]")
+TEST_CASE("the task_blocker table exists on a fresh database", "[migration]")
 {
 	temp_db db{"task-migration-v4-fresh"};
 	{
@@ -113,7 +113,7 @@ TEST_CASE("the task_blocker table exists on a fresh database", "[task_migration]
 
 // The guard CLAUDE.md requires: a second construction re-runs nothing, and a
 // third that re-applied the CREATE TABLE would throw out of the constructor.
-TEST_CASE("the tasks migration list is idempotent across reopens", "[task_migration]")
+TEST_CASE("the tasks migration list is idempotent across reopens", "[migration]")
 {
 	temp_db db{"task-migration-v4-twice"};
 	{
@@ -128,16 +128,22 @@ TEST_CASE("the tasks migration list is idempotent across reopens", "[task_migrat
 		tasks::task_db third{db.path()};
 		REQUIRE(third.schema_version() == 4);
 	}
-	REQUIRE(columns_of(db.path(), "task_blocker").size() == 3); // id + the two
+	// FOUR, not three: Wt::Dbo gives every mapped class a surrogate "id" and
+	// a "version" column of its own, as `select sql from sqlite_master where
+	// name = 'task_assignee'` shows for the join table this one is modelled
+	// on. A third-and-final construction re-running the CREATE TABLE would
+	// throw out of the constructor rather than change this number, which is
+	// why the three reopens above are the actual assertion.
+	REQUIRE(columns_of(db.path(), "task_blocker").size() == 4);
 }
 
 // The real upgrade path: a database stamped at version 1 with only Part A's
 // tables takes every delta in one run, so version 4's CREATE TABLE must not
 // collide with anything version 2 or 3 did.
-TEST_CASE("a version-1 database upgrades all the way to 4", "[task_migration]")
+TEST_CASE("a version-1 database upgrades all the way to 4", "[migration]")
 {
 	temp_db db{"task-migration-v1-to-v4"};
-	stamp_part_a_only(db.path()); // existing helper in this file
+	build_part_a_database(db.path()); // existing helper in this file
 	{
 		tasks::task_db store{db.path()};
 		REQUIRE(store.schema_version() == 4);
@@ -146,9 +152,10 @@ TEST_CASE("a version-1 database upgrades all the way to 4", "[task_migration]")
 }
 ```
 
-If this file's Part-A-only helper is named something other than `stamp_part_a_only`, use the
-existing one — read the top of `tests/test_task_migration.cpp` and match it exactly rather than
-adding a second helper that does the same thing.
+`build_part_a_database` is this file's existing helper (`tests/test_task_migration.cpp:137`) —
+it builds a database holding Part A's seven tables stamped at version 1, which is production's
+shape. Use it; do not add a second helper that does the same thing. The tag is `[migration]`,
+matching every other case in this file.
 
 Also add, to the file's existing fresh-vs-upgraded schema-equality test, nothing at all: it
 compares `schema_of()` wholesale and will cover `task_blocker` and both indexes automatically.
@@ -157,7 +164,7 @@ compares `schema_of()` wholesale and will cover `task_blocker` and both indexes 
 
 ```bash
 cmake --build build -j$(nproc) --target test_task_migration && \
-  ./build/tests/test_task_migration "[task_migration]"
+  ./build/tests/test_task_migration "[migration]"
 ```
 
 Expected: FAIL — `schema_version()` returns 3, and `columns_of(..., "task_blocker")` is empty.
@@ -267,7 +274,7 @@ tables, so an operator reading it knows where else to look for duplicates.
 
 ```bash
 cmake --build build -j$(nproc) --target test_task_migration && \
-  ./build/tests/test_task_migration "[task_migration]"
+  ./build/tests/test_task_migration "[migration]"
 ```
 
 Expected: PASS, all four cases.
@@ -1403,13 +1410,20 @@ In `src/tasks/task_db.cpp`, in `move_task`, immediately after the version check 
 		const std::string moved_title = row->title;
 ```
 
-And immediately after the existing `record_changes_locked(...)` for the status change, before
-`m_dbo.flush();`:
+And immediately AFTER the existing `m_dbo.flush();` — not before it:
 
 ```cpp
 		// Moving into or out of Done is what changes a dependent's answer.
-		// Inside this transaction deliberately: if the commit below fails,
-		// the notification goes with the move that would have caused it.
+		//
+		// AFTER the flush, and that ordering is load-bearing: the helper
+		// re-reads task_record through is_blocked_locked, and the new
+		// status_name has to be in the database for that read to see it.
+		// Called before the flush, this would recompute against the OLD
+		// status, find no change, and write nothing at all -- a silent
+		// no-op, not a crash.
+		//
+		// Still inside the transaction: if the commit below fails, the
+		// notification goes with the move that would have caused it.
 		record_blocking_transitions_locked(dependents, blocked_before, actor_id, moved_title);
 ```
 
@@ -1423,12 +1437,16 @@ In `set_archived_flag`, immediately after the version check and before the archi
 		const std::string subject_title = row->title;
 ```
 
-And immediately after `record_event_locked(id, actor_id, archived ? "archived" : "unarchived");`:
+And immediately AFTER the existing `m_dbo.flush();` that follows
+`record_event_locked(id, actor_id, archived ? "archived" : "unarchived");` — before
+`auto after = entry_from_locked(row);`:
 
 ```cpp
 		// Archiving satisfies every link this task stands in; unarchiving
-		// reinstates them. Same placement as move_task's, and for the same
-		// reason.
+		// reinstates them. After the flush, for the reason move_task's own
+		// placement comment gives: is_blocked_locked re-reads task_record,
+		// and is_archived has to be in the database for that read to see
+		// it. Before the flush this writes nothing and reports nothing.
 		record_blocking_transitions_locked(dependents, blocked_before, actor_id, subject_title);
 ```
 
