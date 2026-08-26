@@ -141,6 +141,12 @@ namespace tasks
 			if(field_name == "end_date") return "End date";
 			if(field_name == "assignees") return "Assignees";
 			if(field_name == "status") return "Status";
+			// remove_attachment's two: the display_name of the file that
+			// was taken down, and why. Both fall through to field_name
+			// without these, which reads as "attachment" rather than
+			// "Attachment" beside every other row's proper label.
+			if(field_name == "attachment") return "Attachment";
+			if(field_name == "reason") return "Reason";
 			return field_name;
 		}
 

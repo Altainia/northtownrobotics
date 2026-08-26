@@ -23,6 +23,14 @@ namespace tasks
 		bool archive_tasks{false};
 		bool manage_settings{false};
 
+		// Removing a task attachment through /admin/media/tasks. Unlike
+		// every other permission here it is NOT subject to the board's
+		// toggles: a takedown deletes a student's photograph from disk
+		// permanently -- no soft delete and no undo, unlike a comment --
+		// so it is a coach's judgement, and no setting makes it a
+		// student's.
+		bool take_down_attachments{false};
+
 		friend bool operator==(const permissions&, const permissions&) = default;
 	};
 

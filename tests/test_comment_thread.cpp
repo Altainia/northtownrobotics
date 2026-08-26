@@ -49,6 +49,55 @@ namespace
 		std::filesystem::path m_path;
 	};
 
+	// A board with one coach, one live task, and a real media directory:
+	// what every remove_attachment test below needs before it can take
+	// anything down. A struct rather than the same six lines per case,
+	// because a takedown test's subject is what happens to the row and the
+	// file, not the setup.
+	//
+	// One temp_db stem shared by every case that uses it, which is safe for
+	// the same reason temp_db exists: it removes the file on construction
+	// as well as destruction, and Catch2 runs these sequentially, so no two
+	// fixtures are ever alive at once.
+	struct removal_fixture
+	{
+		temp_db        file{"task-db-attachment-removal"};
+		tasks::task_db db{file.path()};
+		auth::user_db  users{file.path()};
+		temp_media_dir media{"removal"};
+
+		long long coach_id{0};
+		long long task_a{0};
+
+		removal_fixture()
+		{
+			const auto coach = users.create_user("cass", "Cass Reyes", auth::role::coach, 0);
+			REQUIRE(coach.has_value());
+			coach_id = coach->user_id;
+			task_a   = db.create_task(minimal_task("Rebuild the intake"), coach_id);
+			REQUIRE(task_a != 0);
+		}
+
+		// Adds the row AND writes the file exactly where comment_thread's
+		// store_attachment writes it: <media_dir>/tasks/<id>.<kind>. Both
+		// halves matter here -- a takedown that removed only one of them is
+		// the failure these tests exist to catch.
+		long long attach_with_file(long long task_id, const std::string& display_name)
+		{
+			const tasks::accepted_attachment accepted{"jpeg", "fake-jpeg-bytes", display_name};
+			const auto id = db.add_attachment(task_id, coach_id, accepted, "");
+			REQUIRE(id != 0);
+
+			std::filesystem::create_directories(media.path() / "tasks");
+			{
+				std::ofstream out{media.path() / "tasks" / (std::to_string(id) + ".jpeg"),
+				                  std::ios::binary};
+				out << "fake-jpeg-bytes";
+			}
+			return id;
+		}
+	};
+
 	std::size_t count_occurrences(const std::string& haystack, const std::string& needle)
 	{
 		std::size_t count = 0;
@@ -994,6 +1043,173 @@ TEST_CASE("delete_attachment succeeds even when the stored file is already missi
 	// the assertion false.
 	CHECK(db.delete_attachment(id, author->user_id, media.path()));
 	CHECK(db.attachments_for(task_id).empty());
+}
+
+// ── task_db: remove_attachment (the takedown) ─────────────────────────────
+//
+// A DIFFERENT entry point from delete_attachment above, not a replacement.
+// delete_attachment is the mid-upload rollback path comment_thread.cpp
+// calls twice: no actor decision to make, no reason to record, and a task
+// that cannot be archived yet. remove_attachment is the deliberate act --
+// it names an actor, records why on the task's timeline, and can be told
+// to reach into an archived task.
+
+TEST_CASE("removing an attachment deletes the row and the file", "[task_db][attachment_removal]")
+{
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
+
+	CHECK(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/false, f.media.path()));
+
+	CHECK(f.db.all_attachments().empty());
+	// A takedown that left the bytes served at /attachment/<id>.<kind>
+	// would not be a takedown. The row going is only half of it.
+	CHECK_FALSE(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
+}
+
+TEST_CASE("an archived task's attachment is refused without the opt-in",
+          "[task_db][attachment_removal]")
+{
+	// The default stays what delete_attachment already does. Only a caller
+	// that names the exception gets it.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(f.db.archive_task(f.task_a, f.db.find_task(f.task_a).value().version, f.coach_id)
+	          .has_value());
+
+	CHECK_FALSE(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/false, f.media.path()));
+	CHECK(f.db.all_attachments().size() == 1);
+	CHECK(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
+}
+
+TEST_CASE("an archived task's attachment IS removed with the opt-in",
+          "[task_db][attachment_removal]")
+{
+	// The blocker this task exists to lift. A takedown request does not
+	// care that a task was archived, and archived tasks are where the
+	// oldest photographs live.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(f.db.archive_task(f.task_a, f.db.find_task(f.task_a).value().version, f.coach_id)
+	          .has_value());
+
+	CHECK(f.db.remove_attachment(id, f.coach_id, "", /*allow_archived=*/true, f.media.path()));
+	CHECK(f.db.all_attachments().empty());
+	CHECK_FALSE(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
+}
+
+TEST_CASE("a removal records an attachment_removed event on the task",
+          "[task_db][attachment_removal]")
+{
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()));
+
+	const auto events = f.db.events_for(f.task_a);
+	REQUIRE_FALSE(events.empty());
+	CHECK(events.back().event_type == "attachment_removed");
+	CHECK(events.back().actor_id == f.coach_id);
+}
+
+TEST_CASE("the filename is recorded, because the row is about to be gone",
+          "[task_db][attachment_removal]")
+{
+	// After the removal there is nothing left naming what was taken down --
+	// no soft delete, unlike a comment. The timeline entry is the only
+	// record that the file ever existed.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "ada-at-competition.jpg");
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()));
+
+	const auto changes = f.db.events_for(f.task_a).back().changes;
+	REQUIRE_FALSE(changes.empty());
+	CHECK(changes[0].field_name == "attachment");
+	CHECK(changes[0].old_value == "ada-at-competition.jpg");
+}
+
+TEST_CASE("a reason is recorded when given", "[task_db][attachment_removal]")
+{
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(
+	  f.db.remove_attachment(id, f.coach_id, "Parent asked us to remove it", false, f.media.path()));
+
+	bool found = false;
+	for(const auto& c: f.db.events_for(f.task_a).back().changes)
+	{
+		found = found || (c.field_name == "reason" && c.new_value == "Parent asked us to remove it");
+	}
+	CHECK(found);
+}
+
+TEST_CASE("no reason row is written when none is given", "[task_db][attachment_removal]")
+{
+	// An empty reason row would read as "removed for no stated reason" in
+	// the timeline, which is a different claim from saying nothing.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "", false, f.media.path()));
+
+	for(const auto& c: f.db.events_for(f.task_a).back().changes)
+	{
+		CHECK(c.field_name != "reason");
+	}
+}
+
+TEST_CASE("removing a missing attachment reports failure and records nothing",
+          "[task_db][attachment_removal]")
+{
+	removal_fixture f;
+
+	const auto before = f.db.events_for(f.task_a).size();
+	CHECK_FALSE(f.db.remove_attachment(999999, f.coach_id, "why", false, f.media.path()));
+	CHECK(f.db.events_for(f.task_a).size() == before);
+}
+
+TEST_CASE("a REFUSED removal leaves no event behind either", "[task_db][attachment_removal]")
+{
+	// The other half of "records nothing": the refusal that happens on a
+	// row that DOES exist, on a task that is archived and was not opted
+	// into. The unknown-id case above returns before either the guard or
+	// the write, so it cannot tell a guard that runs after the event write
+	// from one that runs before it. This can: an implementation that
+	// recorded the event first and refused second would leave the task's
+	// timeline claiming a takedown that never happened, and there is no
+	// undo to correct it with.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(f.db.archive_task(f.task_a, f.db.find_task(f.task_a).value().version, f.coach_id)
+	          .has_value());
+
+	const auto before = f.db.events_for(f.task_a).size();
+	CHECK_FALSE(f.db.remove_attachment(id, f.coach_id, "Parent asked", false, f.media.path()));
+	CHECK(f.db.events_for(f.task_a).size() == before);
+	for(const auto& e: f.db.events_for(f.task_a))
+	{
+		CHECK(e.event_type != "attachment_removed");
+	}
+}
+
+TEST_CASE("comment_thread's rollback path still works", "[task_db][attachment_removal]")
+{
+	// delete_attachment stays exactly as it was -- two mid-upload rollback
+	// paths depend on it, and neither has an actor decision to make.
+	// remove_attachment is an addition, never a replacement.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	CHECK(f.db.delete_attachment(id, f.coach_id, f.media.path()));
+	CHECK(f.db.all_attachments().empty());
+	CHECK_FALSE(std::filesystem::exists(f.media.path() / "tasks" / (std::to_string(id) + ".jpeg")));
 }
 
 // ── comment_thread: rendering ───────────────────────────────────────────────

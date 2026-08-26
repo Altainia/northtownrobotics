@@ -133,3 +133,43 @@ TEST_CASE("each toggle governs exactly its own permission")
 		}
 	}
 }
+
+TEST_CASE("only manage_tasks holders may take down attachments")
+{
+	// The takedown screen at /admin/media/tasks deletes a student's
+	// photograph from disk permanently -- no soft delete, no undo, unlike
+	// a comment. It rides on manage_tasks, the same capability that lets
+	// someone archive a task.
+	for(const auto role: {auth::role::coach, auth::role::admin})
+	{
+		CHECK(tasks::permissions_for(auth::capabilities_for(role), all_allowed())
+		        .take_down_attachments);
+	}
+	for(const auto role: {auth::role::student, auth::role::mentor, auth::role::parent})
+	{
+		CHECK_FALSE(tasks::permissions_for(auth::capabilities_for(role), all_allowed())
+		              .take_down_attachments);
+	}
+}
+
+TEST_CASE("no board setting can grant a takedown")
+{
+	// Every other member permission here is subject to the board's
+	// toggles. This one is not: a takedown is a coach's judgement, and no
+	// setting makes it a student's. Asserted against the MOST permissive
+	// board there is -- every toggle explicitly on -- since that is the
+	// only configuration in which a crossed wire could grant it.
+	auto permissive                         = none_allowed();
+	permissive.allow_member_move_columns    = true;
+	permissive.allow_self_assign_unassigned = true;
+	permissive.allow_self_assign_assigned   = true;
+	permissive.allow_abandon                = true;
+	permissive.allow_member_edit_details    = true;
+
+	for(const auto role: {auth::role::student, auth::role::mentor})
+	{
+		const auto p = tasks::permissions_for(auth::capabilities_for(role), permissive);
+		CHECK(p.move_cards); // the toggles really are on
+		CHECK_FALSE(p.take_down_attachments);
+	}
+}

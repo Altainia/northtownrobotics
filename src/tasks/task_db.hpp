@@ -347,6 +347,54 @@ namespace tasks
 		// otherwise tell "already gone" from "never existed."
 		bool delete_attachment(long long id, long long actor_id, const std::filesystem::path& media_dir);
 
+		// The deliberate takedown, and a DIFFERENT entry point from
+		// delete_attachment above rather than a replacement for it.
+		// delete_attachment stays exactly what it is: the mid-upload
+		// rollback comment_thread.cpp calls twice, on a task that cannot be
+		// archived yet, with no actor decision to make and nothing worth
+		// recording. This one is the coach's act, and it differs in three
+		// ways.
+		//
+		// It RECORDS. The row is gone afterwards and there is no soft
+		// delete for attachments the way there is for comments, so the
+		// task's timeline is the only surviving record that the file ever
+		// existed: an "attachment_removed" event carrying the display_name
+		// in a field-change row, and the `reason` alongside it when one is
+		// given. An empty reason writes NO reason row -- an empty one would
+		// read as "removed for no stated reason," which is a different
+		// claim from saying nothing. Both are written inside the same
+		// transaction as the row removal, so the removal and the record of
+		// it are one fact.
+		//
+		// It can reach an ARCHIVED task, but only when told to.
+		// `allow_archived` defaults to nothing -- every caller names it at
+		// the call site. False refuses an archived task's attachment,
+		// exactly as delete_attachment does and for the same reason (an
+		// archived task is frozen). True is the takedown screen's
+		// deliberate exception: a takedown request does not care that a
+		// task was archived, and archived tasks are where the oldest
+		// photographs live. The exception is named per call rather than
+		// built into the method so that no caller gets it by accident.
+		//
+		// It names an ACTOR that is actually used -- delete_attachment's
+		// own actor_id goes nowhere.
+		//
+		// Authorisation is still the CALLER's job, re-derived at write time
+		// (permissions::take_down_attachments), never checked in here: this
+		// class knows nothing of auth::capability, and making it the first
+		// place that did would break the separation the whole module is
+		// built on.
+		//
+		// Unlinks <media_dir>/tasks/<stored_name> after the commit on
+		// exactly delete_attachment's terms -- best-effort, a missing file
+		// is not an error, and a file-removal failure never makes a
+		// successful row removal look failed. Returns false if no row with
+		// this id exists, or if the task is archived and `allow_archived`
+		// is false; in both cases nothing is written and nothing is
+		// unlinked.
+		bool remove_attachment(long long id, long long actor_id, const std::string& reason,
+		                       bool allow_archived, const std::filesystem::path& media_dir);
+
 		// Every attachment on the board, NEWEST first -- the opposite of
 		// attachments_for's oldest-first, which matches a thread's reading
 		// order. A review screen wants the most recent uploads at the top.

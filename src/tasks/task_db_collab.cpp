@@ -487,6 +487,67 @@ namespace tasks
 		return true;
 	}
 
+	bool task_db::remove_attachment(long long id, long long actor_id, const std::string& reason,
+	                                bool allow_archived, const std::filesystem::path& media_dir)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
+		if(!row)
+		{
+			return false;
+		}
+		// The ONE difference from delete_attachment's identical guard, and
+		// the whole point of the parameter: the refusal is still the
+		// default, and only a caller that names the exception gets it. A
+		// store that simply stopped refusing would take the decision away
+		// from the call site, which is where a takedown is actually
+		// judged.
+		if(!allow_archived && task_is_archived_locked(row->task_id))
+		{
+			return false;
+		}
+
+		// All three captured before remove(): the row is gone once this
+		// transaction commits. stored_name is what names the file on disk
+		// (see delete_attachment's comment on the formula); display_name is
+		// what the timeline entry below is FOR, since after this there is
+		// nothing else left naming what was taken down; and task_id is
+		// which timeline it belongs on.
+		const std::string stored_name  = row->stored_name;
+		const std::string display_name = row->display_name;
+		const long long   task_id      = row->task_id;
+
+		row.remove();
+
+		// Inside the SAME transaction as the removal, before the commit --
+		// the row going and the record of why it went are one fact, and a
+		// timeline claiming a takedown that did not happen (or a takedown
+		// with nothing on the timeline) is not correctable afterwards:
+		// there is no soft delete here to undo.
+		std::vector<field_change_entry> changes;
+		changes.push_back(field_change_entry{"attachment", display_name, ""});
+		if(!reason.empty())
+		{
+			// Only when there is one. An empty reason row would render as
+			// "removed for no stated reason", which is a different claim
+			// from saying nothing at all.
+			changes.push_back(field_change_entry{"reason", "", reason});
+		}
+		record_changes_locked(record_event_locked(task_id, actor_id, "attachment_removed"), changes);
+
+		t.commit();
+
+		// Exactly delete_attachment's unlink, on exactly its terms: after
+		// the commit, best-effort, an already-missing file harmless, and
+		// never allowed to make a successful row removal look failed. See
+		// its comment for why the error_code overload rather than the
+		// throwing one.
+		std::error_code ec;
+		std::filesystem::remove(media_dir / "tasks" / stored_name, ec);
+
+		return true;
+	}
+
 	watch_state task_db::watch_for(long long user_id, long long task_id)
 	{
 		Wt::Dbo::Transaction t{m_dbo};

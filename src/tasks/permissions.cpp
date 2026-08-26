@@ -26,6 +26,7 @@ namespace tasks
 			p.create_tasks           = true;
 			p.archive_tasks          = true;
 			p.manage_settings        = true;
+			p.take_down_attachments  = true;
 			return p;
 		}
 
@@ -43,6 +44,10 @@ namespace tasks
 		p.create_tasks    = false;
 		p.archive_tasks   = false;
 		p.manage_settings = false;
+
+		// Not merely ungoverned by a toggle -- there is no toggle for it at
+		// all, deliberately. See permissions.hpp.
+		p.take_down_attachments = false;
 
 		return p;
 	}
