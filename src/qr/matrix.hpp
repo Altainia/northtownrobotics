@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "qr/encoder.hpp"
@@ -58,4 +59,14 @@ namespace qr
 	// them by the standard zigzag walk. The result is UNMASKED — Task 4
 	// chooses and applies one of the eight mask patterns on top of this.
 	matrix place(const symbol_data& data);
+
+	namespace detail
+	{
+		// The 18-bit version-information value for versions 7-10: the
+		// 6-bit version number (bits 17-12) followed by its BCH(18,6)
+		// remainder (bits 11-0), generator 0x1F25, no final XOR mask.
+		// Exposed so a known version's bits can be pinned directly against
+		// a published value, independent of where place() draws them.
+		std::uint32_t version_information_for_testing(int version);
+	} // namespace detail
 } // namespace qr

@@ -169,6 +169,69 @@ namespace qr
 			m.mark_reserved(row, 8);
 		}
 
+		// The 18-bit version-information value: 6 version bits (MSB first,
+		// bits 17-12) extended by their BCH(18,6) remainder (bits 11-0).
+		// Generator 0x1F25 (13 bits, degree 12: x^12+x^11+x^10+x^9+x^8+x^5+
+		// x^2+1) — verified by computing all of versions 7-10 with this
+		// routine and checking the result against thonky.com's published
+		// version-information strings (the same reference already used for
+		// the alignment-centre table): version 7 -> 000111110010010100,
+		// version 8 -> 001000010110111100, version 9 -> 001001101010011001,
+		// version 10 -> 001010010011010011 — all four matched exactly.
+		// Unlike format information, there is no final XOR mask here.
+		std::uint32_t version_information(int version)
+		{
+			constexpr std::uint32_t generator = 0b1111100100101u; // 0x1F25
+			const std::uint32_t     data       = static_cast<std::uint32_t>(version) << 12;
+			std::uint32_t           remainder  = data;
+			for(int i = 17; i >= 12; --i)
+			{
+				if(remainder & (1u << i))
+				{
+					remainder ^= generator << (i - 12);
+				}
+			}
+			return data | remainder;
+		}
+
+		// Versions 7 and up carry the version number itself as two 18-bit
+		// blocks: a 6-column x 3-row block above the bottom-left finder
+		// (rows n-11..n-9, columns 0-5) and its transpose, a 3-column x
+		// 6-row block left of the top-right finder (rows 0-5, columns
+		// n-11..n-9). Bit-index layout verified against thonky.com's
+		// diagrams for both blocks: in the first block bit = column*3+row;
+		// in the second (transposed) block bit = row*3+column. Bit 0 is
+		// the LSB (the last BCH remainder bit); bit 17 is the MSB (the
+		// first version-number bit).
+		void draw_version_info(matrix& m, int version)
+		{
+			if(version < 7)
+			{
+				return;
+			}
+			const std::uint32_t bits = version_information(version);
+			const int           n    = m.size();
+
+			for(int c = 0; c < 6; ++c)
+			{
+				for(int r = 0; r < 3; ++r)
+				{
+					const bool dark = ((bits >> (c * 3 + r)) & 1u) != 0;
+					m.set(n - 11 + r, c, dark);
+					m.mark_reserved(n - 11 + r, c);
+				}
+			}
+			for(int r = 0; r < 6; ++r)
+			{
+				for(int c = 0; c < 3; ++c)
+				{
+					const bool dark = ((bits >> (r * 3 + c)) & 1u) != 0;
+					m.set(r, n - 11 + c, dark);
+					m.mark_reserved(r, n - 11 + c);
+				}
+			}
+		}
+
 		// Reserves the two format-information areas without writing them:
 		// their value depends on the mask, which Task 4 chooses.
 		void reserve_format_info(matrix& m)
@@ -253,10 +316,16 @@ namespace qr
 		draw_alignment(m, data.version);
 		draw_timing(m);
 		draw_dark_module(m, data.version);
+		draw_version_info(m, data.version);
 		reserve_format_info(m);
 
 		place_data(m, data.codewords);
 
 		return m;
 	}
+
+	namespace detail
+	{
+		std::uint32_t version_information_for_testing(int version) { return version_information(version); }
+	} // namespace detail
 } // namespace qr
