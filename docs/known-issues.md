@@ -1834,16 +1834,45 @@ Small, none urgent, roughly in order of how likely they are to matter.
   `<script>` tag, verified to fail if the ordering regresses. If this shows up a fifth time,
   that grep is the fastest way to find every instance at once rather than fixing one at a
   time.
-- **clang-format drift is repo-wide, not something this branch introduced.** An earlier review
-  pass on this branch read `board_view.cpp`'s drift as a sign of this branch specifically; a
-  tree-wide check corrects that. `clang-format --dry-run` reports 12 replacements against
-  `board_view.cpp`, and more against files this branch also touched — 47 for
-  `task_editor.cpp`, 38 for `task_db.cpp`, 16 for `settings_view.cpp` — but also 28 against
-  `src/auth/user_db.cpp` and 9 against `src/admin/inbox_view.cpp`, both untouched by this
-  sub-project. Only `src/admin/page_editor.cpp` is at zero. Reformatting one file at a time as
-  it's edited just produces diff noise that mixes formatting with substance; this is worth one
-  tree-wide `clang-format` pass across the whole repo, done deliberately as its own commit, or
-  not done at all — not chased file by file inside unrelated branches.
+- **The tree-wide `clang-format` pass was investigated and DELIBERATELY NOT RUN. Do not run it
+  without reading this first.** The earlier note here said the drift was repo-wide and worth one
+  deliberate pass. The drift is real, but the pass is not the fix, and the measurement says why.
+
+  `.clang-format` sets **`ColumnLimit: 0`**. That does not mean "leave lines alone" — it means
+  there is no limit, so clang-format **joins every hand-wrapped line it can**. This codebase is
+  hand-wrapped to about 110 columns throughout, including the long explanatory comments and the
+  wrapped ternaries and argument lists. Measured against `src/` with clang-format 21.1.8:
+
+  | | committed | after a tree-wide pass |
+  |---|---|---|
+  | lines over 120 characters | 16 | **143** |
+  | longest line | 184 | **307** |
+  | changed lines | — | ~3,200 across 87 files |
+
+  So the pass does not normalise this repo toward its config; it un-wraps it. The 3,200 lines are
+  overwhelmingly *joins*, not whitespace fixes.
+
+  Two smaller mismatches were found and are worth knowing, because both make the committed style
+  look like drift when it is not: bare `AlignConsecutiveAssignments: true` /
+  `AlignConsecutiveDeclarations: true` no longer align **across a comment** in current
+  clang-format (the enum forms `AcrossComments` do, and that IS this repo's style, so the tool
+  would *strip* alignment the code has), and `BraceWrapping` sets neither `AfterCaseLabel` nor
+  `BeforeLambdaBody`, both of which this codebase writes Allman-style. Correcting all three
+  changes the diff by under a hundred lines out of 3,200 — they are real, and they are not the
+  problem.
+
+  **The config describes a style this repository has never followed**, and the gap is not
+  closeable by tweaking options: any `ColumnLimit` large enough to preserve the current wrapping
+  would still reflow every line differently, and `0` guarantees the un-wrapping above.
+
+  Whoever picks this up has two honest choices, and "reformat everything" is not one of them
+  until one of them is made: **(a)** choose a real `ColumnLimit`, accept that one reflow will
+  touch most of the tree, and do it as its own commit against a quiet branch; or **(b)** accept
+  that clang-format is not usable on this codebase as configured and say so at the top of
+  `.clang-format`, so the next person does not spend an afternoon rediscovering this table. What
+  should NOT happen is what the old note warned against and this measurement now explains:
+  reformatting a file at a time inside unrelated branches, which mixes formatting with substance
+  and drags the tree toward a style nobody chose.
 
 ---
 
