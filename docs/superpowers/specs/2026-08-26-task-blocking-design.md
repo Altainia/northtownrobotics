@@ -86,9 +86,9 @@ live ones, because a Done blocker still closes the loop structurally the moment 
 it — and reopening is a supported move here, not a hypothetical.
 
 The write-time refusal is the guarantee. The editor's picker does not pre-filter candidates
-that would cycle; it offers every non-archived task except this one and those already linked,
-and the refusal explains itself when it fires. One authoritative check beats a filter and a
-check that can disagree.
+that would cycle; it offers every unsatisfied task except this one and those already linked
+(see "A new blocker must be unsatisfied" below), and the refusal explains itself when it fires.
+One authoritative check beats a filter and a check that can disagree.
 
 ### Link editing rides `edit_details`
 
@@ -98,11 +98,25 @@ setting, no new column on `task_settings`.
 The archived freeze outranks it, as it outranks every assignment toggle: an archived task's
 links are frozen with the rest of it.
 
-**Both endpoints are checked.** `add_blocker` refuses with `archived` if *either* task is
-archived — the blocked one because it is frozen, the blocker one because such a link is
-permanently satisfied and does nothing until someone unarchives it. `remove_blocker` refuses
-only on an archived *blocked* task; removing a link whose blocker has since been archived is
-ordinary tidying of a live task, and forbidding it would strand the link.
+`remove_blocker` refuses only on an archived *blocked* task. Removing a link whose blocker has
+since been archived or finished is ordinary tidying of a live task, and forbidding it would
+strand the link.
+
+### A new blocker must be unsatisfied
+
+`add_blocker` refuses a blocker that is already Done or archived — `blocker_satisfied` — and
+the picker does not offer one. Adding a link that is satisfied the moment it is written buys
+nothing on screen: no badge, no border, no event, no notification. It would sit in the table
+doing nothing until somebody happened to reopen the blocker.
+
+This constrains **adding only**. An existing link whose blocker later reaches Done or archived
+stays, stays listed in the editor marked as satisfied, and re-blocks if that blocker is
+reopened. That is the whole point of the derived predicate, and it is why the cycle walk still
+covers satisfied links.
+
+The picker and the refusal therefore agree by construction: everything the picker offers is
+addable, and the refusal is a backstop for the race where a blocker is finished between the
+form rendering and the click.
 
 ### The dependent task's timeline records everything; the blocker's records nothing
 
@@ -180,8 +194,9 @@ attachment precedent in `comment_thread.cpp`; the alternative is putting a graph
 - `std::expected<void, task_error> add_blocker(blocked_id, blocker_id, actor_id)`
 - `std::expected<void, task_error> remove_blocker(blocked_id, blocker_id, actor_id)`
 
-Three new `task_error` values: `blocker_self`, `blocker_exists`, `blocker_cycle`. `archived`,
-`not_found` and `nested_transaction` already cover the rest.
+Four new `task_error` values: `blocker_self`, `blocker_exists`, `blocker_cycle` and
+`blocker_satisfied`. `archived` (the blocked task's own freeze), `not_found` and
+`nested_transaction` already cover the rest.
 
 ### The transition helper
 
@@ -251,8 +266,8 @@ A `Blocked by` fieldset modelled on `build_assignees`, below the assignees:
 - **A satisfied blocker stays listed**, visibly marked, rather than vanishing. Hiding it would
   make a link disappear from the UI while still existing in the table, and reopening the
   blocker would make it reappear from nowhere.
-- An add row: a `WComboBox` of candidates (every non-archived task except this one and those
-  already linked) plus an `Add blocker` button.
+- An add row: a `WComboBox` of candidates — every task that is neither Done nor archived,
+  except this one and those already linked — plus an `Add blocker` button.
 - Both controls disabled when the task is archived or `edit_details` is false, matching the
   assignee checkboxes.
 - Refusals render as field errors in the fieldset and go to the editor's live region. The cycle
@@ -288,8 +303,10 @@ before the scan counts.
 Unit (`ctest --test-dir build`):
 
 - `tests/test_task_blockers.cpp` — add and remove, the unique-pair refusal, `blocker_self`,
-  `blocker_cycle` at depth 1 and depth 3, the archived freeze on both endpoints, and the shape
-  of `blockers_of` and `live_blockers`.
+  `blocker_cycle` at depth 1 and depth 3, `blocker_satisfied` for a Done blocker and for an
+  archived one, the archived freeze on the blocked task, that an existing link survives its
+  blocker reaching Done and re-blocks on reopen, and the shape of `blockers_of` and
+  `live_blockers`.
 - `tests/test_task_blocking_transitions.cpp` — each call site emitting exactly the right event:
   move to Done unblocks, move back out re-blocks, archive unblocks, unarchive re-blocks,
   removing the last link unblocks, removing a non-last link emits nothing, and an archived
