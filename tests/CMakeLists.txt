@@ -1610,3 +1610,16 @@ add_executable(test_qr_matrix test_qr_matrix.cpp
 target_include_directories(test_qr_matrix PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_qr_matrix PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_qr_matrix)
+
+# test_qr_svg — the finished matrix rendered as inline SVG: the accessible
+# name, the quiet-zone viewBox, aria-label escaping, and the refusal path.
+# Depends on the whole pipeline (encoder/galois for encode(), matrix for
+# finalize()) to produce the symbol svg_for() renders.
+add_executable(test_qr_svg test_qr_svg.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp)
+target_include_directories(test_qr_svg PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_qr_svg PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_qr_svg)
