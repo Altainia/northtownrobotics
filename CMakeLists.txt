@@ -29,8 +29,23 @@ execute_process(COMMAND ${CMAKE_COMMAND}
   -DOUT_FILE=${BUILD_VERSION_HEADER}
   -P ${CMAKE_SOURCE_DIR}/cmake/write_build_version.cmake)
 
-# Directory-scoped, so tests/ inherits it: several test targets compile
-# site_shell.cpp and northtown_app.cpp directly and need the same header.
+# Directory-scoped, so tests/ inherits it: ONE test target, test_site_shell,
+# compiles src/widgets/site_shell.cpp directly, and site_shell.cpp includes
+# build_version.hpp.
+#
+# The count is stated exactly because the previous version of this comment said
+# "several test targets compile site_shell.cpp and northtown_app.cpp directly",
+# and a maintainer reading it would conclude that northtown_app is already
+# under unit test. It is not, and nothing here links it: **no test target
+# compiles src/northtown_app.cpp**, so no unit test can construct
+# northtown_app or drive handle_path. That gap is real and is recorded in
+# docs/known-issues.md; what covers handle_path's per-navigation authority
+# refresh today is the e2e suite (admin.spec.ts, "the authorization boundary,
+# revoked mid-session"), driving the real binary through a real browser.
+#
+# Adding a target that does compile northtown_app.cpp is a change to this
+# build, not a helper extraction — see the same entry — so if you are here
+# because you are about to do that, read it first.
 include_directories(${CMAKE_BINARY_DIR}/generated)
 
 # CONFIGURE_DEPENDS re-runs the glob at build time. Without it the file list is

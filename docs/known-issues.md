@@ -939,24 +939,54 @@ belongs at the call site and a new delete handler has to remember it. `revocatio
 `content_delete_refusal` exists to make remembering it one line, and every existing handler starts
 with that line so a handler missing it reads wrong.
 
-**`handle_path`'s ordering has no direct test, and it is the line that matters most.** The refresh
-runs before `try_admin_path` and `try_tasks_path`, which is what 404s a demoted coach out of
-`/admin` and `/tasks` at all; refreshing *after* them would leave the account's previous authority
-deciding which screen it gets, and every widget test would still pass. Two things were done about
-that and one was not:
+**`handle_path`'s ordering is tested, and `ctest` is not what tests it.** The refresh runs before
+`try_admin_path` and `try_tasks_path`, which is what 404s a demoted coach out of `/admin` and
+`/tasks` at all; refreshing *after* them would leave the account's previous authority deciding
+which screen it gets, and every widget test would still pass. Three things are true about that
+now, and the third is a boundary rather than a gap:
 
 - The sign-out half is no longer a second copy of the rule. `handle_path` calls
   `admin::refresh_actor` — the same helper every guarded delete control calls — with
   `northtown_app::forget_session` as its callback, and `forget_session` is now also the body of
   the members gate's `on_signed_out`. So "a removed account is signed out rather than refused"
   has one implementation, exercised by the widget tests.
-- The ordering itself is still untested. Closing it needs a test target that constructs
-  `northtown_app`, which means linking essentially the whole of `src/` (no test target does today,
-  despite a stale comment in the top-level `CMakeLists.txt` claiming several do), driving
-  `setInternalPath` under a `WTestEnvironment`, and asserting that a coach demoted mid-session gets
-  the site's 404 on `/admin` rather than the dashboard. That is a new target and a real refactor of
-  the test build, not a helper extraction, so it was recorded rather than attempted. **Mutating the
-  `refresh_actor` call inside `handle_path` alone would not turn `ctest` red.**
+- **The ordering is now covered, by one e2e test**: `e2e/specs/admin.spec.ts`, group *the
+  authorization boundary, revoked mid-session*, test *a coach demoted mid-session gets the 404 on
+  the next internal navigation*. Two live browser contexts against the real binary. `e2e-coach`
+  mints `e2e-revoked-coach` with role Coach through the accounts panel on `/members`; that account
+  claims its link, signs in, and loads `/admin` for real (the dashboard is asserted positively, so
+  the 404 below cannot be measuring a screen that was never reached); `e2e-coach` then demotes it
+  to Mentor through the row's `role-select-<user_id>` / `apply-role-<user_id>` pair; and the
+  demoted session **clicks the admin sub-nav's `/admin/pages` link** and gets the site's ordinary
+  404 — no admin sub-nav, no link into the surface, and still signed in, because what was revoked
+  is the capability and not the session.
+- **That the navigation is INTERNAL is itself asserted, and it is the load-bearing part.** A
+  reload builds a fresh `WApplication` and re-reads the session in the constructor, so a test that
+  reloaded would 404 with the refresh deleted and would prove nothing at all — that is
+  reload-is-new-session passing, not this. The test sets a sentinel on `window` before the click
+  and re-reads it after: it survives an internal path change and cannot survive a document load.
+  The sentinel is checked *before* the 404 assertions, so a full load fails the test on the reason
+  it actually failed for.
+
+**Verified by mutation, in both directions.** Deleting the `admin::refresh_actor` call from
+`handle_path` and rebuilding turns that one e2e test red — the page editor renders under the
+demoted account's previous authority, exactly the bug — and leaves **every one of the 1094 unit
+tests green**. So: **mutating the `refresh_actor` call inside `handle_path` alone still does not
+turn `ctest` red.** That sentence is unchanged from the previous version of this entry and it is
+still true. `ctest` is not the gate for this line; `cd e2e && npm test` is, and a CI pipeline that
+runs only the unit tests reports green on a site that has lost mid-session revocation entirely.
+
+**What is still not covered, precisely.** *(1)* There remains **no unit coverage**, because there
+is still no test target that compiles `src/northtown_app.cpp` — nothing under `ctest` can
+construct `northtown_app` or drive `handle_path`, and building such a target still means linking
+essentially the whole of `src/`. That was recorded here rather than attempted, and the top-level
+`CMakeLists.txt` comment that used to claim "several test targets compile site_shell.cpp and
+northtown_app.cpp directly" has been corrected: exactly one test target compiles `site_shell.cpp`
+and none compiles `northtown_app.cpp`. *(2)* The e2e test drives the **`/admin` half only**. It is
+one `refresh_actor` call ahead of both dispatchers, so moving or deleting it is caught; a change
+that refreshed for `try_admin_path` but not for `try_tasks_path` would not be. *(3)* It covers
+**demotion, not deletion** — the `account_gone` sign-out branch of `refresh_actor` is exercised on
+an internal navigation by nothing, only by the widget tests through the shared helper.
 
 **The screen concentrates minors' photographs on one page, and that is inherent to it.** Every
 image any member has ever attached to any task, live or archived, on a single scrollable screen
