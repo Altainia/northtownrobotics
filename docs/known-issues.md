@@ -1804,9 +1804,10 @@ other three EC levels, not versions 11–40. The live claim URL is **100 bytes**
 **version 6, 41×41 modules**. Version 6 at EC-M holds **106 bytes**.
 
 **That is six bytes of headroom, and it is the number a future host-name change will collide
-with.** A host two characters longer still fits; five characters longer does not, and the symbol
-grows to version 7 (122 bytes), which works — version-information blocks are implemented and
-tested, and a v7 symbol was decoded by an outside decoder during development. Growth is not the
+with.** Six more characters — a 106-byte URL — is the last length that still fits; the
+**seventh** pushes the symbol to version 7 (122 bytes), which works — version-information
+blocks are implemented and tested, and a v7 symbol was decoded by an outside decoder during
+development. Growth is not the
 failure mode. The failure mode is the ceiling: version 10 at EC-M holds **213 bytes**, and
 `qr::encode` returns `encode_error::too_long` past that rather than truncating (a truncated URL
 still scans, into a broken link, and the person holding the phone cannot tell) or quietly growing
@@ -1820,6 +1821,21 @@ the one screen where they most need to read carefully, and the link still works 
 ceiling is loud in the return type and silent in the UI. Nothing logs it either. If
 `NORTHTOWN_SITE_URL` is ever set to something enormous, the symptom is a QR that stopped
 appearing, with nothing anywhere naming the cause.
+
+**A follow-up worth doing, and cheap: warn once at startup.** Leaving the *UI* silent is the right
+call — the link still works, and an error about an image the coach may never have wanted is noise
+on the screen where they most need to read carefully — but nobody ever learning *why* the QR
+disappeared is a separate problem, and fixing it needs no UI at all. **The condition is fully
+determined at startup, not per request**: every claim URL this site can produce is
+`NORTHTOWN_SITE_URL` plus `/claim/` plus a 64-character token, a fixed 71 bytes, so the test is
+
+    strlen(NORTHTOWN_SITE_URL) + 71 > 213
+
+— 213 being version 10's byte-mode capacity at EC-M, so equivalently a site URL longer than 142
+bytes. One line to stderr beside `main.cpp:461`, where the site URL is read once for the whole
+process, turns "it silently stopped working" into a message an operator meets the first time they
+start the server on the new host, before any coach mints anything. Not done here because this task
+changed no code.
 
 ### The standing accessibility gate had never seen this widget, and the spec said it had
 
@@ -1838,7 +1854,7 @@ It was compounded by a documentation error. `docs/superpowers/specs/2026-08-25-c
 asserted that "`/admin` is in the e2e suite's axe sweep with zero exclusions, so this is gated".
 Two things were wrong with that at once: the panel does not render under `/admin` at all — it is
 appended to the signed-in account panel on **`/members`**, from `members_section.cpp`, and
-`admin.spec.ts`'s eleven route scans cannot reach it — and even the `/members` scans that could
+`admin.spec.ts`'s ten route scans cannot reach it — and even the `/members` scans that could
 see it were scanning the empty state. The spec has been corrected in place rather than left to
 mislead the next reader; believing the panel lives under `/admin` is precisely what let the gap go
 unnoticed while the feature was designed.
@@ -1939,14 +1955,26 @@ SVG means.
   and format modules have no error-correction margin at all; they are what locates the symbol
   before Reed-Solomon ever runs.
 - Blanking every dark module in a 15×15 block of the **data** region (rows and columns 10–24 of a
-  41×41 symbol) — **110 dark modules, inside a block covering 13% of the symbol's area** — still
-  decodes to the exact URL. Widening that block to 16×16 (122 dark modules) is where it finally fails. That is
-  the Reed-Solomon margin doing its job: EC level M on a version-6 symbol corrects up to 32 of its
-  172 codewords, and the interleaver spreads a contiguous blot across all four blocks.
+  41×41 symbol) — **110 dark modules** — still decodes to the exact URL. Widening that block to
+  16×16 (122 dark modules) is where it finally fails.
 
-The practical reading of those two numbers: a printed or photographed code tolerates a
-surprising amount of smudging, and almost none of it near the three corner squares.
+**Read that second number as an area, not as a module count.** Reed-Solomon bounds the number of
+**codewords** it can repair, and a codeword counts as wrong if *any* of its eight modules is: 110
+modules scattered one per codeword would destroy 110 codewords, while the same 110 packed eight
+to a codeword would destroy 14. What the measurement varied was the size of a contiguous blot,
+which is why the boundary sits where it does. Version 6 at EC-M is 4 blocks of 16 EC codewords —
+**8 repairable errors per block, 32 of the symbol's 172 codewords in total** — and the interleaver
+spreads a contiguous blot evenly across all four blocks, so the whole budget is available to it. A
+15×15 blot covers 225 module positions and touches roughly 28 codewords, and survives; 16×16
+covers 256 and touches about 32, which is where the budget runs out. The module counts are the
+evidence; **32 codewords is the limit**, and the way to stay under it is to keep damage small in
+*area*.
 
+The practical reading: a printed or photographed code tolerates a surprisingly large smudge — but
+a scattering of small specks across the whole symbol is far more dangerous than one blot of the
+same total area, and almost no damage at all is tolerated near the three corner squares.
+
+---
 
 ## Note for the `altinf` project
 

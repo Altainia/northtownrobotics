@@ -52,7 +52,8 @@ returns an error rather than growing** — a silent upgrade to a version the tes
 is how an encoder starts producing codes that do not scan.
 
 The figure to keep in view is not 213 but **six**: version 6 holds 106 bytes against the live
-URL's 100, so a host name five characters longer moves the symbol to version 7. That works
+URL's 100, so six more characters still fit and the seventh moves the symbol to version 7. That
+works
 (version-information blocks are implemented and tested) and only the ceiling refuses — but it is
 the boundary a host-name change actually crosses first, and `docs/known-issues.md` records what
 each side of it costs.
