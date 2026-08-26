@@ -207,8 +207,9 @@ void northtown_app::handle_path(const std::string& path)
 	// (sign-out does not move the visitor anywhere), but the NEXT internal
 	// navigation after a sign-out must not keep refreshing a badge that no
 	// longer has anyone authorized behind it — see set_authorized's header
-	// comment for the full shape of the bug this guards against, and the
-	// sign-out callback in make_render_context() for the immediate half
+	// comment for the full shape of the bug this guards against, and
+	// forget_session() — which the members gate's sign-out callback and
+	// refresh_actor's account_gone path now share — for the immediate half
 	// (this call alone would leave the badge showing the previous
 	// member's data until the NEXT navigation, which is not immediate).
 	if(m_notification_badge)

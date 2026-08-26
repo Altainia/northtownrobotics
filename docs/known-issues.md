@@ -855,7 +855,7 @@ That fix now exists, in three parts:
    makes the window small: `reload-is-new-session` already closed it on a browser reload, and
    internal navigation is precisely the case that did not. An `account_gone` there deletes the
    session-token row, clears the cookie and empties the session — a sign-out, not a refusal.
-3. **Every destructive control on the admin surface re-checks immediately before acting**,
+3. **The destructive controls enumerated below re-check immediately before acting**,
    through `src/admin/revocation.hpp`. Each refuses, re-renders and says the access changed;
    nothing is destroyed, and a removed account is signed out instead. The controls themselves are
    also gated on the refreshed capability, so the next navigation stops offering them at all.
@@ -887,7 +887,13 @@ individually unguarded by tests while a union mutation still looked convincing.
 from a screen on this site?". `Save` on every editor records a revision before it writes, so a
 demoted coach's worst Save is one navigation of bad content, revertible from `/admin/history`.
 Publish/Unpublish on the people screen and Mark-as-handled in the inbox each undo with one more
-press. `history_view.cpp`'s `delete_section` inside a revert is in the same class for the same
+press. **`/admin/media`'s own Delete controls** (`media_editor.cpp`'s `delete_asset` and
+`delete_item`) are ungated for the same reason and are named here rather than left out: unlike the
+people screen's takedown they purge no backups, the image file stays on disk, and the pre-write
+manifest is still in `media/backups/`, so a deletion is recoverable by hand. They were missing from
+both lists in the first draft of this entry — a control labelled "Delete" appearing in neither the
+guarded table nor this paragraph is the same trust-the-sentence failure the table above exists to
+prevent, which is why the heading now says "the controls enumerated below" rather than "every". `history_view.cpp`'s `delete_section` inside a revert is in the same class for the same
 reason — `revert_to` records `to_json(current)` first, so the revert is itself revertible. None of
 these are guarded, and that is the decision, not an omission.
 
