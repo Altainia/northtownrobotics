@@ -1428,8 +1428,11 @@ were the quiet kind:
 
 - `attachment_orphans.cpp` and `attachment_resource.cpp` were each listed **twice** in
   `test_revision_db`, from a scripted edit whose second pass matched text its own first pass
-  had inserted. CMake dedupes duplicate sources, so this cost nothing at runtime and nothing
-  ever went red — it was only visible by reading the file.
+  had inserted. CMake de-dupes sources *before* it generates anything, so this never reached a
+  build file, never changed a link line and never turned a test red — it was visible only by
+  reading the source of the build. **No inspection of the generated files could have found
+  it**, which is worth holding on to: it is the reason the check below had to be added at
+  configure time rather than derived from `DependInfo.cmake`.
 - `test_site_shell` carried `-DBUILD_VERSION="test"` alongside a comment claiming it matched
   what the top-level `CMakeLists.txt` does. It did not: `build_version.hpp` is included after
   the command line and **redefines the macro**, so the assertion expecting 16 lowercase hex
@@ -1442,24 +1445,65 @@ were the quiet kind:
 `NTR_AUTH_SRC`, `NTR_TASK_DB_SRC`, `NTR_MEDIA_SRC`, `NTR_MAIL_SRC`, `NTR_QR_SRC`,
 `NTR_ADMIN_CORE_SRC`, plus `NTR_ADMIN_SCREEN_SRC` composed from two of them. Adding a source
 to one of those modules is **one edit**. Each group is an exact co-occurrence class derived
-from what the targets already linked, not a taxonomy imposed on them, and **no target's
-resolved source list or link line changed** — verified by configuring the tree into a scratch
-build directory before and after the change and diffing every target's generated
-`CMakeFiles/<target>.dir/DependInfo.cmake` source list and `link.txt` against the other: 112
-targets, zero differences, no duplicate entry in either.
+from what the targets already linked, not a taxonomy imposed on them, and **nothing any target
+compiles or links changed**.
+
+Verified by configuring the pre-change tree and the post-change tree into two scratch build
+directories and diffing, for each of the **84 real test executables**, three generated files
+rather than one:
+
+| file | what it settles |
+|---|---|
+| `CMakeFiles/<t>.dir/DependInfo.cmake` | the resolved source list |
+| `CMakeFiles/<t>.dir/link.txt` | objects, libraries and link flags |
+| `CMakeFiles/<t>.dir/flags.make` | `CXX_DEFINES`, `CXX_INCLUDES`, `CXX_FLAGS` |
+
+84 targets, zero differences on all three. **`flags.make` is the one that matters most here**,
+and it was nearly left out: compile definitions do not appear in `DependInfo.cmake` or
+`link.txt` at all, so a check built from those two would have been blind to exactly the
+`-DBUILD_VERSION` class of bug this entry is about. That the comparison is not vacuous was
+confirmed the way any other test here is — by putting the bug back: adding
+`target_compile_definitions(test_site_shell PRIVATE BUILD_VERSION="test")` makes the diff
+report `FLAGS test_site_shell`, and removing it returns the count to zero.
+
+A first pass reported "112 targets". That number was padded: it counted the 28
+`Continuous*`/`Experimental*`/`Nightly*` pseudo-targets `include(CTest)` creates, which have
+empty `DependInfo.cmake` files and compare equal for free. The real coverage is 84/84.
 
 **43 of the 84 targets use a group; 41 keep literal lists on purpose.** That is the part worth
 not undoing. `test_password_rules`, `test_mentions`, `test_task_permissions`,
-`test_user_admin_widget`, the four `mail/*` unit tests and the `qr/*` ones below the top of
-the encoder stack each link a **strict subset** of a group. Pulling in the whole group to
-shorten one of those lines would add sources a target does not use, which is how link time and
-coupling grow without anybody deciding to grow them — and it would take away the thing a
-reviewer reads a source list for. The file says this in its own header; the rule is that a
-group is a set of files that travel together, never a convenient bundle.
+`test_manifest_document`, `test_media_db`, the four `mail/*` unit tests and the `qr/*` ones
+below the top of the encoder stack each link a **strict subset** of a group. Pulling in the
+whole group to shorten one of those lines would add sources a target does not use, which is
+how link time and coupling grow without anybody deciding to grow them — and it would take away
+the thing a reviewer reads a source list for. The file says this in its own header; the rule
+is that a group is a set of files that travel together, never a convenient bundle.
+
+The two halves are not exclusive, and an earlier version of this entry got that wrong by
+naming `test_user_admin_widget` as an example of a literal target. It is not one: it uses
+`${NTR_QR_SRC}` and `${NTR_AUTH_SRC}`, both whole, and writes out only what it does *not*
+share with `test_members_section` (no `contact_guard.cpp`, no mail module). That is the
+ordinary case — take the groups you fit entirely, write the rest by hand — and it is a
+better illustration of the rule than a fully literal target is.
+
+**Grouping introduced a new silent form of the duplicate bug, and there is now a guard.**
+`${NTR_AUTH_SRC}` plus a literal `user_db.cpp` is the same mistake as listing a file twice,
+wearing a disguise that is easier to write by accident — and de-duplication hides it just as
+completely. The `SOURCES` target property, unlike anything under `CMakeFiles/`, preserves what
+`add_executable` was handed *before* CMake de-dupes it, so the bottom of
+`tests/CMakeLists.txt` now walks every executable in that directory and calls
+`message(FATAL_ERROR ...)` on any repeated source. It is an error rather than a warning
+because there is nothing downstream to notice: no build output differs.
+
+Confirmed by reintroducing both shapes, per the project's break-the-code rule. Adding
+`qr/galois.cpp` beside `${NTR_QR_SRC}` in `test_members_section` fails the configure naming
+that file; so does re-adding the second `attachment_orphans.cpp` to `test_revision_db`, which
+is the original bug exactly. Both restore to a clean configure when removed.
 
 **A green `ctest` is not evidence about any of this.** A target that gained an unnecessary
-source still passes; so does one carrying a `-D` that nothing reads. The check that settles it
-is the before/after diff of the generated build files, not the suite.
+source still passes; so does one carrying a `-D` that nothing reads; so did the duplicate, for
+as long as it was there. What settles it is the three-file diff above and the configure-time
+guard — not the suite.
 
 **A restored source file with an older mtime does not get rebuilt, so a clean `git status`
 can be running a mutated binary.** This is the one that matters, because it corrupts the

@@ -36,6 +36,11 @@ include(Catch)
 #     list. Several do; that is the intended outcome, not an oversight.
 #   * A target that needs a group plus one more file writes ${GROUP} and then
 #     the extra file. Do not grow the group to avoid the extra line.
+#   * Never write a group AND one of its own members. CMake de-dupes sources
+#     before it generates anything, so that mistake is invisible in the build
+#     files — it is the same silence that hid `attachment_orphans.cpp` being
+#     listed twice in `test_revision_db`, in a new form. The check at the
+#     bottom of this file exists for exactly that and fails the configure.
 #
 # Targets whose source list is idiosyncratic stay literal on purpose:
 # test_password_rules (password_rules.cpp alone), test_mentions,
@@ -394,6 +399,9 @@ add_executable(test_members_section test_members_section.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${NTR_QR_SRC}
+  # Task 12: members_section.cpp calls into tasks::task_db for the per-account
+  # notification and digest preference toggles — an undefined reference at
+  # link time without the task store, not a missing screen.
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
   ${NTR_MAIL_SRC}
@@ -408,9 +416,10 @@ catch_discover_tests(test_members_section)
 
 # test_user_admin_widget — attribute-presence facts (per-row aria-label) that
 # axe found only by rendering a real logged-in roster. Deliberately NOT
-# test_members_section's list: no contact_guard.cpp (this widget has no
-# rate-limiter dependency of its own) and no mail module, so it stays a
-# literal list rather than reusing a group it does not fit.
+# test_members_section's list: this widget has no rate-limiter dependency of
+# its own and holds no mail::service&, so contact_guard.cpp, ${NTR_MAIL_SRC}
+# and reset_mail.cpp are all absent. The two groups it does use it uses whole;
+# what it does not fit, it does not take.
 add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
@@ -1290,3 +1299,49 @@ add_executable(test_qr_svg test_qr_svg.cpp
 target_include_directories(test_qr_svg PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_qr_svg PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_qr_svg)
+
+# ---------------------------------------------------------------------------
+# No target may list a source twice — including once through a group variable
+# and once literally.
+#
+# This runs at configure time and is a FATAL_ERROR, not a warning, because the
+# failure it catches is otherwise silent in every direction: CMake de-dupes
+# sources before generating, so a duplicate never reaches a build file, never
+# changes a link line, and never turns a test red. `attachment_orphans.cpp`
+# and `attachment_resource.cpp` sat listed twice in test_revision_db and were
+# found only by reading the file. Grouping removed the old shape of that bug
+# and introduced a new one — ${NTR_AUTH_SRC} plus a literal user_db.cpp — so
+# the guard is checked here rather than trusted to review.
+#
+# The SOURCES target property preserves what add_executable was given, before
+# de-duplication, which is what makes this checkable at all.
+get_property(ntr_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(ntr_target IN LISTS ntr_test_targets)
+  get_target_property(ntr_type ${ntr_target} TYPE)
+  if(NOT ntr_type STREQUAL "EXECUTABLE")
+    continue()
+  endif()
+  get_target_property(ntr_sources ${ntr_target} SOURCES)
+  if(NOT ntr_sources)
+    continue()
+  endif()
+  set(ntr_seen "")
+  set(ntr_dupes "")
+  foreach(ntr_source IN LISTS ntr_sources)
+    if(ntr_source IN_LIST ntr_seen)
+      list(APPEND ntr_dupes ${ntr_source})
+    else()
+      list(APPEND ntr_seen ${ntr_source})
+    endif()
+  endforeach()
+  if(ntr_dupes)
+    list(REMOVE_DUPLICATES ntr_dupes)
+    string(REPLACE ";" "\n    " ntr_dupes_text "${ntr_dupes}")
+    message(FATAL_ERROR
+      "${ntr_target} lists the same source more than once:\n    ${ntr_dupes_text}\n"
+      "Usually this is a module group plus one of its own members — write the "
+      "group alone. CMake would de-dupe these silently, which is why this is "
+      "an error here instead of something to notice later.")
+  endif()
+endforeach()
+# ---------------------------------------------------------------------------
