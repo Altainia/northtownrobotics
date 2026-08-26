@@ -1588,3 +1588,13 @@ add_executable(test_qr_galois test_qr_galois.cpp
 target_include_directories(test_qr_galois PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_qr_galois PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_qr_galois)
+
+# test_qr_encoder — byte-mode bit stream, version selection, capacity
+# refusal, block splitting and interleaving. The layer above test_qr_galois:
+# this is what turns text into the final interleaved codeword sequence.
+add_executable(test_qr_encoder test_qr_encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp)
+target_include_directories(test_qr_encoder PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_qr_encoder PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_qr_encoder)
