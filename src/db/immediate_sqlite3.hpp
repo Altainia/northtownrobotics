@@ -46,6 +46,16 @@
 // exactly why the one-shot flag must be cleared on both commit and rollback:
 // startTransaction / commitTransaction / rollbackTransaction are each called
 // once per OUTERMOST transaction, so a single bool tracks that reliably.
+//
+// That same fact is what makes transactions_opened() meaningful, and it is
+// NOT the depth counting ruled out above: because a nested Wt::Dbo
+// Transaction never reaches this class, the counter counts OUTERMOST
+// transactions and nothing else. Which is precisely the question a test
+// wants to ask of a method that must write several rows as one fact -- did
+// this call open one transaction, or two? Two means a window in which the
+// first half is durable and the second has not happened, and for a write
+// with no undo (task_db::remove_attachment: a row deleted and a file
+// unlinked, permanently) that window is the whole correctness argument.
 namespace db
 {
 	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
@@ -56,6 +66,7 @@ namespace db
 		void startTransaction() override
 		{
 			m_in_transaction = true;
+			++m_transactions_opened;
 			if(m_next_is_immediate)
 			{
 				m_next_is_immediate  = false;
@@ -105,9 +116,16 @@ namespace db
 		bool pending_immediate_request() const { return m_next_is_immediate; }
 		bool last_transaction_was_immediate() const { return m_last_was_immediate; }
 
+		// How many OUTERMOST transactions this connection has ever opened.
+		// Monotonic and never reset: a test takes the delta across the one
+		// call it is interrogating. See the header comment for why a nested
+		// transaction cannot inflate this.
+		long long transactions_opened() const { return m_transactions_opened; }
+
 	private:
 		bool m_next_is_immediate{false};
 		bool m_last_was_immediate{false};
 		bool m_in_transaction{false};
+		long long m_transactions_opened{0};
 	};
 } // namespace db

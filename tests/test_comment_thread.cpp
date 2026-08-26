@@ -1199,6 +1199,58 @@ TEST_CASE("a REFUSED removal leaves no event behind either", "[task_db][attachme
 	}
 }
 
+TEST_CASE("a whitespace-only reason is no reason at all", "[task_db][attachment_removal]")
+{
+	// is_blank, not empty. "   " is a reason nobody gave, and a reason row
+	// holding spaces renders as "Reason:" followed by nothing -- the same
+	// "removed for no stated reason" claim the empty-string case exists to
+	// avoid. The check lives in the store because remove_attachment is what
+	// decides whether the row exists at all.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "   \t  ", false, f.media.path()));
+
+	for(const auto& c: f.db.events_for(f.task_a).back().changes)
+	{
+		CHECK(c.field_name != "reason");
+	}
+}
+
+TEST_CASE("a removal is ONE transaction, so the row and its event are one fact",
+          "[task_db][attachment_removal]")
+{
+	// The atomicity gate. Everything else in this file is blind to WHERE
+	// the commit falls: move the event write from just before t.commit() to
+	// just after it, into a transaction of its own, and every other case
+	// here still passes -- the removal happens, the event is there, the
+	// file is gone. What changes is that they stop being one fact. In that
+	// window the row is durably deleted and the only surviving record of
+	// what was taken down has not been written, and there is no soft delete
+	// to recover it from: this is the one path in the feature that destroys
+	// a student's photograph permanently.
+	//
+	// transactions_opened() counts OUTERMOST transactions only -- a nested
+	// Wt::Dbo::Transaction never reaches the connection at all, which is
+	// exactly what makes the count meaningful here (see
+	// db/immediate_sqlite3.hpp). One call, one transaction. Two means the
+	// window is open.
+	removal_fixture f;
+
+	const auto id = f.attach_with_file(f.task_a, "photo.jpg");
+
+	const auto before = f.db.transactions_opened();
+	REQUIRE(f.db.remove_attachment(id, f.coach_id, "Parent asked us to remove it", false,
+	                               f.media.path()));
+	CHECK(f.db.transactions_opened() - before == 1);
+
+	// And the two things that transaction was for both actually happened --
+	// without this, a method that opened one transaction and wrote nothing
+	// in it would pass the count above.
+	CHECK(f.db.all_attachments().empty());
+	CHECK(f.db.events_for(f.task_a).back().event_type == "attachment_removed");
+}
+
 TEST_CASE("comment_thread's rollback path still works", "[task_db][attachment_removal]")
 {
 	// delete_attachment stays exactly as it was -- two mid-upload rollback

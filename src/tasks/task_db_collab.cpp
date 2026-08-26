@@ -517,6 +517,24 @@ namespace tasks
 		const std::string display_name = row->display_name;
 		const long long   task_id      = row->task_id;
 
+		// Whether there is still a task to write a timeline entry ON.
+		// task_is_archived_locked answers false for a task that does not
+		// exist -- deliberately, per its own comment: a missing task must
+		// not become a frozen one -- so the guard above lets an ORPHANED
+		// attachment through, and it should. That is the same judgement
+		// all_attachments() already makes when it lists such a row with an
+		// empty title rather than hiding it: an attachment whose task has
+		// gone is precisely the photograph a takedown request has the
+		// hardest time finding, and refusing here would make it the one
+		// file on the board that can never be taken down. What must NOT
+		// happen is the event: an attachment_removed row against a task_id
+		// with no task is a timeline entry nothing renders and no one can
+		// read. Unreachable today -- add_attachment refuses a task that
+		// does not exist, and tasks are archived rather than deleted -- so
+		// this is consistency with all_attachments()'s reasoning, not a
+		// live defect being fixed.
+		const auto task = m_dbo.find<task_record>().where("id = ?").bind(task_id).resultValue();
+
 		row.remove();
 
 		// Inside the SAME transaction as the removal, before the commit --
@@ -524,16 +542,26 @@ namespace tasks
 		// timeline claiming a takedown that did not happen (or a takedown
 		// with nothing on the timeline) is not correctable afterwards:
 		// there is no soft delete here to undo.
-		std::vector<field_change_entry> changes;
-		changes.push_back(field_change_entry{"attachment", display_name, ""});
-		if(!reason.empty())
+		if(task)
 		{
-			// Only when there is one. An empty reason row would render as
-			// "removed for no stated reason", which is a different claim
-			// from saying nothing at all.
-			changes.push_back(field_change_entry{"reason", "", reason});
+			std::vector<field_change_entry> changes;
+			changes.push_back(field_change_entry{"attachment", display_name, ""});
+			// is_blank, not empty: a reason of "   " is a reason nobody
+			// gave. Either way the row is simply not written -- an empty
+			// reason row would render as "removed for no stated reason",
+			// which is a different claim from saying nothing at all. The
+			// check belongs HERE and not in the caller because this method
+			// is what decides whether the row exists at all, and task_db.hpp
+			// states that as its contract; left to the caller, the contract
+			// would be enforceable nowhere. The same is_blank the comment
+			// bodies above use, for the same reason.
+			if(!is_blank(reason))
+			{
+				changes.push_back(field_change_entry{"reason", "", reason});
+			}
+			record_changes_locked(record_event_locked(task_id, actor_id, "attachment_removed"),
+			                      changes);
 		}
-		record_changes_locked(record_event_locked(task_id, actor_id, "attachment_removed"), changes);
 
 		t.commit();
 

@@ -360,9 +360,12 @@ namespace tasks
 		// task's timeline is the only surviving record that the file ever
 		// existed: an "attachment_removed" event carrying the display_name
 		// in a field-change row, and the `reason` alongside it when one is
-		// given. An empty reason writes NO reason row -- an empty one would
-		// read as "removed for no stated reason," which is a different
-		// claim from saying nothing. Both are written inside the same
+		// given. A BLANK reason -- empty, or whitespace only -- writes NO
+		// reason row, on the same is_blank test the comment bodies use: an
+		// empty one would read as "removed for no stated reason," which is
+		// a different claim from saying nothing. This is the method's own
+		// contract rather than the caller's job, since this is what decides
+		// whether the row exists at all. Both are written inside the same
 		// transaction as the row removal, so the removal and the record of
 		// it are one fact.
 		//
@@ -492,6 +495,17 @@ namespace tasks
 		// is the entire correctness argument for the version guard.
 		bool in_transaction() const;
 		bool last_transaction_was_immediate() const;
+
+		// How many OUTERMOST transactions this task_db's connection has
+		// opened, ever. Monotonic; a test takes the delta across the one
+		// call it is interrogating. For asserting that a method which must
+		// write several rows as ONE fact really opens one transaction and
+		// not two -- see remove_attachment, where the second transaction
+		// would be a window in which a student's photograph is already gone
+		// and the record of why it went has not been written. Nested
+		// Wt::Dbo transactions never reach the connection, so this cannot
+		// be inflated by them; db/immediate_sqlite3.hpp has the detail.
+		long long transactions_opened() const;
 
 		// Opens a transaction on this task_db's own session. For a caller
 		// that must compose several task_db calls atomically — and for the

@@ -230,6 +230,8 @@ namespace tasks
 		return m_conn->last_transaction_was_immediate();
 	}
 
+	long long task_db::transactions_opened() const { return m_conn->transactions_opened(); }
+
 	std::unique_ptr<Wt::Dbo::Transaction> task_db::transaction_scope::open_on(task_db& db)
 	{
 		// Scopes do not nest, and this is checked before any Wt::Dbo::Transaction
