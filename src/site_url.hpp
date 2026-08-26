@@ -179,6 +179,16 @@ namespace site_url
 			// with nothing to say at all — the feature shipping silent on the
 			// failure it exists to report. What must be non-empty is the part
 			// BEFORE the port, and a host never contains a space.
+			//
+			// An IPv6 literal survives this without a false warning, but by
+			// luck rather than by handling: "[::1]:9000" splits at the FIRST
+			// colon, so `host` becomes "[" — nonsense, non-empty, and
+			// therefore quiet. That is the right outcome for a valid address
+			// and the wrong mechanism, so it will not catch a malformed one
+			// like "https://[]:9000". Deliberate: this is a heuristic whose
+			// job is to name obvious typos loudly, not to validate a URL, and
+			// a bracket-aware split would be more code arguing about a case
+			// no volunteer-run deployment has ever typed.
 			const auto port_at = authority.find(':');
 			const auto host    = port_at == std::string_view::npos ? authority : authority.substr(0, port_at);
 
