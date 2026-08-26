@@ -71,15 +71,25 @@ catch_discover_tests(test_nav_model)
 # defaulted-nullptr case (every other construction site in the tree) still
 # renders exactly what it rendered before that parameter existed.
 #
-# BUILD_VERSION is defined here the same way the top-level CMakeLists.txt
-# defines it for the `northtown` target itself: site_shell.cpp's own
-# require("/js/nav.js?v=" BUILD_VERSION) call needs the macro at compile
-# time, and no test target links it today, so nothing else in this file
-# already supplies it.
+# BUILD_VERSION comes from the GENERATED HEADER and from nothing else. The
+# top-level CMakeLists.txt does not define it as a compile definition for
+# `northtown` either — it writes build/generated/build_version.hpp and puts
+# that directory on the include path with a directory-scoped
+# include_directories(), which tests/ inherits. site_shell.cpp and
+# test_site_shell.cpp each include the header directly.
+#
+# This target used to add `-DBUILD_VERSION="test"` on top of that, described
+# by a comment claiming it matched what the top-level did. It did not, and it
+# was not harmless: the header redefines the macro (a real
+# "'BUILD_VERSION' redefined" warning on every build of this target), and the
+# header wins because it is included after the command line. So the stamp
+# assertion below — 16 lowercase hex characters — was passing on the REAL
+# stamp while the build claimed to supply "test", which is 4 characters and
+# would have failed it. Remove the -D and the same test passes on the same
+# value, with nothing shadowed.
 add_executable(test_site_shell test_site_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp)
 target_include_directories(test_site_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_compile_definitions(test_site_shell PRIVATE BUILD_VERSION="test")
 target_link_libraries(test_site_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
 catch_discover_tests(test_site_shell)
 
@@ -478,12 +488,6 @@ add_executable(test_revision_db test_revision_db.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   # The screen now reconciles <media_dir>/tasks/ against the task_attachment
   # table and reports what disagrees. attachment_orphans.cpp asks the SERVING
   # route (attachment_resource::parse_attachment_kind / stored_name_for) what
