@@ -1,11 +1,13 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
 
 import {
   a11yAdminClaimLinkFile,
   a11yAdminCredentials,
   a11yCoachCredentials,
   a11yCoachStateFile,
+  mediaDir,
 } from '../playwright.config';
 import { scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
@@ -44,6 +46,12 @@ import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-he
 // the route sweep, because that is precisely the reasoning that failed five
 // times.
 //
+// A state that cannot be reached by driving the UI at all — the orphan report
+// below, which exists precisely because nothing in the application creates an
+// orphan — may plant a fixture on the server in reach(), and must then undo it
+// in cleanup(). Every spec file in this suite shares ONE server, so a fixture
+// left planted is a change to what every other file sees.
+//
 // Every click goes through clickSettled. Wt rebuilds the DOM in pieces at
 // moments the test does not control and a click issued into a half-applied
 // rebuild is lost rather than rejected — see wt-helpers.ts's header — and this
@@ -77,6 +85,24 @@ interface PageState {
    * pinning, and a scan alone cannot tell "correct" from "absent".
    */
   present: string[];
+  /**
+   * Undo whatever reach() had to put on the SERVER to produce this state —
+   * files written into the fixture media tree, and nothing else. Runs in a
+   * finally, so a failed scan still cleans up. Optional: almost every state
+   * here is reached by clicking, which leaves nothing behind.
+   */
+  cleanup?: () => void;
+}
+
+// The stray files the orphan state below plants under <mediaDir>/tasks/, and
+// the shape each one is planted for. Named at module scope so cleanup() can
+// remove exactly these and nothing else — never the directory, which holds the
+// real attachments other spec files upload from other workers.
+const ORPHAN_SERVED = '999000001.jpeg';
+const ORPHAN_UNRECOGNISED = 'a11y-half-an-upload.tmp';
+
+function orphanPath(name: string): string {
+  return path.join(mediaDir, 'tasks', name);
 }
 
 const states: PageState[] = [
@@ -228,6 +254,48 @@ const states: PageState[] = [
       'button[id^="comment-save-"]',
       'button[id^="comment-cancel-"]',
     ],
+  },
+  {
+    // /admin/media/tasks with its ORPHAN REPORT in its noisy state.
+    //
+    // Same shape as the five recorded blind spots: the route is already in
+    // admin.spec.ts's sweep, but only ever with disk and database in
+    // agreement, which renders ONE quiet sentence. The state that matters
+    // renders a warning paragraph, up to three <h3> sections and a <ul> under
+    // each — none of which any scan in this suite had ever seen. Heading order
+    // is the specific risk: those <h3>s sit under this section's own <h2> and
+    // ABOVE the attachment rows' <h3>s under a second <h2>, and
+    // attachment_review.cpp's own comments record that axe has caught a
+    // skipped level on this very screen before.
+    //
+    // Reached by writing files rather than by clicking, because there is no
+    // control anywhere in the application that creates an orphan — which is
+    // the point of the feature. A hand edit to the folder is exactly what
+    // docs/known-issues.md describes an operator having done.
+    name: 'the task attachment review with orphan files reported',
+    session: 'coach',
+    reach: async (page) => {
+      mkdirSync(path.join(mediaDir, 'tasks'), { recursive: true });
+      // A name the serving route WOULD hand out, with no row behind it: the
+      // severe direction. The id is far above anything this suite creates, so
+      // it cannot collide with a real attachment from another worker.
+      writeFileSync(orphanPath(ORPHAN_SERVED), 'not-really-a-jpeg');
+      // And a name nothing here writes at all, for the third section.
+      writeFileSync(orphanPath(ORPHAN_UNRECOGNISED), 'partial');
+
+      await gotoSettled(page, '/admin/media/tasks');
+    },
+    present: [
+      '#attachment-orphans-summary',
+      '#attachment-orphans-files li',
+      '#attachment-orphans-unrecognised li',
+    ],
+    cleanup: () => {
+      // The two planted files ONLY, never the directory: other workers upload
+      // real attachments into it, and this suite shares one server.
+      rmSync(orphanPath(ORPHAN_SERVED), { force: true });
+      rmSync(orphanPath(ORPHAN_UNRECOGNISED), { force: true });
+    },
   },
   {
     // The notification badge's dropdown, open and POPULATED.
@@ -413,33 +481,43 @@ test.describe('accessibility, by page state', () => {
     test(`${state.name} has no accessibility violations`, async ({ browser }) => {
       const { context, page } = await openFor(browser, state.session);
 
-      await state.reach(page);
-
-      // toBeVisible(), NOT .not.toHaveCount(0) — and the difference is the
-      // whole point of this loop rather than a nicety. The notification
-      // panel's rows exist inside the CLOSED panel too: they are built in the
-      // constructor and merely hidden, so an existence check would pass over a
-      // display:none subtree, which is precisely the failure these assertions
-      // exist to prevent. That state is saved today by its own reach()
-      // asserting the panel visible, but a future entry copied from this
-      // pattern would get no protection at all.
-      //
-      // Consequence for anyone adding a state: `present[]` must name elements
-      // that are genuinely on screen in it. A control that is deliberately
-      // present-but-hidden belongs in reach()'s own assertions, not here.
-      for (const selector of state.present) {
-        await expect(
-          page.locator(selector).first(),
-          `${state.name}: ${selector} is not visible, so scanning it proves nothing`,
-        ).toBeVisible();
+      try {
+        await runState(state, page);
+      } finally {
+        // Server-side fixtures come back out even when the scan failed: this
+        // suite shares one server across parallel workers, and a state left
+        // planted changes what every OTHER spec sees on that screen.
+        state.cleanup?.();
+        await context.close();
       }
-
-      await scanPage(page, state.name);
-
-      await context.close();
     });
   }
 });
+
+async function runState(state: PageState, page: Page) {
+  await state.reach(page);
+
+  // toBeVisible(), NOT .not.toHaveCount(0) — and the difference is the
+  // whole point of this loop rather than a nicety. The notification
+  // panel's rows exist inside the CLOSED panel too: they are built in the
+  // constructor and merely hidden, so an existence check would pass over a
+  // display:none subtree, which is precisely the failure these assertions
+  // exist to prevent. That state is saved today by its own reach()
+  // asserting the panel visible, but a future entry copied from this
+  // pattern would get no protection at all.
+  //
+  // Consequence for anyone adding a state: `present[]` must name elements
+  // that are genuinely on screen in it. A control that is deliberately
+  // present-but-hidden belongs in reach()'s own assertions, not here.
+  for (const selector of state.present) {
+    await expect(
+      page.locator(selector).first(),
+      `${state.name}: ${selector} is not visible, so scanning it proves nothing`,
+    ).toBeVisible();
+  }
+
+  await scanPage(page, state.name);
+}
 
 async function openFor(browser: Browser, session: Session) {
   const context = await browser.newContext(

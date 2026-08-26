@@ -27,6 +27,12 @@ const WT_CONFIG = path.join(PROJECT_ROOT, 'wt_config.template.xml');
 // The real media store is gitignored and may be absent on CI, so the suite
 // provisions its own fixture media directory in global-setup.
 const MEDIA_DIR = path.join(__dirname, '.media');
+// Exported for a11y-states.spec.ts, which puts a stray file into
+// <MEDIA_DIR>/tasks/ to reach /admin/media/tasks's orphan report in its noisy
+// state. Nothing else writes into this tree from a spec: the fixture media is
+// built by global-setup and served read-only as far as every other file is
+// concerned.
+export const mediaDir = MEDIA_DIR;
 // global-setup writes a copy of content/ with /contact published, so the
 // contact specs actually run. What ships is unchanged: /contact stays
 // published:false in the committed fixtures.

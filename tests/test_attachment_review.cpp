@@ -739,3 +739,200 @@ TEST_CASE("a coach removed in the database is signed out, not refused", "[attach
 	CHECK_FALSE(f.fixture.session.logged_in);
 	CHECK(f.fixture.session.capabilities == 0);
 }
+
+// ── The orphan report ────────────────────────────────────────────────────
+//
+// docs/known-issues.md's "Nothing scans media/tasks/ for orphans", closed on
+// the screen a coach doing a takedown is already looking at. Detection only:
+// there is deliberately no control here that removes an orphan, and the cases
+// below pin that absence as hard as they pin the detection, because the
+// media::scan precedent (which DOES prune rows on a clean scan) invites
+// exactly the opposite instinct. See tasks/attachment_orphans.hpp.
+
+TEST_CASE("a store in agreement says so in one quiet line", "[attachment_review]")
+{
+	// The ordinary state, and it must read as ordinary. A screen that shouts
+	// about agreement teaches a coach to skip the section on the day it says
+	// something else.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	f.attach_with_file("intake.jpg");
+
+	auto widget = f.open();
+
+	CHECK(text_of(*widget, "attachment-orphans-clean").find("in agreement") != std::string::npos);
+	CHECK(text_of(*widget, "attachment-orphans-summary").empty());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attachment-orphans-files") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attachment-orphans-rows") == nullptr);
+}
+
+TEST_CASE("a board with no attachments and no folder is in agreement, not broken", "[attachment_review]")
+{
+	// media/tasks/ is created by the first upload rather than provisioned
+	// (CLAUDE.md), so its absence is the normal state of a deployment that has
+	// never used attachments -- not a fault to report.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	REQUIRE_FALSE(std::filesystem::exists(f.fixture.media_root / "tasks"));
+
+	auto widget = f.open();
+
+	CHECK(text_of(*widget, "attachment-orphans-clean").find("in agreement") != std::string::npos);
+	CHECK(text_of(*widget, "attachment-orphans-summary").empty());
+}
+
+TEST_CASE("a file with no row is named on screen, with its full path", "[attachment_review]")
+{
+	// The severe direction: attachment_resource resolves this straight off
+	// disk without reading a row, so it is live to every board member with
+	// nothing in the database recording that it exists.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	f.attach_with_file("intake.jpg");
+	std::filesystem::create_directories(f.fixture.media_root / "tasks");
+	const auto stray = f.fixture.media_root / "tasks" / "999.jpeg";
+	{
+		std::ofstream out{stray, std::ios::binary};
+		out << "fake-bytes";
+	}
+
+	auto widget = f.open();
+
+	CHECK(text_of(*widget, "attachment-orphans-clean").empty());
+	CHECK(text_of(*widget, "attachment-orphans-summary").find("1 thing does not match up") != std::string::npos);
+
+	const auto page = render(*widget);
+	// The full path, because settling this is a job done by hand on the
+	// server -- the same reason the failed-takedown message carries one.
+	CHECK(page.find(stray.string()) != std::string::npos);
+	// ABOVE the list, not below it. A file whose row is gone is still being
+	// served to the whole board, and a coach who came here to take something
+	// down has to meet that before scrolling past every healthy row. Pinned
+	// rather than left to the comment: moving the call below the list keeps
+	// every other assertion in this file green.
+	CHECK(page.find("Files on disk") < page.find("Attachments</h2>"));
+	CHECK(page.find("still being served") != std::string::npos);
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "attachment-orphans-files") != nullptr);
+
+	// Looking did not delete it. This is the whole position of the feature.
+	CHECK(std::filesystem::exists(stray));
+}
+
+TEST_CASE("a row whose file is gone is named on screen, and the row survives", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	// attach() writes the row and no file, which is exactly the half a hand
+	// edit (or a restore) leaves behind.
+	const auto id = f.attach("lost.jpg", "");
+	std::filesystem::create_directories(f.fixture.media_root / "tasks");
+
+	auto widget = f.open();
+
+	CHECK(text_of(*widget, "attachment-orphans-summary").find("1 thing does not match up") != std::string::npos);
+	const auto page = render(*widget);
+	CHECK(page.find("attachment " + std::to_string(id)) != std::string::npos);
+	CHECK(page.find(f.stored_file(id).string()) != std::string::npos);
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "attachment-orphans-rows") != nullptr);
+
+	// Reported, never pruned. media::scan removes rows the manifest no longer
+	// names because the manifest is ITS source of truth; here the row is the
+	// source of truth and the file is derived, so the same move would be
+	// backwards -- and a database restored from a backup would lose rows for
+	// files that had simply not been restored yet.
+	CHECK(f.fixture.tasks_store.all_attachments().size() == 1);
+}
+
+TEST_CASE("a file under a name nothing here writes is reported rather than skipped", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	f.attach_with_file("intake.jpg");
+	const auto stray = f.fixture.media_root / "tasks" / "half-an-upload.tmp";
+	{
+		std::ofstream out{stray, std::ios::binary};
+		out << "partial";
+	}
+
+	auto widget = f.open();
+
+	const auto page = render(*widget);
+	CHECK(page.find("half-an-upload.tmp") != std::string::npos);
+	CHECK(page.find("nothing on this site can") != std::string::npos);
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "attachment-orphans-unrecognised") != nullptr);
+	CHECK(std::filesystem::exists(stray));
+}
+
+TEST_CASE("the orphan report offers no way to delete anything, and says so", "[attachment_review]")
+{
+	// The absence of a control is the design, not an unfinished edge, so it is
+	// pinned: a coach shown a list of problems will reasonably look for a
+	// button beside it, and its absence has to be an answer rather than a gap.
+	// If a cleanup control is ever added it will be a deliberate decision with
+	// its own confirm step -- and this case failing is what will say so.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     stray = f.fixture.media_root / "tasks";
+	std::filesystem::create_directories(stray);
+	{
+		std::ofstream out{stray / "999.jpeg", std::ios::binary};
+		out << "fake-bytes";
+	}
+
+	auto widget = f.open();
+
+	const auto page = render(*widget);
+	CHECK(page.find("Nothing here is cleaned up automatically") != std::string::npos);
+	CHECK(page.find("no control that will do") != std::string::npos);
+	// The board is empty, so the ONLY buttons a takedown-capable coach could
+	// see on this screen are the per-attachment Remove controls -- of which
+	// there are none. Any button at all here would be a new one, beside the
+	// orphan list.
+	CHECK(count_occurrences(page, "<button") == 0);
+	CHECK(std::filesystem::exists(stray / "999.jpeg"));
+}
+
+TEST_CASE("a takedown whose unlink fails leaves an orphan the same screen then names",
+          "[attachment_review]")
+{
+	// The end-to-end shape of the worst of the three orphans
+	// docs/known-issues.md records, now closing on itself. The row is
+	// committed, the unlink fails, and remove_now() ends in build() -- so the
+	// file it could not delete is listed by name on the very press that
+	// reported the failure, which is the one moment the row that used to name
+	// it has just gone.
+	require_not_root();
+
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	review_fixture f;
+	const auto     id = f.attach_with_file("ada-at-competition.jpg");
+
+	auto widget = f.open();
+	click(*widget, "attachment-remove-" + std::to_string(id));
+
+	// r-x: the directory can still be LISTED (so the orphan scan runs) but not
+	// written (so the unlink fails). That is the state a uid mismatch on a
+	// bind mount, or a read-only remount, actually produces.
+	const locked_tasks_dir locked{f.fixture.media_root / "tasks"};
+	click(*widget, "attachment-remove-confirm-" + std::to_string(id));
+
+	CHECK(text_of(*widget, "attachment-review-summary").find("takedown is NOT complete") != std::string::npos);
+	// And the file is now in the orphan report, by name, on this same render.
+	CHECK(text_of(*widget, "attachment-orphans-summary").find("does not match up") != std::string::npos);
+	CHECK(render(*widget).find(f.stored_file(id).string()) != std::string::npos);
+	CHECK(std::filesystem::exists(f.stored_file(id)));
+}

@@ -18,6 +18,7 @@
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "paths.hpp"
+#include "tasks/attachment_orphans.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task.hpp"
 #include "tasks/task_db.hpp"
@@ -72,6 +73,7 @@ namespace admin
 
 		private:
 			void build();
+			void build_orphan_report();
 			void build_row(const tasks::attachment_review_entry& entry, bool can_take_down);
 			void build_confirm(Wt::WContainerWidget* row, const tasks::attachment_review_entry& entry);
 			void remove_now(long long id);
@@ -206,6 +208,28 @@ namespace admin
 			              "photographs are. Removing a file deletes it from the server, so Remove asks to be "
 			              "confirmed before it acts.");
 
+			// BEFORE the list, and before the empty-state return below.
+			//
+			// Before the list because the severe orphan — a file whose row is
+			// gone — is still being served to the whole board with nothing in
+			// the database naming it, and a coach who came here to take
+			// something down needs to see that above the rows rather than
+			// under them.
+			//
+			// Before the empty-state return because "no rows at all" is
+			// precisely a state that can hide files: a store whose rows were
+			// dropped by a hand edit lists nothing and would otherwise render
+			// "there is nothing to review" over a directory full of
+			// photographs.
+			//
+			// Re-run on EVERY rebuild rather than once at construction, which
+			// is deliberate and cheap (one directory listing and one query on
+			// a board of a few hundred files). A takedown whose unlink failed
+			// leaves exactly this kind of orphan, and remove_now() ends in
+			// build() — so the file it could not delete appears here
+			// immediately, named, on the same press that reported the failure.
+			build_orphan_report();
+
 			add_heading(m_host, "h2", "Attachments");
 
 			const auto entries = m_db.all_attachments();
@@ -223,6 +247,158 @@ namespace admin
 			for(const auto& entry: entries)
 			{
 				build_row(entry, permissions.take_down_attachments);
+			}
+		}
+
+		// The disk half of this screen: what is under <media_dir>/tasks/ that
+		// no row names, and what rows name that is not there.
+		//
+		// REPORTING ONLY. There is no control here that removes anything, and
+		// that absence is the design rather than an unfinished edge —
+		// tasks/attachment_orphans.hpp carries the full reasoning. In short:
+		// media::scan prunes rows on a clean scan because the manifest FILE is
+		// its source of truth, and copying that instinct here would run
+		// backwards. The database is authoritative for attachments, media/ is
+		// not in git and has no other copy, and a database restored from a
+		// backup legitimately names files its rows have not caught up with —
+		// so an automatic delete would turn a restore into permanent loss of
+		// student photographs at exactly the moment somebody reached for this
+		// screen. A cleanup control, if the team ever wants one, is its own
+		// decision with its own confirm step, on the model of the takedown
+		// below.
+		void attachment_review_screen::build_orphan_report()
+		{
+			const auto orphans = tasks::find_attachment_orphans(m_db, m_media_dir);
+
+			add_heading(m_host, "h2", "Files on disk");
+
+			if(orphans.listing_failed)
+			{
+				// Not "everything is fine" and not "everything is missing":
+				// the check could not run, and saying which is the difference
+				// between a coach investigating a permissions problem and a
+				// coach believing a store was wiped. The same distinction
+				// media::scan_result::reconciliation_skipped exists to make.
+				auto* const failed = add_paragraph(
+				  m_host,
+				  "The attachment folder could not be read, so nothing below has been checked against it — this "
+				  "is not a report that everything matches, and not a report that anything is missing. "
+				  + (orphans.errors.empty() ? std::string{} : orphans.errors.front()),
+				  "delete-warning");
+				failed->setId("attachment-orphans-failed");
+				return;
+			}
+
+			if(orphans.in_agreement())
+			{
+				// One quiet line. The ordinary state is agreement, and a
+				// screen that shouts about it teaches a coach to skip the
+				// section on the day it says something else.
+				auto* const clean = add_paragraph(
+				  m_host,
+				  orphans.directory_absent
+				    ? "No files have been stored on this server yet, and no attachment expects one: the two are in "
+				      "agreement. The folder is created by the first upload, so its absence is normal."
+				    : "Every file stored on this server is named by an attachment below, and every attachment "
+				      "below has its file: the two are in agreement. Checked just now.");
+				clean->setId("attachment-orphans-clean");
+				return;
+			}
+
+			const auto count = orphans.disagreement_count();
+			auto* const summary =
+			  add_paragraph(m_host,
+			                std::to_string(count) + (count == 1 ? " thing does not match up between this server's "
+			                                                      "attachment folder and the attachments below."
+			                                                    : " things do not match up between this server's "
+			                                                      "attachment folder and the attachments below."),
+			                "delete-warning");
+			summary->setId("attachment-orphans-summary");
+
+			// Said plainly, and said here rather than only in a comment: a
+			// coach reading a list of problems will reasonably expect a button
+			// beside it, and its absence must be an answer rather than a gap.
+			add_paragraph(m_host,
+			              "Nothing here is cleaned up automatically, and this screen has no control that will do "
+			              "it: deleting a file because no row names it would destroy the attachments of any "
+			              "database restored from a backup, and there is no second copy of this folder anywhere. "
+			              "Each line below has to be settled by hand, on the server, by someone who knows which "
+			              "of the two is right.");
+
+			if(!orphans.files_without_rows.empty())
+			{
+				add_heading(m_host, "h3", "Files no attachment names");
+
+				// The severe direction, and the sentence says why rather than
+				// leaving a coach to infer it: these bytes are live to every
+				// member of the task board right now, and nothing in the
+				// database records that they exist.
+				add_paragraph(m_host,
+				              "These are still being served to everyone on the task board, and no attachment "
+				              "record mentions them — which is what a takedown whose file deletion failed leaves "
+				              "behind. If one of these is a photograph somebody asked to have removed, it has "
+				              "not been removed.");
+
+				auto* const list = m_host->addNew<Wt::WContainerWidget>();
+				list->setHtmlTagName("ul");
+				list->setId("attachment-orphans-files");
+				for(const auto& file: orphans.files_without_rows)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					auto* const text = item->addNew<Wt::WText>();
+					// Plain text, as everywhere on this screen: a file name
+					// read off disk is not this code's own string.
+					set_plain_text(text, file.path.string() + " · " + human_size(file.byte_size));
+				}
+			}
+
+			if(!orphans.rows_without_files.empty())
+			{
+				add_heading(m_host, "h3", "Attachments whose file is gone");
+
+				add_paragraph(m_host,
+				              "These appear in the list below, but the file itself is not on this server: the "
+				              "thumbnail and the download link are both broken, and removing one of them here "
+				              "would report success having deleted nothing.");
+
+				auto* const list = m_host->addNew<Wt::WContainerWidget>();
+				list->setHtmlTagName("ul");
+				list->setId("attachment-orphans-rows");
+				for(const auto& row: orphans.rows_without_files)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					auto* const text = item->addNew<Wt::WText>();
+					// display_name is the uploader's own filename — the same
+					// person-typed text every other renderer on this screen
+					// sets plain first.
+					set_plain_text(text, row.display_name + " · attachment " + std::to_string(row.id) + " on task "
+					                       + std::to_string(row.task_id) + " · expected at "
+					                       + row.expected_path.string());
+				}
+			}
+
+			if(!orphans.unrecognised_files.empty())
+			{
+				add_heading(m_host, "h3", "Files nothing here recognises");
+
+				add_paragraph(m_host,
+				              "These are not named the way an attachment is stored, so nothing on this site can "
+				              "serve them — a part-finished upload, an editor's backup copy, or something put "
+				              "there by hand. They are listed because something nothing on this site wrote is in "
+				              "the folder, which is worth knowing even though it is not reachable.");
+
+				auto* const list = m_host->addNew<Wt::WContainerWidget>();
+				list->setHtmlTagName("ul");
+				list->setId("attachment-orphans-unrecognised");
+				for(const auto& name: orphans.unrecognised_files)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					auto* const text = item->addNew<Wt::WText>();
+					set_plain_text(text, name);
+				}
 			}
 		}
 

@@ -478,6 +478,20 @@ add_executable(test_revision_db test_revision_db.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
+  # The screen now reconciles <media_dir>/tasks/ against the task_attachment
+  # table and reports what disagrees. attachment_orphans.cpp asks the SERVING
+  # route (attachment_resource::parse_attachment_kind / stored_name_for) what
+  # names this store can hold rather than keeping a second copy of that rule,
+  # so the resource comes with it — an undefined reference at link time
+  # otherwise, not a missing feature.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   # ... and task_db itself, which attachment_review.cpp calls for
   # all_attachments/remove_attachment/settings. task_db_collab.cpp holds the
@@ -540,6 +554,12 @@ add_executable(test_history_view test_history_view.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -610,6 +630,12 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -705,6 +731,12 @@ add_executable(test_page_editor test_page_editor.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -782,6 +814,12 @@ add_executable(test_entity_editors test_entity_editors.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -847,6 +885,12 @@ add_executable(test_inbox_view test_inbox_view.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
@@ -916,6 +960,12 @@ add_executable(test_media_editor test_media_editor.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
@@ -976,6 +1026,12 @@ add_executable(test_people_editor test_people_editor.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
@@ -1041,6 +1097,12 @@ add_executable(test_attachment_review test_attachment_review.cpp
   # with it: the screen re-derives permissions::take_down_attachments at
   # write time through permissions_for.
   ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
+  # the task_attachment table, through attachment_orphans.cpp — which asks the
+  # serving route itself what names this store can hold. See the first target
+  # in this file that links the pair.
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
@@ -1135,6 +1197,30 @@ add_executable(test_task_db test_task_db.cpp
 target_include_directories(test_task_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_db)
+
+# test_attachment_orphans — reconciling <media_dir>/tasks/ against the
+# task_attachment table, in both directions, and deleting neither.
+#
+# attachment_resource.cpp is linked for parse_attachment_kind: the scanner asks
+# the SERVING route what counts as a name this store can hold, rather than
+# keeping a second copy of that rule. That drags in the auth/user_db chain
+# (handleRequest opens one per request to check the session cookie) exactly as
+# test_attachment_resource's own stanza records — an undefined reference at
+# link time otherwise, not a missing feature.
+add_executable(test_attachment_orphans test_attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_attachment_orphans PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_attachment_orphans PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_attachment_orphans)
 
 # test_task_comments — the thread, its audit, and the rule that comments
 # never touch task_record or bump the task's version.
