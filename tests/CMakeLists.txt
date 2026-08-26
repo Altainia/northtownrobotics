@@ -13,6 +13,143 @@ endif()
 include(CTest)
 include(Catch)
 
+# ---------------------------------------------------------------------------
+# Module source groups.
+#
+# Every test target below is a plain add_executable with an explicit source
+# list, because a unit test that links a module it does not use is a
+# dependency nobody chose. That is still true — these variables do not change
+# what any target links. What they change is that a module's file list is
+# written ONCE instead of being hand-copied into every target that needs it.
+#
+# The lists are not a taxonomy imposed on the targets; each one is a set of
+# files that the targets already linked together, all or none. Three real
+# bugs came out of maintaining them by hand: two sources listed twice in one
+# target, a `-DBUILD_VERSION="test"` that the generated header silently
+# shadowed, and one feature that grew the same seven-line block in eight
+# targets at once. See docs/known-issues.md, "Testing traps".
+#
+# RULES for editing these:
+#   * Add a file here only when EVERY target that uses the group needs it —
+#     a group is not a convenient bundle, it is a set that travels together.
+#     If one target needs a different subset, that target keeps a literal
+#     list. Several do; that is the intended outcome, not an oversight.
+#   * A target that needs a group plus one more file writes ${GROUP} and then
+#     the extra file. Do not grow the group to avoid the extra line.
+#
+# Targets whose source list is idiosyncratic stay literal on purpose:
+# test_password_rules (password_rules.cpp alone), test_mentions,
+# test_task_permissions, test_manifest_document, test_media_db, the four
+# mail/* unit tests that each link one or two mail files, and the qr/* unit
+# tests below the top of the encoder stack. Each links a strict subset of a
+# group, and pulling in the whole group to shorten the line would be exactly
+# the silent coupling this file is trying not to have.
+
+# The auth store. user_db.cpp is split across these three the way one class
+# is split across three files: password_rules.cpp holds the policy it
+# enforces, auth_migrations.cpp the schema it needs. Linking one alone is an
+# undefined reference. 28 targets.
+set(NTR_AUTH_SRC
+  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp)
+
+# The task store. tasks::task_db is one class split across task_db.cpp and
+# task_db_collab.cpp (the Part B half), and mentions.cpp is what the latter
+# calls — so all three or none. 28 targets. NOT the task screens: those are
+# per-target, since a screen test links its own screen and no others.
+set(NTR_TASK_DB_SRC
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp)
+
+# The tier-2 media store: the manifest, its scanner, and the database it
+# writes into. 15 targets. manifest_writer.cpp is deliberately NOT here — it
+# is the CMS write path and only the admin targets link it.
+set(NTR_MEDIA_SRC
+  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp)
+
+# The mail module. This is the seven-line block that grew in eight targets at
+# once: mail_service.cpp calls into every other file here, so a target that
+# holds a mail::service& needs all eight or it does not link. 11 targets.
+# reset_mail.cpp is NOT here — only three targets compose a reset message.
+set(NTR_MAIL_SRC
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+
+# The QR encoder stack. qr::svg_for calls into matrix, which calls encoder,
+# which calls galois — an undefined reference at link time without all four,
+# not a missing image. 4 targets. The qr/* unit tests each link a prefix of
+# this chain instead, and keep their literal lists.
+set(NTR_QR_SRC
+  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp)
+
+# Everything /admin routes into, plus the stores an admin::render_context
+# holds. This is one closed set, not a convenience bundle: admin_shell.cpp
+# dispatches into the dashboard, the inbox, the media screen, the people
+# screen, /admin/media/tasks, the four content editors and the history view,
+# so linking any one of them means linking all of them. The tail is what
+# those screens call in turn — attachment_review.cpp reaches
+# attachment_orphans.cpp, which asks attachment_resource.cpp what names the
+# store can hold; media_editor.cpp reaches upload_guard.cpp and
+# manifest_writer.cpp; dashboard_view.cpp reads the inbox count through
+# contact_db.cpp; render_context holds a tasks::task_db&.
+#
+# 9 targets. Exactly one of them, test_revision_db, links this and nothing
+# else. Seven more link ${NTR_ADMIN_SCREEN_SRC} below, and test_admin_shell
+# links that plus the public-site widgets its preview test renders.
+set(NTR_ADMIN_CORE_SRC
+  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${NTR_MEDIA_SRC}
+  ${NTR_AUTH_SRC}
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+
+# The admin core as the seven screen-level targets actually link it: plus the
+# mail module (render_context holds a mail::service&) and contact_guard.cpp
+# (the inbox's rate limiter). test_attachment_review, test_entity_editors,
+# test_history_view, test_inbox_view, test_media_editor, test_page_editor and
+# test_people_editor have identical source lists, and this is that list.
+# test_revision_db links ${NTR_ADMIN_CORE_SRC} without these; it stands up no
+# render_context.
+set(NTR_ADMIN_SCREEN_SRC
+  ${NTR_ADMIN_CORE_SRC}
+  ${NTR_MAIL_SRC}
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp)
+# ---------------------------------------------------------------------------
+
 # test_paths — header-only, no extra libs
 add_executable(test_paths test_paths.cpp)
 target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -50,9 +187,7 @@ catch_discover_tests(test_content_entities)
 
 # test_media_scanner — tier 2 store, manifest scanning, unresolved-key detection
 add_executable(test_media_scanner test_media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_media_scanner PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -115,9 +250,7 @@ endif()
 # test_asset_image — asset key resolution and placeholder behavior
 add_executable(test_asset_image test_asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_asset_image PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Wt::Test supplies WTestEnvironment, without which a widget cannot be
@@ -162,9 +295,7 @@ catch_discover_tests(test_media_db)
 add_executable(test_alumni_section test_alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -173,9 +304,7 @@ catch_discover_tests(test_alumni_section)
 # test_staff_section — tier 2 staff roster, published-only filtering, mailto links
 add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_staff_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_staff_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
@@ -249,9 +378,7 @@ catch_discover_tests(test_password_rules)
 # Threads::Threads is needed for the concurrent-demotion regression test,
 # which races two real connections against each other with std::thread.
 add_executable(test_user_db test_user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -264,39 +391,12 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  # Task 6: user_admin_widget.cpp now renders a QR beside the claim link
-  # through qr::svg_for, and svg.cpp calls into matrix/encoder/galois in turn
-  # — an undefined reference at link time without all four, not a missing
-  # image.
-  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp
-  # Task 12: members_section.cpp now calls into tasks::task_db for the
-  # per-account preference toggles — an undefined reference at link time
-  # without these, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_QR_SRC}
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: members_section now holds a mail::service&, and mail_service.cpp
-  # itself calls into every other mail/*.cpp file below — an undefined
-  # reference at link time without all of them, not a missing screen. Same
-  # full set test_mail_service links, plus contact_db.cpp: mail::service's
-  # own tick_now() reads the contact digest through contact_db, which none of
-  # this target's other sources construct.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp
+  ${NTR_MAIL_SRC}
   # Part C: build_reset_form() composes its message through
   # mail::compose_password_reset — an undefined reference at link time
   # without this, not a missing screen.
@@ -307,23 +407,15 @@ target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt
 catch_discover_tests(test_members_section)
 
 # test_user_admin_widget — attribute-presence facts (per-row aria-label) that
-# axe found only by rendering a real logged-in roster. Source and link lists
-# are test_members_section's, minus contact_guard.cpp: this widget has no
-# rate-limiter dependency of its own.
+# axe found only by rendering a real logged-in roster. Deliberately NOT
+# test_members_section's list: no contact_guard.cpp (this widget has no
+# rate-limiter dependency of its own) and no mail module, so it stays a
+# literal list rather than reusing a group it does not fit.
 add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  # Task 6: user_admin_widget.cpp now renders a QR beside the claim link
-  # through qr::svg_for, and svg.cpp calls into matrix/encoder/galois in turn
-  # — an undefined reference at link time without all four, not a missing
-  # image.
-  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_QR_SRC}
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_user_admin_widget PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_admin_widget PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -335,9 +427,7 @@ catch_discover_tests(test_user_admin_widget)
 add_executable(test_claim_page test_claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/claim_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_claim_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_claim_page PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
@@ -477,67 +567,7 @@ catch_discover_tests(test_content_export)
 # its own translation unit purely to shorten this list would put the write path
 # somewhere other than the screen that drives it, which is worse.
 add_executable(test_revision_db test_revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
-  # media screen and the people screen beneath it; linking one without
-  # the others is an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # The screen now reconciles <media_dir>/tasks/ against the task_attachment
-  # table and reports what disagrees. attachment_orphans.cpp asks the SERVING
-  # route (attachment_resource::parse_attachment_kind / stored_name_for) what
-  # names this store can hold rather than keeping a second copy of that rule,
-  # so the resource comes with it — an undefined reference at link time
-  # otherwise, not a missing feature.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  # ... and task_db itself, which attachment_review.cpp calls for
-  # all_attachments/remove_attachment/settings. task_db_collab.cpp holds the
-  # Part B half of that class (mentions.cpp is what IT calls) — the three are
-  # one class split across three files, so linking one alone is an undefined
-  # reference.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  # media_editor.cpp now calls into manifest_writer, which media_scanner.cpp
-  # and manifest_document.cpp alone do not provide — an undefined reference,
-  # not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  # dashboard_view.cpp now reads the inbox's unhandled count, so its object
-  # file references contact_db's member functions whether or not this file's
-  # tests exercise that path — an undefined reference at link time, not a
-  # missing screen.
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${NTR_ADMIN_CORE_SRC})
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_revision_db)
@@ -547,70 +577,7 @@ catch_discover_tests(test_revision_db)
 # test_revision_db.cpp; this file exists so the button is pinned to it. A
 # render-only test here would leave the connection deletable with ctest green.
 add_executable(test_history_view test_history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
-  # media screen and the people screen beneath it; linking one without
-  # the others is an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_history_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_history_view)
@@ -624,59 +591,7 @@ catch_discover_tests(test_history_view)
 # /admin/* paths answer and which become the site's 404 means standing all of
 # them up. Tasks 10-13 reuse the same fixture.
 add_executable(test_admin_shell test_admin_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
-  # media screen and the people screen beneath it; linking one without
-  # the others is an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  # render_admin_screen dispatches /admin/pages and /admin/pages/<slug> into
-  # the page editor, and /admin/history into the history view, so the shell no
-  # longer links without either.
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
+  ${NTR_ADMIN_SCREEN_SRC}
   # content_page.cpp and its section renderers, pulled in by Task 9's preview
   # test: a page is rendered through the same dispatcher the live site uses,
   # not a stub, so the h1/banner ordering check is real.
@@ -685,34 +600,13 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
-  # Task 6: user_admin_widget.cpp now renders a QR beside the claim link
-  # through qr::svg_for, and svg.cpp calls into matrix/encoder/galois in turn
-  # — an undefined reference at link time without all four, not a missing
-  # image.
-  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp
+  ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp
   # Part C: build_reset_form() composes its message through
   # mail::compose_password_reset — an undefined reference at link time
   # without this, not a missing screen.
@@ -724,72 +618,7 @@ catch_discover_tests(test_admin_shell)
 # test_page_editor — which fields render for which section type, and that
 # person-typed text survives WText's format-before-text ordering.
 add_executable(test_page_editor test_page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
-  # media screen and the people screen beneath it; linking one without
-  # the others is an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  # admin_shell.cpp routes /admin/history into the history view; linking one
-  # without the other is an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_page_editor)
@@ -800,367 +629,48 @@ catch_discover_tests(test_page_editor)
 # the site with no error anywhere, and an event's empty end time must survive a
 # round trip through a form as an empty end time.
 #
-# The same source and link lists as test_page_editor, plus the three editors:
-# admin_shell.cpp routes into all four, so linking one without the others is an
-# undefined reference rather than a missing screen.
+# ${NTR_ADMIN_SCREEN_SRC} already carries all four content editors:
+# admin_shell.cpp routes into all of them, so linking one without the others
+# is an undefined reference rather than a missing screen.
 add_executable(test_entity_editors test_entity_editors.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp routes /admin into the dashboard, the inbox, the
-  # media screen and the people screen beneath it; linking one without
-  # the others is an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_entity_editors)
 
 # test_inbox_view — the contact inbox, including its plain-text rendering rule.
-# Source and link lists copied from test_page_editor: admin_shell.cpp routes
-# into the dashboard and history view, so linking one without the others is an
-# undefined reference, not a missing screen.
 add_executable(test_inbox_view test_inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  # admin_shell.cpp now also routes /admin/media into the media screen
-  # and /admin/media/people into the people screen beneath it; linking
-  # one without the others is an undefined reference, not a missing
-  # screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_inbox_view)
 
-# test_media_editor — the assets and media items screen. Source and link
-# lists copied from test_inbox_view: admin_shell.cpp routes into the
-# dashboard and history view, so linking one without the others is an
-# undefined reference, not a missing screen. Threads::Threads is needed for
-# the concurrent-save race test, which races a background file-rewriter
-# against manifest_writer::save()'s own reload-then-write window — the only
-# way to make that refusal fire deterministically from outside.
+# test_media_editor — the assets and media items screen. Threads::Threads is
+# needed for the concurrent-save race test, which races a background
+# file-rewriter against manifest_writer::save()'s own reload-then-write
+# window — the only way to make that refusal fire deterministically from
+# outside.
 find_package(Threads REQUIRED)
 add_executable(test_media_editor test_media_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  # admin_shell.cpp now also routes /admin/media/people into the people
-  # screen beneath the media screen; linking one without the other is an
-  # undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_media_editor)
 
-# test_people_editor — the staff and alumni screen, and the takedown. Source
-# and link lists copied from test_media_editor: admin_shell.cpp routes into
-# the same screens either way, so linking one without the others is an
-# undefined reference, not a missing screen. Threads::Threads is unused here
-# but kept for parity with the list it was copied from.
+# test_people_editor — the staff and alumni screen, and the takedown.
+# Threads::Threads is unused here; it is on the link line only for parity with
+# the sibling admin targets, and this is now the only thing about this target
+# that is a copy of anything.
 add_executable(test_people_editor test_people_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_people_editor)
 
 # test_attachment_review — /admin/media/tasks: the board-wide list of every
-# attached file, and the takedown that unlinks one. Source and link lists
-# copied from test_people_editor for the reason that stanza gives — the
-# admin_shell this screen builds on routes into every other admin screen,
-# so linking one without the others is an undefined reference.
+# attached file, and the takedown that unlinks one.
 add_executable(test_attachment_review test_attachment_review.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
-  # /admin/media/tasks. admin_shell.cpp dispatches into it exactly as it
-  # does /admin/media/people, so linking admin_shell without this is an
-  # undefined reference, not a missing screen. tasks/permissions.cpp comes
-  # with it: the screen re-derives permissions::take_down_attachments at
-  # write time through permissions_for.
-  ${CMAKE_SOURCE_DIR}/src/admin/attachment_review.cpp
-  # attachment_review.cpp reports what disagrees between <media_dir>/tasks/ and
-  # the task_attachment table, through attachment_orphans.cpp — which asks the
-  # serving route itself what names this store can hold. See the first target
-  # in this file that links the pair.
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
-  # media_editor.cpp now calls into media::sniff/filename_for/strip_metadata
-  # for accept_upload, which media_scanner.cpp and manifest_document.cpp
-  # alone do not provide — an undefined reference, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/history_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/page_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/robot_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/sponsor_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/event_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  # render_context now holds a tasks::task_db&, and admin_test_fixture.hpp's
-  # database bundle constructs one — an undefined reference at link time
-  # without this, not a missing screen.
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_attachment_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_attachment_review)
@@ -1178,9 +688,7 @@ catch_discover_tests(test_manifest_document)
 # writer costs a privacy guarantee, not a bug.
 add_executable(test_manifest_writer test_manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_manifest_writer PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_manifest_writer PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
@@ -1200,9 +708,7 @@ catch_discover_tests(test_upload_guard)
 
 # test_task_db — the tasks schema, reads, and status parsing
 add_executable(test_task_db test_task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
@@ -1220,12 +726,8 @@ catch_discover_tests(test_task_db)
 add_executable(test_attachment_orphans test_attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_TASK_DB_SRC}
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_attachment_orphans PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_orphans PRIVATE
@@ -1235,9 +737,7 @@ catch_discover_tests(test_attachment_orphans)
 # test_task_comments — the thread, its audit, and the rule that comments
 # never touch task_record or bump the task's version.
 add_executable(test_task_comments test_task_comments.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_comments PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_comments PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
@@ -1247,9 +747,7 @@ catch_discover_tests(test_task_comments)
 # explicitly unwatched), auto-watch on create and assignment, and the
 # per-member preferences that gate it.
 add_executable(test_task_watch test_task_watch.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_watch PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_watch PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
@@ -1259,9 +757,7 @@ catch_discover_tests(test_task_watch)
 # task_event and task_comment against a per-task read watermark, with no
 # notification table of its own.
 add_executable(test_task_notifications test_task_notifications.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_notifications PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_notifications PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
@@ -1273,12 +769,8 @@ catch_discover_tests(test_task_notifications)
 # are reachable by a test: main.cpp is linked into no test binary.
 add_executable(test_task_digest_source test_task_digest_source.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/digest_source.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_TASK_DB_SRC}
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_digest_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_digest_source PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
@@ -1287,9 +779,7 @@ catch_discover_tests(test_task_digest_source)
 # test_task_migration — the Part A -> Part B upgrade path. Production's
 # northtown.db takes this path and no other; a fresh file never does.
 add_executable(test_task_migration test_task_migration.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_migration PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
@@ -1321,9 +811,7 @@ catch_discover_tests(test_mentions)
 # as test_user_db.cpp's and test_revision_db.cpp's concurrent-write races do.
 find_package(Threads REQUIRED)
 add_executable(test_task_concurrency test_task_concurrency.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_concurrency PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_concurrency PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 Threads::Threads)
@@ -1338,12 +826,8 @@ catch_discover_tests(test_tasks_routing)
 # test_task_people — task types, assignees, and the cross-sub-project purge
 # that keeps a removed account's assignments from outliving the account.
 add_executable(test_task_people test_task_people.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_TASK_DB_SRC}
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_people PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_people PRIVATE
@@ -1355,9 +839,7 @@ catch_discover_tests(test_task_people)
 # one failure axe cannot see.
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
@@ -1379,9 +861,7 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   # Task 15: comment_thread.cpp now calls tasks::accept_attachment for its
   # own upload form, which media::sniff/strip_metadata (upload_guard.cpp)
@@ -1391,9 +871,7 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_editor PRIVATE
@@ -1408,9 +886,7 @@ catch_discover_tests(test_task_editor)
 # exercised rather than resolving through nothing.
 add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   # Task 15: the attachment upload form calls tasks::accept_attachment
   # (attachment_guard.cpp), which is built on media::sniff/strip_metadata
@@ -1420,9 +896,7 @@ add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_comment_thread PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_comment_thread PRIVATE
@@ -1446,14 +920,10 @@ catch_discover_tests(test_comment_thread)
 # display name" in test_settings_view.cpp.
 add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_settings_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_settings_view PRIVATE
@@ -1472,9 +942,7 @@ catch_discover_tests(test_settings_view)
 # controls, and the executable will not link without it.
 add_executable(test_timeline_view test_timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
@@ -1494,13 +962,9 @@ catch_discover_tests(test_timeline_view)
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_notifications_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_notifications_view PRIVATE
@@ -1514,18 +978,14 @@ catch_discover_tests(test_notifications_view)
 # -first cap, the zero-unread wording, and the session_wants_notification_
 # badge guard northtown_app calls before ever constructing this widget.
 #
-# Same source and link list as test_notifications_view above: auth/user_db.cpp
-# and auth/password_rules.cpp (plus OpenSSL::Crypto) so find_user_by_id and
-# the "a removed member" fallback are exercised through a REAL user_db.
+# Same source and link list as test_notifications_view above, its own screen
+# aside: ${NTR_AUTH_SRC} (plus OpenSSL::Crypto) so find_user_by_id and the
+# "a removed member" fallback are exercised through a REAL user_db.
 add_executable(test_notification_badge test_notification_badge.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notification_badge.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_notification_badge PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_notification_badge PRIVATE
@@ -1539,8 +999,8 @@ catch_discover_tests(test_notification_badge)
 # admin widget tail (admin_shell.cpp, page_editor.cpp, and the rest):
 # render_tasks_screen never calls into src/admin, and editor_fixture only
 # needs each store's own constructor to run, not any admin screen's routing
-# function. Model for the auth/user_db.cpp + auth/password_rules.cpp +
-# OpenSSL::Crypto line is test_settings_view's own stanza, per the review
+# function. Model for the ${NTR_AUTH_SRC} + OpenSSL::Crypto line is
+# test_settings_view's own stanza, per the review
 # finding recorded there: task_editor now takes an auth::user_db&, and
 # without a REAL one behind it, tasks_shell.cpp's own ctx.users wiring
 # (the exact dangling-capture site Task 10's Critical came from) is never
@@ -1559,9 +1019,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
   # The fifth screen, /tasks/archive.
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   # Task 15: comment_thread.cpp's attachment upload form calls
   # tasks::accept_attachment, which is built on media::sniff/strip_metadata
@@ -1572,37 +1030,21 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   # render_context's remaining stores, so editor_fixture (admin_test_fixture.hpp)
   # can construct a real one: content_db, media_db (plus manifest_writer's own
-  # media_scanner.cpp/manifest_document.cpp — the same pairing test_people_editor's
-  # comment explains), contact_db/contact_guard (the rate_limiter type), and
+  # media_scanner.cpp/manifest_document.cpp, i.e. ${NTR_MEDIA_SRC}),
+  # contact_db/contact_guard (the rate_limiter type), and
   # admin::revision_db.
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
+  ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_scanner.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   # revision_db.cpp calls entity_kind_from_string/to_string, which live in
   # entity_snapshot.cpp — an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp
-  # Task 5: render_context (and, for test_members_section, members_section
-  # itself) now holds a mail::service&. mail_service.cpp itself calls into
-  # every other mail/*.cpp file below — an undefined reference at link time
-  # without all of them, not a missing screen. Same full set test_mail_service
-  # links.
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
+  ${NTR_MAIL_SRC})
 target_include_directories(test_tasks_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tasks_shell PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
@@ -1629,9 +1071,7 @@ catch_discover_tests(test_attachment_guard)
 # src/db/immediate_sqlite3.cpp (header-only, does not exist).
 add_executable(test_attachment_resource test_attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_attachment_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_resource PRIVATE
@@ -1650,13 +1090,9 @@ catch_discover_tests(test_attachment_resource)
 # behind it that branch is never actually exercised.
 add_executable(test_archive_view test_archive_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp
+  ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_archive_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_archive_view PRIVATE
@@ -1744,14 +1180,7 @@ catch_discover_tests(test_smtp_transport)
 # path: no thread, no error, nothing to guard. That is the state today's
 # deployment and every dev machine are in, so it has to be uneventful.
 add_executable(test_mail_service test_mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_service.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/smtp_transport.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/sender.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
-  ${CMAKE_SOURCE_DIR}/src/mail/config.cpp
+  ${NTR_MAIL_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_mail_service PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1765,9 +1194,7 @@ catch_discover_tests(test_mail_service)
 # here: a migration that produces a different shape from createTables() works
 # today and breaks on whatever the next migration assumes.
 add_executable(test_auth_migration test_auth_migration.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_auth_migration PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_auth_migration PRIVATE
@@ -1780,9 +1207,7 @@ catch_discover_tests(test_auth_migration)
 # asks, and "present but unverified reads as absent" is the assertion that
 # matters most in this file.
 add_executable(test_user_email test_user_email.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_user_email PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_email PRIVATE
@@ -1794,9 +1219,7 @@ catch_discover_tests(test_user_email)
 # did nothing wrong), and prints neither the token nor the address.
 add_executable(test_verify_page test_verify_page.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/verify_page.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_verify_page PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_verify_page PRIVATE
@@ -1808,9 +1231,7 @@ catch_discover_tests(test_verify_page)
 # is a complete account takeover), an unknown username mints nothing at all,
 # and asking twice leaves ONE live link rather than two.
 add_executable(test_password_reset test_password_reset.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_password_reset PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_password_reset PRIVATE
@@ -1865,10 +1286,7 @@ catch_discover_tests(test_qr_matrix)
 # Depends on the whole pipeline (encoder/galois for encode(), matrix for
 # finalize()) to produce the symbol svg_for() renders.
 add_executable(test_qr_svg test_qr_svg.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
-  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp)
+  ${NTR_QR_SRC})
 target_include_directories(test_qr_svg PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_qr_svg PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_qr_svg)
