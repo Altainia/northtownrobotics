@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 namespace qr
 {
@@ -324,8 +325,348 @@ namespace qr
 		return m;
 	}
 
+	// ----- masking, penalty scoring and format information -------------
+
+	bool mask_applies(int mask, int row, int col)
+	{
+		switch(mask)
+		{
+		case 0: return (row + col) % 2 == 0;
+		case 1: return row % 2 == 0;
+		case 2: return col % 3 == 0;
+		case 3: return (row + col) % 3 == 0;
+		case 4: return (row / 2 + col / 3) % 2 == 0;
+		case 5: return (row * col) % 2 + (row * col) % 3 == 0;
+		case 6: return ((row * col) % 2 + (row * col) % 3) % 2 == 0;
+		case 7: return ((row + col) % 2 + (row * col) % 3) % 2 == 0;
+		default: return false;
+		}
+	}
+
+	// Rule 1: every run of five or more same-coloured modules in a row or a
+	// column scores N1 + (length - 5). Rows and columns are scored
+	// independently, so a module in a long run both ways is counted twice —
+	// that is the standard's intent, not a double-count bug.
+	int penalty_adjacent(const matrix& m)
+	{
+		constexpr int n1 = 3;
+		const int     n  = m.size();
+
+		const auto run_score = [](int length) { return length >= 5 ? n1 + (length - 5) : 0; };
+
+		int score = 0;
+		for(int r = 0; r < n; ++r)
+		{
+			int run = 1;
+			for(int c = 1; c < n; ++c)
+			{
+				if(m.dark(r, c) == m.dark(r, c - 1))
+				{
+					++run;
+				}
+				else
+				{
+					score += run_score(run);
+					run = 1;
+				}
+			}
+			score += run_score(run);
+		}
+		for(int c = 0; c < n; ++c)
+		{
+			int run = 1;
+			for(int r = 1; r < n; ++r)
+			{
+				if(m.dark(r, c) == m.dark(r - 1, c))
+				{
+					++run;
+				}
+				else
+				{
+					score += run_score(run);
+					run = 1;
+				}
+			}
+			score += run_score(run);
+		}
+		return score;
+	}
+
+	// Rule 2: N2 for every 2x2 block of one colour. The standard phrases
+	// this as N2 * (m-1) * (n-1) for each solid m x n block, which is the
+	// same number as counting overlapping 2x2 squares one at a time.
+	int penalty_blocks(const matrix& m)
+	{
+		constexpr int n2 = 3;
+		const int     n  = m.size();
+
+		int score = 0;
+		for(int r = 0; r + 1 < n; ++r)
+		{
+			for(int c = 0; c + 1 < n; ++c)
+			{
+				const bool v = m.dark(r, c);
+				if(m.dark(r, c + 1) == v && m.dark(r + 1, c) == v && m.dark(r + 1, c + 1) == v)
+				{
+					score += n2;
+				}
+			}
+		}
+		return score;
+	}
+
+	// Rule 3: N3 for each occurrence, in a row or a column, of the 1:1:3:1:1
+	// dark/light ratio (1011101) with four light modules on one side — the
+	// sequence a decoder can mistake for a finder pattern. Both orientations
+	// are searched, and a run of light long enough to satisfy both scores
+	// both.
+	//
+	// INTERPRETATION, and the one judgement call in this file. ISO/IEC
+	// 18004 Table 11 says the ratio pattern must be "preceded or followed
+	// by light area 4 modules wide", and is silent on whether the quiet
+	// zone outside the symbol counts as that light area. This
+	// implementation says no: all eleven modules must lie inside the
+	// symbol. Nayuki's qrcodegen says yes, treating each row and column as
+	// bounded by an infinite light border.
+	//
+	// The difference is real and measurable — on the eleven-module test
+	// row used by this file's rule 3 test, which begins at column 0, the
+	// bordered reading scores 80 (the symbol edge supplies a second light
+	// margin) where this one scores 40 — but it can only ever change WHICH
+	// mask is chosen, never whether the resulting symbol is valid. A
+	// suboptimal mask is a slightly less robust symbol, not a broken one.
+	// Both readings are in wide use; segno, python-qrcode and qrcodegen
+	// pick three different masks for the same input for exactly this kind
+	// of reason. Symbols produced here were decoded back successfully with
+	// OpenCV's QRCodeDetector across versions 1, 2, 6 and 7.
+	int penalty_finderlike(const matrix& m)
+	{
+		constexpr int  n3 = 40;
+		constexpr bool forward[11]{true, false, true, true, true, false, true, false, false, false, false};
+		constexpr bool backward[11]{false, false, false, false, true, false, true, true, true, false, true};
+
+		const int n = m.size();
+		if(n < 11)
+		{
+			return 0;
+		}
+
+		int score = 0;
+		for(int i = 0; i < n; ++i)
+		{
+			for(int start = 0; start + 11 <= n; ++start)
+			{
+				bool row_forward  = true;
+				bool row_backward = true;
+				bool col_forward  = true;
+				bool col_backward = true;
+				for(int k = 0; k < 11; ++k)
+				{
+					const bool row_module = m.dark(i, start + k);
+					const bool col_module = m.dark(start + k, i);
+					if(row_module != forward[k]) row_forward = false;
+					if(row_module != backward[k]) row_backward = false;
+					if(col_module != forward[k]) col_forward = false;
+					if(col_module != backward[k]) col_backward = false;
+				}
+				score += (row_forward + row_backward + col_forward + col_backward) * n3;
+			}
+		}
+		return score;
+	}
+
+	// Rule 4: N4 for each 5% the proportion of dark modules departs from
+	// 50%. Computed in exact integer arithmetic rather than through a
+	// truncated integer percentage:
+	//
+	//     k = floor(|100*dark/total - 50| / 5) = floor(|20*dark - 10*total| / total)
+	//
+	// so an all-light symbol is a full 50 points off, ten steps of five,
+	// k = 10.
+	//
+	// INTERPRETATION, the second of the two. Nayuki's qrcodegen instead
+	// computes the smallest k with (45-5k)% <= dark/total <= (55+5k)%,
+	// which scores an all-light symbol 90 rather than 100 — his k saturates
+	// at 9, this one reaches 10. The two agree everywhere except when the
+	// dark proportion lands exactly on a multiple of 5 percentage points.
+	// As with rule 3, the only thing this can change is which mask wins.
+	int penalty_balance(const matrix& m)
+	{
+		constexpr int n4 = 10;
+		const int     n  = m.size();
+
+		int dark = 0;
+		for(int r = 0; r < n; ++r)
+		{
+			for(int c = 0; c < n; ++c)
+			{
+				if(m.dark(r, c))
+				{
+					++dark;
+				}
+			}
+		}
+		const int total = n * n;
+		const int k     = std::abs(20 * dark - 10 * total) / total;
+		return n4 * k;
+	}
+
+	namespace
+	{
+		// The 15-bit format information for error-correction level M and a
+		// given mask. 5 data bits — 00 for level M, then the 3 mask bits —
+		// shifted up by 10 and extended with their BCH(15,5) remainder, the
+		// whole then XORed with a fixed constant so that the all-zero data
+		// word does not produce an all-zero string.
+		//
+		// Generator 0b10100110111 (x^10+x^8+x^5+x^4+x^2+x+1) and mask
+		// constant 0b101010000010010, both taken from Wikipedia's "QR code"
+		// article, which names the code a "(15,5) triple error-correcting
+		// BCH code". Computing all 32 (level, mask) pairs with these two
+		// constants reproduces thonky.com's published format-string table
+		// exactly, and yields a code whose minimum pairwise Hamming
+		// distance is 7 — the defining property of a triple-error-correcting
+		// BCH(15,5) code, which a wrong generator would not give.
+		//
+		// Unlike version information, format information DOES take this
+		// final XOR.
+		constexpr std::uint32_t format_generator = 0b10100110111u;
+		constexpr std::uint32_t format_xor_mask  = 0b101010000010010u;
+		constexpr std::uint32_t ec_level_m_bits  = 0b00u; // L=01, M=00, Q=11, H=10
+
+		std::uint32_t format_information(int mask)
+		{
+			const std::uint32_t data = ((ec_level_m_bits << 3) | static_cast<std::uint32_t>(mask)) << 10;
+			std::uint32_t       remainder = data;
+			for(int i = 14; i >= 10; --i)
+			{
+				if(remainder & (1u << i))
+				{
+					remainder ^= format_generator << (i - 10);
+				}
+			}
+			return (data | remainder) ^ format_xor_mask;
+		}
+
+		// Where format-information bit `bit` lives, `bit` counting from the
+		// MOST significant bit (0) to the least (14), as the published
+		// placement diagrams number them.
+		//
+		// Top-left copy: along row 8 rightwards from column 0, skipping
+		// column 6 (the timing pattern), then up column 8 from row 8,
+		// skipping row 6.
+		std::pair<int, int> format_position_primary(int bit)
+		{
+			if(bit <= 5) return {8, bit};
+			if(bit == 6) return {8, 7};
+			if(bit == 7) return {8, 8};
+			if(bit == 8) return {7, 8};
+			return {14 - bit, 8}; // bit 9 -> (5, 8) ... bit 14 -> (0, 8)
+		}
+
+		// Split copy: up column 8 from the bottom edge for the first seven
+		// bits — stopping short of the always-dark module at (size-8, 8) —
+		// then along row 8 rightwards to the right edge for the other eight.
+		std::pair<int, int> format_position_secondary(int bit, int size)
+		{
+			if(bit <= 6) return {size - 1 - bit, 8};
+			return {8, size - 15 + bit}; // bit 7 -> (8, size-8) ... bit 14 -> (8, size-1)
+		}
+
+		void write_format_info(matrix& m, int mask)
+		{
+			const std::uint32_t bits = format_information(mask);
+			const int           n    = m.size();
+			for(int bit = 0; bit < 15; ++bit)
+			{
+				const bool dark = ((bits >> (14 - bit)) & 1u) != 0;
+				const auto [pr, pc] = format_position_primary(bit);
+				const auto [sr, sc] = format_position_secondary(bit, n);
+				m.set(pr, pc, dark);
+				m.set(sr, sc, dark);
+			}
+		}
+
+		void apply_mask(matrix& m, int mask)
+		{
+			const int n = m.size();
+			for(int r = 0; r < n; ++r)
+			{
+				for(int c = 0; c < n; ++c)
+				{
+					if(!m.reserved(r, c) && mask_applies(mask, r, c))
+					{
+						m.set(r, c, !m.dark(r, c));
+					}
+				}
+			}
+		}
+	} // namespace
+
+	bool format_bit_primary(const matrix& m, int bit)
+	{
+		const auto [r, c] = format_position_primary(bit);
+		return m.dark(r, c);
+	}
+
+	bool format_bit_secondary(const matrix& m, int bit)
+	{
+		const auto [r, c] = format_position_secondary(bit, m.size());
+		return m.dark(r, c);
+	}
+
+	matrix finalize(const symbol_data& data)
+	{
+		const matrix base = place(data);
+
+		matrix best       = base;
+		int    best_score = 0;
+		bool   have_best  = false;
+
+		for(int mask = 0; mask < 8; ++mask)
+		{
+			matrix candidate = base;
+			apply_mask(candidate, mask);
+			// The format bits are part of the symbol being scored: they are
+			// written before the penalty rules look at it, not after.
+			write_format_info(candidate, mask);
+
+			const int score = penalty_adjacent(candidate) + penalty_blocks(candidate)
+			                + penalty_finderlike(candidate) + penalty_balance(candidate);
+
+			// Strictly less: a tie leaves the earlier, lower-numbered mask
+			// in place, as the standard requires.
+			if(!have_best || score < best_score)
+			{
+				best       = candidate;
+				best_score = score;
+				have_best  = true;
+			}
+		}
+		return best;
+	}
+
 	namespace detail
 	{
 		std::uint32_t version_information_for_testing(int version) { return version_information(version); }
+
+		std::uint32_t format_information_for_testing(int mask) { return format_information(mask); }
+
+		int mask_from_format_for_testing(const matrix& m)
+		{
+			std::uint32_t bits = 0;
+			for(int bit = 0; bit < 15; ++bit)
+			{
+				bits = (bits << 1) | (format_bit_primary(m, bit) ? 1u : 0u);
+			}
+			for(int mask = 0; mask < 8; ++mask)
+			{
+				if(format_information(mask) == bits)
+				{
+					return mask;
+				}
+			}
+			return -1;
+		}
 	} // namespace detail
 } // namespace qr

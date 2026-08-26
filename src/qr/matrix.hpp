@@ -60,6 +60,36 @@ namespace qr
 	// chooses and applies one of the eight mask patterns on top of this.
 	matrix place(const symbol_data& data);
 
+	// ----- masking, penalty scoring and format information (Task 4) -----
+
+	// True when mask pattern `mask` (0-7, the standard numbering) flips the
+	// module at (row, col). Masking applies to non-reserved modules ONLY —
+	// function patterns and the format-information areas are never flipped.
+	bool mask_applies(int mask, int row, int col);
+
+	// The four penalty rules of ISO/IEC 18004, scored separately so each
+	// can be tested on its own. Composing them first and testing only the
+	// total hides a rule that contributes nothing.
+	int penalty_adjacent(const matrix& m);    // rule 1, N1 = 3
+	int penalty_blocks(const matrix& m);      // rule 2, N2 = 3
+	int penalty_finderlike(const matrix& m);  // rule 3, N3 = 40
+	int penalty_balance(const matrix& m);     // rule 4, N4 = 10
+
+	// place(), then each of the eight masks applied to the non-reserved
+	// modules with its own format information written in, scored by the
+	// four rules above; the lowest total wins, ties going to the lower
+	// mask number. The result is a complete, scannable symbol.
+	matrix finalize(const symbol_data& data);
+
+	// The two copies of the 15-bit format information, by bit index. Index
+	// 0 is the MOST significant bit, matching the published placement
+	// diagrams: in the top-left copy index 0 sits at (8, 0) and index 14 at
+	// (0, 8); in the split copy index 0 sits at (size-1, 8) and index 14 at
+	// (8, size-1). Both must read the same value — they are written from
+	// one computation, so any disagreement is a placement error.
+	bool format_bit_primary(const matrix& m, int bit);
+	bool format_bit_secondary(const matrix& m, int bit);
+
 	namespace detail
 	{
 		// The 18-bit version-information value for versions 7-10: the
@@ -68,5 +98,21 @@ namespace qr
 		// Exposed so a known version's bits can be pinned directly against
 		// a published value, independent of where place() draws them.
 		std::uint32_t version_information_for_testing(int version);
+
+		// The 15-bit format-information value for error-correction level M
+		// and the given mask: 5 data bits (00 for level M, then the 3 mask
+		// bits) extended by BCH(15,5) with generator 0b10100110111, the
+		// whole then XORed with 0b101010000010010. Exposed so the value can
+		// be pinned against the published table independently of where it
+		// is written.
+		std::uint32_t format_information_for_testing(int mask);
+
+		// Reads the primary format-information copy back out of a finished
+		// symbol and recovers the mask number it names. Returns -1 if the
+		// 15 bits are not a valid level-M format string. This is the check
+		// that a symbol's format bits agree with the mask actually applied
+		// — the two-copies-agree assertion cannot see that, because both
+		// copies come from the same (possibly wrong) value.
+		int mask_from_format_for_testing(const matrix& m);
 	} // namespace detail
 } // namespace qr
