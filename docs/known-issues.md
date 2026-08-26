@@ -1918,24 +1918,42 @@ readings that real, widely used encoders disagree about. Both are documented at 
   agree everywhere except exactly on the boundaries — when the dark proportion lands on a multiple
   of five points.
 
-**The consequence is bounded and it is not correctness.** These rules only rank the eight mask
-candidates against each other. Every candidate is a valid symbol with correct data, correct error
-correction and correct format information; picking a different winner changes how robust the code
-is to bad lighting and odd angles, never what it decodes to. Measured, on four inputs: our mask
-choice is byte-for-byte identical to qrcodegen at version 1 and version 7, and differs at version
-2 and version 6 — and every one of the four decoded back to its exact input through an outside
-decoder. Version 6 is the one this feature actually ships.
+**The consequence is bounded, and it is bounded because this is *scoring*.** These two rules only
+rank the eight mask candidates against each other. Every candidate is a valid symbol with correct
+data, correct error correction and correct format information; picking a different winner changes
+how robust the code is to bad lighting and odd angles, never what it decodes to. Measured, on four
+inputs: our mask choice is byte-for-byte identical to qrcodegen at version 1 and version 7, and
+differs at version 2 and version 6 — and every one of the four decoded back to its exact input
+through an outside decoder. Version 6 is the one this feature actually ships.
 
-So: do not "fix" either rule to match another library on the strength of a diff alone. Changing
-them re-rolls the mask for the live claim URL, which is a scan-robustness change that no test in
-this project can currently detect, in exchange for agreement with one implementation over another.
+**None of that reassurance reaches the mask *formulas*, and the difference is the whole point.**
+`mask_applies`, in the same file, is the other half of masking, and it is not ambiguous at all:
+ISO/IEC 18004 fixes all eight expressions exactly, and the finished symbol's format bits *tell the
+decoder which one was used*. Get a formula wrong and the decoder faithfully un-applies a different
+pattern from the one that was applied, flipping every module the two disagree on. That is data
+corruption — garbled output, or a Reed-Solomon failure — and it is a correctness bug, not a
+robustness one. The scoring picks a winner; the formulas decide whether the winner means anything.
+
+So the rule for a future editor is in two halves that point opposite ways:
+
+- **The scoring** (`penalty_finderlike`, `penalty_balance`): do not "fix" either rule to match
+  another library on the strength of a diff alone. Changing them re-rolls the mask for the live
+  claim URL, which is a scan-robustness change that no test in this project can currently detect,
+  in exchange for agreement with one implementation over another.
+- **The formulas** (`mask_applies`): do not touch them without a reference in hand. "Simplifying"
+  `((row * col) % 2 + (row * col) % 3) % 2` into something algebraically tidier is precisely how
+  the corruption gets in, and it will look like a cleanup in review. Two tests stand in the way —
+  `each mask formula matches the standard` transcribes all eight by hand, and `a finalized symbol
+  matches an independent reference encoder` pins all 441 modules of a version-1 symbol against
+  qrcodegen — and both must be seen to fail against the changed code before the change is believed.
 
 ### What the tests cover, and the one that is not us marking our own work
 
 The unit suite — `tests/test_qr_galois.cpp`, `test_qr_encoder.cpp`, `test_qr_matrix.cpp`,
 `test_qr_svg.cpp` — checks this encoder stage by stage against known-answer vectors, and each
-penalty rule is mutation-tested individually. Every one of those tests was written from the same
-reading of the specification that the encoder was written from. **If that reading is wrong, all of
+penalty rule is mutation-tested individually — though rule 3 only in one of its two orientations;
+see "Penalty rule 3's column scan is untested" below. Every one of those tests was written from
+the same reading of the specification that the encoder was written from. **If that reading is wrong, all of
 them pass anyway.** This project has shipped tests that passed against broken code before, and
 that is the failure mode they would reproduce.
 
@@ -1973,6 +1991,46 @@ evidence; **32 codewords is the limit**, and the way to stay under it is to keep
 The practical reading: a printed or photographed code tolerates a surprisingly large smudge — but
 a scattering of small specks across the whole symbol is far more dangerous than one blot of the
 same total area, and almost no damage at all is tolerated near the three corner squares.
+
+### Penalty rule 3's column scan is untested
+
+`penalty_finderlike` searches the 1:1:3:1:1 sequence in both orientations — every row and every
+column — and only the row half is covered. Deleting the column contribution from the score in
+`src/qr/matrix.cpp` leaves **all 22 test cases in `tests/test_qr_matrix.cpp` passing**; that is
+measured, not assumed. The rule 3 test lays its eleven modules along a single row, and nothing
+else in the suite happens to build a column that trips the rule.
+
+The cost is bounded exactly the way the rest of rule 3 is — half a score picks a different mask,
+never an invalid symbol. It is written down anyway because it is the precise shape of gap this
+project's "tests that passed against broken code" discipline exists to record: a test that looks
+like it covers a function and covers one orientation of it.
+
+What closes it: a transposed variant of the existing rule 3 test — the same eleven modules written
+down column 10 instead of across row 10, asserting the same 40. Confirmed as a spike: the
+transposed case scores 40 against today's code and reports `0 == 40` against the column half
+deleted, so it is a real test and not another one that passes either way.
+
+### `ctest -R qr` matches nothing
+
+There are four QR test binaries — `test_qr_galois`, `test_qr_encoder`, `test_qr_matrix`,
+`test_qr_svg` — and no way to select them with `-R`. `catch_discover_tests` registers every test
+under its Catch2 **test-case name**, never under its target, and those names are English sentences
+("the real claim URL picks version 6", "penalty rule 3 scores the finder-like pattern") with no
+shared substring. So `ctest -R qr` answers `No tests were found!!!`, which reads like a broken
+build rather than a filter that missed. `-R QR` is worse than useless: it matches six tests, and
+five of them are `test_user_admin_widget`'s checks on the admin panel — the sixth is one galois
+known-answer vector out of the module's 44 cases.
+
+The ways that actually work are the binaries directly:
+
+    ./build/tests/test_qr_galois
+    ./build/tests/test_qr_encoder
+    ./build/tests/test_qr_matrix
+    ./build/tests/test_qr_svg
+
+or the whole suite, `ctest --test-dir build`, which is what the gate runs regardless. Nothing here
+is specific to QR — every module in this project is unselectable the same way, for the same
+reason. QR is only where somebody went looking.
 
 ---
 
