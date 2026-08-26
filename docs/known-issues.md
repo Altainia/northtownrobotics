@@ -2025,21 +2025,54 @@ per opted-in member a `find_user_by_id`, a `verified_email` and one indexed wate
 The expensive part is skipped on every tick before a member's chosen time, and on every tick after
 a digest has actually gone out to them.
 
-**The residual: a caught-up member is rescanned on every tick for the rest of their day.** The
-watermark stamp is what makes `is_due` false afterwards, and it is written only when a digest was
-actually enqueued — a member who is due but has *nothing unread* deliberately keeps their old
-watermark (see the empty-digest rule above). So `is_due` stays true for them, the predicate keeps
-saying yes, and their whole watch list is scanned again every fifteen minutes from their chosen
-time until midnight, each time producing nothing. On a quiet board that is not an edge case, it is
-the steady state: the members most likely to be rescanned all day are exactly the ones with
-nothing to report. Half the win, in other words — the fix moved the scan off the ticks before a
-member's time and off the ticks after their digest, and left it on the ticks in between when they
-are caught up. This is recorded rather than fixed because the two candidate fixes both cost
-correctness: stamping the watermark on an empty digest breaks "empty at the due time, then busy
-later" (pinned by *a recipient who is empty at their time and busy later the same day is still
-mailed, once* in `tests/test_mail_service.cpp`), and a separate "last scanned" column would need
-its own `tasks` migration and its own idempotence guard for a saving that is real but not yet
-measured as a problem on a board this size.
+**A caught-up member is rescanned on every tick for the rest of their day — measured, and left
+as it is.** The watermark stamp is what makes `is_due` false afterwards, and it is written only
+when a digest was actually enqueued: a member who is due but has *nothing unread* deliberately
+keeps their old watermark (see the empty-digest rule above). So `is_due` stays true for them, the
+predicate keeps saying yes, and their whole watch list is scanned again every fifteen minutes from
+their chosen time until midnight, each time producing nothing. On a quiet board that is not an
+edge case, it is the steady state: the members most likely to be rescanned all day are exactly the
+ones with nothing to report. Half the win — the Part D fix moved the scan off the ticks before a
+member's time and off the ticks after their digest, and left it on the ticks in between.
+
+**What the rescan actually costs, measured rather than assumed.** A throwaway target over
+`tasks::digest_recipients` on a file-backed database, every member opted in, verified and fully
+caught up (the exact steady state above), timed against the same call with a predicate that says
+no — which is what the scan would cost if it were skipped:
+
+| board | caught-up scan | predicate says no | difference |
+| --- | --- | --- | --- |
+| 25 members × 10 watched tasks × 4 comments | 10.9 ms | 0.8 ms | ~10 ms |
+| 50 members × 25 watched tasks × 4 comments | 51.1 ms | 1.7 ms | ~49 ms |
+
+The first row is roughly this team. **Ten milliseconds every fifteen minutes is about a second of
+CPU a day**, on the sending thread, not on any request path — and the second row says a board
+five times the size of this one still costs under five seconds a day. That is the number the
+earlier version of this entry was missing when it called the saving "real but not yet measured".
+
+**The decision: the behaviour stands.** Not a residual and not a deferral — a saving of about a
+second of CPU a day does not buy any of the three available fixes:
+
+- *Stamp the watermark on an empty digest.* Breaks "empty at the due time, then busy later",
+  pinned by *a recipient who is empty at their time and busy later the same day is still mailed,
+  once* in `tests/test_mail_service.cpp`. It is the change that looks smallest and is the only one
+  that loses mail.
+- *A "last scanned" column.* Needs its own `tasks` migration and its own `pragma_table_info`
+  idempotence guard (see the migration entries in this file), i.e. a schema change to production's
+  `northtown.db` in exchange for that second.
+- *A process-local memo plus a board-activity watermark.* The one that would work without either
+  cost, if it were ever worth it: remember per address the instant of the last scan that came back
+  empty, ask `task_db` once per tick for the newest `task_event.occurred_at` / `task_comment
+  .created_at` on the whole board, and skip a member whose memo is newer. It is sound because
+  unread activity has exactly two sources and `engage_watch` seeds a read mark at the moment the
+  watch starts, so beginning to watch an old task cannot retroactively create unread items; and a
+  member with no memo — new, newly verified, newly re-roled, or a process that just restarted — is
+  scanned as today. It is not implemented because it adds a query, a parameter and a piece of
+  cross-tick state to buy back one second of CPU a day.
+
+**What would reopen it**, concretely: watch lists in the hundreds of tasks per member rather than
+the tens, or a tick that starts holding a SQLite read transaction long enough to be visible to a
+writer. The third option above is the one to reach for, and the first is the one to refuse.
 
 **`mail_service` still applies `is_due` itself, and that is deliberate rather than leftover.**
 Having handed the predicate to the source, the per-recipient loop calls the *same* closure again

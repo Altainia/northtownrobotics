@@ -77,7 +77,12 @@ namespace tasks
 				// same day is not treated as covered), which means this stays
 				// true and they are rescanned on every tick from their chosen
 				// time until midnight. On a quiet board that is the common
-				// steady state — see docs/known-issues.md.
+				// steady state, and it is a DECISION rather than a residual:
+				// measured at ~10ms per tick for 25 members watching 10 tasks
+				// each — about a second of CPU a day, on the sending thread —
+				// against fixes that cost either a lost digest or a `tasks`
+				// migration. docs/known-issues.md has the numbers, the three
+				// candidate fixes, and what would reopen it.
 				//
 				// It sits after the capability gate and after the address
 				// lookup because the predicate is keyed on a real VERIFIED
