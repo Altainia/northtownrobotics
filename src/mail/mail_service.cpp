@@ -218,9 +218,13 @@ namespace mail
 				// adapter over task_db and user_db, and neither the clock nor
 				// the watermark table is anywhere near it. Handing it in — as
 				// opposed to filtering the finished list below — is what stops
-				// a member's whole watch list being scanned on every one of
-				// the day's 96 ticks, including the extra ones send_now()
-				// provokes when somebody asks for a password-reset link.
+				// a member's whole watch list being scanned on ticks before
+				// their chosen time and on ticks after a digest has gone out
+				// to them, including the extra ones send_now() provokes when
+				// somebody asks for a password-reset link. It does not save
+				// the scan for a member who is due and has nothing unread —
+				// see the empty-digest branch below, which deliberately leaves
+				// their watermark unadvanced.
 				//
 				// now_local and zone are captured BY VALUE — a WDateTime and a
 				// std::string, both cheap — so a copy of this closure that

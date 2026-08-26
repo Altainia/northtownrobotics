@@ -59,10 +59,13 @@ namespace mail
 		// The source is handed a due-predicate built from this tick's clock
 		// and this queue's watermark rows, and is expected to ask it before
 		// doing any per-member work: building one recipient means scanning
-		// every task that member watches, and on 95 of the day's 96 ticks that
-		// scan is thrown away. Neither the clock nor the watermark can live in
-		// the source — it is an adapter over task_db and user_db — so the
-		// question travels in rather than the answer travelling out.
+		// every task that member watches, and on most of the day's 96 ticks
+		// that scan is thrown away. (Most, not 95 of 96: a member who is due
+		// and has nothing unread keeps their old watermark on purpose, so the
+		// predicate keeps saying yes and they are rescanned until midnight —
+		// see mail::digest_due_predicate.) Neither the clock nor the watermark
+		// can live in the source — it is an adapter over task_db and user_db —
+		// so the question travels in rather than the answer travelling out.
 		//
 		// Set it BEFORE start(): it is read by the tick, and this setter takes
 		// no lock (m_tick_mutex is held across a whole drain, which on an

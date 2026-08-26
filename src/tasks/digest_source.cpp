@@ -66,12 +66,23 @@ namespace tasks
 				// by mail_service afterwards. Everything below this line is the
 				// expensive half — unread_for() is a watch-list query plus four
 				// per watched task plus a mention lookup per surviving comment —
-				// and on 95 of the day's 96 ticks the answer is that this member
-				// is not owed anything, so none of it should run. It sits after
-				// the capability gate and after the address lookup because the
-				// predicate is keyed on a real VERIFIED address: mail's watermark
-				// rows are keyed by address, and there is nothing to look one up
-				// under until here.
+				// and on every tick before this member's chosen time, and on
+				// every tick after a digest has actually gone out to them, the
+				// answer is that they are not owed anything, so none of it
+				// should run.
+				//
+				// What it does NOT skip: a member who is due and has nothing
+				// unread. mail_service deliberately does not stamp their
+				// watermark for an empty digest (so activity arriving later the
+				// same day is not treated as covered), which means this stays
+				// true and they are rescanned on every tick from their chosen
+				// time until midnight. On a quiet board that is the common
+				// steady state — see docs/known-issues.md.
+				//
+				// It sits after the capability gate and after the address
+				// lookup because the predicate is keyed on a real VERIFIED
+				// address: mail's watermark rows are keyed by address, and
+				// there is nothing to look one up under until here.
 				//
 				// Deliberately INSIDE this candidate's try, not above the loop.
 				// Answering it reads mail's watermark row through resultValue(),

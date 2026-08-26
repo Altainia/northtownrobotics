@@ -60,10 +60,13 @@ namespace mail
 	// Passed INTO the source rather than applied to its result. Building a
 	// recipient means scanning every task that member watches (four queries
 	// each, plus a mention lookup per surviving comment) and that scan is
-	// wasted on all 95 of the 96 daily ticks where their time has not come, or
-	// has come and been served. The source therefore asks this the moment it
-	// has a real address and before it touches the board, and skips the member
-	// entirely on false.
+	// wasted on every tick before their chosen time, and on every tick after a
+	// digest has actually gone out and stamped their watermark. The source
+	// therefore asks this the moment it has a real address and before it
+	// touches the board, and skips the member entirely on false. It does NOT
+	// save the scan for a member who is due and has nothing unread: their
+	// watermark is deliberately left unadvanced, so this keeps answering true
+	// and they are rescanned every tick until midnight.
 	//
 	// The address, not the user id: mail's watermark rows are keyed by address
 	// (see task_watermark_key in mail_service.cpp), and mail:: has no idea
