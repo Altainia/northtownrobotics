@@ -1420,6 +1420,47 @@ task: restoring one has nothing to explain.
 code it covers and confirm the test fails before trusting it. This section is the traps that
 rule walks into.
 
+**`tests/CMakeLists.txt`'s per-target source lists were hand-copied, and three bugs came
+out of that before they were factored.** Recorded because the mechanism is not specific to
+this file: a target's source list is not covered by any test, so a wrong one either fails to
+link (loud, cheap) or silently changes what a test is measuring (quiet, expensive). All three
+were the quiet kind:
+
+- `attachment_orphans.cpp` and `attachment_resource.cpp` were each listed **twice** in
+  `test_revision_db`, from a scripted edit whose second pass matched text its own first pass
+  had inserted. CMake dedupes duplicate sources, so this cost nothing at runtime and nothing
+  ever went red — it was only visible by reading the file.
+- `test_site_shell` carried `-DBUILD_VERSION="test"` alongside a comment claiming it matched
+  what the top-level `CMakeLists.txt` does. It did not: `build_version.hpp` is included after
+  the command line and **redefines the macro**, so the assertion expecting 16 lowercase hex
+  characters was passing against the real stamp while the build claimed to supply a
+  4-character string. A "'BUILD_VERSION' redefined" warning fired on every build of that
+  target and was routinely scrolled past.
+- One feature grew the same seven-line `mail/*.cpp` block in **eight** targets at once.
+
+**Now factored into six module groups**, at the top of `tests/CMakeLists.txt`:
+`NTR_AUTH_SRC`, `NTR_TASK_DB_SRC`, `NTR_MEDIA_SRC`, `NTR_MAIL_SRC`, `NTR_QR_SRC`,
+`NTR_ADMIN_CORE_SRC`, plus `NTR_ADMIN_SCREEN_SRC` composed from two of them. Adding a source
+to one of those modules is **one edit**. Each group is an exact co-occurrence class derived
+from what the targets already linked, not a taxonomy imposed on them, and **no target's
+resolved source list or link line changed** — verified by configuring the tree into a scratch
+build directory before and after the change and diffing every target's generated
+`CMakeFiles/<target>.dir/DependInfo.cmake` source list and `link.txt` against the other: 112
+targets, zero differences, no duplicate entry in either.
+
+**43 of the 84 targets use a group; 41 keep literal lists on purpose.** That is the part worth
+not undoing. `test_password_rules`, `test_mentions`, `test_task_permissions`,
+`test_user_admin_widget`, the four `mail/*` unit tests and the `qr/*` ones below the top of
+the encoder stack each link a **strict subset** of a group. Pulling in the whole group to
+shorten one of those lines would add sources a target does not use, which is how link time and
+coupling grow without anybody deciding to grow them — and it would take away the thing a
+reviewer reads a source list for. The file says this in its own header; the rule is that a
+group is a set of files that travel together, never a convenient bundle.
+
+**A green `ctest` is not evidence about any of this.** A target that gained an unnecessary
+source still passes; so does one carrying a `-D` that nothing reads. The check that settles it
+is the before/after diff of the generated build files, not the suite.
+
 **A restored source file with an older mtime does not get rebuilt, so a clean `git status`
 can be running a mutated binary.** This is the one that matters, because it corrupts the
 verification ritual in *both* directions: a mutation that was never compiled reads as a
