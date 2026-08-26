@@ -252,6 +252,14 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
+  # Task 6: user_admin_widget.cpp now renders a QR beside the claim link
+  # through qr::svg_for, and svg.cpp calls into matrix/encoder/galois in turn
+  # — an undefined reference at link time without all four, not a missing
+  # image.
+  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp
   # Task 12: members_section.cpp now calls into tasks::task_db for the
   # per-account preference toggles — an undefined reference at link time
   # without these, not a missing screen.
@@ -289,6 +297,14 @@ catch_discover_tests(test_members_section)
 add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  # Task 6: user_admin_widget.cpp now renders a QR beside the claim link
+  # through qr::svg_for, and svg.cpp calls into matrix/encoder/galois in turn
+  # — an undefined reference at link time without all four, not a missing
+  # image.
+  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
@@ -608,6 +624,14 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  # Task 6: user_admin_widget.cpp now renders a QR beside the claim link
+  # through qr::svg_for, and svg.cpp calls into matrix/encoder/galois in turn
+  # — an undefined reference at link time without all four, not a missing
+  # image.
+  ${CMAKE_SOURCE_DIR}/src/qr/svg.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/matrix.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/encoder.cpp
+  ${CMAKE_SOURCE_DIR}/src/qr/galois.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp

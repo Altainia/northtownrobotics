@@ -230,6 +230,37 @@ test.describe('member accounts', () => {
     // CI: test accounts are not real people. So it gets scanned for real.
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
+
+    // ...and again with a claim link and its QR on screen, which is a state no
+    // other scan in this suite reaches. The accounts panel renders on every
+    // visit; the claim link and the QR beside it appear only after a mint, so
+    // a scan of the panel as loaded above says nothing at all about them —
+    // exactly the "a scan of an empty table proves close to nothing" trap
+    // admin.spec.ts already records against its own route sweep.
+    //
+    // Minted on THIS admin's own row, named explicitly rather than taken with
+    // .first(). Re-issuing replaces any live link for the account it names,
+    // specs run in parallel workers against one shared server, and other specs
+    // hold single-use links of their own — so the only safe row to press is
+    // the one whose link this file already spent in the claim test above.
+    // Minting touches no password, so the session and credentials survive it.
+    await page
+      .locator('.user-row', { hasText: adminCredentials.username })
+      .locator('.new-claim-link')
+      .click();
+    await expect(page.locator('.claim-link')).toBeVisible();
+
+    // The QR is an inline <svg> with role="img" and an accessible name, and
+    // the link text it duplicates comes first in the DOM. Asserted here as
+    // well as scanned: axe reports nothing about an element that is not on the
+    // page, so "no violations" alone would pass just as happily over a QR that
+    // failed to render at all.
+    const qr = page.locator('#claim-qr svg');
+    await expect(qr).toHaveAttribute('role', 'img');
+    await expect(qr).toHaveAttribute('aria-label', 'QR code for this claim link');
+
+    const minted = await new AxeBuilder({ page }).analyze();
+    expect(minted.violations).toEqual([]);
   });
 
   test('the session survives a reload and ends at sign-out', async ({ page }) => {

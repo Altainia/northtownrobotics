@@ -1079,7 +1079,7 @@ TEST_CASE("the admin list shows one row per account")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 	CHECK(count_by_style_class(widget.get(), "user-row") == 3);
 }
 
@@ -1094,7 +1094,7 @@ TEST_CASE("the create-account form offers every role")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto  widget = make_user_admin_widget(db, session);
+	const auto  widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 	auto* const picker = dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "new-user-role"));
 	REQUIRE(picker != nullptr);
 	// Every enumerator, so adding a sixth role does not silently become
@@ -1113,7 +1113,7 @@ TEST_CASE("creating an account through the panel shows the claim link once")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
 	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-display-name"))->setValueText("Alice");
@@ -1140,7 +1140,7 @@ TEST_CASE("a rejected username reports the reason and creates nothing")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("Alice Smith");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
@@ -1164,7 +1164,7 @@ TEST_CASE("a duplicate username is reported rather than silently ignored")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("alice");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});
@@ -1188,7 +1188,7 @@ TEST_CASE("the panel offers no delete control for the acting user's own row")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(coach_id)) == nullptr);
 	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(db.find_user("alice")->id)) != nullptr);
@@ -1206,7 +1206,7 @@ TEST_CASE("deleting an account through the panel removes it")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	dynamic_cast<Wt::WPushButton*>(find_by_id(widget.get(), "delete-user-" + std::to_string(alice_id)))
 	  ->clicked()
@@ -1236,7 +1236,7 @@ TEST_CASE("a refused deletion reports why and changes nothing")
 	REQUIRE(db.remove_user(db.find_user("other")->id, coach_id) == auth::admin_error::none);
 	CHECK(db.manager_count() == 1);
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(coach_id)) == nullptr);
 }
 
@@ -1271,7 +1271,7 @@ TEST_CASE("a role change through the panel takes effect")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	auto* const picker =
 	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)));
@@ -1303,7 +1303,7 @@ TEST_CASE("the last manage_users holder cannot be demoted through the panel")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	auto* const picker =
 	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(coach_id)));
@@ -1353,7 +1353,7 @@ TEST_CASE("a role change attempted by an actor demoted mid-session is refused an
 	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
 
 	// Built while the actor is still an admin, so the per-row controls exist.
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	auto* const picker =
 	  dynamic_cast<Wt::WComboBox*>(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)));
@@ -1394,7 +1394,7 @@ TEST_CASE("an account creation attempted by an actor demoted mid-session is refu
 	auth::session_data session;
 	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	REQUIRE(db.change_role(session.user_id, auth::role::mentor, keeper_id) == auth::admin_error::none);
 	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
@@ -1432,7 +1432,7 @@ TEST_CASE("every row offers a claim link control, named for its own row")
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	// Offered on every row, the actor's own included: an admin who forgets
 	// their password needs this exactly as much as a member does.
@@ -1465,7 +1465,7 @@ TEST_CASE("minting a new claim link surfaces a working link and invalidates the 
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	// Nothing on screen until the button is pressed.
 	REQUIRE(find_by_style_class(widget.get(), "claim-link") == nullptr);
@@ -1512,7 +1512,7 @@ TEST_CASE("minting a new claim link is refused for an actor demoted mid-session"
 	auth::session_data session;
 	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	REQUIRE(db.change_role(session.user_id, auth::role::mentor, keeper_id) == auth::admin_error::none);
 	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
@@ -1552,7 +1552,7 @@ TEST_CASE("an actor without manage_users sees no roster at all")
 	auth::session_data session;
 	REQUIRE(db.authenticate("mallory", "third-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	CHECK(find_by_id(widget.get(), "role-select-" + std::to_string(alice_id)) == nullptr);
 	CHECK(find_by_id(widget.get(), "delete-user-" + std::to_string(alice_id)) == nullptr);
@@ -1569,7 +1569,7 @@ TEST_CASE("a failed creation attempt followed by a successful one replaces the s
 	auth::session_data session;
 	REQUIRE(db.authenticate("coach", "a-fine-passphrase", session));
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, "https://northtownrobotics.com");
 
 	dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "new-user-username"))->setValueText("Alice Smith");
 	dynamic_cast<Wt::WPushButton*>(find_by_style_class(widget.get(), "create-user-submit"))->clicked().emit(Wt::WMouseEvent{});

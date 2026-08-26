@@ -7,9 +7,11 @@
 
 #include "form_field.hpp"
 #include "paths.hpp"
+#include "qr/qr.hpp"
 
-user_admin_widget::user_admin_widget(auth::user_db& users, auth::session_data& session):
-  m_users{users}, m_session{session}
+user_admin_widget::user_admin_widget(auth::user_db& users, auth::session_data& session,
+                                     const std::string& site_url):
+  m_users{users}, m_session{session}, m_site_url{site_url}
 {
 	setStyleClass("user-admin");
 
@@ -123,7 +125,20 @@ void user_admin_widget::build_create_form(Wt::WContainerWidget* parent)
 
 	if(!m_last_claim_path.empty())
 	{
+		// Built ONCE, here, and used for both the text a coach reads aloud and
+		// the QR a phone scans. Two separate constructions of "the site plus
+		// the path" can drift — a trailing slash on one side, a stale copy on
+		// the other — and the failure mode is a coach reading out one URL
+		// while the student's phone opens a different one. Same concatenation
+		// members_section already uses for the verification link.
+		//
+		// Absolute, where this used to print the bare path: the path expected
+		// the coach to know the host and type it themselves, and a QR
+		// containing a path opens nothing at all.
+		const auto claim_url = m_site_url + m_last_claim_path;
+
 		auto* const link = form->addNew<Wt::WText>();
+		link->setId("claim-link");
 		link->setInline(false);
 		link->setStyleClass("claim-link");
 		link->setTextFormat(Wt::TextFormat::Plain);
@@ -131,11 +146,62 @@ void user_admin_widget::build_create_form(Wt::WContainerWidget* parent)
 		// creation and re-issue both land here, and report() above already
 		// says which one happened and for whom.
 		link->setText(Wt::WString::fromUTF8(
-		  "Give this link to the member — it works once and expires in 7 days: " + m_last_claim_path));
+		  "Give this link to the member — it works once and expires in 7 days: " + claim_url));
 		// Announced, because it appears without a page change and is the one
 		// piece of text on this panel that cannot be recovered if missed.
 		link->setAttributeValue("role", "status");
 		link->setAttributeValue("aria-live", "polite");
+
+		// The QR goes AFTER the link text, never before it. The text is the
+		// accessible path — the thing that works with no camera, and the thing
+		// a screen reader can actually convey — and an image announced ahead of
+		// the content it duplicates makes that reader hear the copy before the
+		// original.
+		//
+		// Rendered here and nowhere else, inside the same `m_last_claim_path`
+		// guard as the link text, so the two have one lifetime and not two:
+		// wherever the raw token is already on screen the QR is too, and
+		// wherever it is not, there is no QR either. It adds no exposure
+		// surface of its own — no route, no image resource, no data: URI, no
+		// file, no download — because the token it carries is a full
+		// account-takeover secret and a route would put it somewhere the
+		// reverse proxy logs.
+		if(const auto svg = qr::svg_for(claim_url, "QR code for this claim link"); svg.has_value())
+		{
+			auto* const code = form->addNew<Wt::WContainerWidget>();
+			code->setId("claim-qr");
+			code->setStyleClass("claim-qr");
+
+			auto* const image = code->addNew<Wt::WText>();
+			image->setId("claim-qr-image");
+			image->setInline(false);
+			// UnsafeXHTML, deliberately, and this is the one place on this
+			// panel where that is not a defect. Wt sanitises XHTML text by
+			// default and would strip the <svg> entirely, leaving a blank
+			// box. It is safe here because the markup is not user input in
+			// any part: qr::svg_for builds every byte of it from our own
+			// code, and its only variable input — the aria label, a literal
+			// two words above — is attribute-escaped inside svg_for before
+			// it lands in the output. Nothing a coach or a member ever types
+			// reaches this string. Anything that changes that (a label built
+			// by concatenation, an SVG assembled at the call site) must
+			// revisit this line rather than inherit its reasoning.
+			image->setTextFormat(Wt::TextFormat::UnsafeXHTML);
+			image->setText(Wt::WString::fromUTF8(*svg));
+
+			// Visible, not just an aria-label: a sighted coach who has never
+			// seen this panel before needs to be told what the square is for,
+			// and "scan" is the instruction the QR itself cannot carry.
+			auto* const caption = code->addNew<Wt::WText>(
+			  "Scan this code to open the same link on the member's phone.");
+			caption->setInline(false);
+			caption->setStyleClass("claim-qr-caption");
+		}
+		// No else. A refused encode (qr::encode_error::too_long — a host name
+		// long enough to push the claim URL past version 10) renders no QR and
+		// says nothing about it: the link above is untouched and still works,
+		// and an error message about a QR the coach may never have wanted is
+		// noise on the one screen where they most need to read carefully.
 	}
 }
 
@@ -416,7 +482,8 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 	}
 }
 
-std::unique_ptr<Wt::WWidget> make_user_admin_widget(auth::user_db& users, auth::session_data& session)
+std::unique_ptr<Wt::WWidget> make_user_admin_widget(auth::user_db& users, auth::session_data& session,
+                                                    const std::string& site_url)
 {
-	return std::make_unique<user_admin_widget>(users, session);
+	return std::make_unique<user_admin_widget>(users, session, site_url);
 }

@@ -95,6 +95,34 @@
   overflow-wrap: anywhere;
 }
 
+// The QR beside the claim link, rendered only where the raw token already is
+// (user_admin_widget's mint result). Sized deliberately rather than left to
+// the browser: an inline <svg> carrying only a viewBox has no intrinsic size,
+// so it falls back to the 300x150 default replaced-element box and letterboxes
+// the square code down to 150px — roughly three CSS pixels per module on a
+// version-6 symbol, which is where a phone camera starts failing across a
+// table. max-width keeps it inside a narrow panel instead of forcing the page
+// to scroll sideways.
+//
+// No colours here on purpose. The SVG paints its own literal black on white
+// because a scanner needs the contrast in that polarity, and a dark-mode
+// palette inherited onto it would invert the code.
+.claim-qr {
+  margin-top: v.$space-sm;
+}
+
+.claim-qr svg {
+  display: block;
+  width: 16rem;
+  max-width: 100%;
+  height: auto;
+}
+
+.claim-qr-caption {
+  margin-top: v.$space-xs;
+  color: v.$text-muted;
+}
+
 .claim-page .members-form {
   margin-top: v.$space-md;
 }

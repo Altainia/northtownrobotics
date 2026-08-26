@@ -1,17 +1,29 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WEvent.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <memory>
 #include <sstream>
 #include <string>
 
 #include "auth/user_db.hpp"
+#include "qr/qr.hpp"
 #include "widgets/user_admin_widget.hpp"
 
 namespace
 {
+	// The host this file builds every widget for: main.cpp's own fallback
+	// when NORTHTOWN_SITE_URL is unset, and the value tests/admin_test_fixture.hpp
+	// puts in render_context::site_url. Named once so a claim-URL assertion
+	// and the widget it asserts against cannot be given different hosts by
+	// accident — which is the exact class of drift these tests exist to catch.
+	const std::string test_site_url = "https://northtownrobotics.com";
+
 	// Raw rendered markup. aria-label is an attribute string, not a widget
 	// property with its own getter path from outside the widget, so this
 	// reads the same thing a screen reader (or axe) would: what actually
@@ -31,9 +43,113 @@ namespace
 	{
 		auth::session_data session;
 		session.user_id = actor_id;
-		const auto widget = make_user_admin_widget(db, session);
+		const auto widget = make_user_admin_widget(db, session, test_site_url);
 		return render(*widget);
 	}
+
+	// The widget carrying a given DOM id, or null. Same walk as
+	// tests/admin_test_fixture.hpp's: Wt's own find() searches objectName,
+	// not id, and this panel sets ids because ids are what a <label for>, an
+	// aria-describedby and an e2e selector all address.
+	//
+	// Duplicated rather than shared because this target deliberately links a
+	// far smaller source list than the admin fixture drags in (no content,
+	// media, revision or mail wrappers at all) — see the comment on
+	// test_user_admin_widget in tests/CMakeLists.txt.
+	template<class T>
+	T* find_by_id(Wt::WWidget& root, const std::string& id)
+	{
+		if(root.id() == id)
+		{
+			return dynamic_cast<T*>(&root);
+		}
+		for(auto* const child: root.children())
+		{
+			if(child == nullptr)
+			{
+				continue;
+			}
+			if(auto* const found = find_by_id<T>(*child, id); found != nullptr)
+			{
+				return found;
+			}
+		}
+		return nullptr;
+	}
+
+	// Empty when no such element exists, so a caller can assert on the absence
+	// of an element as readily as on its text.
+	std::string text_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const text = find_by_id<Wt::WText>(root, id);
+		return text == nullptr ? std::string{} : text->text().toUTF8();
+	}
+
+	// Presses the control a coach would press. Every handler on this panel
+	// ends in build(), so any pointer found before the click is dangling
+	// afterwards — look things up again, never cache them across a press.
+	void click(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const button = find_by_id<Wt::WPushButton>(root, id);
+		REQUIRE(button != nullptr);
+		button->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	// A live panel, a real coach behind it, and one member to mint links for.
+	// The claim-link tests need the widget OBJECT rather than render()'s
+	// output, because minting means pressing the button a coach presses —
+	// asserting against a hand-assembled string would pass just as happily if
+	// nothing were wired to it.
+	struct claim_link_fixture
+	{
+		Wt::Test::WTestEnvironment   env;
+		Wt::WApplication             app{env};
+		auth::user_db                db{":memory:"};
+		auth::session_data           session;
+		long long                    member_id{0};
+		std::unique_ptr<Wt::WWidget> widget;
+
+		claim_link_fixture()
+		{
+			// list_users() re-derives the actor's authority from their own row
+			// in the database and never from session_data, so the acting
+			// session needs a real manage_users-holding account behind it, not
+			// just a hand-set capability bit. actor_id 0 is "the system", the
+			// path --create-admin uses.
+			const auto coach = db.create_user("coach", "Coach", auth::role::coach, 0);
+			REQUIRE(coach.has_value());
+			const auto member = db.create_user("ada", "Ada", auth::role::student, 0);
+			REQUIRE(member.has_value());
+
+			member_id       = member->user_id;
+			session.user_id = coach->user_id;
+			widget          = make_user_admin_widget(db, session, test_site_url);
+			REQUIRE(widget != nullptr);
+		}
+
+		// "New claim link" on the member's row — a coach's actual route to a
+		// link, and the one that reaches the same m_last_claim_path the create
+		// form sets.
+		void mint_a_claim_link() { click(*widget, "new-claim-link-" + std::to_string(member_id)); }
+
+		// Empty when no link is on screen, so absence is as assertable as text.
+		std::string claim_link_text() const { return text_of(*widget, "claim-link"); }
+
+		// The URL as a coach reads it off the screen — lifted out of the
+		// visible sentence rather than rebuilt from the token, so a test
+		// comparing this against the QR is comparing the two things that have
+		// to agree, not two restatements of the same private variable.
+		std::string claim_url_from_link_text() const
+		{
+			const auto text = claim_link_text();
+			const auto at   = text.find("https://");
+			return at == std::string::npos ? std::string{} : text.substr(at);
+		}
+
+		// The SVG exactly as it reaches the page.
+		std::string qr_svg_markup() const { return text_of(*widget, "claim-qr-image"); }
+	};
+
 } // namespace
 
 TEST_CASE("every role picker names the person it changes")
@@ -77,7 +193,7 @@ TEST_CASE("every role picker names the person it changes")
 	auth::session_data session;
 	session.user_id = actor->user_id;
 
-	const auto widget = make_user_admin_widget(db, session);
+	const auto widget = make_user_admin_widget(db, session, test_site_url);
 	REQUIRE(widget != nullptr);
 	const auto html = render(*widget);
 
@@ -144,4 +260,134 @@ TEST_CASE("the members list never prints a member's actual address")
 	REQUIRE(db.set_email(member->user_id, "ada@example.org", member->user_id) == auth::email_error::none);
 
 	CHECK(render_user_admin(db, admin->user_id).find("ada@example.org") == std::string::npos);
+}
+
+TEST_CASE("the claim link is shown as an absolute URL")
+{
+	// It used to be a bare path — "/claim/<token>" — which quietly expected
+	// the coach to know the host and prepend it themselves. The QR needs an
+	// absolute URL to be worth scanning at all, and once the URL exists the
+	// text should say the same thing the QR encodes rather than a shortened
+	// version of it.
+	claim_link_fixture f;
+	f.mint_a_claim_link();
+
+	const auto text = f.claim_link_text();
+	CHECK(text.find("https://northtownrobotics.com/claim/") != std::string::npos);
+	// The token is still there in full: making the text absolute must not
+	// have turned it into a host with a truncated or elided path.
+	CHECK(f.claim_url_from_link_text().size() == test_site_url.size() + std::string{"/claim/"}.size() + 64);
+}
+
+TEST_CASE("a QR code is rendered beside the claim link")
+{
+	claim_link_fixture f;
+	f.mint_a_claim_link();
+
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+	// And it really is an inline <svg> on the page, not an escaped string of
+	// angle brackets: Wt sanitises XHTML text by default, so a WText left on
+	// the default format would render the markup as visible text and the
+	// id-presence check above would pass over a QR nobody can scan.
+	const auto html = render(*f.widget);
+	CHECK(html.find("<svg") != std::string::npos);
+	CHECK(html.find("&lt;svg") == std::string::npos);
+
+	// No new exposure surface: the token reaches the page as inline SVG and
+	// in no other form. A data: URI would be cached by the browser, and an
+	// image route would put a full account-takeover secret into a URL the
+	// reverse proxy logs.
+	CHECK(html.find("data:") == std::string::npos);
+	CHECK(html.find("download") == std::string::npos);
+}
+
+TEST_CASE("the QR encodes exactly the URL the link text shows")
+{
+	// The property that actually matters. A coach reads one thing aloud and
+	// a phone opens another only if these two disagree, and they can only
+	// disagree if the widget builds the URL twice.
+	claim_link_fixture f;
+	f.mint_a_claim_link();
+
+	const auto shown = f.claim_url_from_link_text();
+	REQUIRE(shown.find("https://northtownrobotics.com/claim/") == 0);
+
+	const auto expected_svg = qr::svg_for(shown, "QR code for this claim link");
+	REQUIRE(expected_svg.has_value());
+	CHECK(f.qr_svg_markup() == *expected_svg);
+}
+
+TEST_CASE("no QR is shown when there is no claim link")
+{
+	// The panel renders on every visit to /admin; the QR only after a mint.
+	claim_link_fixture f;
+
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+
+	// And "shown once" is a promise about the next visit, not just this one:
+	// a second panel over the same database, built after a real mint, starts
+	// with neither. The raw token only ever existed in the response that
+	// minted it — the database holds its hash — so there is nothing for a
+	// later panel to show even if it wanted to.
+	f.mint_a_claim_link();
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+
+	const auto next_visit = make_user_admin_widget(f.db, f.session, test_site_url);
+	CHECK(find_by_id<Wt::WWidget>(*next_visit, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*next_visit, "claim-qr") == nullptr);
+}
+
+TEST_CASE("the QR disappears exactly when the link text does")
+{
+	// Same lifetime as the link text it sits beside — the "shown once"
+	// promise has to cover both or it is not true.
+	//
+	// Note carefully what "the panel rebuilds" can mean here, because the
+	// obvious assertion is the wrong one. build() does NOT clear
+	// m_last_claim_path, so a rebuild driven by some unrelated control on
+	// this panel re-renders the link text; asserting that the QR vanished at
+	// that moment would be asserting a DIVERGENCE between the two, which is
+	// the single thing this property exists to prevent. The rebuilds that
+	// genuinely end the display are a fresh panel (covered above) and a
+	// re-mint that failed, which is the path driven here: the widget clears
+	// the stale path itself so a dead link cannot sit under a failure
+	// message. Both elements must go, together, on the same build().
+	claim_link_fixture f;
+	f.mint_a_claim_link();
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-link") != nullptr);
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+
+	// An unrelated rebuild first: the two stay together rather than one of
+	// them surviving it alone.
+	click(*f.widget, "apply-role-" + std::to_string(f.member_id));
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+
+	// Now the account goes away underneath the panel, so the next press of
+	// the button still on screen mints nothing.
+	REQUIRE(f.db.remove_user(f.member_id, f.session.user_id) == auth::admin_error::none);
+	f.mint_a_claim_link();
+
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
+}
+
+TEST_CASE("the link text comes before the QR in the DOM")
+{
+	// The accessible path is first. A QR that precedes it makes a screen
+	// reader announce an image before the thing it duplicates — and the link
+	// text is the affordance that works with no camera in the room at all.
+	//
+	// Asserted against what actually serialises rather than against child
+	// indices, because document order is what a reader and axe both walk.
+	claim_link_fixture f;
+	f.mint_a_claim_link();
+
+	const auto html    = render(*f.widget);
+	const auto link_at = html.find("id=\"claim-link\"");
+	const auto qr_at   = html.find("id=\"claim-qr\"");
+	REQUIRE(link_at != std::string::npos);
+	REQUIRE(qr_at != std::string::npos);
+	CHECK(link_at < qr_at);
 }

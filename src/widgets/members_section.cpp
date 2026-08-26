@@ -552,7 +552,7 @@ void members_section::build_account_panel()
 
 	if(auth::can(m_session.capabilities, auth::capability::manage_users))
 	{
-		panel->addWidget(make_user_admin_widget(m_users, m_session));
+		panel->addWidget(make_user_admin_widget(m_users, m_session, m_site_url));
 	}
 }
 
