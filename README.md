@@ -527,8 +527,10 @@ in each case.
 **A task can be marked as blocked by another task.** On `/tasks/<id>`, a "Blocked by" fieldset
 below the assignees lists every task blocking this one and its status, choose a task from **Add
 a blocker** and press **Add blocker**, and **Remove** beside a listed blocker clears that link.
-Both controls need `edit_details` on this task and disappear if the task is archived, the same
-freeze that governs the rest of the editor. **Blocking is advisory, not enforcement**: a blocked
+Both controls need `edit_details` on this task, and vanish entirely without it; if the task is
+archived they stay visible but disabled, the same freeze that greys out the rest of the editor
+(the assignee checkboxes included) rather than hiding it. **Blocking is advisory, not
+enforcement**: a blocked
 task can still be moved, edited, assigned and archived like any other — nothing on the board
 refuses a move because a card is blocked. A blocked card shows a "Blocked by N" badge and a
 warning-coloured border; **the badge clears on its own** once every blocker on it reaches Done or
