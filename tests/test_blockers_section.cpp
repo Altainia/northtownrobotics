@@ -440,6 +440,15 @@ TEST_CASE("adding a blocker is refused if edit_details is revoked after the form
 
 	CHECK(db.blockers_of(blocked).empty());
 	CHECK(summary_text(editor).find("no longer permitted") != std::string::npos);
+
+	// And the controls are GONE, not merely refused. The refusal adopts the
+	// fresh permissions before rebuilding the section, so what comes back is
+	// what a viewer without edit_details would have been given in the first
+	// place. Left rebuilt against the stale snapshot, both of these would
+	// still be on screen and enabled, advertising an act that now earns
+	// nothing but this same message on every click.
+	CHECK(find_by_id<Wt::WComboBox>(editor, "blocker-add") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(editor, "blocker-add-submit") == nullptr);
 	(void)candidate;
 }
 
@@ -473,4 +482,14 @@ TEST_CASE("removing a blocker is refused if edit_details is revoked after the fo
 
 	CHECK(db.blockers_of(blocked).size() == 1);
 	CHECK(summary_text(editor).find("no longer permitted") != std::string::npos);
+
+	// The row survives -- the list is information and a viewer without
+	// edit_details still sees what blocks this task -- but its Remove button
+	// does not. That split is the point: rebuilding against the fresh
+	// permissions renders exactly what a read-only viewer gets, rather than
+	// leaving a button that now does nothing but refuse.
+	std::vector<Wt::WWidget*> rows;
+	collect_by_style_class(&editor, "task-editor-blocker", rows);
+	CHECK(rows.size() == 1);
+	CHECK(editor.find("task-editor-blocker-remove-" + std::to_string(blocker)) == nullptr);
 }

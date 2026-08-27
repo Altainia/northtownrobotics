@@ -778,10 +778,20 @@ TEST_CASE("archiving re-derives permissions at write time, not from the rendered
 
 	tasks::task_editor editor{db, id, claimed, auth::capabilities_for(auth::role::student), 1, users};
 	REQUIRE(editor.has_archive_control());
+	REQUIRE(editor.archive_enabled_for_test());
 
 	editor.press_archive_for_test();
 
 	CHECK_FALSE(db.find_task(id).value().is_archived);
+
+	// And the button stops offering. It is disabled rather than removed --
+	// removing it would mean rebuilding the form, which reloads the archive
+	// reason box from the database and discards whatever was typed there --
+	// but it no longer advertises an act that can now only ever be refused.
+	// Left enabled, this button invites the identical click and the identical
+	// message for as long as the page stays open.
+	CHECK(editor.has_archive_control());
+	CHECK_FALSE(editor.archive_enabled_for_test());
 }
 
 // ── An archived task's editor is read-only ────────────────────────────────

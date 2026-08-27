@@ -767,6 +767,16 @@ namespace tasks
 			// something the PICKER's own choice is at fault for, the same
 			// reason save()'s identical permission refusal never calls
 			// set_field_error on any of its fields either.
+			//
+			// Adopted BEFORE the rebuild, and that ordering is the whole
+			// point: rebuild_blockers() gates the picker and every Remove
+			// button on m_permissions, so rebuilding against the stale
+			// snapshot leaves the forbidden controls on screen and enabled,
+			// and the next click simply earns the same refusal. This section
+			// holds no typed text -- the picker's selection is transient and
+			// the rows come from the database -- so refreshing it costs
+			// nothing and the controls stop lying.
+			m_permissions = fresh;
 			rebuild_blockers();
 			m_summary->setText("You are no longer permitted to change this task's blockers.");
 			m_summary->show();
@@ -828,6 +838,10 @@ namespace tasks
 		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
 		if(!fresh.edit_details)
 		{
+			// Adopted before the rebuild, for the reason perform_add_blocker()
+			// spells out: rebuilding against the stale snapshot puts the
+			// forbidden controls straight back on screen.
+			m_permissions = fresh;
 			rebuild_blockers();
 			m_summary->setText("You are no longer permitted to change this task's blockers.");
 			m_summary->show();
@@ -902,6 +916,11 @@ namespace tasks
 
 	bool task_editor::has_archive_control() const { return m_archive != nullptr; }
 
+	bool task_editor::archive_enabled_for_test() const
+	{
+		return m_archive != nullptr && m_archive->isEnabled();
+	}
+
 	bool task_editor::has_archive_reason_control() const { return m_archive_reason != nullptr; }
 
 	void task_editor::set_archive_reason_for_test(const std::string& reason)
@@ -954,6 +973,25 @@ namespace tasks
 		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
 		if(!fresh.archive_tasks)
 		{
+			// Adopted, so any later section rebuild renders against what is
+			// true now rather than against the snapshot this form was built
+			// with.
+			m_permissions = fresh;
+			// And disabled, not merely refused. This button carries no typed
+			// text -- the reason box beside it does, and it is deliberately
+			// left alone -- so taking the control away costs the viewer
+			// nothing and stops it advertising an act it can no longer
+			// perform. Left enabled it invites the same click and the same
+			// refusal indefinitely.
+			//
+			// Not rebuild(): that would tear down and recreate the archive
+			// reason box along with everything else, discarding whatever the
+			// viewer had typed into it. See save()'s own refusal for the
+			// general form of that argument.
+			if(m_archive != nullptr)
+			{
+				m_archive->setEnabled(false);
+			}
 			m_summary->setText("You do not have permission to archive this task.");
 			m_summary->show();
 			m_summary->setFocus();
@@ -1252,6 +1290,25 @@ namespace tasks
 		// m_permissions: a form rendered before a coach tightened the
 		// toggles must not save under the old rules.
 		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+
+		// Adopted, so any section rebuilt after this point renders against
+		// what is true now. This is the whole of what this path does about
+		// stale controls, and the restraint is deliberate.
+		//
+		// The fields below are NOT disabled and this form is NOT rebuilt,
+		// unlike toggle_archive()'s button above. Every one of them holds
+		// text the viewer typed and has not saved. Someone who loses
+		// edit_details mid-edit still needs to read that text and copy it
+		// somewhere before they lose it, and disabling the inputs -- or
+		// rebuilding the form, which reloads them from the database --
+		// destroys exactly the work the refusal is already telling them they
+		// cannot store. A Save button that keeps refusing with a clear
+		// message is the lesser harm by a wide margin.
+		//
+		// So: do not "finish the job" here by disabling these fields. That
+		// is not an oversight, and the refusal message below is the whole
+		// remedy this path is meant to offer.
+		m_permissions = fresh;
 
 		const auto typed_description = m_description->text().toUTF8();
 		const auto typed_type        = selected_type_id();

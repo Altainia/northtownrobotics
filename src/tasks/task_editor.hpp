@@ -103,6 +103,11 @@ namespace tasks
 		// the stored state, have no other observable form without a running
 		// event loop.
 		bool        has_archive_control() const;
+		// Whether that control can still be pressed. Distinct from
+		// has_archive_control(): a refused archive DISABLES the button rather
+		// than removing it, so "present" and "usable" stop being the same
+		// question the moment a write-time permission check has refused one.
+		bool        archive_enabled_for_test() const;
 		std::string archive_button_text() const;
 		void        press_archive_for_test();
 		// The optional archiving reason: whether the field was built (it is
