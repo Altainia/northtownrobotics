@@ -61,6 +61,18 @@ namespace tasks
 			return scratch.tableCreationSql();
 		}
 
+		// Version 4's table, generated the same way version 2's seven are and
+		// for the same reason: an upgraded database and a fresh one (which
+		// gets this from createTables()) come from one generator and cannot
+		// disagree. One class, so one CREATE TABLE and no splitting loop.
+		std::string blocker_creation_sql()
+		{
+			Wt::Dbo::Session scratch;
+			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+			scratch.mapClass<task_blocker_record>("task_blocker");
+			return scratch.tableCreationSql();
+		}
+
 		std::vector<db::migrator::migration> task_migrations()
 		{
 			return {db::migrator::migration{
@@ -119,6 +131,28 @@ namespace tasks
 					            "alter table \"task_user_prefs\" add column "
 					            "\"digest_at_minutes\" integer not null default -1");
 				          }
+			          }},
+			        db::migrator::migration{
+			          4, "Blocking: a task_blocker join table",
+			          [](Wt::Dbo::Session& session) {
+				          // Guarded for the reason version 3 is guarded, in its
+				          // other form: a database still at version 1 applies
+				          // every delta in ONE run, and CLAUDE.md requires every
+				          // tasks migration to be idempotent regardless. Unlike
+				          // version 3 the collision is not with version 2's
+				          // generated SQL -- task_blocker is a new table nothing
+				          // else creates -- it is with this migration running
+				          // twice, which SQLite answers with an error rather
+				          // than a no-op.
+				          const auto already =
+				            session
+				              .query<int>("select count(*) from sqlite_master where type = 'table' "
+				                          "and name = 'task_blocker'")
+				              .resultValue();
+				          if(already == 0)
+				          {
+					          session.execute(blocker_creation_sql());
+				          }
 			          }}};
 		}
 	} // namespace
@@ -143,6 +177,7 @@ namespace tasks
 		m_dbo.mapClass<task_mention_record>("task_mention");
 		m_dbo.mapClass<task_user_prefs_record>("task_user_prefs");
 		m_dbo.mapClass<task_attachment_record>("task_attachment");
+		m_dbo.mapClass<task_blocker_record>("task_blocker");
 
 		// db::migrator::run calls createTables() itself on a brand-new
 		// database and stamps the baseline. Calling createTables() here first
@@ -202,13 +237,26 @@ namespace tasks
 			  "CREATE UNIQUE INDEX IF NOT EXISTS idx_task_user_prefs_user ON task_user_prefs (user_id)");
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_event_task_id ON task_event (task_id)");
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_comment_task_id ON task_comment (task_id)");
+			// The uniqueness guarantee behind add_blocker's own duplicate
+			// check, exactly as idx_task_watch_user_task is: the application
+			// check produces the typed error, the index is what makes it
+			// true under two sessions racing.
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_blocker_pair ON task_blocker "
+			              "(blocked_task_id, blocker_task_id)");
+			// The lookup every move and every archive runs to find the tasks
+			// whose blocked-ness might have just changed. Not a uniqueness
+			// guarantee — a blocker legitimately blocks many tasks.
+			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_blocker_blocker ON task_blocker "
+			              "(blocker_task_id)");
 			t.commit();
 		}
 		catch(const Wt::Dbo::Exception& e)
 		{
-			std::cerr << "tasks: could not create the task_watch/task_read_mark/task_user_prefs "
+			std::cerr << "tasks: could not create the task_watch/task_read_mark/task_user_prefs/"
+			             "task_blocker "
 			             "uniqueness indexes -- this database likely already holds duplicate "
-			             "(user_id, task_id) or user_id rows in one of those tables; find and "
+			             "(user_id, task_id), user_id, or (blocked_task_id, blocker_task_id) rows "
+			             "in one of those tables; find and "
 			             "delete the duplicates, then restart so the index can be created. "
 			             "Original error: "
 			          << e.what() << "\n";

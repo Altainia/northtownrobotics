@@ -375,6 +375,30 @@ namespace tasks
 		}
 	};
 
+	// A many-to-many edge: blocker_task_id stands in the way of
+	// blocked_task_id. Plain scalars and no belongsTo, deliberately — the
+	// version-4 migration generates this table's SQL from a scratch session
+	// that maps ONLY this class, and a belongsTo would make Dbo emit a
+	// foreign key referencing a table that session has never seen. The same
+	// constraint part_b_creation_sql() records for all seven Part B records.
+	//
+	// There is no is_blocked column anywhere, and that is the whole design:
+	// a task is blocked iff it has an edge whose blocker is neither Done nor
+	// archived. See the spec, and task_assignee_record above, which refuses
+	// the same duplication for assignments.
+	struct task_blocker_record
+	{
+		long long blocked_task_id{0};
+		long long blocker_task_id{0};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, blocked_task_id, "blocked_task_id");
+			Wt::Dbo::field(a, blocker_task_id, "blocker_task_id");
+		}
+	};
+
 	// ---- Entry structs (plain data, no Dbo) ----
 
 	struct task_entry
