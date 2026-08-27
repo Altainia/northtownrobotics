@@ -99,6 +99,27 @@ namespace
 		auto* const live = dynamic_cast<Wt::WText*>(find_by_style_class(&root, "form-success"));
 		return live == nullptr ? std::string{} : live->text().toUTF8();
 	}
+
+	// The alert summary's current text -- add_error_summary's own class,
+	// "form-summary", the same handle live_text() above uses for its own
+	// region. Every refusal in this widget lands HERE now, not in
+	// live_text()'s polite region -- see perform_add_blocker's own comment
+	// on why that changed.
+	std::string summary_text(Wt::WWidget& root)
+	{
+		auto* const summary = dynamic_cast<Wt::WText*>(find_by_style_class(&root, "form-summary"));
+		return summary == nullptr ? std::string{} : summary->text().toUTF8();
+	}
+
+	// The picker's own field-error text, by the id add_form_field always
+	// derives from the control's id ("blocker-add-error") -- the element
+	// that did not exist at all before this fix, because the picker used to
+	// bypass add_form_field entirely.
+	std::string blocker_field_error_text(Wt::WWidget& root)
+	{
+		auto* const error = find_by_id<Wt::WText>(root, "blocker-add-error");
+		return error == nullptr ? std::string{} : error->text().toUTF8();
+	}
 } // namespace
 
 // ── The fieldset's list ─────────────────────────────────────────────────────
@@ -232,7 +253,8 @@ TEST_CASE("adding a blocker through the control writes the link", "[blockers_sec
 	(void)candidate;
 }
 
-TEST_CASE("a cycle refusal reaches the live region and writes nothing", "[blockers_section]")
+TEST_CASE("a cycle refusal reaches the summary and the field, and writes nothing",
+          "[blockers_section]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -266,7 +288,14 @@ TEST_CASE("a cycle refusal reaches the live region and writes nothing", "[blocke
 	REQUIRE(submit != nullptr);
 	submit->clicked().emit(Wt::WMouseEvent{});
 
-	CHECK(live_text(editor).find("block each other") != std::string::npos);
+	// Both halves of the design spec: the alert summary (shown and
+	// focused, the same as every other refusal in this widget, carrying
+	// the same generic "check the field" text save()'s own field
+	// refusals use) AND a field-level error under the picker naming the
+	// actual mistake -- only the summary half shipped before this fix.
+	CHECK(summary_text(editor).find("could not be added") != std::string::npos);
+	CHECK(blocker_field_error_text(editor).find("block each other") != std::string::npos);
+	CHECK(live_text(editor).empty());
 	CHECK(db.blockers_of(first).empty());
 }
 
@@ -410,7 +439,7 @@ TEST_CASE("adding a blocker is refused if edit_details is revoked after the form
 	submit->clicked().emit(Wt::WMouseEvent{});
 
 	CHECK(db.blockers_of(blocked).empty());
-	CHECK(live_text(editor).find("no longer permitted") != std::string::npos);
+	CHECK(summary_text(editor).find("no longer permitted") != std::string::npos);
 	(void)candidate;
 }
 
@@ -443,5 +472,5 @@ TEST_CASE("removing a blocker is refused if edit_details is revoked after the fo
 	remove->clicked().emit(Wt::WMouseEvent{});
 
 	CHECK(db.blockers_of(blocked).size() == 1);
-	CHECK(live_text(editor).find("no longer permitted") != std::string::npos);
+	CHECK(summary_text(editor).find("no longer permitted") != std::string::npos);
 }

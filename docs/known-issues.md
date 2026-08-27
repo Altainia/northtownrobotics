@@ -2816,6 +2816,18 @@ twenty events and notifies each one's watchers — correct, and at this board's 
 problem, but it is the first write on this board whose notification fan-out is bounded only by
 the link graph rather than by anything the actor can see on the screen they are acting from.
 
+**A single Add or Remove writes two events, not one.** `add_blocker` writes `blocker_added` on
+the blocked task and then, when the link also flips it from unblocked to blocked,
+`record_blocking_transitions_locked` writes `blocked` right behind it — same task, same actor,
+same second. `remove_blocker` is the same pair in reverse. Every watcher's feed and every daily
+digest therefore carries two rows for one click on the picker, not one. Accepted rather than
+folded into a single event: the two rows answer two different questions — which link changed,
+and whether the task's blocked state changed as a result — and every other write on this board
+already gives a field change and a status change their own rows rather than inventing a compound
+one. The same-second ordering is safe: both rows are `task_event`, and it is `unread_for`'s id
+tiebreak, not the timestamp, that orders two rows landing in the same second — the same
+guarantee the rest of the feed already leans on.
+
 ---
 
 ## Note for the `altinf` project

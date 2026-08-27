@@ -295,7 +295,6 @@
 // Struck through AND labelled: the row already carries its state as text
 // beside the title, because a line through a title is invisible to a screen
 // reader and to anyone who cannot see the line.
-.task-editor-blocker-satisfied .card-title,
 .task-editor-blocker-satisfied a {
   text-decoration: line-through;
   color: v.$text-muted;

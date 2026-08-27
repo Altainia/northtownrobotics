@@ -1455,7 +1455,14 @@ test.describe('blocking a task, as a coach', () => {
     await gotoSettled(page, secondPath);
     await submitForm(page, [['#blocker-add', { option: 'E2E cycle first' }]], '#blocker-add-submit');
 
-    await expect(page.locator('[role="status"]')).toContainText('block each other');
+    // Both halves: the alert summary (every other refusal in this widget's
+    // own channel, not the polite live region a cycle refusal used to be
+    // announced through) and the field error naming the actual mistake.
+    // Scoped to the editor's OWN summary by id: the same page also carries
+    // the comment thread's attachment-upload error summary, another
+    // role="alert" div, so a bare role selector is ambiguous here.
+    await expect(page.locator('#task-editor-summary')).toContainText('could not be added');
+    await expect(page.locator('#blocker-add-error')).toContainText('block each other');
     // No row for "first" — the refusal must not have linked it. Scoped to
     // the ROW class rather than the fieldset's own text for the identical
     // reason: "E2E cycle first" is still sitting right there in the

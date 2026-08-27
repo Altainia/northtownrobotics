@@ -288,7 +288,7 @@ TEST_CASE("a database migrated from version 2 matches a freshly created one", "[
 
 TEST_CASE("the tasks domain is at version 4", "[migration]")
 {
-	temp_db file{"tasks-migrate-v3-version"};
+	temp_db file{"tasks-migrate-v4-version"};
 	tasks::task_db db{file.path()};
 	CHECK(db.schema_version() == 4);
 }

@@ -253,6 +253,14 @@ namespace tasks
 		void perform_remove_blocker(long long blocker_id);
 
 		Wt::WContainerWidget* m_blockers_section{nullptr};
+		// add_form_field's return: control is the same WComboBox
+		// m_blocker_picker points at, error is the picker's field-error
+		// element -- the one add_blocker/remove_blocker refusals now land
+		// in, alongside m_summary, instead of the bare WComboBox this
+		// bypassed add_form_field entirely before this fix. Reset to {} at
+		// the top of every rebuild_blockers(), same as m_blocker_picker,
+		// since the row it names is torn down there too.
+		form_field             m_blocker_field;
 		Wt::WComboBox*        m_blocker_picker{nullptr};
 		// Parallel to the picker's rows: a combo box carries indices, and the
 		// id has to come from somewhere. Cleared and refilled with it.

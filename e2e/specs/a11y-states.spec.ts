@@ -466,9 +466,19 @@ const states: PageState[] = [
         [['#blocker-add', { option: 'A11y-states cycle first' }]],
         '#blocker-add-submit',
       );
-      await expect(page.locator('[role="status"]')).toContainText('block each other');
+      // The alert summary, not the polite live region a cycle refusal
+      // used to be announced through — see perform_add_blocker's own
+      // comment (task_editor.cpp) for why that changed. Scoped to the
+      // editor's own summary by id: this page also carries the comment
+      // thread's attachment-upload error summary, another role="alert"
+      // div, so a bare role selector is ambiguous here. The field error
+      // under the picker (#blocker-add-error) is the other half, and is
+      // itself a control that exists only in this refused state, which is
+      // exactly what present[] below is for.
+      await expect(page.locator('#task-editor-summary')).toContainText('could not be added');
+      await expect(page.locator('#blocker-add-error')).toContainText('block each other');
     },
-    present: ['[role="status"]', '.task-editor-blockers'],
+    present: ['#task-editor-summary', '#blocker-add-error', '.task-editor-blockers'],
   },
 ];
 
