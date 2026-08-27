@@ -314,7 +314,26 @@ TEST_CASE("the QR encodes exactly the URL the link text shows")
 
 	const auto expected_svg = qr::svg_for(shown, "QR code for this claim link");
 	REQUIRE(expected_svg.has_value());
-	CHECK(f.qr_svg_markup() == *expected_svg);
+
+	// Compared AFTER the same XHTML filtering the widget's own WText applies,
+	// not against svg_for's raw string. The widget stores its markup in a
+	// WText set to TextFormat::XHTML, and that filter rewrites `<rect/>` into
+	// `<rect></rect>` — a change that renders identically and says nothing
+	// about which URL was encoded.
+	//
+	// Byte-equality against the raw string used to hold only because this
+	// panel used UnsafeXHTML, which stores the string verbatim. That made
+	// this assertion quietly load-bearing for the storage FORMAT as well as
+	// for the property in the comment above, so dropping the unsafe format
+	// broke it while the property itself was still perfectly true. Filtering
+	// both sides identically leaves exactly the original question — did the
+	// widget encode the URL it displayed — and answers it independently of
+	// how any future Wt normalises markup.
+	Wt::WText filtered_expectation;
+	filtered_expectation.setTextFormat(Wt::TextFormat::XHTML);
+	filtered_expectation.setText(Wt::WString::fromUTF8(*expected_svg));
+
+	CHECK(f.qr_svg_markup() == filtered_expectation.text().toUTF8());
 }
 
 TEST_CASE("no QR is shown when there is no claim link")

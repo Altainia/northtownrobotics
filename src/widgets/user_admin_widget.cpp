@@ -175,18 +175,35 @@ void user_admin_widget::build_create_form(Wt::WContainerWidget* parent)
 			auto* const image = code->addNew<Wt::WText>();
 			image->setId("claim-qr-image");
 			image->setInline(false);
-			// UnsafeXHTML, deliberately, and this is the one place on this
-			// panel where that is not a defect. Wt sanitises XHTML text by
+			// Plain XHTML, not UnsafeXHTML. This line used to say the
+			// unsafe format was required because "Wt sanitises XHTML text by
 			// default and would strip the <svg> entirely, leaving a blank
-			// box. It is safe here because the markup is not user input in
-			// any part: qr::svg_for builds every byte of it from our own
-			// code, and its only variable input — the aria label, a literal
-			// two words above — is attribute-escaped inside svg_for before
-			// it lands in the output. Nothing a coach or a member ever types
-			// reaches this string. Anything that changes that (a label built
-			// by concatenation, an SVG assembled at the call site) must
-			// revisit this line rather than inherit its reasoning.
-			image->setTextFormat(Wt::TextFormat::UnsafeXHTML);
+			// box". That is not true, and it was never true of this markup.
+			//
+			// Measured rather than reasoned about, because the claim had
+			// stood unchallenged long enough to be quoted elsewhere: a probe
+			// built against this project's own Wt, feeding qr::svg_for's
+			// real output through a WText set to XHTML, gets back the <svg>
+			// intact — element and all its children, `viewBox` with its
+			// capital B unharmed (SVG attribute names are case-sensitive and
+			// this was the one thing worth doubting), `xmlns`, `role` and
+			// `aria-label`. The filter's only edit is expanding `<rect/>`
+			// into `<rect></rect>`, which renders identically.
+			//
+			// So the unsafe format bought nothing here and cost the panel
+			// that renders a full account-takeover token its one guarantee
+			// that no markup reaches the DOM unfiltered. The safety argument
+			// the old comment made — svg_for builds every byte from our own
+			// code, and its only variable input is attribute-escaped inside
+			// svg_for — was sound, and is why this was never a live
+			// vulnerability. It is simply not needed to hold.
+			//
+			// The e2e decoder round-trip in e2e/specs/members.spec.ts is
+			// what would catch a future Wt whose filter does start mangling
+			// this: it screenshots the rendered code and decodes it with
+			// jsQR, so a stripped or altered SVG fails as an unreadable QR
+			// rather than as a silently blank box.
+			image->setTextFormat(Wt::TextFormat::XHTML);
 			image->setText(Wt::WString::fromUTF8(*svg));
 
 			// Visible, not just an aria-label: a sighted coach who has never
