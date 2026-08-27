@@ -1,0 +1,368 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "auth/role.hpp"
+#include "auth/user_db.hpp"
+#include "tasks/task_editor.hpp"
+#include "tasks_test_fixture.hpp"
+
+namespace
+{
+	std::string render(Wt::WWidget& widget)
+	{
+		std::stringstream out;
+		widget.htmlText(out);
+		return out.str();
+	}
+
+	// The widget carrying a given DOM id, or null. Mirrors
+	// admin_test_fixture.hpp's own helper: Wt's own find() searches
+	// objectName, not id, and blocker-add/blocker-add-submit are given real
+	// ids (a <label for> and an e2e selector both need one), so a tree walk
+	// is what finds them here.
+	template<class T>
+	T* find_by_id(Wt::WWidget& root, const std::string& id)
+	{
+		if(root.id() == id)
+		{
+			return dynamic_cast<T*>(&root);
+		}
+		for(auto* const child: root.children())
+		{
+			if(child == nullptr)
+			{
+				continue;
+			}
+			if(auto* const found = find_by_id<T>(*child, id); found != nullptr)
+			{
+				return found;
+			}
+		}
+		return nullptr;
+	}
+
+	// Every widget carrying a given style class, collected rather than
+	// stopping at the first: "how many rows" is itself part of what a couple
+	// of these tests check, and a single-match find cannot answer that.
+	void collect_by_style_class(Wt::WWidget* widget, const std::string& style_class,
+	                            std::vector<Wt::WWidget*>& out)
+	{
+		if(widget->hasStyleClass(style_class))
+		{
+			out.push_back(widget);
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_by_style_class(container->widget(i), style_class, out);
+			}
+		}
+	}
+
+	Wt::WWidget* find_by_style_class(Wt::WWidget* widget, const std::string& style_class)
+	{
+		if(widget->hasStyleClass(style_class))
+		{
+			return widget;
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				if(auto* const found = find_by_style_class(container->widget(i), style_class))
+				{
+					return found;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	// The live region's current text -- form_field.cpp's add_live_region
+	// gives it no id or object name, only the "form-success" style class and
+	// role="status"/aria-live="polite", so that class is the only handle a
+	// test outside the widget has on it.
+	std::string live_text(Wt::WWidget& root)
+	{
+		auto* const live = dynamic_cast<Wt::WText*>(find_by_style_class(&root, "form-success"));
+		return live == nullptr ? std::string{} : live->text().toUTF8();
+	}
+} // namespace
+
+// ── The fieldset's list ─────────────────────────────────────────────────────
+
+TEST_CASE("the fieldset lists every link, satisfied ones included", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-list"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked  = db.create_task(minimal_task("Wire the drivetrain"), 1);
+	const auto finished = db.create_task(minimal_task("Print the bracket"), 1);
+	const auto pending   = db.create_task(minimal_task("Machine the plate"), 1);
+
+	REQUIRE(db.add_blocker(blocked, finished, 1).has_value());
+	REQUIRE(db.add_blocker(blocked, pending, 1).has_value());
+
+	const auto now = db.find_task(finished).value();
+	REQUIRE(db.move_task(finished, tasks::status::done, 0, now.version, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	std::vector<Wt::WWidget*> rows;
+	collect_by_style_class(&editor, "task-editor-blocker", rows);
+	CHECK(rows.size() == 2);
+
+	std::vector<Wt::WWidget*> satisfied;
+	collect_by_style_class(&editor, "task-editor-blocker-satisfied", satisfied);
+	CHECK(satisfied.size() == 1);
+
+	const auto html = render(editor);
+	CHECK(html.find("Print the bracket") != std::string::npos);
+	CHECK(html.find("Machine the plate") != std::string::npos);
+}
+
+TEST_CASE("the picker offers neither this task nor an existing blocker", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-picker-basic"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("This task"), 1);
+	const auto linked  = db.create_task(minimal_task("Already linked"), 1);
+	const auto offered = db.create_task(minimal_task("Not yet linked"), 1);
+
+	REQUIRE(db.add_blocker(blocked, linked, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+	REQUIRE(picker != nullptr);
+	REQUIRE(picker->count() == 1);
+	CHECK(picker->itemText(0).toUTF8() == "Not yet linked");
+	(void)offered;
+}
+
+TEST_CASE("the picker offers neither a Done task nor an archived one", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-picker-status"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked   = db.create_task(minimal_task("This task"), 1);
+	const auto done      = db.create_task(minimal_task("Finished already"), 1);
+	const auto archived  = db.create_task(minimal_task("Archived already"), 1);
+	const auto eligible  = db.create_task(minimal_task("Still open"), 1);
+
+	const auto done_now = db.find_task(done).value();
+	REQUIRE(db.move_task(done, tasks::status::done, 0, done_now.version, 1).has_value());
+
+	const auto archived_now = db.find_task(archived).value();
+	REQUIRE(db.archive_task(archived, archived_now.version, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+	REQUIRE(picker != nullptr);
+	REQUIRE(picker->count() == 1);
+	CHECK(picker->itemText(0).toUTF8() == "Still open");
+	(void)eligible;
+}
+
+// ── Add and Remove write immediately ────────────────────────────────────────
+
+TEST_CASE("adding a blocker through the control writes the link", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-add"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked   = db.create_task(minimal_task("This task"), 1);
+	const auto candidate = db.create_task(minimal_task("Candidate blocker"), 1);
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+	REQUIRE(picker != nullptr);
+	REQUIRE(picker->count() == 1);
+	picker->setCurrentIndex(0);
+
+	auto* const submit = find_by_id<Wt::WPushButton>(editor, "blocker-add-submit");
+	REQUIRE(submit != nullptr);
+	submit->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.blockers_of(blocked).size() == 1);
+
+	std::vector<Wt::WWidget*> rows;
+	collect_by_style_class(&editor, "task-editor-blocker", rows);
+	CHECK(rows.size() == 1);
+	CHECK(render(editor).find("Candidate blocker") != std::string::npos);
+	(void)candidate;
+}
+
+TEST_CASE("a cycle refusal reaches the live region and writes nothing", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-cycle"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto first  = db.create_task(minimal_task("First"), 1);
+	const auto second = db.create_task(minimal_task("Second"), 1);
+
+	// First already blocks Second: add_blocker(blocked=second, blocker=first).
+	REQUIRE(db.add_blocker(second, first, 1).has_value());
+
+	// Opening the editor on First (the existing blocker) and trying to add
+	// Second (the task it already blocks) as ANOTHER blocker of First would
+	// make the two block each other -- exactly the cycle add_blocker's own
+	// graph walk exists to catch, and the one refusal the picker cannot
+	// preempt without walking that same graph itself.
+	tasks::task_editor editor{db, first,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+	REQUIRE(picker != nullptr);
+	REQUIRE(picker->count() == 1);
+	CHECK(picker->itemText(0).toUTF8() == "Second");
+	picker->setCurrentIndex(0);
+
+	auto* const submit = find_by_id<Wt::WPushButton>(editor, "blocker-add-submit");
+	REQUIRE(submit != nullptr);
+	submit->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(live_text(editor).find("block each other") != std::string::npos);
+	CHECK(db.blockers_of(first).empty());
+}
+
+TEST_CASE("removing a blocker through the control clears the link", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-remove"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("This task"), 1);
+	const auto blocker = db.create_task(minimal_task("A blocker"), 1);
+	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const remove = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(blocker)));
+	REQUIRE(remove != nullptr);
+	remove->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.blockers_of(blocked).empty());
+}
+
+// ── The freeze and edit_details each take their own controls away ─────────
+
+TEST_CASE("an archived task's controls are all disabled", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-archived"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("This task"), 1);
+	const auto blocker = db.create_task(minimal_task("A blocker"), 1);
+	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
+
+	const auto now = db.find_task(blocked).value();
+	REQUIRE(db.archive_task(blocked, now.version, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+	REQUIRE(picker != nullptr);
+	CHECK_FALSE(picker->isEnabled());
+
+	auto* const submit = find_by_id<Wt::WPushButton>(editor, "blocker-add-submit");
+	REQUIRE(submit != nullptr);
+	CHECK_FALSE(submit->isEnabled());
+
+	auto* const remove = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(blocker)));
+	REQUIRE(remove != nullptr);
+	CHECK_FALSE(remove->isEnabled());
+}
+
+TEST_CASE("a member without edit_details gets no controls", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-readonly"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("This task"), 1);
+	const auto blocker = db.create_task(minimal_task("A blocker"), 1);
+	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
+
+	auto settings                      = db.settings();
+	settings.allow_member_edit_details = false;
+	REQUIRE(db.update_settings(settings, 1) == 1);
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                          auth::capabilities_for(auth::role::student), 9, users};
+
+	// The list is information: the row, its title and its state still
+	// render for a member who cannot act on it. Checked by STYLE CLASS, not
+	// by the title text alone -- the task history panel also names this
+	// blocker (a "blocker_added" event on the blocked task), so a plain text
+	// search would pass even if the fieldset itself never rendered.
+	std::vector<Wt::WWidget*> rows;
+	collect_by_style_class(&editor, "task-editor-blocker", rows);
+	REQUIRE(rows.size() == 1);
+	CHECK(render(*rows.front()).find("A blocker") != std::string::npos);
+
+	CHECK(find_by_id<Wt::WComboBox>(editor, "blocker-add") == nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(editor, "blocker-add-submit") == nullptr);
+	CHECK(editor.find("task-editor-blocker-remove-" + std::to_string(blocker)) == nullptr);
+}
