@@ -1,7 +1,9 @@
 # Task blocking — design
 
 **Date:** 2026-08-26
-**Status:** approved, not yet implemented
+**Status:** approved. Implemented and merged 2026-08-26 — the join table and migration, derived
+reads, the write path and transition helper, the badge and border, the editor fieldset, and the
+e2e and axe coverage.
 **Sub-project:** 8 (standalone; depends on nothing in flight)
 
 ## The problem
@@ -268,8 +270,12 @@ A `Blocked by` fieldset modelled on `build_assignees`, below the assignees:
   blocker would make it reappear from nowhere.
 - An add row: a `WComboBox` of candidates — every task that is neither Done nor archived,
   except this one and those already linked — plus an `Add blocker` button.
-- Both controls disabled when the task is archived or `edit_details` is false, matching the
-  assignee checkboxes.
+- The archived freeze disables both controls without removing them, matching the assignee
+  checkboxes; lacking `edit_details` removes them instead, which does not. The assignee
+  checkboxes must exist either way because Save reads them — an id with no control on the page
+  would silently drop out of the next save. Blocker links are never part of Save: Add and Remove
+  write immediately, so a viewer who cannot use them has no reason to see a control implying
+  otherwise, and nothing is lost by omitting it.
 - Refusals render as field errors in the fieldset and go to the editor's live region. The cycle
   message names the problem in words: *"Adding this would make the two tasks block each
   other."*

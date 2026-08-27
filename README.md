@@ -524,6 +524,18 @@ task first, the board or the editor says so and re-reads the current state rathe
 silently overwriting it — see `docs/known-issues.md` for the detail on what that message says
 in each case.
 
+**A task can be marked as blocked by another task.** On `/tasks/<id>`, a "Blocked by" fieldset
+below the assignees lists every task blocking this one and its status, choose a task from **Add
+a blocker** and press **Add blocker**, and **Remove** beside a listed blocker clears that link.
+Both controls need `edit_details` on this task and disappear if the task is archived, the same
+freeze that governs the rest of the editor. **Blocking is advisory, not enforcement**: a blocked
+task can still be moved, edited, assigned and archived like any other — nothing on the board
+refuses a move because a card is blocked. A blocked card shows a "Blocked by N" badge and a
+warning-coloured border; **the badge clears on its own** once every blocker on it reaches Done or
+is archived, with no action needed on the blocked task itself, and it reappears if a blocker is
+reopened. Whoever is watching a task is told, through the ordinary notification path, both when
+it becomes blocked and when it becomes unblocked.
+
 ## Comments, watching, notifications and attachments
 
 Opening a task (`/tasks/<id>`) shows its comment thread and its attachments below the editor
