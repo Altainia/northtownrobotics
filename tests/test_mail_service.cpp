@@ -45,6 +45,21 @@ namespace
 		cfg.from_address      = "site@example.org";
 		cfg.contact_notify_to = contact_notify_to;
 		cfg.digest_timezone   = "America/Chicago"; // a real, nonzero UTC offset
+		// Due at any hour of the test's day, and that is what makes these
+		// tests deterministic rather than a coin flip on when they run.
+		//
+		// The default is 07:30. is_due() answers false while now_local is
+		// before today's scheduled instant, so every test that seeds a
+		// watermark and then expects a digest to be SENT passed after 07:30
+		// America/Chicago and failed before it -- reproduced at 06:22 CDT,
+		// where "a digest excludes what an earlier one already covered"
+		// failed on pending.size() == 0. Midnight removes the wall clock
+		// from the answer.
+		//
+		// Tests that seed no watermark are unaffected either way: a nullopt
+		// watermark takes mail_service's stamp-and-send-nothing branch, which
+		// never consults is_due at all.
+		cfg.contact_digest_at = "00:00";
 		return cfg;
 	}
 
@@ -861,9 +876,8 @@ TEST_CASE("a member whose address is also the contact-notify address gets both d
 		seed.set_digest_watermark(coach, previous_watermark);
 	}
 
-	auto cfg              = configured_digest_cfg(coach);
-	cfg.digest_timezone   = morning_zone();
-	cfg.contact_digest_at = "00:00"; // due at any hour of the test's day
+	auto cfg            = configured_digest_cfg(coach);
+	cfg.digest_timezone = morning_zone();
 
 	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
 	service.set_task_digest_source([coach](const mail::digest_due_predicate&) {
