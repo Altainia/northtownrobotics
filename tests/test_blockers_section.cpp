@@ -366,3 +366,82 @@ TEST_CASE("a member without edit_details gets no controls", "[blockers_section]"
 	CHECK(find_by_id<Wt::WPushButton>(editor, "blocker-add-submit") == nullptr);
 	CHECK(editor.find("task-editor-blocker-remove-" + std::to_string(blocker)) == nullptr);
 }
+
+// ── Write-time re-derivation: a permission snapshot from render time is not
+// authority, exactly as save() and toggle_archive() already refuse to trust
+// theirs ────────────────────────────────────────────────────────────────────
+
+TEST_CASE("adding a blocker is refused if edit_details is revoked after the form was rendered",
+          "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-add-revoked"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked   = db.create_task(minimal_task("This task"), 1);
+	const auto candidate = db.create_task(minimal_task("Candidate blocker"), 1);
+
+	// Built while edit_details is still allowed -- the controls exist and
+	// are enabled.
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                          auth::capabilities_for(auth::role::student), 9, users};
+
+	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+	REQUIRE(picker != nullptr);
+	REQUIRE(picker->count() == 1);
+	picker->setCurrentIndex(0);
+
+	auto* const submit = find_by_id<Wt::WPushButton>(editor, "blocker-add-submit");
+	REQUIRE(submit != nullptr);
+
+	// Revoked AFTER the form rendered, BEFORE the click -- this widget does
+	// not re-render on a settings change, so the picker and button stay
+	// exactly as built. Only a fresh permission check at the moment of the
+	// click, not the m_permissions snapshot the constructor captured, can
+	// catch this.
+	auto settings                      = db.settings();
+	settings.allow_member_edit_details = false;
+	REQUIRE(db.update_settings(settings, 1) == 1);
+
+	submit->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.blockers_of(blocked).empty());
+	CHECK(live_text(editor).find("no longer permitted") != std::string::npos);
+	(void)candidate;
+}
+
+TEST_CASE("removing a blocker is refused if edit_details is revoked after the form was rendered",
+          "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-remove-revoked"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("This task"), 1);
+	const auto blocker = db.create_task(minimal_task("A blocker"), 1);
+	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
+	                          auth::capabilities_for(auth::role::student), 9, users};
+
+	auto* const remove = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(blocker)));
+	REQUIRE(remove != nullptr);
+
+	auto settings                      = db.settings();
+	settings.allow_member_edit_details = false;
+	REQUIRE(db.update_settings(settings, 1) == 1);
+
+	remove->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.blockers_of(blocked).size() == 1);
+	CHECK(live_text(editor).find("no longer permitted") != std::string::npos);
+}

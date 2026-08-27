@@ -728,6 +728,24 @@ namespace tasks
 		}
 		const long long blocker_id = m_blocker_candidates[static_cast<std::size_t>(index)];
 
+		// Re-derive authority at WRITE time, from the capabilities this
+		// widget was built with and the database's CURRENT settings, never
+		// m_permissions -- the identical rule save() and toggle_archive()
+		// both state: a rendered control is not a held permission. A coach
+		// can flip allow_member_edit_details off in Settings at any time,
+		// and this widget does not re-render on a settings change, so the
+		// controls on screen can still be enabled after that toggle flips --
+		// only this fresh check, not the snapshot the form was built with,
+		// stands between that click and a write it should not be allowed to
+		// make.
+		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+		if(!fresh.edit_details)
+		{
+			m_live->setText("You are no longer permitted to change this task's blockers.");
+			rebuild_blockers();
+			return;
+		}
+
 		const auto added = m_db.add_blocker(m_task_id, blocker_id, m_viewer_id);
 		if(!added.has_value())
 		{
@@ -762,6 +780,18 @@ namespace tasks
 
 	void task_editor::perform_remove_blocker(long long blocker_id)
 	{
+		// Same re-derivation, same reason -- see perform_add_blocker()'s own
+		// comment. Removing is arguably less dangerous than adding, but the
+		// rule save()/toggle_archive() set is "never m_permissions at write
+		// time", not "only when the write could do damage".
+		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+		if(!fresh.edit_details)
+		{
+			m_live->setText("You are no longer permitted to change this task's blockers.");
+			rebuild_blockers();
+			return;
+		}
+
 		const auto removed = m_db.remove_blocker(m_task_id, blocker_id, m_viewer_id);
 		m_live->setText(removed.has_value() ? "Blocker removed." : "That blocker could not be removed.");
 		rebuild_blockers();
