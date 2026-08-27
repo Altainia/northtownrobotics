@@ -501,6 +501,10 @@ namespace tasks
 			return std::unexpected{task_error::stale};
 		}
 
+		const auto dependents     = dependents_of_locked(id);
+		const auto blocked_before = sample_blocked_locked(dependents);
+		const std::string subject_title = row->title;
+
 		// The note goes in BEFORE the flag flips, and the order is forced
 		// rather than chosen: post_comment_locked refuses an archived task,
 		// so a note written after this line could not be stored at all.
@@ -518,6 +522,14 @@ namespace tasks
 		record_event_locked(id, actor_id, archived ? "archived" : "unarchived");
 
 		m_dbo.flush();
+
+		// Archiving satisfies every link this task stands in; unarchiving
+		// reinstates them. After the flush, for the reason move_task's own
+		// placement comment gives: is_blocked_locked re-reads task_record,
+		// and is_archived has to be in the database for that read to see
+		// it. Before the flush this writes nothing and reports nothing.
+		record_blocking_transitions_locked(dependents, blocked_before, actor_id, subject_title);
+
 		auto after = entry_from_locked(row);
 
 		t.commit();
@@ -1024,6 +1036,14 @@ namespace tasks
 			return std::unexpected{task_error::stale};
 		}
 
+		// The tasks THIS one blocks, and whether each is blocked right now.
+		// Sampled before the status changes, because that is the only moment
+		// the "before" answer exists. Empty for the overwhelming majority of
+		// moves — a task that blocks nothing samples nothing.
+		const auto dependents     = dependents_of_locked(id);
+		const auto blocked_before = sample_blocked_locked(dependents);
+		const std::string moved_title = row->title;
+
 		const std::string old_status = row->status_name;
 		const std::string new_name{to_string(new_status)};
 
@@ -1045,6 +1065,20 @@ namespace tasks
 		}
 
 		m_dbo.flush();
+
+		// Moving into or out of Done is what changes a dependent's answer.
+		//
+		// AFTER the flush, and that ordering is load-bearing: the helper
+		// re-reads task_record through is_blocked_locked, and the new
+		// status_name has to be in the database for that read to see it.
+		// Called before the flush, this would recompute against the OLD
+		// status, find no change, and write nothing at all -- a silent
+		// no-op, not a crash.
+		//
+		// Still inside the transaction: if the commit below fails, the
+		// notification goes with the move that would have caused it.
+		record_blocking_transitions_locked(dependents, blocked_before, actor_id, moved_title);
+
 		auto after = entry_from_locked(row);
 
 		t.commit();
