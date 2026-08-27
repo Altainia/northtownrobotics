@@ -7,6 +7,7 @@
 #include <cctype>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -1196,6 +1197,184 @@ namespace tasks
 			out.push_back(link->blocked_task_id);
 		}
 		return out;
+	}
+
+	bool task_db::blocks_transitively_locked(long long from, long long to)
+	{
+		// Walking forward along "X blocks Y": adding "blocker blocks blocked"
+		// closes a loop exactly when `blocked` already blocks `blocker`.
+		std::set<long long>    seen{from};
+		std::vector<long long> frontier{from};
+		while(!frontier.empty())
+		{
+			const long long current = frontier.back();
+			frontier.pop_back();
+			for(const long long next: dependents_of_locked(current))
+			{
+				if(next == to)
+				{
+					return true;
+				}
+				if(seen.insert(next).second)
+				{
+					frontier.push_back(next);
+				}
+			}
+		}
+		return false;
+	}
+
+	std::map<long long, bool> task_db::sample_blocked_locked(const std::vector<long long>& ids)
+	{
+		std::map<long long, bool> out;
+		for(const long long id: ids)
+		{
+			out[id] = is_blocked_locked(id);
+		}
+		return out;
+	}
+
+	void task_db::record_blocking_transitions_locked(const std::vector<long long>&    affected,
+	                                                 const std::map<long long, bool>& before,
+	                                                 long long                        actor_id,
+	                                                 const std::string&               subject_title)
+	{
+		for(const long long id: affected)
+		{
+			// Frozen: an archived task's history stops, and telling its
+			// watchers about work nobody can pick up is noise.
+			if(task_is_archived_locked(id))
+			{
+				continue;
+			}
+
+			const auto was = before.find(id);
+			if(was == before.end())
+			{
+				continue; // never sampled — not this write's business
+			}
+
+			const bool now = is_blocked_locked(id);
+			if(now == was->second)
+			{
+				continue;
+			}
+
+			const auto event_id = record_event_locked(id, actor_id, now ? "blocked" : "unblocked");
+			// The blocker's title goes in new_value when it started blocking
+			// and old_value when it stopped, so the timeline reads as a
+			// gain or a loss the same way every other field change does.
+			record_changes_locked(event_id,
+			                      {now ? field_change_entry{"blocker", "", subject_title}
+			                           : field_change_entry{"blocker", subject_title, ""}});
+		}
+	}
+
+	std::expected<void, task_error>
+	task_db::add_blocker(long long blocked_id, long long blocker_id, long long actor_id)
+	{
+		if(blocked_id == blocker_id)
+		{
+			return std::unexpected{task_error::blocker_self};
+		}
+		// The write lock before the reads, as every other guarded write here
+		// does: the check-then-insert below is only atomic under BEGIN
+		// IMMEDIATE, and a caller already holding a transaction gets a
+		// refusal rather than an unprotected guard.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto blocked = m_dbo.find<task_record>().where("id = ?").bind(blocked_id).resultValue();
+		auto blocker = m_dbo.find<task_record>().where("id = ?").bind(blocker_id).resultValue();
+		if(!blocked || !blocker)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		if(blocked->is_archived)
+		{
+			return std::unexpected{task_error::archived};
+		}
+		if(blocker->is_archived || status_from_string(blocker->status_name) == status::done)
+		{
+			return std::unexpected{task_error::blocker_satisfied};
+		}
+
+		auto existing = m_dbo.find<task_blocker_record>()
+		                  .where("blocked_task_id = ? and blocker_task_id = ?")
+		                  .bind(blocked_id)
+		                  .bind(blocker_id)
+		                  .resultValue();
+		if(existing)
+		{
+			return std::unexpected{task_error::blocker_exists};
+		}
+
+		if(blocks_transitively_locked(blocked_id, blocker_id))
+		{
+			return std::unexpected{task_error::blocker_cycle};
+		}
+
+		const auto before = sample_blocked_locked({blocked_id});
+
+		auto link             = std::make_unique<task_blocker_record>();
+		link->blocked_task_id = blocked_id;
+		link->blocker_task_id = blocker_id;
+		m_dbo.add(std::move(link));
+		m_dbo.flush();
+
+		const auto event_id = record_event_locked(blocked_id, actor_id, "blocker_added");
+		record_changes_locked(event_id, {field_change_entry{"blocker", "", blocker->title}});
+
+		record_blocking_transitions_locked({blocked_id}, before, actor_id, blocker->title);
+
+		t.commit();
+		return {};
+	}
+
+	std::expected<void, task_error>
+	task_db::remove_blocker(long long blocked_id, long long blocker_id, long long actor_id)
+	{
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto link = m_dbo.find<task_blocker_record>()
+		              .where("blocked_task_id = ? and blocker_task_id = ?")
+		              .bind(blocked_id)
+		              .bind(blocker_id)
+		              .resultValue();
+		if(!link)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		// Only the BLOCKED task's freeze applies. A blocker that has since
+		// been archived is exactly the link somebody wants to clear.
+		if(task_is_archived_locked(blocked_id))
+		{
+			return std::unexpected{task_error::archived};
+		}
+
+		// Read before the delete: after it, there is nothing to name.
+		auto blocker = m_dbo.find<task_record>().where("id = ?").bind(blocker_id).resultValue();
+		const std::string title = blocker ? blocker->title : std::string{};
+
+		const auto before = sample_blocked_locked({blocked_id});
+
+		link.remove();
+		m_dbo.flush();
+
+		const auto event_id = record_event_locked(blocked_id, actor_id, "blocker_removed");
+		record_changes_locked(event_id, {field_change_entry{"blocker", title, ""}});
+
+		record_blocking_transitions_locked({blocked_id}, before, actor_id, title);
+
+		t.commit();
+		return {};
 	}
 
 	namespace

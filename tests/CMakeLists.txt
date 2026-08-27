@@ -784,6 +784,16 @@ target_include_directories(test_task_blockers PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_blockers PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_blockers)
 
+# test_task_blocking_transitions — the blocked/unblocked events the four write
+# paths emit, and the ones they must NOT emit. Separate from test_task_blockers
+# because a refusal and a missing notification fail for different reasons.
+add_executable(test_task_blocking_transitions test_task_blocking_transitions.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_blocking_transitions PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_blocking_transitions PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_blocking_transitions)
+
 # test_task_digest_source — who a daily task digest is actually built for. The
 # only place auth/ and tasks/ meet for mail, and the only place the digest's
 # two egress gates (a verified address, a role that still holds use_task_board)

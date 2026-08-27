@@ -127,3 +127,120 @@ TEST_CASE("one task can have several blockers, and one blocker several tasks",
 	REQUIRE(live.at(f.a).size() == 2);
 	REQUIRE(live.at(extra) == std::vector<long long>{f.b});
 }
+
+TEST_CASE("a task cannot block itself", "[task_blockers]")
+{
+	blocker_fixture f;
+	const auto added = f.store.add_blocker(f.a, f.a, blocker_fixture::actor);
+	REQUIRE_FALSE(added.has_value());
+	REQUIRE(added.error() == tasks::task_error::blocker_self);
+	REQUIRE(f.store.blockers_of(f.a).empty());
+}
+
+TEST_CASE("the same link cannot be added twice", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
+
+	const auto again = f.store.add_blocker(f.a, f.b, blocker_fixture::actor);
+	REQUIRE_FALSE(again.has_value());
+	REQUIRE(again.error() == tasks::task_error::blocker_exists);
+	REQUIRE(f.store.blockers_of(f.a).size() == 1);
+}
+
+TEST_CASE("a Done task cannot be added as a blocker", "[task_blockers]")
+{
+	blocker_fixture f;
+	f.move_to(f.b, tasks::status::done);
+
+	const auto added = f.store.add_blocker(f.a, f.b, blocker_fixture::actor);
+	REQUIRE_FALSE(added.has_value());
+	REQUIRE(added.error() == tasks::task_error::blocker_satisfied);
+}
+
+TEST_CASE("an archived task cannot be added as a blocker", "[task_blockers]")
+{
+	blocker_fixture f;
+	f.archive(f.b);
+
+	const auto added = f.store.add_blocker(f.a, f.b, blocker_fixture::actor);
+	REQUIRE_FALSE(added.has_value());
+	REQUIRE(added.error() == tasks::task_error::blocker_satisfied);
+}
+
+TEST_CASE("an archived task's own links are frozen", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
+	f.archive(f.a);
+
+	const auto added = f.store.add_blocker(f.a, f.c, blocker_fixture::actor);
+	REQUIRE_FALSE(added.has_value());
+	REQUIRE(added.error() == tasks::task_error::archived);
+
+	const auto removed = f.store.remove_blocker(f.a, f.b, blocker_fixture::actor);
+	REQUIRE_FALSE(removed.has_value());
+	REQUIRE(removed.error() == tasks::task_error::archived);
+}
+
+TEST_CASE("a link whose blocker was archived can still be removed", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
+	f.archive(f.b);
+
+	REQUIRE(f.store.remove_blocker(f.a, f.b, blocker_fixture::actor).has_value());
+	REQUIRE(f.store.blockers_of(f.a).empty());
+}
+
+TEST_CASE("a direct cycle is refused", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
+
+	const auto back = f.store.add_blocker(f.b, f.a, blocker_fixture::actor);
+	REQUIRE_FALSE(back.has_value());
+	REQUIRE(back.error() == tasks::task_error::blocker_cycle);
+}
+
+TEST_CASE("a three-link cycle is refused", "[task_blockers]")
+{
+	blocker_fixture f;
+	// b blocks a, c blocks b. Closing the loop means a blocking c.
+	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
+	REQUIRE(f.store.add_blocker(f.b, f.c, blocker_fixture::actor).has_value());
+
+	const auto close = f.store.add_blocker(f.c, f.a, blocker_fixture::actor);
+	REQUIRE_FALSE(close.has_value());
+	REQUIRE(close.error() == tasks::task_error::blocker_cycle);
+}
+
+TEST_CASE("the cycle walk follows satisfied links too", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.add_blocker(f.a, f.b, blocker_fixture::actor).has_value());
+	// b is finished, so the link is satisfied -- but it is still an edge, and
+	// reopening b would close the loop for real.
+	f.move_to(f.b, tasks::status::done);
+
+	const auto back = f.store.add_blocker(f.b, f.a, blocker_fixture::actor);
+	REQUIRE_FALSE(back.has_value());
+	REQUIRE(back.error() == tasks::task_error::blocker_cycle);
+}
+
+TEST_CASE("a missing task is not found", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.add_blocker(f.a, 999999, blocker_fixture::actor).error() ==
+	        tasks::task_error::not_found);
+	REQUIRE(f.store.add_blocker(999999, f.a, blocker_fixture::actor).error() ==
+	        tasks::task_error::not_found);
+}
+
+TEST_CASE("removing a link that is not there is not found", "[task_blockers]")
+{
+	blocker_fixture f;
+	const auto removed = f.store.remove_blocker(f.a, f.b, blocker_fixture::actor);
+	REQUIRE_FALSE(removed.has_value());
+	REQUIRE(removed.error() == tasks::task_error::not_found);
+}
