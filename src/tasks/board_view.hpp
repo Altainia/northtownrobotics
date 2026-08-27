@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 #include "auth/capability.hpp"
 #include "tasks/permissions.hpp"
@@ -62,6 +63,11 @@ namespace tasks
 		// there is no API to look a widget up by its DOM id — so the pointer
 		// is what perform_move() actually calls setFocus() on.
 		std::map<long long, Wt::WPushButton*> m_move_buttons;
+
+		// Refreshed once per rebuild(), never per card: live_blockers() is
+		// two queries for the whole board, and asking it per card would be
+		// two hundred.
+		std::map<long long, std::vector<long long>> m_live_blockers;
 
 		// The create-task control, gated on m_permissions.create_tasks. Built
 		// once in the constructor, never rebuilt by rebuild() — only the

@@ -70,6 +70,69 @@ namespace
 		}
 		return nullptr;
 	}
+
+	// The card is the anchor's own parent — build_card adds the title anchor
+	// as the first child of the <li> it builds — so finding the card for a
+	// task id is finding the anchor whose internal path names that id and
+	// walking one level up, the same way button_with_id walks collect<T>'s
+	// flat list rather than the tree directly.
+	Wt::WContainerWidget* find_card_for(Wt::WWidget* root, long long task_id)
+	{
+		std::vector<Wt::WAnchor*> anchors;
+		collect<Wt::WAnchor>(root, anchors);
+		const auto path = "/tasks/" + std::to_string(task_id);
+		for(auto* const a: anchors)
+		{
+			if(a->link().internalPath() == path)
+			{
+				return dynamic_cast<Wt::WContainerWidget*>(a->parent());
+			}
+		}
+		return nullptr;
+	}
+
+	// Depth-first over WContainerWidget children, same traversal shape as
+	// collect<T> above but matching on styleClass() substring rather than
+	// dynamic_cast, since the badge and the icon are both distinguished by
+	// class, not by widget type.
+	Wt::WWidget* find_descendant_with_class(Wt::WWidget* root, const std::string& cls)
+	{
+		if(root == nullptr)
+		{
+			return nullptr;
+		}
+		if(root->styleClass().toUTF8().find(cls) != std::string::npos)
+		{
+			return root;
+		}
+		if(auto* const c = dynamic_cast<Wt::WContainerWidget*>(root))
+		{
+			for(int i = 0; i < c->count(); ++i)
+			{
+				if(auto* const hit = find_descendant_with_class(c->widget(i), cls))
+				{
+					return hit;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	// Concatenates the text of every WText descendant. The badge holds two —
+	// the aria-hidden icon and the words — so this is what "the badge's
+	// text" means here; the icon's raw SVG markup is a substring of the
+	// result but never one the tests search for.
+	std::string text_of(Wt::WWidget* root)
+	{
+		std::vector<Wt::WText*> texts;
+		collect<Wt::WText>(root, texts);
+		std::string out;
+		for(auto* const t: texts)
+		{
+			out += t->text().toUTF8();
+		}
+		return out;
+	}
 } // namespace
 
 TEST_CASE("every column renders with a heading and its count")
@@ -358,4 +421,83 @@ TEST_CASE("a student sees no create-task control")
 	                        9};
 
 	CHECK(render(board).find("board-new-task") == std::string::npos);
+}
+
+TEST_CASE("a blocked card carries the is-blocked class and the count")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-blocked"};
+	tasks::task_db db{file.path()};
+	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
+	const auto     blocker = db.create_task(minimal_task("Print the bracket"), 1);
+	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
+
+	tasks::board_view board{db,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        1};
+
+	const auto card = find_card_for(&board, blocked);
+	REQUIRE(card != nullptr);
+	CHECK(card->styleClass().toUTF8().find("is-blocked") != std::string::npos);
+
+	const auto badge = find_descendant_with_class(card, "card-blocked");
+	REQUIRE(badge != nullptr);
+	CHECK(text_of(badge).find("Blocked by 1") != std::string::npos);
+}
+
+TEST_CASE("two blockers say two")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-two-blockers"};
+	tasks::task_db db{file.path()};
+	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
+	const auto     one     = db.create_task(minimal_task("Print the bracket"), 1);
+	const auto     two     = db.create_task(minimal_task("Order the belts"), 1);
+	REQUIRE(db.add_blocker(blocked, one, 1).has_value());
+	REQUIRE(db.add_blocker(blocked, two, 1).has_value());
+
+	tasks::board_view board{db,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        1};
+
+	const auto card  = find_card_for(&board, blocked);
+	const auto badge = find_descendant_with_class(card, "card-blocked");
+	REQUIRE(badge != nullptr);
+	CHECK(text_of(badge).find("Blocked by 2") != std::string::npos);
+}
+
+TEST_CASE("a card with no live blocker carries neither")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-no-live-blocker"};
+	tasks::task_db db{file.path()};
+	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
+	const auto     blocker = db.create_task(minimal_task("Print the bracket"), 1);
+	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
+
+	// The blocker finishes before the board is ever built, so live_blockers()
+	// never carries this key at all — this is the "no key" case the board
+	// distinguishes from "key present, badge shown", not a board that was
+	// built blocked and then rebuilt.
+	const auto now = db.find_task(blocker);
+	REQUIRE(now.has_value());
+	REQUIRE(db.move_task(blocker, tasks::status::done, 0, now->version, 1).has_value());
+
+	tasks::board_view board{db,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        1};
+
+	const auto card = find_card_for(&board, blocked);
+	REQUIRE(card != nullptr);
+	CHECK(card->styleClass().toUTF8().find("is-blocked") == std::string::npos);
+	CHECK(find_descendant_with_class(card, "card-blocked") == nullptr);
 }

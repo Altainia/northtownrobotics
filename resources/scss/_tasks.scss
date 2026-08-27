@@ -137,6 +137,40 @@
   font-size: 0.875rem;
 }
 
+// The WORDS are the accessible signal; the icon is aria-hidden and this
+// colour reinforces text that already says "Blocked by N" — the same
+// division .card-type states above, where the type NAME carries the meaning
+// and --card-type-color only echoes it.
+//
+// $pair-warning, not a new pair: _variables.scss already describes
+// $warning-ink/$warning-tint as reinforcement-only (the draft banner), which
+// is exactly this role, and reusing it keeps the contrast gate's inventory
+// unchanged.
+.card-blocked {
+  display: flex;
+  align-items: center;
+  gap: v.$space-xs;
+  margin-top: v.$space-xs;
+  padding: v.$space-xs v.$space-sm;
+  border-radius: 4px;
+  background: v.$bg-warning;
+  color: v.$text-warning;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.card-blocked-icon {
+  flex: none;
+}
+
+// A thicker, warning-toned border in place of the 1px pale purple. Never the
+// only signal — the badge above says it in words — and never a background
+// change, which would put every other colour on the card into a pair nobody
+// measured.
+.board-card.is-blocked {
+  border: 2px solid v.$warning-ink;
+}
+
 .card-move {
   font: inherit;
   margin-top: v.$space-sm;

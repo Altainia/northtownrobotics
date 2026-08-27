@@ -2,9 +2,11 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WText.h>
 
 #include <algorithm>
 #include <string>
@@ -22,6 +24,22 @@ namespace tasks
 		// comment for why that can still happen even though create_type and
 		// update_type both refuse to write anything else now.
 		constexpr std::string_view default_card_type_color = "#94a3b8";
+
+		// A literal, and the ONLY XHTML-formatted text this widget produces.
+		// Safe precisely because it is a compile-time constant with nothing
+		// interpolated into it — the moment a person-typed value has to
+		// reach an icon, this stops being safe and the icon has to become
+		// something else.
+		//
+		// aria-hidden because the badge's own text already says "Blocked by
+		// N"; announcing the glyph as well would say it twice. That text is
+		// the accessible signal, exactly as .card-type's NAME is and its
+		// colour is not — see _tasks.scss.
+		constexpr std::string_view blocked_icon_svg =
+		  R"(<svg class="card-blocked-icon" viewBox="0 0 16 16" width="14" height="14" )"
+		  R"(aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" )"
+		  R"(stroke="currentColor" stroke-width="2"/><line x1="3.6" y1="12.4" x2="12.4" y2="3.6" )"
+		  R"(stroke="currentColor" stroke-width="2"/></svg>)";
 	} // namespace
 
 	board_view::board_view(task_db& db, permissions viewer_permissions,
@@ -136,6 +154,8 @@ namespace tasks
 			m_rendered.emplace(t.id, t);
 		}
 
+		m_live_blockers = m_db.live_blockers();
+
 		std::map<long long, task_type_entry> types;
 		for(const auto& t: m_db.list_types())
 		{
@@ -220,6 +240,27 @@ namespace tasks
 			                        "--card-type-color: " + (is_valid_type_color(type->second.color)
 			                                                    ? type->second.color
 			                                                    : std::string{default_card_type_color}));
+		}
+
+		if(const auto blockers = m_live_blockers.find(task.id); blockers != m_live_blockers.end())
+		{
+			item->addStyleClass("is-blocked");
+
+			auto* const badge = item->addNew<Wt::WContainerWidget>();
+			badge->setInline(false);
+			badge->setStyleClass("card-blocked");
+
+			auto* const icon = badge->addNew<Wt::WText>();
+			icon->setTextFormat(Wt::TextFormat::XHTML);
+			icon->setText(std::string{blocked_icon_svg});
+
+			// The words, and they are what a screen reader gets. Plain
+			// before setText, as everywhere else on this board — though
+			// nothing here is person-typed, the ordering rule is not
+			// conditional on that.
+			auto* const words = badge->addNew<Wt::WText>();
+			words->setTextFormat(Wt::TextFormat::Plain);
+			words->setText("Blocked by " + std::to_string(blockers->second.size()));
 		}
 
 		if(!m_permissions.move_cards)
