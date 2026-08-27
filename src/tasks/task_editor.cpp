@@ -147,6 +147,10 @@ namespace tasks
 			// "Attachment" beside every other row's proper label.
 			if(field_name == "attachment") return "Attachment";
 			if(field_name == "reason") return "Reason";
+			// The blocking events' one field: the blocker's title, in
+			// new_value for blocker_added/blocked and old_value for
+			// blocker_removed/unblocked.
+			if(field_name == "blocker") return "Blocker";
 			return field_name;
 		}
 
@@ -171,6 +175,10 @@ namespace tasks
 			if(event_type == "unarchived") return "Restored from the archive";
 			if(event_type == "assignee_purged") return "Departed member removed from the assignees";
 			if(event_type == "attachment_removed") return "Attachment removed";
+			if(event_type == "blocker_added") return "Blocker added";
+			if(event_type == "blocker_removed") return "Blocker removed";
+			if(event_type == "blocked") return "Blocked";
+			if(event_type == "unblocked") return "Unblocked";
 			return event_type;
 		}
 

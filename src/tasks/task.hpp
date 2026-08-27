@@ -592,7 +592,8 @@ namespace tasks
 		std::string   task_title;
 		long long     actor_id{0};
 		// "commented" | "mentioned" | the task_event type ("edited",
-		// "moved", "assignee_purged", …)
+		// "moved", "assignee_purged", "blocked", "unblocked",
+		// "blocker_added", "blocker_removed", …)
 		std::string   kind;
 		Wt::WDateTime occurred_at;
 	};

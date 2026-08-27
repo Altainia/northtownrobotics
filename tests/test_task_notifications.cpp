@@ -349,3 +349,42 @@ TEST_CASE("candidates are independent of whether anything is unread",
 	REQUIRE(db.unread_for(ada, 0).empty());
 	CHECK(db.digest_candidates().size() == 1);
 }
+
+TEST_CASE("an unblocked task notifies its watcher and not the actor",
+          "[task_notifications]")
+{
+	temp_db        db{"task-notifications-unblocked"};
+	tasks::task_db store{db.path()};
+
+	constexpr long long watcher = 11;
+	constexpr long long mover   = 22;
+
+	const auto a = store.create_task(minimal_task("Wire the intake"), mover);
+	const auto b = store.create_task(minimal_task("Print the bracket"), mover);
+	REQUIRE(store.add_blocker(a, b, mover).has_value());
+
+	store.set_watching(watcher, a, true);
+	store.mark_read(watcher, a); // everything so far is old news
+
+	// Past the seeded read mark's second before the move — see the comment
+	// in "a watcher is notified about someone else's comment": mark_read and
+	// move_task land WDateTime timestamps at one-second resolution, and
+	// without this the move could round into the same second as the mark
+	// and be wrongly excluded.
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+
+	const auto now = store.find_task(b);
+	REQUIRE(now.has_value());
+	REQUIRE(store.move_task(b, tasks::status::done, 0, now->version, mover).has_value());
+
+	const auto feed = store.unread_for(watcher, 0);
+	REQUIRE(feed.size() == 1);
+	REQUIRE(feed[0].task_id == a);
+	REQUIRE(feed[0].kind == "unblocked");
+	REQUIRE(feed[0].actor_id == mover);
+
+	// The person who cleared it is told nothing, even if they watch it:
+	// unread_for skips a viewer's own actions, and this must be no exception.
+	store.set_watching(mover, a, true);
+	REQUIRE(store.unread_for(mover, 0).empty());
+}

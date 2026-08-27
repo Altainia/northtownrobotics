@@ -11,7 +11,8 @@ namespace tasks
 	{
 		// entry.kind is one of a fixed set task_db itself writes ("commented",
 		// "mentioned", or a task_event type: "created", "edited", "moved",
-		// "archived", "unarchived", "assignee_purged" — task.hpp's
+		// "archived", "unarchived", "assignee_purged", "blocked",
+		// "unblocked", "blocker_added", "blocker_removed" — task.hpp's
 		// notification_entry comment lists them) — never person-typed — but
 		// the raw token is not fit to show a member, so every one of them is
 		// spelled out as a verb phrase here rather than printed as-is.
@@ -48,6 +49,25 @@ namespace tasks
 			if(kind == "assignee_purged")
 			{
 				return "removed a departed member from this task's assignees";
+			}
+			if(kind == "blocked")
+			{
+				return "blocked this task";
+			}
+			if(kind == "unblocked")
+			{
+				return "unblocked this task";
+			}
+			// The link edits reach this feed too — a watcher who is told a
+			// task is blocked should be able to see the link that did it in
+			// the same list, rather than only the state it produced.
+			if(kind == "blocker_added")
+			{
+				return "added a blocker to this task";
+			}
+			if(kind == "blocker_removed")
+			{
+				return "removed a blocker from this task";
 			}
 			// Unreachable through the fixed set above, but a raw token is
 			// still nothing a screen reader should be handed if task_db ever
