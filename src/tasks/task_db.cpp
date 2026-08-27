@@ -74,6 +74,22 @@ namespace tasks
 			return scratch.tableCreationSql();
 		}
 
+		// blocker_is_satisfied for the three sites in this file that hold a
+		// task_record rather than an entry struct.
+		//
+		// status_from_string returns nullopt for a status this build cannot
+		// parse, and value_or(todo) makes that "not done" — which is what
+		// every one of these sites already did, since `optional<status> ==
+		// status::done` is false for nullopt. An unparseable blocker
+		// therefore still counts as standing in the way, the safe direction:
+		// the alternative silently unblocks work on the strength of a value
+		// nobody can read.
+		bool satisfies_blocker(const task_record& row)
+		{
+			return blocker_is_satisfied(row.is_archived,
+			                            status_from_string(row.status_name).value_or(status::todo));
+		}
+
 		std::vector<db::migrator::migration> task_migrations()
 		{
 			return {db::migrator::migration{
@@ -1179,8 +1195,7 @@ namespace tasks
 		std::map<long long, bool> satisfied;
 		for(const auto& row: m_dbo.find<task_record>().resultList())
 		{
-			satisfied[row.id()] =
-			  row->is_archived || status_from_string(row->status_name) == status::done;
+			satisfied[row.id()] = satisfies_blocker(*row);
 		}
 
 		std::map<long long, std::vector<long long>> out;
@@ -1210,7 +1225,7 @@ namespace tasks
 			{
 				continue;
 			}
-			if(!row->is_archived && status_from_string(row->status_name) != status::done)
+			if(!satisfies_blocker(*row))
 			{
 				return true;
 			}
@@ -1331,7 +1346,7 @@ namespace tasks
 		{
 			return std::unexpected{task_error::archived};
 		}
-		if(blocker->is_archived || status_from_string(blocker->status_name) == status::done)
+		if(satisfies_blocker(*blocker))
 		{
 			return std::unexpected{task_error::blocker_satisfied};
 		}

@@ -693,12 +693,21 @@ namespace tasks
 		for(const auto& candidate: m_db.list_tasks(/*include_archived=*/false))
 		{
 			// Never this task (blocker_self), never an existing link
-			// (blocker_exists), never one already finished
+			// (blocker_exists), never one already out of the way
 			// (blocker_satisfied). Every refusal add_blocker can give for a
 			// reason visible from here is a candidate this picker does not
 			// offer -- what is left is the cycle, which needs the graph.
+			//
+			// blocker_is_satisfied, not an open-coded `== status::done`: this
+			// used to state only half the rule and lean on
+			// list_tasks(include_archived=false) above for the archived half,
+			// so the picker read as though "satisfied" meant Done alone. It
+			// selects the same candidates either way -- the argument really
+			// does exclude archived tasks -- but only one of those two spells
+			// out the rule it is applying, and only one of them keeps
+			// agreeing with task_db if that argument ever changes.
 			if(candidate.id == m_task_id || already.count(candidate.id) != 0 ||
-			   candidate.task_status == status::done)
+			   blocker_is_satisfied(candidate.is_archived, candidate.task_status))
 			{
 				continue;
 			}

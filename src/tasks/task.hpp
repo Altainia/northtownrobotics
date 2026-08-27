@@ -516,6 +516,28 @@ namespace tasks
 		bool allow_member_edit_details{true};
 	};
 
+	// THE definition of "this blocker is out of the way", and the only place
+	// it is spelled out.
+	//
+	// It was spelled out in five: blocker_entry::satisfied(), live_blockers(),
+	// is_blocked_locked() (as its negation), add_blocker's blocker_satisfied
+	// refusal, and the task editor's candidate filter. All five agreed, which
+	// is exactly what made the duplication easy to leave — the exposure was
+	// never a disagreement today, it was that "closed means Done or archived"
+	// is a decision the design spec argues for at length, and changing it
+	// meant finding five spellings, two of which do not grep alike: one is
+	// negated, and the editor's was split across a filter and the argument
+	// `list_tasks(include_archived=false)` that silently covered its other
+	// half.
+	//
+	// Takes the two fields rather than a record or an entry because the
+	// callers hold three different types — task_record, task_entry and
+	// blocker_entry — and the rule is about neither of them.
+	constexpr bool blocker_is_satisfied(bool is_archived, status task_status)
+	{
+		return is_archived || task_status == status::done;
+	}
+
 	// One link, as the editor renders it. Carries the blocker's own state so
 	// a satisfied blocker can be shown MARKED rather than hidden: hiding it
 	// would make a row vanish from the screen while the link is still in the
@@ -529,7 +551,7 @@ namespace tasks
 
 		// The predicate the whole feature turns on. Not stored anywhere —
 		// see task_blocker_record.
-		bool satisfied() const { return is_archived || task_status == status::done; }
+		bool satisfied() const { return blocker_is_satisfied(is_archived, task_status); }
 	};
 
 	// ---- Part B entry structs ----
