@@ -772,6 +772,18 @@ target_include_directories(test_task_notifications PRIVATE ${CMAKE_SOURCE_DIR}/s
 target_link_libraries(test_task_notifications PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notifications)
 
+# test_task_blockers — the link store: the join table, its refusals (self,
+# duplicate, satisfied, cycle) and the two reads the board and the editor use.
+# Not the transitions: those are test_task_blocking_transitions, because a
+# refusal and a notification fail for entirely different reasons and a single
+# binary covering both says less when it goes red.
+add_executable(test_task_blockers test_task_blockers.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_blockers PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_blockers PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_blockers)
+
 # test_task_digest_source — who a daily task digest is actually built for. The
 # only place auth/ and tasks/ meet for mail, and the only place the digest's
 # two egress gates (a verified address, a role that still holds use_task_board)

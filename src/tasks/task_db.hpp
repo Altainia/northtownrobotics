@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -102,6 +103,22 @@ namespace tasks
 		std::vector<task_entry>      list_archived_tasks();
 		std::vector<task_type_entry> list_types();
 		std::vector<task_event_entry> events_for(long long task_id); // oldest first
+
+		// Every link on one task, oldest first, satisfied ones included.
+		// The editor's list; NOT what the board asks.
+		std::vector<blocker_entry> blockers_of(long long task_id);
+
+		// Board-wide: for each task that is blocked RIGHT NOW, the ids of the
+		// blockers standing in its way. A task with no live blocker has no
+		// key at all, so `count()` is the blocked test and `.at().size()` is
+		// the badge's number.
+		//
+		// Two queries and an in-memory pass rather than a join, matching
+		// unread_for's own choice: the board is fifty people and hundreds of
+		// tasks, and a loop that can be checked by reading matters more here
+		// than a query plan. board_view calls this once per rebuild, so the
+		// alternative it replaces is one query per card.
+		std::map<long long, std::vector<long long>> live_blockers();
 
 		// The single settings row's current values — the all-permissive
 		// defaults if the row does not exist yet. Deliberately never writes:
@@ -599,6 +616,17 @@ namespace tasks
 		// branch is what handles that, and answering true would turn a
 		// missing task into a frozen one.
 		bool task_is_archived_locked(long long task_id);
+
+		// Whether this task has at least one link whose blocker is neither
+		// Done nor archived. The derived predicate, at the point every write
+		// path samples it. Assumes the caller holds a transaction.
+		bool is_blocked_locked(long long task_id);
+
+		// The tasks THIS one blocks — the exact set whose blocked-ness a
+		// write to `blocker_id` can change, and so the only rows the
+		// transition helper ever has to re-examine. Assumes the caller holds
+		// a transaction.
+		std::vector<long long> dependents_of_locked(long long blocker_id);
 
 		// What archive_task and unarchive_task both are. Private because the
 		// bool it takes is exactly the thing the public pair exists to stop

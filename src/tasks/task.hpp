@@ -516,6 +516,22 @@ namespace tasks
 		bool allow_member_edit_details{true};
 	};
 
+	// One link, as the editor renders it. Carries the blocker's own state so
+	// a satisfied blocker can be shown MARKED rather than hidden: hiding it
+	// would make a row vanish from the screen while the link is still in the
+	// table, and reopening the blocker would bring it back from nowhere.
+	struct blocker_entry
+	{
+		long long   id{0}; // the blocker task
+		std::string title;
+		status      task_status{status::todo};
+		bool        is_archived{false};
+
+		// The predicate the whole feature turns on. Not stored anywhere —
+		// see task_blocker_record.
+		bool satisfied() const { return is_archived || task_status == status::done; }
+	};
+
 	// ---- Part B entry structs ----
 
 	struct comment_entry

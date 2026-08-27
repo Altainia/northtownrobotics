@@ -1099,6 +1099,105 @@ namespace tasks
 		return out;
 	}
 
+	std::vector<blocker_entry> task_db::blockers_of(long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto links = m_dbo.find<task_blocker_record>()
+		               .where("blocked_task_id = ?")
+		               .bind(task_id)
+		               .orderBy("id")
+		               .resultList();
+
+		std::vector<blocker_entry> out;
+		for(const auto& link: links)
+		{
+			auto row = m_dbo.find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
+			if(!row)
+			{
+				// Tasks are archived, never deleted, so this cannot happen
+				// today. Skipping rather than emitting a titleless row: unlike
+				// all_attachments, where a missing task would hide the very
+				// file a takedown is looking for, a link to a task that does
+				// not exist blocks nothing and has nothing to show.
+				continue;
+			}
+			blocker_entry e;
+			e.id          = link->blocker_task_id;
+			e.title       = row->title;
+			e.is_archived = row->is_archived;
+			// entry_from_locked's own fallback, and for its reason: an
+			// unparseable status is a database this code cannot speak for,
+			// and todo is the column a reader will look in first.
+			e.task_status = status_from_string(row->status_name).value_or(status::todo);
+			out.push_back(std::move(e));
+		}
+		t.commit();
+		return out;
+	}
+
+	std::map<long long, std::vector<long long>> task_db::live_blockers()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Every task's state first, in one query, so the link loop below asks
+		// no questions of the database at all.
+		std::map<long long, bool> satisfied;
+		for(const auto& row: m_dbo.find<task_record>().resultList())
+		{
+			satisfied[row.id()] =
+			  row->is_archived || status_from_string(row->status_name) == status::done;
+		}
+
+		std::map<long long, std::vector<long long>> out;
+		for(const auto& link: m_dbo.find<task_blocker_record>().orderBy("id").resultList())
+		{
+			const auto state = satisfied.find(link->blocker_task_id);
+			if(state == satisfied.end() || state->second)
+			{
+				continue; // gone, Done or archived — not standing in anything's way
+			}
+			out[link->blocked_task_id].push_back(link->blocker_task_id);
+		}
+		t.commit();
+		return out;
+	}
+
+	bool task_db::is_blocked_locked(long long task_id)
+	{
+		auto links = m_dbo.find<task_blocker_record>()
+		               .where("blocked_task_id = ?")
+		               .bind(task_id)
+		               .resultList();
+		for(const auto& link: links)
+		{
+			auto row = m_dbo.find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
+			if(!row)
+			{
+				continue;
+			}
+			if(!row->is_archived && status_from_string(row->status_name) != status::done)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::vector<long long> task_db::dependents_of_locked(long long blocker_id)
+	{
+		std::vector<long long> out;
+		auto links = m_dbo.find<task_blocker_record>()
+		               .where("blocker_task_id = ?")
+		               .bind(blocker_id)
+		               .orderBy("id")
+		               .resultList();
+		for(const auto& link: links)
+		{
+			out.push_back(link->blocked_task_id);
+		}
+		return out;
+	}
+
 	namespace
 	{
 		std::string bool_text(bool v) { return v ? "1" : "0"; }
