@@ -772,6 +772,28 @@ target_include_directories(test_task_notifications PRIVATE ${CMAKE_SOURCE_DIR}/s
 target_link_libraries(test_task_notifications PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_task_notifications)
 
+# test_task_blockers — the link store: the join table, its refusals (self,
+# duplicate, satisfied, cycle) and the two reads the board and the editor use.
+# Not the transitions: those are test_task_blocking_transitions, because a
+# refusal and a notification fail for entirely different reasons and a single
+# binary covering both says less when it goes red.
+add_executable(test_task_blockers test_task_blockers.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_blockers PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_blockers PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_blockers)
+
+# test_task_blocking_transitions — the blocked/unblocked events the four write
+# paths emit, and the ones they must NOT emit. Separate from test_task_blockers
+# because a refusal and a missing notification fail for different reasons.
+add_executable(test_task_blocking_transitions test_task_blocking_transitions.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_task_blocking_transitions PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_task_blocking_transitions PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_task_blocking_transitions)
+
 # test_task_digest_source — who a daily task digest is actually built for. The
 # only place auth/ and tasks/ meet for mail, and the only place the digest's
 # two egress gates (a verified address, a role that still holds use_task_board)
@@ -886,6 +908,31 @@ target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_editor PRIVATE
   Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
 catch_discover_tests(test_task_editor)
+
+# test_blockers_section — the task editor's Blocked-by fieldset: what it lists,
+# what the picker offers, and which controls the archive freeze and
+# edit_details each take away. Separate from test_task_editor, which is already
+# the largest widget test here and covers a different form.
+#
+# Same source list as test_task_editor, exactly — this is task_editor.cpp's
+# OWN fieldset, mounted inside the same widget that comment_thread.cpp mounts
+# as its last child, so every source and every library reason test_task_editor
+# gives applies unchanged here.
+add_executable(test_blockers_section test_blockers_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${NTR_TASK_DB_SRC}
+  ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_blockers_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_blockers_section PRIVATE
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
+catch_discover_tests(test_blockers_section)
 
 # test_comment_thread — Task 9's comment thread: markdown bodies, the
 # Mentioned line, soft-delete, and the author/manage_tasks split that gates

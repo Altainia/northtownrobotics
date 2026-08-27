@@ -10,6 +10,57 @@
 
 namespace tasks
 {
+	namespace
+	{
+		// English for a raw task_event/notification kind, shaped to fit
+		// STRAIGHT into compose_task_digest's own template
+		// (actor + " " + phrase + " on \"" + title + "\""), never a bare
+		// token — the digest is mail, not a debug log, and "blocker_added"
+		// or "blocked" printed verbatim reads as neither English nor true
+		// (the actor did not literally block the NAMED task; a linked task
+		// of theirs did, which is the whole point of the fan-out this
+		// feature exists for).
+		//
+		// A second function rather than a reuse of notifications_view.cpp's
+		// own (anonymous-namespace) verb_phrase: that one is written for a
+		// screen that never repeats the title ("blocked this task."), so
+		// splicing its text straight into a template that appends its own
+		// " on \"title\"" produces "blocked this task on \"Wire the
+		// intake\"" — exactly the redundant, still-misleading sentence this
+		// fix exists to avoid. What keeps the two in step is the root word
+		// chosen for each kind (both say "blocker", both say "restored",
+		// …): change one's vocabulary for a kind and change the other's the
+		// same way, so a member reads one voice across screen and mail even
+		// though neither function calls the other.
+		std::string digest_verb(const std::string& kind)
+		{
+			if(kind == "created") return "created";
+			if(kind == "edited") return "edited";
+			if(kind == "moved") return "moved";
+			if(kind == "archived") return "archived";
+			if(kind == "unarchived") return "restored";
+			if(kind == "commented") return "commented";
+			if(kind == "mentioned") return "mentioned you";
+			if(kind == "assignee_purged") return "removed a departed assignee";
+			if(kind == "attachment_removed") return "removed an attachment";
+			// Not "blocked" / "unblocked" bare -- "Ada blocked on \"Title\""
+			// reads as Ada herself being stuck, the opposite of what
+			// happened. "put a block" / "lifted the block" keep the same
+			// noun notifications_view's sentence uses ("block") without
+			// claiming a direct action on the named task.
+			if(kind == "blocked") return "put a block";
+			if(kind == "unblocked") return "lifted the block";
+			if(kind == "blocker_added") return "added a blocker";
+			if(kind == "blocker_removed") return "removed a blocker";
+			// Unreachable through the fixed set task_db writes today, but a
+			// raw token is still nothing to hand someone's inbox if that
+			// set ever grows a kind this chain has not caught up with --
+			// notifications_view::verb_phrase keeps the identical fallback
+			// for the identical reason.
+			return "updated";
+		}
+	} // namespace
+
 	std::vector<mail::task_digest_recipient> digest_recipients(task_db&                          tasks_store,
 	                                                           auth::user_db&                    users,
 	                                                           const mail::digest_due_predicate& is_due)
@@ -118,7 +169,7 @@ namespace tasks
 					// disagrees with the name on the screen it links to.
 					const auto actor = users.find_user_by_id(n.actor_id);
 					d.actor_name     = actor.has_value() ? actor->display_name : std::string{"a removed member"};
-					d.kind           = n.kind;
+					d.kind           = digest_verb(n.kind);
 					d.occurred_at    = n.occurred_at;
 					r.items.push_back(d);
 				}

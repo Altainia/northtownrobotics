@@ -2785,6 +2785,51 @@ reason. QR is only where somebody went looking.
 
 ---
 
+## Blocking (sub-project 8)
+
+**A timeline row cannot link to the blocker it names.** The `blocker_added` / `blocker_removed`
+/ `blocked` / `unblocked` field change carries a title snapshot in `task_field_change`, not the
+blocker's id, because every other field change in this schema is a text snapshot — inventing a
+second convention for one field would be worse than the cost. The cost: a renamed blocker reads
+under its old name in a dependent task's history, forever. Same trade every other field change
+on this board already makes; recorded here only because blocking is the first field where "which
+task" would have been a genuinely useful link to have.
+
+**There is no reverse view.** Nothing on the site shows what a task blocks, only what blocks it.
+The data supports it — `dependents_of_locked` already walks `task_blocker` the other direction,
+internally, to find who to notify — but no screen exposes it. This is deliberate scope, not an
+oversight: the design spec calls it out as easy to add later off the same table, and nothing in
+the original requirement (notify the watcher when the last blocker clears) needed it.
+
+**The cycle walk is unbounded.** Adding a blocker link does a depth-first walk of the *entire*
+`task_blocker` graph, every time, to refuse a link that would close a loop. No depth cap, no
+memoisation. Fine at this board's size (a club's worth of tasks); a depth cap would start
+refusing legitimate long dependency chains, and a memoised walk would be code with cache
+invalidation to get right and no test pressure forcing it to be gotten right — worse than the
+plain walk it would replace.
+
+**Archiving or moving a task can now notify people about tasks the actor never opened.** The
+transition helper walks the moved or archived task's dependents and writes a `blocked` or
+`unblocked` event on each one that flips, which reaches every watcher of every one of those
+tasks through the ordinary notification path. Archiving a task that blocks twenty others writes
+twenty events and notifies each one's watchers — correct, and at this board's size not a volume
+problem, but it is the first write on this board whose notification fan-out is bounded only by
+the link graph rather than by anything the actor can see on the screen they are acting from.
+
+**A single Add or Remove writes two events, not one.** `add_blocker` writes `blocker_added` on
+the blocked task and then, when the link also flips it from unblocked to blocked,
+`record_blocking_transitions_locked` writes `blocked` right behind it — same task, same actor,
+same second. `remove_blocker` is the same pair in reverse. Every watcher's feed and every daily
+digest therefore carries two rows for one click on the picker, not one. Accepted rather than
+folded into a single event: the two rows answer two different questions — which link changed,
+and whether the task's blocked state changed as a result — and every other write on this board
+already gives a field change and a status change their own rows rather than inventing a compound
+one. The same-second ordering is safe: both rows are `task_event`, and it is `unread_for`'s id
+tiebreak, not the timestamp, that orders two rows landing in the same second — the same
+guarantee the rest of the feed already leans on.
+
+---
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

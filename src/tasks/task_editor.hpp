@@ -244,6 +244,28 @@ namespace tasks
 		// out of sync with what is on screen.
 		std::vector<std::pair<long long, Wt::WCheckBox*>> m_assignee_boxes;
 
+		// The Blocked-by fieldset. Rebuilt in place after every add and
+		// remove — those write immediately rather than waiting for Save, so
+		// the list on screen must follow them, not the loaded snapshot.
+		void build_blockers(Wt::WContainerWidget* parent, const task_entry& loaded);
+		void rebuild_blockers();
+		void perform_add_blocker();
+		void perform_remove_blocker(long long blocker_id);
+
+		Wt::WContainerWidget* m_blockers_section{nullptr};
+		// add_form_field's return: control is the same WComboBox
+		// m_blocker_picker points at, error is the picker's field-error
+		// element -- the one add_blocker/remove_blocker refusals now land
+		// in, alongside m_summary, instead of the bare WComboBox this
+		// bypassed add_form_field entirely before this fix. Reset to {} at
+		// the top of every rebuild_blockers(), same as m_blocker_picker,
+		// since the row it names is torn down there too.
+		form_field             m_blocker_field;
+		Wt::WComboBox*        m_blocker_picker{nullptr};
+		// Parallel to the picker's rows: a combo box carries indices, and the
+		// id has to come from somewhere. Cleared and refilled with it.
+		std::vector<long long> m_blocker_candidates;
+
 		// Tears down every child and builds the whole form again from the
 		// task as it stands NOW. The constructor is this plus the member
 		// initialisers; toggle_archive calls it after a successful archive

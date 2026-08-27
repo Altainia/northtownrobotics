@@ -7,6 +7,7 @@
 #include <cctype>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -58,6 +59,18 @@ namespace tasks
 			scratch.mapClass<task_mention_record>("task_mention");
 			scratch.mapClass<task_user_prefs_record>("task_user_prefs");
 			scratch.mapClass<task_attachment_record>("task_attachment");
+			return scratch.tableCreationSql();
+		}
+
+		// Version 4's table, generated the same way version 2's seven are and
+		// for the same reason: an upgraded database and a fresh one (which
+		// gets this from createTables()) come from one generator and cannot
+		// disagree. One class, so one CREATE TABLE and no splitting loop.
+		std::string blocker_creation_sql()
+		{
+			Wt::Dbo::Session scratch;
+			scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+			scratch.mapClass<task_blocker_record>("task_blocker");
 			return scratch.tableCreationSql();
 		}
 
@@ -119,6 +132,28 @@ namespace tasks
 					            "alter table \"task_user_prefs\" add column "
 					            "\"digest_at_minutes\" integer not null default -1");
 				          }
+			          }},
+			        db::migrator::migration{
+			          4, "Blocking: a task_blocker join table",
+			          [](Wt::Dbo::Session& session) {
+				          // Guarded for the reason version 3 is guarded, in its
+				          // other form: a database still at version 1 applies
+				          // every delta in ONE run, and CLAUDE.md requires every
+				          // tasks migration to be idempotent regardless. Unlike
+				          // version 3 the collision is not with version 2's
+				          // generated SQL -- task_blocker is a new table nothing
+				          // else creates -- it is with this migration running
+				          // twice, which SQLite answers with an error rather
+				          // than a no-op.
+				          const auto already =
+				            session
+				              .query<int>("select count(*) from sqlite_master where type = 'table' "
+				                          "and name = 'task_blocker'")
+				              .resultValue();
+				          if(already == 0)
+				          {
+					          session.execute(blocker_creation_sql());
+				          }
 			          }}};
 		}
 	} // namespace
@@ -143,6 +178,7 @@ namespace tasks
 		m_dbo.mapClass<task_mention_record>("task_mention");
 		m_dbo.mapClass<task_user_prefs_record>("task_user_prefs");
 		m_dbo.mapClass<task_attachment_record>("task_attachment");
+		m_dbo.mapClass<task_blocker_record>("task_blocker");
 
 		// db::migrator::run calls createTables() itself on a brand-new
 		// database and stamps the baseline. Calling createTables() here first
@@ -202,13 +238,26 @@ namespace tasks
 			  "CREATE UNIQUE INDEX IF NOT EXISTS idx_task_user_prefs_user ON task_user_prefs (user_id)");
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_event_task_id ON task_event (task_id)");
 			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_comment_task_id ON task_comment (task_id)");
+			// The uniqueness guarantee behind add_blocker's own duplicate
+			// check, exactly as idx_task_watch_user_task is: the application
+			// check produces the typed error, the index is what makes it
+			// true under two sessions racing.
+			m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_task_blocker_pair ON task_blocker "
+			              "(blocked_task_id, blocker_task_id)");
+			// The lookup every move and every archive runs to find the tasks
+			// whose blocked-ness might have just changed. Not a uniqueness
+			// guarantee — a blocker legitimately blocks many tasks.
+			m_dbo.execute("CREATE INDEX IF NOT EXISTS idx_task_blocker_blocker ON task_blocker "
+			              "(blocker_task_id)");
 			t.commit();
 		}
 		catch(const Wt::Dbo::Exception& e)
 		{
-			std::cerr << "tasks: could not create the task_watch/task_read_mark/task_user_prefs "
+			std::cerr << "tasks: could not create the task_watch/task_read_mark/task_user_prefs/"
+			             "task_blocker "
 			             "uniqueness indexes -- this database likely already holds duplicate "
-			             "(user_id, task_id) or user_id rows in one of those tables; find and "
+			             "(user_id, task_id), user_id, or (blocked_task_id, blocker_task_id) rows "
+			             "in one of those tables; find and "
 			             "delete the duplicates, then restart so the index can be created. "
 			             "Original error: "
 			          << e.what() << "\n";
@@ -452,6 +501,10 @@ namespace tasks
 			return std::unexpected{task_error::stale};
 		}
 
+		const auto dependents     = dependents_of_locked(id);
+		const auto blocked_before = sample_blocked_locked(dependents);
+		const std::string subject_title = row->title;
+
 		// The note goes in BEFORE the flag flips, and the order is forced
 		// rather than chosen: post_comment_locked refuses an archived task,
 		// so a note written after this line could not be stored at all.
@@ -469,6 +522,14 @@ namespace tasks
 		record_event_locked(id, actor_id, archived ? "archived" : "unarchived");
 
 		m_dbo.flush();
+
+		// Archiving satisfies every link this task stands in; unarchiving
+		// reinstates them. After the flush, for the reason move_task's own
+		// placement comment gives: is_blocked_locked re-reads task_record,
+		// and is_archived has to be in the database for that read to see
+		// it. Before the flush this writes nothing and reports nothing.
+		record_blocking_transitions_locked(dependents, blocked_before, actor_id, subject_title);
+
 		auto after = entry_from_locked(row);
 
 		t.commit();
@@ -975,6 +1036,14 @@ namespace tasks
 			return std::unexpected{task_error::stale};
 		}
 
+		// The tasks THIS one blocks, and whether each is blocked right now.
+		// Sampled before the status changes, because that is the only moment
+		// the "before" answer exists. Empty for the overwhelming majority of
+		// moves — a task that blocks nothing samples nothing.
+		const auto dependents     = dependents_of_locked(id);
+		const auto blocked_before = sample_blocked_locked(dependents);
+		const std::string moved_title = row->title;
+
 		const std::string old_status = row->status_name;
 		const std::string new_name{to_string(new_status)};
 
@@ -996,6 +1065,20 @@ namespace tasks
 		}
 
 		m_dbo.flush();
+
+		// Moving into or out of Done is what changes a dependent's answer.
+		//
+		// AFTER the flush, and that ordering is load-bearing: the helper
+		// re-reads task_record through is_blocked_locked, and the new
+		// status_name has to be in the database for that read to see it.
+		// Called before the flush, this would recompute against the OLD
+		// status, find no change, and write nothing at all -- a silent
+		// no-op, not a crash.
+		//
+		// Still inside the transaction: if the commit below fails, the
+		// notification goes with the move that would have caused it.
+		record_blocking_transitions_locked(dependents, blocked_before, actor_id, moved_title);
+
 		auto after = entry_from_locked(row);
 
 		t.commit();
@@ -1049,6 +1132,283 @@ namespace tasks
 
 		t.commit();
 		return out;
+	}
+
+	std::vector<blocker_entry> task_db::blockers_of(long long task_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		auto links = m_dbo.find<task_blocker_record>()
+		               .where("blocked_task_id = ?")
+		               .bind(task_id)
+		               .orderBy("id")
+		               .resultList();
+
+		std::vector<blocker_entry> out;
+		for(const auto& link: links)
+		{
+			auto row = m_dbo.find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
+			if(!row)
+			{
+				// Tasks are archived, never deleted, so this cannot happen
+				// today. Skipping rather than emitting a titleless row: unlike
+				// all_attachments, where a missing task would hide the very
+				// file a takedown is looking for, a link to a task that does
+				// not exist blocks nothing and has nothing to show.
+				continue;
+			}
+			blocker_entry e;
+			e.id          = link->blocker_task_id;
+			e.title       = row->title;
+			e.is_archived = row->is_archived;
+			// entry_from_locked's own fallback, and for its reason: an
+			// unparseable status is a database this code cannot speak for,
+			// and todo is the column a reader will look in first.
+			e.task_status = status_from_string(row->status_name).value_or(status::todo);
+			out.push_back(std::move(e));
+		}
+		t.commit();
+		return out;
+	}
+
+	std::map<long long, std::vector<long long>> task_db::live_blockers()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		// Every task's state first, in one query, so the link loop below asks
+		// no questions of the database at all.
+		std::map<long long, bool> satisfied;
+		for(const auto& row: m_dbo.find<task_record>().resultList())
+		{
+			satisfied[row.id()] =
+			  row->is_archived || status_from_string(row->status_name) == status::done;
+		}
+
+		std::map<long long, std::vector<long long>> out;
+		for(const auto& link: m_dbo.find<task_blocker_record>().orderBy("id").resultList())
+		{
+			const auto state = satisfied.find(link->blocker_task_id);
+			if(state == satisfied.end() || state->second)
+			{
+				continue; // gone, Done or archived — not standing in anything's way
+			}
+			out[link->blocked_task_id].push_back(link->blocker_task_id);
+		}
+		t.commit();
+		return out;
+	}
+
+	bool task_db::is_blocked_locked(long long task_id)
+	{
+		auto links = m_dbo.find<task_blocker_record>()
+		               .where("blocked_task_id = ?")
+		               .bind(task_id)
+		               .resultList();
+		for(const auto& link: links)
+		{
+			auto row = m_dbo.find<task_record>().where("id = ?").bind(link->blocker_task_id).resultValue();
+			if(!row)
+			{
+				continue;
+			}
+			if(!row->is_archived && status_from_string(row->status_name) != status::done)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	std::vector<long long> task_db::dependents_of_locked(long long blocker_id)
+	{
+		std::vector<long long> out;
+		auto links = m_dbo.find<task_blocker_record>()
+		               .where("blocker_task_id = ?")
+		               .bind(blocker_id)
+		               .orderBy("id")
+		               .resultList();
+		for(const auto& link: links)
+		{
+			out.push_back(link->blocked_task_id);
+		}
+		return out;
+	}
+
+	bool task_db::blocks_transitively_locked(long long from, long long to)
+	{
+		// Walking forward along "X blocks Y": adding "blocker blocks blocked"
+		// closes a loop exactly when `blocked` already blocks `blocker`.
+		std::set<long long>    seen{from};
+		std::vector<long long> frontier{from};
+		while(!frontier.empty())
+		{
+			const long long current = frontier.back();
+			frontier.pop_back();
+			for(const long long next: dependents_of_locked(current))
+			{
+				if(next == to)
+				{
+					return true;
+				}
+				if(seen.insert(next).second)
+				{
+					frontier.push_back(next);
+				}
+			}
+		}
+		return false;
+	}
+
+	std::map<long long, bool> task_db::sample_blocked_locked(const std::vector<long long>& ids)
+	{
+		std::map<long long, bool> out;
+		for(const long long id: ids)
+		{
+			out[id] = is_blocked_locked(id);
+		}
+		return out;
+	}
+
+	void task_db::record_blocking_transitions_locked(const std::vector<long long>&    affected,
+	                                                 const std::map<long long, bool>& before,
+	                                                 long long                        actor_id,
+	                                                 const std::string&               subject_title)
+	{
+		for(const long long id: affected)
+		{
+			// Frozen: an archived task's history stops, and telling its
+			// watchers about work nobody can pick up is noise.
+			if(task_is_archived_locked(id))
+			{
+				continue;
+			}
+
+			const auto was = before.find(id);
+			if(was == before.end())
+			{
+				continue; // never sampled — not this write's business
+			}
+
+			const bool now = is_blocked_locked(id);
+			if(now == was->second)
+			{
+				continue;
+			}
+
+			const auto event_id = record_event_locked(id, actor_id, now ? "blocked" : "unblocked");
+			// The blocker's title goes in new_value when it started blocking
+			// and old_value when it stopped, so the timeline reads as a
+			// gain or a loss the same way every other field change does.
+			record_changes_locked(event_id,
+			                      {now ? field_change_entry{"blocker", "", subject_title}
+			                           : field_change_entry{"blocker", subject_title, ""}});
+		}
+	}
+
+	std::expected<void, task_error>
+	task_db::add_blocker(long long blocked_id, long long blocker_id, long long actor_id)
+	{
+		if(blocked_id == blocker_id)
+		{
+			return std::unexpected{task_error::blocker_self};
+		}
+		// The write lock before the reads, as every other guarded write here
+		// does: the check-then-insert below is only atomic under BEGIN
+		// IMMEDIATE, and a caller already holding a transaction gets a
+		// refusal rather than an unprotected guard.
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto blocked = m_dbo.find<task_record>().where("id = ?").bind(blocked_id).resultValue();
+		auto blocker = m_dbo.find<task_record>().where("id = ?").bind(blocker_id).resultValue();
+		if(!blocked || !blocker)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		if(blocked->is_archived)
+		{
+			return std::unexpected{task_error::archived};
+		}
+		if(blocker->is_archived || status_from_string(blocker->status_name) == status::done)
+		{
+			return std::unexpected{task_error::blocker_satisfied};
+		}
+
+		auto existing = m_dbo.find<task_blocker_record>()
+		                  .where("blocked_task_id = ? and blocker_task_id = ?")
+		                  .bind(blocked_id)
+		                  .bind(blocker_id)
+		                  .resultValue();
+		if(existing)
+		{
+			return std::unexpected{task_error::blocker_exists};
+		}
+
+		if(blocks_transitively_locked(blocked_id, blocker_id))
+		{
+			return std::unexpected{task_error::blocker_cycle};
+		}
+
+		const auto before = sample_blocked_locked({blocked_id});
+
+		auto link             = std::make_unique<task_blocker_record>();
+		link->blocked_task_id = blocked_id;
+		link->blocker_task_id = blocker_id;
+		m_dbo.add(std::move(link));
+		m_dbo.flush();
+
+		const auto event_id = record_event_locked(blocked_id, actor_id, "blocker_added");
+		record_changes_locked(event_id, {field_change_entry{"blocker", "", blocker->title}});
+
+		record_blocking_transitions_locked({blocked_id}, before, actor_id, blocker->title);
+
+		t.commit();
+		return {};
+	}
+
+	std::expected<void, task_error>
+	task_db::remove_blocker(long long blocked_id, long long blocker_id, long long actor_id)
+	{
+		if(!m_conn->request_immediate_next_transaction())
+		{
+			return std::unexpected{task_error::nested_transaction};
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+
+		auto link = m_dbo.find<task_blocker_record>()
+		              .where("blocked_task_id = ? and blocker_task_id = ?")
+		              .bind(blocked_id)
+		              .bind(blocker_id)
+		              .resultValue();
+		if(!link)
+		{
+			return std::unexpected{task_error::not_found};
+		}
+		// Only the BLOCKED task's freeze applies. A blocker that has since
+		// been archived is exactly the link somebody wants to clear.
+		if(task_is_archived_locked(blocked_id))
+		{
+			return std::unexpected{task_error::archived};
+		}
+
+		// Read before the delete: after it, there is nothing to name.
+		auto blocker = m_dbo.find<task_record>().where("id = ?").bind(blocker_id).resultValue();
+		const std::string title = blocker ? blocker->title : std::string{};
+
+		const auto before = sample_blocked_locked({blocked_id});
+
+		link.remove();
+		m_dbo.flush();
+
+		const auto event_id = record_event_locked(blocked_id, actor_id, "blocker_removed");
+		record_changes_locked(event_id, {field_change_entry{"blocker", title, ""}});
+
+		record_blocking_transitions_locked({blocked_id}, before, actor_id, title);
+
+		t.commit();
+		return {};
 	}
 
 	namespace

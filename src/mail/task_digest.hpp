@@ -30,7 +30,11 @@ namespace mail
 		long long     task_id{0};
 		std::string   task_title;
 		std::string   actor_name;
-		// "commented" | "mentioned" | a task_event type ("edited", "moved", …)
+		// Already an English verb phrase, not a raw event token -- see
+		// tasks::digest_verb (digest_source.cpp), the only place that fills
+		// this in. Its own set of kinds is tasks::notification_entry::kind
+		// (task.hpp); not restated here, so this comment cannot go stale
+		// independently of that one the way it already had once.
 		std::string   kind;
 		Wt::WDateTime occurred_at; // UTC, converted on print
 	};

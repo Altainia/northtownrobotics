@@ -25,6 +25,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-08-26-task-attachment-review-design.md` — sub-project 7, the
   `/admin/media/tasks` review screen, and why a takedown is about who is *in* a file rather than
   who uploaded it
+- `docs/superpowers/specs/2026-08-26-task-blocking-design.md` — sub-project 8, task blocking, and
+  why blocked-ness is derived rather than stored
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -42,6 +44,8 @@ Sub-project 6 (the claim-link QR code) is complete and merged: `src/qr/`, and a 
 claim link on `/members`.
 Sub-project 7 (task attachment review) is complete and merged: `src/admin/attachment_review.cpp`,
 the `/admin/media/tasks` screen, and `task_db::all_attachments` / `remove_attachment` under it.
+Sub-project 8 (task blocking) is complete and merged: the `task_blocker` join table, the
+board's "Blocked by N" badge and border, and the task editor's "Blocked by" fieldset.
 
 ## Project-specific hazards
 
@@ -94,18 +98,23 @@ nothing — edit through `/admin` instead, and use `--export-content <dir>` to w
 result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same file now
 holds the team's entire task board — every task, its full edit history, the settings
 change log, every comment and its edit history, every watch row, notification preference and
-digest time, every read mark, and every attachment row — alongside every contact submission,
-every account's email address and verification state, and the mail outbox. None of it is
-reproducible from `content/*.json`, and re-seeding discards all of it at once.
+digest time, every read mark, every attachment row, and every blocker link — alongside every
+contact submission, every account's email address and verification state, and the mail outbox.
+None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Two domains carry real migrations, and the `tasks` one is at version 3.** A fresh database
+**Two domains carry real migrations, and the `tasks` one is at version 4.** A fresh database
 gets every table from `createTables()`; an existing one is upgraded in place by
 `db::migrator::run`, which is the only path that matters for a database you must not delete.
-`tasks` has version 2 (Part B's seven tables) and version 3 (`task_user_prefs.digest_at_minutes`);
-`auth` has one (version 2, the account email columns and the verification-token table). **Every `tasks` migration must be idempotent** —
-version 2 generates its SQL from today's `persist()` definitions, so it already emits columns
-that later migrations add, and version 3 needs a `pragma_table_info` guard because of it. See
-`docs/known-issues.md`; the next field added to a Part B record will need the same guard.
+`tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)
+and version 4 (`task_blocker`); `auth` has one (version 2, the account email columns and the
+verification-token table). **Every `tasks` migration must be idempotent** — version 2 generates
+its SQL from today's `persist()` definitions, so it already emits columns that later migrations
+add, and version 3 needs a `pragma_table_info` guard because of it. Version 4 creates a table
+rather than adding a column, so it cannot collide with what version 2's generated SQL already
+produced, and its guard is on `sqlite_master` (`select count(*) from sqlite_master where
+type='table' and name='task_blocker'`) rather than `pragma_table_info`. See
+`docs/known-issues.md`; the next field added to a Part B record will need the
+`pragma_table_info` guard, and the next new table will need the `sqlite_master` one.
 
 **`src/qr/` is our own QR encoder, and its scope is deliberately narrow.** Byte mode,
 error-correction level M, versions 1 through 10 — not all 40 versions and not all four EC

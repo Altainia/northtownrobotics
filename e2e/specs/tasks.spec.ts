@@ -1332,3 +1332,146 @@ test.describe('an account with no unread notifications', () => {
     expect(results.violations).toEqual([]);
   });
 });
+
+// ── 6. Blocking a task, as a coach ──────────────────────────────────────
+//
+// Two fresh tasks per test, never the shared fixtures group 3's beforeAll
+// builds — those are read by axe scans and other assertions throughout this
+// file, and a blocker link on one of them would change what every one of
+// those sees. Titles distinctive enough that no other spec file's own
+// locators (hasText, getByText) could ever match them.
+//
+// retries: 0, matching every other describe in this file that creates its
+// own titled fixtures: a retry re-runs the WHOLE test in a fresh worker
+// against the SAME already-seeded server, so a retried "a blocker marks the
+// card" would leave a second "E2E blocked task" card for the first attempt's
+// own locators to match twice.
+test.describe('blocking a task, as a coach', () => {
+  test.describe.configure({ retries: 0 });
+  test.use({ storageState: taskCoachStateFile });
+
+  // Creates a task through the board's own "Add task" control, the same path
+  // group 3's beforeAll fixture uses, and returns its editor's own path —
+  // not its id, since every caller below only ever needs to navigate back to
+  // it.
+  async function createTask(page: Page, title: string): Promise<string> {
+    await gotoSettled(page, '/tasks');
+    await submitForm(page, [['#task-title', title]], '.board-new-task .button-primary');
+    // perform_create() sets the internal path straight to the new task's own
+    // editor — a client-side path change Wt applies over the existing
+    // session, not a full navigation — so this waits for THAT to land rather
+    // than trusting the click alone. Identical reasoning to group 3's own
+    // createTask, which this cannot reuse: that one closes over the
+    // beforeAll's own `page`.
+    await waitForDomQuiet(page);
+    await expect(page.locator('.task-editor')).toBeVisible();
+    return new URL(page.url()).pathname;
+  }
+
+  // Drives the card's Move menu directly, the way "a card can be moved by
+  // keyboard alone" and group 3's own moveTo() do — there is no
+  // moveTaskToDone helper in this file to reuse. Waits for the live region's
+  // own confirmation before returning, for the identical reason every
+  // blocker-add call below now waits for a genuine row rather than a bare
+  // click: Wt serializes one request per session, and the fresh
+  // gotoSettled('/tasks') just above can still have a passive "load" ack in
+  // flight when the move click fires, queuing the move's own request behind
+  // it — a plain click-then-return risks the CALLER's next navigation
+  // cancelling that still-queued request before it is ever sent. Polling for
+  // the confirmation (as "a card can be moved by keyboard alone" already
+  // does) absorbs that delay instead of racing past it.
+  async function moveToDone(page: Page, title: string) {
+    await gotoSettled(page, '/tasks');
+    const card = page.locator('.board-card', { hasText: title });
+    await clickSettled(page, card.locator('.card-move'));
+    await clickSettled(page, card.locator('.card-move-choice', { hasText: 'Done' }));
+    await expect(page.locator('[role="status"]')).toContainText('moved to Done');
+  }
+
+  test('a blocker marks the card, and finishing it unmarks it', async ({ page }) => {
+    const blockedPath = await createTask(page, 'E2E blocked task');
+    await createTask(page, 'E2E blocking task');
+
+    await gotoSettled(page, blockedPath);
+    await submitForm(page, [['#blocker-add', { option: 'E2E blocking task' }]], '#blocker-add-submit');
+    // A genuine ROW, not the fieldset's own text: the "Add a blocker" <select>
+    // still lists every unlinked candidate by name, so a toContainText check
+    // against the whole fieldset would pass whether or not the link was
+    // really added — and it very nearly shipped that way. Confirmed the hard
+    // way: with that weaker assertion this test passed the "toContainText"
+    // line while task_db::add_blocker's own request was still queued
+    // client-side behind an in-flight "load" ack for this fresh navigation
+    // (Wt serializes one request per session), and the test's own next
+    // navigation then cancelled that queued request before it was ever
+    // sent — leaving the board never actually marked, caught only by the
+    // NEXT assertion. Polling for the real row (which only exists once the
+    // link is genuinely committed) both proves the link exists and gives the
+    // queued request time to flush, instead of racing past it.
+    await expect(
+      page.locator('.task-editor-blocker', { hasText: 'E2E blocking task' }),
+    ).toBeVisible();
+
+    // The board now marks it.
+    await gotoSettled(page, '/tasks');
+    const card = page.locator('.board-card', { hasText: 'E2E blocked task' });
+    await expect(card).toHaveClass(/is-blocked/);
+    await expect(card.locator('.card-blocked')).toContainText('Blocked by 1');
+
+    // Finishing the blocker clears the mark: task_db::live_blockers()
+    // (task_db.cpp) excludes a blocker the moment it is Done or archived, not
+    // merely once its link is removed.
+    await moveToDone(page, 'E2E blocking task');
+
+    await gotoSettled(page, '/tasks');
+    await expect(page.locator('.board-card', { hasText: 'E2E blocked task' })).not.toHaveClass(/is-blocked/);
+  });
+
+  // The plan behind this task originally reached for "link A to B, then open
+  // B and try to add A" to demonstrate a cycle refusal — but that is the
+  // IDENTICAL edge just created, not its reverse, so task_db::add_blocker
+  // (task_db.cpp) refuses it as blocker_exists (checked before
+  // blocker_cycle in its own refusal order) rather than the cycle this test
+  // is actually about. A genuine cycle needs the REVERSE edge: "first" is
+  // blocked by "second", and *then* an attempt to make "second" blocked by
+  // "first" too — a different (blocked, blocker) pair, refused only because
+  // "first" already transitively blocks "second".
+  test('a cycle is refused with an explanation, and the fieldset is unchanged', async ({ page }) => {
+    const firstPath = await createTask(page, 'E2E cycle first');
+    const secondPath = await createTask(page, 'E2E cycle second');
+
+    // "first" is blocked by "second". The row, not the fieldset's own text —
+    // see the previous test's comment on why toContainText against
+    // .task-editor-blockers is a vacuous match (the picker's own <select>
+    // lists every unlinked candidate by name) that both proves nothing and
+    // races ahead of the request it is meant to confirm.
+    await gotoSettled(page, firstPath);
+    await submitForm(page, [['#blocker-add', { option: 'E2E cycle second' }]], '#blocker-add-submit');
+    await expect(
+      page.locator('.task-editor-blocker', { hasText: 'E2E cycle second' }),
+    ).toBeVisible();
+
+    // The other way round: making "second" blocked by "first" too would let
+    // them block each other, since "first" already depends on "second".
+    await gotoSettled(page, secondPath);
+    await submitForm(page, [['#blocker-add', { option: 'E2E cycle first' }]], '#blocker-add-submit');
+
+    // Both halves: the alert summary (every other refusal in this widget's
+    // own channel, not the polite live region a cycle refusal used to be
+    // announced through) and the field error naming the actual mistake.
+    // Scoped to the editor's OWN summary by id: the same page also carries
+    // the comment thread's attachment-upload error summary, another
+    // role="alert" div, so a bare role selector is ambiguous here.
+    await expect(page.locator('#task-editor-summary')).toContainText('could not be added');
+    await expect(page.locator('#blocker-add-error')).toContainText('block each other');
+    // No row for "first" — the refusal must not have linked it. Scoped to
+    // the ROW class rather than the fieldset's own text for the identical
+    // reason: "E2E cycle first" is still sitting right there in the
+    // "Add a blocker" <select>'s own option list (a refused link stays a
+    // valid, unlinked candidate), so a bare toContainText check against the
+    // whole fieldset would report "not present" as a false failure on
+    // perfectly correct behaviour.
+    await expect(
+      page.locator('.task-editor-blocker', { hasText: 'E2E cycle first' }),
+    ).toHaveCount(0);
+  });
+});

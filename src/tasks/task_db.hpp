@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -43,6 +44,27 @@ namespace tasks
 		// the two used to share not_found, which made that distinction
 		// impossible to make.
 		blank_body,
+		// A task named as its own blocker. Caught before the cycle walk,
+		// which would find it too — a separate value because "this task
+		// blocks itself" and "these two block each other" are different
+		// mistakes and deserve different words on screen.
+		blocker_self,
+		// This exact link already exists. The application-level half of
+		// idx_task_blocker_pair, which is what makes it true under two
+		// sessions racing.
+		blocker_exists,
+		// Adding the link would make a task reachable from itself. The walk
+		// follows every link, satisfied ones included: a Done blocker still
+		// closes the loop the moment somebody reopens it.
+		blocker_cycle,
+		// The proposed BLOCKER is already Done or archived, so the link would
+		// be satisfied the moment it was written -- no badge, no event, no
+		// notification, nothing on screen until somebody reopened it. The
+		// editor's picker does not offer one; this is the backstop for the
+		// race where a blocker finishes between the form rendering and the
+		// click. Distinct from `archived`, which is the BLOCKED task's own
+		// freeze.
+		blocker_satisfied,
 	};
 
 	// The outcome of a refused write: what the row looks like NOW, so the
@@ -103,6 +125,22 @@ namespace tasks
 		std::vector<task_type_entry> list_types();
 		std::vector<task_event_entry> events_for(long long task_id); // oldest first
 
+		// Every link on one task, oldest first, satisfied ones included.
+		// The editor's list; NOT what the board asks.
+		std::vector<blocker_entry> blockers_of(long long task_id);
+
+		// Board-wide: for each task that is blocked RIGHT NOW, the ids of the
+		// blockers standing in its way. A task with no live blocker has no
+		// key at all, so `count()` is the blocked test and `.at().size()` is
+		// the badge's number.
+		//
+		// Two queries and an in-memory pass rather than a join, matching
+		// unread_for's own choice: the board is fifty people and hundreds of
+		// tasks, and a loop that can be checked by reading matters more here
+		// than a query plan. board_view calls this once per rebuild, so the
+		// alternative it replaces is one query per card.
+		std::map<long long, std::vector<long long>> live_blockers();
+
 		// The single settings row's current values — the all-permissive
 		// defaults if the row does not exist yet. Deliberately never writes:
 		// see update_settings() for why a find-or-create belongs only there.
@@ -140,6 +178,31 @@ namespace tasks
 
 		std::expected<task_entry, task_error>
 		unarchive_task(long long id, int expected_version, long long actor_id);
+
+		// Link `blocker_id` in front of `blocked_id`. Writes a
+		// "blocker_added" event on the BLOCKED task, plus a "blocked" event
+		// if this is what tipped it from unblocked to blocked.
+		//
+		// Refuses: not_found (either task), archived (the blocked task is
+		// frozen), blocker_self, blocker_exists, blocker_satisfied (the
+		// blocker is already Done or archived), blocker_cycle.
+		//
+		// Immediate, not part of the editor's version-checked Save: a graph
+		// does not fit in update_fields, and the conflict UI would have to
+		// learn to merge one. The attachment precedent, from
+		// comment_thread.cpp.
+		std::expected<void, task_error> add_blocker(long long blocked_id, long long blocker_id,
+		                                            long long actor_id);
+
+		// Unlink. Writes "blocker_removed", plus "unblocked" if that was the
+		// last live blocker.
+		//
+		// Refuses only not_found and archived, and archived only for the
+		// BLOCKED task: removing a link whose blocker has since been
+		// archived or finished is ordinary tidying of a live task, and
+		// forbidding it would strand the link forever.
+		std::expected<void, task_error> remove_blocker(long long blocked_id, long long blocker_id,
+		                                               long long actor_id);
 
 		// Rejects an empty/whitespace-only or duplicate (case-insensitive)
 		// name, and a colour that is not is_valid_type_color() — see
@@ -599,6 +662,46 @@ namespace tasks
 		// branch is what handles that, and answering true would turn a
 		// missing task into a frozen one.
 		bool task_is_archived_locked(long long task_id);
+
+		// Whether this task has at least one link whose blocker is neither
+		// Done nor archived. The derived predicate, at the point every write
+		// path samples it. Assumes the caller holds a transaction.
+		bool is_blocked_locked(long long task_id);
+
+		// The tasks THIS one blocks — the exact set whose blocked-ness a
+		// write to `blocker_id` can change, and so the only rows the
+		// transition helper ever has to re-examine. Assumes the caller holds
+		// a transaction.
+		std::vector<long long> dependents_of_locked(long long blocker_id);
+
+		// Whether `from` already blocks `to`, directly or through any chain.
+		// Iterative rather than recursive, and with a visited set, so a
+		// database that somehow already holds a cycle cannot hang the site
+		// while this is checking whether to allow another one.
+		//
+		// Follows EVERY link, satisfied ones included: a Done blocker is
+		// still an edge, and reopening it is a supported move here.
+		bool blocks_transitively_locked(long long from, long long to);
+
+		// is_blocked_locked for each id, as it stands right now. The
+		// "before" half of every transition. Assumes a transaction.
+		std::map<long long, bool> sample_blocked_locked(const std::vector<long long>& ids);
+
+		// The heart of the feature, and the ONLY place blocked/unblocked
+		// events are written. Recomputes is_blocked_locked for each id and
+		// writes an event for every one whose answer changed from `before`.
+		//
+		// Archived tasks are skipped: they are frozen, and a notification
+		// about work nobody can act on is noise.
+		//
+		// `subject_title` is the task named in the event's field change —
+		// the blocker that caused the flip. Assumes a transaction, and must
+		// be called INSIDE the caller's own, so a refusal that rolls back
+		// the write rolls back the notification with it.
+		void record_blocking_transitions_locked(const std::vector<long long>& affected,
+		                                        const std::map<long long, bool>& before,
+		                                        long long                        actor_id,
+		                                        const std::string&               subject_title);
 
 		// What archive_task and unarchive_task both are. Private because the
 		// bool it takes is exactly the thing the public pair exists to stop

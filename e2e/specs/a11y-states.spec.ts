@@ -328,6 +328,158 @@ const states: PageState[] = [
       '#notification-panel ul li a',
     ],
   },
+  {
+    // The board's blocked badge. Not covered by the route sweep over
+    // /tasks: a card only carries `.is-blocked` while a real blocker LINK
+    // exists AND that blocker is itself unfinished (task_db::live_blockers,
+    // task_db.cpp treats a Done or archived blocker as no longer in the
+    // way), and no fixture on any swept route has ever been in that state.
+    //
+    // Two fresh tasks, deliberately not FIXTURE_TASK: a blocker link left on
+    // the shared fixture would leak into every OTHER spec file's own view of
+    // the board — every spec here shares one server, across separate worker
+    // processes, with no ordering guarantee between them (this file's own
+    // header, around line 376). Titled distinctively enough that no other
+    // spec's locator could ever match them.
+    //
+    // The badge is a flex row of an aria-hidden <svg> and its own text
+    // ("Blocked by N"), which is a shape nothing else on the board has —
+    // and the aria-hidden is itself worth pinning: board_view.cpp's own
+    // comment is that the badge's TEXT is the accessible signal, so the
+    // icon must not be announced a second time.
+    name: 'the task board with a blocked card',
+    session: 'coach',
+    reach: async (page) => {
+      const blockedPath = await createTask(page, 'A11y-states blocked-badge card');
+      await createTask(page, 'A11y-states blocked-badge blocker');
+
+      // A fresh load, not the internal path the creation click just left
+      // us on — matching the task-editor state's own discipline above,
+      // though this is not strictly the reach() the false-positive note
+      // concerns (that one is about reaching an editor by clicking a
+      // card's own link); done anyway, since it costs nothing and keeps
+      // every editor load in this file reached the identical way.
+      await gotoSettled(page, blockedPath);
+      await submitForm(
+        page,
+        [['#blocker-add', { option: 'A11y-states blocked-badge blocker' }]],
+        '#blocker-add-submit',
+      );
+      // A genuine ROW, not the fieldset's own text — see
+      // tasks.spec.ts's identical assertion for the mechanism: the
+      // "Add a blocker" <select> lists every unlinked candidate by name
+      // regardless of whether this submit actually landed, so a bare
+      // toContainText check against the whole fieldset is a vacuous match
+      // that also races ahead of the add_blocker request it is meant to
+      // confirm — Wt serializes one request per session, and the fresh
+      // gotoSettled() just above can still have a passive "load" ack in
+      // flight when this submit fires, queuing the real request behind it.
+      // Polling for the row gives that queued request time to flush instead
+      // of racing past it into the /tasks reload below.
+      await expect(
+        page.locator('.task-editor-blocker', { hasText: 'A11y-states blocked-badge blocker' }),
+      ).toBeVisible();
+
+      await gotoSettled(page, '/tasks');
+      await expect(
+        page.locator('.board-card', { hasText: 'A11y-states blocked-badge card' }),
+      ).toHaveClass(/is-blocked/);
+    },
+    present: [
+      '.board-card.is-blocked',
+      '.board-card.is-blocked .card-blocked',
+      '.card-blocked svg[aria-hidden="true"]',
+    ],
+  },
+  {
+    // The editor's Blocked-by fieldset, POPULATED. The task-editor state
+    // above already scans an open editor, but on a task with no blocker at
+    // all: rebuild_blockers() (task_editor.cpp) renders no rows and no
+    // Remove buttons until a link exists, and a <fieldset> whose <legend>
+    // names a set of per-row controls is exactly the association a scan of
+    // the empty state cannot check. Own tasks, for the identical reason the
+    // blocked-badge state above gives.
+    name: 'the task editor with a populated Blocked-by fieldset',
+    session: 'coach',
+    reach: async (page) => {
+      const blockedPath = await createTask(page, 'A11y-states blockers-fieldset card');
+      await createTask(page, 'A11y-states blockers-fieldset blocker');
+
+      // A DIRECT load, for the reason the task-editor state's own comment
+      // gives: reaching this editor by an internal-path click reports a
+      // FALSE `region` violation on the site-wide skip-link that a genuine
+      // gotoSettled() does not produce.
+      await gotoSettled(page, blockedPath);
+      await submitForm(
+        page,
+        [['#blocker-add', { option: 'A11y-states blockers-fieldset blocker' }]],
+        '#blocker-add-submit',
+      );
+      await expect(page.locator('.task-editor-blocker').first()).toBeVisible();
+    },
+    present: [
+      '.task-editor-blockers legend',
+      '.task-editor-blocker',
+      '.task-editor-blocker button[aria-label^="Remove blocker "]',
+      '#blocker-add',
+      'label[for="blocker-add"]',
+      '#blocker-add-submit',
+    ],
+  },
+  {
+    // The cycle refusal. Reachable only by adding a blocker that would
+    // close a loop, so nothing before this scanned the fieldset while it
+    // was reporting an error at all.
+    //
+    // Own tasks, not FIXTURE_TASK, and NOT the plan's original narration
+    // either: "link A to B, then open B and add A" is the IDENTICAL edge
+    // just created, which task_db::add_blocker (task_db.cpp) refuses as
+    // blocker_exists — checked BEFORE blocker_cycle in its own refusal
+    // order — so that scenario never reaches the cycle refusal this state
+    // exists to scan at all. A genuine cycle needs the REVERSE edge on the
+    // SAME pair: "first" blocked by "second", then an attempt to make
+    // "second" blocked by "first" too — a different (blocked, blocker) row
+    // in task_blocker, refused only because "first" already transitively
+    // depends on "second".
+    name: 'the Blocked-by fieldset showing a cycle refusal',
+    session: 'coach',
+    reach: async (page) => {
+      const firstPath = await createTask(page, 'A11y-states cycle first');
+      const secondPath = await createTask(page, 'A11y-states cycle second');
+
+      await gotoSettled(page, firstPath);
+      await submitForm(
+        page,
+        [['#blocker-add', { option: 'A11y-states cycle second' }]],
+        '#blocker-add-submit',
+      );
+      // The row, not the fieldset's own text — see the blocked-badge
+      // state's own comment above for why.
+      await expect(
+        page.locator('.task-editor-blocker', { hasText: 'A11y-states cycle second' }),
+      ).toBeVisible();
+
+      // Now the other way round, which must be refused.
+      await gotoSettled(page, secondPath);
+      await submitForm(
+        page,
+        [['#blocker-add', { option: 'A11y-states cycle first' }]],
+        '#blocker-add-submit',
+      );
+      // The alert summary, not the polite live region a cycle refusal
+      // used to be announced through — see perform_add_blocker's own
+      // comment (task_editor.cpp) for why that changed. Scoped to the
+      // editor's own summary by id: this page also carries the comment
+      // thread's attachment-upload error summary, another role="alert"
+      // div, so a bare role selector is ambiguous here. The field error
+      // under the picker (#blocker-add-error) is the other half, and is
+      // itself a control that exists only in this refused state, which is
+      // exactly what present[] below is for.
+      await expect(page.locator('#task-editor-summary')).toContainText('could not be added');
+      await expect(page.locator('#blocker-add-error')).toContainText('block each other');
+    },
+    present: ['#task-editor-summary', '#blocker-add-error', '.task-editor-blockers'],
+  },
 ];
 
 function readBootstrapClaimPath(): string {
@@ -371,6 +523,24 @@ async function fixtureTaskPath(page: Page): Promise<string> {
   const href = await card.getAttribute('href');
   expect(href, `no href on the ${FIXTURE_TASK} card`).toBeTruthy();
   return new URL(href!, page.url()).pathname;
+}
+
+// Creates a task through the board's own "Add task" control and returns its
+// editor's own path (not its id — every caller below only ever navigates
+// back to it). Used only by the three blocking states: each needs tasks
+// nothing else in this file touches, per those states' own comments on why
+// FIXTURE_TASK is not the right target for a blocker link.
+async function createTask(page: Page, title: string): Promise<string> {
+  await gotoSettled(page, '/tasks');
+  await submitForm(page, [['#task-title', title]], '.board-new-task .button-primary');
+  // perform_create() sets the internal path straight to the new task's own
+  // editor — a client-side path change Wt applies over the existing
+  // session, not a full navigation — so this waits for THAT to land rather
+  // than trusting the click alone. Identical reasoning to tasks.spec.ts's
+  // own createTask, and to group 3's beforeAll fixture there.
+  await waitForDomQuiet(page);
+  await expect(page.locator('.task-editor')).toBeVisible();
+  return new URL(page.url()).pathname;
 }
 
 // ── The fixtures ─────────────────────────────────────────────────────────

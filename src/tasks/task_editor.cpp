@@ -1,9 +1,11 @@
 #include "task_editor.hpp"
 
+#include <Wt/WAnchor.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
+#include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WTextArea.h>
 
@@ -11,6 +13,7 @@
 #include <charconv>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "content/markdown.hpp"
@@ -147,6 +150,10 @@ namespace tasks
 			// "Attachment" beside every other row's proper label.
 			if(field_name == "attachment") return "Attachment";
 			if(field_name == "reason") return "Reason";
+			// The blocking events' one field: the blocker's title, in
+			// new_value for blocker_added/blocked and old_value for
+			// blocker_removed/unblocked.
+			if(field_name == "blocker") return "Blocker";
 			return field_name;
 		}
 
@@ -171,6 +178,10 @@ namespace tasks
 			if(event_type == "unarchived") return "Restored from the archive";
 			if(event_type == "assignee_purged") return "Departed member removed from the assignees";
 			if(event_type == "attachment_removed") return "Attachment removed";
+			if(event_type == "blocker_added") return "Blocker added";
+			if(event_type == "blocker_removed") return "Blocker removed";
+			if(event_type == "blocked") return "Blocked";
+			if(event_type == "unblocked") return "Unblocked";
 			return event_type;
 		}
 
@@ -226,6 +237,9 @@ namespace tasks
 		m_end_date        = {};
 		m_type_ids.clear();
 		m_assignee_boxes.clear();
+		m_blockers_section = nullptr;
+		m_blocker_picker   = nullptr;
+		m_blocker_candidates.clear();
 
 		setStyleClass("task-editor");
 
@@ -437,6 +451,7 @@ namespace tasks
 		}
 
 		build_assignees(form, *loaded);
+		build_blockers(form, *loaded);
 
 		// A Save button whenever there is ANYTHING it could do: edit_details
 		// governs the fields above, and the four assignment toggles govern
@@ -559,6 +574,273 @@ namespace tasks
 			const bool enabled = !m_loaded_archived && (is_self ? m_permissions.abandon : m_permissions.reassign);
 			add_row(id, "a removed member", true, enabled);
 		}
+	}
+
+	void task_editor::build_blockers(Wt::WContainerWidget* parent, const task_entry& /*loaded*/)
+	{
+		auto* const fieldset = parent->addNew<Wt::WContainerWidget>();
+		fieldset->setHtmlTagName("fieldset");
+		fieldset->setStyleClass("task-editor-blockers");
+		m_blockers_section = fieldset;
+
+		auto* const legend = fieldset->addNew<Wt::WText>();
+		legend->setHtmlTagName("legend");
+		// Plain before setText, always: this branch has shipped the reverse
+		// order five times.
+		legend->setTextFormat(Wt::TextFormat::Plain);
+		legend->setText("Blocked by");
+
+		rebuild_blockers();
+	}
+
+	void task_editor::rebuild_blockers()
+	{
+		// Everything but the legend, which is the first child and must
+		// survive: a fieldset that loses its legend loses the accessible
+		// name for every control inside it.
+		while(m_blockers_section->count() > 1)
+		{
+			m_blockers_section->removeWidget(m_blockers_section->widget(1));
+		}
+		m_blocker_picker = nullptr;
+		m_blocker_field  = form_field{};
+		m_blocker_candidates.clear();
+
+		const auto listed = m_db.blockers_of(m_task_id);
+		if(listed.empty())
+		{
+			auto* const none = m_blockers_section->addNew<Wt::WText>();
+			none->setInline(false);
+			none->setTextFormat(Wt::TextFormat::Plain);
+			none->setText("Nothing is blocking this task.");
+		}
+
+		for(const auto& blocker: listed)
+		{
+			auto* const row = m_blockers_section->addNew<Wt::WContainerWidget>();
+			row->setStyleClass(blocker.satisfied()
+			                     ? "task-editor-blocker task-editor-blocker-satisfied"
+			                     : "task-editor-blocker");
+
+			// A link, so a blocker can be opened. Plain before setText: a
+			// task title is person-typed, and WAnchor defaults to XHTML.
+			auto* const title = row->addNew<Wt::WAnchor>(
+			  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(blocker.id)));
+			title->setTextFormat(Wt::TextFormat::Plain);
+			title->setText(Wt::WString::fromUTF8(blocker.title));
+
+			// The state IN WORDS beside it. A satisfied blocker is shown
+			// marked rather than hidden, and "marked" cannot mean a class
+			// alone -- nothing announces a class.
+			auto* const state = row->addNew<Wt::WText>();
+			state->setTextFormat(Wt::TextFormat::Plain);
+			state->setText(blocker.is_archived ? "Archived"
+			                                   : std::string{status_label(blocker.task_status)});
+
+			// Permission, not the freeze, decides whether this control
+			// EXISTS: a viewer without edit_details gets no Remove button at
+			// all, the same "the list is information, only the controls are
+			// gated" rule the picker below follows. The freeze itself never
+			// removes a control that permission already offered -- it only
+			// disables it, exactly as build_assignees() disables a checkbox
+			// rather than omitting it, so an archived task still shows what
+			// a person COULD do once it is restored.
+			if(!m_permissions.edit_details)
+			{
+				continue;
+			}
+
+			auto* const remove = row->addNew<Wt::WPushButton>("Remove");
+			remove->setObjectName("task-editor-blocker-remove-" + std::to_string(blocker.id));
+			// WHICH blocker. "Remove" repeated down the list is a set of
+			// identical controls to anyone navigating by control -- the rule
+			// board_view's card-move button already follows.
+			remove->setAttributeValue("aria-label",
+			                          Wt::WString::fromUTF8("Remove blocker " + blocker.title));
+			remove->setEnabled(!m_loaded_archived);
+			const auto blocker_id = blocker.id;
+			remove->clicked().connect([this, blocker_id] { perform_remove_blocker(blocker_id); });
+		}
+
+		// No edit_details at all: nothing left to build. Unlike the freeze
+		// below, this is an absence, not a disablement -- a viewer who can
+		// never act here gets no control implying otherwise.
+		if(!m_permissions.edit_details)
+		{
+			return;
+		}
+
+		auto* const add_row = m_blockers_section->addNew<Wt::WContainerWidget>();
+		add_row->setStyleClass("task-editor-blocker-add");
+
+		// add_form_field rather than a bare WComboBox + trailing WLabel:
+		// this control used to build its own label AFTER the control
+		// (setBuddy does not care about order, but a sighted "which comes
+		// first" reading and a screen reader's forward-only one both do),
+		// and had no error element at all, so add_blocker's refusals had
+		// nowhere to land except the polite live region -- see
+		// perform_add_blocker's own comment for the rest of that fix.
+		m_blocker_field  = add_form_field(add_row, "blocker-add", "Add a blocker",
+		                                  std::make_unique<Wt::WComboBox>(), false);
+		m_blocker_picker = dynamic_cast<Wt::WComboBox*>(m_blocker_field.control);
+
+		std::set<long long> already;
+		for(const auto& blocker: listed)
+		{
+			already.insert(blocker.id);
+		}
+
+		for(const auto& candidate: m_db.list_tasks(/*include_archived=*/false))
+		{
+			// Never this task (blocker_self), never an existing link
+			// (blocker_exists), never one already finished
+			// (blocker_satisfied). Every refusal add_blocker can give for a
+			// reason visible from here is a candidate this picker does not
+			// offer -- what is left is the cycle, which needs the graph.
+			if(candidate.id == m_task_id || already.count(candidate.id) != 0 ||
+			   candidate.task_status == status::done)
+			{
+				continue;
+			}
+			m_blocker_candidates.push_back(candidate.id);
+			m_blocker_picker->addItem(Wt::WString::fromUTF8(candidate.title));
+		}
+
+		auto* const submit = add_row->addNew<Wt::WPushButton>("Add blocker");
+		submit->setId("blocker-add-submit");
+		submit->setStyleClass("button");
+		submit->clicked().connect(this, &task_editor::perform_add_blocker);
+
+		// Disabled, never omitted, for the freeze -- same rationale as the
+		// Remove buttons above. Also disabled with nothing to add: an empty
+		// picker offering a submit that could only fail is worse than one
+		// that plainly cannot be pressed.
+		if(m_loaded_archived || m_blocker_candidates.empty())
+		{
+			m_blocker_picker->setEnabled(false);
+			submit->setEnabled(false);
+		}
+	}
+
+	void task_editor::perform_add_blocker()
+	{
+		// Same convention as save()/toggle_archive(): the polite live
+		// region is for a CONFIRMATION, and every refusal in this widget
+		// goes to m_summary instead -- role="alert", shown, and focused, so
+		// a screen-reader user actually hears it and lands on it, rather
+		// than a refusal being announced politely in what
+		// add_live_region's own class name calls the SUCCESS panel. This
+		// used to be the one refusal path in the widget that did not
+		// follow that rule.
+		m_summary->hide();
+
+		const int index = m_blocker_picker->currentIndex();
+		if(index < 0 || static_cast<std::size_t>(index) >= m_blocker_candidates.size())
+		{
+			return;
+		}
+		const long long blocker_id = m_blocker_candidates[static_cast<std::size_t>(index)];
+
+		// Re-derive authority at WRITE time, from the capabilities this
+		// widget was built with and the database's CURRENT settings, never
+		// m_permissions -- the identical rule save() and toggle_archive()
+		// both state: a rendered control is not a held permission. A coach
+		// can flip allow_member_edit_details off in Settings at any time,
+		// and this widget does not re-render on a settings change, so the
+		// controls on screen can still be enabled after that toggle flips --
+		// only this fresh check, not the snapshot the form was built with,
+		// stands between that click and a write it should not be allowed to
+		// make.
+		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+		if(!fresh.edit_details)
+		{
+			// No field error here: losing edit_details mid-session is not
+			// something the PICKER's own choice is at fault for, the same
+			// reason save()'s identical permission refusal never calls
+			// set_field_error on any of its fields either.
+			rebuild_blockers();
+			m_summary->setText("You are no longer permitted to change this task's blockers.");
+			m_summary->show();
+			m_summary->setFocus();
+			return;
+		}
+
+		const auto added = m_db.add_blocker(m_task_id, blocker_id, m_viewer_id);
+		if(!added.has_value())
+		{
+			// One sentence per refusal, naming the mistake. A cycle in
+			// particular has to be explained: "refused" alone leaves someone
+			// clicking the same option again.
+			std::string message;
+			switch(added.error())
+			{
+			case task_error::blocker_cycle:
+				message = "Adding this would make the two tasks block each other.";
+				break;
+			case task_error::blocker_exists:
+				message = "That task is already listed as a blocker.";
+				break;
+			case task_error::blocker_satisfied:
+				message = "That task is already finished, so it cannot block anything.";
+				break;
+			case task_error::archived:
+				message = "This task is archived, so its blockers cannot be changed.";
+				break;
+			default:
+				message = "That blocker could not be added.";
+				break;
+			}
+			// The rebuild FIRST, same reason toggle_archive() sets m_live
+			// only after its own rebuild(): rebuild_blockers() tears down
+			// and recreates the picker's field row on every call, so
+			// m_blocker_field before this line is the PREVIOUS row -- a
+			// set_field_error() ahead of the rebuild would be discarded by
+			// it a moment later instead of ending up on screen.
+			rebuild_blockers();
+			set_field_error(m_blocker_field, message);
+			m_summary->setText("This blocker could not be added. Check the note below the picker.");
+			m_summary->show();
+			m_summary->setFocus();
+			return;
+		}
+
+		rebuild_blockers();
+		m_live->setText("Blocker added.");
+	}
+
+	void task_editor::perform_remove_blocker(long long blocker_id)
+	{
+		// Same re-derivation, same reason -- see perform_add_blocker()'s own
+		// comment. Removing is arguably less dangerous than adding, but the
+		// rule save()/toggle_archive() set is "never m_permissions at write
+		// time", not "only when the write could do damage".
+		m_summary->hide();
+
+		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+		if(!fresh.edit_details)
+		{
+			rebuild_blockers();
+			m_summary->setText("You are no longer permitted to change this task's blockers.");
+			m_summary->show();
+			m_summary->setFocus();
+			return;
+		}
+
+		const auto removed = m_db.remove_blocker(m_task_id, blocker_id, m_viewer_id);
+		rebuild_blockers();
+		if(removed.has_value())
+		{
+			m_live->setText("Blocker removed.");
+			return;
+		}
+
+		// Not a field error: the failing control was a specific row's
+		// Remove button, which rebuild_blockers() has just torn down --
+		// there is no field left to point one at, the same shape
+		// toggle_archive()'s own generic failure message is in.
+		m_summary->setText("That blocker could not be removed.");
+		m_summary->show();
+		m_summary->setFocus();
 	}
 
 	std::string task_editor::title_value() const { return m_title.control->valueText().toUTF8(); }
@@ -1196,15 +1478,14 @@ namespace tasks
 			auto* const summary = item->addNew<Wt::WText>();
 			summary->setInline(false);
 			summary->setTextFormat(Wt::TextFormat::Plain);
-			// event_type is one of a fixed set task_db writes itself
-			// ("created", "edited", "moved", "archived", "unarchived",
-			// "assignee_purged", "attachment_removed") — not person-typed,
-			// but a stored token all the same, so it goes through
-			// event_type_label above rather than being printed raw. actor_id
-			// names no
-			// one: matching auth_event and revision_record, history keeps
-			// ids, never a name, so a removed account still leaves a
-			// legible trail.
+			// event_type is one of a fixed set task_db writes itself — see
+			// event_type_label above for the current list, not restated
+			// here so this comment cannot fall out of step with that map
+			// the way it already had once — not person-typed, but a stored
+			// token all the same, so it goes through that map rather than
+			// being printed raw. actor_id names no one: matching auth_event
+			// and revision_record, history keeps ids, never a name, so a
+			// removed account still leaves a legible trail.
 			summary->setText(event_type_label(event.event_type) + " (actor " + std::to_string(event.actor_id) +
 			                 ") on " + event.occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
 
