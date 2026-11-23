@@ -1,10 +1,11 @@
 #pragma once
 
-#include <cctype>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "text.hpp"
 
 // NORTHTOWN_SITE_URL: what the site believes its own origin is.
 //
@@ -41,64 +42,26 @@ namespace site_url
 		std::optional<std::string> warning;
 	};
 
-	namespace detail
-	{
-		inline bool is_space(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
-
-		inline bool blank(std::string_view sv)
-		{
-			for(const char c: sv)
-			{
-				if(!is_space(c))
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-
-		// A view of sv with surrounding whitespace removed. Every shape check
-		// below reads THIS, never the raw value: whitespace is one problem to
-		// report, not a reason for the next five checks to answer a different
-		// question. Both directions of that were real — a leading space made
-		// " https://x.org" report a missing scheme, which is false and sends
-		// an operator after the wrong mistake; a trailing space made
-		// "https://x.org/ " report only the whitespace and HIDE the trailing
-		// slash, which is the fix-one-thing-restart-meet-the-next outcome the
-		// joined warning exists to prevent. The raw value is still what the
-		// site uses and what the warning quotes back — see the no-repair note.
-		inline std::string_view trimmed(std::string_view sv)
-		{
-			while(!sv.empty() && is_space(sv.front()))
-			{
-				sv.remove_prefix(1);
-			}
-			while(!sv.empty() && is_space(sv.back()))
-			{
-				sv.remove_suffix(1);
-			}
-			return sv;
-		}
-
-		// Schemes are case-insensitive per RFC 3986 and every browser follows
-		// them, so "HTTPS://" is odd rather than broken and must not be
-		// reported as a typo.
-		inline bool starts_with_scheme(std::string_view sv, std::string_view scheme)
-		{
-			if(sv.size() < scheme.size())
-			{
-				return false;
-			}
-			for(std::size_t i = 0; i < scheme.size(); ++i)
-			{
-				if(std::tolower(static_cast<unsigned char>(sv[i])) != scheme[i])
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-	} // namespace detail
+	// The three shape checks below all come from text.hpp now. They were
+	// hand-written here — a whitespace loop, a trim, and a case-insensitive
+	// prefix compare — and each had a counterpart somewhere else in the tree
+	// that had drifted into a different spelling of the same rule.
+	//
+	// The trim in particular is load-bearing and its reasoning is worth
+	// keeping: every shape check reads the TRIMMED view, never the raw
+	// value, because whitespace is one problem to report rather than a
+	// reason for the next five checks to answer a different question. Both
+	// directions of that were real — a leading space made
+	// " https://x.org" report a missing scheme, which is false and sends an
+	// operator after the wrong mistake; a trailing space made
+	// "https://x.org/ " report only the whitespace and HIDE the trailing
+	// slash, which is the fix-one-thing-restart-meet-the-next outcome the
+	// joined warning exists to prevent. The raw value is still what the site
+	// uses and what the warning quotes back — see the no-repair note.
+	//
+	// Schemes are case-insensitive per RFC 3986 and every browser follows
+	// them, so "HTTPS://" is odd rather than broken and must not be reported
+	// as a typo. text::istarts_with is what says so.
 
 	// `configured` is the raw std::getenv result: nullptr when unset.
 	//
@@ -134,7 +97,7 @@ namespace site_url
 		// Blank counts as unset, the same rule mail::prefer_environment
 		// applies to the mail settings. `export NORTHTOWN_SITE_URL=` would
 		// otherwise leave every absolute link a bare path.
-		if(configured == nullptr || detail::blank(configured))
+		if(configured == nullptr || text::is_blank(configured))
 		{
 			return resolution{std::string{default_value}, std::nullopt};
 		}
@@ -143,8 +106,8 @@ namespace site_url
 		std::vector<std::string> problems;
 
 		// The raw value is what the site uses and what the warning quotes
-		// back; `shape` is what every check below reads. See detail::trimmed.
-		const std::string_view shape = detail::trimmed(value);
+		// back; `shape` is what every check below reads. See detail above.
+		const std::string_view shape = text::trim(value);
 
 		if(shape.size() != value.size())
 		{
@@ -154,7 +117,7 @@ namespace site_url
 		}
 
 		const bool has_scheme =
-		  detail::starts_with_scheme(shape, "https://") || detail::starts_with_scheme(shape, "http://");
+		  text::istarts_with(shape, "https://") || text::istarts_with(shape, "http://");
 		bool host_missing = false;
 		if(!has_scheme)
 		{

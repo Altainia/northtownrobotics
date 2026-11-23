@@ -1,5 +1,9 @@
 #include "mail/contact_digest.hpp"
 
+#include <format>
+#include <iterator>
+#include <utility>
+
 #include "mail/scheduler.hpp"
 
 namespace mail
@@ -36,21 +40,22 @@ namespace mail
 		m.kind = message_kind::digest;
 
 		const auto count = since.size();
-		m.subject = std::to_string(count) + (count == 1 ? " new contact submission" : " new contact submissions");
+		m.subject = std::format("{} new contact submission{}", count, count == 1 ? "" : "s");
 
-		std::string body = "The contact form received " + std::to_string(count) +
-		                   (count == 1 ? " new message" : " new messages") + ".\n\n";
+		auto body = std::format("The contact form received {} new message{}.\n\n", count, count == 1 ? "" : "s");
 		for(const auto& submission: since)
 		{
 			// The name and when it arrived, in the site's zone rather than
 			// UTC — see this function's header. Deliberately not the subject
 			// line, the address, or a word of the body.
-			body += "  - " + submission.name + ", " +
-			        to_local(submission.received_at, display_zone).toString("yyyy-MM-dd HH:mm").toUTF8() + "\n";
+			std::format_to(std::back_inserter(body),
+			               "  - {}, {}\n",
+			               submission.name,
+			               to_local(submission.received_at, display_zone).toString("yyyy-MM-dd HH:mm").toUTF8());
 		}
-		body += "\nRead them at " + site_url + "/admin/inbox\n";
+		std::format_to(std::back_inserter(body), "\nRead them at {}/admin/inbox\n", site_url);
 
-		m.body = body;
+		m.body = std::move(body);
 		return m;
 	}
 } // namespace mail

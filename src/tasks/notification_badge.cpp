@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "widgets/ui_text.hpp"
+
 namespace tasks
 {
 	namespace
@@ -146,8 +148,9 @@ namespace tasks
 
 	std::string notification_badge::resolve_name(long long actor_id) const
 	{
-		const auto user = m_users.find_user_by_id(actor_id);
-		return user.has_value() ? user->display_name : std::string{"a removed member"};
+		// One spelling of "this id no longer resolves", shared with every other
+		// screen that renders an actor. See auth::display_name_for.
+		return auth::display_name_for(m_users, actor_id);
 	}
 
 	void notification_badge::build_panel(const std::vector<notification_entry>& all_entries)
@@ -167,8 +170,7 @@ namespace tasks
 			// Plain before setText: WText defaults to XHTML. Fixed English
 			// text here, but the same ordering discipline applies uniformly
 			// rather than only where it happens to matter today.
-			empty->setTextFormat(Wt::TextFormat::Plain);
-			empty->setText("You have no unread notifications.");
+			ui::set_plain_text(empty, "You have no unread notifications.");
 			return;
 		}
 
@@ -190,16 +192,14 @@ namespace tasks
 			// containing markup render as that markup instead of literal
 			// text — this ordering has shipped wrong four times on this
 			// branch already (form_field.hpp's own comment records it).
-			link->setTextFormat(Wt::TextFormat::Plain);
-			link->setText(Wt::WString::fromUTF8(entry.task_title));
+			ui::set_plain_text(link, entry.task_title);
 
 			auto* const detail = item->addNew<Wt::WText>();
 			detail->setInline(false);
 			// resolve_name returns a person-typed display name (or the
 			// fixed "a removed member" fallback) — Plain before setText,
 			// the same ordering as the anchor above.
-			detail->setTextFormat(Wt::TextFormat::Plain);
-			detail->setText(Wt::WString::fromUTF8(resolve_name(entry.actor_id)));
+			ui::set_plain_text(detail, resolve_name(entry.actor_id));
 		}
 	}
 

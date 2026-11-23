@@ -1,12 +1,12 @@
 #include "media_scanner.hpp"
 
 #include <algorithm>
-#include <fstream>
+#include <ranges>
 #include <set>
-#include <sstream>
 #include <utility>
 
 #include "manifest_document.hpp"
+#include "text.hpp"
 
 namespace media
 {
@@ -24,13 +24,9 @@ namespace media
 			return result;
 		}
 
-		std::string text;
-		{
-			std::ifstream     in{manifest_path};
-			std::stringstream buffer;
-			buffer << in.rdbuf();
-			text = buffer.str();
-		}
+		// value_or(""): a manifest that cannot be opened and one that is empty
+		// both reach parse_manifest, which reports the same thing about each.
+		const auto text = text::read_file(manifest_path).value_or(std::string{});
 
 		auto parsed = parse_manifest(text, manifest_path.string());
 		result.errors = std::move(parsed.errors);
@@ -115,8 +111,8 @@ namespace media
 				missing.push_back(key);
 			}
 		}
-		std::sort(missing.begin(), missing.end());
-		missing.erase(std::unique(missing.begin(), missing.end()), missing.end());
+		std::ranges::sort(missing);
+		missing.erase(std::ranges::unique(missing).begin(), missing.end());
 		return missing;
 	}
 } // namespace media

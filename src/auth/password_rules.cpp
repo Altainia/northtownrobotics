@@ -2,22 +2,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <string>
+
+#include "text.hpp"
 
 namespace
 {
-	std::string lowercased(std::string_view text)
-	{
-		std::string out;
-		out.reserve(text.size());
-		for(const unsigned char c: text)
-		{
-			out.push_back(static_cast<char>(std::tolower(c)));
-		}
-		return out;
-	}
-
 	// A deliberately small list: the point is to catch the handful of choices a
 	// hurried teenager actually makes, not to reimplement a breach corpus.
 	// Entries shorter than min_password_length are still listed — the length
@@ -41,7 +31,7 @@ namespace auth
 			return password_problem::too_short;
 		}
 
-		const auto lowered = lowercased(password);
+		const auto lowered = text::to_lower(password);
 
 		if(std::ranges::find(common_passwords, lowered) != common_passwords.end())
 		{
@@ -50,7 +40,7 @@ namespace auth
 
 		// Every string contains the empty string, so an unguarded find() here
 		// would reject every password whenever the username is blank.
-		if(!username.empty() && lowered.find(lowercased(username)) != std::string::npos)
+		if(!username.empty() && lowered.find(text::to_lower(username)) != std::string::npos)
 		{
 			return password_problem::contains_username;
 		}

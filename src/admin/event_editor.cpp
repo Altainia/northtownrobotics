@@ -14,9 +14,9 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
-#include "admin/revocation.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
+#include "admin/revocation.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
 
@@ -26,7 +26,7 @@ namespace admin
 	{
 		std::string editor_path(long long id)
 		{
-			return "/admin/events/" + std::to_string(id);
+			return std::format("{}/{}", path_for(screen::events), id);
 		}
 
 		// An empty string for an invalid WDateTime, NEVER a formatted one.
@@ -60,26 +60,17 @@ namespace admin
 		private:
 			void build();
 			void create_event();
-			void report(const std::string& message);
 
 			content_db&           m_content;
-			Wt::WText*            m_summary{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
 		event_list_screen::event_list_screen(const render_context& ctx):
 		  admin_shell{screen::events, "Events"}, m_content{ctx.content}
 		{
-			m_summary = add_error_summary(body(), "event-list-summary");
+			attach_status("event-list-summary", /*with_live_region=*/false);
 			m_body    = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void event_list_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
 		}
 
 		void event_list_screen::create_event()
@@ -136,8 +127,7 @@ namespace admin
 				auto* const link =
 				  title_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(event.id)});
 				// Format before text: an event title is person-typed.
-				link->setTextFormat(Wt::TextFormat::Plain);
-				link->setText(Wt::WString::fromUTF8(event.title));
+				set_plain_text(link, event.title);
 				// The visible text stays inside the accessible name, as WCAG
 				// 2.5.3 requires.
 				link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Edit " + event.title));
@@ -161,8 +151,6 @@ namespace admin
 			void build();
 			void save();
 			void remove_event();
-			void report(const std::string& message);
-			void announce(const std::string& message);
 
 			content_db&           m_content;
 			revision_db&          m_revisions;
@@ -177,8 +165,6 @@ namespace admin
 			long long m_event_id{0};
 
 			Wt::WText*            m_title_text{nullptr};
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 
 			form_field m_title;
@@ -203,24 +189,10 @@ namespace admin
 			// page_editor_screen's constructor spells out.
 			m_title_text = add_heading(body(), "h2", "", "admin-entity-title");
 
-			m_summary = add_error_summary(body(), "event-editor-summary");
-			m_live    = add_live_region(body());
+			attach_status("event-editor-summary");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void event_editor_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void event_editor_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
 		}
 
 		void event_editor_screen::build()
@@ -462,14 +434,8 @@ namespace admin
 	{
 		std::vector<std::string> changed;
 
-		if(before.title != after.title)
-		{
-			changed.emplace_back("title");
-		}
-		if(before.starts_at != after.starts_at)
-		{
-			changed.emplace_back("start time");
-		}
+		note_if_changed(changed, before.title, after.title, "title");
+		note_if_changed(changed, before.starts_at, after.starts_at, "start time");
 		if(before.ends_at != after.ends_at)
 		{
 			// Named in words when it is cleared, because "end time" alone would
@@ -477,22 +443,10 @@ namespace admin
 			// edit a coach is most likely to want back.
 			changed.emplace_back(after.ends_at.isValid() ? "end time" : "end time (now none)");
 		}
-		if(before.location != after.location)
-		{
-			changed.emplace_back("location");
-		}
-		if(before.description != after.description)
-		{
-			changed.emplace_back("description");
-		}
-		if(before.season != after.season)
-		{
-			changed.emplace_back("season");
-		}
-		if(before.kind != after.kind)
-		{
-			changed.emplace_back("kind");
-		}
+		note_if_changed(changed, before.location, after.location, "location");
+		note_if_changed(changed, before.description, after.description, "description");
+		note_if_changed(changed, before.season, after.season, "season");
+		note_if_changed(changed, before.kind, after.kind, "kind");
 
 		return describe_changes(changed);
 	}

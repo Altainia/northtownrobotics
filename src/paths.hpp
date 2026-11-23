@@ -1,10 +1,11 @@
 #pragma once
 
 #include <array>
-#include <cctype>
 #include <set>
 #include <string>
 #include <string_view>
+
+#include "text.hpp"
 
 namespace paths
 {
@@ -109,27 +110,14 @@ namespace paths
 	// Lowercase, replace every run of non-alphanumeric characters with a single
 	// hyphen, and trim hyphens from both ends. Used to derive page and robot
 	// slugs from display names during content extraction.
-	inline std::string slugify(std::string_view text)
-	{
-		std::string out;
-		out.reserve(text.size());
-		bool pending_hyphen = false;
-		for(const unsigned char c: text)
-		{
-			if(std::isalnum(c) != 0)
-			{
-				if(pending_hyphen && !out.empty())
-				{
-					out.push_back('-');
-				}
-				pending_hyphen = false;
-				out.push_back(static_cast<char>(std::tolower(c)));
-			}
-			else
-			{
-				pending_hyphen = true;
-			}
-		}
-		return out;
-	}
+	//
+	// The rule itself lives in text.hpp, because media::filename_for needs the
+	// identical rule for stored filenames and used to carry its own copy of it.
+	// That copy sat under a comment saying "deliberately not paths::slugify …
+	// the rule here is narrower", which was not true — the two loops were
+	// character-for-character the same. The objection the comment raised WAS
+	// real, though, and is what text.hpp answers: a module about uploaded image
+	// bytes should not have to include a header about URL paths to ask a
+	// question about strings.
+	inline std::string slugify(std::string_view value) { return text::slugify(value); }
 } // namespace paths

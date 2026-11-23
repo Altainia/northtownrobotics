@@ -4,6 +4,7 @@
 #include <Wt/Http/Response.h>
 
 #include <algorithm>
+#include <ranges>
 #include <cctype>
 #include <fstream>
 #include <utility>
@@ -29,7 +30,7 @@ std::string attachment_resource::stored_name_for(long long id, std::string_view 
 
 bool attachment_resource::is_allowed_kind(std::string_view kind)
 {
-	return std::find(allowed_kinds.begin(), allowed_kinds.end(), kind) != allowed_kinds.end();
+	return std::ranges::contains(allowed_kinds, kind);
 }
 
 std::optional<std::string> attachment_resource::parse_attachment_kind(const std::string& request_path)
@@ -64,7 +65,7 @@ std::optional<std::string> attachment_resource::parse_attachment_kind(const std:
 	}
 
 	const auto id_part = sv.substr(0, dot);
-	if(!std::all_of(id_part.begin(), id_part.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+	if(!std::ranges::all_of(id_part, [](unsigned char c) { return std::isdigit(c) != 0; }))
 	{
 		return std::nullopt;
 	}

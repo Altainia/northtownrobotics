@@ -13,6 +13,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
+#include "text.hpp"
 #include "widgets/form_field.hpp"
 
 namespace admin
@@ -110,8 +111,6 @@ namespace admin
 			template<class Mutate, class Confirm>
 			apply_outcome apply(Mutate mutate, Confirm confirm);
 
-			void report(const std::string& message);
-			void announce(const std::string& message);
 			// Same wording as media_editor_screen::report_needs_hand_repair.
 			// Both screens hit the same underlying failure — the manifest
 			// cannot be parsed at all — and a coach seeing two different
@@ -128,8 +127,6 @@ namespace admin
 			std::function<void()>   m_on_signed_out;
 			auth::session_data&     m_session;
 
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_host{nullptr};
 
 			// The document the controls were built from, for the initial
@@ -303,35 +300,16 @@ namespace admin
 
 			// Outside m_host, which build() clears: a message about what
 			// just happened must survive the rebuild it triggered.
-			m_summary = add_error_summary(body(), "people-editor-summary");
-			m_live    = add_live_region(body());
-			m_live->setId("people-editor-live");
+			attach_status("people-editor-summary");
+			status().live()->setId("people-editor-live");
 
 			m_host = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
 
-		void people_editor_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void people_editor_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
-		}
-
 		void people_editor_screen::report_needs_hand_repair(const std::vector<std::string>& detail)
 		{
-			std::string joined;
-			for(const auto& error: detail)
-			{
-				joined += joined.empty() ? "" : " ";
-				joined += error;
-			}
+			const auto joined = text::join(detail, " ");
 			report("The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will not "
 			       "help — the file itself needs a hand repair before anything here can save again." +
 			       (joined.empty() ? std::string{} : " " + joined));
@@ -347,12 +325,7 @@ namespace admin
 				// on a broken manifest reads as "the store is empty", and a
 				// takedown processed in that state did not apply — so this
 				// renders the error and nothing else.
-				std::string joined;
-				for(const auto& error: m_load_errors)
-				{
-					joined += joined.empty() ? "" : " ";
-					joined += error;
-				}
+				const auto joined = text::join(m_load_errors, " ");
 				auto* const message = add_paragraph(
 				  m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
 				message->setId("people-load-error");
@@ -664,13 +637,12 @@ namespace admin
 			     content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
 			   !refusal.empty())
 			{
-				// The live region is cleared first: an EARLIER press on this
-				// same screen may have left "Removed. Their details are gone
-				// from the site and from every backup." sitting there, and a
-				// refusal rendered beside it reads as though the takedown both
-				// worked and did not — the same reason the two branches below
-				// clear it.
-				set_plain_text(m_live, "");
+				// report() clears the live region itself — an EARLIER press on
+				// this same screen may have left "Removed. Their details are
+				// gone from the site and from every backup." sitting there, and
+				// a refusal rendered beside it reads as though the takedown
+				// both worked and did not. See widgets/status_region.hpp; this
+				// screen used to do the clearing by hand at five sites.
 				build();
 				report(refusal);
 				return;
@@ -725,14 +697,13 @@ namespace admin
 				//
 				// apply() itself already reported its OWN milder caveat for
 				// this same result — see its rescan_incomplete branch — into
-				// m_summary, not m_live, so there is nothing this click just
-				// wrote into the live region to clear. It is cleared anyway,
-				// because the live region persists across clicks and an
-				// EARLIER click on this same screen may have left a stale
-				// "Removed. Gone from every backup." sitting there from a
-				// takedown that genuinely completed — which must not still
-				// be on screen next to this one's "not complete yet".
-				set_plain_text(m_live, "");
+				// the summary, not the live region, so there is nothing this
+				// click just announced. report() clears it regardless, which
+				// matters because the live region persists across clicks: an
+				// EARLIER click may have left a stale "Removed. Gone from every
+				// backup." from a takedown that genuinely completed, and it
+				// must not still be on screen beside this one's "not complete
+				// yet".
 				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
 				       "is not complete yet — restart the server and check the log.");
 				return;
@@ -751,10 +722,9 @@ namespace admin
 				// the same to whoever is watching this screen.
 				//
 				// The live region already announced "gone from ... every
-				// backup" inside apply() above, before this purge ran — cleared
-				// here so it does not keep saying that alongside the summary
-				// below now saying the opposite.
-				set_plain_text(m_live, "");
+				// backup" inside apply() above, before this purge ran. report()
+				// clears it, so it does not keep saying that alongside the
+				// summary below now saying the opposite.
 				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
 				       " and the takedown is not complete. Check that directory by hand.");
 			}
@@ -845,9 +815,7 @@ namespace admin
 				// same screen may have left "Removed. Their details are gone
 				// from the site and from every backup." sitting there, and a
 				// refusal rendered beside it reads as though the takedown both
-				// worked and did not — the same reason the two branches below
-				// clear it.
-				set_plain_text(m_live, "");
+				// worked and did not. report() below does the clearing.
 				build();
 				report(refusal);
 				return;
@@ -883,7 +851,6 @@ namespace admin
 			if(outcome.rescan_incomplete)
 			{
 				// See delete_staff's comment on this same check.
-				set_plain_text(m_live, "");
 				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
 				       "is not complete yet — restart the server and check the log.");
 				return;
@@ -892,8 +859,7 @@ namespace admin
 			m_manifest.purge_backups();
 			if(!m_manifest.backups_dir_is_empty())
 			{
-				// See delete_staff's comment on this same pair of calls.
-				set_plain_text(m_live, "");
+				// See delete_staff's comment on this same call.
 				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
 				       " and the takedown is not complete. Check that directory by hand.");
 			}
@@ -940,12 +906,7 @@ namespace admin
 				}
 				else
 				{
-					std::string joined;
-					for(const auto& error: result.errors)
-					{
-						joined += joined.empty() ? "" : " ";
-						joined += error;
-					}
+					const auto joined = text::join(result.errors, " ");
 					report("The change was refused: " + joined);
 				}
 				return {};

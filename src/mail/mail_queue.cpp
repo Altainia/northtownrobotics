@@ -6,7 +6,9 @@
 
 #include <memory>
 
+#include "db/collect.hpp"
 #include "db/migrator.hpp"
+#include "db/open.hpp"
 
 namespace mail
 {
@@ -43,16 +45,10 @@ namespace mail
 
 	queue::queue(const std::string& db_path)
 	{
-		m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
-		m_dbo.mapClass<email_message_record>("email_message");
-		m_dbo.mapClass<digest_watermark_record>("email_digest_watermark");
-
-		// An empty migration list: this domain is new, so every database that
-		// has it gets it from createTables(). db::migrator::run calls that
-		// itself on a brand-new database and stamps the baseline — calling
-		// createTables() here first would hide that and leave the domain
-		// permanently at version 0, exactly as contact_db's comment records.
-		db::migrator::run(m_dbo, "email", {});
+		db::open_domain(m_dbo, db_path, "email", [](Wt::Dbo::Session& session) {
+			session.mapClass<email_message_record>("email_message");
+			session.mapClass<digest_watermark_record>("email_digest_watermark");
+		});
 	}
 
 	int queue::schema_version() { return db::migrator::current_version(m_dbo, "email"); }
@@ -85,11 +81,7 @@ namespace mail
 		              .limit(limit)
 		              .resultList();
 
-		std::vector<queued_message> out;
-		for(const auto& row: rows)
-		{
-			out.push_back(to_entry(row));
-		}
+		auto out = db::collect(rows, [](const auto& row) { return to_entry(row); });
 		t.commit();
 		return out;
 	}
@@ -139,11 +131,7 @@ namespace mail
 		auto                 rows =
 		  m_dbo.find<email_message_record>().where("failed = ?").bind(true).orderBy("id").resultList();
 
-		std::vector<queued_message> out;
-		for(const auto& row: rows)
-		{
-			out.push_back(to_entry(row));
-		}
+		auto out = db::collect(rows, [](const auto& row) { return to_entry(row); });
 		t.commit();
 		return out;
 	}

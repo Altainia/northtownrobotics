@@ -9,7 +9,8 @@
 // An administrative act. Rows reference people by id and NEVER by name, so
 // deleting an account removes the person's name from the database completely
 // while leaving the history of what was done intact. A deleted user renders as
-// "(deleted user)".
+// auth::removed_member_name — see auth/display_name.hpp, which is the one
+// place that string is spelled.
 //
 // event_type is drawn from a fixed vocabulary: created, claimed,
 // claim_reissued, password_changed, role_changed, deleted, reset_requested.

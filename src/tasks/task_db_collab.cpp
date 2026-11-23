@@ -18,20 +18,15 @@
 #include <Wt/WDateTime.h>
 
 #include <algorithm>
-#include <cctype>
+#include <ranges>
 #include <memory>
+
+#include "text.hpp"
+
+#include "db/immediate_transaction.hpp"
 
 namespace tasks
 {
-	namespace
-	{
-		bool is_blank(const std::string& text)
-		{
-			return std::all_of(text.begin(), text.end(),
-			                   [](unsigned char c) { return std::isspace(c) != 0; });
-		}
-	} // namespace
-
 	void task_db::record_comment_event_locked(long long          comment_id,
 	                                          long long          actor_id,
 	                                          const std::string& event_type,
@@ -86,7 +81,7 @@ namespace tasks
 	                                                     const std::string&               body,
 	                                                     const std::vector<roster_entry>& roster)
 	{
-		if(is_blank(body))
+		if(text::is_blank(body))
 		{
 			return {};
 		}
@@ -235,16 +230,16 @@ namespace tasks
 	                                                               int                expected_version,
 	                                                               long long          actor_id)
 	{
-		if(is_blank(body))
+		if(text::is_blank(body))
 		{
 			return std::unexpected{task_error::blank_body};
 		}
 		// The write lock before the version read, as update_task does.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
 		auto row = m_dbo.find<task_comment_record>().where("id = ?").bind(comment_id).resultValue();
 		if(!row || row->is_deleted)
@@ -271,7 +266,7 @@ namespace tasks
 			// so write nothing — not the body, not an event, and therefore
 			// not the version.
 			auto unchanged = comment_from_locked(row);
-			t.commit();
+			guard->commit();
 			unchanged.version = row.version();
 			return unchanged;
 		}
@@ -284,7 +279,7 @@ namespace tasks
 
 		m_dbo.flush();
 		auto after = comment_from_locked(row);
-		t.commit();
+		guard->commit();
 		after.version = row.version();
 		return after;
 	}
@@ -410,7 +405,7 @@ namespace tasks
 		// idiom for a same-second tiebreak (WDateTime here is second
 		// resolution, and two uploads landing in the same second is not
 		// unusual in a test, or in a burst of real uploads).
-		auto rows = m_dbo.find<task_attachment_record>()
+		auto                 rows = m_dbo.find<task_attachment_record>()
 		              .orderBy("created_at desc, id desc")
 		              .resultList();
 
@@ -557,7 +552,7 @@ namespace tasks
 			// states that as its contract; left to the caller, the contract
 			// would be enforceable nowhere. The same is_blank the comment
 			// bodies above use, for the same reason.
-			if(!is_blank(reason))
+			if(!text::is_blank(reason))
 			{
 				changes.push_back(field_change_entry{"reason", "", reason});
 			}
@@ -905,7 +900,7 @@ namespace tasks
 		// therefore arbitrary (though deterministic for a given database
 		// state) — accepted rather than fixed, because no column spans
 		// both tables to arbitrate it honestly.
-		std::sort(out.begin(), out.end(),
+		std::ranges::sort(out,
 		          [](const staged_entry& a, const staged_entry& b) {
 			          if(a.entry.occurred_at != b.entry.occurred_at)
 			          {

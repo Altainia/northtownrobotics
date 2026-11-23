@@ -20,6 +20,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/status_region.hpp"
 
 namespace tasks
 {
@@ -201,8 +202,7 @@ namespace tasks
 		// does the stale branch's `now`, for the reason the m_loaded_* block
 		// below spells out.
 		bool                   m_loaded_archived{false};
-		Wt::WText*             m_summary{nullptr};
-		Wt::WText*             m_live{nullptr};
+		status_region          m_status;
 		// The CommonMark preview. TextFormat::XHTML, set immediately before
 		// every setText() — the deliberate exception to "Plain before text":
 		// its content comes from content::markdown_to_html, which is what

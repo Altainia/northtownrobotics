@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <string>
 
@@ -78,8 +79,6 @@ namespace admin
 			void build_confirm(Wt::WContainerWidget* row, const tasks::attachment_review_entry& entry);
 			void remove_now(long long id);
 
-			void        report(const std::string& message);
-			void        announce(const std::string& message);
 			std::string uploader_name(long long user_id) const;
 
 			tasks::task_db&       m_db;
@@ -136,8 +135,6 @@ namespace admin
 			// destroys it.
 			Wt::WFormWidget* m_reason{nullptr};
 
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_host{nullptr};
 		};
 
@@ -151,42 +148,19 @@ namespace admin
 		{
 			// Outside m_host, which build() clears: a message about what just
 			// happened must survive the rebuild it triggered.
-			m_summary = add_error_summary(body(), "attachment-review-summary");
-			m_live    = add_live_region(body());
-			m_live->setId("attachment-review-live");
+			attach_status("attachment-review-summary");
+			status().live()->setId("attachment-review-live");
 
 			m_host = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
 
-		void attachment_review_screen::report(const std::string& message)
-		{
-			// The live region is cleared FIRST, not merely left alone. It sits
-			// outside m_host precisely so a message survives the rebuild that
-			// produced it — which means a failure that follows a success would
-			// otherwise render its error summary directly beside "The file was
-			// removed." from the press before it, and the pair reads as though
-			// the removal both worked and did not. announce() already hides
-			// the summary for the mirror-image reason.
-			set_plain_text(m_live, "");
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void attachment_review_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
-		}
-
 		std::string attachment_review_screen::uploader_name(long long user_id) const
 		{
-			const auto user = m_users.find_user_by_id(user_id);
-			// The same wording comment_thread uses for an id that no longer
-			// resolves. History keeps ids, never names, so a departed member
-			// still leaves a legible trail.
-			return user.has_value() ? user->display_name : std::string{"a removed member"};
+			// One spelling of "this id no longer resolves", shared with every
+			// other screen that renders an actor. History keeps ids, never
+			// names, so a departed member still leaves a legible trail.
+			return auth::display_name_for(m_users, user_id);
 		}
 
 		void attachment_review_screen::build()
@@ -452,8 +426,7 @@ namespace admin
 				// Plain BEFORE setText: display_name is the uploader's own
 				// filename. Constructing WAnchor with a text argument would
 				// build its WText at XHTML first.
-				link->setTextFormat(Wt::TextFormat::Plain);
-				link->setText(Wt::WString::fromUTF8(entry.display_name));
+				set_plain_text(link, entry.display_name);
 			}
 
 			auto* const caption = figure->addNew<Wt::WText>();
@@ -461,10 +434,12 @@ namespace admin
 			// Not optional, ever: this is what makes alt="" honest rather than
 			// a loophole, and what someone who cannot see the image gets in
 			// its place.
-			caption->setTextFormat(Wt::TextFormat::Plain);
-			caption->setText(Wt::WString::fromUTF8(entry.display_name + " · " + human_size(entry.byte_size) + " · " +
-			                                       uploader_name(entry.uploader_id) + " · " +
-			                                       entry.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+			set_plain_text(caption,
+			               std::format("{} · {} · {} · {}",
+			                           entry.display_name,
+			                           human_size(entry.byte_size),
+			                           uploader_name(entry.uploader_id),
+			                           entry.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
 
 			// The alt text in full, on its own line, because it is one of the
 			// two person-identifying fields a reviewer is reading this screen

@@ -2,6 +2,8 @@
 
 #include <Wt/WText.h>
 
+#include "widgets/ui_text.hpp"
+
 verify_page::verify_page(const std::string& raw_token, auth::user_db& users)
 {
 	setStyleClass("verify-page");
@@ -13,8 +15,7 @@ verify_page::verify_page(const std::string& raw_token, auth::user_db& users)
 	heading->setHtmlTagName("h1");
 	// Plain before setText, always — the house rule this project has shipped
 	// wrong more than once.
-	heading->setTextFormat(Wt::TextFormat::Plain);
-	heading->setText(confirmed ? "Email address confirmed" : "That link is no longer valid");
+	ui::set_plain_text(heading, confirmed ? "Email address confirmed" : "That link is no longer valid");
 
 	auto* const body = addNew<Wt::WText>();
 	body->setInline(false);

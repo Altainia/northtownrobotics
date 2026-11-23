@@ -10,11 +10,11 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <ranges>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
-#include <sstream>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -24,6 +24,7 @@
 #include "admin/editor_widgets.hpp"
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
+#include "text.hpp"
 #include "widgets/form_field.hpp"
 
 namespace admin
@@ -79,8 +80,6 @@ namespace admin
 			template<class Mutate, class Confirm>
 			void apply(Mutate mutate, Confirm confirm);
 
-			void report(const std::string& message);
-			void announce(const std::string& message);
 			// Both of apply()'s "the file cannot be parsed at all" refusals —
 			// its own reload at the top, and save()'s unreadable_on_disk —
 			// are the same failure caught at two different moments, and both
@@ -105,8 +104,6 @@ namespace admin
 
 			media::manifest_writer& m_manifest;
 
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_host{nullptr};
 
 			// The document the controls were built from, so a save sends back
@@ -133,40 +130,21 @@ namespace admin
 
 			// Outside m_host, which build() clears: a message about what just
 			// happened must survive the rebuild it triggered.
-			m_summary = add_error_summary(body(), "media-editor-summary");
-			m_live    = add_live_region(body());
+			attach_status("media-editor-summary");
 			// Unlike the error summary, add_live_region takes no id — nothing
 			// before this screen needed to assert on a confirmation's exact
 			// wording. This one does: the gallery-count regression test below
 			// checks the number in the announced text, not just that some
 			// text appeared.
-			m_live->setId("media-editor-live");
+			status().live()->setId("media-editor-live");
 
 			m_host = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
 
-		void media_editor_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void media_editor_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
-		}
-
 		void media_editor_screen::report_needs_hand_repair(const std::vector<std::string>& detail)
 		{
-			std::string joined;
-			for(const auto& error: detail)
-			{
-				joined += joined.empty() ? "" : " ";
-				joined += error;
-			}
+			const auto joined = text::join(detail, " ");
 			report("The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will not "
 			       "help — the file itself needs a hand repair before anything here can save again." +
 			       (joined.empty() ? std::string{} : " " + joined));
@@ -185,12 +163,7 @@ namespace admin
 				// empty", and a takedown processed in that state did not
 				// apply — so this renders the error and NOTHING else. No
 				// editing controls, no link onward.
-				std::string joined;
-				for(const auto& error: m_load_errors)
-				{
-					joined += joined.empty() ? "" : " ";
-					joined += error;
-				}
+				const auto joined = text::join(m_load_errors, " ");
 				auto* const message =
 				  add_paragraph(m_host, "The media manifest could not be read, so nothing here can be edited: " + joined);
 				message->setId("media-load-error");
@@ -200,8 +173,7 @@ namespace admin
 			auto* const people_link = m_host->addNew<Wt::WAnchor>(
 			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media/people"});
 			people_link->setId("media-people-link");
-			people_link->setTextFormat(Wt::TextFormat::Plain);
-			people_link->setText("Staff and alumni — the people on the site");
+			set_plain_text(people_link, "Staff and alumni — the people on the site");
 
 			// Beside it, because it answers the same question about the other
 			// place person-identifying media lives: a photograph attached to
@@ -214,8 +186,7 @@ namespace admin
 			auto* const attachments_link = attachments_line->addNew<Wt::WAnchor>(
 			  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media/tasks"});
 			attachments_link->setId("media-attachments-link");
-			attachments_link->setTextFormat(Wt::TextFormat::Plain);
-			attachments_link->setText("Task attachments — every file attached to the board");
+			set_plain_text(attachments_link, "Task attachments — every file attached to the board");
 
 			build_upload_section();
 			build_assets();
@@ -397,11 +368,11 @@ namespace admin
 				return;
 			}
 
-			std::ifstream     in{file_upload->spoolFileName(), std::ios::binary};
-			std::stringstream buffer;
-			buffer << in.rdbuf();
-
-			const auto error = accept_upload(m_ctx, key, alt, buffer.str());
+			// value_or(""): an unreadable spool file is indistinguishable from
+			// an empty upload here, and accept_upload refuses both — its own
+			// first check is on empty bytes.
+			const auto bytes = text::read_file(file_upload->spoolFileName()).value_or(std::string{});
+			const auto error = accept_upload(m_ctx, key, alt, bytes);
 			if(!error.empty())
 			{
 				report(error);
@@ -590,20 +561,16 @@ namespace admin
 			  [key, &items_using_it](media::manifest_document& document) -> bool
 			  {
 				  auto& assets = document.assets;
-				  assets.erase(std::remove_if(assets.begin(), assets.end(),
-				                              [&key](const asset_entry& a) { return a.key == key; }),
-				               assets.end());
+				  std::erase_if(assets, [&key](const asset_entry& a) { return a.key == key; });
 
 				  // A media item pointing at a deleted asset is the one shape
 				  // validate_manifest accepts and media_db::load_album then
 				  // renders as a gap — so the item goes with the asset, not
 				  // left dangling.
 				  auto& items = document.media_items;
-				  items_using_it = static_cast<int>(std::count_if(
-				    items.begin(), items.end(), [&key](const media_item_entry& item) { return item.asset_key == key; }));
-				  items.erase(std::remove_if(items.begin(), items.end(),
-				                             [&key](const media_item_entry& item) { return item.asset_key == key; }),
-				              items.end());
+				  items_using_it = static_cast<int>(
+				    std::ranges::count_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; }));
+				  std::erase_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; });
 				  // A delete is idempotent even if the asset was already gone
 				  // by the time this reload ran: the erase above is a no-op
 				  // in that case, and the confirmation below correctly says
@@ -672,10 +639,8 @@ namespace admin
 			  [asset_key](media::manifest_document& document) -> bool
 			  {
 				  auto& items = document.media_items;
-				  items.erase(std::remove_if(items.begin(), items.end(),
-				                             [&asset_key](const media_item_entry& item)
-				                             { return item.asset_key == asset_key; }),
-				              items.end());
+				  std::erase_if(items,
+				                [&asset_key](const media_item_entry& item) { return item.asset_key == asset_key; });
 				  // Idempotent, same as delete_asset: an entry already gone by
 				  // the time this reload ran is not a dishonest "delete", it
 				  // is simply already done.
@@ -729,12 +694,7 @@ namespace admin
 				}
 				else
 				{
-					std::string joined;
-					for(const auto& error: result.errors)
-					{
-						joined += joined.empty() ? "" : " ";
-						joined += error;
-					}
+					const auto joined = text::join(result.errors, " ");
 					report("The change was refused: " + joined);
 				}
 				return;
@@ -921,7 +881,7 @@ namespace admin
 		// second: two assets with one key is a state validate_manifest
 		// accepts and media_db::upsert_asset then resolves arbitrarily.
 		const auto existing =
-		  std::find_if(assets.begin(), assets.end(), [&key](const asset_entry& e) { return e.key == key; });
+		  std::ranges::find_if(assets, [&key](const asset_entry& e) { return e.key == key; });
 
 		asset_entry entry;
 		entry.key      = key;
@@ -1052,7 +1012,7 @@ namespace admin
 			}
 		}
 
-		std::sort(orphans.begin(), orphans.end());
+		std::ranges::sort(orphans);
 		return orphans;
 	}
 } // namespace admin

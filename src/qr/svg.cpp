@@ -1,5 +1,8 @@
 #include "qr/svg.hpp"
 
+#include <format>
+#include <iterator>
+
 #include "qr/encoder.hpp"
 #include "qr/matrix.hpp"
 
@@ -56,43 +59,31 @@ namespace qr
 			return std::unexpected(encoded.error());
 		}
 
-		const matrix   m    = finalize(*encoded);
-		const int      side = m.size() + 2 * quiet_zone;
-		const std::string side_str = std::to_string(side);
+		const matrix m    = finalize(*encoded);
+		const int    side = m.size() + 2 * quiet_zone;
 
-		std::string svg;
-		svg += "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ";
-		svg += side_str;
-		svg += " ";
-		svg += side_str;
-		svg += "\" role=\"img\" aria-label=\"";
-		svg += escape_attribute(aria_label);
-		svg += "\">";
-
-		// Colours are literal black on white, never theme tokens. A QR
-		// code depends on contrast between modules and background in this
-		// exact polarity; inheriting a dark-mode palette would invert it,
-		// and many scanners reject an inverted code. Do not "fix" this to
-		// match the site's theme.
-		svg += "<rect width=\"";
-		svg += side_str;
-		svg += "\" height=\"";
-		svg += side_str;
-		svg += "\" fill=\"#fff\"/>";
+		// Colours are literal black on white, never theme tokens. A QR code
+		// depends on contrast between modules and background in this exact
+		// polarity; inheriting a dark-mode palette would invert it, and many
+		// scanners reject an inverted code. Do not "fix" this to match the
+		// site's theme.
+		auto svg = std::format(
+		  R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {0} {0}" role="img" aria-label="{1}">)"
+		  R"(<rect width="{0}" height="{0}" fill="#fff"/>)",
+		  side,
+		  escape_attribute(aria_label));
 
 		for(int r = 0; r < m.size(); ++r)
 		{
 			for(int c = 0; c < m.size(); ++c)
 			{
-				if(!m.dark(r, c))
+				if(m.dark(r, c))
 				{
-					continue;
+					std::format_to(std::back_inserter(svg),
+					               R"(<rect x="{}" y="{}" width="1" height="1" fill="#000"/>)",
+					               c + quiet_zone,
+					               r + quiet_zone);
 				}
-				svg += "<rect x=\"";
-				svg += std::to_string(c + quiet_zone);
-				svg += "\" y=\"";
-				svg += std::to_string(r + quiet_zone);
-				svg += "\" width=\"1\" height=\"1\" fill=\"#000\"/>";
 			}
 		}
 

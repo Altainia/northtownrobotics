@@ -2860,3 +2860,48 @@ a hardcoded `true`, unlike altinf. If this config ever regresses to the broken
 HTTPS-terminating proxy and the session cookie loses `Secure` on every sign-in — no warning, no
 failed request, just a weaker cookie. The same "refuses to start on a bad `<proxy>` value" check
 above is what would catch it.
+
+---
+
+## The live region and the error summary used to speak at once — FIXED
+
+`add_live_region` (`src/widgets/form_field.cpp`) never hides its element: it is a
+permanently-visible `.form-success` with `role="status"`. Twelve screens carried
+byte-identical `report()` and `announce()` methods over their own `m_summary`/`m_live` pair,
+and `announce()` hid the summary on all twelve — but only ONE of them,
+`admin/attachment_review.cpp`, cleared the live region in `report()`. Its comment explains
+exactly why, and the other eleven did not do it.
+
+So on eleven screens, any `announce()` followed by a `report()` left both on screen. It was
+reproducible on `/admin/media`: upload an image (announces "Uploaded the image for …"), then
+fail any save. The pair reads as though the action both worked and did not.
+
+Nothing caught it. The unit suite exercised each message in isolation and the axe sweeps
+found no violation, because two visible messages is not an accessibility failure — it is a
+truthfulness failure. Closed by `src/widgets/status_region.hpp`, which owns both elements and
+makes the two mutually exclusive, so a screen cannot hold the pair without the rule. The
+regression test is "a failure clears the confirmation from the press before it" in
+`tests/test_media_editor.cpp`, verified by mutation: removing the clearing line fails it.
+
+**What this says about the class of bug.** The defect was not in the eleven copies; it was in
+there being twelve copies of a two-line method. The correct twelfth existed for months, with
+a comment explaining the rule, and none of the other eleven learned from it. That is the
+argument for the shared headers CLAUDE.md now lists: a rule with several implementations is a
+rule that is already drifting, whether or not anyone has noticed yet.
+
+---
+
+## The tasks settings change log had no `<caption>` — FIXED
+
+`admin::add_table` has always required a caption, and its comment says why: a table without
+one is announced only as "table with five columns". `tasks/settings_view.cpp` could not reach
+that helper — it was in the `admin` namespace — so it built its change-log table by hand, and
+shipped without a caption.
+
+The axe sweeps did not catch this, and would not: a missing `<caption>` is a WCAG technique
+failure rather than a violation any default axe rule reports. What caught it was moving the
+helper out of `admin` into `src/widgets/ui_text.hpp` and finding the one table that had not
+been going through it.
+
+**The helper takes the caption as a required parameter**, which is what makes building one of
+these tables without answering the question impossible rather than merely discouraged.

@@ -19,6 +19,7 @@
 #include "admin/people_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace admin
 {
@@ -99,8 +100,7 @@ namespace admin
 			// Format before text, for the reason above. The labels are
 			// compile-time constants today, but the ordering is the habit
 			// that has to hold everywhere or it holds nowhere.
-			link->setTextFormat(Wt::TextFormat::Plain);
-			link->setText(Wt::WString::fromUTF8(std::string{info.label}));
+			ui::set_plain_text(link, std::string{info.label});
 
 			if(info.id == active)
 			{

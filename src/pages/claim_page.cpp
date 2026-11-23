@@ -9,6 +9,7 @@
 #include "auth/password_rules.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace
 {
@@ -70,8 +71,7 @@ void claim_page::build_form(long long user_id)
 	auto* const intro = addNew<Wt::WText>();
 	intro->setInline(false);
 	intro->setStyleClass("prose");
-	intro->setTextFormat(Wt::TextFormat::Plain);
-	intro->setText(Wt::WString::fromUTF8("Choose a password for the account '" + user->username + "'."));
+	ui::set_plain_text(intro, "Choose a password for the account '" + user->username + "'.");
 
 	// Not a <form> element — see contact_form_section.cpp.
 	auto* const form = addNew<Wt::WContainerWidget>();
@@ -115,8 +115,7 @@ void claim_page::build_form(long long user_id)
 			set_field_error(password, std::string{auth::password_message(result.problem)});
 			// Format before text, as everywhere else in this file: setText()
 			// sanitises as XHTML while the format is still the default.
-			summary->setTextFormat(Wt::TextFormat::Plain);
-			summary->setText(Wt::WString::fromUTF8(std::string{auth::password_message(result.problem)}));
+			ui::set_plain_text(summary, std::string{auth::password_message(result.problem)});
 			summary->show();
 			summary->setFocus();
 			// The token is NOT consumed here: the same link still works, so

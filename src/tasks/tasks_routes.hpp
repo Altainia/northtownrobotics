@@ -1,7 +1,7 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <string_view>
 
@@ -52,14 +52,8 @@ namespace tasks
 	// numeric and ids always are, so the two can never collide.
 	constexpr const screen_info* find_screen(std::string_view path)
 	{
-		for(const auto& info: tasks_screens)
-		{
-			if(info.path == path)
-			{
-				return &info;
-			}
-		}
-		return nullptr;
+		const auto found = std::ranges::find(tasks_screens, path, &screen_info::path);
+		return found == tasks_screens.end() ? nullptr : &*found;
 	}
 
 	// The task id in "/tasks/<id>", or 0 for anything that is not exactly

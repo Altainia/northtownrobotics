@@ -18,6 +18,7 @@
 #include "contact/contact_db.hpp"
 #include "media/media_scanner.hpp"
 #include "paths.hpp"
+#include "text.hpp"
 #include "widgets/form_field.hpp"
 
 namespace admin
@@ -74,8 +75,6 @@ namespace admin
 			void build();
 			void add_export_section();
 			void export_now();
-			void report(const std::string& message);
-			void announce(const std::string& message);
 
 			// References to the stores, never to the render_context: that
 			// struct is built on the stack by the page controller and lives
@@ -94,8 +93,6 @@ namespace admin
 			// Both live outside m_body, which build() clears: the sentence
 			// saying what an export just did — or refused to do — must survive
 			// the rebuild it triggers.
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
@@ -111,24 +108,10 @@ namespace admin
 		  m_revisions{ctx.revisions},
 		  m_media_dir{ctx.media_dir}
 		{
-			m_summary = add_error_summary(body(), "dashboard-summary");
-			m_live    = add_live_region(body());
+			attach_status("dashboard-summary");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void dashboard_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void dashboard_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
 		}
 
 		void dashboard_screen::build()
@@ -227,17 +210,11 @@ namespace admin
 
 			const auto add_count_row = [rows](const std::string& label, int value, const std::string& id)
 			{
-				auto* const row = rows->addNew<Wt::WContainerWidget>();
-				row->setHtmlTagName("tr");
-
-				auto* const header = row->addNew<Wt::WContainerWidget>();
-				header->setHtmlTagName("th");
-				// Row header, not a column one. Without the scope a screen
-				// reader cannot tell which is which, and axe flags the table.
-				header->setAttributeValue("scope", "row");
-				auto* const header_text = header->addNew<Wt::WText>();
-				set_plain_text(header_text, label);
-
+				// A row header, not a column one — add_row_header supplies the
+				// scope attribute a screen reader needs to tell them apart,
+				// and axe flags the table without it.
+				auto* const row = add_row(rows);
+				add_row_header(row, label);
 				add_cell(row, std::to_string(value))->setId(id);
 			};
 
@@ -254,12 +231,7 @@ namespace admin
 			{
 				// Named, not just counted. "Three images are missing" is not
 				// something anyone can act on; the keys are.
-				std::string keys;
-				for(const auto& key: unresolved)
-				{
-					keys += keys.empty() ? "" : ", ";
-					keys += key;
-				}
+				const auto keys = text::join(unresolved, ", ");
 				add_paragraph(m_body,
 				              "Content refers to these image keys, and the media store has no image for them: " +
 				                keys +
@@ -310,8 +282,7 @@ namespace admin
 
 			auto* const history_link =
 			  m_body->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/history"});
-			history_link->setTextFormat(Wt::TextFormat::Plain);
-			history_link->setText("See the full history, and revert a change");
+			set_plain_text(history_link, "See the full history, and revert a change");
 
 			add_export_section();
 		}

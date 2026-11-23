@@ -10,6 +10,7 @@
 
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
+#include "widgets/status_region.hpp"
 
 // Account administration, rendered only for a session holding manage_users.
 // The capability check lives in the caller (members_section); this widget
@@ -41,7 +42,7 @@ private:
 	// story local rather than adding a fourth lifetime to reason about.
 	std::string           m_site_url;
 	Wt::WContainerWidget* m_body{nullptr};
-	Wt::WText*            m_summary{nullptr};
+	status_region         m_status;
 	// The one place a raw claim token is ever visible, and the single source
 	// of truth for both the link text and the QR beside it.
 	//

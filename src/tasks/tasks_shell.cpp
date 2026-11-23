@@ -13,6 +13,8 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/timeline_view.hpp"
 
+#include "widgets/ui_text.hpp"
+
 namespace tasks
 {
 	tasks_shell::tasks_shell(screen active, const std::string& title, bool can_manage,
@@ -27,8 +29,7 @@ namespace tasks
 		// whatever format is current at that instant, so the reverse order
 		// escapes nothing. form_field.cpp records that this branch shipped
 		// the wrong order four times.
-		heading->setTextFormat(Wt::TextFormat::Plain);
-		heading->setText(title);
+		ui::set_plain_text(heading, title);
 
 		auto* const nav = addNew<Wt::WContainerWidget>();
 		nav->setHtmlTagName("nav");
@@ -125,6 +126,9 @@ namespace tasks
 				  const auto user = users->find_user_by_id(actor_id);
 				  return user.has_value() ? std::optional<std::string>{user->display_name} : std::nullopt;
 			  });
+			// settings_view turns a nullopt from that lambda into
+			// auth::removed_member_name, the same words every other screen
+			// shows — see auth/display_name.hpp.
 			return shell;
 		}
 

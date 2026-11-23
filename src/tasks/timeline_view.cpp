@@ -4,11 +4,13 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <ranges>
 #include <array>
 #include <map>
 #include <string>
 
 #include "widgets/form_field.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace tasks
 {
@@ -27,12 +29,10 @@ namespace tasks
 
 		int index_for_window_days(int days)
 		{
-			for(std::size_t i = 0; i < window_size_choices.size(); ++i)
+			if(const auto found = std::ranges::find(window_size_choices, days);
+			   found != window_size_choices.end())
 			{
-				if(window_size_choices[i] == days)
-				{
-					return static_cast<int>(i);
-				}
+				return static_cast<int>(std::ranges::distance(window_size_choices.begin(), found));
 			}
 			// A window_days that is not one of the three offered choices is
 			// only reachable through the constructor's raw int parameter
@@ -135,41 +135,22 @@ namespace tasks
 		// bars themselves follow.
 		const auto window_end = m_window_start.addDays(m_window_days - 1);
 
-		auto* const table = m_region->addNew<Wt::WContainerWidget>();
-		table->setHtmlTagName("table");
-		table->setStyleClass("timeline-table");
+		// The first column header is the row-header column's own heading:
+		// every task row's th scope="row" lives under this, not under any of
+		// the day columns. The day columns are appended after, because their
+		// count and their labels both depend on the window.
+		Wt::WContainerWidget* header_row = nullptr;
+		auto* const           tbody      = ui::add_table(m_region,
+                                                "Timeline, " + m_window_start.toString("d MMMM yyyy").toUTF8() +
+                                                  " to " + window_end.toString("d MMMM yyyy").toUTF8(),
+                                                &header_row,
+                                                "timeline-table");
 
-		auto* const caption = table->addNew<Wt::WText>();
-		caption->setHtmlTagName("caption");
-		caption->setTextFormat(Wt::TextFormat::Plain);
-		caption->setText("Timeline, " + m_window_start.toString("d MMMM yyyy").toUTF8() + " to " +
-		                 window_end.toString("d MMMM yyyy").toUTF8());
-
-		auto* const thead = table->addNew<Wt::WContainerWidget>();
-		thead->setHtmlTagName("thead");
-		auto* const header_row = thead->addNew<Wt::WContainerWidget>();
-		header_row->setHtmlTagName("tr");
-
-		// The row-header column's own heading. Every task row's th
-		// scope="row" lives under this, not under any of the day columns.
-		auto* const corner = header_row->addNew<Wt::WText>();
-		corner->setHtmlTagName("th");
-		corner->setAttributeValue("scope", "col");
-		corner->setTextFormat(Wt::TextFormat::Plain);
-		corner->setText("Task");
-
+		ui::add_header_cell(header_row, "Task");
 		for(int day = 0; day < m_window_days; ++day)
 		{
-			const auto  date = m_window_start.addDays(day);
-			auto* const th   = header_row->addNew<Wt::WText>();
-			th->setHtmlTagName("th");
-			th->setAttributeValue("scope", "col");
-			th->setTextFormat(Wt::TextFormat::Plain);
-			th->setText(date.toString("ddd d").toUTF8());
+			ui::add_header_cell(header_row, m_window_start.addDays(day).toString("ddd d").toUTF8());
 		}
-
-		auto* const tbody = table->addNew<Wt::WContainerWidget>();
-		tbody->setHtmlTagName("tbody");
 
 		std::map<long long, task_type_entry> types;
 		for(const auto& t: m_db.list_types())
@@ -180,7 +161,7 @@ namespace tasks
 		auto all = m_db.list_tasks(/*include_archived=*/false);
 		// Chronological, not board sort_order: sort_order is a column
 		// position and has no meaning here, where every row is dated.
-		std::stable_sort(all.begin(), all.end(), [](const task_entry& a, const task_entry& b) {
+		std::ranges::stable_sort(all, [](const task_entry& a, const task_entry& b) {
 			return a.start_date < b.start_date;
 		});
 
@@ -211,30 +192,22 @@ namespace tasks
 			const int  bar_start     = m_window_start.daysTo(clamped_start);
 			const int  bar_span      = clamped_start.daysTo(clamped_end) + 1;
 
-			auto* const row = tbody->addNew<Wt::WContainerWidget>();
-			row->setHtmlTagName("tr");
+			auto* const row = ui::add_row(tbody);
 
-			auto* const row_header = row->addNew<Wt::WText>();
-			row_header->setHtmlTagName("th");
-			row_header->setAttributeValue("scope", "row");
-			// Plain BEFORE setText: a task title is person-typed, and this
-			// branch has shipped the reverse order five times.
-			row_header->setTextFormat(Wt::TextFormat::Plain);
-			row_header->setText(Wt::WString::fromUTF8(task.title));
+			// A task title is person-typed; add_row_header sets Plain before
+			// text, which is the ordering this branch has shipped wrong five
+			// times when it was written out by hand.
+			ui::add_row_header(row, task.title);
 
 			// Leading filler so the bar's colspan lands in the columns that
 			// actually match its dates — without it, a bar starting mid-window
 			// would render under the FIRST day column instead of its own.
 			if(bar_start > 0)
 			{
-				auto* const filler = row->addNew<Wt::WContainerWidget>();
-				filler->setHtmlTagName("td");
-				filler->setAttributeValue("colspan", std::to_string(bar_start));
+				ui::add_data_cell(row)->setAttributeValue("colspan", std::to_string(bar_start));
 			}
 
-			auto* const bar = row->addNew<Wt::WContainerWidget>();
-			bar->setHtmlTagName("td");
-			bar->setStyleClass("timeline-bar");
+			auto* const bar = ui::add_data_cell(row, "timeline-bar");
 			bar->setAttributeValue("colspan", std::to_string(bar_span));
 
 			std::string color = std::string{default_bar_color};
@@ -273,17 +246,13 @@ namespace tasks
 				// be conveyed as text, not by colour alone. A task with no
 				// type draws an empty bar, same as a board card with no
 				// type shows no label at all.
-				auto* const label = bar->addNew<Wt::WText>();
-				label->setTextFormat(Wt::TextFormat::Plain);
-				label->setText(type_name);
+				ui::add_text(bar, type_name);
 			}
 
 			const int trailing = m_window_days - bar_start - bar_span;
 			if(trailing > 0)
 			{
-				auto* const filler = row->addNew<Wt::WContainerWidget>();
-				filler->setHtmlTagName("td");
-				filler->setAttributeValue("colspan", std::to_string(trailing));
+				ui::add_data_cell(row)->setAttributeValue("colspan", std::to_string(trailing));
 			}
 		}
 
@@ -292,12 +261,9 @@ namespace tasks
 			// A counted note, never a silent drop: altinf omits these
 			// entirely, so its timeline quietly disagrees with its board
 			// about how much work exists.
-			auto* const note = m_region->addNew<Wt::WText>();
-			note->setInline(false);
-			note->setHtmlTagName("p");
-			note->setTextFormat(Wt::TextFormat::Plain);
-			note->setText(undated == 1 ? "1 task has no dates and is not shown"
-			                          : std::to_string(undated) + " tasks have no dates and are not shown");
+			ui::add_paragraph(m_region,
+			                  undated == 1 ? "1 task has no dates and is not shown"
+			                               : std::to_string(undated) + " tasks have no dates and are not shown");
 		}
 	}
 } // namespace tasks

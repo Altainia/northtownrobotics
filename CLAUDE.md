@@ -129,6 +129,68 @@ theme token inherited onto it inverts the code. The unit tests check this encode
 own reading of ISO 18004; only the e2e decoder round-trip in `e2e/specs/members.spec.ts` checks
 it against something that did not.
 
+## Shared utilities — reach for these before writing a second copy
+
+Six headers hold rules that used to exist in two to twelve places each. Every one of them
+was consolidated *because a copy had already drifted*, so adding a seventh copy of any of
+these is the specific mistake they exist to prevent.
+
+**`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
+`TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
+wrong five times by its own comments' count: `WText` sanitises *inside* `setText()` against
+whatever format is current at that instant, so the reverse order escapes nothing. It was in
+`admin/` and so invisible to `tasks/`, `widgets/` and `pages/`, which wrote the pair out by
+hand 97 times between them. `add_text` / `add_block` / `add_paragraph` / `add_tagged` /
+`add_heading` / `add_cell` / `add_row` / `add_row_header` / `add_header_cell` / `add_table`
+build on it. **`add_table` requires a `<caption>`** — a table without one is announced to a
+screen reader as "table with five columns" and nothing else, which is exactly what
+`tasks/settings_view.cpp` shipped when it built its change log by hand.
+
+**`src/widgets/status_region.hpp` — how a screen says what happened.** `report()` for a
+failure (alert, shown, focused), `announce()` for a success (polite, and hides the summary).
+**The two clear each other**, and that is the whole point: `add_live_region` never hides its
+element, so before this existed a failure following a success rendered both, reading as
+though the action had worked and not worked. Twelve screens carried byte-identical
+`report()`/`announce()` methods and eleven were missing the clearing line. `admin_shell`
+exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_view` and
+`user_admin_widget` hold one directly.
+
+**`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a
+temporary gets an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`,
+`iequals`, `istarts_with`, `join`, `join_with`, `slugify`, `read_file`. All ASCII and
+locale-independent on purpose — the nine call sites this replaced went through
+locale-dependent `std::tolower`/`std::isspace` while every one of them was asking an ASCII
+question. `paths::slugify` forwards here, and so does `media::filename_for`, which used to
+carry its own copy under a comment claiming the rule was "narrower" when the two loops were
+character-for-character identical. **`read_file` returns `std::optional`** so a caller can
+tell a missing file from an empty one; five of the six copies it replaced could not.
+
+**`src/auth/display_name.hpp` — `auth::removed_member_name`.** One spelling of "this id no
+longer resolves". Seven widgets each had their own `user.has_value() ? user->display_name :
+"a removed member"`, and the admin history screen said `"(deleted user)"` instead — one rule,
+eight implementations, two answers. `auth::display_name_for(users, id)` (in `user_db.hpp`) is
+the lookup; `display_name_or_removed(optional)` is for widgets given an injected resolver,
+which is why the vocabulary lives in a header that does not drag in the database.
+
+**`src/db/collect.hpp` — `db::collect(results, project)`.** The twelve-times-repeated
+`vector` + range-for + `push_back(to_entry(row))` tail of every `load_*`. **It stays a
+hand-written loop.** `Wt::Dbo::collection` is not a `std::ranges::input_range` — its
+`const_iterator::operator*()` is non-const and returns by value while `reference` says `C&`,
+so `std::indirectly_readable` fails twice over. No `views::transform`, no `ranges::to`, not
+now and not after any standard-library progress, because the obstacle is in Wt. Plain
+`std::vector`s elsewhere in the tree *are* ranges and do use `std::ranges::`.
+
+**`src/db/open.hpp` and `src/db/immediate_transaction.hpp` — the two ordering rules.**
+`db::open_domain(session, conn, domain, map, migrations)` connects, maps, then migrates, in
+that order: `migrator::run` calls `createTables()` itself on a brand-new database and stamps
+the baseline, so creating tables first leaves the domain **permanently at version 0** and it
+silently never receives another migration. Seven constructors did this by hand and five
+repeated that warning verbatim. `db::begin_immediate(conn, session)` returns
+`std::optional<immediate_transaction>` — `std::nullopt` when a transaction is already open,
+which each caller turns into its own refusal. Nine sites wrote the guard out by hand, and
+omitting it does not fail: it leaves a read-compare-write running deferred, which is the
+lost-update window `immediate_sqlite3` exists to close.
+
 ## Testing
 
 `ctest --test-dir build` covers unit tests plus the compiled-CSS contrast gate.

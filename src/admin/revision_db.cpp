@@ -6,6 +6,9 @@
 #include <memory>
 #include <stdexcept>
 
+#include "db/immediate_transaction.hpp"
+#include "db/open.hpp"
+
 namespace admin
 {
 	namespace
@@ -40,14 +43,12 @@ namespace admin
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
-		m_dbo.setConnection(std::move(conn));
-		m_dbo.mapClass<revision_record>("content_revision");
-
-		// db::migrator::run calls createTables() itself on a brand-new
-		// database and stamps the baseline. Calling createTables() here
-		// first would hide that, leaving the domain permanently at version
-		// 0 — see contact_db.
-		db::migrator::run(m_dbo, "revision", {});
+		// open_domain, not setConnection/mapClass/run by hand: it is what
+		// keeps createTables() from running ahead of the migrator and
+		// stranding this domain at version 0. See db/open.hpp.
+		db::open_domain(m_dbo, std::move(conn), "revision", [](Wt::Dbo::Session& session) {
+			session.mapClass<revision_record>("content_revision");
+		});
 	}
 
 	long long revision_db::record(entity_kind        kind,
@@ -73,13 +74,12 @@ namespace admin
 		// falling back to a deferred (and therefore racy) transaction is the
 		// same choice user_db's change_role() makes for the identical
 		// reason.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			throw std::logic_error{
 			  "revision_db::record called from inside an existing transaction on this connection"};
 		}
-
-		Wt::Dbo::Transaction t{m_dbo};
 
 		const std::string kind_name{to_string(kind)};
 		const int         previous = m_dbo.query<int>("select coalesce(max(revision_no), 0) from content_revision")
@@ -105,7 +105,7 @@ namespace admin
 		m_dbo.flush();
 		const long long id = ptr.id();
 
-		t.commit();
+		guard->commit();
 		return id;
 	}
 

@@ -11,6 +11,8 @@
 #include <Wt/WTextArea.h>
 
 #include <algorithm>
+#include <format>
+#include <ranges>
 #include <set>
 #include <string>
 #include <vector>
@@ -31,7 +33,7 @@ namespace admin
 		// once a slug is renamed under it.
 		std::string editor_path(const std::string& slug)
 		{
-			return "/admin/pages/" + slug;
+			return std::format("{}/{}", path_for(screen::pages), slug);
 		}
 
 		// Words, never a colour. WCAG 1.4.1, and a screen reader reads nothing
@@ -70,14 +72,12 @@ namespace admin
 		private:
 			void build();
 			void create_page();
-			void report(const std::string& message);
 
 			// References, never the render_context itself: that struct is built
 			// on the stack by the page controller and lives only for the
 			// duration of the render, while these handlers fire long after it
 			// has gone. The databases outlive the application session.
 			content_db&           m_content;
-			Wt::WText*            m_summary{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
@@ -87,16 +87,9 @@ namespace admin
 			// Outside m_body on purpose: build() clears m_body, and a message
 			// about what just happened must survive the rebuild that happened
 			// because of it.
-			m_summary = add_error_summary(body(), "page-list-summary");
+			attach_status("page-list-summary", /*with_live_region=*/false);
 			m_body    = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void page_list_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
 		}
 
 		void page_list_screen::create_page()
@@ -174,8 +167,7 @@ namespace admin
 				auto* const link =
 				  slug_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(page.slug)});
 				// Format before text: a slug is derived from person-typed text.
-				link->setTextFormat(Wt::TextFormat::Plain);
-				link->setText(Wt::WString::fromUTF8(page.slug));
+				set_plain_text(link, page.slug);
 				// Every row's link would otherwise be named by its slug alone,
 				// which says nothing about what following it does. The visible
 				// text stays inside the accessible name, as WCAG 2.5.3 requires.
@@ -222,8 +214,6 @@ namespace admin
 			void add_section();
 			void remove_section(long long section_id);
 			void remove_page();
-			void report(const std::string& message);
-			void announce(const std::string& message);
 
 			// See page_list_screen: references to the stores, never to the
 			// render_context, which is a stack temporary.
@@ -240,8 +230,6 @@ namespace admin
 			long long m_page_id{0};
 
 			Wt::WText*            m_title_text{nullptr};
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 
 			form_field                m_slug;
@@ -280,24 +268,10 @@ namespace admin
 
 			// Both live outside m_body, which build() clears: a message about
 			// what just happened must survive the rebuild it triggered.
-			m_summary = add_error_summary(body(), "page-editor-summary");
-			m_live    = add_live_region(body());
+			attach_status("page-editor-summary");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void page_editor_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void page_editor_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
 		}
 
 		void page_editor_screen::build()
@@ -655,7 +629,7 @@ namespace admin
 			for(const auto& fields: m_sections)
 			{
 				const auto found =
-				  std::find_if(stored.begin(), stored.end(), [&](const section_entry& s) { return s.id == fields.id; });
+				  std::ranges::find_if(stored, [&](const section_entry& s) { return s.id == fields.id; });
 				if(found == stored.end())
 				{
 					// Deleted underneath this editor. Silently skipped rather
@@ -758,7 +732,7 @@ namespace admin
 			// delete another page's section.
 			const auto stored = m_content.load_sections(m_page_id);
 			const auto found =
-			  std::find_if(stored.begin(), stored.end(), [&](const section_entry& s) { return s.id == section_id; });
+			  std::ranges::find_if(stored, [&](const section_entry& s) { return s.id == section_id; });
 			if(found == stored.end())
 			{
 				report("That section no longer exists.");
@@ -836,26 +810,11 @@ namespace admin
 
 		// Lowercase field names, and the same words the editor's labels use, so
 		// a history row reads as a sentence about the form someone filled in.
-		if(before.page.slug != after.page.slug)
-		{
-			changed.emplace_back("slug");
-		}
-		if(before.page.title != after.page.title)
-		{
-			changed.emplace_back("title");
-		}
-		if(before.page.nav_label != after.page.nav_label)
-		{
-			changed.emplace_back("nav label");
-		}
-		if(before.page.meta_description != after.page.meta_description)
-		{
-			changed.emplace_back("meta description");
-		}
-		if(before.page.nav_order != after.page.nav_order)
-		{
-			changed.emplace_back("nav order");
-		}
+		note_if_changed(changed, before.page.slug, after.page.slug, "slug");
+		note_if_changed(changed, before.page.title, after.page.title, "title");
+		note_if_changed(changed, before.page.nav_label, after.page.nav_label, "nav label");
+		note_if_changed(changed, before.page.meta_description, after.page.meta_description, "meta description");
+		note_if_changed(changed, before.page.nav_order, after.page.nav_order, "nav order");
 		if(before.page.published != after.page.published)
 		{
 			// The word either way — the history screen is text, and "published:

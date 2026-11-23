@@ -3,10 +3,10 @@
 #include <Wt/Http/Request.h>
 #include <Wt/Http/Response.h>
 
-#include <algorithm>
-#include <cctype>
 #include <fstream>
 #include <utility>
+
+#include "text.hpp"
 
 std::string media_resource::mime_for(const std::filesystem::path& path)
 {
@@ -14,8 +14,7 @@ std::string media_resource::mime_for(const std::filesystem::path& path)
 	// literal string match, so an uppercase extension would otherwise fall
 	// through to the octet-stream default and the browser would refuse to
 	// render it inline as an image.
-	auto ext = path.extension().string();
-	std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	const auto ext = text::to_lower(path.extension().string());
 	if(ext == ".png")
 	{
 		return "image/png";

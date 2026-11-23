@@ -9,14 +9,16 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <format>
+#include <ranges>
 #include <string>
 #include <vector>
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
-#include "admin/revocation.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
+#include "admin/revocation.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
@@ -27,7 +29,7 @@ namespace admin
 	{
 		std::string editor_path(long long id)
 		{
-			return "/admin/sponsors/" + std::to_string(id);
+			return std::format("{}/{}", path_for(screen::sponsors), id);
 		}
 
 		// Index into content::sponsor_tiers for a stored tier, or npos.
@@ -39,14 +41,10 @@ namespace admin
 		// "Business". See build() for what an unrepresentable tier gets instead.
 		std::size_t tier_index(const std::string& tier)
 		{
-			for(std::size_t i = 0; i < content::sponsor_tiers.size(); ++i)
-			{
-				if(content::sponsor_tiers[i] == tier)
-				{
-					return i;
-				}
-			}
-			return std::string::npos;
+			const auto found = std::ranges::find(content::sponsor_tiers, tier);
+			return found == content::sponsor_tiers.end()
+			         ? std::string::npos
+			         : static_cast<std::size_t>(std::ranges::distance(content::sponsor_tiers.begin(), found));
 		}
 
 		// The word, never a colour. WCAG 1.4.1, and a screen reader reads
@@ -66,29 +64,20 @@ namespace admin
 		private:
 			void build();
 			void create_sponsor();
-			void report(const std::string& message);
 
 			// A reference to the store, never to the render_context: that struct
 			// is a stack temporary that dies with the render, while these
 			// handlers fire long afterwards.
 			content_db&           m_content;
-			Wt::WText*            m_summary{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
 		sponsor_list_screen::sponsor_list_screen(const render_context& ctx):
 		  admin_shell{screen::sponsors, "Sponsors"}, m_content{ctx.content}
 		{
-			m_summary = add_error_summary(body(), "sponsor-list-summary");
+			attach_status("sponsor-list-summary", /*with_live_region=*/false);
 			m_body    = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void sponsor_list_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
 		}
 
 		void sponsor_list_screen::create_sponsor()
@@ -144,8 +133,7 @@ namespace admin
 				auto* const link =
 				  name_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(sponsor.id)});
 				// Format before text: a sponsor name is person-typed.
-				link->setTextFormat(Wt::TextFormat::Plain);
-				link->setText(Wt::WString::fromUTF8(sponsor.name));
+				set_plain_text(link, sponsor.name);
 				// The visible text stays inside the accessible name, as WCAG
 				// 2.5.3 requires; without the rest of the sentence every row's
 				// link says nothing about what following it does.
@@ -174,8 +162,6 @@ namespace admin
 			void build();
 			void save();
 			void remove_sponsor();
-			void report(const std::string& message);
-			void announce(const std::string& message);
 
 			content_db&           m_content;
 			revision_db&          m_revisions;
@@ -195,8 +181,6 @@ namespace admin
 			bool      m_tier_known{true};
 
 			Wt::WText*            m_title_text{nullptr};
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 
 			form_field m_name;
@@ -220,24 +204,10 @@ namespace admin
 			// widget, which masks a reversed format/text ordering in the first.
 			m_title_text = add_heading(body(), "h2", "", "admin-entity-title");
 
-			m_summary = add_error_summary(body(), "sponsor-editor-summary");
-			m_live    = add_live_region(body());
+			attach_status("sponsor-editor-summary");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void sponsor_editor_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void sponsor_editor_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
 		}
 
 		void sponsor_editor_screen::build()
@@ -471,28 +441,16 @@ namespace admin
 	{
 		std::vector<std::string> changed;
 
-		if(before.name != after.name)
-		{
-			changed.emplace_back("name");
-		}
+		note_if_changed(changed, before.name, after.name, "name");
 		if(before.tier != after.tier)
 		{
 			// Named with the destination, because a tier change is the one edit
 			// on this form that decides whether the sponsor appears at all.
 			changed.emplace_back("tier (now " + after.tier + ")");
 		}
-		if(before.url != after.url)
-		{
-			changed.emplace_back("website");
-		}
-		if(before.logo_asset_key != after.logo_asset_key)
-		{
-			changed.emplace_back("logo");
-		}
-		if(before.sort_order != after.sort_order)
-		{
-			changed.emplace_back("order");
-		}
+		note_if_changed(changed, before.url, after.url, "website");
+		note_if_changed(changed, before.logo_asset_key, after.logo_asset_key, "logo");
+		note_if_changed(changed, before.sort_order, after.sort_order, "order");
 
 		return describe_changes(changed);
 	}

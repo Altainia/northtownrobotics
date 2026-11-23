@@ -5,19 +5,17 @@
 #include <Wt/Mail/Message.h>
 #include <Wt/WString.h>
 
-#include <algorithm>
-#include <cctype>
 #include <exception>
 #include <iostream>
 #include <utility>
+
+#include "text.hpp"
 
 namespace mail
 {
 	Wt::Mail::TransportEncryption encryption_from(const std::string& name)
 	{
-		std::string lower = name;
-		std::transform(lower.begin(), lower.end(), lower.begin(),
-		                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		const auto lower = text::to_lower(name);
 
 		if(lower == "starttls")
 		{

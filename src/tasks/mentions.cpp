@@ -1,7 +1,9 @@
 #include "mentions.hpp"
 
 #include <algorithm>
-#include <cctype>
+#include <ranges>
+
+#include "text.hpp"
 
 namespace tasks
 {
@@ -13,19 +15,16 @@ namespace tasks
 			{
 				return false;
 			}
-			for(std::size_t i = 0; i < name.size(); ++i)
+			// Case-insensitive: someone typing "@alex smith" means the member
+			// whose display name is "Alex Smith".
+			if(!text::iequals(body.substr(pos, name.size()), name))
 			{
-				const auto a = std::tolower(static_cast<unsigned char>(body[pos + i]));
-				const auto b = std::tolower(static_cast<unsigned char>(name[i]));
-				if(a != b)
-				{
-					return false;
-				}
+				return false;
 			}
 			// Word boundary: match must end at end of body or non-alphanumeric character.
 			// Without this, "@Alex Smith" would match the prefix in "@Alex Smithsonian's project".
 			const std::size_t end = pos + name.size();
-			if(end < body.size() && std::isalnum(static_cast<unsigned char>(body[end])))
+			if(end < body.size() && text::is_ascii_alnum(body[end]))
 			{
 				return false;
 			}
@@ -72,7 +71,7 @@ namespace tasks
 				{
 					continue; // a self-mention is not a notification
 				}
-				if(std::find(out.begin(), out.end(), entry.id) == out.end())
+				if(!std::ranges::contains(out, entry.id))
 				{
 					out.push_back(entry.id);
 				}

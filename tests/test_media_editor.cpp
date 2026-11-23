@@ -999,3 +999,49 @@ TEST_CASE("the upload file control is nested inside its own label, not pointed a
 	// No for= on this label: the association is by nesting, not by id.
 	CHECK(file_label->find(" for=") == std::string::npos);
 }
+
+TEST_CASE("a failure clears the confirmation from the press before it", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-live-cleared"};
+	fixture.write_media_file("img/logo.png");
+	fixture.write_media_file("img/banner.png");
+
+	auto        document = with_one_asset();
+	asset_entry second;
+	second.key      = "banner.site";
+	second.path     = "img/banner.png";
+	second.alt_text = "The team banner";
+	document.assets.push_back(second);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	// A success first, so the live region has something in it.
+	click(*widget, "asset-delete-logo.site");
+	REQUIRE_FALSE(text_of(*widget, "media-editor-live").empty());
+
+	// Then a failure, on the other asset. Someone else empties the manifest
+	// between the two presses, so the save has nothing to write to.
+	media::manifest_document emptied;
+	REQUIRE(fixture.manifest.save(emptied, fixture.manifest.load().on_disk_text).ok);
+
+	type_into(*widget, "asset-alt-banner.site", "An edit aimed at something about to vanish");
+	click(*widget, "asset-save-banner.site");
+
+	// The failure is reported...
+	const auto summary = text_of(*widget, "media-editor-summary");
+	CHECK_FALSE(summary.empty());
+
+	// ...and the confirmation from the previous press is GONE. It used to
+	// survive: add_live_region never hides its element, and only
+	// attachment_review.cpp's report() cleared it, so on this screen and ten
+	// others a failure rendered directly beside "Deleted the image …" from a
+	// moment earlier. The pair reads as though the action both worked and did
+	// not. status_region::report() is what now makes the two exclusive.
+	CHECK(text_of(*widget, "media-editor-live").empty());
+}

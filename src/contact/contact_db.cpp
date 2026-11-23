@@ -6,16 +6,13 @@
 #include <memory>
 
 #include "db/migrator.hpp"
+#include "db/open.hpp"
 
 contact_db::contact_db(const std::string& db_path)
 {
-	m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
-	m_dbo.mapClass<contact_submission_record>("contact_submission");
-
-	// db::migrator::run calls session.createTables() itself on a brand-new
-	// database and stamps the baseline version. Calling createTables() here
-	// first would hide that, leaving the domain permanently at version 0.
-	db::migrator::run(m_dbo, "contact", {});
+	db::open_domain(m_dbo, db_path, "contact", [](Wt::Dbo::Session& session) {
+		session.mapClass<contact_submission_record>("contact_submission");
+	});
 }
 
 long long contact_db::record(const contact_submission_entry& entry)
