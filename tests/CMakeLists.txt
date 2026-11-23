@@ -249,6 +249,14 @@ target_include_directories(test_site_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_site_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
 catch_discover_tests(test_site_shell)
 
+# test_icons — the icon catalogue survives Wt's XHTML filter, and the three
+# helpers build named, tooltipped, title-free controls. icons.hpp is
+# header-only, so this links nothing of the project's own.
+add_executable(test_icons test_icons.cpp)
+target_include_directories(test_icons PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_icons PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_icons)
+
 # contrast_css — verifies the compiled stylesheet's declared pairs meet WCAG AA.
 # Independent of the SCSS-time check: ensure-contrast() returns a best-effort
 # color when even black or white cannot reach the target, and this catches that.

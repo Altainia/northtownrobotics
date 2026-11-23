@@ -1,0 +1,95 @@
+@use 'variables' as v;
+
+// The icon system (src/widgets/icons.hpp). Every icon-only control is built
+// there, and every rule it depends on is here.
+//
+// The accessible name is `.visually-hidden` (_base.scss), reused rather than
+// restated. `.icon-tooltip` is aria-hidden: it is the same words shown to a
+// sighted pointer or keyboard user, never a second announcement.
+
+// A decorative icon beside text (ui::add_icon), and the drawing inside every
+// icon control. The <svg> carries width/height="24" as its no-stylesheet
+// size; these override them.
+.icon {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+  vertical-align: middle;
+}
+
+.icon svg,
+.icon-button svg,
+.icon-link svg {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+// 44 by 44 minimum: WCAG 2.5.8 needs 24, and 44 is what the site's text
+// buttons already give a finger. position: relative anchors the tooltip.
+.icon-button,
+.icon-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  // Transparent rather than none: forced-colors repaints a border it can see,
+  // so the button keeps an outline in Windows high contrast.
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.icon-link {
+  color: v.$text-link;
+  text-decoration: none;
+}
+
+// Hidden until the control is hovered or keyboard-focused. tooltip.js sets
+// data-tooltip-dismissed on Escape (WCAG 1.4.13: dismissible without moving
+// focus) and removes it on blur / mouseleave, so the next visit shows it again.
+//
+// Below the control, centred on it. The width cap and overflow-wrap are what
+// keep a long email address inside a 320px viewport instead of running off it.
+.icon-tooltip {
+  display: none;
+  position: absolute;
+  top: calc(100% + #{v.$space-xs});
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 2rem));
+  padding: v.$space-xs v.$space-sm;
+  border-radius: 4px;
+  // $pair-footer: the contrast gate already holds this pair at 4.5:1.
+  background: v.$ink;
+  color: v.$text-footer;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.icon-button:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
+.icon-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip {
+  display: block;
+}
+
+@media (forced-colors: active) {
+  // Background colours are discarded in forced-colors, so without a border
+  // the tooltip is loose text floating over whatever is beneath it.
+  .icon-tooltip {
+    border: 1px solid CanvasText;
+  }
+}

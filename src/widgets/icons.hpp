@@ -1,0 +1,216 @@
+#pragma once
+
+// Icon drawings are Lucide's, lucide-static v0.460.0, copied verbatim from
+// https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
+// eye-off, bell). Only the drawing elements are taken; the <svg> wrapper is
+// ours, because it carries the accessibility attributes below.
+//
+// ISC License
+//
+// Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as
+// part of Feather (MIT). All other copyright (c) for Lucide are held by
+// Lucide Contributors 2022.
+//
+// Permission to use, copy, modify, and/or distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+#include "build_version.hpp"
+
+#include <Wt/Utils.h>
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WLink.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WString.h>
+#include <Wt/WText.h>
+
+#include <string>
+#include <string_view>
+
+// The site's icons, and the only way an icon-only control gets built.
+//
+// Three rules, each the reason this header exists rather than a <svg> pasted
+// beside each control:
+//
+//   * XHTML, never UnsafeXHTML. Every drawing below survives Wt's XHTML filter
+//     intact — tests/test_icons.cpp renders each one through it and checks
+//     every path, rect and circle attribute comes out the other side, which is
+//     what makes the safe format sufficient. A control that "needs" the unsafe
+//     one is a control that has stopped using this header.
+//
+//   * An icon is never the name. The <svg> is aria-hidden; the accessible
+//     name is a visually-hidden span of plain text, and a second, aria-hidden
+//     span carries the same words (or, for a link, different ones) as the
+//     visible tooltip. A screen reader hears the name once.
+//
+//   * No `title` attribute. It is the tooltip everyone reaches for and it is
+//     wrong on all three counts that matter here: it never appears on
+//     keyboard focus, it cannot be dismissed with Escape (WCAG 1.4.13), and
+//     on a control that already has a name it is either read twice or not at
+//     all depending on the screen reader. The tooltip is CSS
+//     (resources/scss/_icons.scss), shown on :hover and :focus-visible, and
+//     resources/js/tooltip.js adds Escape-to-dismiss without moving focus.
+//
+// Header-only and inline, for ui_text.hpp's reason: tests/CMakeLists.txt
+// lists each target's sources by hand, and a new translation unit would have
+// to be added to every target that builds an icon to buy nothing.
+namespace ui
+{
+	enum class icon
+	{
+		envelope, // Lucide "mail"
+		eye,
+		eye_off,
+		bell,
+	};
+
+	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
+	// it — so it is safe to hand to a widget in TextFormat::XHTML.
+	//
+	// width/height="24" stay on the element as the size without a stylesheet;
+	// _icons.scss overrides them. stroke="currentColor" is what lets an icon
+	// follow the text colour of its control, including under forced-colors.
+	inline std::string_view icon_svg(icon i)
+	{
+#define NTR_ICON_SVG_OPEN                                                                                    \
+	R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" )" \
+	R"(stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" )"         \
+	R"(aria-hidden="true" focusable="false">)"
+
+		switch(i)
+		{
+		case icon::envelope:
+			return NTR_ICON_SVG_OPEN
+			  R"(<rect width="20" height="16" x="2" y="4" rx="2" />)"
+			  R"(<path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />)"
+			  "</svg>";
+		case icon::eye:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />)"
+			  R"(<circle cx="12" cy="12" r="3" />)"
+			  "</svg>";
+		case icon::eye_off:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />)"
+			  R"(<path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />)"
+			  R"(<path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />)"
+			  R"(<path d="m2 2 20 20" />)"
+			  "</svg>";
+		case icon::bell:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />)"
+			  R"(<path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />)"
+			  "</svg>";
+		}
+#undef NTR_ICON_SVG_OPEN
+		return {};
+	}
+
+	namespace detail
+	{
+		// Escape-to-dismiss for every tooltip on the page. require() is
+		// idempotent per URL, so each helper calls it rather than trusting
+		// some other widget to have done so first. The ?v= stamp is the same
+		// content hash nav.js is loaded with; write_build_version.cmake hashes
+		// every script in resources/js/, this one included.
+		inline void require_tooltip_script()
+		{
+			if(auto* const app = Wt::WApplication::instance())
+			{
+				app->require("/js/tooltip.js?v=" BUILD_VERSION);
+			}
+		}
+
+		// The markup inside an icon control: drawing, name, tooltip, and an
+		// optional count. Every piece of text is HTML-encoded here, because a
+		// WPushButton is not a container — its content can only be set as one
+		// string, so ui::set_plain_text has nothing to attach to. The XHTML
+		// filter then runs over the whole string as well.
+		inline std::string icon_control_markup(icon               i,
+		                                       const std::string& name,
+		                                       const std::string& tooltip,
+		                                       const std::string& count)
+		{
+			std::string markup{icon_svg(i)};
+			markup += R"(<span class="visually-hidden">)" + Wt::Utils::htmlEncode(name) + "</span>";
+			markup += R"(<span class="icon-tooltip" aria-hidden="true">)" + Wt::Utils::htmlEncode(tooltip) + "</span>";
+			if(!count.empty())
+			{
+				markup +=
+				  R"(<span class="notification-count" aria-hidden="true">)" + Wt::Utils::htmlEncode(count) + "</span>";
+			}
+			return markup;
+		}
+
+		template<class Widget>
+		void set_icon_markup(Widget* widget, const std::string& markup)
+		{
+			// Format before text, for ui_text.hpp's reason: setText()
+			// sanitises against the format current at that instant.
+			widget->setTextFormat(Wt::TextFormat::XHTML);
+			widget->setText(Wt::WString::fromUTF8(markup));
+		}
+	} // namespace detail
+
+	// A decorative icon beside text that already says what it means. Hidden
+	// from assistive technology; never the only thing a control carries.
+	inline Wt::WText* add_icon(Wt::WContainerWidget* parent, icon i)
+	{
+		auto* const text = parent->addNew<Wt::WText>();
+		text->setStyleClass("icon");
+		text->setTextFormat(Wt::TextFormat::XHTML);
+		text->setText(Wt::WString::fromUTF8(std::string{icon_svg(i)}));
+		return text;
+	}
+
+	// (Re)builds an icon button's whole content: `label` is both its
+	// accessible name and its tooltip, and `count`, when non-empty, is shown
+	// as a badge. The count is aria-hidden — the label must already say it
+	// ("Notifications, 3 unread"), or a screen reader hears it twice.
+	//
+	// Call this again to change any of the three; it replaces, never appends.
+	inline void set_icon_button(Wt::WPushButton*   button,
+	                            icon               i,
+	                            const std::string& label,
+	                            const std::string& count = {})
+	{
+		detail::set_icon_markup(button, detail::icon_control_markup(i, label, label, count));
+	}
+
+	inline Wt::WPushButton* add_icon_button(Wt::WContainerWidget* parent, icon i, const std::string& label)
+	{
+		auto* const button = parent->addNew<Wt::WPushButton>();
+		button->setStyleClass("icon-button");
+		// Explicit, so a button that lands inside a <form> never submits it.
+		button->setAttributeValue("type", "button");
+		set_icon_button(button, i, label);
+		detail::require_tooltip_script();
+		return button;
+	}
+
+	// An icon-only link. `label` is the accessible name; `tooltip` is what a
+	// sighted pointer or keyboard user sees, and may say something different
+	// — an envelope named "Email Ann" whose tooltip is the address itself.
+	inline Wt::WAnchor* add_icon_link(Wt::WContainerWidget* parent,
+	                                  Wt::WLink             link,
+	                                  icon                  i,
+	                                  const std::string&    label,
+	                                  const std::string&    tooltip)
+	{
+		auto* const anchor = parent->addNew<Wt::WAnchor>(std::move(link));
+		anchor->setStyleClass("icon-link");
+		detail::set_icon_markup(anchor, detail::icon_control_markup(i, label, tooltip, {}));
+		detail::require_tooltip_script();
+		return anchor;
+	}
+} // namespace ui

@@ -12,10 +12,20 @@
 # retouch the header and force every translation unit that includes it to
 # recompile on each build.
 #
-# Expects: CSS_FILE, JS_FILE, OUT_FILE.
+# Expects: CSS_FILE, JS_DIR, OUT_FILE.
+#
+# JS_DIR rather than one JS file: every script under resources/js/ is loaded
+# with this same ?v= stamp (nav.js by site_shell, tooltip.js by icons.hpp), so
+# every one of them has to feed the hash. A single JS_FILE meant an edit to the
+# second script left returning visitors on a cached copy under an unchanged
+# URL. Globbed and sorted so the next script is covered without anyone having
+# to remember this file exists.
+
+file(GLOB _js_files "${JS_DIR}/*.js")
+list(SORT _js_files)
 
 set(_parts "")
-foreach(_f IN ITEMS "${CSS_FILE}" "${JS_FILE}")
+foreach(_f IN ITEMS "${CSS_FILE}" ${_js_files})
 	if(EXISTS "${_f}")
 		file(SHA256 "${_f}" _h)
 		string(APPEND _parts "${_h}")

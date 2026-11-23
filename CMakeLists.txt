@@ -29,13 +29,14 @@ find_program(SASS_EXECUTABLE sass REQUIRED)
 set(BUILD_VERSION_HEADER ${CMAKE_BINARY_DIR}/generated/build_version.hpp)
 execute_process(COMMAND ${CMAKE_COMMAND}
   -DCSS_FILE=${CMAKE_SOURCE_DIR}/resources/css/northtown.css
-  -DJS_FILE=${CMAKE_SOURCE_DIR}/resources/js/nav.js
+  -DJS_DIR=${CMAKE_SOURCE_DIR}/resources/js
   -DOUT_FILE=${BUILD_VERSION_HEADER}
   -P ${CMAKE_SOURCE_DIR}/cmake/write_build_version.cmake)
 
-# Directory-scoped, so tests/ inherits it: ONE test target, test_site_shell,
-# compiles src/widgets/site_shell.cpp directly, and site_shell.cpp includes
-# build_version.hpp.
+# Directory-scoped, so tests/ inherits it: test_site_shell compiles
+# src/widgets/site_shell.cpp directly, and site_shell.cpp includes
+# build_version.hpp; src/widgets/icons.hpp includes it too (for tooltip.js's
+# ?v= stamp), so every target that builds an icon control needs it as well.
 #
 # The count is stated exactly because the previous version of this comment said
 # "several test targets compile site_shell.cpp and northtown_app.cpp directly",
@@ -90,7 +91,7 @@ add_dependencies(northtown scss_compile)
 add_custom_target(build_version_header
   COMMAND ${CMAKE_COMMAND}
           -DCSS_FILE=${CMAKE_SOURCE_DIR}/resources/css/northtown.css
-          -DJS_FILE=${CMAKE_SOURCE_DIR}/resources/js/nav.js
+          -DJS_DIR=${CMAKE_SOURCE_DIR}/resources/js
           -DOUT_FILE=${BUILD_VERSION_HEADER}
           -P ${CMAKE_SOURCE_DIR}/cmake/write_build_version.cmake
   BYPRODUCTS ${BUILD_VERSION_HEADER}
