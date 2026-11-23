@@ -84,9 +84,7 @@ void claim_page::build_form(long long user_id)
 	guidance->setInline(false);
 	guidance->setStyleClass("field-help");
 
-	const auto password =
-	  add_form_field(form, "claim-password", "New password", make_password_input(), true);
-	password.control->setAttributeValue("autocomplete", "new-password");
+	const auto password = add_password_field(form, "claim-password", "New password", "new-password", true);
 
 	auto* const submit = form->addNew<Wt::WPushButton>("Set password");
 	submit->setStyleClass("button button-primary claim-submit");

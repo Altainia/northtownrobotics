@@ -14,13 +14,13 @@ RUN curl -fsSL "https://github.com/sass/dart-sass/releases/download/${SASS_VERSI
       | tar -xz -C /opt \
     && ln -s /opt/dart-sass/sass /usr/local/bin/sass
 
-# Wt is built from source: Ubuntu's packaged version lags 4.13. Installed to
+# Wt is built from source: Ubuntu's packaged version lags 4.15. Installed to
 # the default prefix (/usr/local), which is also where its own resources
 # (themes, the CSS3-transitions stylesheet) land, under share/Wt/resources —
 # copied into the runtime image below at COPY --from=build time, since
 # WApplication requests them on every page load regardless of which prefix
 # this site's own /resources page uses (see wt_config.template.xml, CMakeLists.txt).
-ARG WT_VERSION=4.13.1
+ARG WT_VERSION=4.15.0
 RUN git clone --depth 1 --branch "${WT_VERSION}" https://github.com/emweb/wt.git /tmp/wt \
     && cmake -S /tmp/wt -B /tmp/wt/build \
          -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF -DENABLE_QT4=OFF -DENABLE_QT5=OFF \

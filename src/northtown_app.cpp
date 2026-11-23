@@ -349,6 +349,18 @@ render_context northtown_app::make_render_context()
 	                      .login_username_limiter = shared_login_username_limiter(),
 	                      .source_ip = m_source_ip,
 	                      .on_signed_in = [this](const std::string& raw_session_token) {
+		                      // A new Wt session id the moment this session gains an
+		                      // identity. Without it, a session id an attacker obtained
+		                      // or planted BEFORE sign-in (a ?wtd= link, a shared
+		                      // machine, a leaked log line) is still valid after it, and
+		                      // now carries the member's capabilities: session fixation.
+		                      // Wt's own changeSessionId() documentation recommends
+		                      // exactly this call after authentication. Wt 4.15 (#14703)
+		                      // also refreshes links to private resources on rotation,
+		                      // which is what used to make the call awkward to adopt.
+		                      // It is a no-op until the page has rendered, which a
+		                      // sign-in always follows.
+		                      changeSessionId();
 		                      m_session_token = raw_session_token;
 		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
 	                      },

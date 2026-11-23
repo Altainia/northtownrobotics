@@ -527,6 +527,18 @@ test.describe('the board, signed in as a coach', () => {
         .locator('.comment-thread li', { hasText: 'This comment will be deleted.' })
         .locator('[id^="comment-delete-"]'),
     );
+    // Wait for the delete's OWN round trip before navigating away. clickSettled
+    // resolves once the click is dispatched, not once Wt's client has sent it,
+    // and the hard navigation below cancels anything still unsent. Wt 4.15's
+    // reworked client event queue (queueEvent/encodingEvent in Wt.js) sends a
+    // click a few milliseconds later than 4.13 did, and that was enough: the
+    // navigation, 35ms after the click, won every time — reproduced
+    // deterministically with a11y-states.spec.ts running first, and traced to
+    // the click producing no request at all. The in-place "Comment deleted"
+    // is perform_delete's own rebuild, so it only appears once the server has
+    // handled the click. It is the readiness signal here, not the assertion:
+    // the reload below still confirms from a server-rendered document.
+    await expect(page.locator('.comment-thread').getByText('Comment deleted')).toBeVisible();
     // A fresh reload to CONFIRM the delete, rather than trusting perform_delete's
     // own in-place rebuild() — see postComment's comment just above for why
     // that rebuild is exactly the unsafe one.

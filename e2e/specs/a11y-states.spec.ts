@@ -130,6 +130,28 @@ const states: PageState[] = [
     ],
   },
   {
+    // The Show/Hide password toggle (form_field.cpp's add_password_field).
+    // Two reasons it needs its own state rather than riding on the /members
+    // route sweep: the toggle exists only after Wt's progressive bootstrap
+    // has upgraded the page (it is withheld without JavaScript), and the
+    // SHOWN state — input type="text", button relabelled "Hide password" —
+    // exists only after a press nobody else makes.
+    name: '/members signed out, with the sign-in password shown by its toggle',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#signin-password-toggle');
+      await expect(page.locator('#signin-password')).toHaveAttribute('type', 'text');
+    },
+    present: [
+      '#signin-password[type="text"]',
+      // The association is the thing worth pinning: a toggle that names no
+      // field is a button a screen reader cannot relate to anything.
+      '#signin-password-toggle[aria-controls="signin-password"]',
+      'label[for="signin-password"]',
+    ],
+  },
+  {
     // BLIND SPOT 2 of the five: the task digest's time select, gated on the
     // same m_mail.configured() — plus the account email panel, which shares
     // the gate and had never been scanned either. Both are SIGNED-IN, so no

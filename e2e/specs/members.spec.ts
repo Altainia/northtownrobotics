@@ -227,6 +227,45 @@ test.describe('member accounts', () => {
     await expect(page.locator('#signin-username')).toHaveCount(0);
   });
 
+  // Session fixation: a Wt session id obtained before sign-in must not carry
+  // the member's identity after it. northtown_app's on_signed_in calls
+  // changeSessionId(), and the only place the id is observable from outside
+  // is the ?wtd= every scripted request carries. Unit tests cannot cover
+  // this: WebSession::generateNewSessionId() is a no-op until the page has
+  // rendered, which a WTestEnvironment never does.
+  test('signing in issues a new Wt session id', async ({ page }) => {
+    const ids: string[] = [];
+    page.on('request', (request) => {
+      const id = new URL(request.url()).searchParams.get('wtd');
+      if (id) ids.push(id);
+    });
+
+    await gotoSettled(page, '/members');
+    const before = ids.at(-1);
+    expect(before, 'no ?wtd= request seen before sign-in').toBeTruthy();
+
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    // Sign out through the rotated session: a request has to go out AFTER
+    // the sign-in response for the new id to be observable at all, and this
+    // one also proves the new id is the live one — a dead id would get a
+    // fresh session, not a signed-out version of this one.
+    await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
+    await expect(page.locator('#signin-username')).toBeVisible();
+
+    const after = ids.at(-1);
+    expect(after, 'no ?wtd= request seen after sign-in').toBeTruthy();
+    expect(after, 'the session id survived sign-in unchanged').not.toBe(before);
+  });
+
   test('the signed-in states pass axe with no exclusions', async ({ page }) => {
     await gotoSettled(page, '/members');
     await submitForm(

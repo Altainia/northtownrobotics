@@ -2,7 +2,6 @@
 
 #include <Wt/WContainerWidget.h>
 #include <Wt/WFormWidget.h>
-#include <Wt/WPasswordEdit.h>
 #include <Wt/WText.h>
 
 #include <memory>
@@ -28,17 +27,35 @@ form_field add_form_field(Wt::WContainerWidget*            parent,
                           std::unique_ptr<Wt::WFormWidget> control,
                           bool                             required);
 
-// The control every password field passes to add_form_field.
+// A password field: add_form_field's wiring, a WPasswordEdit, and a real
+// "Show password" button that toggles it.
 //
-// WPasswordEdit, because Wt 4.13 deprecates WLineEdit::setEchoMode. But it
-// is not a drop-in swap: WPasswordEdit installs a WPasswordValidator that is
-// MANDATORY by default, which attaches Wt's own client-side validation — a
-// "This field cannot be empty" title tooltip and Wt's invalid-field styling —
-// beside this project's error summary and per-field error element. Two
-// sources of truth about one field is the problem status_region.hpp exists
-// to prevent. This turns the built-in check off, so required-ness stays
-// where every other field keeps it: add_form_field's `required` argument.
-std::unique_ptr<Wt::WPasswordEdit> make_password_input();
+// WPasswordEdit, because Wt 4.13 deprecates WLineEdit::setEchoMode. Two of
+// its defaults are deliberately not used:
+//
+// - Its WPasswordValidator is MANDATORY by default, which attaches Wt's own
+//   client-side validation (a "This field cannot be empty" title tooltip and
+//   Wt's invalid styling) beside this project's error summary and per-field
+//   error element. That is turned off; required-ness stays where every other
+//   field keeps it, in `required`.
+//
+// - Its built-in reveal button (setRevealButtonEnabled, Wt 4.15) is NOT
+//   used. Wt documents it as "can only be activated with a pointer device":
+//   it is a background image inside the input, with no keyboard access and
+//   nothing for a screen reader to announce. Wt's own advice is to connect
+//   your own control to setTextVisible(), which is what the toggle here is —
+//   a <button type="button"> after the input, its label saying what pressing
+//   it will do, and aria-controls naming the field. It renders only once
+//   JavaScript is running: without it, Wt would make it a submit button and
+//   the form's default one (see password_toggle_slot in form_field.cpp).
+//
+// `autocomplete` is "current-password" or "new-password", so a password
+// manager offers or saves the right credential.
+form_field add_password_field(Wt::WContainerWidget* parent,
+                              const std::string&    id,
+                              const std::string&    label_text,
+                              const std::string&    autocomplete,
+                              bool                  required);
 
 // Both helpers below return a WText already set to TextFormat::Plain. That is
 // a safety default, not a formatting preference: WText sanitises inside

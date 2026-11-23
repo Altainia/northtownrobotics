@@ -115,7 +115,7 @@ only the contact one.
 
 ## Prerequisites
 
-- Wt 4.13.1
+- Wt 4.15.0 (WPasswordEdit::setTextVisible, the password show/hide toggle, is new in 4.15)
 - CMake >= 3.16
 - A C++23 compiler
 - [Dart Sass](https://sass-lang.com/dart-sass/) (`sass` on `PATH`)

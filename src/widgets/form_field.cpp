@@ -1,6 +1,10 @@
 #include "form_field.hpp"
 
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
+#include <Wt/WPasswordEdit.h>
+#include <Wt/WPushButton.h>
 
 form_field add_form_field(Wt::WContainerWidget*            parent,
                           const std::string&               id,
@@ -37,11 +41,92 @@ form_field add_form_field(Wt::WContainerWidget*            parent,
 	return form_field{widget, error};
 }
 
-std::unique_ptr<Wt::WPasswordEdit> make_password_input()
+namespace
+{
+	// Holds the Show/Hide password button, and builds it only once JavaScript
+	// is running.
+	//
+	// Without JavaScript, Wt renders any <button> with a server-side click
+	// handler as type="submit" (DomElement.C, the needButtonWrap path) so the
+	// click can reach the server at all. Placed after the input, the toggle
+	// would then be the first submit button in the form, and so its DEFAULT
+	// button: Enter in either field would toggle the password instead of
+	// signing in, and pressing it would first trip the browser's required-
+	// field validation. The no-JavaScript sign-in path is one this site
+	// deliberately supports (members.spec.ts), so there the form stays
+	// exactly as it was, with no toggle.
+	//
+	// Progressive bootstrap means even a scripted visitor's first response is
+	// plain HTML. enableAjax() is Wt's notification that the page has been
+	// upgraded; it recurses through every widget, so the toggle appears then.
+	class password_toggle_slot: public Wt::WContainerWidget
+	{
+	public:
+		password_toggle_slot(Wt::WPasswordEdit* edit, std::string field_id)
+		: m_edit{edit},
+		  m_field_id{std::move(field_id)}
+		{
+			if(Wt::WApplication::instance()->environment().ajax())
+			{
+				build();
+			}
+		}
+
+	protected:
+		void enableAjax() override
+		{
+			Wt::WContainerWidget::enableAjax();
+			build();
+		}
+
+	private:
+		void build()
+		{
+			if(m_built)
+			{
+				return;
+			}
+			m_built = true;
+
+			auto* const toggle = addNew<Wt::WPushButton>("Show password");
+			toggle->setId(m_field_id + "-toggle");
+			toggle->setStyleClass("button button-secondary password-toggle");
+			toggle->setAttributeValue("aria-controls", m_field_id);
+			toggle->clicked().connect([edit = m_edit, toggle] {
+				const bool show = !edit->isTextVisible();
+				edit->setTextVisible(show);
+				// The label states the action, not the state, so no
+				// aria-pressed: a toggle whose name changes AND which reports
+				// pressed is announced twice over.
+				toggle->setText(show ? "Hide password" : "Show password");
+			});
+		}
+
+		Wt::WPasswordEdit* m_edit;
+		std::string        m_field_id;
+		bool               m_built{false};
+	};
+} // namespace
+
+form_field add_password_field(Wt::WContainerWidget* parent,
+                              const std::string&    id,
+                              const std::string&    label_text,
+                              const std::string&    autocomplete,
+                              bool                  required)
 {
 	auto input = std::make_unique<Wt::WPasswordEdit>();
-	input->setRequired(false);
-	return input;
+	input->setRequired(false); // see the header: Wt's validator, not ours
+	auto* const edit = input.get();
+
+	const auto field = add_form_field(parent, id, label_text, std::move(input), required);
+	edit->setAttributeValue("autocomplete", autocomplete);
+
+	// Directly after the input, inside the same .field group, so it reads in
+	// order: label, field, the control that changes the field, its errors.
+	auto* const group = dynamic_cast<Wt::WContainerWidget*>(edit->parent());
+	group->insertWidget(group->indexOf(edit) + 1, std::make_unique<password_toggle_slot>(edit, id));
+
+	return field;
 }
 
 Wt::WText* add_error_summary(Wt::WContainerWidget* parent, const std::string& id)

@@ -327,7 +327,7 @@ A `Caddyfile` that ships without its copy turns an uploaded SVG into a stored XS
 the live domain, the moment someone navigates to `/asset/img/<key>.svg` as a top-level
 document rather than loading it through `<img src>`. **Not verified by any C++ unit test**:
 `Wt::Http::Response`
-in 4.13.1 exposes `addHeader()` but no reader, and its constructor is private and friended
+in 4.13.1 (and unchanged in 4.15.0) exposes `addHeader()` but no reader, and its constructor is private and friended
 only to `Wt::WResource` and `Wt::WebSession` — not to subclasses — so test code cannot even
 construct one to inspect. `Wt::Test::WTestEnvironment` only fakes *incoming* request state
 for widget tests, not outgoing resource headers. The application-side header is pinned at the
@@ -1556,15 +1556,35 @@ specific "guess the binary name, get zero results" failure this entry warns abou
 on them in practice — but they are not evidence against the trap, they're just outside it,
 registered a different way.
 
-**Every `Wt::Test`-based executable aborts under ASan, and it is Wt's own defect, not this
-branch's.** `new-delete-type-mismatch`: allocation at `WebSession::WebSession`
+**Every `Wt::Test`-based executable used to abort under ASan — Wt's own defect, FIXED by the
+Wt 4.15 upgrade.** `new-delete-type-mismatch`: allocation at `WebSession::WebSession`
 (`make_unique<WUrlFavicon>`, 48 bytes, `WebSession.C:108`), deallocation at
 `WebSession::~WebSession` through `unique_ptr<WFavicon>` (16 bytes, `WebSession.C:294`) — both
-frames inside Wt 4.13.1's own source, fired from `WTestEnvironment`'s destructor. Confirmed
-reproducible on an unmodified test executable, so it predates this branch. Workaround:
-`ASAN_OPTIONS=new_delete_type_mismatch=0` on any sanitiser run of a `Wt::Test`-linked target.
-Treat this as a documented caveat on the ASan gate for those targets, not as evidence of a
-defect in the code under test.
+frames inside Wt 4.13.1's own source, fired from `WTestEnvironment`'s destructor. The cause was
+that 4.13.1's `WFavicon` had no virtual destructor, so deleting a `WUrlFavicon` through it was
+undefined behaviour. 4.15.0's `WFavicon.h` declares `virtual ~WFavicon() = default;`, and
+`test_form_field` and `test_claim_page` built in `build-asan` against 4.15.0 pass with
+`ASAN_OPTIONS` unset. **The `ASAN_OPTIONS=new_delete_type_mismatch=0` workaround is no longer
+needed**, and should be dropped: it also hides genuine mismatches in this project's own code.
+
+**Wt's `Dbo::backend::Sqlite3` leaks its handle when the database cannot be opened, and the
+development machine runs a locally patched Wt to close it.** Both constructors throw on a
+failed `sqlite3_open()` without the `sqlite3_close()` SQLite requires, so every failed open
+leaks 1320 bytes in 8 allocations. Here it surfaces as the only ASan failure in the suite,
+`test_members_section`'s "a failure while sending looks exactly like every other outcome",
+which points mail at an unopenable database on purpose: `mail::service::send_now` →
+`mail::queue` → `db::open_domain` → the Wt constructor. In production it costs that much per
+mail attempt only while the mail database is unopenable (a permissions mistake), so it is a
+real leak but not an urgent one. It is present in 4.13.1 too; it surfaced only now because the
+favicon abort above used to end every `Wt::Test` process before LeakSanitizer's exit check ran.
+
+Reported upstream as [Redmine #15003](https://redmine.emweb.be/issues/15003), with the fix and
+a regression test in [emweb/wt#257](https://github.com/emweb/wt/pull/257). The same patch is
+installed in `/usr/local` from branch `fix/sqlite3-open-leak` of the
+`third_party/wt-4.15.0` clone. **Two consequences until a Wt release carries the fix:** the
+Dockerfile builds stock 4.15.0, so the image has the leak; and an ASan run on a machine with
+stock 4.15.0 fails that one test. Neither is a defect in this project. When the fix ships,
+bump `WT_VERSION` and go back to a stock install.
 
 **ASan cannot see an overread inside a `std::string`'s small-string buffer, and the plain build
 is a required second gate for that reason, not an alternative to running ASan.** libstdc++
@@ -1662,6 +1682,25 @@ reason the retry exists at all. Tests that read a submission back by name use `.
 deliberately, tolerating a duplicate rather than being protected from producing one. Not a fix,
 and not intended as one: raising the limit or adding a read-before-write path would blunt a real
 abuse control for a testing convenience.
+
+**A click followed immediately by a hard navigation is a race, and Wt 4.15 moved where it
+falls.** `clickSettled` resolves once the click is *dispatched*, not once Wt's client has sent
+it, and a `page.goto` right after cancels anything still unsent. Wt 4.15 reworked the client
+event queue (`queueEvent` / `encodingEvent` in `Wt.js`), and it sends a click a few
+milliseconds later than 4.13 did. That was enough to flip `tasks.spec.ts`'s comment-delete
+fixture from always winning to always losing — but only with `a11y-states.spec.ts` running
+first, so `tasks.spec.ts` alone stayed green and the failure looked like cross-spec
+interference. Proven, not inferred: the identical commit built against Wt 4.13.1 passed the
+same pair 42/42, and a Playwright trace of the 4.15 run showed the click producing **no request
+at all** in the 35ms before the navigation. It also failed loudly as TWO unrelated-looking
+tests, because the aborted `beforeAll` never reached its later account-deletion step, and the
+notifications test then reported a missing "removed a departed member" sentence.
+
+The rule, already followed by `saveTaskEditor`: after any click whose server effect a later
+step depends on, wait for that action's **own** on-screen result before navigating — the live
+region, an in-place rebuild — and only then reload to confirm. A human cannot click and
+navigate within 35ms, so this is a property of the tests, not a defect users can hit. The next
+site that clicks and then navigates without that wait will fail the same way.
 
 ---
 
@@ -2838,7 +2877,7 @@ guarantee the rest of the feed already leans on.
 <trusted-proxy-networks>172.16.0.0/12</trusted-proxy-networks>
 ```
 
-**That element does not exist in Wt 4.13.1.** Verified against the vendored source:
+**That element does not exist in Wt 4.13.1, and still does not in 4.15.0.** Verified against the vendored source of both:
 `Configuration.C` looks for `<trusted-proxy-config>` containing a `<trusted-proxies>` list of
 `<proxy>` entries, and silently ignores unrecognised siblings — no warning, no log line.
 

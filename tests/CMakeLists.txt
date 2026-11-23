@@ -364,6 +364,14 @@ target_include_directories(test_contact_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_db)
 
+# test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
+# toggle. form_field.cpp alone, because the helper depends on nothing else.
+add_executable(test_form_field test_form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+target_include_directories(test_form_field PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_form_field PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_form_field)
+
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
