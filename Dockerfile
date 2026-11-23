@@ -3,10 +3,17 @@
 FROM ubuntu:24.04 AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential cmake pkg-config git \
+      build-essential g++-14 cmake pkg-config git \
       libboost-all-dev libssl-dev libsqlite3-dev libcmark-dev \
       ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
+
+# GCC 14, not 24.04's default GCC 13: the site uses C++23 library features
+# GCC 13 lacks (std::ranges::to, in tasks/board_view.cpp), and with 13 the
+# image stops building while every host build stays green. Both Wt and the
+# site build with it, so one compiler produces every object in the binary.
+# The runtime stage needs nothing extra: 24.04's libstdc++6 is GCC 14's.
+ENV CC=gcc-14 CXX=g++-14
 
 # Dart Sass is not packaged; fetch the release binary.
 ARG SASS_VERSION=1.99.0

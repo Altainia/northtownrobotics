@@ -117,7 +117,7 @@ only the contact one.
 
 - Wt 4.15.0 (WPasswordEdit::setTextVisible, the password show/hide toggle, is new in 4.15)
 - CMake >= 3.16
-- A C++23 compiler
+- A C++23 compiler: GCC 14 or newer (`std::ranges::to`); the Dockerfile builds with `g++-14`
 - [Dart Sass](https://sass-lang.com/dart-sass/) (`sass` on `PATH`)
 - libcmark
 - Node 22 (for the Playwright e2e suite)
