@@ -264,7 +264,7 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		const auto email = m_users.email_for(user.id);
 		if(email.address.empty())
 		{
-			email_status->setText("No address");
+			email_status->setText("No email address");
 		}
 		else if(email.verified)
 		{

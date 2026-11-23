@@ -191,6 +191,10 @@ void members_section::build_signin_form()
 	const auto password = add_password_field(form, "signin-password", "Password", "current-password", true);
 
 	username.control->setAttributeValue("autocomplete", "username");
+	// The sign-in form is the signed-out page's task. Set once at build; a
+	// failed attempt does not rebuild the form, and fail() below moves focus
+	// to the error summary afterwards, so this never steals it back.
+	username.control->setFocus(true);
 
 	auto* const submit = form->addNew<Wt::WPushButton>("Sign in");
 	submit->setStyleClass("button button-primary");
@@ -831,7 +835,7 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	status->setTextFormat(Wt::TextFormat::Plain);
 	if(state.address.empty())
 	{
-		status->setText("No address on this account.");
+		status->setText("No email address on this account.");
 	}
 	else if(state.verified)
 	{
