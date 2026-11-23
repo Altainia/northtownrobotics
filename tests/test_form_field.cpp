@@ -11,6 +11,7 @@
 #include <string>
 
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
 
 // add_password_field: the WPasswordEdit, and the Show/Hide toggle that stands
 // in for Wt's pointer-only reveal button. The claim page and sign-in form
@@ -18,6 +19,9 @@
 
 namespace
 {
+	// The eye-off is the only drawing with this stroke (see test_icons.cpp).
+	const std::string slash = R"(d="m2 2 20 20")";
+
 	std::string render(Wt::WWidget& widget)
 	{
 		std::stringstream out;
@@ -105,7 +109,13 @@ TEST_CASE("a password field's toggle is a real button, directly after the input"
 	// a pointer can press. This one must be keyboard-reachable and named.
 	fixture f;
 	REQUIRE(f.toggle != nullptr);
-	CHECK(f.toggle->text().toUTF8() == "Show password");
+	// An eye icon whose accessible name is visually hidden text.
+	CHECK(has(f.toggle->styleClass().toUTF8(), "icon-button"));
+	{
+		const auto html = render(f.form);
+		CHECK(has(html, R"(class="visually-hidden">Show password<)"));
+		CHECK_FALSE(has(html, slash));
+	}
 	CHECK(f.toggle->attributeValue("aria-controls").toUTF8() == "pw");
 
 	// The toggle's holder is the input's next sibling in the .field group.
@@ -131,12 +141,18 @@ TEST_CASE("pressing the toggle shows the password, and pressing it again hides i
 
 	f.toggle->clicked().emit(Wt::WMouseEvent{});
 	CHECK(edit->isTextVisible());
-	CHECK(f.toggle->text().toUTF8() == "Hide password");
+	{
+		const auto html = render(f.form);
+		CHECK(has(html, R"(class="visually-hidden">Hide password<)"));
+		CHECK_FALSE(has(html, "Show password"));
+		CHECK(has(html, slash));
+	}
 	CHECK(has(element(render(f.form), "input", "pw"), R"(type="text")"));
 
 	f.toggle->clicked().emit(Wt::WMouseEvent{});
 	CHECK_FALSE(edit->isTextVisible());
-	CHECK(f.toggle->text().toUTF8() == "Show password");
+	CHECK(has(render(f.form), R"(class="visually-hidden">Show password<)"));
+	CHECK_FALSE(has(render(f.form), slash));
 	CHECK(has(element(render(f.form), "input", "pw"), R"(type="password")"));
 }
 

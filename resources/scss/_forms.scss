@@ -111,11 +111,34 @@ label.field input[type='file'] {
   cursor: pointer;
 }
 
-// The Show/Hide password toggle under a password input (form_field.cpp's
-// add_password_field). Secondary styling; the gap keeps it from reading as
-// part of the input's border.
-.password-toggle {
-  margin-top: v.$space-xs;
+// The Show/Hide password toggle (form_field.cpp's add_password_field): an eye
+// icon button inside the input's right edge. The slot directly follows the
+// input and has no height of its own; the toggle is anchored to its top edge
+// and drawn upward over the input, so the input needs right padding equal to
+// the toggle's 44px width or its text runs underneath the hit area.
+.field input.has-toggle {
+  display: block;
+  padding-right: 44px;
+}
+
+.password-toggle-slot {
+  position: relative;
+  height: 0;
+}
+
+.password-toggle-slot .password-toggle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-height: 44px;
+}
+
+// The eye sits at the input's right edge, so a tooltip centred on it can leave
+// the viewport at 320px. Right-align it to the control instead.
+.password-toggle .icon-tooltip {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 
 // Ink on purple, never white on purple: white is 3.54:1 and fails AA.

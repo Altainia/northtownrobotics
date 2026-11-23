@@ -148,6 +148,8 @@ const states: PageState[] = [
       // The association is the thing worth pinning: a toggle that names no
       // field is a button a screen reader cannot relate to anything.
       '#signin-password-toggle[aria-controls="signin-password"]',
+      // The tooltip appears on focus; the click above left focus on the button.
+      '#signin-password-toggle .icon-tooltip',
       'label[for="signin-password"]',
     ],
   },

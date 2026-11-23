@@ -88,6 +88,36 @@ test.describe('member accounts', () => {
     await expect(page.locator('.user-admin')).toHaveCount(0);
   });
 
+  test('the password toggle is an eye named by its action, inside the field, and its tooltip fits at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoSettled(page, '/members');
+    const toggle = page.locator('#signin-password-toggle');
+    await expect(toggle).toHaveAccessibleName('Show password');
+    await toggle.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(toggle).toBeFocused();
+
+    const tip = await toggle.locator('.icon-tooltip').boundingBox();
+    expect(tip).not.toBeNull();
+    expect(tip!.x).toBeGreaterThanOrEqual(0);
+    expect(tip!.x + tip!.width).toBeLessThanOrEqual(320);
+
+    // Inside the input's box, and the input's text stops where the button starts.
+    const input = (await page.locator('#signin-password').boundingBox())!;
+    const eye = (await toggle.boundingBox())!;
+    expect(eye.x).toBeGreaterThanOrEqual(input.x);
+    expect(eye.x + eye.width).toBeLessThanOrEqual(input.x + input.width + 0.5);
+    expect(eye.y).toBeGreaterThanOrEqual(input.y - 2);
+    expect(eye.y + eye.height).toBeLessThanOrEqual(input.y + input.height + 2);
+    const pad = await page.locator('#signin-password').evaluate((e) => parseFloat(getComputedStyle(e).paddingRight));
+    expect(pad).toBeGreaterThanOrEqual(eye.width);
+
+    await clickSettled(page, '#signin-password-toggle');
+    await expect(toggle).toHaveAccessibleName('Hide password');
+    await expect(page.locator('#signin-password')).toHaveAttribute('type', 'text');
+  });
+
   test('every sign-in control has a real label', async ({ page }) => {
     await gotoSettled(page, '/members');
     for (const id of ['signin-username', 'signin-password']) {
