@@ -5,6 +5,8 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include "widgets/icons.hpp"
+
 std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
@@ -51,9 +53,11 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 
 		if(!person.email.empty())
 		{
-			auto* const link = card->addNew<Wt::WAnchor>(Wt::WLink{"mailto:" + person.email}, person.email);
-			link->setInline(false);
-			link->setStyleClass("staff-email");
+			// An envelope, not the address as text: a long address in a card on
+			// a narrow screen ran past the card. The address is the tooltip.
+			auto* const link =
+			  ui::add_icon_link(card, Wt::WLink{"mailto:" + person.email}, ui::icon::envelope, "Email " + person.name, person.email);
+			link->addStyleClass("staff-email");
 		}
 	}
 

@@ -38,7 +38,8 @@ namespace
 	// assert on the mailto: link without hard-coding the widget tree shape.
 	Wt::WAnchor* find_anchor(Wt::WWidget* widget, const std::string& text)
 	{
-		if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(widget); anchor != nullptr && anchor->text().toUTF8() == text)
+		if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(widget);
+		   anchor != nullptr && anchor->link().url() == "mailto:" + text)
 		{
 			return anchor;
 		}
@@ -70,7 +71,10 @@ namespace
 	{
 		if(auto* const anchor = dynamic_cast<Wt::WAnchor*>(widget))
 		{
+			// Not descended into: an icon link's content is markup, and the
+			// envelope test above owns it.
 			out.push_back("href=" + anchor->link().url());
+			return;
 		}
 		else if(auto* const text = dynamic_cast<Wt::WText*>(widget))
 		{
@@ -120,6 +124,37 @@ TEST_CASE("a staff entry's email renders as a mailto: link")
 	auto* const link = find_anchor(widget.get(), "coach@example.org");
 	REQUIRE(link != nullptr);
 	REQUIRE(link->link().url() == "mailto:coach@example.org");
+}
+
+TEST_CASE("a staff email is an envelope link named for the person")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	const std::string address = "a.very.long.address@nkcschools.org";
+	media_db          db{":memory:"};
+	db.upsert_staff({.name = "Ann Lee", .role = "Coach", .email = address, .ordinal = 1, .published = true});
+
+	const auto widget = make_staff_section(heading_section(), db);
+
+	auto* const link = find_anchor(widget.get(), address);
+	REQUIRE(link != nullptr);
+	CHECK(link->hasStyleClass("icon-link"));
+	CHECK(link->hasStyleClass("staff-email"));
+
+	const auto html = link->text().toUTF8();
+	INFO(html);
+	CHECK(html.find(R"(class="visually-hidden">Email Ann Lee<)") != std::string::npos);
+	CHECK(html.find(R"(class="icon-tooltip" aria-hidden="true">)" + address + "<") != std::string::npos);
+	CHECK(html.find("<svg") != std::string::npos);
+
+	// The address appears exactly once, inside the tooltip: no visible text.
+	std::size_t count = 0;
+	for(auto at = html.find(address); at != std::string::npos; at = html.find(address, at + 1))
+	{
+		++count;
+	}
+	CHECK(count == 1);
 }
 
 TEST_CASE("the staff section renders its empty state with the heading intact")
@@ -177,9 +212,7 @@ TEST_CASE("staff render in ordinal order, with role and a mailto link, honouring
 	                                        "h3:First Person",
 	                                        "div:Head Coach",
 	                                        "href=mailto:a@example.org",
-	                                        "span:a@example.org",
 	                                        "h3:Second Person",
 	                                        "div:Assistant Coach",
-	                                        "href=mailto:b@example.org",
-	                                        "span:b@example.org"});
+	                                        "href=mailto:b@example.org"});
 }

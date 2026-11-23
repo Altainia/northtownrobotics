@@ -320,6 +320,20 @@ const states: PageState[] = [
     },
   },
   {
+    // The envelope tooltip (icons.hpp). It is display:none until the link is
+    // hovered or keyboard-focused, so the route sweep of /frc scans the page
+    // with every tooltip hidden and never sees its colours or its box.
+    name: '/frc with a staff email\'s tooltip showing',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/frc');
+      await page.locator('.staff-email').first().focus();
+      // focus() from script is not always :focus-visible; a key press makes it so.
+      await page.keyboard.press('Shift');
+    },
+    present: ['.staff-email:focus-visible .icon-tooltip'],
+  },
+  {
     // The notification badge's dropdown, open and POPULATED.
     //
     // Not one of the five recorded blind spots — a sixth of the same shape,
@@ -744,3 +758,22 @@ async function openFor(browser: Browser, session: Session) {
   );
   return { context, page: await context.newPage() };
 }
+
+// Review Focus 3: a long address in the envelope's tooltip must wrap inside a
+// 320px viewport, not run off it. The bounding box is what matters — a
+// max-width rule can be satisfied by a box that is still positioned off-screen.
+test('a staff email tooltip stays inside a 320px viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await gotoSettled(page, '/frc');
+  const link = page.locator('.staff-email').first();
+  await link.focus();
+  await page.keyboard.press('Shift');
+  const tip = link.locator('.icon-tooltip');
+  await expect(tip).toBeVisible();
+  const box = await tip.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollWidth).toBeLessThanOrEqual(320);
+});
