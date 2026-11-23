@@ -161,6 +161,16 @@ target_include_directories(test_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_paths PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_paths)
 
+# test_text — the shared string utilities in src/text.hpp. Header-only, so
+# this target compiles nothing but the test itself. Worth its own target
+# rather than folding these checks into test_paths: paths.hpp now forwards
+# slugify here, and the point of the split is that text.hpp knows nothing
+# about URL paths.
+add_executable(test_text test_text.cpp)
+target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_text PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_text)
+
 # test_site_url — NORTHTOWN_SITE_URL's shape check; header-only, no extra libs
 add_executable(test_site_url test_site_url.cpp)
 target_include_directories(test_site_url PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -353,6 +363,14 @@ add_executable(test_contact_db test_contact_db.cpp
 target_include_directories(test_contact_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_db)
+
+# test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
+# toggle. form_field.cpp alone, because the helper depends on nothing else.
+add_executable(test_form_field test_form_field.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+target_include_directories(test_form_field PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_form_field PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_form_field)
 
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp

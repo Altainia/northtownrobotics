@@ -1,6 +1,9 @@
 #include "mail/task_digest.hpp"
 
+#include <format>
+#include <iterator>
 #include <string>
+#include <utility>
 
 #include "mail/scheduler.hpp"
 
@@ -21,8 +24,9 @@ namespace mail
 		message m;
 		m.to      = to;
 		m.kind    = message_kind::digest;
-		m.subject = "Northtown Robotics: " + std::to_string(count) + (count == 1 ? " update" : " updates")
-		          + " on tasks you watch";
+		m.subject = std::format("Northtown Robotics: {} update{} on tasks you watch",
+		                        count,
+		                        count == 1 ? "" : "s");
 
 		std::string body = "Activity on tasks you watch that you have not read yet.\n\n";
 
@@ -31,19 +35,26 @@ namespace mail
 		{
 			const auto& d     = items[i];
 			const auto  local = to_local(d.occurred_at, display_zone);
-			body += local.time().toString("HH:mm").toUTF8() + "  " + d.actor_name + " " + d.kind + " on \""
-			      + d.task_title + "\"\n" + "    " + site_url + "/tasks/" + std::to_string(d.task_id) + "\n\n";
+			std::format_to(std::back_inserter(body),
+			               "{}  {} {} on \"{}\"\n    {}/tasks/{}\n\n",
+			               local.time().toString("HH:mm").toUTF8(),
+			               d.actor_name,
+			               d.kind,
+			               d.task_title,
+			               site_url,
+			               d.task_id);
 		}
 
 		if(count > digest_entry_cap)
 		{
-			body += "and " + std::to_string(count - digest_entry_cap) + " more.\n\n";
+			std::format_to(std::back_inserter(body), "and {} more.\n\n", count - digest_entry_cap);
 		}
 
-		body += "All of it: " + site_url + "/tasks\n"
-		      + "Change when this arrives, or stop it, on " + site_url + "/members\n";
+		std::format_to(std::back_inserter(body),
+		               "All of it: {0}/tasks\nChange when this arrives, or stop it, on {0}/members\n",
+		               site_url);
 
-		m.body = body;
+		m.body = std::move(body);
 		return m;
 	}
 } // namespace mail

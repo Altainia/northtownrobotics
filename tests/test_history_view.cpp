@@ -259,7 +259,7 @@ TEST_CASE("the history screen names the actor, the entity and what changed")
 	CHECK(html.find(">Page</") != std::string::npos);
 }
 
-TEST_CASE("a revision by a removed account renders as (deleted user)")
+TEST_CASE("a revision by a removed account renders as the removed-member name")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -293,8 +293,14 @@ TEST_CASE("a revision by a removed account renders as (deleted user)")
 	// The row still renders — history is append-only and nothing may drop out
 	// of it — and the absence is spelled out rather than left as a blank cell
 	// that reads as a bug.
+	//
+	// Asserted through auth::removed_member_name rather than against a
+	// literal. This screen used to say "(deleted user)" while the five task
+	// screens said "a removed member" — one rule, eight implementations, two
+	// answers. Naming the constant is what stops the test from re-encoding a
+	// second spelling if the first ever moves.
 	CHECK(html.find("Robin Vale") == std::string::npos);
-	CHECK(html.find("(deleted user)") != std::string::npos);
+	CHECK(html.find(std::string{auth::removed_member_name}) != std::string::npos);
 	CHECK(html.find("Changed title") != std::string::npos);
 }
 
@@ -317,7 +323,7 @@ TEST_CASE("a revision whose entity was deleted stays listed and offers Restore")
 	//
 	// The id is spelled out rather than looking for the bare word "deleted":
 	// this revision's actor does not exist either, so its Who cell already
-	// says "(deleted user)" and a bare search passes with the entity column
+	// names a removed member and a bare search passes with the entity column
 	// left blank. Measured, not assumed — with entity_label's fallback mutated
 	// to return "", the bare-word form stayed green and this one failed.
 	CHECK(html.find("#" + std::to_string(target.page_id) + " (deleted)") != std::string::npos);

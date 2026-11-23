@@ -14,6 +14,7 @@
 
 #include "claim_token.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "display_name.hpp"
 #include "password_rules.hpp"
 #include "role.hpp"
 #include "session_data.hpp"
@@ -587,4 +588,13 @@ namespace auth
 	// Usernames appear in URLs and in printed claim links, so anything needing
 	// escaping is refused rather than encoded.
 	bool valid_username(const std::string& username);
+
+	// ── Naming an actor on screen ─────────────────────────────────────────
+
+	// A user id as a person reads it, resolved against this store.
+	//
+	// Seven widgets each carried their own copy of this two-line lookup, and
+	// an eighth used a different fallback string. See auth/display_name.hpp
+	// for the vocabulary and for why it lives in a header of its own.
+	std::string display_name_for(user_db& users, long long user_id);
 } // namespace auth

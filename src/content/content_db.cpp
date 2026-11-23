@@ -4,10 +4,13 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <algorithm>
+#include <ranges>
 #include <memory>
 #include <stdexcept>
 
+#include "db/collect.hpp"
 #include "db/migrator.hpp"
+#include "db/open.hpp"
 
 namespace
 {
@@ -77,23 +80,37 @@ namespace
 		e.kind        = r->kind;
 		return e;
 	}
+
+	// The shape all four find_*_by_id methods had, written once.
+	//
+	// A template rather than a macro or four copies: the only thing that
+	// varied was the record type, and four bodies differing in one token is
+	// four places to fix when the lookup changes — this one is keyed on the
+	// primary key and must never become anything else, because an editor
+	// opening the wrong row is a silent wrong-entity edit.
+	template<class Record>
+	auto find_by_id(Wt::Dbo::Session& dbo, long long id)
+	  -> std::optional<decltype(to_entry(std::declval<Wt::Dbo::ptr<Record>>()))>
+	{
+		Wt::Dbo::Transaction t{dbo};
+		const auto           r = dbo.find<Record>().where("id = ?").bind(id).resultValue();
+		if(!r)
+		{
+			return std::nullopt;
+		}
+		return to_entry(r);
+	}
 } // namespace
 
 content_db::content_db(const std::string& db_path)
 {
-	m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
-	m_dbo.mapClass<page_record>("page");
-	m_dbo.mapClass<section_record>("section");
-	m_dbo.mapClass<robot_record>("robot");
-	m_dbo.mapClass<sponsor_record>("sponsor");
-	m_dbo.mapClass<event_record>("event");
-
-	// db::migrator::run calls session.createTables() itself on a brand-new
-	// database and stamps the baseline version. Calling createTables() here
-	// first would hide that, leaving the domain permanently at version 0.
-	// No post-baseline deltas yet. New columns are added here as numbered
-	// migrations rather than by editing the persist() structs alone.
-	db::migrator::run(m_dbo, "content", {});
+	db::open_domain(m_dbo, db_path, "content", [](Wt::Dbo::Session& session) {
+		session.mapClass<page_record>("page");
+		session.mapClass<section_record>("section");
+		session.mapClass<robot_record>("robot");
+		session.mapClass<sponsor_record>("sponsor");
+		session.mapClass<event_record>("event");
+	});
 }
 
 long long content_db::add_page(const page_entry& e)
@@ -139,12 +156,7 @@ std::vector<page_entry> content_db::load_pages(bool published_only)
 	}
 	query.orderBy("nav_order");
 
-	std::vector<page_entry> out;
-	for(const auto& r: query.resultList())
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(query.resultList(), [](const auto& r) { return to_entry(r); });
 }
 
 std::optional<page_entry> content_db::find_page(const std::string& slug)
@@ -164,12 +176,7 @@ std::vector<section_entry> content_db::load_sections(long long page_id)
 	const auto           results =
 	  m_dbo.find<section_record>().where("page_id = ?").bind(page_id).orderBy("ordinal").resultList();
 
-	std::vector<section_entry> out;
-	for(const auto& r: results)
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::size_t content_db::page_count()
@@ -242,12 +249,7 @@ std::vector<robot_entry> content_db::load_robots()
 	Wt::Dbo::Transaction t{m_dbo};
 	const auto           results = m_dbo.find<robot_record>().orderBy("year desc").resultList();
 
-	std::vector<robot_entry> out;
-	for(const auto& r: results)
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::optional<robot_entry> content_db::find_robot(const std::string& slug)
@@ -267,12 +269,7 @@ std::vector<sponsor_entry> content_db::load_sponsors_by_tier(const std::string& 
 	const auto           results =
 	  m_dbo.find<sponsor_record>().where("tier = ?").bind(tier).orderBy("sort_order, name").resultList();
 
-	std::vector<sponsor_entry> out;
-	for(const auto& r: results)
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& now)
@@ -281,12 +278,7 @@ std::vector<event_entry> content_db::load_upcoming_events(const Wt::WDateTime& n
 	const auto           results =
 	  m_dbo.find<event_record>().where("starts_at >= ?").bind(now).orderBy("starts_at").resultList();
 
-	std::vector<event_entry> out;
-	for(const auto& r: results)
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<std::pair<int, std::vector<event_entry>>> content_db::load_events_by_season()
@@ -520,46 +512,22 @@ void content_db::renumber_sections(long long page_id)
 
 std::optional<page_entry> content_db::find_page_by_id(long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<page_record>().where("id = ?").bind(id).resultValue();
-	if(!r)
-	{
-		return std::nullopt;
-	}
-	return to_entry(r);
+	return find_by_id<page_record>(m_dbo, id);
 }
 
 std::optional<robot_entry> content_db::find_robot_by_id(long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<robot_record>().where("id = ?").bind(id).resultValue();
-	if(!r)
-	{
-		return std::nullopt;
-	}
-	return to_entry(r);
+	return find_by_id<robot_record>(m_dbo, id);
 }
 
 std::optional<sponsor_entry> content_db::find_sponsor_by_id(long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<sponsor_record>().where("id = ?").bind(id).resultValue();
-	if(!r)
-	{
-		return std::nullopt;
-	}
-	return to_entry(r);
+	return find_by_id<sponsor_record>(m_dbo, id);
 }
 
 std::optional<event_entry> content_db::find_event_by_id(long long id)
 {
-	Wt::Dbo::Transaction t{m_dbo};
-	const auto           r = m_dbo.find<event_record>().where("id = ?").bind(id).resultValue();
-	if(!r)
-	{
-		return std::nullopt;
-	}
-	return to_entry(r);
+	return find_by_id<event_record>(m_dbo, id);
 }
 
 std::vector<sponsor_entry> content_db::load_sponsors_all()
@@ -567,12 +535,7 @@ std::vector<sponsor_entry> content_db::load_sponsors_all()
 	Wt::Dbo::Transaction t{m_dbo};
 	const auto           results = m_dbo.find<sponsor_record>().orderBy("tier, sort_order, name").resultList();
 
-	std::vector<sponsor_entry> out;
-	for(const auto& r: results)
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<event_entry> content_db::load_events_all()
@@ -580,12 +543,7 @@ std::vector<event_entry> content_db::load_events_all()
 	Wt::Dbo::Transaction t{m_dbo};
 	const auto           results = m_dbo.find<event_record>().orderBy("starts_at desc").resultList();
 
-	std::vector<event_entry> out;
-	for(const auto& r: results)
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<std::string> content_db::referenced_asset_keys()
@@ -615,8 +573,8 @@ std::vector<std::string> content_db::referenced_asset_keys()
 		}
 	}
 
-	std::sort(keys.begin(), keys.end());
-	keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+	std::ranges::sort(keys);
+	keys.erase(std::ranges::unique(keys).begin(), keys.end());
 	return keys;
 }
 

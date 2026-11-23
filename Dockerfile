@@ -3,10 +3,17 @@
 FROM ubuntu:24.04 AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential cmake pkg-config git \
+      build-essential g++-14 cmake pkg-config git \
       libboost-all-dev libssl-dev libsqlite3-dev libcmark-dev \
       ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
+
+# GCC 14, not 24.04's default GCC 13: the site uses C++23 library features
+# GCC 13 lacks (std::ranges::to, in tasks/board_view.cpp), and with 13 the
+# image stops building while every host build stays green. Both Wt and the
+# site build with it, so one compiler produces every object in the binary.
+# The runtime stage needs nothing extra: 24.04's libstdc++6 is GCC 14's.
+ENV CC=gcc-14 CXX=g++-14
 
 # Dart Sass is not packaged; fetch the release binary.
 ARG SASS_VERSION=1.99.0
@@ -14,13 +21,13 @@ RUN curl -fsSL "https://github.com/sass/dart-sass/releases/download/${SASS_VERSI
       | tar -xz -C /opt \
     && ln -s /opt/dart-sass/sass /usr/local/bin/sass
 
-# Wt is built from source: Ubuntu's packaged version lags 4.13. Installed to
+# Wt is built from source: Ubuntu's packaged version lags 4.15. Installed to
 # the default prefix (/usr/local), which is also where its own resources
 # (themes, the CSS3-transitions stylesheet) land, under share/Wt/resources —
 # copied into the runtime image below at COPY --from=build time, since
 # WApplication requests them on every page load regardless of which prefix
 # this site's own /resources page uses (see wt_config.template.xml, CMakeLists.txt).
-ARG WT_VERSION=4.13.1
+ARG WT_VERSION=4.15.0
 RUN git clone --depth 1 --branch "${WT_VERSION}" https://github.com/emweb/wt.git /tmp/wt \
     && cmake -S /tmp/wt -B /tmp/wt/build \
          -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF -DENABLE_QT4=OFF -DENABLE_QT5=OFF \

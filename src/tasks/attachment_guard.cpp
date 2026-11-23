@@ -1,8 +1,10 @@
 #include "attachment_guard.hpp"
 
 #include <algorithm>
-#include <cctype>
+#include <ranges>
 #include <optional>
+
+#include "text.hpp"
 
 namespace tasks
 {
@@ -17,14 +19,6 @@ namespace tasks
 			return sep == std::string_view::npos ? filename : filename.substr(sep + 1);
 		}
 
-		std::string lowercase(std::string_view text)
-		{
-			std::string out{text};
-			std::transform(out.begin(), out.end(), out.begin(),
-			  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return out;
-		}
-
 		// The extension after base_name's LAST '.', lowercased. std::nullopt
 		// when there is no usable stem or extension: no dot at all, a dot at
 		// position 0 (a hidden file with an empty stem, ".step"), or a dot as
@@ -36,7 +30,7 @@ namespace tasks
 			{
 				return std::nullopt;
 			}
-			return lowercase(base_name.substr(dot + 1));
+			return text::to_lower(base_name.substr(dot + 1));
 		}
 
 		// Not on the CAD/document allow-list below — a separate, narrower
@@ -50,7 +44,7 @@ namespace tasks
 
 		bool on_allow_list(const std::string& ext)
 		{
-			return std::find(allowed_extensions.begin(), allowed_extensions.end(), ext) != allowed_extensions.end();
+			return std::ranges::contains(allowed_extensions, ext);
 		}
 	} // namespace
 

@@ -4,7 +4,11 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <format>
 #include <string>
+
+#include "text.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace tasks
 {
@@ -21,8 +25,7 @@ namespace tasks
 		// Plain before setText even for a fixed English string, matching
 		// notifications_view.cpp's discipline: there is exactly one ordering
 		// to get right, everywhere.
-		heading->setTextFormat(Wt::TextFormat::Plain);
-		heading->setText("Archive");
+		ui::set_plain_text(heading, "Archive");
 
 		const auto archived = m_db.list_archived_tasks();
 
@@ -35,8 +38,7 @@ namespace tasks
 			empty->setInline(false);
 			empty->setHtmlTagName("p");
 			empty->setId("archive-empty");
-			empty->setTextFormat(Wt::TextFormat::Plain);
-			empty->setText("No tasks have been archived.");
+			ui::set_plain_text(empty, "No tasks have been archived.");
 			return;
 		}
 
@@ -57,35 +59,25 @@ namespace tasks
 			// Format before text: a task title is person-typed, and
 			// WAnchor's default TextFormat is XHTML, which would render
 			// markup in a title as markup rather than literal text.
-			link->setTextFormat(Wt::TextFormat::Plain);
-			link->setText(Wt::WString::fromUTF8(task.title));
+			ui::set_plain_text(link, task.title);
 			link->setStyleClass("archive-task-link");
 
 			// The assignees, as a sentence rather than a bare list of names:
 			// a row that said only "Rivera, Okonkwo" leaves a screen reader
 			// to guess what the relationship is.
-			auto* const detail = item->addNew<Wt::WText>();
-			detail->setInline(false);
-			detail->setStyleClass("archive-detail");
-			detail->setTextFormat(Wt::TextFormat::Plain);
-
-			std::string names;
-			for(const auto assignee_id: task.assignee_ids)
-			{
-				if(!names.empty())
-				{
-					names += ", ";
-				}
-				names += resolve_name(assignee_id);
-			}
-			detail->setText(Wt::WString::fromUTF8(names.empty() ? std::string{"Nobody was assigned."}
-			                                                    : "Assigned to " + names + "."));
+			const auto names =
+			  text::join_with(task.assignee_ids, ", ", [this](long long id) { return resolve_name(id); });
+			ui::add_block(item,
+			              names.empty() ? std::string{"Nobody was assigned."}
+			                            : std::format("Assigned to {}.", names),
+			              "archive-detail");
 		}
 	}
 
 	std::string archive_view::resolve_name(long long user_id) const
 	{
-		const auto user = m_users.find_user_by_id(user_id);
-		return user.has_value() ? user->display_name : std::string{"a removed member"};
+		// One spelling of "this id no longer resolves", shared with every other
+		// screen that renders an actor. See auth::display_name_for.
+		return auth::display_name_for(m_users, user_id);
 	}
 } // namespace tasks

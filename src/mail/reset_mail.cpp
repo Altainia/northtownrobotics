@@ -1,5 +1,7 @@
 #include "mail/reset_mail.hpp"
 
+#include <format>
+
 #include "paths.hpp"
 
 namespace mail
@@ -16,13 +18,15 @@ namespace mail
 		// header comment for what that does and does not buy (the link itself
 		// shows the username to whoever opens it). The link, what it does, how
 		// long it lasts, and what to do if you did not ask for it.
-		m.body = "Somebody asked to set a new password for a Northtown Robotics account "
-		         "using this address.\n\n"
-		         "Open this link to choose a new password:\n\n  " +
-		         site_url + std::string{paths::claim_prefix} + raw_token +
-		         "\n\nThe link works once and expires in 7 days.\n\n"
-		         "If you did not ask for this, ignore this message. Nothing changes unless "
-		         "the link is opened, and your current password still works.\n";
+		m.body = std::format("Somebody asked to set a new password for a Northtown Robotics account "
+		                     "using this address.\n\n"
+		                     "Open this link to choose a new password:\n\n  {}{}{}\n\n"
+		                     "The link works once and expires in 7 days.\n\n"
+		                     "If you did not ask for this, ignore this message. Nothing changes unless "
+		                     "the link is opened, and your current password still works.\n",
+		                     site_url,
+		                     paths::claim_prefix,
+		                     raw_token);
 
 		return m;
 	}

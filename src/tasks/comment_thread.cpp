@@ -8,40 +8,21 @@
 #include <Wt/WText.h>
 
 #include <cstdio>
+#include <format>
 #include <fstream>
-#include <sstream>
 #include <system_error>
 #include <utility>
 
 #include "content/markdown.hpp"
 
+#include "text.hpp"
+
+#include "widgets/ui_text.hpp"
+
 namespace tasks
 {
 	namespace
 	{
-		// Leading and trailing whitespace off alt text before it is ever
-		// stored. Whitespace-only alt text (a stray space, a pasted tab) is
-		// a PRESENT attribute either way — image-alt does not flag it — but
-		// it is not the honest alt="" this project's rule describes, and a
-		// screen reader announces nothing useful from it. Trimming at the
-		// write path, not merely at render time, means every future read
-		// (the thread, and any other future consumer of attachment_entry)
-		// sees the true empty string rather than each having to re-derive
-		// "blank" for itself. Mirrors admin::trim's own reasoning
-		// (editor_widgets.hpp) without the cross-module include: this is a
-		// handful of lines, duplicated rather than reached for across a
-		// tasks/admin boundary neither module otherwise crosses.
-		std::string trim(const std::string& text)
-		{
-			const auto first = text.find_first_not_of(" \t\r\n");
-			if(first == std::string::npos)
-			{
-				return {};
-			}
-			const auto last = text.find_last_not_of(" \t\r\n");
-			return text.substr(first, last - first + 1);
-		}
-
 		// "N bytes" under 1 KB, otherwise one decimal place — attachments
 		// are capped at 8 MB (attachment_guard::max_attachment_bytes), so KB
 		// and MB cover every real case; bytes stays reachable for small
@@ -142,8 +123,9 @@ namespace tasks
 
 	std::string comment_thread::resolve_name(long long user_id) const
 	{
-		const auto user = m_users.find_user_by_id(user_id);
-		return user.has_value() ? user->display_name : std::string{"a removed member"};
+		// One spelling of "this id no longer resolves", shared with every other
+		// screen that renders an actor. See auth::display_name_for.
+		return auth::display_name_for(m_users, user_id);
 	}
 
 	std::string comment_thread::mentioned_names(const std::vector<long long>& ids) const
@@ -183,8 +165,7 @@ namespace tasks
 		// A fixed, English heading — never person-typed — but Plain before
 		// setText anyway, matching this file's own byline discipline below:
 		// there is exactly one ordering to get right, everywhere.
-		heading->setTextFormat(Wt::TextFormat::Plain);
-		heading->setText("Comments");
+		ui::set_plain_text(heading, "Comments");
 
 		m_list = addNew<Wt::WContainerWidget>();
 		m_list->setHtmlTagName("ul");
@@ -201,8 +182,7 @@ namespace tasks
 		auto* const attachments_heading = addNew<Wt::WText>();
 		attachments_heading->setInline(false);
 		attachments_heading->setHtmlTagName("h3");
-		attachments_heading->setTextFormat(Wt::TextFormat::Plain);
-		attachments_heading->setText("Attachments");
+		ui::set_plain_text(attachments_heading, "Attachments");
 
 		m_attachment_list = addNew<Wt::WContainerWidget>();
 		m_attachment_list->setHtmlTagName("ul");
@@ -227,8 +207,7 @@ namespace tasks
 			frozen->setHtmlTagName("p");
 			frozen->setId("comment-thread-archived-notice");
 			frozen->setStyleClass("field-help");
-			frozen->setTextFormat(Wt::TextFormat::Plain);
-			frozen->setText("This task is archived. Its comments and attachments are read-only.");
+			ui::set_plain_text(frozen, "This task is archived. Its comments and attachments are read-only.");
 			return;
 		}
 
@@ -249,16 +228,11 @@ namespace tasks
 		// content from the STORED text, not merely the render. This branch
 		// has shipped the wrong order four times already in this
 		// repository.
-		byline->setTextFormat(Wt::TextFormat::Plain);
-		byline->setText(Wt::WString::fromUTF8(byline_text(c)));
+		ui::set_plain_text(byline, byline_text(c));
 
 		if(c.is_deleted)
 		{
-			auto* const deleted = item->addNew<Wt::WText>();
-			deleted->setInline(false);
-			deleted->setStyleClass("comment-body");
-			deleted->setTextFormat(Wt::TextFormat::Plain);
-			deleted->setText("Comment deleted");
+			ui::add_block(item, "Comment deleted", "comment-body");
 			return; // no body, no Mentioned line, no Edit/Delete
 		}
 
@@ -286,12 +260,7 @@ namespace tasks
 			// Its ABSENCE, not its content, is what tells the author a
 			// typo'd mention resolved to nobody — never render an empty
 			// one.
-			auto* const mentions = item->addNew<Wt::WText>();
-			mentions->setInline(false);
-			mentions->setHtmlTagName("p");
-			mentions->setStyleClass("comment-mentions");
-			mentions->setTextFormat(Wt::TextFormat::Plain);
-			mentions->setText(Wt::WString::fromUTF8("Mentioned: " + mentioned_names(c.mentioned_ids)));
+			ui::add_paragraph(item, "Mentioned: " + mentioned_names(c.mentioned_ids), "comment-mentions");
 		}
 
 		// The freeze outranks moderation authority: an archived task's
@@ -418,8 +387,7 @@ namespace tasks
 			// two-step form below is the one this file already uses
 			// everywhere person-typed text reaches a WText (see
 			// build_comment_row's byline above).
-			link->setTextFormat(Wt::TextFormat::Plain);
-			link->setText(Wt::WString::fromUTF8(a.display_name));
+			ui::set_plain_text(link, a.display_name);
 		}
 
 		auto* const caption = figure->addNew<Wt::WText>();
@@ -428,10 +396,12 @@ namespace tasks
 		// than a loophole, and what a member who cannot see the image
 		// gets in its place: the filename, size, uploader and date.
 		// Plain before setText: display_name is member-supplied.
-		caption->setTextFormat(Wt::TextFormat::Plain);
-		caption->setText(Wt::WString::fromUTF8(a.display_name + " · " + human_size(a.byte_size) + " · " +
-		                                       resolve_name(a.uploader_id) + " · " +
-		                                       a.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+		ui::set_plain_text(caption,
+		                   std::format("{} · {} · {} · {}",
+		                               a.display_name,
+		                               human_size(a.byte_size),
+		                               resolve_name(a.uploader_id),
+		                               a.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
 	}
 
 	void comment_thread::build_attachment_form()
@@ -582,11 +552,11 @@ namespace tasks
 		const auto client_filename = m_attachment_upload->clientFileName().toUTF8();
 		const auto alt_text        = m_attachment_alt_field.control->valueText().toUTF8();
 
-		std::ifstream     in{m_attachment_upload->spoolFileName(), std::ios::binary};
-		std::stringstream buffer;
-		buffer << in.rdbuf();
-
-		const auto error = store_attachment(client_filename, buffer.str(), alt_text);
+		// value_or(""): an unreadable spool file is indistinguishable from an
+		// empty upload here, and accept_attachment refuses both — attachment_error::empty
+		// is its first check.
+		const auto bytes = text::read_file(m_attachment_upload->spoolFileName()).value_or(std::string{});
+		const auto error = store_attachment(client_filename, bytes, alt_text);
 		if(!error.empty())
 		{
 			m_attachment_error->setText(error);
@@ -610,11 +580,18 @@ namespace tasks
 			return attachment_error_message(accepted.error());
 		}
 
-		// Whitespace-only alt text is trimmed to "" HERE, at the write
-		// path — see this file's trim() for why: a present-but-blank
+		// Whitespace-only alt text is trimmed to "" HERE, at the write path
+		// rather than at render time. Whitespace-only alt text (a stray
+		// space, a pasted tab) is a PRESENT attribute either way — image-alt
+		// does not flag it — but it is not the honest alt="" this project's
+		// rule describes, and a screen reader announces nothing useful from
+		// it. Trimming on the way in means every future read (the thread, and
+		// any other consumer of attachment_entry) sees the true empty string
+		// rather than each having to re-derive "blank" for itself. A
+		// present-but-blank
 		// attribute is not the honest alt="" this project's rule
 		// describes, and never should have been stored as anything else.
-		const auto id = m_db.add_attachment(m_task_id, m_viewer_id, *accepted, trim(alt_text));
+		const auto id = m_db.add_attachment(m_task_id, m_viewer_id, *accepted, text::trim_copy(alt_text));
 		if(id == 0)
 		{
 			// The task no longer exists — cannot happen through this

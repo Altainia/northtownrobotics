@@ -164,11 +164,9 @@ namespace tasks
 					d.task_id    = n.task_id;
 					d.task_title = n.task_title;
 					// The SAME resolution the notifications list, the badge and
-					// the comment thread all use — find_user_by_id, falling back
-					// to "a removed member" — so a name in a digest never
+					// the comment thread all use, so a name in a digest never
 					// disagrees with the name on the screen it links to.
-					const auto actor = users.find_user_by_id(n.actor_id);
-					d.actor_name     = actor.has_value() ? actor->display_name : std::string{"a removed member"};
+					d.actor_name = auth::display_name_for(users, n.actor_id);
 					d.kind           = digest_verb(n.kind);
 					d.occurred_at    = n.occurred_at;
 					r.items.push_back(d);

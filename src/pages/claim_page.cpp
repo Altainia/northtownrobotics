@@ -1,6 +1,5 @@
 #include "claim_page.hpp"
 
-#include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
@@ -9,6 +8,7 @@
 #include "auth/password_rules.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace
 {
@@ -70,8 +70,7 @@ void claim_page::build_form(long long user_id)
 	auto* const intro = addNew<Wt::WText>();
 	intro->setInline(false);
 	intro->setStyleClass("prose");
-	intro->setTextFormat(Wt::TextFormat::Plain);
-	intro->setText(Wt::WString::fromUTF8("Choose a password for the account '" + user->username + "'."));
+	ui::set_plain_text(intro, "Choose a password for the account '" + user->username + "'.");
 
 	// Not a <form> element — see contact_form_section.cpp.
 	auto* const form = addNew<Wt::WContainerWidget>();
@@ -85,10 +84,7 @@ void claim_page::build_form(long long user_id)
 	guidance->setInline(false);
 	guidance->setStyleClass("field-help");
 
-	const auto password =
-	  add_form_field(form, "claim-password", "New password", std::make_unique<Wt::WLineEdit>(), true);
-	dynamic_cast<Wt::WLineEdit*>(password.control)->setEchoMode(Wt::EchoMode::Password);
-	password.control->setAttributeValue("autocomplete", "new-password");
+	const auto password = add_password_field(form, "claim-password", "New password", "new-password", true);
 
 	auto* const submit = form->addNew<Wt::WPushButton>("Set password");
 	submit->setStyleClass("button button-primary claim-submit");
@@ -115,8 +111,7 @@ void claim_page::build_form(long long user_id)
 			set_field_error(password, std::string{auth::password_message(result.problem)});
 			// Format before text, as everywhere else in this file: setText()
 			// sanitises as XHTML while the format is still the default.
-			summary->setTextFormat(Wt::TextFormat::Plain);
-			summary->setText(Wt::WString::fromUTF8(std::string{auth::password_message(result.problem)}));
+			ui::set_plain_text(summary, std::string{auth::password_message(result.problem)});
 			summary->show();
 			summary->setFocus();
 			// The token is NOT consumed here: the same link still works, so

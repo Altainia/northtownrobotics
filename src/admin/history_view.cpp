@@ -329,8 +329,6 @@ namespace admin
 		private:
 			void build();
 			void revert(long long revision_id);
-			void report(const std::string& message);
-			void announce(const std::string& message);
 
 			// References to the stores, never to the render_context: that struct
 			// is built on the stack by the page controller and lives only for
@@ -341,8 +339,6 @@ namespace admin
 			auth::user_db&      m_users;
 			auth::session_data& m_session;
 
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
@@ -356,24 +352,10 @@ namespace admin
 			// Both live outside m_body, which build() clears: a message about
 			// what a revert just did — or refused to do — must survive the
 			// rebuild it triggered.
-			m_summary = add_error_summary(body(), "history-summary");
-			m_live    = add_live_region(body());
+			attach_status("history-summary");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void history_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void history_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
 		}
 
 		void history_screen::build()
@@ -425,14 +407,18 @@ namespace admin
 				auto found = actor_names.find(revision.actor_id);
 				if(found == actor_names.end())
 				{
-					const auto user = m_users.find_user_by_id(revision.actor_id);
 					// Revisions reference actor_id only, never a name, exactly
 					// as auth_event does: a removed account must leave rows
 					// that say what happened without saying who it was. The
 					// row still has to render, so the absence is spelled out
 					// rather than left blank — a blank cell reads as a bug.
+					//
+					// This said "(deleted user)" until the eight copies of
+					// this lookup were consolidated, which is how the
+					// disagreement showed up: the History screen called a
+					// departed coach something the five task screens did not.
 					found = actor_names.emplace(revision.actor_id,
-					                            user.has_value() ? user->display_name : std::string{"(deleted user)"})
+					                            auth::display_name_for(m_users, revision.actor_id))
 					          .first;
 				}
 				add_cell(row, found->second, "revision-actor");

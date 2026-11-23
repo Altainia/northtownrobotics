@@ -584,3 +584,23 @@ TEST_CASE("the render context carries the media store's location and its writer"
 	CHECK(ctx.manifest.manifest_path() == fixture.media_root / "manifest.json");
 	CHECK(ctx.manifest.backups_dir() == fixture.media_root / "backups");
 }
+
+TEST_CASE("path_for and find_screen agree for every admin screen", "[admin_routes]")
+{
+	// The four editor_path helpers build their URLs from path_for now, instead
+	// of spelling "/admin/robots/" a second time beside the table that already
+	// declares it. That is only safe while the two directions agree, so this
+	// asserts the round trip rather than trusting it: a screen whose path_for
+	// answer does not resolve back through find_screen would send every Save
+	// on that editor to a URL the router turns into a 404.
+	for(const auto& info: admin::admin_screens)
+	{
+		const auto path = admin::path_for(info.id);
+		CHECK_FALSE(path.empty());
+		CHECK(path == info.path);
+
+		const auto* const resolved = admin::find_screen(path);
+		REQUIRE(resolved != nullptr);
+		CHECK(resolved->id == info.id);
+	}
+}

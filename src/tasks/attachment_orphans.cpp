@@ -1,6 +1,7 @@
 #include "tasks/attachment_orphans.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -177,9 +178,9 @@ namespace tasks
 		// Directory iteration order is unspecified, so both disk-derived lists
 		// are sorted: without this the screen would reorder itself between
 		// rebuilds, which reads as though something changed.
-		std::sort(report.files_without_rows.begin(), report.files_without_rows.end(),
+		std::ranges::sort(report.files_without_rows,
 		          [](const orphan_file& a, const orphan_file& b) { return a.stored_name < b.stored_name; });
-		std::sort(report.unrecognised_files.begin(), report.unrecognised_files.end());
+		std::ranges::sort(report.unrecognised_files);
 
 		// Nothing above deletes, renames, or writes anything. Read-only is the
 		// whole position of this module -- see attachment_orphans.hpp for why

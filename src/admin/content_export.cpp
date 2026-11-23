@@ -8,12 +8,13 @@
 #include <Wt/WDateTime.h>
 
 #include <algorithm>
+#include <ranges>
 #include <exception>
 #include <fstream>
-#include <sstream>
 #include <system_error>
 
 #include "admin/entity_snapshot.hpp"
+#include "text.hpp"
 
 namespace
 {
@@ -107,18 +108,19 @@ namespace
 			return 0;
 		}
 
-		std::ifstream in{path, std::ios::binary};
-		if(!in)
+		// The one caller that genuinely cares which failure it got: a file it
+		// cannot open is 0, distinct from a file whose JSON does not hold the
+		// key. text::read_file returns nullopt for the first.
+		const auto contents = text::read_file(path);
+		if(!contents)
 		{
 			return 0;
 		}
-		std::stringstream buffer;
-		buffer << in.rdbuf();
 
 		try
 		{
 			Wt::Json::Object root;
-			Wt::Json::parse(buffer.str(), root);
+			Wt::Json::parse(*contents, root);
 			if(!root.contains(key))
 			{
 				return 0;
@@ -189,7 +191,7 @@ namespace admin
 		// silently, because a page that is not on the public site is a page
 		// nobody notices is gone.
 		auto pages = db.load_pages(false);
-		std::sort(pages.begin(), pages.end(),
+		std::ranges::sort(pages,
 		          [](const page_entry& a, const page_entry& b)
 		          {
 			          // Slug breaks the tie, and it has to: nav_order is not
@@ -222,7 +224,7 @@ namespace admin
 			// sort below; the robots and events sorts differ from their
 			// queries and are pinned by
 			// `the exported order is the exporter's, not the query's`.
-			std::stable_sort(snapshot.sections.begin(), snapshot.sections.end(),
+			std::ranges::stable_sort(snapshot.sections,
 			                 [](const section_entry& a, const section_entry& b)
 			                 {
 				                 return a.ordinal < b.ordinal;
@@ -248,7 +250,7 @@ namespace admin
 
 		// ── Robots ───────────────────────────────────────────────────────────
 		auto robots = db.load_robots();
-		std::sort(robots.begin(), robots.end(),
+		std::ranges::sort(robots,
 		          [](const robot_entry& a, const robot_entry& b)
 		          {
 			          // Newest year first, matching load_robots() and the
@@ -282,7 +284,7 @@ namespace admin
 		// tie, so it is not reachable today — which is exactly why it would
 		// have been found the hard way. See the note on the sections sort above
 		// for why the line stays at all.
-		std::stable_sort(sponsors.begin(), sponsors.end(),
+		std::ranges::stable_sort(sponsors,
 		          [](const sponsor_entry& a, const sponsor_entry& b)
 		          {
 			          // Tier, then position within it, then name. sort_order
@@ -311,7 +313,7 @@ namespace admin
 
 		// ── Events ───────────────────────────────────────────────────────────
 		auto events = db.load_events_all();
-		std::sort(events.begin(), events.end(),
+		std::ranges::sort(events,
 		          [](const event_entry& a, const event_entry& b)
 		          {
 			          const auto a_key = time_key(a.starts_at);

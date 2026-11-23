@@ -4,7 +4,11 @@ project(northtown CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Wt REQUIRED)
+# 4.15 is a floor, not a preference: form_field.cpp's password show/hide
+# toggle calls WPasswordEdit::setTextVisible(), new in 4.15. Stating it here
+# turns an older Wt into one clear configure-time message rather than a
+# compile error inside a widget. The Dockerfile's WT_VERSION matches.
+find_package(Wt 4.15 REQUIRED)
 find_package(PkgConfig REQUIRED)
 # Random token generation (RAND_bytes) and token hashing (EVP_sha256) for
 # src/auth. Password hashing is Wt::Auth::BCryptHashFunction, not this.

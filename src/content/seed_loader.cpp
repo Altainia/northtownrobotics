@@ -6,12 +6,11 @@
 #include <Wt/Json/Value.h>
 #include <Wt/WDateTime.h>
 
-#include <fstream>
 #include <optional>
 #include <set>
-#include <sstream>
 
 #include "paths.hpp"
+#include "text.hpp"
 
 namespace
 {
@@ -56,11 +55,10 @@ namespace
 			return std::nullopt;
 		}
 
-		std::string       text;
-		std::ifstream     in{path};
-		std::stringstream buffer;
-		buffer << in.rdbuf();
-		text = buffer.str();
+		// The caller has already checked the file exists, so value_or("") only
+		// covers a file that vanished between the two — which the JSON parse
+		// below then reports.
+		const auto text = text::read_file(path).value_or(std::string{});
 
 		Wt::Json::Object root;
 		try

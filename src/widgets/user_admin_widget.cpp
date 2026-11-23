@@ -3,11 +3,14 @@
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 
+#include <format>
 #include <string>
 
 #include "form_field.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
+
+#include "widgets/ui_text.hpp"
 
 user_admin_widget::user_admin_widget(auth::user_db& users, auth::session_data& session,
                                      const std::string& site_url):
@@ -23,21 +26,20 @@ user_admin_widget::user_admin_widget(auth::user_db& users, auth::session_data& s
 	// for why h3 would skip a level.
 	heading->setHtmlTagName("h2");
 
-	m_summary = add_error_summary(this, "user-admin-summary");
+	// No live region: this panel has only failures to report, and
+	// announce() is never called on it.
+	m_status.attach(this, "user-admin-summary", /*with_live_region=*/false);
 	m_body    = addNew<Wt::WContainerWidget>();
 	build();
 }
 
 void user_admin_widget::report(const std::string& message)
 {
-	// Format before text: setText() sanitises as XHTML while the format is
-	// still the default, and these messages can carry a person-typed
-	// username (e.g. "Deleted the account 'alice'.") — the same ordering
-	// hazard already recorded against the display name in Task 11.
-	m_summary->setTextFormat(Wt::TextFormat::Plain);
-	m_summary->setText(Wt::WString::fromUTF8(message));
-	m_summary->show();
-	m_summary->setFocus();
+	// status_region sets format before text, which matters here: these
+	// messages can carry a person-typed username (e.g. "Deleted the account
+	// 'alice'.") and setText() sanitises against whatever format is current
+	// at that instant.
+	m_status.report(message);
 }
 
 void user_admin_widget::build()
@@ -141,12 +143,11 @@ void user_admin_widget::build_create_form(Wt::WContainerWidget* parent)
 		link->setId("claim-link");
 		link->setInline(false);
 		link->setStyleClass("claim-link");
-		link->setTextFormat(Wt::TextFormat::Plain);
 		// Wording is deliberately neutral about which act produced the link:
 		// creation and re-issue both land here, and report() above already
 		// says which one happened and for whom.
-		link->setText(Wt::WString::fromUTF8(
-		  "Give this link to the member — it works once and expires in 7 days: " + claim_url));
+		ui::set_plain_text(
+		  link, "Give this link to the member — it works once and expires in 7 days: " + claim_url);
 		// Announced, because it appears without a page change and is the one
 		// piece of text on this panel that cannot be recovered if missed.
 		link->setAttributeValue("role", "status");
@@ -237,8 +238,7 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		auto* const name = row->addNew<Wt::WText>();
 		name->setStyleClass("user-row-name");
 		// Plain: a display name is text a person typed.
-		name->setTextFormat(Wt::TextFormat::Plain);
-		name->setText(Wt::WString::fromUTF8(user.username + " — " + user.display_name));
+		ui::set_plain_text(name, user.username + " — " + user.display_name);
 
 		auto* const role_text = row->addNew<Wt::WText>();
 		role_text->setStyleClass("user-row-role");

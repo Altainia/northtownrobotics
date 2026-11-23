@@ -9,6 +9,7 @@
 #include <Wt/WString.h>
 
 #include <algorithm>
+#include <ranges>
 
 namespace
 {
@@ -266,7 +267,7 @@ namespace admin
 
 		// A revert writes these straight back, so a snapshot that lost the
 		// ordering would silently reorder a page on restore.
-		std::sort(snap.sections.begin(), snap.sections.end(),
+		std::ranges::sort(snap.sections,
 		          [](const section_entry& a, const section_entry& b)
 		          {
 			          return a.ordinal < b.ordinal;

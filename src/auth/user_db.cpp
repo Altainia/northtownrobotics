@@ -8,7 +8,6 @@
 #include <openssl/rand.h>
 
 #include <array>
-#include <cctype>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -17,7 +16,9 @@
 #include "auth/verification_token.hpp"
 #include "auth_event.hpp"
 #include "claim_token.hpp"
+#include "db/immediate_transaction.hpp"
 #include "db/migrator.hpp"
+#include "db/open.hpp"
 #include "password_rules.hpp"
 #include "session_token.hpp"
 #include "user.hpp"
@@ -114,34 +115,37 @@ namespace auth
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
-		m_dbo.setConnection(std::move(conn));
-		m_dbo.mapClass<user_record>("auth_user");
-		m_dbo.mapClass<session_token_record>("auth_session_token");
-		m_dbo.mapClass<claim_token_record>("auth_claim_token");
-		m_dbo.mapClass<auth_event_record>("auth_event");
-		// Mapped here, in the same commit as the migration that creates it
-		// on an upgraded database — the same shape src/tasks/task_db.cpp
+
+		// open_domain, not setConnection/mapClass/run by hand: it is what
+		// keeps createTables() from running ahead of the migrator and
+		// stranding this domain at version 0 — see db/open.hpp.
+		//
+		// part_b_migrations() is the auth domain's first real migration:
+		// every auth database in existence up to now got its schema from
+		// createTables() alone. The upgrade path is the one that matters —
+		// northtown.db holds every account, the whole task board and every
+		// contact submission, and CLAUDE.md forbids deleting it to re-seed.
+		db::open_domain(
+		  m_dbo, std::move(conn), "auth",
+		  [](Wt::Dbo::Session& session) {
+			  session.mapClass<user_record>("auth_user");
+			  session.mapClass<session_token_record>("auth_session_token");
+			  session.mapClass<claim_token_record>("auth_claim_token");
+			  session.mapClass<auth_event_record>("auth_event");
+			  // Mapped here, in the same commit as the migration that creates
+			  // it on an upgraded database — the same shape src/tasks/task_db.cpp
 		// uses for its own Part B classes. Without this, a brand-new
 		// database (whose schema comes from createTables(), which only
 		// builds tables for MAPPED classes — db::migrator::run's
 		// brand-new-database path calls createTables() and skips every
 		// delta migration entirely) would come up missing
 		// auth_verification_token, while every UPGRADED database gets it
-		// from the migration's generated SQL. Mapping the same struct here
-		// that the migration generates its DDL from keeps the two shapes
-		// identical.
-		m_dbo.mapClass<verification_token_record>("auth_verification_token");
-
-		// db::migrator::run calls createTables() itself on a brand-new database
-		// and stamps the baseline. Calling createTables() here first would hide
-		// that, leaving the domain permanently at version 0 — see contact_db.
-		//
-		// part_b_migrations() is the auth domain's first real migration: every
-		// auth database in existence up to now got its schema from
-		// createTables() alone. The upgrade path is the one that matters —
-		// northtown.db holds every account, the whole task board and every
-		// contact submission, and CLAUDE.md forbids deleting it to re-seed.
-		db::migrator::run(m_dbo, "auth", part_b_migrations());
+			  // from the migration's generated SQL. Mapping the same struct
+			  // here that the migration generates its DDL from keeps the two
+			  // shapes identical.
+			  session.mapClass<verification_token_record>("auth_verification_token");
+		  },
+		  part_b_migrations());
 
 		// create_user's check-then-insert is not atomic: northtown_app will hold
 		// one user_db per session (Task 9), so two concurrent creations of the
@@ -166,6 +170,11 @@ namespace auth
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
+		// NOT db::open_domain, and the difference is deliberate: this
+		// overload never migrates. It maps the two tables a session lookup
+		// reads and nothing else, on a database the full constructor has
+		// already brought up to date. Running migrations from here would
+		// have a read-only helper deciding the auth schema's version.
 		m_dbo.setConnection(std::move(conn));
 		m_dbo.mapClass<user_record>("auth_user");
 		m_dbo.mapClass<session_token_record>("auth_session_token");
@@ -649,7 +658,7 @@ namespace auth
 		// The lookup is exact, matching authenticate()'s own `where("username = ?")`.
 		// Normalising here would let somebody request a reset for an account by
 		// approximating its name.
-		const auto user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
+		const auto                        user = m_dbo.find<user_record>().where("username = ?").bind(username).resultValue();
 		if(!user)
 		{
 			return std::nullopt;
@@ -758,7 +767,7 @@ namespace auth
 			return email_error::not_permitted;
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto                 user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return email_error::not_found;
@@ -795,7 +804,7 @@ namespace auth
 			return email_error::not_permitted;
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto                 user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return email_error::not_found;
@@ -856,7 +865,7 @@ namespace auth
 			return std::unexpected{email_error::not_permitted};
 		}
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto                 user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return std::unexpected{email_error::not_found};
@@ -1222,13 +1231,13 @@ namespace auth
 		// that window — see the comment on db::immediate_sqlite3. If a caller
 		// already holds a transaction we cannot take the write lock first,
 		// so we do not act at all — see admin_error::nested_transaction.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return admin_error::nested_transaction;
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto                 user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return admin_error::not_found;
@@ -1296,7 +1305,7 @@ namespace auth
 		user.modify()->role_name = std::string{to_string(new_role)};
 		record_event_locked(actor_id, user_id, "role_changed");
 
-		t.commit();
+		guard->commit();
 		return admin_error::none;
 	}
 
@@ -1319,13 +1328,13 @@ namespace auth
 		// See change_role(): the last-manager guard below needs the write
 		// lock taken before its read, not after — and refuses rather than
 		// proceeding when a caller's transaction makes that impossible.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return admin_error::nested_transaction;
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
-		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		auto                 user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 		if(!user)
 		{
 			return admin_error::not_found;
@@ -1379,7 +1388,7 @@ namespace auth
 		// done; it deliberately keeps nothing about who it was done to.
 		record_event_locked(actor_id, user_id, "deleted");
 
-		t.commit();
+		guard->commit();
 		return admin_error::none;
 	}
 
@@ -1417,5 +1426,11 @@ namespace auth
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		return static_cast<std::size_t>(m_dbo.find<verification_token_record>().resultList().size());
+	}
+
+	std::string display_name_for(user_db& users, long long user_id)
+	{
+		const auto user = users.find_user_by_id(user_id);
+		return user.has_value() ? user->display_name : std::string{removed_member_name};
 	}
 } // namespace auth

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -27,8 +28,7 @@ namespace nav
 				visible.push_back(p);
 			}
 		}
-		std::sort(visible.begin(),
-		          visible.end(),
+		std::ranges::sort(visible,
 		          [](const page_entry& a, const page_entry& b) { return a.nav_order < b.nav_order; });
 
 		std::vector<nav_item> out;

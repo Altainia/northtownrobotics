@@ -1,10 +1,11 @@
 #include "upload_guard.hpp"
 
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+
+#include "text.hpp"
 
 namespace media
 {
@@ -41,30 +42,20 @@ namespace media
 
 	std::optional<std::string> filename_for(const std::string& asset_key, image_kind kind)
 	{
-		// Deliberately not paths::slugify: this must not grow a dependency on a
-		// header about URL paths, and the rule here is narrower — every run of
-		// anything that is not a letter or a digit becomes one hyphen, and the
-		// result is trimmed. That is enough to make traversal, separators and
-		// leading dots unrepresentable.
-		std::string out;
-		out.reserve(asset_key.size());
-		bool pending_hyphen = false;
-		for(const unsigned char c: asset_key)
-		{
-			if(std::isalnum(c) != 0)
-			{
-				if(pending_hyphen && !out.empty())
-				{
-					out.push_back('-');
-				}
-				pending_hyphen = false;
-				out.push_back(static_cast<char>(std::tolower(c)));
-			}
-			else
-			{
-				pending_hyphen = true;
-			}
-		}
+		// text::slugify, which paths::slugify also forwards to. This used to be
+		// its own copy of the same loop, under a comment reading "deliberately
+		// not paths::slugify … the rule here is narrower". The dependency
+		// objection was fair — this module is about image bytes and should not
+		// include a header about URL paths — but "narrower" was not true: the
+		// two loops were character-for-character identical, and the comment
+		// asserting they differed is what would have stopped anyone noticing
+		// when one of them changed. text.hpp is the shared home that answers the
+		// objection without the duplication.
+		//
+		// Every run of anything that is not a letter or a digit becomes one
+		// hyphen, and the result is trimmed. That is enough to make traversal,
+		// separators and leading dots unrepresentable.
+		const auto out = text::slugify(asset_key);
 
 		// An asset key that is empty or entirely punctuation slugifies to an
 		// empty stem. Returning it anyway would produce a bare extension like

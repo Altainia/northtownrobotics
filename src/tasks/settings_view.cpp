@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "tasks/permissions.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace tasks
 {
@@ -73,8 +74,7 @@ namespace tasks
 	{
 		setStyleClass("tasks-settings");
 
-		m_summary = add_error_summary(this, "tasks-settings-summary");
-		m_live    = add_live_region(this);
+		m_status.attach(this, "tasks-settings-summary");
 
 		const auto current = m_db.settings();
 
@@ -100,8 +100,7 @@ namespace tasks
 		legend->setHtmlTagName("legend");
 		// Plain before setText: this branch has shipped the reverse order
 		// five times.
-		legend->setTextFormat(Wt::TextFormat::Plain);
-		legend->setText("What members may do");
+		ui::set_plain_text(legend, "What members may do");
 
 		for(const auto& spec: toggle_specs)
 		{
@@ -121,8 +120,7 @@ namespace tasks
 			auto* const box = row->addWidget(std::move(checkbox));
 
 			auto* const label = row->addNew<Wt::WLabel>();
-			label->setTextFormat(Wt::TextFormat::Plain);
-			label->setText(std::string{spec.label});
+			ui::set_plain_text(label, std::string{spec.label});
 			label->setBuddy(box);
 		}
 	}
@@ -132,11 +130,7 @@ namespace tasks
 		auto* const section = parent->addNew<Wt::WContainerWidget>();
 		section->setStyleClass("tasks-settings-types");
 
-		auto* const heading = section->addNew<Wt::WText>();
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-		heading->setTextFormat(Wt::TextFormat::Plain);
-		heading->setText("Task types");
+		ui::add_heading(section, "h2", "Task types");
 
 		m_type_list = section->addNew<Wt::WContainerWidget>();
 		m_type_list->setHtmlTagName("ul");
@@ -180,8 +174,7 @@ namespace tasks
 
 			auto* const name = item->addNew<Wt::WText>();
 			// Plain before setText: a type name is person-typed.
-			name->setTextFormat(Wt::TextFormat::Plain);
-			name->setText(Wt::WString::fromUTF8(type.name));
+			ui::set_plain_text(name, type.name);
 
 			auto* const remove = item->addNew<Wt::WPushButton>("Delete");
 			remove->setStyleClass("button button-danger");
@@ -198,87 +191,55 @@ namespace tasks
 	{
 		m_audit->clear();
 
-		auto* const heading = m_audit->addNew<Wt::WText>();
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-		heading->setTextFormat(Wt::TextFormat::Plain);
-		heading->setText("Change log");
+		ui::add_heading(m_audit, "h2", "Change log");
 
 		auto events = m_db.settings_events(); // oldest first
 		if(events.empty())
 		{
-			auto* const empty = m_audit->addNew<Wt::WText>();
-			empty->setInline(false);
-			empty->setTextFormat(Wt::TextFormat::Plain);
-			empty->setText("No changes yet.");
+			ui::add_paragraph(m_audit, "No changes yet.");
 			return;
 		}
 
-		auto* const table = m_audit->addNew<Wt::WContainerWidget>();
-		table->setHtmlTagName("table");
-
-		auto* const head     = table->addNew<Wt::WContainerWidget>();
-		head->setHtmlTagName("thead");
-		auto* const head_row = head->addNew<Wt::WContainerWidget>();
-		head_row->setHtmlTagName("tr");
-		for(const std::string_view column: {"When", "Who", "Setting", "From", "To"})
-		{
-			auto* const th = head_row->addNew<Wt::WText>();
-			th->setHtmlTagName("th");
-			th->setAttributeValue("scope", "col");
-			th->setTextFormat(Wt::TextFormat::Plain);
-			th->setText(std::string{column});
-		}
-
-		auto* const body = table->addNew<Wt::WContainerWidget>();
-		body->setHtmlTagName("tbody");
-
-		const auto add_cell = [](Wt::WContainerWidget* row, const std::string& text) {
-			auto* const cell = row->addNew<Wt::WText>();
-			cell->setHtmlTagName("td");
-			// Plain before setText, always: every one of these values can
-			// carry person-typed text (the actor's display name) or, for
-			// old_value/new_value, at least text this widget did not itself
-			// construct as markup.
-			cell->setTextFormat(Wt::TextFormat::Plain);
-			cell->setText(Wt::WString::fromUTF8(text));
-		};
+		// Through ui::add_table, which is what supplies the <caption> this
+		// table shipped without: built by hand, it was announced to a screen
+		// reader as "table with five columns" and nothing else. Every value
+		// below can carry person-typed text (the actor's display name) or, for
+		// old_value/new_value, at least text this widget did not itself
+		// construct as markup — ui::add_cell sets Plain before text for all of
+		// them.
+		auto* const body = ui::add_table(m_audit,
+		                                 "Every change to these settings, newest first",
+		                                 {"When", "Who", "Setting", "From", "To"},
+		                                 /*style=*/{});
 
 		// Newest first: settings_events() returns oldest first, and a
 		// change log a coach opens is a question about what happened most
 		// recently.
 		for(auto it = events.rbegin(); it != events.rend(); ++it)
 		{
-			auto* const row = body->addNew<Wt::WContainerWidget>();
-			row->setHtmlTagName("tr");
+			auto* const row = ui::add_row(body);
 
-			add_cell(row, it->occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
-			add_cell(row, actor_display_name(it->actor_id));
+			ui::add_cell(row, it->occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
+			ui::add_cell(row, actor_display_name(it->actor_id));
 			// The raw field name, not a friendly label: this is the same
 			// ids-not-names discipline the rest of this sub-project applies
 			// to actors, extended to the setting itself so this table stays
 			// unambiguous against task_db::settings_event_entry::field_name.
-			add_cell(row, it->field_name);
-			add_cell(row, it->old_value);
-			add_cell(row, it->new_value);
+			ui::add_cell(row, it->field_name);
+			ui::add_cell(row, it->old_value);
+			ui::add_cell(row, it->new_value);
 		}
 	}
 
 	std::string settings_view::actor_display_name(long long actor_id) const
 	{
-		if(m_resolve_actor)
-		{
-			if(const auto name = m_resolve_actor(actor_id); name.has_value())
-			{
-				return *name;
-			}
-		}
-		// No lookup was given, or the lookup found nothing for this id —
-		// either way, never a stored name. Matches task_settings_event's
-		// own contract: it keeps actor_id only, exactly as auth_event and
-		// revision_record do, so a removed account leaves a legible history
-		// without leaving a person's name in the database.
-		return "a removed member";
+		// No lookup given, or the lookup found nothing for this id — either
+		// way, never a stored name, and the same words every other screen
+		// uses for that. Matches task_settings_event's own contract: it keeps
+		// actor_id only, exactly as auth_event and revision_record do, so a
+		// removed account leaves a legible history without leaving a person's
+		// name in the database.
+		return auth::display_name_or_removed(m_resolve_actor ? m_resolve_actor(actor_id) : std::nullopt);
 	}
 
 	bool settings_view::toggle_checked(const std::string& field_name)
@@ -307,7 +268,7 @@ namespace tasks
 
 	void settings_view::save()
 	{
-		m_summary->hide();
+		m_status.clear();
 
 		// Re-derive authority at WRITE time, from the capabilities this
 		// widget was built with and the database's CURRENT settings — never
@@ -315,9 +276,7 @@ namespace tasks
 		// coach revoked manage_tasks must not save under the old rules.
 		if(!permissions_for(m_viewer_capabilities, m_db.settings()).manage_settings)
 		{
-			m_summary->setText("You are no longer permitted to change task settings.");
-			m_summary->show();
-			m_summary->setFocus();
+			m_status.report("You are no longer permitted to change task settings.");
 			return;
 		}
 
@@ -331,9 +290,7 @@ namespace tasks
 		const auto result = m_db.update_settings(next, m_actor_id);
 		if(!result)
 		{
-			m_summary->setText("Settings could not be saved.");
-			m_summary->show();
-			m_summary->setFocus();
+			m_status.report("Settings could not be saved.");
 			return;
 		}
 
@@ -342,7 +299,7 @@ namespace tasks
 		// Announce through the live region and leave focus on Save — not on
 		// the summary, which stays hidden on a success: there is nothing
 		// here for a screen-reader user to be sent to read.
-		m_live->setText(*result == 0 ? "Nothing changed." : "Settings saved.");
+		m_status.announce(*result == 0 ? "Nothing changed." : "Settings saved.");
 		m_save->setFocus();
 	}
 
@@ -350,13 +307,11 @@ namespace tasks
 	{
 		clear_field_error(m_type_name_field);
 		clear_field_error(m_type_color_field);
-		m_summary->hide();
+		m_status.clear();
 
 		if(!permissions_for(m_viewer_capabilities, m_db.settings()).manage_settings)
 		{
-			m_summary->setText("You are no longer permitted to manage task types.");
-			m_summary->show();
-			m_summary->setFocus();
+			m_status.report("You are no longer permitted to manage task types.");
 			return;
 		}
 
@@ -375,39 +330,33 @@ namespace tasks
 			{
 				set_field_error(m_type_name_field, message);
 			}
-			m_summary->setText("This type could not be added. Check the fields marked below.");
-			m_summary->show();
-			m_summary->setFocus();
+			m_status.report("This type could not be added. Check the fields marked below.");
 			return;
 		}
 
 		m_type_name_field.control->setValueText("");
 		m_type_color_field.control->setValueText("");
-		m_live->setText("Type added.");
+		m_status.announce("Type added.");
 		rebuild_type_list();
 	}
 
 	void settings_view::perform_delete_type(long long type_id)
 	{
-		m_summary->hide();
+		m_status.clear();
 
 		if(!permissions_for(m_viewer_capabilities, m_db.settings()).manage_settings)
 		{
-			m_summary->setText("You are no longer permitted to manage task types.");
-			m_summary->show();
-			m_summary->setFocus();
+			m_status.report("You are no longer permitted to manage task types.");
 			return;
 		}
 
 		if(!m_db.delete_type(type_id))
 		{
-			m_summary->setText("This type could not be deleted.");
-			m_summary->show();
-			m_summary->setFocus();
+			m_status.report("This type could not be deleted.");
 			return;
 		}
 
-		m_live->setText("Type deleted.");
+		m_status.announce("Type deleted.");
 		rebuild_type_list();
 	}
 } // namespace tasks

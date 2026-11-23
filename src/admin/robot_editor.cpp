@@ -15,9 +15,9 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
-#include "admin/revocation.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
+#include "admin/revocation.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
 
@@ -30,7 +30,7 @@ namespace admin
 		// cannot also be the address of the screen that repairs it.
 		std::string editor_path(long long id)
 		{
-			return "/admin/robots/" + std::to_string(id);
+			return std::format("{}/{}", path_for(screen::robots), id);
 		}
 
 		// ── The robots list ───────────────────────────────────────────────────
@@ -43,14 +43,12 @@ namespace admin
 		private:
 			void build();
 			void create_robot();
-			void report(const std::string& message);
 
 			// A reference to the store, never to the render_context: that struct
 			// is built on the stack by the page controller and lives only for the
 			// duration of the render, while these handlers fire long after it has
 			// gone. Same reasoning as page_editor.cpp.
 			content_db&           m_content;
-			Wt::WText*            m_summary{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 		};
 
@@ -60,16 +58,9 @@ namespace admin
 			// Outside m_body on purpose: build() clears m_body, and a message
 			// about what just happened must survive the rebuild that happened
 			// because of it.
-			m_summary = add_error_summary(body(), "robot-list-summary");
+			attach_status("robot-list-summary", /*with_live_region=*/false);
 			m_body    = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void robot_list_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
 		}
 
 		void robot_list_screen::create_robot()
@@ -151,8 +142,7 @@ namespace admin
 				auto* const link =
 				  name_cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, editor_path(robot.id)});
 				// Format before text: a robot name is person-typed.
-				link->setTextFormat(Wt::TextFormat::Plain);
-				link->setText(Wt::WString::fromUTF8(robot.name));
+				set_plain_text(link, robot.name);
 				// Every row's link would otherwise be named by the robot alone,
 				// which says nothing about what following it does. The visible
 				// text stays inside the accessible name, as WCAG 2.5.3 requires.
@@ -175,8 +165,6 @@ namespace admin
 			void build();
 			void save();
 			void remove_robot();
-			void report(const std::string& message);
-			void announce(const std::string& message);
 
 			content_db&           m_content;
 			revision_db&          m_revisions;
@@ -191,8 +179,6 @@ namespace admin
 			long long m_robot_id{0};
 
 			Wt::WText*            m_title_text{nullptr};
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_body{nullptr};
 
 			form_field m_year;
@@ -223,24 +209,10 @@ namespace admin
 
 			// Both live outside m_body, which build() clears: a message about what
 			// just happened must survive the rebuild it triggered.
-			m_summary = add_error_summary(body(), "robot-editor-summary");
-			m_live    = add_live_region(body());
+			attach_status("robot-editor-summary");
 
 			m_body = body()->addNew<Wt::WContainerWidget>();
 			build();
-		}
-
-		void robot_editor_screen::report(const std::string& message)
-		{
-			set_plain_text(m_summary, message);
-			m_summary->show();
-			m_summary->setFocus();
-		}
-
-		void robot_editor_screen::announce(const std::string& message)
-		{
-			m_summary->hide();
-			set_plain_text(m_live, message);
 		}
 
 		void robot_editor_screen::build()
@@ -483,38 +455,14 @@ namespace admin
 
 		// Lowercase field names, and the same words the editor's labels use, so a
 		// history row reads as a sentence about the form someone filled in.
-		if(before.name != after.name)
-		{
-			changed.emplace_back("name");
-		}
-		if(before.slug != after.slug)
-		{
-			changed.emplace_back("slug");
-		}
-		if(before.year != after.year)
-		{
-			changed.emplace_back("year");
-		}
-		if(before.season != after.season)
-		{
-			changed.emplace_back("season");
-		}
-		if(before.description != after.description)
-		{
-			changed.emplace_back("description");
-		}
-		if(before.specs != after.specs)
-		{
-			changed.emplace_back("specifications");
-		}
-		if(before.awards != after.awards)
-		{
-			changed.emplace_back("awards");
-		}
-		if(before.hero_asset_key != after.hero_asset_key)
-		{
-			changed.emplace_back("hero image");
-		}
+		note_if_changed(changed, before.name, after.name, "name");
+		note_if_changed(changed, before.slug, after.slug, "slug");
+		note_if_changed(changed, before.year, after.year, "year");
+		note_if_changed(changed, before.season, after.season, "season");
+		note_if_changed(changed, before.description, after.description, "description");
+		note_if_changed(changed, before.specs, after.specs, "specifications");
+		note_if_changed(changed, before.awards, after.awards, "awards");
+		note_if_changed(changed, before.hero_asset_key, after.hero_asset_key, "hero image");
 
 		return describe_changes(changed);
 	}

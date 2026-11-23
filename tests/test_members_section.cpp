@@ -6,6 +6,7 @@
 #include <Wt/WEvent.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
+#include <Wt/WPasswordEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 #include <Wt/WWidget.h>
@@ -42,6 +43,24 @@ namespace
 		std::stringstream out;
 		widget.htmlText(out);
 		return out.str();
+	}
+
+	// The rendered <input> carrying `id`, whatever order Wt writes its
+	// attributes in (it pretty-prints, so the element spans several lines).
+	std::string input_element(const std::string& html, const std::string& id)
+	{
+		const auto at = html.find("id=\"" + id + "\"");
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open  = html.rfind("<input", at);
+		const auto close = html.find('>', at);
+		if(open == std::string::npos || close == std::string::npos)
+		{
+			return {};
+		}
+		return html.substr(open, close - open + 1);
 	}
 
 	Wt::WWidget* find_by_id(Wt::WWidget* widget, const std::string& id)
@@ -375,9 +394,20 @@ TEST_CASE("the password field is a password input, not a text input")
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
-	auto* const password = dynamic_cast<Wt::WLineEdit*>(find_by_id(widget.get(), "signin-password"));
+	// WPasswordEdit, not WLineEdit::setEchoMode: Wt 4.13 deprecates the
+	// latter, and the Docker build prints that warning for every call site.
+	auto* const password = dynamic_cast<Wt::WPasswordEdit*>(find_by_id(widget.get(), "signin-password"));
 	REQUIRE(password != nullptr);
-	CHECK(password->echoMode() == Wt::EchoMode::Password);
+	const auto input = input_element(render(*widget), "signin-password");
+	REQUIRE_FALSE(input.empty());
+	CHECK(input.find(R"(type="password")") != std::string::npos);
+	CHECK(input.find(R"(required="required")") != std::string::npos);
+	// No Wt validator tooltip: required-ness is reported by this project's
+	// own error element, not by a second, competing message from Wt. Wt
+	// leaves an empty title="" behind, which says nothing to anyone.
+	INFO(input);
+	const auto title = input.find(R"(title=")");
+	CHECK((title == std::string::npos || input.compare(title, 8, R"(title="")") == 0));
 	CHECK(password->attributeValue("autocomplete").toUTF8() == "current-password");
 }
 

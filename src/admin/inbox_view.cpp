@@ -13,6 +13,7 @@
 #include "admin/revocation.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace admin
 {
@@ -89,11 +90,10 @@ namespace admin
 				action->setHtmlTagName("td");
 				auto* const open =
 				  action->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, detail_path(submission.id)});
-				open->setTextFormat(Wt::TextFormat::Plain);
-				// The subject in the link text, not just "Read": a screen reader
+				// The sender in the link text, not just "Read": a screen reader
 				// reading the links out of this table gets fifteen identical
 				// ones otherwise.
-				open->setText(Wt::WString::fromUTF8("Read the message from " + submission.name));
+				ui::set_plain_text(open, "Read the message from " + submission.name);
 			}
 		}
 
@@ -117,8 +117,6 @@ namespace admin
 			auth::session_data&      m_session;
 			contact_submission_entry m_entry;
 
-			Wt::WText*            m_summary{nullptr};
-			Wt::WText*            m_live{nullptr};
 			Wt::WContainerWidget* m_host{nullptr};
 		};
 
@@ -130,8 +128,7 @@ namespace admin
 		  m_session{ctx.session},
 		  m_entry{std::move(entry)}
 		{
-			m_summary = add_error_summary(body(), "inbox-summary");
-			m_live    = add_live_region(body());
+			attach_status("inbox-summary");
 			m_host    = body()->addNew<Wt::WContainerWidget>();
 			build();
 		}
@@ -142,20 +139,15 @@ namespace admin
 
 			auto* const back =
 			  m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/inbox"});
-			back->setTextFormat(Wt::TextFormat::Plain);
-			back->setText("Back to all submissions");
+			set_plain_text(back, "Back to all submissions");
 
 			add_heading(m_host, "h2", m_entry.subject);
 
 			auto* const facts = add_table(m_host, "Who sent this and when", {"Field", "Value"});
 			const auto  add_fact = [facts](const std::string& label, const std::string& value, const std::string& id)
 			{
-				auto* const row = facts->addNew<Wt::WContainerWidget>();
-				row->setHtmlTagName("tr");
-				auto* const header = row->addNew<Wt::WContainerWidget>();
-				header->setHtmlTagName("th");
-				header->setAttributeValue("scope", "row");
-				set_plain_text(header->addNew<Wt::WText>(), label);
+				auto* const row = add_row(facts);
+				add_row_header(row, label);
 				add_cell(row, value)->setId(id);
 			};
 
@@ -213,14 +205,11 @@ namespace admin
 		{
 			if(!m_store.set_handled(m_entry.id, handled))
 			{
-				set_plain_text(m_summary, "This message is no longer in the inbox — someone else deleted it.");
-				m_summary->show();
-				m_summary->setFocus();
+				report("This message is no longer in the inbox — someone else deleted it.");
 				return;
 			}
 			m_entry.handled = handled;
-			m_summary->hide();
-			set_plain_text(m_live, handled ? "Marked as handled." : "Marked as needing a reply.");
+			announce(handled ? "Marked as handled." : "Marked as needing a reply.");
 			build();
 		}
 
@@ -235,30 +224,24 @@ namespace admin
 			if(const auto refusal = content_delete_refusal(m_users, m_session, m_on_signed_out); !refusal.empty())
 			{
 				build();
-				set_plain_text(m_summary, refusal);
-				m_summary->show();
-				m_summary->setFocus();
+				report(refusal);
 				return;
 			}
 
 			if(!m_store.remove_submission(m_entry.id))
 			{
-				set_plain_text(m_summary, "This message is no longer in the inbox — someone else deleted it.");
-				m_summary->show();
-				m_summary->setFocus();
+				report("This message is no longer in the inbox — someone else deleted it.");
 				return;
 			}
 
 			m_host->clear();
-			m_summary->hide();
-			set_plain_text(m_live, "The message was deleted. It cannot be recovered.");
+			announce("The message was deleted. It cannot be recovered.");
 			// Nothing left to act on, so the screen says so and offers the way
 			// back rather than leaving an empty frame that looks broken.
 			add_paragraph(m_host, "This message has been deleted permanently.")->setId("inbox-deleted");
 			auto* const back =
 			  m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/inbox"});
-			back->setTextFormat(Wt::TextFormat::Plain);
-			back->setText("Back to all submissions");
+			set_plain_text(back, "Back to all submissions");
 		}
 	} // namespace
 

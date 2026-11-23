@@ -9,10 +9,13 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 
 #include "widgets/form_field.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace tasks
 {
@@ -172,22 +175,20 @@ namespace tasks
 	                              const std::vector<task_entry>&              all,
 	                              const std::map<long long, task_type_entry>& types)
 	{
-		std::vector<task_entry> mine;
-		std::copy_if(all.begin(), all.end(), std::back_inserter(mine),
-		             [column](const task_entry& t) { return t.task_status == column; });
+		// ranges::to rather than copy_if into a back_inserter: `all` is a plain
+		// vector, not a Wt::Dbo collection, so the range algorithms apply here.
+		// (They do not on a query result — see db/collect.hpp for why.)
+		const auto mine = all | std::views::filter([column](const task_entry& t) { return t.task_status == column; })
+		                | std::ranges::to<std::vector>();
 
 		auto* const section = m_columns->addNew<Wt::WContainerWidget>();
 		section->setHtmlTagName("section");
 		section->setStyleClass("board-column");
 
-		auto* const heading = section->addNew<Wt::WText>();
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-		heading->setTextFormat(Wt::TextFormat::Plain);
 		// The count is in the heading, not a separate badge: a screen-reader
 		// user navigating by heading learns how much is in the column without
 		// entering it.
-		heading->setText(std::string{status_label(column)} + " (" + std::to_string(mine.size()) + ")");
+		ui::add_heading(section, "h2", std::format("{} ({})", status_label(column), mine.size()));
 
 		auto* const list = section->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
@@ -217,8 +218,7 @@ namespace tasks
 		// the same ordering bug src/widgets/form_field.hpp records shipping
 		// four times on this branch, matching the fix in
 		// src/admin/page_editor.cpp and src/admin/event_editor.cpp.
-		title->setTextFormat(Wt::TextFormat::Plain);
-		title->setText(Wt::WString::fromUTF8(task.title));
+		ui::set_plain_text(title, task.title);
 		title->setStyleClass("card-title");
 
 		if(const auto type = types.find(task.type_id); type != types.end())
@@ -258,9 +258,7 @@ namespace tasks
 			// before setText, as everywhere else on this board — though
 			// nothing here is person-typed, the ordering rule is not
 			// conditional on that.
-			auto* const words = badge->addNew<Wt::WText>();
-			words->setTextFormat(Wt::TextFormat::Plain);
-			words->setText("Blocked by " + std::to_string(blockers->second.size()));
+			ui::add_text(badge, "Blocked by " + std::to_string(blockers->second.size()));
 		}
 
 		if(!m_permissions.move_cards)

@@ -111,6 +111,13 @@ label.field input[type='file'] {
   cursor: pointer;
 }
 
+// The Show/Hide password toggle under a password input (form_field.cpp's
+// add_password_field). Secondary styling; the gap keeps it from reading as
+// part of the input's border.
+.password-toggle {
+  margin-top: v.$space-xs;
+}
+
 // Ink on purple, never white on purple: white is 3.54:1 and fails AA.
 .button-primary {
   background: v.$brand-purple;

@@ -5,6 +5,10 @@
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
+#include <format>
+
+#include "widgets/ui_text.hpp"
+
 namespace tasks
 {
 	namespace
@@ -90,8 +94,9 @@ namespace tasks
 
 	std::string notifications_view::resolve_name(long long actor_id) const
 	{
-		const auto user = m_users.find_user_by_id(actor_id);
-		return user.has_value() ? user->display_name : std::string{"a removed member"};
+		// One spelling of "this id no longer resolves", shared with every other
+		// screen that renders an actor. See auth::display_name_for.
+		return auth::display_name_for(m_users, actor_id);
 	}
 
 	std::string notifications_view::sentence_for(const notification_entry& entry) const
@@ -110,8 +115,7 @@ namespace tasks
 		// A fixed, English heading — never person-typed — but Plain before
 		// setText anyway, matching comment_thread.cpp's own discipline: there
 		// is exactly one ordering to get right, everywhere.
-		heading->setTextFormat(Wt::TextFormat::Plain);
-		heading->setText("Notifications");
+		ui::set_plain_text(heading, "Notifications");
 
 		// Uncapped: this is the same computation unread_count uses (its own
 		// header comment says a badge total and this list must never
@@ -127,8 +131,7 @@ namespace tasks
 			empty->setInline(false);
 			empty->setHtmlTagName("p");
 			empty->setId("notifications-empty");
-			empty->setTextFormat(Wt::TextFormat::Plain);
-			empty->setText("You have no unread notifications.");
+			ui::set_plain_text(empty, "You have no unread notifications.");
 			return;
 		}
 
@@ -166,8 +169,7 @@ namespace tasks
 			// containing markup render as that markup instead of literal
 			// text — this ordering has shipped wrong four times on this
 			// branch already (form_field.hpp's own comment records it).
-			link->setTextFormat(Wt::TextFormat::Plain);
-			link->setText(Wt::WString::fromUTF8(entry.task_title));
+			ui::set_plain_text(link, entry.task_title);
 			link->setStyleClass("notification-task-link");
 
 			auto* const detail = item->addNew<Wt::WText>();
@@ -176,9 +178,10 @@ namespace tasks
 			// sentence_for resolves a person-typed display name through
 			// resolve_name — Plain before setText, same reasoning as the
 			// link above.
-			detail->setTextFormat(Wt::TextFormat::Plain);
-			detail->setText(Wt::WString::fromUTF8(sentence_for(entry) + " " +
-			                                      entry.occurred_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+			ui::set_plain_text(detail,
+			                   std::format("{} {}",
+			                               sentence_for(entry),
+			                               entry.occurred_at.toString("d MMM yyyy, HH:mm").toUTF8()));
 
 			// Per-task mark-read — the spec's other half of "the full list,
 			// per-task mark-read and mark-all-as-read," dropped from the
@@ -194,8 +197,7 @@ namespace tasks
 			// its kind. Naming the task in the button's own text (not only
 			// an aria-label) benefits every user, not only one using a
 			// screen reader.
-			mark_one->setTextFormat(Wt::TextFormat::Plain);
-			mark_one->setText(Wt::WString::fromUTF8("Mark read: " + entry.task_title));
+			ui::set_plain_text(mark_one, "Mark read: " + entry.task_title);
 			mark_one->setStyleClass("button notification-mark-read");
 			// Numbered by row, not by task_id: two rows for the same task
 			// each need their own button, and task_id alone would collide.

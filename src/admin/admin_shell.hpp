@@ -4,9 +4,11 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "admin/admin_routes.hpp"
 #include "widgets/render_context.hpp"
+#include "widgets/status_region.hpp"
 
 namespace admin
 {
@@ -28,8 +30,29 @@ namespace admin
 			return m_body;
 		}
 
+	protected:
+		// The screen's error summary and live region, created as the first
+		// children of body() — the order every screen already used when each
+		// built its own pair.
+		//
+		// Here rather than in each screen because twelve screens defined
+		// byte-identical report() and announce() methods over identical
+		// member pairs, and eleven of the twelve were missing the same line.
+		// See widgets/status_region.hpp for which line and what it costs.
+		void attach_status(std::string_view summary_id, bool with_live_region = true)
+		{
+			m_status.attach(m_body, summary_id, with_live_region);
+		}
+
+		void report(std::string_view message) { m_status.report(message); }
+		void announce(std::string_view message) { m_status.announce(message); }
+
+		status_region&       status() { return m_status; }
+		const status_region& status() const { return m_status; }
+
 	private:
 		Wt::WContainerWidget* m_body{nullptr};
+		status_region         m_status;
 	};
 
 	// Resolves an /admin path to a rendered screen, or nullptr if no screen

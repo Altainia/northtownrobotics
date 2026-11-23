@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <string_view>
 
@@ -42,19 +43,26 @@ namespace admin
 	  {screen::inbox, "/admin/inbox", "Inbox", true},
 	}};
 
+	// A screen's own path, from the one table that declares it.
+	//
+	// The four editor_path helpers used to spell their list path a second time
+	// ("/admin/robots/" + std::to_string(id)) while this array held it already.
+	// paths.hpp records what that costs: its own reserved-slug list "drifted
+	// out of sync twice" before it was made the single source, and this is the
+	// same shape of duplication one level down.
+	constexpr std::string_view path_for(screen id)
+	{
+		const auto found = std::ranges::find(admin_screens, id, &screen_info::id);
+		return found == admin_screens.end() ? std::string_view{} : found->path;
+	}
+
 	// Exact match only. Editors that take an identifier (/admin/pages/frc)
 	// match their list path as a prefix themselves; routing resolves the
 	// list screen first, so a traversal-looking path resolves to nothing
 	// and becomes the site's 404.
 	constexpr const screen_info* find_screen(std::string_view path)
 	{
-		for(const auto& info: admin_screens)
-		{
-			if(info.path == path)
-			{
-				return &info;
-			}
-		}
-		return nullptr;
+		const auto found = std::ranges::find(admin_screens, path, &screen_info::path);
+		return found == admin_screens.end() ? nullptr : &*found;
 	}
 } // namespace admin

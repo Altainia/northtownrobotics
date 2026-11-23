@@ -7,21 +7,12 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
-#include <fstream>
-#include <sstream>
 #include <system_error>
 #include <utility>
+#include "text.hpp"
 
 namespace
 {
-	std::string read_file(const std::filesystem::path& path)
-	{
-		std::ifstream     in{path, std::ios::binary};
-		std::stringstream buffer;
-		buffer << in.rdbuf();
-		return buffer.str();
-	}
-
 	// Local time, seconds resolution, with a counter appended when two saves
 	// land inside the same second. A backup silently overwriting the backup
 	// taken a moment earlier is the one way this directory could fail to be
@@ -175,7 +166,10 @@ namespace media
 		}
 
 		loaded.exists       = true;
-		loaded.on_disk_text = read_file(manifest_path());
+		// value_or(""): the exists() check above has already separated "no
+		// manifest yet" from "a manifest that will not open", and both of the
+		// remaining failure shapes are reported by parse_manifest below.
+		loaded.on_disk_text = text::read_file(manifest_path()).value_or(std::string{});
 
 		auto parsed      = parse_manifest(loaded.on_disk_text, manifest_path().string());
 		loaded.errors    = std::move(parsed.errors);
@@ -203,7 +197,7 @@ namespace media
 		// 1. Re-read what is on disk now.
 		std::error_code ec;
 		const bool      exists = std::filesystem::exists(manifest_path(), ec) && !ec;
-		const std::string current = exists ? read_file(manifest_path()) : std::string{};
+		const std::string current = exists ? text::read_file(manifest_path()).value_or(std::string{}) : std::string{};
 
 		// 1a. It must parse. parse_manifest DROPS what it cannot parse: a
 		// syntax error discards the whole document, a non-array category

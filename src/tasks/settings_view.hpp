@@ -11,8 +11,10 @@
 #include <string>
 
 #include "auth/capability.hpp"
+#include "auth/display_name.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/status_region.hpp"
 
 namespace tasks
 {
@@ -59,8 +61,7 @@ namespace tasks
 		long long             m_actor_id{0};
 		actor_lookup          m_resolve_actor;
 
-		Wt::WText*            m_summary{nullptr};
-		Wt::WText*            m_live{nullptr};
+		status_region         m_status;
 		Wt::WPushButton*      m_save{nullptr};
 
 		Wt::WContainerWidget* m_type_list{nullptr};

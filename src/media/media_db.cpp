@@ -7,7 +7,9 @@
 #include <set>
 #include <unordered_set>
 
+#include "db/collect.hpp"
 #include "db/migrator.hpp"
+#include "db/open.hpp"
 
 namespace
 {
@@ -90,16 +92,12 @@ namespace
 
 media_db::media_db(const std::string& db_path)
 {
-	m_dbo.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path));
-	m_dbo.mapClass<asset_record>("asset");
-	m_dbo.mapClass<media_item_record>("media_item");
-	m_dbo.mapClass<alumni_record>("alumni");
-	m_dbo.mapClass<staff_record>("staff");
-
-	// db::migrator::run calls session.createTables() itself on a brand-new
-	// database and stamps the baseline version. Calling createTables() here
-	// first would hide that, leaving the domain permanently at version 0.
-	db::migrator::run(m_dbo, "media", {});
+	db::open_domain(m_dbo, db_path, "media", [](Wt::Dbo::Session& session) {
+		session.mapClass<asset_record>("asset");
+		session.mapClass<media_item_record>("media_item");
+		session.mapClass<alumni_record>("alumni");
+		session.mapClass<staff_record>("staff");
+	});
 }
 
 void media_db::upsert_asset(const asset_entry& e)
@@ -222,12 +220,7 @@ std::vector<media_item_entry> media_db::load_album(const std::string& album)
 	const auto           results =
 	  m_dbo.find<media_item_record>().where("album = ?").bind(album).orderBy("ordinal").resultList();
 
-	std::vector<media_item_entry> out;
-	for(const auto& r: results)
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<std::string> media_db::load_album_names()
@@ -256,12 +249,7 @@ std::vector<std::string> media_db::load_asset_paths()
 	Wt::Dbo::Transaction t{m_dbo};
 	const auto           results = m_dbo.find<asset_record>().resultList();
 
-	std::vector<std::string> out;
-	for(const auto& r: results)
-	{
-		out.push_back(r->path);
-	}
-	return out;
+	return db::collect(results, [](const auto& r) { return r->path; });
 }
 
 std::vector<alumni_entry> media_db::load_alumni(bool published_only)
@@ -274,12 +262,7 @@ std::vector<alumni_entry> media_db::load_alumni(bool published_only)
 	}
 	query.orderBy("grad_year desc, name");
 
-	std::vector<alumni_entry> out;
-	for(const auto& r: query.resultList())
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(query.resultList(), [](const auto& r) { return to_entry(r); });
 }
 
 std::vector<staff_entry> media_db::load_staff(bool published_only)
@@ -292,10 +275,5 @@ std::vector<staff_entry> media_db::load_staff(bool published_only)
 	}
 	query.orderBy("ordinal, name");
 
-	std::vector<staff_entry> out;
-	for(const auto& r: query.resultList())
-	{
-		out.push_back(to_entry(r));
-	}
-	return out;
+	return db::collect(query.resultList(), [](const auto& r) { return to_entry(r); });
 }

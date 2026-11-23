@@ -4,14 +4,18 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <algorithm>
-#include <cctype>
+#include <ranges>
 #include <iostream>
 #include <memory>
 #include <set>
 #include <stdexcept>
 #include <utility>
 
+#include "db/immediate_transaction.hpp"
 #include "db/migrator.hpp"
+#include "db/open.hpp"
+
+#include "text.hpp"
 
 namespace tasks
 {
@@ -178,29 +182,33 @@ namespace tasks
 	{
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
-		m_dbo.setConnection(std::move(conn));
 
-		m_dbo.mapClass<task_record>("task");
-		m_dbo.mapClass<task_type_record>("task_type");
-		m_dbo.mapClass<task_assignee_record>("task_assignee");
-		m_dbo.mapClass<task_event_record>("task_event");
-		m_dbo.mapClass<task_field_change_record>("task_field_change");
-		m_dbo.mapClass<task_settings_record>("task_settings");
-		m_dbo.mapClass<task_settings_event_record>("task_settings_event");
-		m_dbo.mapClass<task_comment_record>("task_comment");
-		m_dbo.mapClass<task_comment_event_record>("task_comment_event");
-		m_dbo.mapClass<task_read_mark_record>("task_read_mark");
-		m_dbo.mapClass<task_watch_record>("task_watch");
-		m_dbo.mapClass<task_mention_record>("task_mention");
-		m_dbo.mapClass<task_user_prefs_record>("task_user_prefs");
-		m_dbo.mapClass<task_attachment_record>("task_attachment");
-		m_dbo.mapClass<task_blocker_record>("task_blocker");
-
-		// db::migrator::run calls createTables() itself on a brand-new
-		// database and stamps the baseline. Calling createTables() here first
-		// would hide that, leaving the domain permanently at version 0 — see
-		// content_db, user_db and revision_db, which all say the same.
-		db::migrator::run(m_dbo, "tasks", task_migrations());
+		// open_domain, not setConnection/mapClass/run by hand: it is what
+		// keeps createTables() from running ahead of the migrator and
+		// stranding this domain at version 0. That matters more here than
+		// anywhere — northtown.db holds the whole task board, CLAUDE.md
+		// forbids deleting it to re-seed, and a domain stuck at version 0
+		// silently never receives another migration. See db/open.hpp.
+		db::open_domain(
+		  m_dbo, std::move(conn), "tasks",
+		  [](Wt::Dbo::Session& session) {
+			  session.mapClass<task_record>("task");
+			  session.mapClass<task_type_record>("task_type");
+			  session.mapClass<task_assignee_record>("task_assignee");
+			  session.mapClass<task_event_record>("task_event");
+			  session.mapClass<task_field_change_record>("task_field_change");
+			  session.mapClass<task_settings_record>("task_settings");
+			  session.mapClass<task_settings_event_record>("task_settings_event");
+			  session.mapClass<task_comment_record>("task_comment");
+			  session.mapClass<task_comment_event_record>("task_comment_event");
+			  session.mapClass<task_read_mark_record>("task_read_mark");
+			  session.mapClass<task_watch_record>("task_watch");
+			  session.mapClass<task_mention_record>("task_mention");
+			  session.mapClass<task_user_prefs_record>("task_user_prefs");
+			  session.mapClass<task_attachment_record>("task_attachment");
+			  session.mapClass<task_blocker_record>("task_blocker");
+		  },
+		  task_migrations());
 
 		// set_watching_seeded, set_prefs and mark_read are all check-then-
 		// insert: read by composite key, insert if absent. Each session owns
@@ -501,13 +509,13 @@ namespace tasks
 		// read-compare-write needs BEGIN IMMEDIATE to be atomic, and a
 		// caller who already holds a transaction gets a refusal rather than
 		// an unprotected guard.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
-		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		auto                 row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::unexpected{task_error::not_found};
@@ -548,7 +556,7 @@ namespace tasks
 
 		auto after = entry_from_locked(row);
 
-		t.commit();
+		guard->commit();
 
 		// After the commit, because engage_watch opens its own transaction.
 		// A no-op when no note was written (a zero id), which covers a blank
@@ -593,49 +601,13 @@ namespace tasks
 		return out;
 	}
 
-	namespace
-	{
-		// Ruling 3: empty or all-whitespace is refused, not just empty —
-		// " " would otherwise create a type indistinguishable from a blank
-		// row in the editor's combo box.
-		bool is_blank(const std::string& text)
-		{
-			for(const unsigned char c: text)
-			{
-				if(!std::isspace(c))
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-
-		// Case-insensitive equality for type names: "Mechanical" and
-		// "mechanical" are the same entry as far as the editor's combo box
-		// is concerned, so create_type/update_type refuse the second as a
-		// duplicate rather than silently producing two indistinguishable
-		// rows.
-		bool same_name(const std::string& a, const std::string& b)
-		{
-			if(a.size() != b.size())
-			{
-				return false;
-			}
-			for(std::size_t i = 0; i < a.size(); ++i)
-			{
-				if(std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-	} // namespace
-
 	std::expected<long long, task_type_error> task_db::create_type(const std::string& name,
 	                                                                const std::string& color)
 	{
-		if(is_blank(name))
+		// Ruling 3: empty or all-whitespace is refused, not just empty — " "
+		// would otherwise create a type indistinguishable from a blank row in
+		// the editor's combo box.
+		if(text::is_blank(name))
 		{
 			return std::unexpected{task_type_error::invalid_name};
 		}
@@ -652,7 +624,11 @@ namespace tasks
 		auto existing = m_dbo.find<task_type_record>().resultList();
 		for(const auto& row: existing)
 		{
-			if(same_name(row->name, name))
+			// Case-insensitive: "Mechanical" and "mechanical" are the same
+			// entry as far as the editor's combo box is concerned, so this
+			// refuses the second as a duplicate rather than silently
+			// producing two indistinguishable rows.
+			if(text::iequals(row->name, name))
 			{
 				// Nothing written; the transaction rolls back on scope exit
 				// without commit(), same as every other validation refusal
@@ -678,7 +654,7 @@ namespace tasks
 	                                                            const std::string& name,
 	                                                            const std::string& color)
 	{
-		if(is_blank(name))
+		if(text::is_blank(name))
 		{
 			return std::unexpected{task_type_error::invalid_name};
 		}
@@ -697,7 +673,7 @@ namespace tasks
 		auto existing = m_dbo.find<task_type_record>().where("id != ?").bind(id).resultList();
 		for(const auto& other: existing)
 		{
-			if(same_name(other->name, name))
+			if(text::iequals(other->name, name))
 			{
 				return std::unexpected{task_type_error::duplicate_name};
 			}
@@ -716,11 +692,11 @@ namespace tasks
 		// a task could pick up this type between the read and the commit and
 		// be left pointing at a row this call is about to remove — the same
 		// hazard update_task() and move_task() close the same way.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return false;
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
@@ -734,7 +710,7 @@ namespace tasks
 		}
 		row.remove();
 
-		t.commit();
+		guard->commit();
 		return true;
 	}
 
@@ -879,13 +855,13 @@ namespace tasks
 		// The write lock must be taken before the version read, not after —
 		// see db::immediate_sqlite3. If a caller already holds a transaction
 		// we cannot take it first, so we do not act at all.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
-		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		auto                 row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::unexpected{task_error::not_found};
@@ -945,7 +921,7 @@ namespace tasks
 		if(changes.empty())
 		{
 			auto unchanged = entry_from_locked(row);
-			t.commit();
+			guard->commit();
 			unchanged.version = row.version();
 			return unchanged;
 		}
@@ -998,7 +974,7 @@ namespace tasks
 		for(const auto user_id: fields.assignee_ids)
 		{
 			const auto& was = before.assignee_ids;
-			if(std::find(was.begin(), was.end(), user_id) == was.end())
+			if(!std::ranges::contains(was, user_id))
 			{
 				newly_assigned.push_back(user_id);
 			}
@@ -1011,7 +987,7 @@ namespace tasks
 		m_dbo.flush();
 		auto after = entry_from_locked(row);
 
-		t.commit();
+		guard->commit();
 
 		// Wt::Dbo bumps a dbo's in-memory version from
 		// Transaction::Impl::commit()'s post-commit transactionDone(true)
@@ -1036,13 +1012,13 @@ namespace tasks
 	                                                          int       expected_version,
 	                                                          long long actor_id)
 	{
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
-		auto row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
+		auto                 row = m_dbo.find<task_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
 			return std::unexpected{task_error::not_found};
@@ -1097,7 +1073,7 @@ namespace tasks
 
 		auto after = entry_from_locked(row);
 
-		t.commit();
+		guard->commit();
 
 		// See the matching comment in update_task: row.version() only
 		// reflects the post-write value once the transaction that saved it
@@ -1330,11 +1306,11 @@ namespace tasks
 		// does: the check-then-insert below is only atomic under BEGIN
 		// IMMEDIATE, and a caller already holding a transaction gets a
 		// refusal rather than an unprotected guard.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
 		auto blocked = m_dbo.find<task_record>().where("id = ?").bind(blocked_id).resultValue();
 		auto blocker = m_dbo.find<task_record>().where("id = ?").bind(blocker_id).resultValue();
@@ -1379,18 +1355,18 @@ namespace tasks
 
 		record_blocking_transitions_locked({blocked_id}, before, actor_id, blocker->title);
 
-		t.commit();
+		guard->commit();
 		return {};
 	}
 
 	std::expected<void, task_error>
 	task_db::remove_blocker(long long blocked_id, long long blocker_id, long long actor_id)
 	{
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
 		auto link = m_dbo.find<task_blocker_record>()
 		              .where("blocked_task_id = ? and blocker_task_id = ?")
@@ -1422,7 +1398,7 @@ namespace tasks
 
 		record_blocking_transitions_locked({blocked_id}, before, actor_id, title);
 
-		t.commit();
+		guard->commit();
 		return {};
 	}
 
@@ -1483,11 +1459,11 @@ namespace tasks
 		// — see the header comment on why 0 used to mean two different
 		// things and the settings screen is the first caller that must
 		// tell them apart.
-		if(!m_conn->request_immediate_next_transaction())
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
 		{
 			return std::unexpected{task_error::nested_transaction};
 		}
-		Wt::Dbo::Transaction t{m_dbo};
 
 		auto row = m_dbo.find<task_settings_record>().orderBy("id").limit(1).resultValue();
 		if(!row)
@@ -1545,7 +1521,7 @@ namespace tasks
 			row.modify()->allow_member_edit_details = next.allow_member_edit_details;
 		}
 
-		t.commit();
+		guard->commit();
 		return changed;
 	}
 

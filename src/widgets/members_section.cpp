@@ -9,6 +9,7 @@
 #include <Wt/WTime.h>
 
 #include <algorithm>
+#include <ranges>
 #include <chrono>
 #include <cstddef>
 #include <iostream>
@@ -21,6 +22,8 @@
 #include "mail/reset_mail.hpp"
 #include "paths.hpp"
 #include "user_admin_widget.hpp"
+
+#include "widgets/ui_text.hpp"
 
 namespace
 {
@@ -183,14 +186,11 @@ void members_section::build_signin_form()
 
 	const auto username =
 	  add_form_field(form, "signin-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
-	const auto password =
-	  add_form_field(form, "signin-password", "Password", std::make_unique<Wt::WLineEdit>(), true);
+	// Named so a password manager offers the right credential rather than
+	// treating it as a new one.
+	const auto password = add_password_field(form, "signin-password", "Password", "current-password", true);
 
 	username.control->setAttributeValue("autocomplete", "username");
-	// Password echo off, and named so a password manager offers the right
-	// credential rather than treating it as a new one.
-	dynamic_cast<Wt::WLineEdit*>(password.control)->setEchoMode(Wt::EchoMode::Password);
-	password.control->setAttributeValue("autocomplete", "current-password");
 
 	auto* const submit = form->addNew<Wt::WPushButton>("Sign in");
 	submit->setStyleClass("button button-primary");
@@ -323,8 +323,7 @@ void members_section::build_reset_form()
 	// with zero exclusions. The same regression the account panel's
 	// "Sign-in methods" heading already carries a comment about.
 	heading->setHtmlTagName("h2");
-	heading->setTextFormat(Wt::TextFormat::Plain);
-	heading->setText("Forgot your password?");
+	ui::set_plain_text(heading, "Forgot your password?");
 
 	auto* const explain = form->addNew<Wt::WText>();
 	explain->setInline(false);
@@ -534,14 +533,16 @@ void members_section::build_account_panel()
 	// account and is the one string here that a person typed. Format must be
 	// set BEFORE text: setText() sanitises as XHTML while the format is still
 	// the default, so calling it first stores a markup-containing name rewritten.
-	who->setTextFormat(Wt::TextFormat::Plain);
-	who->setText(Wt::WString::fromUTF8(m_session.display_name.empty() ? m_session.username
-	                                                                 : m_session.display_name));
+	ui::set_plain_text(who, m_session.display_name.empty() ? m_session.username : m_session.display_name);
 
 	auto* const role_text = panel->addNew<Wt::WText>();
 	role_text->setInline(false);
 	role_text->setStyleClass("account-role");
-	role_text->setText(Wt::WString::fromUTF8(std::string{auth::role_label(m_session.user_role)}));
+	// Through set_plain_text like its sibling above. The label is a fixed
+	// string from a closed enum, so there is no live bug here — this closes
+	// the class rather than an instance, which is the direction the default
+	// should push.
+	ui::set_plain_text(role_text, auth::role_label(m_session.user_role));
 
 	// A list of exactly one row today. It is a list because that is where
 	// "Remove password" and "Link Google account" go later — so that work adds
@@ -612,8 +613,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	heading->setInline(false);
 	// Plain before setText: see the class comment on why every WText here
 	// carrying anything but a fixed string sets format first.
-	heading->setTextFormat(Wt::TextFormat::Plain);
-	heading->setText("Task board notifications");
+	ui::set_plain_text(heading, "Task board notifications");
 	// h2, a sibling of "Sign-in methods" above: the members_gate section's
 	// own heading is always empty (see that heading's comment), so nothing
 	// renders an h2 above either one.
@@ -629,8 +629,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	assign_box->setId("task-pref-watch-on-assign");
 	assign_box->setChecked(prefs.watch_on_assign);
 	auto* const assign_label = assign_row->addNew<Wt::WLabel>();
-	assign_label->setTextFormat(Wt::TextFormat::Plain);
-	assign_label->setText("Notify me when I am assigned to a task");
+	ui::set_plain_text(assign_label, "Notify me when I am assigned to a task");
 	assign_label->setBuddy(assign_box);
 
 	auto* const create_row = section->addNew<Wt::WContainerWidget>();
@@ -639,8 +638,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	create_box->setId("task-pref-watch-on-create");
 	create_box->setChecked(prefs.watch_on_create);
 	auto* const create_label = create_row->addNew<Wt::WLabel>();
-	create_label->setTextFormat(Wt::TextFormat::Plain);
-	create_label->setText("Notify me when I create a task");
+	ui::set_plain_text(create_label, "Notify me when I create a task");
 	create_label->setBuddy(create_box);
 
 	// The digest control, and the two ways it can be missing. The watch
@@ -675,8 +673,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 		// sentence the other way round, and setBuddy() emits <label for=...>
 		// either way, which is what the accessibility gate on /members judges.
 		auto* const digest_label = digest_row->addNew<Wt::WLabel>();
-		digest_label->setTextFormat(Wt::TextFormat::Plain);
-		digest_label->setText("Email me a daily summary at");
+		ui::set_plain_text(digest_label, "Email me a daily summary at");
 		digest_select = digest_row->addWidget(std::make_unique<Wt::WComboBox>());
 		digest_select->setId("task-pref-digest-at");
 		digest_label->setBuddy(digest_select);
@@ -698,11 +695,11 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 			digest_select->addItem(at.toString("HH:mm").toUTF8());
 			offered.push_back(minutes);
 		}
-		const auto current = std::find(offered.begin(), offered.end(), prefs.digest_at_minutes);
+		const auto current = std::ranges::find(offered, prefs.digest_at_minutes);
 		// An unrecognised stored value falls back to "off" rather than to some
 		// arbitrary nearby time: mail nobody asked for is the worse failure.
 		digest_select->setCurrentIndex(
-		  current == offered.end() ? 0 : static_cast<int>(std::distance(offered.begin(), current)));
+		  current == offered.end() ? 0 : static_cast<int>(std::ranges::distance(offered.begin(), current)));
 
 		if(!m_users.verified_email(m_session.user_id).has_value())
 		{
@@ -801,8 +798,7 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 
 	auto* const heading = section->addNew<Wt::WText>();
 	heading->setInline(false);
-	heading->setTextFormat(Wt::TextFormat::Plain);
-	heading->setText("Email address (optional)");
+	ui::set_plain_text(heading, "Email address (optional)");
 	// h2, a sibling of "Sign-in methods" and "Task board notifications"
 	// above, for the identical reason build_task_preferences' own comment
 	// gives: the members_gate section's own heading is always empty in
