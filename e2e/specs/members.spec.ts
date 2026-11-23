@@ -93,12 +93,15 @@ test.describe('member accounts', () => {
     await gotoSettled(page, '/members');
     const toggle = page.locator('#signin-password-toggle');
     await expect(toggle).toHaveAccessibleName('Show password');
-    await toggle.focus();
-    await page.keyboard.press('Shift+Tab');
+    // Keyboard focus (Tab), not a script focus() or a click: the tooltip is
+    // shown on :focus-visible, which only keyboard focus reliably sets.
+    await page.locator('#signin-password').focus();
     await page.keyboard.press('Tab');
     await expect(toggle).toBeFocused();
 
-    const tip = await toggle.locator('.icon-tooltip').boundingBox();
+    const tooltip = toggle.locator('.icon-tooltip');
+    await expect(tooltip).toBeVisible();
+    const tip = await tooltip.boundingBox();
     expect(tip).not.toBeNull();
     expect(tip!.x).toBeGreaterThanOrEqual(0);
     expect(tip!.x + tip!.width).toBeLessThanOrEqual(320);
