@@ -1,6 +1,5 @@
 #include "claim_page.hpp"
 
-#include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
@@ -86,8 +85,7 @@ void claim_page::build_form(long long user_id)
 	guidance->setStyleClass("field-help");
 
 	const auto password =
-	  add_form_field(form, "claim-password", "New password", std::make_unique<Wt::WLineEdit>(), true);
-	dynamic_cast<Wt::WLineEdit*>(password.control)->setEchoMode(Wt::EchoMode::Password);
+	  add_form_field(form, "claim-password", "New password", make_password_input(), true);
 	password.control->setAttributeValue("autocomplete", "new-password");
 
 	auto* const submit = form->addNew<Wt::WPushButton>("Set password");

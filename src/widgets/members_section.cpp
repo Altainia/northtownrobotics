@@ -187,12 +187,11 @@ void members_section::build_signin_form()
 	const auto username =
 	  add_form_field(form, "signin-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
 	const auto password =
-	  add_form_field(form, "signin-password", "Password", std::make_unique<Wt::WLineEdit>(), true);
+	  add_form_field(form, "signin-password", "Password", make_password_input(), true);
 
 	username.control->setAttributeValue("autocomplete", "username");
-	// Password echo off, and named so a password manager offers the right
-	// credential rather than treating it as a new one.
-	dynamic_cast<Wt::WLineEdit*>(password.control)->setEchoMode(Wt::EchoMode::Password);
+	// A WPasswordEdit (echo off), and named so a password manager offers the
+	// right credential rather than treating it as a new one.
 	password.control->setAttributeValue("autocomplete", "current-password");
 
 	auto* const submit = form->addNew<Wt::WPushButton>("Sign in");

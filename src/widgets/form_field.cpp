@@ -37,6 +37,13 @@ form_field add_form_field(Wt::WContainerWidget*            parent,
 	return form_field{widget, error};
 }
 
+std::unique_ptr<Wt::WPasswordEdit> make_password_input()
+{
+	auto input = std::make_unique<Wt::WPasswordEdit>();
+	input->setRequired(false);
+	return input;
+}
+
 Wt::WText* add_error_summary(Wt::WContainerWidget* parent, const std::string& id)
 {
 	auto* const summary = parent->addNew<Wt::WText>("");

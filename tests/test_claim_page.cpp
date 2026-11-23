@@ -3,11 +3,13 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WEvent.h>
 #include <Wt/WLineEdit.h>
+#include <Wt/WPasswordEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 #include <string>
 
 #include "auth/user_db.hpp"
@@ -30,6 +32,24 @@ namespace
 			}
 		}
 		return found;
+	}
+
+	// The rendered <input> carrying `id`, whatever order Wt writes its
+	// attributes in (it pretty-prints, so the element spans several lines).
+	std::string input_element(const std::string& html, const std::string& id)
+	{
+		const auto at = html.find("id=\"" + id + "\"");
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open  = html.rfind("<input", at);
+		const auto close = html.find('>', at);
+		if(open == std::string::npos || close == std::string::npos)
+		{
+			return {};
+		}
+		return html.substr(open, close - open + 1);
 	}
 
 	Wt::WWidget* find_by_id(Wt::WWidget* widget, const std::string& id)
@@ -88,6 +108,36 @@ TEST_CASE("the claim form has exactly one h1")
 	claim_page page{created->claim_token, db};
 	CHECK(count_headings(&page, "h1") == 1);
 	CHECK(find_by_id(&page, "claim-password") != nullptr);
+}
+
+TEST_CASE("the claim password field is a password input, not a text input")
+{
+	// A text input would show the new password on screen. WPasswordEdit rather
+	// than WLineEdit::setEchoMode, which Wt 4.13 deprecates.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	claim_page page{created->claim_token, db};
+	auto* const password = dynamic_cast<Wt::WPasswordEdit*>(find_by_id(&page, "claim-password"));
+	REQUIRE(password != nullptr);
+	CHECK(password->attributeValue("autocomplete").toUTF8() == "new-password");
+
+	std::stringstream out;
+	page.htmlText(out);
+	const auto input = input_element(out.str(), "claim-password");
+	REQUIRE_FALSE(input.empty());
+	CHECK(input.find(R"(type="password")") != std::string::npos);
+	CHECK(input.find(R"(required="required")") != std::string::npos);
+	// No Wt validator tooltip: required-ness is reported by this project's
+	// own error element, not by a second, competing message from Wt. Wt
+	// leaves an empty title="" behind, which says nothing to anyone.
+	INFO(input);
+	const auto title = input.find(R"(title=")");
+	CHECK((title == std::string::npos || input.compare(title, 8, R"(title="")") == 0));
 }
 
 TEST_CASE("an invalid claim link still has an h1")

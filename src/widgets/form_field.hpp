@@ -2,6 +2,7 @@
 
 #include <Wt/WContainerWidget.h>
 #include <Wt/WFormWidget.h>
+#include <Wt/WPasswordEdit.h>
 #include <Wt/WText.h>
 
 #include <memory>
@@ -26,6 +27,18 @@ form_field add_form_field(Wt::WContainerWidget*            parent,
                           const std::string&               label_text,
                           std::unique_ptr<Wt::WFormWidget> control,
                           bool                             required);
+
+// The control every password field passes to add_form_field.
+//
+// WPasswordEdit, because Wt 4.13 deprecates WLineEdit::setEchoMode. But it
+// is not a drop-in swap: WPasswordEdit installs a WPasswordValidator that is
+// MANDATORY by default, which attaches Wt's own client-side validation — a
+// "This field cannot be empty" title tooltip and Wt's invalid-field styling —
+// beside this project's error summary and per-field error element. Two
+// sources of truth about one field is the problem status_region.hpp exists
+// to prevent. This turns the built-in check off, so required-ness stays
+// where every other field keeps it: add_form_field's `required` argument.
+std::unique_ptr<Wt::WPasswordEdit> make_password_input();
 
 // Both helpers below return a WText already set to TextFormat::Plain. That is
 // a safety default, not a formatting preference: WText sanitises inside
