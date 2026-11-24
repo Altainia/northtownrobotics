@@ -93,24 +93,38 @@
 // is a text link, and it keeps the link colour and underline of the prose it
 // sits in.
 //
-// The tooltip is NOT anchored to the link. An icon control sits at a known
-// place, so its tooltip can centre on it; this link sits wherever the line
-// breaks, and a tooltip centred on a link at the start of a line ran 32px off
-// the left of a 320px screen. So the link stays static and the tooltip anchors
-// to the link's parent (the paragraph or card, whose edges are the column's),
-// centred on that and dropped a line below the link's own — which keeps it
-// inside the column however the text wraps.
+// Where the tooltip anchors depends on the width.
+//
+// Wide (above the 48rem breakpoint): to the link itself, centred under it, the
+// way every icon control's tooltip sits. Anchoring it anywhere wider put it
+// under the middle of the paragraph — a "Learn More" at the start of a 672px
+// paragraph got its tooltip 260px to the right of it. There is a gutter
+// either side of the column at these widths, wider than half the tooltip, so
+// centring on even the first or last word of a line stays on screen.
+//
+// Narrow (48rem and below): to the link's block parent (the paragraph or card,
+// whose edges are the column's), centred on that and dropped a line below the
+// link's own. Centred on the link, a link at the start of a line ran 32px off
+// the left of a 320px screen; the parent's edges are the screen's, so this
+// keeps it inside however the text wraps. The link stays static so the parent
+// is the containing block.
 .external-link {
-  position: static;
-}
-
-:is(p, li, td, th, dd, dt, blockquote, h1, h2, h3, h4, h5, h6, .sponsor-card):has(> .external-link) {
   position: relative;
 }
 
-.external-link .icon-tooltip {
-  top: auto;
-  margin-top: 1.5em;
+@media (max-width: 48rem) {
+  .external-link {
+    position: static;
+  }
+
+  :is(p, li, td, th, dd, dt, blockquote, h1, h2, h3, h4, h5, h6, .sponsor-card):has(> .external-link) {
+    position: relative;
+  }
+
+  .external-link .icon-tooltip {
+    top: auto;
+    margin-top: 1.5em;
+  }
 }
 
 .external-link svg {

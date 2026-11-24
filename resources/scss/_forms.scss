@@ -94,8 +94,17 @@ label.field .field-caption {
 
 label.field input[type='file'] {
   display: block;
-  margin-top: v.$space-xs;
   font: inherit;
+}
+
+// Under Ajax, WFileUpload renders <form style="display:inline-block"><span>
+// <iframe></span><input></form>. The iframe is empty and invisible, but its
+// inline <span> still opened a line box of its own above the block-level
+// <input>: a blank line between "Image file" and its control (33px at
+// desktop, against 4px for every other field). Out of flow, it takes no
+// line; the iframe still exists and still receives the upload.
+label.field form > span:has(> iframe) {
+  position: absolute;
 }
 
 // Errors are never signalled by color alone: the border thickens, the message

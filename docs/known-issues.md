@@ -2950,16 +2950,27 @@ member area. Moving the member area earlier in the DOM was set aside because it 
 it ahead of the public menu on wide screens.
 
 
-**The external-link tooltip is centred on the link's parent block, not on the link, and that
-relies on CSS `:has()`.** `_icons.scss` makes `:is(p, li, td, ...):has(> .external-link)` the
-positioned ancestor, because a tooltip centred on an inline link that wrapped to a line start
-ran off a 320px screen. The rule is scoped to block containers: an inline parent (Markdown
+**At 48rem and below, the external-link tooltip is centred on the link's parent block, not on
+the link, and that relies on CSS `:has()`.** Above 48rem it is centred on the link itself, like
+every icon control's: centred on the parent at desktop widths, the "Learn More" tooltip on `/`
+landed about 260px from its link, the width of half a paragraph. Below the breakpoint the parent
+anchor stays, because a tooltip centred on an inline link that wrapped to a line start ran off a
+320px screen. `_icons.scss` makes `:is(p, li, td, ...):has(> .external-link)` the positioned
+ancestor there. The rule is scoped to block containers: an inline parent (Markdown
 `**[x](https://x.org)**` makes `<strong>` the direct parent) would otherwise become the
 containing block and bring the overflow back, and an unscoped rule could override a parent that
 is deliberately absolute, fixed or sticky. `:has()` is in every current browser (since 2023);
-without it the tooltip falls back to the nearest positioned ancestor and can overflow.
+without it the narrow tooltip falls back to the nearest positioned ancestor and can overflow.
 `e2e/specs/links.spec.ts` measures it at 320px on `/resources`, `/sponsors` and two robot pages,
-and with the link wrapped in `<strong>`.
+and with the link wrapped in `<strong>`; and at 769, 1024 and 1280px on those plus `/`, that each
+tooltip sits just under and overlapping its own link.
+
+**WFileUpload's hidden upload iframe is taken out of flow on `/admin/media`.** Under Ajax, Wt
+renders the control as `<form><span><iframe></span><input></form>`, and the iframe's inline
+`<span>` opened a blank line between "Image file" and its box (33px, against 4px for every other
+field). `_forms.scss` makes that span `position: absolute` (again via `:has()`); the iframe still
+exists and still receives the upload. If a Wt upgrade changes that markup, `admin.spec.ts`'s
+label-gap test, which compares the gap with the "Key" field's, is what notices.
 
 **The quick-fixes no-JavaScript `/admin/media` state is checked for visibility only, not
 axe-scanned.** The design asked for `a11y-states.spec.ts` entries for both states. The scripted

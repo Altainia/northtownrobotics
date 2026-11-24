@@ -74,6 +74,36 @@ test.describe('links to other sites', () => {
     }
   });
 
+  // Above the 48rem breakpoint the tooltip anchors to the link, not its paragraph:
+  // centred on a 672px paragraph, the "Learn More" tooltip on / landed 260px to the
+  // right of the link it described. Swept at the breakpoint's edge and two desktops.
+  for (const width of [769, 1024, 1280]) {
+    test(`at ${width}px every hovered external link's tooltip sits just under that link`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      for (const route of ['/', '/resources', '/sponsors', '/robots/ritter-critter-2022', '/robots/win-nguyen-2023']) {
+        await gotoSettled(page, route);
+        const links = page.locator('a.external-link');
+        expect(await links.count(), route).toBeGreaterThan(0);
+        for (const link of await links.all()) {
+          await link.scrollIntoViewIfNeeded();
+          await link.hover();
+          const tooltip = link.locator('.icon-tooltip');
+          await expect(tooltip).toBeVisible();
+          const tip = (await tooltip.boundingBox())!;
+          const box = (await link.boundingBox())!;
+          const href = await link.getAttribute('href');
+          const where = `${route} ${href}: link ${JSON.stringify(box)}, tooltip ${JSON.stringify(tip)}`;
+          expect(tip.y, `${where} covers the link`).toBeGreaterThanOrEqual(box.y + box.height);
+          expect(tip.y, `${where} is far below the link`).toBeLessThanOrEqual(box.y + box.height + 16);
+          expect(tip.x, `${where} starts right of the link`).toBeLessThan(box.x + box.width);
+          expect(tip.x + tip.width, `${where} ends left of the link`).toBeGreaterThan(box.x);
+          expect(tip.x, `${where} runs off the left`).toBeGreaterThanOrEqual(0);
+          expect(tip.x + tip.width, `${where} runs off the right`).toBeLessThanOrEqual(width);
+        }
+      }
+    });
+  }
+
   test('at 320px a bold external link\'s tooltip still anchors to the paragraph, not the <strong>', async ({ page }) => {
     // Markdown `**[x](https://x.org)**` renders <strong><a class="external-link">, so the
     // link's direct parent is inline. An unscoped `:has(> .external-link)` rule would make

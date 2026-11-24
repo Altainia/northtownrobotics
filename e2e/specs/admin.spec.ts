@@ -1379,15 +1379,25 @@ test.describe('the editing cycle', () => {
 
   // The "Image file" caption sat flush against its control: .field label does
   // not match a <label class="field"> that is itself the label.
-  test('the "Image file" label has clear space above its file control', async ({ browser }) => {
+  // ...and then, once fixed, sat a blank line BELOW it: WFileUpload's hidden
+  // upload iframe opened a line box of its own above the control (33px at
+  // desktop). The gap must match the other fields' label-to-control gap.
+  test('the "Image file" label sits the same distance above its control as every other label', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser);
+    await page.setViewportSize({ width: 1280, height: 900 });
     await gotoSettled(page, '/admin/media');
     const caption = await page.getByText('Image file', { exact: true }).boundingBox();
     const box = await page.locator('input[type="file"]').boundingBox();
+    const keyLabel = await page.locator('label[for="upload-key"]').boundingBox();
+    const keyBox = await page.locator('#upload-key').boundingBox();
     expect(caption).not.toBeNull();
     expect(box).not.toBeNull();
+    expect(keyLabel).not.toBeNull();
+    expect(keyBox).not.toBeNull();
     const gap = box!.y - (caption!.y + caption!.height);
+    const keyGap = keyBox!.y - (keyLabel!.y + keyLabel!.height);
     expect(gap, `caption bottom to control top: ${gap}px`).toBeGreaterThanOrEqual(4);
+    expect(Math.abs(gap - keyGap), `"Image file" gap ${gap}px vs "Key" gap ${keyGap}px`).toBeLessThanOrEqual(2);
     await context.close();
   });
 });
