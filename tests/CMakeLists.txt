@@ -171,6 +171,12 @@ target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_text PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_text)
 
+# test_links — the external-link rule in src/links.hpp; header-only, no Wt
+add_executable(test_links test_links.cpp)
+target_include_directories(test_links PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_links PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_links)
+
 # test_site_url — NORTHTOWN_SITE_URL's shape check; header-only, no extra libs
 add_executable(test_site_url test_site_url.cpp)
 target_include_directories(test_site_url PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -256,6 +262,15 @@ add_executable(test_icons test_icons.cpp)
 target_include_directories(test_icons PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_icons PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_icons)
+
+# test_external_links — Markdown and WAnchor links to other sites get
+# target/rel and the external-link icon, and survive Wt's XHTML filter.
+add_executable(test_external_links test_external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp)
+target_include_directories(test_external_links PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_external_links PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test PkgConfig::CMARK)
+catch_discover_tests(test_external_links)
 
 # contrast_css — verifies the compiled stylesheet's declared pairs meet WCAG AA.
 # Independent of the SCSS-time check: ensure-contrast() returns a best-effort

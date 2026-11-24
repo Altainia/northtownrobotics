@@ -82,8 +82,26 @@
 }
 
 .icon-button:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
-.icon-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip {
+.icon-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
+.external-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip {
   display: block;
+}
+
+// A text link to another site (src/widgets/external_links.hpp): the link's own
+// words, then the external-link icon at text size, inline, so it wraps with
+// the last word instead of sitting on a line of its own. Not .icon-link: this
+// is a text link, and it keeps the link colour and underline of the prose it
+// sits in. position: relative anchors the tooltip, as on the icon controls.
+.external-link {
+  position: relative;
+}
+
+.external-link svg {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-start: 0.2em;
+  vertical-align: -0.125em;
 }
 
 @media (forced-colors: active) {

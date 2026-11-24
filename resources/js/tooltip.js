@@ -1,4 +1,5 @@
-// Escape dismisses an icon control's tooltip without moving focus (WCAG 1.4.13).
+// Escape dismisses an icon control's or external link's tooltip without moving
+// focus (WCAG 1.4.13).
 //
 // The tooltip itself is CSS (resources/scss/_icons.scss): shown on :hover and
 // :focus-visible, so it works with JavaScript disabled. This adds the one thing
@@ -7,10 +8,11 @@
 // The next visit shows the tooltip again: the attribute is removed once the
 // control is neither focused nor hovered. No server round trip.
 //
-// Loaded by src/widgets/icons.hpp through WApplication::require(), which
-// loads a given URL once per session however many controls ask for it.
+// Loaded by src/widgets/icons.hpp (external_links.cpp included, through it)
+// via WApplication::require(), which loads a given URL once per session
+// however many controls ask for it.
 (function () {
-  var SELECTOR = '.icon-button, .icon-link';
+  var SELECTOR = '.icon-button, .icon-link, .external-link';
 
   // Every control whose tooltip is on screen right now. Asking the stylesheet
   // rather than guessing from focus matters: a mouse click focuses a button
