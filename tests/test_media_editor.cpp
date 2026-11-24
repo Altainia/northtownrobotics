@@ -8,14 +8,28 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "admin/media_editor.hpp"
 #include "admin_test_fixture.hpp"
+#include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
 
 namespace
 {
+	// The dashboard's unlisted-files list (media::find_unlisted_files), as
+	// paths: what a refused upload must not leave behind.
+	std::vector<std::string> unlisted_paths(editor_fixture& fixture)
+	{
+		std::vector<std::string> paths;
+		for(const auto& file: media::find_unlisted_files(fixture.manifest.load().document, fixture.media_root))
+		{
+			paths.push_back(file.relative_path);
+		}
+		return paths;
+	}
+
 	media::manifest_document with_one_asset()
 	{
 		media::manifest_document document;
@@ -641,7 +655,7 @@ TEST_CASE("an upload refuses a file whose contents are not an image", "[media_ed
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
 	// No file written, so a refusal cannot leave an orphan either.
-	CHECK(admin::find_orphan_files(fixture.media, fixture.media_root).empty());
+	CHECK(unlisted_paths(fixture).empty());
 }
 
 TEST_CASE("an upload refuses empty alt text before it writes anything", "[media_editor][upload]")
@@ -659,7 +673,7 @@ TEST_CASE("an upload refuses empty alt text before it writes anything", "[media_
 	const auto refused = admin::accept_upload(ctx, "logo.new", "   ", valid_png());
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
-	CHECK(admin::find_orphan_files(fixture.media, fixture.media_root).empty());
+	CHECK(unlisted_paths(fixture).empty());
 }
 
 TEST_CASE("an upload refuses a file over the size cap", "[media_editor][upload]")
@@ -719,12 +733,10 @@ TEST_CASE("a file with no manifest entry is reported as an orphan", "[media_edit
 	fixture.write_media_file("img/stray.png");
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
-	// Harmless — nothing serves it, because nothing names it — but a coach
-	// who uploaded something and then hit a refusal deserves to know the file
-	// is still there.
-	const auto orphans = admin::find_orphan_files(fixture.media, fixture.media_root);
-	REQUIRE(orphans.size() == 1);
-	CHECK(orphans[0] == "img/stray.png");
+	// Not harmless: img/ is served from disk whether or not anything names
+	// the file, so a coach who uploaded something and then hit a refusal
+	// needs to know it is still there and still public.
+	CHECK(unlisted_paths(fixture) == std::vector<std::string>{"img/stray.png"});
 }
 
 // Beyond the brief's own list: pins contract 2 (filename_for cannot see the
@@ -990,35 +1002,6 @@ TEST_CASE("an upload sends back the whole manifest document, not just the asset 
 	// what accept_upload itself knows about.
 	CHECK(fixture.media.load_staff(false).size() == 1);
 	CHECK(fixture.media.load_alumni(false).size() == 1);
-}
-
-// find_orphan_files itself, beyond the single-orphan case above: a NAMED
-// file must not be reported, and a media directory that does not exist at
-// all (not merely an empty img/) must not crash or throw.
-TEST_CASE("find_orphan_files excludes a file a manifest entry names, and is safe with no media directory",
-          "[media_editor][upload]")
-{
-	Wt::Test::WTestEnvironment environment;
-	Wt::WApplication           app{environment};
-
-	editor_fixture fixture{"upload-orphan-mixed"};
-	fixture.write_media_file("img/logo.png");
-	fixture.write_media_file("img/stray.png");
-
-	media::manifest_document document;
-	asset_entry               asset;
-	asset.key      = "logo.site";
-	asset.path     = "img/logo.png";
-	asset.alt_text = "The team logo";
-	document.assets.push_back(asset);
-	REQUIRE(fixture.seed_manifest(document).ok);
-
-	const auto orphans = admin::find_orphan_files(fixture.media, fixture.media_root);
-	REQUIRE(orphans.size() == 1);
-	CHECK(orphans[0] == "img/stray.png");
-
-	const auto missing_dir = fixture.media_root / "does-not-exist-at-all";
-	CHECK(admin::find_orphan_files(fixture.media, missing_dir).empty());
 }
 
 // Finding 1: WFileUpload renders a <form> wrapping the real <input

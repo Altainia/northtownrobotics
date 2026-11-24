@@ -92,6 +92,10 @@ namespace admin
 			// partly-parsed manifest would report every entry the parse
 			// dropped as missing or every file it named as unlisted.
 			bool                              unreadable{false};
+			// Set when it parsed but failed validation: the lists are worked
+			// out from the whole document, and a sentence says the list has
+			// errors to fix on Media.
+			bool                              invalid{false};
 			std::vector<std::string>          unfinished_uploads;
 			std::vector<missing_image>        missing;
 			std::vector<media::unlisted_file> unlisted;
@@ -212,8 +216,16 @@ namespace admin
 				// The manifest as it is on disk now, not the database derived
 				// from it: the manifest is authoritative, and the derived
 				// tables lag it whenever a rescan was incomplete.
+				//
+				// Only a PARSE failure stops the lists. load() also reports
+				// validate_manifest's errors (an entry whose file was removed
+				// by hand, empty alt text), and then returns the whole parsed
+				// document on purpose — so the lists are still right, and one
+				// bad entry must not hide all three. The entry's own fault is
+				// said in a sentence pointing at Media, which can fix it.
 				const auto loaded = m_manifest.load();
-				if(!loaded.errors.empty())
+				images.invalid    = !loaded.errors.empty() && !loaded.parse_failed;
+				if(loaded.parse_failed)
 				{
 					images.unreadable = true;
 				}
@@ -332,9 +344,11 @@ namespace admin
 			if(!images.unfinished_uploads.empty())
 			{
 				// Key-free, every one of them (finish_pending_uploads' own
-				// contract), and each already a sentence.
-				report("An upload is unfinished: its image is in the image list but not yet on the site. " +
-				       text::join(images.unfinished_uploads, " "));
+				// contract), and each already a whole sentence saying what
+				// happened — so no prefix: "an upload is unfinished" in front
+				// of "uploads could not be checked" would state something
+				// nobody knows.
+				report(text::join(images.unfinished_uploads, " "));
 			}
 
 			if(images.unreadable)
@@ -345,6 +359,15 @@ namespace admin
 				              "wrong with it.")
 				  ->setId("dashboard-images-unreadable");
 				return;
+			}
+
+			if(images.invalid)
+			{
+				add_paragraph(m_body,
+				              "The image list (media/manifest.json) has errors, so no change to it can be saved "
+				              "until they are fixed. Open Media to see what they are. The lists below are worked "
+				              "out from it as it stands.")
+				  ->setId("dashboard-images-invalid");
 			}
 
 			if(auto* const list = add_worklist_section(

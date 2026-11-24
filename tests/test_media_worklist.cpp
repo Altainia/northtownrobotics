@@ -347,3 +347,27 @@ TEST_CASE("a sponsor logo links to the published page that lists sponsors", "[wo
 	REQUIRE(refs.size() == 1);
 	CHECK(refs[0].view_path == "/sponsors");
 }
+
+// media/img/ moved to another disk and symlinked back is an ordinary deployment.
+// The listed path must still read "img/<file>" — the form an entry's path takes
+// — or every file there matches no entry and is listed as unlisted, which a
+// later task offers for deletion.
+TEST_CASE("a symlinked img directory still lists paths under img/", "[worklist]")
+{
+	const temp_media_dir media;
+	const temp_media_dir elsewhere;
+	std::filesystem::remove_all(media.root / "img");
+	std::filesystem::create_directory_symlink(elsewhere.root / "img", media.root / "img");
+	media.write("img/listed.png");
+	media.write("img/stray.png");
+
+	media::manifest_document doc;
+	doc.assets.push_back(asset("listed", "img/listed.png"));
+
+	std::vector<std::string> paths;
+	for(const auto& file: media::find_unlisted_files(doc, media.root))
+	{
+		paths.push_back(file.relative_path);
+	}
+	CHECK(paths == std::vector<std::string>{"img/stray.png"});
+}

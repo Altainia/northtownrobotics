@@ -331,8 +331,8 @@ TEST_CASE("the dashboard counts what the site holds and what it is still missing
 	CHECK(section_html(*screen, "dashboard-missing").find("robot.tim-2020.hero") != std::string::npos);
 }
 
-// The dashboard's own wiring of find_orphan_files — the report's caller,
-// not find_orphan_files itself (test_media_editor.cpp already covers the
+// The dashboard's own wiring of media::find_unlisted_files — the report's caller,
+// not find_unlisted_files itself (test_media_worklist.cpp already covers the
 // function directly). Pins the count row and the paragraph naming the
 // orphan, and that a file a manifest entry DOES name is not listed as one.
 TEST_CASE("the dashboard reports image files that no manifest entry names")
@@ -526,11 +526,67 @@ TEST_CASE("the dashboard says so when the image list cannot be read, rather than
 	REQUIRE(screen != nullptr);
 
 	CHECK_FALSE(text_of(*screen, "dashboard-images-unreadable").empty());
+	// Unfinished uploads could not even be CHECKED, which is what the summary
+	// says; it must not claim that one is unfinished.
+	const auto summary = text_of(*screen, "dashboard-summary");
+	CHECK(summary.find("could not be checked") != std::string::npos);
+	CHECK(summary.find("upload is unfinished") == std::string::npos);
 	const auto html = render(*screen);
 	CHECK(html.find("id=\"count-orphans\"") == std::string::npos);
 	CHECK(html.find("id=\"dashboard-unlisted\"") == std::string::npos);
 	CHECK(html.find("named-by-the-broken-manifest") == std::string::npos);
 	CHECK(text_of(*screen, "count-pages") == "0");
+}
+
+// A manifest that PARSES but fails validation — here, one entry whose file was
+// removed by hand, which is itself a missing image. manifest_writer::load()
+// reports that among its errors and still returns the whole parsed document,
+// so the lists are worked out from it: hiding all three over one bad entry,
+// and calling the file "could not be read", would both be false. And no
+// upload is pending, so nothing may claim one is unfinished.
+TEST_CASE("the dashboard still lists images when the image list only fails validation")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/present.png");
+	fixture.write_media_file("img/removed-by-hand.png");
+
+	media::manifest_document document;
+	asset_entry               present;
+	present.key      = "present.unused";
+	present.path     = "img/present.png";
+	present.alt_text = "An image nothing uses";
+	document.assets.push_back(present);
+	asset_entry removed = present;
+	removed.key         = "removed.by.hand";
+	removed.path        = "img/removed-by-hand.png";
+	document.assets.push_back(removed);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	std::filesystem::remove(fixture.media_root / "img/removed-by-hand.png");
+
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Unnamed Robot";
+	robot.slug           = "unnamed-robot-2025";
+	robot.hero_asset_key = "never.uploaded";
+	fixture.content.add_robot(robot);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(text_of(*screen, "dashboard-images-unreadable").empty());
+	// Said, and pointed at the screen that fixes it.
+	CHECK(text_of(*screen, "dashboard-images-invalid").find("Media") != std::string::npos);
+
+	CHECK(text_of(*screen, "count-unresolved") == "1");
+	CHECK(section_html(*screen, "dashboard-missing").find("never.uploaded") != std::string::npos);
+	CHECK(section_html(*screen, "dashboard-unused").find("present.unused") != std::string::npos);
+	CHECK(text_of(*screen, "count-orphans") == "0");
+
+	CHECK(text_of(*screen, "dashboard-summary").find("unfinished") == std::string::npos);
 }
 
 TEST_CASE("the dashboard's export button writes fixtures under the app root")

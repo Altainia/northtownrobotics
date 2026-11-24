@@ -380,3 +380,52 @@ TEST_CASE("a re-upload over a linked unfinished upload never writes into the pub
 	std::error_code ec;
 	std::filesystem::remove_all(elsewhere, ec);
 }
+
+// A manifest that parses but fails validation (an entry's file removed by
+// hand) is not a manifest that "could not be read". With no upload pending
+// there is nothing to finish and nothing to say; with one pending, the message
+// says what actually stops it — the writer refuses any save while another
+// entry is invalid — rather than that the file is unreadable.
+TEST_CASE("a manifest that only fails validation is not reported as unreadable", "[media_store]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-finish-invalid"};
+	write_bytes(fixture.media_root / "img" / "gone.png", "an image");
+	write_bytes(fixture.media_root / "pending" / "x.png", "the staged image");
+
+	asset_entry gone;
+	gone.key      = "gone";
+	gone.path     = "img/gone.png";
+	gone.alt_text = "Removed by hand";
+
+	SECTION("with no upload pending, there is nothing to report")
+	{
+		media::manifest_document document;
+		document.assets.push_back(gone);
+		REQUIRE(fixture.seed_manifest(document).ok);
+		std::filesystem::remove(fixture.media_root / "img" / "gone.png");
+		REQUIRE_FALSE(fixture.manifest.load().errors.empty());
+
+		CHECK(media::finish_pending_uploads(fixture.manifest, fixture.media_root).empty());
+	}
+
+	SECTION("with one pending, the message names the real obstacle")
+	{
+		media::manifest_document document;
+		document.assets.push_back(gone);
+		document.assets.push_back(pending_asset("x.site", "x.png"));
+		REQUIRE(fixture.seed_manifest(document).ok);
+		std::filesystem::remove(fixture.media_root / "img" / "gone.png");
+
+		const auto errors = media::finish_pending_uploads(fixture.manifest, fixture.media_root);
+		REQUIRE(errors.size() == 1);
+		CHECK(errors[0].find("could not be read") == std::string::npos);
+		CHECK(errors[0].find("errors") != std::string::npos);
+
+		const auto single = media::finish_pending_upload(fixture.manifest, fixture.media_root, "x.site");
+		CHECK(single.find("could not be read") == std::string::npos);
+		CHECK(single.find("errors") != std::string::npos);
+	}
+}

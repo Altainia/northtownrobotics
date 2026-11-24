@@ -172,7 +172,8 @@ namespace media
 		loaded.on_disk_text = text::read_file(manifest_path()).value_or(std::string{});
 
 		auto parsed      = parse_manifest(loaded.on_disk_text, manifest_path().string());
-		loaded.errors    = std::move(parsed.errors);
+		loaded.parse_failed = !parsed.errors.empty();
+		loaded.errors       = std::move(parsed.errors);
 
 		manifest_document accepted;
 		for(auto& error: validate_manifest(parsed.document, m_media_dir, accepted))

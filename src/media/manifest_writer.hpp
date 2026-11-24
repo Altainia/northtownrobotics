@@ -19,6 +19,13 @@ namespace media
 		std::string              on_disk_text;
 		std::vector<std::string> errors;
 		bool                     exists{false};
+		// True when the file did not PARSE (parse_manifest's errors): `document`
+		// is then missing whatever the parse dropped. False when the only
+		// errors are validate_manifest's (an entry's file gone, empty alt
+		// text): `document` is then the whole file, and only a save is
+		// refused. A caller that works something out from `document` needs to
+		// know which.
+		bool                     parse_failed{false};
 	};
 
 	struct save_result

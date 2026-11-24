@@ -49,8 +49,4 @@ namespace admin
 	// rather than an entry naming nothing, which fails validation and disables
 	// every takedown. A file that another remaining entry still names is kept.
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key);
-
-	// Files under <media_dir>/img/ that no asset names, sorted, relative to the
-	// media directory.
-	std::vector<std::string> find_orphan_files(media_db& db, const std::filesystem::path& media_dir);
 } // namespace admin

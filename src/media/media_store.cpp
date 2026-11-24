@@ -64,6 +64,18 @@ namespace media
 			return {};
 		}
 
+		// Why an unfinished upload cannot be finished while load() reports
+		// errors. A parse failure means the file could not be read; a
+		// validation error elsewhere means the writer refuses every save,
+		// the flip in step 4 included, until that entry is fixed. Key-free.
+		std::string unfinished_blocked_message(const loaded_manifest& loaded)
+		{
+			return loaded.parse_failed
+			         ? "An unfinished upload could not be finished: the media manifest could not be read."
+			         : "An unfinished upload could not be finished: the image list has errors, and no change "
+			           "to it can be saved until they are fixed on the Media screen.";
+		}
+
 		// Step 3 is already done when img/<file> IS the staged file (a hard
 		// link that survived a crash). Byte-identical is not enough on its
 		// own to skip: re-publishing an identical copy is harmless, and
@@ -104,7 +116,7 @@ namespace media
 			auto loaded = writer.load();
 			if(!loaded.errors.empty())
 			{
-				return "An unfinished upload could not be finished: the media manifest could not be read.";
+				return unfinished_blocked_message(loaded);
 			}
 
 			auto& assets = loaded.document.assets;
@@ -179,9 +191,19 @@ namespace media
 	std::vector<std::string> finish_pending_uploads(manifest_writer& writer, const std::filesystem::path& media_dir)
 	{
 		const auto loaded = writer.load();
-		if(!loaded.errors.empty())
+		if(loaded.parse_failed)
 		{
 			return {"Unfinished uploads could not be checked: the media manifest could not be read."};
+		}
+		if(!loaded.errors.empty())
+		{
+			// The document is whole, so whether any upload is pending is
+			// known. None pending is nothing to finish and nothing to say.
+			const auto pending = std::ranges::count_if(loaded.document.assets, [](const asset_entry& a)
+			                                           { return is_pending_path(a.path); });
+			return pending == 0 ? std::vector<std::string>{}
+			                    : std::vector<std::string>(static_cast<std::size_t>(pending),
+			                                               unfinished_blocked_message(loaded));
 		}
 
 		std::vector<std::string> errors;
@@ -227,9 +249,15 @@ namespace media
 				continue;
 			}
 
-			// Not a range-for, for the reason admin::find_orphan_files gives:
-			// its operator++ throws where increment(ec) does not, and a throw
-			// here would blank the whole dashboard over one bad read.
+			// Not a range-for: its implicit operator++() is a DIFFERENT
+			// member from recursive_directory_iterator::increment(error_code&)
+			// and throws filesystem_error where increment(ec) does not — on a
+			// readdir() failure partway through (the directory removed
+			// concurrently, a transient IO error). The dashboard wraps its
+			// whole gather in one catch, so a throw here would not take the
+			// server down; it would blank every count on the dashboard and
+			// blame the site's CONTENT for a failure reading media/. The
+			// tempting tidy-up back to a range-for is exactly that bug.
 			std::filesystem::recursive_directory_iterator it{root, ec};
 			if(ec)
 			{
@@ -238,13 +266,19 @@ namespace media
 			const std::filesystem::recursive_directory_iterator end;
 			while(it != end)
 			{
+				// The non-throwing overload, for the same reason.
 				std::error_code status_error;
 				if(it->is_regular_file(status_error) && !status_error)
 				{
-					std::error_code relative_error;
-					const auto      relative =
-					  std::filesystem::relative(it->path(), media_dir, relative_error).generic_string();
-					if(!relative_error && !named.contains(relative))
+					// Lexical, never std::filesystem::relative: that one
+					// canonicalises both paths, so an img/ that is a symlink
+					// to another disk came out as "../<elsewhere>/img/x.png",
+					// matched no entry, and listed every file there as
+					// unlisted — a list a coach is offered Delete on. The
+					// iterator's paths are media_dir joined with what it
+					// found, so the lexical answer is the right one.
+					const auto relative = it->path().lexically_relative(media_dir).generic_string();
+					if(!relative.empty() && !named.contains(relative))
 					{
 						std::error_code size_error;
 						std::error_code time_error;
