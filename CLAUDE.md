@@ -70,9 +70,10 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and
 fails loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there
-when mounting a resource or adding a static prefix. It currently holds eleven entries: `asset`,
-`claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`, `css`, `js`, `fonts` and
-`wt-resources`. `claim` and `verify` are reserved for the same reason `robots` is:
+when mounting a resource or adding a static prefix. It currently holds twelve entries: `asset`,
+`claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`, `theme`, `css`, `js`, `fonts` and
+`wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a stateless
+resource before page lookup. `claim` and `verify` are reserved for the same reason `robots` is:
 `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks` and
 `attachment` are reserved the same way `admin` is: each is dispatched
 before page lookup, and a signed-out or unprivileged visitor gets the site's ordinary 404,

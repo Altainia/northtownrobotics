@@ -171,6 +171,13 @@ target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_text PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_text)
 
+# test_theme — the theme choice and the return-path guard in src/theme.hpp;
+# header-only, no Wt
+add_executable(test_theme test_theme.cpp)
+target_include_directories(test_theme PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_theme PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_theme)
+
 # test_links — the external-link rule in src/links.hpp; header-only, no Wt
 add_executable(test_links test_links.cpp)
 target_include_directories(test_links PRIVATE ${CMAKE_SOURCE_DIR}/src)

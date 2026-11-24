@@ -100,6 +100,16 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_secure_connection{env.urlScheme() == "https"}
 {
 	setTitle("Northtown Robotics");
+
+	// The visitor's saved theme goes onto <html> in the very first response,
+	// so a no-JavaScript visitor (and the first paint of everyone else) is
+	// already in the right palette. Auto writes nothing: the stylesheet then
+	// follows prefers-color-scheme. An unknown cookie value is Auto.
+	m_theme = theme::from_cookie(env.getCookie(std::string{theme::cookie_name}));
+	if(const auto value = theme::attribute_value(m_theme); !value.empty())
+	{
+		setHtmlAttribute("data-theme", std::string{value});
+	}
 	useStyleSheet("/css/northtown.css?v=" BUILD_VERSION);
 
 	// Installed so a removed account's task assignments do not outlive the

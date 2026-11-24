@@ -25,6 +25,7 @@
 #include "tasks/attachment_resource.hpp"
 #include "tasks/digest_source.hpp"
 #include "tasks/task_db.hpp"
+#include "theme_resource.hpp"
 
 namespace
 {
@@ -441,6 +442,11 @@ int main(int argc, char** argv)
 		// against it.
 		auto attachment_serving = std::make_shared<attachment_resource>(media_dir, db_path);
 		server.addResource(attachment_serving, std::string{paths::attachment_prefix});
+
+		// The no-JavaScript theme switch. Stateless: it needs neither the
+		// database nor a session, only the request.
+		auto theme_serving = std::make_shared<theme_resource>();
+		server.addResource(theme_serving, std::string{paths::theme_prefix});
 
 		// Retired GoDaddy URLs are indexed. Serving the new content under the old
 		// path would be duplicate content; these emit a real 301 instead, before

@@ -14,6 +14,7 @@
 #include "media/manifest_writer.hpp"
 #include "media/media_db.hpp"
 #include "tasks/task_db.hpp"
+#include "theme.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/site_shell.hpp"
 
@@ -27,6 +28,11 @@ class northtown_app: public Wt::WApplication
 public:
 	northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
 	              std::filesystem::path media_dir, mail::service& mail_service, std::string site_url);
+
+	// The theme the visitor's cookie asked for, read once in the constructor
+	// and written onto <html data-theme>. site_shell's footer switch reads it
+	// to mark the current choice.
+	[[nodiscard]] theme::choice theme_choice() const { return m_theme; }
 
 private:
 	std::unique_ptr<content_db>         m_content;
@@ -92,6 +98,7 @@ private:
 	// the matching row rather than only clearing the browser's copy.
 	std::string                         m_session_token;
 	bool                                m_secure_connection{false};
+	theme::choice                       m_theme{theme::choice::auto_};
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions

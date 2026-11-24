@@ -43,11 +43,16 @@ namespace paths
 	// permanently unreachable with no redirect.
 	inline constexpr std::string_view attachment_prefix = "/attachment/";
 
+	// The no-JavaScript theme switch: /theme/<dark|auto|light>?return=<path>
+	// sets a cookie and answers 303. Dispatched by a mounted resource before
+	// page lookup, so a page slugged "theme" would be unreachable.
+	inline constexpr std::string_view theme_prefix = "/theme/";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first five are mounted by the application
-	// (the media resource, claim links, robot pages, the admin surface, task
-	// attachments); the last four are served straight from the docroot
+	// Two sources, one list. The first eight are mounted by the application
+	// (the media resource, claim links, robot pages, the admin surface, tasks,
+	// task attachments, the theme switch); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -59,7 +64,7 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 11> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 12> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
 	  verify_prefix,     // "/verify/"
@@ -67,6 +72,7 @@ namespace paths
 	  admin_prefix,      // "/admin/"
 	  tasks_prefix,      // "/tasks/"
 	  attachment_prefix, // "/attachment/"
+	  theme_prefix,      // "/theme/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",
