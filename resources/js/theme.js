@@ -79,4 +79,27 @@
   } else {
     sync();
   }
+
+  // Wt's progressive-bootstrap upgrade re-renders the footer from the server's
+  // session-start marker, which a switch made before the upgrade has made
+  // stale. Re-mark whenever a theme link is added to the document.
+  function addsThemeLink(nodes) {
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.nodeType !== 1) continue;
+      if (node.hasAttribute('data-theme-choice') || node.querySelector('[data-theme-choice]')) return true;
+    }
+    return false;
+  }
+
+  if (window.MutationObserver) {
+    new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        if (addsThemeLink(records[i].addedNodes)) {
+          sync();
+          return;
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
 })();

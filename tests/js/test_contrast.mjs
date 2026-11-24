@@ -32,6 +32,8 @@ const LIGHT_PAIRS = [
   'muted-raised',
   'link-raised',
   'body-pale',
+  // Secondary text on a surface card (.alumni-year, .alumni-role).
+  'muted-surface',
   // The focus ring against every fill it is drawn on: the page, a surface,
   // a raised fill (links inside the notification panel and task cards), the
   // member area's band, and the brand purple of the header (the home link
@@ -48,6 +50,11 @@ const LIGHT_PAIRS = [
   'ui-border',
   // ...and a plain .button's border against its own surface fill.
   'ui-border-surface',
+  // ...and against the raised fill (fields, the Menu button, the move menu,
+  // the notification panel, .archive-reason).
+  'ui-border-raised',
+  // The brand outline of .button-secondary and .card-move on their raised fill.
+  'ui-brand-raised',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 

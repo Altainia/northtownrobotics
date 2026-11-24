@@ -172,6 +172,13 @@ $pair-ui-border-surface: contrast.ensure-contrast($size-large, false, $ink, $sur
 $pair-body-raised:     contrast.ensure-contrast($size-body, false, $ink, $white);
 $pair-muted-raised:    contrast.ensure-contrast($size-body, false, $muted, $white);
 $pair-link-raised:     contrast.ensure-contrast($size-body, false, $brand-ink, $white);
+// .alumni-year and .alumni-role: secondary text on an alumni or staff card.
+$pair-muted-surface:   contrast.ensure-contrast($size-body, false, $muted, $surface);
+// A control's border (WCAG 1.4.11, so 3:1) on the raised fill it is drawn on:
+// the brand outline of .button-secondary and .card-move, and the strong border
+// of a field, the Menu button, the move menu, the notification panel.
+$pair-ui-brand-raised:  contrast.ensure-contrast($size-large, false, $brand-purple, $white);
+$pair-ui-border-raised: contrast.ensure-contrast($size-large, false, $ink, $white);
 $pair-body-pale:       contrast.ensure-contrast($size-body, false, $ink, $purple-pale);
 $pair-focus-raised:    contrast.ensure-contrast($size-large, false, $ink, $white);
 $pair-focus-member:    contrast.ensure-contrast($size-large, false, $ink, $purple-pale);
@@ -199,6 +206,9 @@ $pair-dark-ui-border-surface: contrast.ensure-contrast($size-large, false, $dark
 $pair-dark-body-raised:     contrast.ensure-contrast($size-body, false, $dark-text, $dark-raised);
 $pair-dark-muted-raised:    contrast.ensure-contrast($size-body, false, $dark-muted, $dark-raised);
 $pair-dark-link-raised:     contrast.ensure-contrast($size-body, false, $dark-link, $dark-raised);
+$pair-dark-muted-surface:   contrast.ensure-contrast($size-body, false, $dark-muted, $dark-surface);
+$pair-dark-ui-brand-raised:  contrast.ensure-contrast($size-large, false, $brand-purple, $dark-raised);
+$pair-dark-ui-border-raised: contrast.ensure-contrast($size-large, false, $dark-border, $dark-raised);
 $pair-dark-body-pale:       contrast.ensure-contrast($size-body, false, $dark-text, $dark-pale);
 $pair-dark-focus-raised:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-raised);
 $pair-dark-focus-member:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-pale);
@@ -228,7 +238,7 @@ $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
-$color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface);
+$color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface, $pair-ui-border-raised);
 
 // ── Roles ─────────────────────────────────────────────────────────────────
 // Components never name a palette colour: they ask for a role, and a role is
@@ -237,8 +247,8 @@ $color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface
 // (tests/js/test_no_raw_colour.mjs enforces it). Each key is a job, not a hue.
 $roles-light: (
   'page-bg':      $bg-body,            // the page itself
-  'text':         shared-fg('text', $pair-body, $pair-body-raised, $pair-body-pale), // body text on page-bg, raised and pale
-  'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised), // secondary text on page-bg and raised
+  'text':         shared-fg('text', $pair-body, $pair-body-surface, $pair-body-raised, $pair-body-pale), // body text on page-bg, surface, raised and pale
+  'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised, $pair-muted-surface), // secondary text on page-bg, raised and surface
   'link':         shared-fg('link', $pair-link, $pair-link-raised), // links on page-bg or raised
   'link-surface': $text-link-surface,  // links on surface
   'surface':      $surface,            // cards, panels, sub-navs
@@ -246,7 +256,7 @@ $roles-light: (
   'raised':       $white,              // fields, menus, popovers, skip link
   'border':       $color-ui-border,    // strong borders, rules, form controls
   'divider':      $purple-pale,        // hairlines and quiet borders
-  'brand':        $brand-purple,       // brand fill, accent borders
+  'brand':        shared-fg('brand', $pair-large-purple, $pair-ui-brand-raised), // brand fill, accent borders
   'on-purple':    shared-fg('on-purple', $pair-on-purple, $pair-focus-on-purple), // text and ring on purple
   'pale':         $purple-pale,        // pale purple fill
   'member-bg':    $bg-member-area,     // the member area's band
@@ -272,16 +282,16 @@ $roles-light: (
 // where one exists, exactly as the light ones do.
 $roles-dark: (
   'page-bg':      list.nth($pair-dark-body, 2),
-  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-raised, $pair-dark-body-pale),
-  'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised),
+  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-surface, $pair-dark-body-raised, $pair-dark-body-pale),
+  'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised, $pair-dark-muted-surface),
   'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised),
   'link-surface': list.nth($pair-dark-link-surface, 1),
   'surface':      list.nth($pair-dark-body-surface, 2),
   'surface-text': list.nth($pair-dark-body-surface, 1),
   'raised':       list.nth($pair-dark-body-raised, 2),
-  'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface),
+  'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface, $pair-dark-ui-border-raised),
   'divider':      $dark-divider,
-  'brand':        list.nth($pair-dark-on-purple, 2),
+  'brand':        shared-fg('dark brand', $pair-dark-large-purple, $pair-dark-ui-brand-raised),
   'on-purple':    shared-fg('dark on-purple', $pair-dark-on-purple, $pair-dark-focus-on-purple),
   'pale':         list.nth($pair-dark-member-area, 2),
   'member-bg':    list.nth($pair-dark-member-area, 2),
@@ -366,6 +376,9 @@ $contrast-pairs: (
   'body-raised':       $pair-body-raised,
   'muted-raised':      $pair-muted-raised,
   'link-raised':       $pair-link-raised,
+  'muted-surface':     $pair-muted-surface,
+  'ui-brand-raised':   $pair-ui-brand-raised,
+  'ui-border-raised':  $pair-ui-border-raised,
   'body-pale':         $pair-body-pale,
   'focus-raised':      $pair-focus-raised,
   'focus-member':      $pair-focus-member,
@@ -388,6 +401,9 @@ $contrast-pairs: (
   'dark-body-raised':  $pair-dark-body-raised,
   'dark-muted-raised': $pair-dark-muted-raised,
   'dark-link-raised':  $pair-dark-link-raised,
+  'dark-muted-surface': $pair-dark-muted-surface,
+  'dark-ui-brand-raised': $pair-dark-ui-brand-raised,
+  'dark-ui-border-raised': $pair-dark-ui-border-raised,
   'dark-body-pale':    $pair-dark-body-pale,
   'dark-focus-raised': $pair-dark-focus-raised,
   'dark-focus-member': $pair-dark-focus-member,

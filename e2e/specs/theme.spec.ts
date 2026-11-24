@@ -299,13 +299,62 @@ test.describe('the footer theme switch, with JavaScript', () => {
     expect(current).not.toBe(await style('light'));
   });
 
+  // The mirror of the test above: an explicit Dark beats a light device.
+  test('with Dark chosen, a light device scheme leaves the page dark', async ({ page }) => {
+    await gotoSettled(page, '/sponsors');
+    await switchInPlace(page, 'dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(bg).toBe('rgb(23, 22, 28)');
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe('dark');
+  });
+
+  // Wt's progressive-bootstrap upgrade re-renders the footer from the server's
+  // session-start marker, which a scripted switch has made stale. Simulated
+  // here by swapping the switch's nodes for a copy carrying the wrong marker,
+  // which is exactly what that re-render leaves behind.
+  test('a re-rendered switch is re-marked from <html data-theme>', async ({ page }) => {
+    await gotoSettled(page, '/sponsors');
+    await switchInPlace(page, 'dark');
+    await expectCurrent(page, 'dark');
+    await page.evaluate(() => {
+      const nav = document.querySelector('.theme-switch')!;
+      nav.querySelectorAll('[data-theme-choice]').forEach((a) => {
+        a.setAttribute('aria-current', a.getAttribute('data-theme-choice') === 'auto' ? 'true' : 'false');
+      });
+      // Replace the children wholesale, as a re-render does.
+      const fresh = nav.cloneNode(true) as HTMLElement;
+      nav.replaceWith(fresh);
+    });
+    await expectCurrent(page, 'dark');
+  });
+
   test('the footer links ring in footer-text, not the ink of the light footer', async ({ page }) => {
     await gotoSettled(page, '/sponsors');
-    await choiceLink(page, 'dark').focus();
-    const [ring, footer] = await page.evaluate(() => {
-      const link = document.querySelector('.site-footer [data-theme-choice="dark"]')!;
-      return [getComputedStyle(link).outlineColor, getComputedStyle(document.querySelector('.site-footer')!).backgroundColor];
+    const link = choiceLink(page, 'dark');
+    await link.focus();
+    await page.keyboard.press('Shift');
+    const ring = await link.evaluate((node) => {
+      const resolve = (value: string) => {
+        const probe = document.createElement('div');
+        probe.style.color = value;
+        document.body.appendChild(probe);
+        const resolved = getComputedStyle(probe).color;
+        probe.remove();
+        return resolved;
+      };
+      const cs = getComputedStyle(node);
+      return {
+        focusVisible: node.matches(':focus-visible'),
+        style: cs.outlineStyle,
+        color: cs.outlineColor,
+        footerText: resolve('var(--color-footer-text)'),
+        footerBg: getComputedStyle(node.closest('.site-footer')!).backgroundColor,
+      };
     });
-    expect(ring).not.toBe(footer);
+    expect(ring.focusVisible, JSON.stringify(ring)).toBe(true);
+    expect(ring.style, JSON.stringify(ring)).toBe('solid');
+    expect(ring.color, JSON.stringify(ring)).toBe(ring.footerText);
+    expect(ring.color, JSON.stringify(ring)).not.toBe(ring.footerBg);
   });
 });

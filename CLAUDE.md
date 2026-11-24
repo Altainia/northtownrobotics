@@ -232,9 +232,10 @@ border colour drawn on a fill is a **contrast pair** in `$contrast-pairs`, decla
 palette (a light name needs its `dark-` twin), and `contrast_css` re-measures every pair from
 the compiled CSS: 4.5:1, or 3:1 when the name has the word `large`, `ui` or `focus`. A role
 painted on several fills takes its value through `shared-fg(...)`, which stops the build if
-any one pair needed a different colour. A new colour on a new fill is therefore three edits —
-the role in both maps, the pair in both palettes, and the component — and skipping the pair
-ships a combination nobody measured in one of the two themes. The QR code is the exception:
+any one pair needed a different colour. A new colour on a new fill is therefore four edits —
+the role in both maps; the `$pair-*` plus its `$contrast-pairs` entry in both palettes; the
+name in `LIGHT_PAIRS` in `tests/js/test_contrast.mjs`; and the component — and skipping the
+pair ships a combination nobody measured in one of the two themes. The QR code is the exception:
 `svg.cpp` paints literal black on white and no role may reach it.
 
 ## Testing

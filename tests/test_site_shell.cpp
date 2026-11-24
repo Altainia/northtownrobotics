@@ -34,7 +34,7 @@ TEST_CASE("the member area is a labelled nav, hidden while empty", "[site_shell]
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	site_shell shell{std::vector<nav_item>{{"home", "Home"}}};
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
 	REQUIRE(shell.member_area() != nullptr);
 
 	const auto html   = render(shell);
@@ -56,7 +56,7 @@ TEST_CASE("shown, the member area is a labelled nav after #site-nav, inside the 
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	site_shell shell{std::vector<nav_item>{{"home", "Home"}}};
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
 	shell.member_area()->addNew<Wt::WContainerWidget>()->setId("member-marker");
 	shell.show_member_area(true);
 
@@ -89,7 +89,7 @@ TEST_CASE("set_member_active marks the member link for the current path", "[site
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	site_shell shell{std::vector<nav_item>{{"home", "Home"}}};
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
 	auto* const tasks = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/tasks"}, "Tasks");
 	auto* const admin = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/admin"}, "Admin");
 	// A non-link child (the notification badge, in the real header) is skipped.

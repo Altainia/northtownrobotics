@@ -17,7 +17,7 @@ class site_shell: public Wt::WContainerWidget
 public:
 	// `theme_choice` is the session-start choice from the visitor's cookie;
 	// it marks the footer's theme switch once and is not consulted again.
-	explicit site_shell(std::vector<nav_item> items, theme::choice theme_choice = theme::choice::auto_);
+	explicit site_shell(std::vector<nav_item> items, theme::choice theme_choice);
 
 	// The header's second landmark, <nav aria-label="Member">, after the public
 	// menu and outside it: where controls for a signed-in visitor go.

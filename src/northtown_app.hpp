@@ -29,11 +29,6 @@ public:
 	northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
 	              std::filesystem::path media_dir, mail::service& mail_service, std::string site_url);
 
-	// The theme the visitor's cookie asked for, read once in the constructor
-	// and written onto <html data-theme>. site_shell's footer switch reads it
-	// to mark the current choice.
-	[[nodiscard]] theme::choice theme_choice() const { return m_theme; }
-
 private:
 	std::unique_ptr<content_db>         m_content;
 	std::unique_ptr<media_db>           m_media;

@@ -35,7 +35,13 @@ function strip(text) {
 }
 
 const failures = [];
-const files = readdirSync(dir).filter((f) => f.endsWith('.scss') && f.startsWith('_') && !EXEMPT.has(f));
+// northtown.scss is scanned too: it is the one place the role maps are emitted,
+// so it alone may name `v.$roles-light` / `v.$roles-dark` (the maps, never a
+// colour). Anything else in it, a raw colour included, is still a failure.
+const files = readdirSync(dir).filter(
+  (f) => f.endsWith('.scss') && (f.startsWith('_') || f === 'northtown.scss') && !EXEMPT.has(f),
+);
+const ROLE_MAPS = /\bv\.\$roles-(light|dark)\b/g;
 assert.ok(files.length >= 8, `expected the component partials, found ${files.length}`);
 
 for (const file of files) {
@@ -45,7 +51,8 @@ for (const file of files) {
     const where = `${file}:${i + 1}`;
     if (hex.test(line)) failures.push(`${where} hex colour: ${line.trim()}`);
     if (fn.test(line)) failures.push(`${where} colour function: ${line.trim()}`);
-    if (palette.test(line)) failures.push(`${where} raw palette variable: ${line.trim()}`);
+    const unmapped = file === 'northtown.scss' ? line.replace(ROLE_MAPS, '') : line;
+    if (palette.test(unmapped)) failures.push(`${where} raw palette variable: ${line.trim()}`);
     if (named.test(line)) failures.push(`${where} named colour: ${line.trim()}`);
   });
 }

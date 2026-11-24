@@ -3,14 +3,14 @@
 // The admin CMS screens (src/admin/) and the draft banner content_page.cpp
 // renders above a page's <h1>.
 //
-// Every colour here is a Sass variable from _variables.scss — nothing
-// declares a raw hex: gates 1 and 2 cannot see a colour written directly
-// into a component rule, and this file is exactly the kind of place that
-// discipline slips. Where a combination is text-on-background it is one of
+// Every colour here is a role, v.role(...), from _variables.scss — nothing
+// declares a raw hex or names a palette variable: the gates cannot see a
+// colour written directly into a component rule, and this file is exactly
+// the kind of place that discipline slips (tests/js/test_no_raw_colour.mjs
+// now enforces it). Where a combination is text-on-background it is one of
 // the named pairs from emit-contrast-pairs; where it is decorative (a
-// border, a fill with no text on it) it is a base variable used directly,
-// the same convention _sections.scss and _forms.scss already use for
-// the brand role.
+// border, a fill with no text on it) it is still a role, so the dark palette
+// reaches it.
 //
 // Colour is reinforcement only, never the sole signal — every state this
 // file colours already says so in words: "Published"/"Draft",
