@@ -12,8 +12,8 @@
   align-items: center;
   gap: v.$space-md;
   padding: v.$space-md v.$space-lg;
-  background: v.$brand-purple;
-  color: v.$text-on-purple;
+  background: v.role(brand);
+  color: v.role(on-purple);
 }
 
 // Text on the brand purple is ink, never white: white is 3.54:1 and fails AA.
@@ -21,7 +21,7 @@
   font-family: v.$font-heading;
   font-size: v.$size-large;
   font-weight: 700;
-  color: v.$text-on-purple;
+  color: v.role(on-purple);
   text-decoration: none;
 }
 
@@ -35,7 +35,7 @@
 }
 
 .site-nav a {
-  color: v.$text-on-purple;
+  color: v.role(on-purple);
   text-decoration: none;
   padding: v.$space-xs 0;
   border-bottom: 2px solid transparent;
@@ -43,11 +43,11 @@
 
 .site-nav a:hover,
 .site-nav a.is-active {
-  border-bottom-color: v.$text-on-purple;
+  border-bottom-color: v.role(on-purple);
 }
 
 .site-nav :focus-visible {
-  outline-color: v.$text-on-purple;
+  outline-color: v.role(on-purple);
 }
 
 // The signed-in area: a lighter tint with a vertical divider on its leading
@@ -68,16 +68,16 @@
   gap: v.$space-sm;
   margin-left: auto;
   padding: v.$space-xs v.$space-md;
-  background: v.$bg-member-area;
-  color: v.$text-member-area;
-  border-inline-start: 2px solid v.$ink;
+  background: v.role(member-bg);
+  color: v.role(member-text);
+  border-inline-start: 2px solid v.role(border);
   border-radius: 4px;
 }
 
 // "Tasks" and "Admin": ink on the tint ($pair-member-area), underlined so they
 // read as links without relying on colour.
 .member-area a {
-  color: v.$text-member-area;
+  color: v.role(member-text);
   padding: v.$space-xs 0;
 }
 
@@ -85,9 +85,9 @@
   display: none;
   font: inherit;
   padding: v.$space-xs v.$space-sm;
-  background: v.$white;
-  color: v.$text-link;
-  border: 2px solid v.$ink;
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px solid v.role(border);
   border-radius: 4px;
   cursor: pointer;
 }
@@ -104,8 +104,8 @@
 
 .site-footer {
   padding: v.$space-lg;
-  background: v.$ink;
-  color: v.$text-footer;
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
 }
 
 // The nav is only collapsible once JavaScript marks it so; without JS the

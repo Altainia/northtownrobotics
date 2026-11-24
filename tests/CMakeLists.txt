@@ -281,6 +281,11 @@ if(NODE_EXECUTABLE)
     NAME    contrast_css
     COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_contrast.mjs
   )
+  # Components take colours only as roles (v.role), never raw — see the test.
+  add_test(
+    NAME    scss_no_raw_colour
+    COMMAND ${NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/js/test_no_raw_colour.mjs
+  )
 else()
   message(STATUS "Node.js not found — skipping the CSS contrast gate")
 endif()

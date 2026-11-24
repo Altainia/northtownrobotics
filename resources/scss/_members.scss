@@ -20,7 +20,7 @@
 }
 
 .account-role {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   margin-bottom: v.$space-md;
 }
 
@@ -32,31 +32,31 @@
 
 .signin-methods li {
   padding: v.$space-sm 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 // A secondary action: same hit area and focus treatment as the primary
 // button, distinguished by fill rather than by colour alone.
 .button-secondary {
-  background: v.$white;
-  color: v.$text-link;
-  border: 2px solid v.$brand-purple;
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px solid v.role(brand);
 }
 
 // Deliberately not red. Red as the only signal fails WCAG 1.4.1, and a new
 // hue would need its own contrast pair; the weight and border carry it, and
 // the button's text says "Delete".
 .button-danger {
-  background: v.$white;
-  color: v.$text-body;
-  border: 3px solid v.$ink;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 3px solid v.role(border);
   font-weight: 700;
 }
 
 .user-admin {
   margin-top: v.$space-lg;
   padding-top: v.$space-md;
-  border-top: 2px solid v.$purple-pale;
+  border-top: 2px solid v.role(divider);
 }
 
 .user-list {
@@ -71,7 +71,7 @@
   gap: v.$space-sm;
   align-items: baseline;
   padding: v.$space-sm 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .user-row-name {
@@ -80,7 +80,7 @@
 
 .user-row-role,
 .user-row-pending {
-  color: v.$text-muted;
+  color: v.role(text-muted);
 }
 
 // The one string on the page that cannot be recovered if it is missed, so it
@@ -88,9 +88,9 @@
 .claim-link {
   margin-top: v.$space-md;
   padding: v.$space-sm;
-  background: v.$surface;
-  color: v.$text-body-surface;
-  border: 2px solid v.$brand-purple;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border: 2px solid v.role(brand);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -120,7 +120,7 @@
 
 .claim-qr-caption {
   margin-top: v.$space-xs;
-  color: v.$text-muted;
+  color: v.role(text-muted);
 }
 
 .claim-page .members-form {
@@ -134,7 +134,7 @@
 .task-preferences {
   margin-top: v.$space-lg;
   padding-top: v.$space-md;
-  border-top: 2px solid v.$purple-pale;
+  border-top: 2px solid v.role(divider);
 }
 
 .task-preference-row {

@@ -12,13 +12,13 @@
 
 .section-hero {
   text-align: center;
-  background: v.$surface;
+  background: v.role(surface);
   max-width: none;
-  color: v.$text-body-surface;
+  color: v.role(surface-text);
 }
 
 .section-hero a {
-  color: v.$text-link-surface;
+  color: v.role(link-surface);
 }
 
 .prose {
@@ -41,17 +41,17 @@
 
 .card-grid li {
   padding: v.$space-lg;
-  background: v.$surface;
-  color: v.$text-body-surface;
-  border-top: 4px solid v.$brand-purple;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-top: 4px solid v.role(brand);
 }
 
-// The default `a` color (v.$text-link) is only contrast-safe on white; on
+// The default `a` color (the link role) is only contrast-safe on white; on
 // this card's $surface background it measures 4.21:1, below the 4.5:1 AA
 // floor for body-size text (see the ratio table in _variables.scss). Axe's
 // color-contrast rule caught this on the FRC and home page card links.
 .card-grid li a {
-  color: v.$text-link-surface;
+  color: v.role(link-surface);
 }
 
 .gallery-grid figure {
@@ -60,7 +60,7 @@
 
 .gallery-grid figcaption {
   margin-top: v.$space-sm;
-  color: v.$text-muted;
+  color: v.role(text-muted);
   font-size: 0.9375rem;
 }
 
@@ -69,8 +69,8 @@
 .asset-placeholder {
   display: block;
   min-height: 8rem;
-  border: 2px dashed v.$brand-purple;
-  background: v.$surface;
+  border: 2px dashed v.role(brand);
+  background: v.role(surface);
 }
 
 .event-list {
@@ -81,21 +81,21 @@
 
 .event {
   padding: v.$space-md 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .event-date {
   display: block;
   font-weight: 700;
-  color: v.$text-link;
+  color: v.role(link);
 }
 
 .event-location {
-  color: v.$text-muted;
+  color: v.role(text-muted);
 }
 
 .empty-state {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   font-style: italic;
 }
 
@@ -107,9 +107,9 @@
 
 .alumni-card {
   padding: v.$space-md;
-  background: v.$surface;
-  color: v.$text-body-surface;
-  border-top: 4px solid v.$brand-purple;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-top: 4px solid v.role(brand);
 }
 
 .alumni-card h3 {
@@ -118,7 +118,7 @@
 
 .alumni-year,
 .alumni-role {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   font-size: 0.9375rem;
 }
 

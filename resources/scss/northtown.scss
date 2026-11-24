@@ -10,5 +10,7 @@
 @use 'icons';
 
 :root {
+  color-scheme: light;
+  @include v.emit-roles(v.$roles-light);
   @include v.emit-contrast-pairs;
 }

@@ -32,12 +32,12 @@
   margin: 0 0 v.$space-lg;
   padding: v.$space-sm v.$space-md;
   list-style: none;
-  background: v.$surface;
+  background: v.role(surface);
   border-radius: 4px;
 }
 
 .tasks-nav a {
-  color: v.$text-link-surface;
+  color: v.role(link-surface);
   text-decoration: none;
   padding: v.$space-xs 0;
   border-bottom: 2px solid transparent;
@@ -48,7 +48,7 @@
 // the CMS sub-nav.
 .tasks-nav a:hover,
 .tasks-nav a.is-active {
-  border-bottom-color: v.$brand-purple;
+  border-bottom-color: v.role(brand);
   font-weight: 700;
 }
 
@@ -88,8 +88,8 @@
   font-size: v.$size-body;
   padding: v.$space-sm v.$space-md;
   margin: 0 0 v.$space-sm;
-  background: v.$surface;
-  color: v.$text-body-surface;
+  background: v.role(surface);
+  color: v.role(surface-text);
   border-radius: 4px;
 }
 
@@ -108,15 +108,15 @@
 .board-card {
   position: relative;
   padding: v.$space-sm v.$space-md;
-  background: v.$white;
-  border: 1px solid v.$purple-pale;
+  background: v.role(raised);
+  border: 1px solid v.role(divider);
   border-radius: 4px;
 }
 
 .card-title {
   display: block;
   font-weight: 600;
-  color: v.$text-link;
+  color: v.role(link);
   text-decoration: none;
 }
 
@@ -132,8 +132,8 @@
   display: block;
   margin-top: v.$space-xs;
   padding-left: v.$space-sm;
-  border-left: 3px solid var(--card-type-color, v.$brand-purple);
-  color: v.$text-muted;
+  border-left: 3px solid var(--card-type-color, v.role(brand));
+  color: v.role(text-muted);
   font-size: 0.875rem;
 }
 
@@ -153,8 +153,8 @@
   margin-top: v.$space-xs;
   padding: v.$space-xs v.$space-sm;
   border-radius: 4px;
-  background: v.$bg-warning;
-  color: v.$text-warning;
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -168,16 +168,16 @@
 // change, which would put every other colour on the card into a pair nobody
 // measured.
 .board-card.is-blocked {
-  border: 2px solid v.$warning-ink;
+  border: 2px solid v.role(warning-ink);
 }
 
 .card-move {
   font: inherit;
   margin-top: v.$space-sm;
   padding: v.$space-xs v.$space-sm;
-  background: v.$white;
-  color: v.$text-link;
-  border: 2px solid v.$brand-purple;
+  background: v.role(raised);
+  color: v.role(link);
+  border: 2px solid v.role(brand);
   border-radius: 4px;
   cursor: pointer;
 }
@@ -201,10 +201,10 @@
   margin: v.$space-xs 0 0;
   padding: v.$space-xs 0;
   list-style: none;
-  background: v.$white;
-  border: 2px solid v.$ink;
+  background: v.role(raised);
+  border: 2px solid v.role(border);
   border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px v.role(shadow);
 }
 
 .card-move-menu li {
@@ -217,15 +217,15 @@
   font: inherit;
   text-align: left;
   padding: v.$space-xs v.$space-md;
-  background: v.$white;
-  color: v.$text-body;
+  background: v.role(raised);
+  color: v.role(text);
   border: none;
   cursor: pointer;
 }
 
 .card-move-choice:hover,
 .card-move-choice:focus-visible {
-  background: v.$surface;
+  background: v.role(surface);
 }
 
 @media (max-width: v.$bp-mobile) {
@@ -250,19 +250,19 @@
 .task-description-preview {
   padding: v.$space-md;
   margin-bottom: v.$space-md;
-  background: v.$surface;
-  color: v.$text-body-surface;
+  background: v.role(surface);
+  color: v.role(surface-text);
   border-radius: 4px;
 }
 
 .task-description-preview a {
-  color: v.$text-link-surface;
+  color: v.role(link-surface);
 }
 
 .task-editor-assignees {
   margin: 0 0 v.$space-lg;
   padding: v.$space-md;
-  border: 2px solid v.$purple-pale;
+  border: 2px solid v.role(divider);
   border-radius: 4px;
 }
 
@@ -281,7 +281,7 @@
 .task-editor-blockers {
   margin-top: v.$space-md;
   padding: v.$space-sm v.$space-md;
-  border: 1px solid v.$purple-pale;
+  border: 1px solid v.role(divider);
   border-radius: 4px;
 }
 
@@ -297,7 +297,7 @@
 // reader and to anyone who cannot see the line.
 .task-editor-blocker-satisfied a {
   text-decoration: line-through;
-  color: v.$text-muted;
+  color: v.role(text-muted);
 }
 
 .task-editor-blocker-add {
@@ -315,9 +315,9 @@
 .conflict-detail:not(:empty) {
   padding: v.$space-md;
   margin-bottom: v.$space-lg;
-  border-left: 4px solid v.$warning-ink;
-  background: v.$bg-warning;
-  color: v.$text-warning;
+  border-left: 4px solid v.role(warning-ink);
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
 }
 
 .conflict-detail dt {
@@ -337,13 +337,13 @@
 
 .task-history li {
   padding: v.$space-sm 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .task-history li ul {
   margin-top: v.$space-xs;
   padding-left: v.$space-md;
-  color: v.$text-muted;
+  color: v.role(text-muted);
 }
 
 // ── The timeline (timeline_view.cpp) ────────────────────────────────────────
@@ -379,12 +379,12 @@
 .timeline-table td {
   padding: v.$space-xs v.$space-sm;
   text-align: left;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
   white-space: nowrap;
 }
 
 .timeline-table thead th {
-  border-bottom: 2px solid v.$brand-purple;
+  border-bottom: 2px solid v.role(brand);
 }
 
 // The bar itself is a merged <td> (colspan = --bar-span, timeline_view.cpp's
@@ -401,18 +401,18 @@
 // clean and simply never win the cascade.
 .timeline-table td.timeline-bar {
   position: relative;
-  color: v.$text-body-surface;
+  color: v.role(surface-text);
   background:
     repeating-linear-gradient(
       to right,
       transparent,
       transparent calc(100% / var(--bar-span, 1) - 1px),
-      rgba(0, 0, 0, 0.08) calc(100% / var(--bar-span, 1) - 1px),
-      rgba(0, 0, 0, 0.08) calc(100% / var(--bar-span, 1))
+      v.role(grid-line) calc(100% / var(--bar-span, 1) - 1px),
+      v.role(grid-line) calc(100% / var(--bar-span, 1))
     ),
-    v.$surface;
-  border-top: 3px solid var(--bar-color, v.$brand-purple);
-  border-bottom: 3px solid var(--bar-color, v.$brand-purple);
+    v.role(surface);
+  border-top: 3px solid var(--bar-color, v.role(brand));
+  border-bottom: 3px solid var(--bar-color, v.role(brand));
   white-space: normal;
 }
 
@@ -425,7 +425,7 @@
 .tasks-settings-toggles {
   margin: 0 0 v.$space-lg;
   padding: v.$space-md;
-  border: 2px solid v.$purple-pale;
+  border: 2px solid v.role(divider);
   border-radius: 4px;
 }
 
@@ -456,7 +456,7 @@
   align-items: center;
   gap: v.$space-sm;
   padding: v.$space-xs 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 // A colour preview, not text — WCAG 1.4.3 governs text, and this box IS the
@@ -467,7 +467,7 @@
   width: 1.5rem;
   height: 1.5rem;
   flex: none;
-  border: 2px solid v.$ink;
+  border: 2px solid v.role(border);
   border-radius: 4px;
 }
 
@@ -502,7 +502,7 @@
 
 .comment-thread li {
   padding: v.$space-md 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .comment-thread li:last-child {
@@ -511,7 +511,7 @@
 
 .comment-byline {
   font-weight: 600;
-  color: v.$text-muted;
+  color: v.role(text-muted);
   margin: 0 0 v.$space-xs;
 }
 
@@ -523,13 +523,13 @@
 // own comment on build_comment_row's TextFormat::XHTML branch — so this
 // needs real link styling, matching .task-description-preview a exactly.
 .comment-body a {
-  color: v.$text-link;
+  color: v.role(link);
 }
 
 // Reinforces the "Mentioned: …" text itself, never the only signal that a
 // mention happened — the words say so on their own.
 .comment-mentions {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   font-style: italic;
   margin: 0 0 v.$space-sm;
 }
@@ -545,12 +545,12 @@
 .attachment img {
   max-width: 8rem;
   max-height: 8rem;
-  border: 2px solid v.$purple-pale;
+  border: 2px solid v.role(divider);
   border-radius: 4px;
 }
 
 .attachment a {
-  color: v.$text-link;
+  color: v.role(link);
 }
 
 // The figcaption is never optional (comment_thread.cpp's own comment on
@@ -558,14 +558,14 @@
 // alt="" image relies on, so it reads as secondary detail rather than a
 // second headline.
 .attachment figcaption {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   font-size: 0.875rem;
 }
 
 .attachment-form {
   margin-bottom: v.$space-lg;
   padding: v.$space-md;
-  border: 2px solid v.$purple-pale;
+  border: 2px solid v.role(divider);
   border-radius: 4px;
 }
 
@@ -605,8 +605,8 @@
   margin-inline-start: 2px;
   padding: 0 v.$space-xs;
   border-radius: 999px;
-  background: v.$ink;
-  color: v.$text-footer;
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
   font-size: 0.875rem;
   font-weight: 700;
   line-height: 1.25rem;
@@ -628,11 +628,11 @@
   min-width: 16rem;
   margin-top: v.$space-xs;
   padding: v.$space-sm v.$space-md;
-  background: v.$white;
-  color: v.$text-body;
-  border: 2px solid v.$ink;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 2px solid v.role(border);
   border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px v.role(shadow);
 }
 
 .notification-panel ul {
@@ -643,7 +643,7 @@
 
 .notification-panel li {
   padding: v.$space-xs 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .notification-panel li:last-child {
@@ -651,7 +651,7 @@
 }
 
 .notification-panel a {
-  color: v.$text-link;
+  color: v.role(link);
 }
 
 // ── The notifications screen (notifications_view.cpp) ──────────────────────
@@ -668,7 +668,7 @@
 
 .notifications-view li {
   padding: v.$space-sm 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .notifications-view li:last-child {
@@ -680,7 +680,7 @@
 }
 
 .notification-detail {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   margin: v.$space-xs 0 0;
 }
 
@@ -707,7 +707,7 @@
 
 .archive-view li {
   padding: v.$space-sm 0;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .archive-view li:last-child {
@@ -719,7 +719,7 @@
 }
 
 .archive-detail {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   margin: v.$space-xs 0 0;
 }
 
@@ -730,8 +730,8 @@
 .task-archived-notice {
   padding: v.$space-sm;
   margin-bottom: v.$space-md;
-  border-left: 3px solid v.$brand-purple;
-  background: v.$purple-pale;
+  border-left: 3px solid v.role(brand);
+  background: v.role(pale);
 }
 
 .archive-reason {

@@ -15,8 +15,8 @@ body {
   font-family: v.$font-body;
   font-size: v.$size-body;
   line-height: 1.6;
-  color: v.$text-body;
-  background: v.$bg-body;
+  color: v.role(text);
+  background: v.role(page-bg);
 }
 
 h1,
@@ -36,7 +36,7 @@ h4 { font-size: 1.125rem; }
 p { margin: 0 0 v.$space-md; }
 
 a {
-  color: v.$text-link;
+  color: v.role(link);
   text-decoration: underline;
 }
 
@@ -48,7 +48,7 @@ img {
 // Focus indicators must reach 3:1 against adjacent colors. The outline is
 // never removed — only restyled.
 :focus-visible {
-  outline: 3px solid v.$ink;
+  outline: 3px solid v.role(focus);
   outline-offset: 2px;
 }
 
@@ -57,8 +57,8 @@ img {
   left: -9999px;
   top: 0;
   padding: v.$space-sm v.$space-md;
-  background: v.$white;
-  color: v.$text-link;
+  background: v.role(raised);
+  color: v.role(link);
   z-index: 100;
 }
 

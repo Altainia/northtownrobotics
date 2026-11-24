@@ -49,7 +49,7 @@
 }
 
 .field-required {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   font-weight: 400;
 }
 
@@ -58,9 +58,9 @@
   width: 100%;
   padding: v.$space-sm;
   font: inherit;
-  color: v.$text-body;
-  background: v.$white;
-  border: 2px solid v.$ink;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 2px solid v.role(border);
   border-radius: 4px;
 }
 
@@ -111,7 +111,7 @@ label.field form > span:has(> iframe) {
 // is text, and aria-invalid is set.
 .field .has-error {
   border-width: 3px;
-  border-color: v.$ink;
+  border-color: v.role(border);
 }
 
 .field-error:empty {
@@ -121,22 +121,22 @@ label.field form > span:has(> iframe) {
 .field-error {
   margin-top: v.$space-xs;
   font-weight: 600;
-  color: v.$text-body;
+  color: v.role(text);
 }
 
 // Guidance shown before a control, not an error. Distinct from .field-error so
 // a screen reader announcing the described-by target does not confuse the two.
 .field-help {
   margin-bottom: v.$space-sm;
-  color: v.$text-muted;
+  color: v.role(text-muted);
 }
 
 .form-summary {
   padding: v.$space-md;
   margin-bottom: v.$space-md;
-  border-left: 4px solid v.$brand-purple;
-  background: v.$surface;
-  color: v.$text-body-surface;
+  border-left: 4px solid v.role(brand);
+  background: v.role(surface);
+  color: v.role(surface-text);
   font-weight: 600;
 }
 
@@ -147,15 +147,15 @@ label.field form > span:has(> iframe) {
 .form-success {
   margin-top: v.$space-md;
   padding: v.$space-md;
-  background: v.$purple-pale;
-  color: v.$ink;
+  background: v.role(pale);
+  color: v.role(member-text);
   font-weight: 600;
 }
 
 .button {
   font: inherit;
   padding: v.$space-sm v.$space-lg;
-  border: 2px solid v.$ink;
+  border: 2px solid v.role(border);
   border-radius: 4px;
   cursor: pointer;
   // A long label ("Save and send a confirmation link") wraps rather than
@@ -196,8 +196,8 @@ label.field form > span:has(> iframe) {
 
 // Ink on purple, never white on purple: white is 3.54:1 and fails AA.
 .button-primary {
-  background: v.$brand-purple;
-  color: v.$text-on-purple;
+  background: v.role(brand);
+  color: v.role(on-purple);
 }
 
 // Visually hidden and removed from the tab order, but NOT display:none —

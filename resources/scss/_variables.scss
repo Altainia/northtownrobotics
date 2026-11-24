@@ -1,4 +1,5 @@
 @use 'sass:list';
+@use 'sass:map';
 @use 'contrast';
 
 // ── Palette ───────────────────────────────────────────────────────────────
@@ -78,6 +79,50 @@ $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
+
+// ── Roles ─────────────────────────────────────────────────────────────────
+// Components never name a palette colour: they ask for a role, and a role is
+// a CSS custom property, so a second palette can swap every colour by
+// redefining the same keys. Raw palette variables above are for this file only
+// (tests/js/test_no_raw_colour.mjs enforces it). Each key is a job, not a hue.
+$roles-light: (
+  'page-bg':      $bg-body,            // the page itself
+  'text':         $text-body,          // body text on page-bg
+  'text-muted':   $text-muted,         // secondary text on page-bg
+  'link':         $text-link,          // links on page-bg or raised
+  'link-surface': $text-link-surface,  // links on surface
+  'surface':      $surface,            // cards, panels, sub-navs
+  'surface-text': $text-body-surface,  // text on surface
+  'raised':       $white,              // fields, menus, popovers, skip link
+  'border':       $ink,                // strong borders and rules
+  'divider':      $purple-pale,        // hairlines and quiet borders
+  'brand':        $brand-purple,       // brand fill, accent borders
+  'on-purple':    $text-on-purple,     // text on purple
+  'pale':         $purple-pale,        // pale purple fill
+  'member-bg':    $bg-member-area,     // the member area's band
+  'member-text':  $text-member-area,   // text on member-bg and pale
+  'footer-bg':    $ink,                // footer and tooltip background
+  'footer-text':  $text-footer,        // text on footer-bg
+  'warning-ink':  $warning-ink,        // warning borders
+  'warning-tint': $bg-warning,         // warning surface
+  'warning-text': $text-warning,       // text on warning-tint
+  'focus':        $ink,                // focus ring
+  'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
+  'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
+);
+
+@function role($name) {
+  @if not map.has-key($roles-light, $name) {
+    @error "role: unknown colour role '#{$name}'";
+  }
+  @return var(--color-#{$name});
+}
+
+@mixin emit-roles($map) {
+  @each $name, $value in $map {
+    --color-#{$name}: #{$value};
+  }
+}
 
 // Machine-readable record of every declared pair. The naming convention is
 // load-bearing: tests/js/test_contrast.mjs requires 3:1 for names containing

@@ -10,7 +10,7 @@
 // the named pairs from emit-contrast-pairs; where it is decorative (a
 // border, a fill with no text on it) it is a base variable used directly,
 // the same convention _sections.scss and _forms.scss already use for
-// v.$brand-purple.
+// the brand role.
 //
 // Colour is reinforcement only, never the sole signal — every state this
 // file colours already says so in words: "Published"/"Draft",
@@ -35,12 +35,12 @@
   margin: 0 0 v.$space-lg;
   padding: v.$space-sm v.$space-md;
   list-style: none;
-  background: v.$surface;
+  background: v.role(surface);
   border-radius: 4px;
 }
 
 .admin-nav a {
-  color: v.$text-link-surface;
+  color: v.role(link-surface);
   text-decoration: none;
   padding: v.$space-xs 0;
   border-bottom: 2px solid transparent;
@@ -51,7 +51,7 @@
 // colour swap on their own.
 .admin-nav a:hover,
 .admin-nav .is-active {
-  border-bottom-color: v.$brand-purple;
+  border-bottom-color: v.role(brand);
   font-weight: 700;
 }
 
@@ -80,11 +80,11 @@
 .admin-table td {
   padding: v.$space-sm;
   text-align: left;
-  border-bottom: 1px solid v.$purple-pale;
+  border-bottom: 1px solid v.role(divider);
 }
 
 .admin-table thead th {
-  border-bottom: 2px solid v.$brand-purple;
+  border-bottom: 2px solid v.role(brand);
 }
 
 .admin-form {
@@ -110,7 +110,7 @@
 .section-block {
   padding: v.$space-md;
   margin-bottom: v.$space-lg;
-  border: 2px solid v.$brand-purple;
+  border: 2px solid v.role(brand);
   border-radius: 4px;
 }
 
@@ -131,29 +131,29 @@
 }
 
 .state-published {
-  color: v.$text-link;
+  color: v.role(link);
 }
 
 .state-draft {
-  color: v.$text-muted;
+  color: v.role(text-muted);
 }
 
 // "This section's type … is not one this site can render" / "This
 // sponsor's tier is not shown on the site" — field-help already colours
-// this text v.$text-muted; the left border adds the warning cue without
+// this text the muted text role; the left border adds the warning cue without
 // creating a second text/background pair for it.
 .section-unknown-type,
 .sponsor-unknown-tier {
-  border-left: 3px solid v.$warning-ink;
+  border-left: 3px solid v.role(warning-ink);
   padding-left: v.$space-sm;
 }
 
 // "Deleted — cannot be restored", inline text in a history row's action
 // cell (not a block element — no tag-qualified selector here).
 .revision-unrevertable {
-  color: v.$text-muted;
+  color: v.role(text-muted);
   font-style: italic;
-  border-bottom: 1px dashed v.$warning-ink;
+  border-bottom: 1px dashed v.role(warning-ink);
 }
 
 // A block-level notice above the page's <h1> when an admin previews an
@@ -162,9 +162,9 @@
 .draft-banner {
   padding: v.$space-sm v.$space-md;
   margin-bottom: v.$space-lg;
-  border-left: 4px solid v.$warning-ink;
-  background: v.$bg-warning;
-  color: v.$text-warning;
+  border-left: 4px solid v.role(warning-ink);
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
   font-weight: 600;
 }
 
@@ -177,9 +177,9 @@
 .delete-warning {
   padding: v.$space-sm v.$space-md;
   margin-bottom: v.$space-lg;
-  border-left: 4px solid v.$warning-ink;
-  background: v.$bg-warning;
-  color: v.$text-warning;
+  border-left: 4px solid v.role(warning-ink);
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
   font-weight: 600;
 }
 
@@ -192,8 +192,8 @@
 // the line — the case a hostile submitter controls directly.
 .inbox-body {
   padding: v.$space-md;
-  background: v.$surface;
-  color: v.$text-body-surface;
+  background: v.role(surface);
+  color: v.role(surface-text);
   border-radius: 4px;
   font: inherit;
   white-space: pre-wrap;
