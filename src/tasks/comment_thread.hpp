@@ -51,7 +51,7 @@ namespace tasks
 	public:
 		comment_thread(task_db& db, long long task_id,
 		              auth::capability_set viewer_capabilities, long long viewer_id,
-		              auth::user_db& users, std::filesystem::path media_dir);
+		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {});
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// perform_edit/perform_delete are only ever reachable through a
@@ -94,6 +94,7 @@ namespace tasks
 		auth::user_db&        m_users;
 		// A plain value, copied at construction — see the class comment.
 		std::filesystem::path m_media_dir;
+		std::string           m_site_url; // for ui::render_markdown: which host is "ours"
 
 		// Whether the task this thread hangs off is archived, and so frozen.
 		// Re-read from the database on every rebuild(), never cached from

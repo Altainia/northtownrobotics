@@ -351,17 +351,20 @@ catch_discover_tests(test_staff_section)
 # test_sponsors_section — tier grouping/order, logo/link rendering, empty tiers
 add_executable(test_sponsors_section test_sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_sponsors_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_sponsors_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+target_link_libraries(test_sponsors_section PRIVATE PkgConfig::CMARK Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_sponsors_section)
 
 # test_robot_routing — legacy slug redirects
 add_executable(test_robot_routing test_robot_routing.cpp
   ${CMAKE_SOURCE_DIR}/src/pages/robot_page.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_db.cpp
@@ -647,6 +650,7 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # not a stub, so the h1/banner ordering check is real.
   ${CMAKE_SOURCE_DIR}/src/pages/content_page.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/section_renderers.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/alumni_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
@@ -931,6 +935,7 @@ catch_discover_tests(test_board_view)
 # and find_user_by_id the way tasks_shell.cpp wires them in production.
 add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${NTR_TASK_DB_SRC}
@@ -961,6 +966,7 @@ catch_discover_tests(test_task_editor)
 # gives applies unchanged here.
 add_executable(test_blockers_section test_blockers_section.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -983,6 +989,7 @@ catch_discover_tests(test_blockers_section)
 # exercised rather than resolving through nothing.
 add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   # Task 15: the attachment upload form calls tasks::accept_attachment
@@ -1108,6 +1115,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp

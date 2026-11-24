@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
@@ -77,10 +78,18 @@ TEST_CASE("sponsors render grouped by tier in order, logos resolved, links honou
 	add_sponsor("Gene Foundation", "Foundations", "", "sponsor.gene", 1);
 	// Education tier deliberately has no sponsors — the empty-state case.
 
-	const auto widget = make_sponsors_section(heading_section(), db, media);
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
 
 	std::vector<std::string> got;
 	collect_content(widget.get(), got);
+
+	// An external sponsor link is marked (icon, hidden text, tooltip) inside the
+	// anchor, after the name: the name is what must lead, and the marking must
+	// be there. widgets/external_links.hpp owns the markup itself.
+	const auto atlas = std::ranges::find_if(got, [](const std::string& s) { return s.starts_with("span:Atlas Co"); });
+	REQUIRE(atlas != got.end());
+	CHECK(atlas->find("(opens in a new tab)") != std::string::npos);
+	*atlas = "span:Atlas Co";
 
 	REQUIRE(got == std::vector<std::string>{
 	                 "h2:Our Sponsors",
@@ -110,7 +119,7 @@ TEST_CASE("the sponsors section renders every tier heading even with no sponsors
 	content_db db{":memory:"};
 	media_db   media{":memory:"};
 
-	const auto widget = make_sponsors_section(heading_section(), db, media);
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
 
 	std::vector<std::string> got;
 	collect_content(widget.get(), got);

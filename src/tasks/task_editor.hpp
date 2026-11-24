@@ -57,7 +57,7 @@ namespace tasks
 	public:
 		task_editor(task_db& db, long long task_id, permissions viewer_permissions,
 		           auth::capability_set viewer_capabilities, long long viewer_id, auth::user_db& users,
-		           std::filesystem::path media_dir = {});
+		           std::filesystem::path media_dir = {}, std::string site_url = {});
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// Mirrors board_view's rationale: what a refused save actually did to
@@ -139,6 +139,7 @@ namespace tasks
 		// from the constructor's own body. A plain value, copied, exactly as
 		// comment_thread holds its own.
 		std::filesystem::path m_media_dir;
+		std::string           m_site_url; // for ui::render_markdown: which host is "ours"
 
 		// The version captured when the form was loaded (construction, or a
 		// successful save) and carried across the round trip to the next

@@ -1,0 +1,75 @@
+import { test, expect } from '@playwright/test';
+
+import { gotoSettled } from '../wt-helpers';
+
+// Links that leave the site open in a new tab and say so (src/links.hpp decides,
+// src/widgets/external_links.hpp marks). Task 2 of "quick fixes" switched every
+// Markdown and sponsor link over to the helpers; these pin the three renderers
+// that matter to a visitor, and the one link that must NOT be marked.
+
+test.describe('links to other sites', () => {
+  test('a Markdown link on /resources opens in a new tab and says so', async ({ page }) => {
+    await gotoSettled(page, '/resources');
+    const link = page.locator('a[href="https://www.firstinspires.org/"]').first();
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(link).toHaveAccessibleName(/opens in a new tab/);
+  });
+
+  test('every external sponsor link is marked the same way', async ({ page }) => {
+    await gotoSettled(page, '/sponsors');
+    const links = page.locator('a.sponsor-name[href^="http"]');
+    expect(await links.count()).toBeGreaterThan(0);
+    for (const link of await links.all()) {
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      await expect(link).toHaveAccessibleName(/opens in a new tab/);
+    }
+  });
+
+  test('the Wikipedia link on a robot page is marked', async ({ page }) => {
+    await gotoSettled(page, '/robots/ritter-critter-2022');
+    const link = page.locator('a[href="https://en.wikipedia.org/wiki/Rapid_React"]');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(link).toHaveAccessibleName(/opens in a new tab/);
+  });
+
+  test('a link within the site is left alone', async ({ page }) => {
+    await gotoSettled(page, '/');
+    const link = page.getByRole('link', { name: 'Join the Team' }).first();
+    await expect(link).toHaveAttribute('href', /\/frc$/);
+    await expect(link).toBeVisible();
+    await expect(link).not.toHaveAttribute('target', /.*/);
+    await expect(link).not.toHaveAttribute('rel', /.*/);
+    await expect(link).not.toHaveAccessibleName(/opens in a new tab/);
+    await expect(link.locator('svg')).toHaveCount(0);
+  });
+
+  test('at 320px every focused external link\'s tooltip is visible and inside the viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    // /resources: three links alone in cards. The robot page: links inside running prose,
+    // wherever the line happens to break.
+    for (const route of ['/resources', '/robots/ritter-critter-2022', '/robots/win-nguyen-2023']) {
+      await gotoSettled(page, route);
+      const links = page.locator('a.external-link');
+      expect(await links.count(), route).toBeGreaterThan(0);
+      for (const link of await links.all()) {
+        await link.focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+        await expect(link).toBeFocused();
+
+        const tooltip = link.locator('.icon-tooltip');
+        await expect(tooltip).toBeVisible();
+        const tip = await tooltip.boundingBox();
+        expect(tip, route).not.toBeNull();
+        // Below the link's own last line, not over its words.
+        const box = (await link.boundingBox())!;
+        expect(tip!.y, `${route}: tooltip covers the link`).toBeGreaterThanOrEqual(box.y + 10);
+        expect(tip!.x, `${route}: ${await link.getAttribute('href')} runs off the left`).toBeGreaterThanOrEqual(0);
+        expect(tip!.x + tip!.width, `${route}: ${await link.getAttribute('href')} runs off the right`).toBeLessThanOrEqual(320);
+      }
+    }
+  });
+});

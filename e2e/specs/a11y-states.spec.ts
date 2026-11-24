@@ -107,6 +107,25 @@ function orphanPath(name: string): string {
 
 const states: PageState[] = [
   {
+    // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
+    // shows only on hover or keyboard focus, so a route scan never sees it.
+    name: '/resources with an external link\'s tooltip showing',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/resources');
+      const link = page.locator('a[href="https://www.firstinspires.org/"]').first();
+      await link.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(link).toBeFocused();
+    },
+    present: [
+      'a[href="https://www.firstinspires.org/"][target="_blank"][rel="noopener noreferrer"]',
+      'a[href="https://www.firstinspires.org/"] .external-link-icon, a[href="https://www.firstinspires.org/"] svg',
+      'a[href="https://www.firstinspires.org/"] .icon-tooltip',
+    ],
+  },
+  {
     // BLIND SPOT 1 of the five. members_section.cpp's build_reset_form()
     // returns immediately when mail::config::configured() is false, and until
     // playwright.config.ts gained its webServer `env` key the whole suite ran

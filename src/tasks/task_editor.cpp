@@ -17,7 +17,7 @@
 #include <set>
 #include <string>
 
-#include "content/markdown.hpp"
+#include "widgets/external_links.hpp"
 #include "tasks/comment_thread.hpp"
 
 #include "text.hpp"
@@ -194,14 +194,15 @@ namespace tasks
 
 	task_editor::task_editor(task_db& db, long long task_id, permissions viewer_permissions,
 	                         auth::capability_set viewer_capabilities, long long viewer_id,
-	                         auth::user_db& users, std::filesystem::path media_dir):
+	                         auth::user_db& users, std::filesystem::path media_dir, std::string site_url):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{std::move(viewer_permissions)},
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
-	  m_media_dir{std::move(media_dir)}
+	  m_media_dir{std::move(media_dir)},
+	  m_site_url{std::move(site_url)}
 	{
 		rebuild();
 	}
@@ -462,7 +463,7 @@ namespace tasks
 		// constructor's own PARAMETER, not a member — see task_editor.hpp's
 		// comment on why it is not held.
 		addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users,
-		                       m_media_dir);
+		                       m_media_dir, m_site_url);
 	}
 
 	void task_editor::build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded)
@@ -1185,7 +1186,7 @@ namespace tasks
 		// this line ever runs. This is the one place person-typed text is
 		// intentionally handed to Wt as markup.
 		m_preview->setTextFormat(Wt::TextFormat::XHTML);
-		m_preview->setText(content::markdown_to_html(m_description->text().toUTF8()));
+		m_preview->setText(ui::render_markdown(m_description->text().toUTF8(), m_site_url));
 	}
 
 	void task_editor::save()

@@ -12,6 +12,7 @@
 #include "content/section_types.hpp"
 #include "members_section.hpp"
 #include "schedule_section.hpp"
+#include "external_links.hpp"
 #include "sponsors_section.hpp"
 #include "staff_section.hpp"
 
@@ -30,18 +31,18 @@ namespace
 		heading->setHtmlTagName("h2");
 	}
 
-	void add_body(Wt::WContainerWidget* parent, const std::string& markdown)
+	void add_body(Wt::WContainerWidget* parent, const std::string& markdown, const std::string& site_url)
 	{
 		if(markdown.empty())
 		{
 			return;
 		}
-		auto* const body = parent->addNew<Wt::WText>(content::markdown_to_html(markdown), Wt::TextFormat::XHTML);
+		auto* const body = parent->addNew<Wt::WText>(ui::render_markdown(markdown, site_url), Wt::TextFormat::XHTML);
 		body->setInline(false);
 		body->setStyleClass("prose");
 	}
 
-	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, media_db& media)
+	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, media_db& media, const std::string& site_url)
 	{
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
@@ -52,18 +53,18 @@ namespace
 			container->addWidget(make_asset_image(media, section.asset_key));
 		}
 		add_heading(container.get(), section.heading);
-		add_body(container.get(), section.body);
+		add_body(container.get(), section.body, site_url);
 		return container;
 	}
 
-	std::unique_ptr<Wt::WWidget> render_text(const section_entry& section, media_db& media)
+	std::unique_ptr<Wt::WWidget> render_text(const section_entry& section, media_db& media, const std::string& site_url)
 	{
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-text");
 
 		add_heading(container.get(), section.heading);
-		add_body(container.get(), section.body);
+		add_body(container.get(), section.body, site_url);
 		if(!section.asset_key.empty())
 		{
 			container->addWidget(make_asset_image(media, section.asset_key));
@@ -74,7 +75,7 @@ namespace
 	// Cards read their items from the Markdown body: each top-level list item
 	// becomes a card. Keeping the structure in the body means the CMS in
 	// sub-project 3 edits one field rather than a nested editor.
-	std::unique_ptr<Wt::WWidget> render_cards(const section_entry& section, media_db& media)
+	std::unique_ptr<Wt::WWidget> render_cards(const section_entry& section, media_db& media, const std::string& site_url)
 	{
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
@@ -84,7 +85,7 @@ namespace
 
 		auto* const grid = container->addNew<Wt::WContainerWidget>();
 		grid->setStyleClass("card-grid");
-		auto* const body = grid->addNew<Wt::WText>(content::markdown_to_html(section.body), Wt::TextFormat::XHTML);
+		auto* const body = grid->addNew<Wt::WText>(ui::render_markdown(section.body, site_url), Wt::TextFormat::XHTML);
 		body->setInline(false);
 
 		if(!section.asset_key.empty())
@@ -96,14 +97,14 @@ namespace
 
 	// A gallery section names an album in its asset_key field; the images come
 	// from media_item rows, so no image reference lives in tier 1.
-	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, media_db& media)
+	std::unique_ptr<Wt::WWidget> render_gallery(const section_entry& section, media_db& media, const std::string& site_url)
 	{
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-gallery");
 
 		add_heading(container.get(), section.heading);
-		add_body(container.get(), section.body);
+		add_body(container.get(), section.body, site_url);
 
 		auto* const grid = container->addNew<Wt::WContainerWidget>();
 		grid->setStyleClass("gallery-grid");
@@ -139,19 +140,19 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 
 	if(section.type == "hero")
 	{
-		return render_hero(section, ctx.media);
+		return render_hero(section, ctx.media, ctx.site_url);
 	}
 	if(section.type == "text")
 	{
-		return render_text(section, ctx.media);
+		return render_text(section, ctx.media, ctx.site_url);
 	}
 	if(section.type == "cards")
 	{
-		return render_cards(section, ctx.media);
+		return render_cards(section, ctx.media, ctx.site_url);
 	}
 	if(section.type == "gallery")
 	{
-		return render_gallery(section, ctx.media);
+		return render_gallery(section, ctx.media, ctx.site_url);
 	}
 	if(section.type == "schedule" || section.type == "upcoming")
 	{
@@ -167,7 +168,7 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	}
 	if(section.type == "sponsors")
 	{
-		return make_sponsors_section(section, ctx.content, ctx.media);
+		return make_sponsors_section(section, ctx.content, ctx.media, ctx.site_url);
 	}
 	if(section.type == "contact_form")
 	{

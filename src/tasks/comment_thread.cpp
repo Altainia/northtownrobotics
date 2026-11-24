@@ -13,7 +13,7 @@
 #include <system_error>
 #include <utility>
 
-#include "content/markdown.hpp"
+#include "widgets/external_links.hpp"
 
 #include "text.hpp"
 
@@ -76,13 +76,14 @@ namespace tasks
 
 	comment_thread::comment_thread(task_db& db, long long task_id,
 	                               auth::capability_set viewer_capabilities, long long viewer_id,
-	                               auth::user_db& users, std::filesystem::path media_dir):
+	                               auth::user_db& users, std::filesystem::path media_dir, std::string site_url):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
-	  m_media_dir{std::move(media_dir)}
+	  m_media_dir{std::move(media_dir)},
+	  m_site_url{std::move(site_url)}
 	{
 		setHtmlTagName("section");
 		setStyleClass("comment-thread");
@@ -253,7 +254,7 @@ namespace tasks
 		// BEFORE setText — the one ordering rule applies to every WText
 		// here, not only the Plain ones.
 		body->setTextFormat(Wt::TextFormat::XHTML);
-		body->setText(content::markdown_to_html(c.body));
+		body->setText(ui::render_markdown(c.body, m_site_url));
 
 		if(!c.mentioned_ids.empty())
 		{

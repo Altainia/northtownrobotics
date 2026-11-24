@@ -7,6 +7,7 @@
 
 #include "asset_image.hpp"
 #include "content/section_types.hpp"
+#include "external_links.hpp"
 
 namespace
 {
@@ -16,7 +17,8 @@ namespace
 	}
 } // namespace
 
-std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media)
+std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
+                                                      const std::string& site_url)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
@@ -62,7 +64,8 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 
 			if(has_real_link(sponsor.url))
 			{
-				auto* const link = card->addNew<Wt::WAnchor>(Wt::WLink{sponsor.url}, sponsor.name);
+				auto* const link = card->addNew<Wt::WAnchor>(Wt::WLink{sponsor.url});
+				ui::mark_external(link, sponsor.name, site_url);
 				link->setInline(false);
 				link->setStyleClass("sponsor-name");
 			}

@@ -21,4 +21,5 @@
 // "NEEDS-INPUT" — a content gap recorded in content/sponsors.json, not a
 // real link (see README.md's "Content gaps" section) — in which case the
 // name renders as plain text instead.
-std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media);
+std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section, content_db& content, media_db& media,
+                                                      const std::string& site_url);
