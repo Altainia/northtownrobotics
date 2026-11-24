@@ -253,7 +253,7 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		// Read-only, and never the address itself: this screen is on a laptop
 		// in a shop with other people in the room, and the address is the
 		// member's own tier-2 data. A coach needs to answer "why did X not
-		// get the reset link" — "No address", "Not confirmed", or "Confirmed"
+		// get the reset link" — "No email address", "Not confirmed", or "Confirmed"
 		// answers that without opening the database, and there is
 		// deliberately no control here that could set or change an address
 		// (a coach who could would be able to point it at their own inbox

@@ -168,8 +168,7 @@ namespace ui
 	{
 		auto* const text = parent->addNew<Wt::WText>();
 		text->setStyleClass("icon");
-		text->setTextFormat(Wt::TextFormat::XHTML);
-		text->setText(Wt::WString::fromUTF8(std::string{icon_svg(i)}));
+		detail::set_icon_markup(text, std::string{icon_svg(i)});
 		return text;
 	}
 
