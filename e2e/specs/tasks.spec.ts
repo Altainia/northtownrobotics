@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
+
+import { scanBothSchemes } from '../axe-scan';
 
 import {
   studentCredentials,
@@ -678,31 +679,21 @@ test.describe('the board, signed in as a coach', () => {
     // closed.
     await expect(page.locator('.board-card')).not.toHaveCount(0);
 
-    const results = await new AxeBuilder({ page }).analyze();
-    if (results.violations.length > 0) {
-      for (const v of results.violations) {
-        for (const n of v.nodes) {
-          console.error(`VIOLATION ${v.id} ${n.target.join(' ')} :: ${n.html}`);
-        }
-      }
-    }
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the populated board has no accessibility violations');
   });
 
   test('the populated timeline has no accessibility violations', async ({ page }) => {
     await gotoSettled(page, '/tasks/timeline');
     await expect(page.locator('table caption')).toBeVisible();
 
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the populated timeline has no accessibility violations');
   });
 
   test('the settings screen has no accessibility violations', async ({ page }) => {
     await gotoSettled(page, '/tasks/settings');
     await expect(page.locator('.tasks-settings-type-list li')).not.toHaveCount(0);
 
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the settings screen has no accessibility violations');
   });
 
   test('the populated archive has no accessibility violations', async ({ page }) => {
@@ -712,8 +703,7 @@ test.describe('the board, signed in as a coach', () => {
     // trivially.
     await expect(page.locator('.archive-view li')).not.toHaveCount(0);
 
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the populated archive has no accessibility violations');
   });
 
   test('an archived task leaves the board and appears in the archive', async ({ page }) => {
@@ -782,18 +772,7 @@ test.describe('the board, signed in as a coach', () => {
     await gotoSettled(page, archivedTaskPath);
     await expect(page.locator('#task-archived-notice')).toBeVisible();
 
-    const results = await new AxeBuilder({ page }).analyze();
-    if (results.violations.length > 0) {
-      console.error(
-        results.violations
-          .map(
-            (v) =>
-              `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`,
-          )
-          .join('\n'),
-      );
-    }
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the frozen archive screen has no accessibility violations on the task itself');
   });
 
   test('unarchiving restores a task to the board and makes it editable again', async ({ page }) => {
@@ -839,8 +818,7 @@ test.describe('the board, signed in as a coach', () => {
       'https://grabcad.com/model',
     );
 
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'a task editor has no accessibility violations, and its markdown link renders as a real anchor');
   });
 
   test('settings can be saved twice across request boundaries, and the audit log stays correct', async ({
@@ -966,18 +944,7 @@ test.describe('the board, signed in as a coach', () => {
     // The non-image attachment: a download link, never an <img>.
     await expect(page.locator('.attachment', { hasText: 'notes.txt' }).locator('a')).toBeVisible();
 
-    const results = await new AxeBuilder({ page }).analyze();
-    if (results.violations.length > 0) {
-      console.error(
-        results.violations
-          .map(
-            (v) =>
-              `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`,
-          )
-          .join('\n'),
-      );
-    }
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'a populated comment thread has no accessibility violations, and renders every fixture state');
   });
 
   // One of the things axe cannot see. Every comment action rebuilds the whole
@@ -1198,8 +1165,7 @@ test.describe('a student', () => {
     // only that it EXISTS here too, not a repeat of the interaction.
     await expect(page.locator('.card-move').first()).toBeVisible();
 
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the board is accessible on a phone-sized viewport');
   });
 
   // The student is who group 3's own fixture actually targets: assigned to
@@ -1245,18 +1211,7 @@ test.describe('a student', () => {
       expect(text, `notifications screen is missing the "${phrase}" sentence`).toContain(phrase);
     }
 
-    const results = await new AxeBuilder({ page }).analyze();
-    if (results.violations.length > 0) {
-      console.error(
-        results.violations
-          .map(
-            (v) =>
-              `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.target.join(' ')).join('\n    ')}`,
-          )
-          .join('\n'),
-      );
-    }
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the notifications screen has no accessibility violations, populated with several notification kinds');
   });
 
   // The other two of the three things axe cannot see (this task's own
@@ -1392,8 +1347,7 @@ test.describe('a student', () => {
     await gotoSettled(page, '/tasks');
     await expect(page.locator('#notification-toggle')).toHaveAccessibleName('Notifications, no unread notifications');
 
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'a row\'s Mark read button clears the list and updates the badge');
   });
 });
 
@@ -1421,8 +1375,7 @@ test.describe('an account with no unread notifications', () => {
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
     await expect(page.locator('.notifications-view li')).toHaveCount(0);
 
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the badge reports zero as text, and the empty notifications screen is accessible');
   });
 });
 

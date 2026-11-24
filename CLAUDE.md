@@ -255,6 +255,13 @@ is exactly the reasoning that failed five times. Axe reports nothing at all abou
 that is not on the page, so a green scan of a state you did not reach is indistinguishable from
 a green scan of one you did.
 
+**Every axe scan runs in both palettes.** The two sweeps run once per colour scheme; a screen
+scanned only inside its own spec (the admin surface, the task board's screens, the claim pages)
+goes through `scanBothSchemes(page, what)` in `e2e/axe-scan.ts`, which scans light, switches the
+device to dark, checks the page really went dark, and scans again. A new scan is that call,
+never a bare `new AxeBuilder(...).analyze()`, which is light-only and lets a dark regression
+pass.
+
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
 `NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all.
 

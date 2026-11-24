@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { scanBothSchemes } from '../axe-scan';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -1653,25 +1653,7 @@ test.describe('accessibility across the admin surface', () => {
       // A named function rather than one inline scan, because one route below
       // is scanned in TWO states and both deserve the same reporting. `what`
       // goes in the console line so a failure says which state produced it.
-      const scan = async (what: string) => {
-        const results = await new AxeBuilder({ page }).analyze();
-
-        if (results.violations.length > 0) {
-          console.error(
-            `${route} (${what}):\n` +
-              results.violations
-                .map(
-                  (v) =>
-                    `  [${v.impact}] ${v.id}: ${v.help}\n    ${v.nodes
-                      .map((n) => n.target.join(' '))
-                      .join('\n    ')}`,
-                )
-                .join('\n'),
-          );
-        }
-
-        expect(results.violations).toEqual([]);
-      };
+      const scan = (what: string) => scanBothSchemes(page, `${route} (${what})`);
 
       await scan('as first rendered');
 

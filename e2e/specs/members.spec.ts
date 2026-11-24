@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
+
+import { scanBothSchemes } from '../axe-scan';
 import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 
@@ -87,8 +88,7 @@ test.describe('member accounts', () => {
     // is the one that lost its <h1> — a page-has-heading-one violation, at
     // the worst possible moment for a screen-reader user.
     await expect(page.locator('h1')).toHaveCount(1);
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'an invalid claim token renders an explanation, not a 404');
   });
 
   test('the signed-out gate shows a sign-in form and no account panel', async ({ page }) => {
@@ -198,8 +198,7 @@ test.describe('member accounts', () => {
     await expect(page.locator('#claim-password')).toBeVisible();
 
     await expect(page.locator('h1')).toHaveCount(1);
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the claim form passes axe with no exclusions');
   });
 
   test('claiming the account sets a password, and the link then stops working', async ({ page }) => {
@@ -245,8 +244,7 @@ test.describe('member accounts', () => {
     // clear(), so its heading is re-added by hand — scanned here so that
     // stays true.
     await expect(page.locator('h1')).toHaveCount(1);
-    const done = await new AxeBuilder({ page }).analyze();
-    expect(done.violations).toEqual([]);
+    await scanBothSchemes(page, 'claiming the account sets a password, and the link then stops working — claimed');
 
     // Single use: the same link is now spent.
     await gotoSettled(page, claimPath);
@@ -324,8 +322,7 @@ test.describe('member accounts', () => {
 
     // Unlike the tier-2 renderers in known-issues.md, this state can exist in
     // CI: test accounts are not real people. So it gets scanned for real.
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations).toEqual([]);
+    await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions');
 
     // ...and again with a claim link and its QR on screen, which is a state no
     // other scan in this suite reaches. The accounts panel renders on every
@@ -361,8 +358,7 @@ test.describe('member accounts', () => {
     await expect(qr).toHaveAttribute('role', 'img');
     await expect(qr).toHaveAttribute('aria-label', 'QR code for this claim link');
 
-    const minted = await new AxeBuilder({ page }).analyze();
-    expect(minted.violations).toEqual([]);
+    await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions — with a claim link and its QR');
   });
 
   // The gate that matters, and the only one in the project that is not our
