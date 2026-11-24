@@ -941,7 +941,8 @@ test.describe('the board, signed in as a coach', () => {
 
     // The soft-deleted comment keeps its place and renders exactly this
     // text, never a body.
-    await expect(page.getByText('Comment deleted')).toBeVisible();
+    // .first(): the focus test below deletes a comment of its own on this task.
+    await expect(page.getByText('Comment deleted').first()).toBeVisible();
     // The "Mentioned: …" line — its presence, not merely axe's silence,
     // proves the mention actually resolved to the student's own name.
     await expect(page.getByText(`Mentioned: ${studentCredentials.username}`)).toBeVisible();
@@ -979,49 +980,53 @@ test.describe('the board, signed in as a coach', () => {
     expect(results.violations).toEqual([]);
   });
 
-  // One of the three things axe cannot see (this task's own brief). Written
-  // as the brief prescribes, not designed around: comment_thread.cpp's
-  // post() tears down and repopulates the whole widget subtree
-  // (rebuild()) and sets no focus anywhere afterward, so this is a real
-  // question about the app, not a foregone conclusion — and per this task's
-  // own scope rule, a failing result here is a finding to report, not
-  // something to fix by changing widget behaviour.
-  //
-  // test.fail() rather than a plain failing assertion — confirmed by
-  // running it both ways during this task's own development. This IS a
-  // genuine, deterministic finding (focus lands on <body> every time, not a
-  // flake), and the assertion below is unchanged either way: it still runs,
-  // still fails for the real reason, and would fail LOUDLY the other
-  // direction (test.fail() itself errors) if comment_thread.cpp's focus
-  // handling were ever added and this stopped failing. What test.fail()
-  // actually buys is retries: an ordinary failing test here is treated as
-  // "unexpected" and gets retried in a fresh worker — which re-runs this
-  // whole describe's beforeAll from scratch against the SAME already-seeded
-  // server, duplicating "Dated and assigned" and every other fixture task
-  // beforeAll creates. Reproduced directly: a real run left "Dated and
-  // assigned" matching two board-cards, then three, cascading into
-  // unrelated sibling tests (the /attachment/ ones, alphabetically and
-  // temporally AFTER this one) failing on a strict-mode locator violation
-  // that has nothing to do with attachments. That duplication is
-  // pre-existing structure (any beforeAll retry duplicates whatever it had
-  // already created — Task 11's own code, not touched here), not something
-  // introduced by this task; test.fail() is the narrow fix available from
-  // inside this file, on the one test that will deterministically retrigger
-  // it every run.
-  test('posting a comment moves focus to the new comment, not the top of the page', async ({ page }) => {
-    test.fail();
+  // One of the things axe cannot see. Every comment action rebuilds the whole
+  // thread (comment_thread::rebuild()), which destroys the control that had
+  // focus; with nothing focused afterward, focus fell back to <body> and a
+  // keyboard or screen-reader user was thrown to the top of the page. Each
+  // action now says where focus goes, and this walks all six of them.
+  test('every comment action leaves focus somewhere sensible, never on <body>', async ({ page }) => {
     await openTaskByTitle(page, 'Comment and notification fixture');
 
-    const body = 'Keyboard focus fixture comment.';
+    // Post: focus moves to the new comment, so its text is what is read next.
+    const body = `Keyboard focus fixture comment ${Date.now()}.`;
     await submitForm(page, [['#comment-body', body]], '#comment-post');
-    await expect(page.locator('.comment-thread').getByText(body, { exact: false }).first()).toBeVisible();
+    const item = page.locator('.comment-thread li', { hasText: body });
+    await expect(item).toBeVisible();
+    await expect(item).toBeFocused();
+    const id = (await item.getAttribute('id'))!.replace('comment-', '');
 
-    const activeTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
-    expect(
-      activeTag,
-      'focus landed on <body> after posting a comment — thrown to the top of the document ' +
-        'rather than moved somewhere sensible',
-    ).not.toBe('BODY');
+    // Edit: focus moves into the edit box.
+    await clickSettled(page, page.locator(`#comment-edit-${id}`));
+    await expect(page.locator(`#comment-edit-input-${id}`)).toBeFocused();
+
+    // Cancel: back to the Edit button that opened it.
+    await clickSettled(page, page.locator(`#comment-cancel-${id}`));
+    await expect(page.locator(`#comment-edit-${id}`)).toBeFocused();
+
+    // Save: to the comment, now showing the edited text.
+    await clickSettled(page, page.locator(`#comment-edit-${id}`));
+    await expect(page.locator(`#comment-edit-input-${id}`)).toBeFocused();
+    const edited = `${body} Edited.`;
+    await page.locator(`#comment-edit-input-${id}`).fill(edited);
+    await clickSettled(page, page.locator(`#comment-save-${id}`));
+    await expect(page.locator(`#comment-${id}`)).toContainText('Edited.');
+    await expect(page.locator(`#comment-${id}`)).toBeFocused();
+
+    // Delete: to the comment's place in the thread, which now says so.
+    await clickSettled(page, page.locator(`#comment-delete-${id}`));
+    await expect(page.locator(`#comment-${id}`)).toContainText('Comment deleted');
+    await expect(page.locator(`#comment-${id}`)).toBeFocused();
+
+    // Add attachment: to the new attachment's row.
+    const filename = `focus-check-${Date.now()}.txt`;
+    await page
+      .locator('.attachment-form input[type="file"]')
+      .setInputFiles({ name: filename, mimeType: 'text/plain', buffer: Buffer.from('focus check') });
+    await clickSettled(page, '#attachment-submit');
+    const row = page.locator('.attachment-list > li', { hasText: filename });
+    await expect(row).toBeVisible({ timeout: 20_000 });
+    await expect(row).toBeFocused();
   });
 
   // The regression gate for comment_thread.cpp's own <form>-tag fix

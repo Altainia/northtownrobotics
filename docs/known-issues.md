@@ -1197,15 +1197,17 @@ touching either the app's headers or this file; nothing here automates that chec
 
 ### Comment thread
 
-**`comment_thread::post()` sets no focus after posting, so a keyboard user is returned to the
-top of the document.** Posting rebuilds the whole widget to clear the form — a fresh
-`WTextArea` rather than a stale one holding the just-submitted text — but nothing calls
-`setFocus()` on any element of the rebuilt tree afterward, so focus falls back to `<body>`.
-`e2e/specs/tasks.spec.ts` pins this with `test.fail()` rather than a plain failing assertion,
-deliberately: `test.fail()` makes Playwright report the test as a **failure** the day someone
-fixes the underlying bug, which is the intended signal to update the test at that point rather
-than a false green masking a fix. Confirmed genuine and deterministic (focus lands on `<body>`
-every time, not a flake) before being marked this way. Unfixed.
+**FIXED: every comment-thread action used to drop focus to `<body>`.** Each action rebuilds
+the whole widget, which destroys the control that had focus, and nothing set it again, so a
+keyboard or screen-reader user was thrown to the top of the page. This was recorded for
+posting, and was also true of Edit, Save edit, Cancel, Delete and Add attachment.
+`comment_thread::rebuild_focusing(id)` now rebuilds and focuses a named target: the new
+comment after posting, the edit box after Edit or a refused save, the Edit button after Cancel,
+the comment after a save or delete, and the new attachment after an upload. A target that is
+not a form control gets `tabindex="-1"`: focusable by script, never added to the Tab order. A
+target the rebuild did not produce falls back to the "Comments" heading. The test in
+`e2e/specs/tasks.spec.ts` that pinned the bug with `test.fail()` now walks all six actions and
+passes.
 
 ### The task board generally
 
