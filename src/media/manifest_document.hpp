@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "asset.hpp"
@@ -50,6 +51,14 @@ namespace media
 	// failed — a file path at startup, something like "the form you just
 	// submitted" from the CMS.
 	parse_result parse_manifest(const std::string& text, const std::string& source_name);
+
+	// The one rule for what an asset's `path` may be: "img/<...>" or
+	// "pending/<...>", where every segment after the directory is non-empty,
+	// is neither "." nor "..", and holds no backslash. validate_manifest
+	// refuses anything else, and media::store_file (which every copy, rename
+	// and delete of an image goes through) applies the same function, so the
+	// two can never disagree about which file a path names.
+	bool is_store_relative_path(std::string_view relative_path);
 
 	// Field-level rules, in the order scan() has always applied them: assets,
 	// then media items, then alumni, then staff.

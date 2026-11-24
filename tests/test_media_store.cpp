@@ -350,3 +350,33 @@ TEST_CASE("store_file names only a plain file under img/ or pending/", "[media_s
 		CHECK_FALSE(media::store_file(root, path).has_value());
 	}
 }
+
+// Step 3 may publish by hard link, so an upload left unfinished after it has
+// pending/<file> and img/<file> sharing one inode. A same-key re-upload must
+// replace the pending/ NAME, never write through it into the public file.
+TEST_CASE("a re-upload over a linked unfinished upload never writes into the public file", "[media_store]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-linked-reupload"};
+	write_bytes(fixture.media_root / "img" / "robot-tim-hero.png", "the published image");
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	std::filesystem::create_hard_link(fixture.media_root / "img" / "robot-tim-hero.png",
+	                                  fixture.media_root / "pending" / "robot-tim-hero.png");
+	media::manifest_document document;
+	document.assets.push_back(pending_asset("robot.tim.hero", "robot-tim-hero.png"));
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	// A writer that refuses step 2, as in the refused-upload case above.
+	const auto elsewhere = std::filesystem::path{fixture.media_root.string() + "-elsewhere"};
+	std::filesystem::create_directories(elsewhere / "img");
+	media::manifest_writer elsewhere_writer{fixture.media, elsewhere};
+	auto                   ctx = context_with(fixture, elsewhere_writer);
+
+	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK(read_bytes(fixture.media_root / "img" / "robot-tim-hero.png") == "the published image");
+
+	std::error_code ec;
+	std::filesystem::remove_all(elsewhere, ec);
+}

@@ -18,7 +18,8 @@ namespace media
 	// by nothing. An upload therefore runs in five steps, each leaving a
 	// manifest that validate_manifest accepts, because the file each entry
 	// names always exists:
-	//   1. the stripped file is written to pending/<file>;
+	//   1. the stripped file is written to a temporary and renamed over
+	//      pending/<file> (never written in place: see accept_upload);
 	//   2. the entry is saved naming pending/<file>;
 	//   3. the file is hard-linked (or copied) to img/<file>;
 	//   4. the entry is saved again naming img/<file>;
@@ -33,9 +34,9 @@ namespace media
 	// "pending/<file>" names an unfinished upload.
 	bool is_pending_path(std::string_view relative_path);
 
-	// The file an asset's `path` names, under media_dir — or nullopt when the
-	// path is not a plain "img/<...>" or "pending/<...>" with no "." or ".."
-	// segment. Everything here that copies, renames or deletes a file goes
+	// The file an asset's `path` names, under media_dir — or nullopt when
+	// is_store_relative_path (manifest_document.hpp, the rule validate_manifest
+	// applies too) refuses it. Everything here that copies, renames or deletes a file goes
 	// through this first, so a hand-edited manifest cannot point a delete at
 	// manifest.json or the database.
 	std::optional<std::filesystem::path> store_file(const std::filesystem::path& media_dir,

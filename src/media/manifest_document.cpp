@@ -397,6 +397,46 @@ namespace media
 		return result;
 	}
 
+	bool is_store_relative_path(std::string_view relative_path)
+	{
+		constexpr std::string_view img_prefix     = "img/";
+		constexpr std::string_view pending_prefix = "pending/";
+
+		std::string_view rest;
+		if(relative_path.starts_with(img_prefix))
+		{
+			rest = relative_path.substr(img_prefix.size());
+		}
+		else if(relative_path.starts_with(pending_prefix))
+		{
+			rest = relative_path.substr(pending_prefix.size());
+		}
+		else
+		{
+			return false;
+		}
+		if(rest.empty())
+		{
+			return false;
+		}
+
+		std::size_t start = 0;
+		while(true)
+		{
+			const auto end     = rest.find('/', start);
+			const auto segment = rest.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+			if(segment.empty() || segment == "." || segment == ".." || segment.find('\\') != std::string_view::npos)
+			{
+				return false;
+			}
+			if(end == std::string_view::npos)
+			{
+				return true;
+			}
+			start = end + 1;
+		}
+	}
+
 	std::vector<std::string> validate_manifest(const manifest_document&     candidate,
 	                                           const std::filesystem::path& media_dir,
 	                                           manifest_document&           accepted)
@@ -420,9 +460,16 @@ namespace media
 			// media_store.hpp). Nothing serves pending/, so such an entry
 			// renders its alt text until the upload is finished — and the
 			// manifest stays valid in between, which is the point.
-			if(e.path.rfind("img/", 0) != 0 && e.path.rfind("pending/", 0) != 0)
+			//
+			// The whole path, not just its prefix: "img/../manifest.json"
+			// passes a prefix check and names the manifest itself.
+			if(!is_store_relative_path(e.path))
 			{
-				errors.push_back("media: asset '" + e.key + "' file must be under img/: " + e.path);
+				// The key, not the path, for the same reason as "not found"
+				// below: a filename can name a person, and this reaches a log.
+				errors.push_back("media: asset '" + e.key +
+				                 "' file must be a plain path under img/ or pending/, with no '.', '..', empty or "
+				                 "backslash segment");
 				continue;
 			}
 			// Alt text is the accessibility gate. An asset without it never

@@ -3071,7 +3071,10 @@ no entry. Uploads now wait in **`media/pending/`**, a third directory beside `me
 `media_resource`'s boundary is `<media>/img`, and Caddy serves only `/asset/img/*`. The order
 (`accept_upload`, then `media::finish_pending_upload` in `src/media/media_store.cpp`):
 
-1. The stripped file is written to `pending/<file>`.
+1. The stripped file is written to `pending/<file>.uploading` and renamed over `pending/<file>`.
+   Never written in place: step 3 may publish by hard link, so an unfinished upload's
+   `pending/<file>` and `img/<file>` can be one inode, and writing through it would put a
+   re-upload's bytes (or half of them) on the public file before their entry exists.
 2. The entry is saved naming `pending/<file>`. `validate_manifest` accepts a `pending/` path as
    well as an `img/` one, and the file exists, so this is a valid manifest. The image is listed
    but not reachable: a page using it renders `/asset/pending/...`, which 404s, so it shows its
@@ -3108,8 +3111,10 @@ nothing. A file another remaining entry still names is kept, and the confirmatio
 happened. Deleting an entry that is still an unfinished upload also removes its `img/` copy, if
 step 3 had already run and no other entry names it. The file path is checked by `media::store_file` before anything is removed: only a
 plain `img/...` or `pending/...` path with no `.` or `..` segment, so a hand-edited manifest
-cannot aim a delete at `manifest.json` or the database. `validate_manifest` itself still checks
-only the prefix.
+cannot aim a delete at `manifest.json` or the database. That rule is
+`media::is_store_relative_path` (`manifest_document.hpp`), and `validate_manifest` applies the
+same function, so `img/../manifest.json` and `pending/../manifest.json` are manifest errors rather
+than paths that happen to resolve.
 
 ## Note for the `altinf` project
 

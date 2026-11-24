@@ -1,3 +1,4 @@
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -199,6 +200,55 @@ TEST_CASE("validation refuses an asset outside img/ and one with no file on disk
 	// "jane-smith-2024.jpg" is person-identifying and this string reaches a log.
 	CHECK(errors[1].find("absent.png") == std::string::npos);
 	CHECK(accepted.assets.empty());
+}
+
+TEST_CASE("validation refuses a dot, empty or backslash segment under img/ and pending/", "[manifest]")
+{
+	const temp_media_dir media_dir{"manifest-segments"};
+	std::filesystem::create_directories(media_dir.path / "img" / "sub");
+	std::filesystem::create_directories(media_dir.path / "pending");
+	for(const auto* const name: {"img/ok.png", "img/sub/ok.png", "pending/ok.png", "img/a..b.png"})
+	{
+		std::ofstream out{media_dir.path / name};
+		out << "a real file";
+	}
+	{
+		std::ofstream out{media_dir.path / "manifest.json"};
+		out << "{}";
+	}
+
+	const auto with_path = [](const std::string& key, const std::string& path)
+	{
+		asset_entry e;
+		e.key      = key;
+		e.path     = path;
+		e.alt_text = "described";
+		return e;
+	};
+
+	// Everything the old prefix-only rule accepted that really is inside
+	// img/ (or pending/) is still accepted.
+	media::manifest_document good;
+	good.assets = {with_path("a", "img/ok.png"), with_path("b", "img/sub/ok.png"), with_path("c", "pending/ok.png"),
+	               with_path("d", "img/a..b.png")};
+	media::manifest_document accepted;
+	CHECK(media::validate_manifest(good, media_dir.path, accepted).empty());
+	CHECK(accepted.assets.size() == 4);
+
+	// Each of these resolves to a real file, so only the segment rule can
+	// refuse it.
+	for(const auto* const path: {"pending/../manifest.json", "img/../manifest.json", "img/./ok.png", "img//ok.png",
+	                             "img/sub/../ok.png", "img\\..\\manifest.json"})
+	{
+		INFO(path);
+		media::manifest_document bad;
+		bad.assets = {with_path("bad.key", path)};
+		media::manifest_document none;
+		const auto               errors = media::validate_manifest(bad, media_dir.path, none);
+		REQUIRE(errors.size() == 1);
+		CHECK(errors[0].find("pending/") != std::string::npos);
+		CHECK(none.assets.empty());
+	}
 }
 
 TEST_CASE("validation refuses a duplicate staff entry without naming the person", "[manifest]")

@@ -1031,17 +1031,39 @@ namespace admin
 			// silently disabled takedown. And img/ is served straight from
 			// disk, so the file must not appear there until an entry names
 			// it: see media_store.hpp for the five steps.
-			std::ofstream out{staged, std::ios::binary | std::ios::trunc};
-			if(!out)
+			//
+			// Written to a temporary and RENAMED over pending/<file>, never
+			// opened in place. Step 3 may publish by hard link, so an upload
+			// left unfinished after it has pending/<file> and img/<file>
+			// sharing one inode: truncating pending/<file> would rewrite the
+			// public image ahead of its entry, and a failed write would leave
+			// it half-written. A rename replaces the name and leaves that
+			// inode alone.
+			auto temporary = staged;
+			temporary += ".uploading";
+			const auto write_failed = [&]
 			{
-				return "Could not write the image file. Nothing was uploaded.";
-			}
-			out.write(stripped.bytes.data(), static_cast<std::streamsize>(stripped.bytes.size()));
-			if(!out)
+				std::error_code ignored;
+				std::filesystem::remove(temporary, ignored);
+				return std::string{"Could not write the image file. Nothing was uploaded."};
+			};
 			{
+				std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
+				if(!out)
+				{
+					return write_failed();
+				}
+				out.write(stripped.bytes.data(), static_cast<std::streamsize>(stripped.bytes.size()));
 				out.close();
-				discard_staged();
-				return "Could not write the image file. Nothing was uploaded.";
+				if(!out)
+				{
+					return write_failed();
+				}
+			}
+			std::filesystem::rename(temporary, staged, ec);
+			if(ec)
+			{
+				return write_failed();
 			}
 		}
 

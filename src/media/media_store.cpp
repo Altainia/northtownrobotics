@@ -87,42 +87,9 @@ namespace media
 	std::optional<std::filesystem::path> store_file(const std::filesystem::path& media_dir,
 	                                                const std::string&           relative_path)
 	{
-		const std::string_view view{relative_path};
-		std::string_view       rest;
-		if(view.starts_with(img_prefix))
-		{
-			rest = view.substr(img_prefix.size());
-		}
-		else if(view.starts_with(pending_prefix))
-		{
-			rest = view.substr(pending_prefix.size());
-		}
-		else
+		if(!is_store_relative_path(relative_path))
 		{
 			return std::nullopt;
-		}
-		if(rest.empty())
-		{
-			return std::nullopt;
-		}
-
-		// Every segment after the directory: non-empty, and neither "." nor
-		// "..". A backslash is refused too, so the rule does not depend on
-		// which platform reads it.
-		std::size_t start = 0;
-		while(start <= rest.size())
-		{
-			const auto end     = rest.find('/', start);
-			const auto segment = rest.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
-			if(segment.empty() || segment == "." || segment == ".." || segment.find('\\') != std::string_view::npos)
-			{
-				return std::nullopt;
-			}
-			if(end == std::string_view::npos)
-			{
-				break;
-			}
-			start = end + 1;
 		}
 		return media_dir / relative_path;
 	}

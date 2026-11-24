@@ -829,11 +829,16 @@ TEST_CASE("a failed file write leaves no manifest entry behind, even with a stal
 		std::ofstream stale{target, std::ios::binary};
 		stale << "stale content from an unrelated earlier file";
 	}
-	std::filesystem::permissions(target, std::filesystem::perms::owner_read,
+	// Step 1 writes a temporary in pending/ and renames it over the target,
+	// so a read-only target alone no longer stops it. A read-only pending/
+	// DIRECTORY does: the temporary cannot be created.
+	const auto pending_dir = fixture.media_root / "pending";
+	std::filesystem::permissions(pending_dir, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
 	                             std::filesystem::perm_options::replace);
 
 	auto       ctx      = fixture.context();
 	const auto refused  = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	std::filesystem::permissions(pending_dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
 	CHECK_FALSE(refused.empty());
 	CHECK(fixture.manifest.load().document.assets.empty());
 
