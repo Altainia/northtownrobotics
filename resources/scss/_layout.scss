@@ -50,6 +50,18 @@
   outline-color: v.role(on-purple);
 }
 
+// The other two controls drawn straight onto the header's purple: the home
+// link and the Menu button. The global ring (role focus) is #cbb9f5 in dark,
+// 1.99:1 on the brand purple, so these ring in on-purple too
+// ($pair-focus-on-purple / $pair-dark-focus-on-purple). Named one by one, not
+// `.site-header :focus-visible`: the member area inside the header has its own
+// band, and the global ring is the one paired against that
+// ($pair-focus-member).
+.site-brand:focus-visible,
+.nav-toggle:focus-visible {
+  outline-color: v.role(on-purple);
+}
+
 // The signed-in area: a lighter tint with a vertical divider on its leading
 // edge, so it reads as set apart from the public menu. It is a sibling of
 // #site-nav, never inside it, so the narrow-width collapse leaves it alone.

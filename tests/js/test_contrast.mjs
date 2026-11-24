@@ -26,9 +26,23 @@ const LIGHT_PAIRS = [
   'footer',
   'member-area',
   'warning',
-  // The focus ring against what it is drawn on: the page, and a surface.
+  // Text drawn on the raised fill (fields, task cards, popovers, the Menu
+  // button), and body text inherited onto the pale fill (.task-archived-notice).
+  'body-raised',
+  'muted-raised',
+  'link-raised',
+  'body-pale',
+  // The focus ring against every fill it is drawn on: the page, a surface,
+  // a raised fill (links inside the notification panel and task cards), the
+  // member area's band, and the brand purple of the header (the home link
+  // and the Menu button, whose ring is on-purple, not the global one). The
+  // footer's ring is not here yet: the footer has no focusable control until
+  // the theme switch lands, and that task declares focus-footer.
   'focus',
   'focus-surface',
+  'focus-raised',
+  'focus-member',
+  'focus-on-purple',
   // A form control's border against the page (WCAG 1.4.11, non-text).
   'ui-border',
 ];

@@ -117,3 +117,50 @@ test.describe('Auto under a light device', () => {
     await expect.poll(async () => (await paint(page)).body).toBe(before.light);
   });
 });
+
+// The focus ring of the two controls drawn straight onto the header's purple
+// (the home link and the Menu button). The global ring is the dark focus
+// colour, 1.99:1 on the brand purple, so these take on-purple instead —
+// the colour $pair-dark-focus-on-purple holds at 3:1. Axe does not judge
+// outlines, so this reads what the browser actually paints. The member area,
+// also in the header, keeps the global ring on its own band and is not
+// checked here (its pair is focus-member).
+test.describe('the header ring on a dark device', () => {
+  test.use({ colorScheme: 'dark', viewport: { width: 390, height: 844 } });
+
+  for (const control of ['.site-brand', '.nav-toggle']) {
+    test(`${control} rings in the on-purple pair's colour, not the page's`, async ({ page }) => {
+      await gotoSettled(page, '/');
+      const el = page.locator(control);
+      await expect(el).toBeVisible();
+      await el.focus();
+      await page.keyboard.press('Shift');
+      const ring = await el.evaluate((node) => {
+        const resolve = (value: string) => {
+          const probe = document.createElement('div');
+          probe.style.color = value;
+          document.body.appendChild(probe);
+          const resolved = getComputedStyle(probe).color;
+          probe.remove();
+          return resolved;
+        };
+        const cs = getComputedStyle(node);
+        return {
+          focusVisible: node.matches(':focus-visible'),
+          style: cs.outlineStyle,
+          color: cs.outlineColor,
+          paired: resolve('var(--pair-dark-focus-on-purple-fg)'),
+          pageRing: resolve('var(--pair-dark-focus-fg)'),
+          header: getComputedStyle(node.closest('.site-header')!).backgroundColor,
+          headerPair: resolve('var(--pair-dark-focus-on-purple-bg)'),
+        };
+      });
+      expect(ring.focusVisible, JSON.stringify(ring)).toBe(true);
+      expect(ring.style, JSON.stringify(ring)).toBe('solid');
+      // The two candidate colours differ, or this could not tell them apart.
+      expect(ring.paired, JSON.stringify(ring)).not.toBe(ring.pageRing);
+      expect(ring.header, JSON.stringify(ring)).toBe(ring.headerPair);
+      expect(ring.color, JSON.stringify(ring)).toBe(ring.paired);
+    });
+  }
+});

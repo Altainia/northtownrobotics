@@ -32,20 +32,22 @@ $warning-tint: #fbe8c8; // pale amber warning surface (the draft banner)
 // ── Dark palette ──────────────────────────────────────────────────────────
 // The same jobs on a dark ground. Every value below is measured, and the
 // ratios are re-measured from the compiled CSS by tests/js/test_contrast.mjs;
-// the "worst case" column is the lightest dark background the colour is
-// actually drawn on, which the declared pair alone does not cover.
+// a role drawn on several fills has a pair for each of them.
 //
 //   role            light      dark       dark pair                    ratio
 //   page-bg         #ffffff    #17161c    —  (not black: a cool near-black)
 //   surface         #f7f7f7    #211f28    —  lifted from the page, 1.11:1
 //   raised          #ffffff    #2a2832    —  lifted again: dark elevation is tone
 //   text            #161616    #ecebf0    on page-bg   (dark-body)      15.16:1
-//                                         on raised    (worst case)     12.23:1
+//                                         on raised    (dark-body-raised) 12.23:1
+//                                         on pale      (dark-body-pale)   11.92:1
 //   surface-text    #161616    #ecebf0    on surface   (dark-body-surface) 13.71:1
 //   text-muted      #5e5e5e    #aeacb8    on page-bg   (dark-muted)      8.04:1
-//                                         on raised    (worst case)      6.49:1
+//                                         on raised    (dark-muted-raised) 6.49:1
 //   link            #8565c4    #b8a3e8    on page-bg   (dark-link)       8.08:1
-//                                         on pale      (worst case)      6.36:1
+//                                         on raised    (dark-link-raised)  6.52:1
+//                                         on pale      (measured, unpaired: no
+//                                         link is drawn on pale today) 6.36:1
 //   link-surface    ≈#8160c2   #b8a3e8    on surface   (dark-link-surface) 7.31:1
 //   brand           #957acc    #957acc    as large text on page-bg
 //                                                      (dark-large-purple) 5.08:1
@@ -61,10 +63,15 @@ $warning-tint: #fbe8c8; // pale amber warning surface (the draft banner)
 //   warning-tint    #fbe8c8    #3a2b12
 //   warning-text    #8a5300    #f0c27c    on warning-tint (dark-warning)   8.29:1
 //   border          #161616    #8e8a9b    on page-bg   (dark-ui-border)   5.36:1
-//                                         on raised    (worst case)      4.32:1
+//                                         on raised    (measured)        4.32:1
 //   divider         #ded7f0    #3b3846    decorative hairlines only
 //   focus           #161616    #cbb9f5    on page-bg   (dark-focus)      10.10:1
 //                                         on surface   (dark-focus-surface) 9.14:1
+//                                         on raised    (dark-focus-raised)  8.15:1
+//                                         on member-bg (dark-focus-member)  7.94:1
+//                                         on brand     NEVER: 1.99:1, so the
+//                                         header's controls ring in on-purple
+//   on-purple ring  #161616    #161616    on brand     (dark-focus-on-purple) 5.11:1
 //   shadow          rgba(0,0,0,.2) transparent — a shadow on a dark page is
 //                                         invisible; the raised tone and the
 //                                         2px border every popover already has
@@ -136,6 +143,17 @@ $pair-warning:      contrast.ensure-contrast($size-body, false, $warning-ink, $w
 $pair-focus:         contrast.ensure-contrast($size-large, false, $ink, $white);
 $pair-focus-surface: contrast.ensure-contrast($size-large, false, $ink, $surface);
 $pair-ui-border:     contrast.ensure-contrast($size-large, false, $ink, $white);
+// The other fills the same colours are drawn on. Each must leave its text or
+// ring colour UNMOVED (shared-fg below stops the build if it moved), so one
+// role value is held by every pair it appears in.
+$pair-body-raised:     contrast.ensure-contrast($size-body, false, $ink, $white);
+$pair-muted-raised:    contrast.ensure-contrast($size-body, false, $muted, $white);
+$pair-link-raised:     contrast.ensure-contrast($size-body, false, $brand-ink, $white);
+$pair-body-pale:       contrast.ensure-contrast($size-body, false, $ink, $purple-pale);
+$pair-focus-raised:    contrast.ensure-contrast($size-large, false, $ink, $white);
+$pair-focus-member:    contrast.ensure-contrast($size-large, false, $ink, $purple-pale);
+// The header's home link and Menu button: their ring is on-purple, on brand.
+$pair-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
 
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
@@ -151,21 +169,38 @@ $pair-dark-warning:       contrast.ensure-contrast($size-body, false, $dark-warn
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
+$pair-dark-body-raised:     contrast.ensure-contrast($size-body, false, $dark-text, $dark-raised);
+$pair-dark-muted-raised:    contrast.ensure-contrast($size-body, false, $dark-muted, $dark-raised);
+$pair-dark-link-raised:     contrast.ensure-contrast($size-body, false, $dark-link, $dark-raised);
+$pair-dark-body-pale:       contrast.ensure-contrast($size-body, false, $dark-text, $dark-pale);
+$pair-dark-focus-raised:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-raised);
+$pair-dark-focus-member:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-pale);
+// #cbb9f5 (the dark ring) on the brand purple is 1.99:1, so the header's own
+// controls take on-purple for their ring in both palettes (_layout.scss).
+$pair-dark-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
 
-$text-body:         list.nth($pair-body, 1);
+// One colour, several pairs: returns the shared foreground, and stops the
+// build if ensure-contrast had to move it for any one of them — a role has a
+// single value, so a pair that needed a different one would be a record of a
+// colour nothing paints with. Fix the palette above instead.
+@function shared-fg($role, $pairs...) {
+  $fg: list.nth(list.nth($pairs, 1), 1);
+  @each $pair in $pairs {
+    @if list.nth($pair, 1) != $fg {
+      @error "#{$role}: ensure-contrast moved #{$fg} to #{list.nth($pair, 1)} against #{list.nth($pair, 2)}; adjust the palette so one value passes every pair";
+    }
+  }
+  @return $fg;
+}
+
 $bg-body:           list.nth($pair-body, 2);
 $text-body-surface: list.nth($pair-body-surface, 1);
-$text-muted:        list.nth($pair-muted, 1);
-$text-link:         list.nth($pair-link, 1);
 $text-link-surface: list.nth($pair-link-surface, 1);
-$text-on-purple:    list.nth($pair-on-purple, 1);
-$bg-on-purple:      list.nth($pair-on-purple, 2);
 $text-footer:       list.nth($pair-footer, 1);
 $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
-$color-focus:       list.nth($pair-focus, 1);
 $color-ui-border:   list.nth($pair-ui-border, 1);
 
 // ── Roles ─────────────────────────────────────────────────────────────────
@@ -175,9 +210,9 @@ $color-ui-border:   list.nth($pair-ui-border, 1);
 // (tests/js/test_no_raw_colour.mjs enforces it). Each key is a job, not a hue.
 $roles-light: (
   'page-bg':      $bg-body,            // the page itself
-  'text':         $text-body,          // body text on page-bg
-  'text-muted':   $text-muted,         // secondary text on page-bg
-  'link':         $text-link,          // links on page-bg or raised
+  'text':         shared-fg('text', $pair-body, $pair-body-raised, $pair-body-pale), // body text on page-bg, raised and pale
+  'text-muted':   shared-fg('text-muted', $pair-muted, $pair-muted-raised), // secondary text on page-bg and raised
+  'link':         shared-fg('link', $pair-link, $pair-link-raised), // links on page-bg or raised
   'link-surface': $text-link-surface,  // links on surface
   'surface':      $surface,            // cards, panels, sub-navs
   'surface-text': $text-body-surface,  // text on surface
@@ -185,7 +220,7 @@ $roles-light: (
   'border':       $color-ui-border,    // strong borders, rules, form controls
   'divider':      $purple-pale,        // hairlines and quiet borders
   'brand':        $brand-purple,       // brand fill, accent borders
-  'on-purple':    $text-on-purple,     // text on purple
+  'on-purple':    shared-fg('on-purple', $pair-on-purple, $pair-focus-on-purple), // text and ring on purple
   'pale':         $purple-pale,        // pale purple fill
   'member-bg':    $bg-member-area,     // the member area's band
   'member-text':  $text-member-area,   // text on member-bg and pale
@@ -195,7 +230,7 @@ $roles-light: (
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
   'warning-text': $text-warning,       // text on warning-tint
-  'focus':        $color-focus,        // focus ring
+  'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
 );
@@ -206,17 +241,17 @@ $roles-light: (
 // where one exists, exactly as the light ones do.
 $roles-dark: (
   'page-bg':      list.nth($pair-dark-body, 2),
-  'text':         list.nth($pair-dark-body, 1),
-  'text-muted':   list.nth($pair-dark-muted, 1),
-  'link':         list.nth($pair-dark-link, 1),
+  'text':         shared-fg('dark text', $pair-dark-body, $pair-dark-body-raised, $pair-dark-body-pale),
+  'text-muted':   shared-fg('dark text-muted', $pair-dark-muted, $pair-dark-muted-raised),
+  'link':         shared-fg('dark link', $pair-dark-link, $pair-dark-link-raised),
   'link-surface': list.nth($pair-dark-link-surface, 1),
   'surface':      list.nth($pair-dark-body-surface, 2),
   'surface-text': list.nth($pair-dark-body-surface, 1),
-  'raised':       $dark-raised,
+  'raised':       list.nth($pair-dark-body-raised, 2),
   'border':       list.nth($pair-dark-ui-border, 1),
   'divider':      $dark-divider,
   'brand':        list.nth($pair-dark-on-purple, 2),
-  'on-purple':    list.nth($pair-dark-on-purple, 1),
+  'on-purple':    shared-fg('dark on-purple', $pair-dark-on-purple, $pair-dark-focus-on-purple),
   'pale':         list.nth($pair-dark-member-area, 2),
   'member-bg':    list.nth($pair-dark-member-area, 2),
   'member-text':  list.nth($pair-dark-member-area, 1),
@@ -226,7 +261,7 @@ $roles-dark: (
   'warning-ink':  $dark-warning-ink,
   'warning-tint': list.nth($pair-dark-warning, 2),
   'warning-text': list.nth($pair-dark-warning, 1),
-  'focus':        list.nth($pair-dark-focus, 1),
+  'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
 );
@@ -286,6 +321,13 @@ $contrast-pairs: (
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
+  'body-raised':       $pair-body-raised,
+  'muted-raised':      $pair-muted-raised,
+  'link-raised':       $pair-link-raised,
+  'body-pale':         $pair-body-pale,
+  'focus-raised':      $pair-focus-raised,
+  'focus-member':      $pair-focus-member,
+  'focus-on-purple':   $pair-focus-on-purple,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -299,6 +341,13 @@ $contrast-pairs: (
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,
+  'dark-body-raised':  $pair-dark-body-raised,
+  'dark-muted-raised': $pair-dark-muted-raised,
+  'dark-link-raised':  $pair-dark-link-raised,
+  'dark-body-pale':    $pair-dark-body-pale,
+  'dark-focus-raised': $pair-dark-focus-raised,
+  'dark-focus-member': $pair-dark-focus-member,
+  'dark-focus-on-purple': $pair-dark-focus-on-purple,
 );
 
 @mixin emit-contrast-pairs {
