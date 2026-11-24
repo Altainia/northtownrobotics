@@ -820,10 +820,9 @@ test('a staff email tooltip stays inside a 320px viewport', async ({ page }) => 
 // failure the browser never paints), so this is deliberately NOT an entry in
 // the `states` registry: that scan has zero exclusions and would be red for a
 // reason that is not real. This reads the computed style instead.
-test('under forced colours the tooltip has a border and the icon a stroke', async ({ page }) => {
+async function expectForcedColoursSafe(page: Page, control: string) {
   await page.emulateMedia({ forcedColors: 'active' });
-  await gotoSettled(page, '/frc');
-  const link = page.locator('.staff-email').first();
+  const link = page.locator(control).first();
   await link.focus();
   await page.keyboard.press('Shift');
   const tip = link.locator('.icon-tooltip');
@@ -832,16 +831,40 @@ test('under forced colours the tooltip has a border and the icon a stroke', asyn
     const cs = getComputedStyle(el);
     return { style: cs.borderTopStyle, width: parseFloat(cs.borderTopWidth) };
   });
-  expect(border.style).not.toBe('none');
-  expect(border.width).toBeGreaterThan(0);
+  expect(border.style, `${control} tooltip border`).not.toBe('none');
+  expect(border.width, `${control} tooltip border`).toBeGreaterThan(0);
+
   const icon = link.locator('svg').first();
   await expect(icon).toBeVisible();
   const paint = await icon.evaluate((el) => {
+    const opaque = (c: string) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent';
+    // The colour the icon sits on: the nearest opaque ancestor background,
+    // else the canvas, which forced-colors paints as the system Canvas colour.
+    let bg = getComputedStyle(document.documentElement).backgroundColor;
+    for (let n: Element | null = el.parentElement; n; n = n.parentElement) {
+      const c = getComputedStyle(n).backgroundColor;
+      if (opaque(c)) { bg = c; break; }
+    }
     const cs = getComputedStyle(el);
-    const probe = (el.querySelector('path, circle, line, polyline, rect') ?? el) as Element;
-    const pcs = getComputedStyle(probe);
-    return { stroke: pcs.stroke, fill: pcs.fill, color: cs.color };
+    return { stroke: cs.stroke, color: cs.color, bg };
   });
-  const painted = (v: string) => v !== 'none' && v !== 'transparent' && v !== 'rgba(0, 0, 0, 0)';
-  expect(painted(paint.stroke) || painted(paint.fill), JSON.stringify(paint)).toBe(true);
+  // Stroke is currentColor, so it must be the forced text colour and must not
+  // be the colour of what it is drawn on (an icon that vanishes into Canvas).
+  expect(paint.stroke, JSON.stringify(paint)).toBe(paint.color);
+  expect(paint.stroke, JSON.stringify(paint)).not.toBe(paint.bg);
+}
+
+test('under forced colours the staff email tooltip has a border and its icon contrasts with Canvas', async ({ page }) => {
+  await gotoSettled(page, '/frc');
+  await expectForcedColoursSafe(page, '.staff-email');
+});
+
+test('under forced colours the bell tooltip has a border and its icon contrasts with Canvas', async ({ browser }) => {
+  const { context, page } = await openFor(browser, 'coach');
+  try {
+    await gotoSettled(page, '/');
+    await expectForcedColoursSafe(page, '#notification-toggle');
+  } finally {
+    await context.close();
+  }
 });
