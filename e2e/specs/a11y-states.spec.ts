@@ -813,3 +813,35 @@ test('a staff email tooltip stays inside a 320px viewport', async ({ page }) => 
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollWidth).toBeLessThanOrEqual(320);
 });
+
+// Review Focus 5: under Windows high contrast the tooltip keeps a visible
+// border and icons stay visible. Axe does not evaluate forced-colors rendering
+// (it reads the authored colours, #ded7f0 on white, and reports a contrast
+// failure the browser never paints), so this is deliberately NOT an entry in
+// the `states` registry: that scan has zero exclusions and would be red for a
+// reason that is not real. This reads the computed style instead.
+test('under forced colours the tooltip has a border and the icon a stroke', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await gotoSettled(page, '/frc');
+  const link = page.locator('.staff-email').first();
+  await link.focus();
+  await page.keyboard.press('Shift');
+  const tip = link.locator('.icon-tooltip');
+  await expect(tip).toBeVisible();
+  const border = await tip.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.borderTopStyle, width: parseFloat(cs.borderTopWidth) };
+  });
+  expect(border.style).not.toBe('none');
+  expect(border.width).toBeGreaterThan(0);
+  const icon = link.locator('svg').first();
+  await expect(icon).toBeVisible();
+  const paint = await icon.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const probe = (el.querySelector('path, circle, line, polyline, rect') ?? el) as Element;
+    const pcs = getComputedStyle(probe);
+    return { stroke: pcs.stroke, fill: pcs.fill, color: cs.color };
+  });
+  const painted = (v: string) => v !== 'none' && v !== 'transparent' && v !== 'rgba(0, 0, 0, 0)';
+  expect(painted(paint.stroke) || painted(paint.fill), JSON.stringify(paint)).toBe(true);
+});
