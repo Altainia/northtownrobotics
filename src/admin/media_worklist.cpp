@@ -4,6 +4,7 @@
 #include <format>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 #include "admin/admin_routes.hpp"
@@ -186,5 +187,32 @@ namespace admin
 
 		std::ranges::sort(unused, {}, &asset_entry::key);
 		return unused;
+	}
+
+	std::string unlisted_preview_url(const std::string& relative_path)
+	{
+		constexpr std::string_view hex = "0123456789ABCDEF";
+
+		std::string url{paths::unlisted_prefix};
+		for(const char c: relative_path)
+		{
+			const auto byte = static_cast<unsigned char>(c);
+			// '/' separates components and is kept; everything else outside
+			// RFC 3986's unreserved set is encoded, ASCII-only on purpose.
+			const bool unreserved = (byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') ||
+			                        (byte >= '0' && byte <= '9') || byte == '-' || byte == '.' || byte == '_' ||
+			                        byte == '~';
+			if(unreserved || byte == '/')
+			{
+				url += c;
+			}
+			else
+			{
+				url += '%';
+				url += hex[byte >> 4];
+				url += hex[byte & 0x0F];
+			}
+		}
+		return url;
 	}
 } // namespace admin

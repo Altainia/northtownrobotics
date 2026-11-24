@@ -63,3 +63,23 @@
 .worklist-use {
   display: block;
 }
+
+// In the thumbnail's place, for an unlisted file whose bytes are not a JPEG or
+// PNG. The same 44px footprint so the rows still line up, but NO fill: its
+// words are text-muted on the page background, a pair every page already
+// measures, rather than on the thumbnail's surface fill, which no text pair
+// covers.
+.worklist-badge {
+  flex: none;
+  box-sizing: border-box;
+  width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  color: v.role(text-muted);
+  border: 1px dashed v.role(border);
+}

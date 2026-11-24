@@ -1185,6 +1185,20 @@ comment records that an earlier draft of the file added exactly that block, and 
 on review for this reason. This is a cutover blocker: `/attachment/*` must always reach the app
 over `reverse_proxy`, the same as every other member-gated path.
 
+**`/unlisted/` is administrators-only, enforced in the application, and is a cutover blocker in
+the same way `/attachment/` is.** It previews an image file that no image-list entry names
+(`src/media/unlisted_resource.cpp`), for the dashboard's thumbnails — and such a file may be a
+student photograph nobody chose to publish. `unlisted_resource` answers only a session holding
+`administer_site`, only for a path under `img/` or `pending/` that canonicalises inside that
+directory, only for a file no entry names at that instant (the manifest is re-read on every
+request, and one that does not parse refuses everything), and only with bytes `media::sniff`
+recognises as a JPEG or PNG; anyone or anything else gets the ordinary 404. Every one of those
+checks runs in the app, so `/unlisted/*` must reach it over `reverse_proxy` and **never** get a
+`file_server` block. The `Caddyfile` gives it its own `handle` block with `header_down` for the
+CSP, `nosniff` and `Cache-Control: no-store, private`, for the reason `/attachment/*` has one.
+Not yet exercised against a real Caddy instance: `scripts/verify-deployment.sh` checks
+`/attachment/*` and should check `/unlisted/*` the same way (reaches the app; hardened headers).
+
 **Neither Caddy block — `/asset/img/*`'s or `/attachment/*`'s — has ever been exercised against
 a real Caddy instance.** This `Caddyfile` is an unwired stub no test in this project starts (see
 the CSP correction above, and the CUTOVER BLOCKER entry on the media CSP/nosniff headers). The

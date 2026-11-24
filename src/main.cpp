@@ -18,6 +18,7 @@
 #include "media/manifest_writer.hpp"
 #include "media/media_store.hpp"
 #include "media/media_resource.hpp"
+#include "media/unlisted_resource.hpp"
 #include "media/media_scanner.hpp"
 #include "northtown_app.hpp"
 #include "pages/permanent_redirect.hpp"
@@ -466,6 +467,13 @@ int main(int argc, char** argv)
 		// against it.
 		auto attachment_serving = std::make_shared<attachment_resource>(media_dir, db_path);
 		server.addResource(attachment_serving, std::string{paths::attachment_prefix});
+
+		// The admin-only preview of image files no image-list entry names,
+		// for the dashboard's thumbnails. Like attachment_serving it opens its
+		// own read-only user_db per request; unlike it, it also re-reads
+		// media/manifest.json on every request, never a cached copy.
+		auto unlisted_serving = std::make_shared<unlisted_resource>(media_dir, db_path);
+		server.addResource(unlisted_serving, std::string{paths::unlisted_prefix});
 
 		// The no-JavaScript theme switch. Stateless: it needs neither the
 		// database nor a session, only the request.

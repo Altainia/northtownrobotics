@@ -421,6 +421,26 @@ namespace admin
 					item->setHtmlTagName("li");
 					item->setStyleClass("worklist-row");
 
+					// The picture comes from the admin-only preview, never
+					// /asset/: a file nobody published is not loaded from the
+					// public route. Empty alt, as for an unused image: the path
+					// is right beside it. A file whose bytes are not a JPEG or
+					// PNG gets words instead, because the preview answers it
+					// 404 and an <img> there would be a broken image.
+					if(file.is_image)
+					{
+						auto* const thumb = item->addNew<Wt::WImage>(
+						  Wt::WLink{Wt::LinkType::Url, unlisted_preview_url(file.relative_path)}, "");
+						thumb->setStyleClass("worklist-thumb");
+						thumb->setAttributeValue("width", "44");
+						thumb->setAttributeValue("height", "44");
+						thumb->setAttributeValue("loading", "lazy");
+					}
+					else
+					{
+						add_text(item, "Not an image", "worklist-badge");
+					}
+
 					auto* const details = item->addNew<Wt::WContainerWidget>();
 					details->setStyleClass("worklist-details");
 					// Plain text: a filename read off disk is not this code's

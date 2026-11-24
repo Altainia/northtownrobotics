@@ -21,7 +21,7 @@ import {
   type FormEntry,
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
-import { MISSING_ALUMNI_PHOTO } from '../global-setup';
+import { MISSING_ALUMNI_PHOTO, UNLISTED_NOT_IMAGE, UNLISTED_PHOTO } from '../global-setup';
 
 // NOTE ON STRUCTURE. This file is four independent groups, and only the first
 // is serial. That is deliberate and it is the answer to a specific failure:
@@ -1232,6 +1232,93 @@ test.describe('the editing cycle', () => {
     }
     // The false "not served" claim is gone, whichever state it is in.
     await expect(page.locator('main')).not.toContainText('They are not served');
+
+    await coach.close();
+  });
+
+  // /unlisted/ is the admin-only preview of a file no image-list entry names —
+  // possibly a photograph nobody chose to publish — so its gate is the point.
+  // Driven against the real route: the unit tests cover the decision, and only
+  // this covers handleRequest calling it, the cookie lookup, the mount, and
+  // Wt's own percent-decoding of the path.
+  test("an unlisted file's preview is 404 signed out and for a mentor without administer_site, 200 for a coach", async ({
+    browser,
+    request,
+  }) => {
+    const previewUrl = (relative: string) => '/unlisted/' + relative.split('/').map(encodeURIComponent).join('/');
+    const photo = previewUrl(UNLISTED_PHOTO);
+    expect(photo).toContain('%20');
+    expect(photo).toContain('%C3%A9');
+
+    const expectHardened = (response: { headers(): Record<string, string> }, what: string) => {
+      expect(response.headers()['cache-control'], what).toBe('no-store, private');
+      expect(response.headers()['x-content-type-options'], what).toBe('nosniff');
+      expect(response.headers()['content-security-policy'], what).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      );
+    };
+
+    // Signed out: the ordinary 404, hardened like every response.
+    const stranger = await request.get(photo);
+    expect(stranger.status()).toBe(404);
+    expectHardened(stranger, 'signed out');
+    const notFoundBody = await stranger.text();
+
+    // Signed in without administer_site: the same 404, byte for byte.
+    const mentorContext = await browser.newContext();
+    const mentorPage = await mentorContext.newPage();
+    await signIn(mentorPage, mentorCredentials);
+    const mentor = await mentorPage.request.get(photo);
+    expect(mentor.status()).toBe(404);
+    expectHardened(mentor, 'mentor');
+    expect(await mentor.text()).toBe(notFoundBody);
+    await mentorContext.close();
+
+    // A coach holds administer_site: the picture, typed by its bytes.
+    const { context: coach, page } = await coachBrowser(browser);
+    const served = await page.request.get(photo);
+    expect(served.status()).toBe(200);
+    expect(served.headers()['content-type']).toContain('image/png');
+    expectHardened(served, 'coach, 200');
+    expect((await served.body()).subarray(0, 4).toString('latin1')).toBe('\x89PNG');
+
+    // Even for a coach: a non-image, a listed image, and a path out of img/
+    // are the same 404.
+    for (const refused of [
+      previewUrl(UNLISTED_NOT_IMAGE),
+      '/unlisted/img/fixture.svg',
+      '/unlisted/img/%2e%2e/manifest.json',
+      '/unlisted/manifest.json',
+    ]) {
+      const response = await page.request.get(refused);
+      expect(response.status(), refused).toBe(404);
+      expectHardened(response, refused);
+      expect(await response.text(), refused).toBe(notFoundBody);
+    }
+    await coach.close();
+  });
+
+  test('a .DS_Store and a spaced filename appear as unlisted rows', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    await gotoSettled(page, '/admin');
+
+    const rows = page.locator('#dashboard-unlisted > ul > li');
+    const photoRow = rows.filter({ hasText: UNLISTED_PHOTO });
+    const litterRow = rows.filter({ hasText: UNLISTED_NOT_IMAGE });
+    await expect(photoRow).toHaveCount(1);
+    await expect(litterRow).toHaveCount(1);
+
+    // The photo's thumbnail comes from the preview, and really loads.
+    const thumb = photoRow.locator('img.worklist-thumb');
+    await expect(thumb).toHaveAttribute('alt', '');
+    await expect(thumb).toHaveAttribute('src', /^\/unlisted\/img\/e2e%20unlisted%20photo%20%C3%A9\.png$/);
+    await expect
+      .poll(() => thumb.evaluate((img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+
+    // The litter has no picture to show, and says so in words.
+    await expect(litterRow.locator('img')).toHaveCount(0);
+    await expect(litterRow.locator('.worklist-badge')).toHaveText('Not an image');
 
     await coach.close();
   });

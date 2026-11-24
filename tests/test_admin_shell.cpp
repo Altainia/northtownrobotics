@@ -476,6 +476,45 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	CHECK(html.find("id=\"dashboard-missing-empty\"") != std::string::npos);
 }
 
+// An unlisted image's thumbnail comes from the admin-only preview, never from
+// /asset/ (which would make a picture nobody published load from the public
+// route on a pending/ file it cannot serve anyway). A file whose bytes are not
+// a JPEG or PNG gets a text badge instead: the preview answers it 404, so an
+// <img> there would be a broken image.
+TEST_CASE("the dashboard's unlisted rows show a preview thumbnail, or say a file is not an image")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	{
+		std::ofstream out{fixture.media_root / "img" / "stray photo.png", std::ios::binary};
+		out << std::string{"\x89PNG\r\n\x1a\n", 8} << "rest";
+	}
+	{
+		std::ofstream out{fixture.media_root / "pending" / "half.jpg", std::ios::binary};
+		out << std::string{"\xFF\xD8\xFF\xE0", 4} << "rest";
+	}
+	fixture.write_media_file("img/.DS_Store");
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	const auto unlisted = section_html(*screen, "dashboard-unlisted");
+	CHECK(count_of(unlisted, "<li") == 3);
+	CHECK(count_of(unlisted, "<img") == 2);
+	CHECK(unlisted.find("src=\"/unlisted/img/stray%20photo.png\"") != std::string::npos);
+	CHECK(unlisted.find("src=\"/unlisted/pending/half.jpg\"") != std::string::npos);
+	CHECK(unlisted.find("/asset/") == std::string::npos);
+	CHECK(unlisted.find("width=\"44\"") != std::string::npos);
+	CHECK(unlisted.find("alt=\"\"") != std::string::npos);
+	CHECK(count_of(unlisted, "Not an image") == 1);
+	CHECK(unlisted.find("img/.DS_Store") != std::string::npos);
+}
+
 // An entry still naming pending/ is an unfinished upload, and the dashboard
 // finishes it before computing anything — so its file is neither unlisted nor
 // left unreachable.

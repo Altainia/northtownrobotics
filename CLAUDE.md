@@ -70,9 +70,9 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and
 fails loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there
-when mounting a resource or adding a static prefix. It currently holds twelve entries: `asset`,
-`claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`, `theme`, `css`, `js`, `fonts` and
-`wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a stateless
+when mounting a resource or adding a static prefix. It currently holds thirteen entries: `asset`,
+`claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `css`, `js`,
+`fonts` and `wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a stateless
 resource before page lookup. `claim` and `verify` are reserved for the same reason `robots` is:
 `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks` and
 `attachment` are reserved the same way `admin` is: each is dispatched
@@ -80,7 +80,11 @@ before page lookup, and a signed-out or unprivileged visitor gets the site's ord
 never a sign-in prompt or a 403. `attachment` is `/attachment/<id>.<kind>`, task attachment
 downloads, gated on `use_task_board` — and must reach the app over a reverse proxy in
 production, never be file-served directly the way `/asset/img/*` is, or the membership check
-never runs; see `docs/known-issues.md`.
+never runs; see `docs/known-issues.md`. `unlisted` is `/unlisted/<img|pending>/<file>`, the admin-only
+preview of an image file no image-list entry names (`src/media/unlisted_resource.cpp`), gated on
+`administer_site`, re-checked against a fresh read of the manifest on every request, and served
+only when its bytes sniff as a JPEG or PNG — and, like `attachment`, it must reach the app over
+the reverse proxy and never be file-served.
 
 **`media/pending/` holds uploads whose manifest entry is being written, outside git like the
 rest of `media/`.** Created on first upload, served by nothing. An upload writes there, saves its

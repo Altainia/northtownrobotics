@@ -1,0 +1,282 @@
+#include <unistd.h>
+
+#include <Wt/Utils.h>
+
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <system_error>
+
+#include "admin/media_worklist.hpp"
+#include "auth/capability.hpp"
+#include "auth/session_data.hpp"
+#include "media/manifest_document.hpp"
+#include "media/unlisted_resource.hpp"
+#include "paths.hpp"
+
+// /unlisted/: the admin-only preview of files no image-list entry names.
+// handleRequest itself cannot be driven here (Wt::Http::Response has no public
+// constructor; see attachment_resource::hardened_headers), so the decision is
+// split into authorized(), resolve() and hardened_headers(), and handleRequest
+// does nothing but call them in order. e2e/specs/admin.spec.ts drives the real
+// route signed out, as a mentor and as a coach.
+
+namespace
+{
+	const std::string png_bytes = std::string{"\x89PNG\r\n\x1a\n", 8} + "rest-of-a-png";
+
+	// One directory per test case: ctest runs cases concurrently. `base`
+	// holds a file outside the media directory that nothing may reach.
+	struct sandbox
+	{
+		std::filesystem::path base;
+		std::filesystem::path root;
+
+		explicit sandbox(const std::string& name):
+		  base{std::filesystem::temp_directory_path() /
+		       ("ntr-unlisted-resource-" + std::to_string(::getpid()) + "-" + name)},
+		  root{base / "media"}
+		{
+			std::filesystem::remove_all(base);
+			std::filesystem::create_directories(root / "img");
+			std::filesystem::create_directories(root / "pending");
+			write("../outside.png", png_bytes);
+		}
+
+		~sandbox()
+		{
+			std::error_code ec;
+			std::filesystem::remove_all(base, ec);
+		}
+
+		sandbox(const sandbox&)            = delete;
+		sandbox& operator=(const sandbox&) = delete;
+
+		void write(const std::string& relative, const std::string& bytes) const
+		{
+			std::ofstream out{root / relative, std::ios::binary};
+			out << bytes;
+		}
+
+		// An image list naming `paths`, written straight to disk: resolve()
+		// reads the file itself, so no writer or database is involved.
+		void list(const std::vector<std::string>& listed) const
+		{
+			media::manifest_document doc;
+			for(const auto& path: listed)
+			{
+				asset_entry asset;
+				asset.key      = "key." + std::to_string(doc.assets.size());
+				asset.path     = path;
+				asset.alt_text = "Alt";
+				doc.assets.push_back(asset);
+			}
+			write("manifest.json", media::serialise_manifest(doc));
+		}
+	};
+
+	std::string body_of(unlisted_resource::preview& p)
+	{
+		return std::string{std::istreambuf_iterator<char>{p.stream}, std::istreambuf_iterator<char>{}};
+	}
+
+	std::string header(const std::string& name)
+	{
+		for(const auto& [key, value]: unlisted_resource::hardened_headers())
+		{
+			if(key == name)
+			{
+				return value;
+			}
+		}
+		return "(absent)";
+	}
+} // namespace
+
+TEST_CASE("signed out, or without administer_site, is the ordinary 404", "[unlisted_resource]")
+{
+	// A default session is what handleRequest has with no cookie, or with one
+	// that did not verify.
+	CHECK_FALSE(unlisted_resource::authorized(auth::session_data{}));
+
+	auth::session_data logged_out_with_everything;
+	logged_out_with_everything.capabilities = 0xFFFFFFFFU;
+	CHECK_FALSE(unlisted_resource::authorized(logged_out_with_everything));
+
+	// Signed in, holding everything EXCEPT administer_site: a mentor, a
+	// student, a coach whose role lost it.
+	auth::session_data member;
+	member.logged_in    = true;
+	member.user_id      = 7;
+	member.capabilities = 0xFFFFFFFFU & ~auth::to_set(auth::capability::administer_site);
+	CHECK_FALSE(unlisted_resource::authorized(member));
+
+	auth::session_data admin;
+	admin.logged_in    = true;
+	admin.user_id      = 8;
+	admin.capabilities = auth::to_set(auth::capability::administer_site);
+	CHECK(unlisted_resource::authorized(admin));
+}
+
+TEST_CASE("an unlisted image under img/ or pending/ is served with its sniffed type", "[unlisted_resource]")
+{
+	const sandbox sb{"served"};
+	sb.list({});
+	sb.write("img/stray.png", png_bytes);
+	// The extension lies; the type comes from the bytes.
+	sb.write("pending/upload.png", std::string{"\xFF\xD8\xFF\xE0", 4} + "jpeg-ish");
+
+	auto img = unlisted_resource::resolve(sb.root, "/img/stray.png");
+	REQUIRE(img.has_value());
+	CHECK(img->mime == "image/png");
+	CHECK(body_of(*img) == png_bytes);
+
+	auto pending = unlisted_resource::resolve(sb.root, "pending/upload.png");
+	REQUIRE(pending.has_value());
+	CHECK(pending->mime == "image/jpeg");
+}
+
+TEST_CASE("a listed image is refused", "[unlisted_resource]")
+{
+	const sandbox sb{"listed"};
+	sb.write("img/listed.png", png_bytes);
+	sb.write("pending/unfinished.png", png_bytes);
+	sb.write("img/other.png", png_bytes);
+
+	// Unlisted to begin with...
+	sb.list({});
+	CHECK(unlisted_resource::resolve(sb.root, "img/listed.png").has_value());
+
+	// ...and refused the moment an entry names it: read fresh, never cached.
+	// A pending/ file an entry names is an unfinished upload, not unlisted.
+	sb.list({"img/listed.png", "pending/unfinished.png"});
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, "img/listed.png").has_value());
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, "pending/unfinished.png").has_value());
+	CHECK(unlisted_resource::resolve(sb.root, "img/other.png").has_value());
+
+	// A decoded %00 must not truncate "img/listed.png\0x" back to the listed
+	// file in the kernel's eyes while the string matches no entry.
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, std::string{"img/listed.png\0x", 16}).has_value());
+
+	// A symlink in img/ to a listed file is the listed file.
+	std::error_code ec;
+	std::filesystem::create_symlink(sb.root / "img" / "listed.png", sb.root / "img" / "alias.png", ec);
+	REQUIRE_FALSE(ec);
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, "img/alias.png").has_value());
+}
+
+TEST_CASE("a manifest that does not parse refuses everything", "[unlisted_resource]")
+{
+	const sandbox sb{"unparsable"};
+	sb.write("img/stray.png", png_bytes);
+	sb.write("manifest.json", "{ this is not json");
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, "img/stray.png").has_value());
+
+	// With no manifest at all nothing is listed, as the dashboard reads it.
+	std::filesystem::remove(sb.root / "manifest.json");
+	CHECK(unlisted_resource::resolve(sb.root, "img/stray.png").has_value());
+}
+
+TEST_CASE("a path escaping img/ and pending/ is refused", "[unlisted_resource]")
+{
+	const sandbox sb{"escape"};
+	sb.list({});
+	sb.write("img/stray.png", png_bytes);
+	// The manifest itself sniffs as nothing, so make a second file in the
+	// media root that WOULD pass the image check if containment failed.
+	sb.write("root.png", png_bytes);
+
+	for(const std::string path: {
+	      "../manifest.json",
+	      "img/../manifest.json",
+	      "img/../root.png",
+	      "img/../../outside.png",
+	      "pending/../img/stray.png",
+	      "root.png",
+	      "manifest.json",
+	      "//img/stray.png",
+	      "img//stray.png",
+	      "img/./stray.png",
+	      "img\\..\\root.png",
+	      "img/",
+	      "img",
+	      "",
+	      "/",
+	      "tasks/1.png",
+	    })
+	{
+		INFO("path: " << path);
+		CHECK_FALSE(unlisted_resource::resolve(sb.root, path).has_value());
+	}
+
+	// Absolute: the server's own path to a real image.
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, (sb.root / "img" / "stray.png").string()).has_value());
+
+	// %2e%2e, decoded the way the URL decoder does before pathInfo().
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, Wt::Utils::urlDecode("img/%2e%2e/root.png")).has_value());
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, Wt::Utils::urlDecode("%2e%2e/outside.png")).has_value());
+
+	// A symlink out of img/ to an image outside the media directory.
+	std::error_code ec;
+	std::filesystem::create_symlink(sb.base / "outside.png", sb.root / "img" / "escape.png", ec);
+	REQUIRE_FALSE(ec);
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, "img/escape.png").has_value());
+
+	// A directory is not a file.
+	std::filesystem::create_directories(sb.root / "img" / "sub");
+	CHECK_FALSE(unlisted_resource::resolve(sb.root, "img/sub").has_value());
+
+	// Still served by its own name, so the refusals above are about the path.
+	CHECK(unlisted_resource::resolve(sb.root, "img/stray.png").has_value());
+}
+
+TEST_CASE("a missing file, or one that is not a JPEG or PNG, is refused", "[unlisted_resource]")
+{
+	const sandbox sb{"not-image"};
+	sb.list({});
+	sb.write("img/.DS_Store", std::string{"\0\0\0\1Bud1", 8});
+	sb.write("img/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
+	sb.write("img/fake.png", "<html>not a png</html>");
+	sb.write("img/empty.png", "");
+
+	for(const std::string path: {"img/.DS_Store", "img/logo.svg", "img/fake.png", "img/empty.png", "img/absent.png"})
+	{
+		INFO("path: " << path);
+		CHECK_FALSE(unlisted_resource::resolve(sb.root, path).has_value());
+	}
+}
+
+TEST_CASE("every response, 404 included, carries no-store, private, nosniff and the CSP", "[unlisted_resource]")
+{
+	// hardened_headers() takes no outcome, and handleRequest sets it before
+	// its first branch, so the 404 carries exactly what a 200 does.
+	CHECK(header("Cache-Control") == "no-store, private");
+	CHECK(header("X-Content-Type-Options") == "nosniff");
+	CHECK(header("Content-Security-Policy") == "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+	CHECK(unlisted_resource::hardened_headers().size() == 3);
+}
+
+TEST_CASE("a file named with spaces and non-ASCII is served by its encoded URL", "[unlisted_resource]")
+{
+	const sandbox sb{"encoded"};
+	sb.list({});
+	std::filesystem::create_directories(sb.root / "img" / "2025 season");
+	const std::string relative = "img/2025 season/Ren\xC3\xA9" "e + team #1?.png";
+	sb.write(relative, png_bytes);
+
+	const auto url = admin::unlisted_preview_url(relative);
+	// One encoded segment per path component: the slashes stay, and nothing
+	// a URL treats specially (space, '+', '#', '?', a non-ASCII byte) does.
+	CHECK(url == "/unlisted/img/2025%20season/Ren%C3%A9e%20%2B%20team%20%231%3F.png");
+	CHECK(url.starts_with(paths::unlisted_prefix));
+
+	// What the resource sees: the path after the prefix, decoded.
+	const auto request_path = Wt::Utils::urlDecode(url.substr(paths::unlisted_prefix.size() - 1));
+	CHECK(request_path == "/" + relative);
+	auto served = unlisted_resource::resolve(sb.root, request_path);
+	REQUIRE(served.has_value());
+	CHECK(served->mime == "image/png");
+}

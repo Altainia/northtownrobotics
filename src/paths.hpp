@@ -48,11 +48,17 @@ namespace paths
 	// page lookup, so a page slugged "theme" would be unreachable.
 	inline constexpr std::string_view theme_prefix = "/theme/";
 
+	// The admin-only preview of an image file no image-list entry names
+	// (media/unlisted_resource.hpp). Mounted, so a page slugged "unlisted"
+	// would be unreachable; and it must reach the app through Caddy rather
+	// than be file-served, or its administer_site check never runs.
+	inline constexpr std::string_view unlisted_prefix = "/unlisted/";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first eight are mounted by the application
+	// Two sources, one list. The first nine are mounted by the application
 	// (the media resource, claim links, robot pages, the admin surface, tasks,
-	// task attachments, the theme switch); the last four are served straight from the docroot
+	// task attachments, the theme switch, the unlisted-file preview); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -64,7 +70,7 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 12> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 13> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
 	  verify_prefix,     // "/verify/"
@@ -73,6 +79,7 @@ namespace paths
 	  tasks_prefix,      // "/tasks/"
 	  attachment_prefix, // "/attachment/"
 	  theme_prefix,      // "/theme/"
+	  unlisted_prefix,   // "/unlisted/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",

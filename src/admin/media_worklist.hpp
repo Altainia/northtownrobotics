@@ -74,4 +74,14 @@ namespace admin
 	// published, not forgotten.
 	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,
 	                                            const media::manifest_document&     doc);
+
+	// The admin-only preview's address for an unlisted file
+	// (media/unlisted_resource.hpp): paths::unlisted_prefix, then
+	// `relative_path` ("img/<...>" or "pending/<...>", forward slashes) with
+	// each path component percent-encoded on its own. Every byte outside
+	// RFC 3986's unreserved set is encoded — a space, '+', '#', '?', '%' and
+	// every non-ASCII byte — so a filename read off disk cannot end the path
+	// early or be read back as something else; the '/' between components is
+	// kept, because the resource splits on it again after decoding.
+	std::string unlisted_preview_url(const std::string& relative_path);
 } // namespace admin

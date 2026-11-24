@@ -105,6 +105,26 @@
 		}
 	}
 
+	# CUTOVER BLOCKER: /unlisted/* must NOT get a file_server block either,
+	# for the same reason as /attachment/* above, and with more at stake. It
+	# is the admin-only preview of image files that NO image-list entry names
+	# (src/media/unlisted_resource.cpp) — files that may be student
+	# photographs nobody chose to publish. The app answers it only for a
+	# session holding administer_site, only for a file that is unlisted at
+	# that instant, and only with bytes that sniff as a JPEG or PNG. Every one
+	# of those checks runs in the app; a file_server here would answer first
+	# and skip all three. It must reach the app over reverse_proxy, and gets
+	# its own block for the header_down reason given above. Cache-Control is
+	# forced too: the site-wide block sets none, and a shared cache must never
+	# hold one of these.
+	handle /unlisted/* {
+		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080} {
+			header_down Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+			header_down X-Content-Type-Options nosniff
+			header_down Cache-Control "no-store, private"
+		}
+	}
+
 	handle {
 		reverse_proxy {$NORTHTOWN_UPSTREAM:northtown:8080}
 	}

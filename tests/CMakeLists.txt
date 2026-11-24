@@ -750,10 +750,12 @@ catch_discover_tests(test_media_store)
 # computations: what counts as an image reference (never a gallery section's
 # album name), missing keys, unlisted files under img/ and pending/, and unused
 # images. No widget, so no admin screen set: media_store.cpp reaches
-# manifest_writer.cpp, and the content and media stores need the migrator.
+# manifest_writer.cpp and (to say whether an unlisted file is an image)
+# upload_guard.cpp, and the content and media stores need the migrator.
 add_executable(test_media_worklist test_media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${NTR_MEDIA_SRC}
@@ -1233,6 +1235,26 @@ target_include_directories(test_attachment_resource PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_attachment_resource PRIVATE
   Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_attachment_resource)
+
+# test_unlisted_resource — /unlisted/, the admin-only preview of image files no
+# image-list entry names: the administer_site gate, containment, "unlisted now"
+# from a fresh read of the manifest, the sniffed-image rule, the headers, and
+# admin::unlisted_preview_url's encoding. The auth chain is there for the
+# reason test_attachment_resource's stanza gives (handleRequest opens a
+# user_db per request); media_worklist.cpp is where the URL builder lives, and
+# content_db.cpp is what it calls.
+add_executable(test_unlisted_resource test_unlisted_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/unlisted_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_unlisted_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_unlisted_resource PRIVATE
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_unlisted_resource)
 
 # test_archive_view — the /tasks/archive screen: the archived rows and only
 # those, the empty-state sentence (rather than a <ul> a screen reader

@@ -393,6 +393,10 @@ const states: PageState[] = [
       // A use's View link, with the label after "View" in its name.
       '#dashboard-missing > ul > li a[href$="admin/media/people"]',
       `#dashboard-unlisted > ul > li:has-text("img/${UNLISTED_IMAGE}")`,
+      // The planted file's bytes are no image, so its row carries the text
+      // badge; global-setup.ts's unlisted PNG carries a preview thumbnail.
+      `#dashboard-unlisted > ul > li:has-text("img/${UNLISTED_IMAGE}") .worklist-badge`,
+      '#dashboard-unlisted > ul > li img.worklist-thumb[alt=""]',
       // The decorative thumbnail: alt="" with the key and alt text beside it.
       '#dashboard-unused > ul > li img.worklist-thumb[alt=""]',
     ],

@@ -81,6 +81,12 @@ namespace media
 		std::string                     relative_path;
 		std::uintmax_t                  size{0};
 		std::filesystem::file_time_type modified{};
+		// True when media::sniff recognises its first bytes as a JPEG or PNG
+		// — the only files the admin-only preview (unlisted_resource) will
+		// send, so the only rows the dashboard draws a picture for. The name
+		// is never consulted. False for anything else, and for a file that
+		// could not be read.
+		bool is_image{false};
 	};
 
 	// Every regular file under <media_dir>/img/ and <media_dir>/pending/

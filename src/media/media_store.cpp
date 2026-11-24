@@ -1,9 +1,13 @@
 #include "media_store.hpp"
 
 #include <algorithm>
+#include <array>
+#include <fstream>
 #include <set>
 #include <string>
 #include <system_error>
+
+#include "upload_guard.hpp"
 
 namespace media
 {
@@ -18,6 +22,15 @@ namespace media
 		// in progress is the other, and three tries is enough to tell the
 		// two apart.
 		constexpr int flip_attempts = 3;
+
+		// media::sniff on the file's first bytes, which is all it reads.
+		bool starts_like_an_image(const std::filesystem::path& file)
+		{
+			std::ifstream in{file, std::ios::binary};
+			std::array<char, 8> head{};
+			in.read(head.data(), static_cast<std::streamsize>(head.size()));
+			return sniff(std::string_view{head.data(), static_cast<std::size_t>(in.gcount())}).has_value();
+		}
 
 		// Step 3: the staged file appears at img/<file> in one rename, so
 		// nothing ever reads a half-copied image there. The temporary is made
@@ -288,6 +301,7 @@ namespace media
 						  .relative_path = relative,
 						  .size          = size_error ? 0 : size,
 						  .modified      = time_error ? std::filesystem::file_time_type{} : modified,
+						  .is_image      = starts_like_an_image(it->path()),
 						});
 					}
 				}

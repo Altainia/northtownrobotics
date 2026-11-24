@@ -36,6 +36,16 @@ function publishDirectory(scratch: string, target: string) {
 // unpublished alumni entry's photo. Exported so admin.spec.ts can find its row.
 export const MISSING_ALUMNI_PHOTO = 'fixture.alumni.missing-photo';
 
+// Two files under img/ that NO image-list entry names, so the dashboard's
+// unlisted list is populated for the whole run and admin.spec.ts can drive the
+// admin-only preview (/unlisted/, src/media/unlisted_resource.cpp) against a
+// real one. A real PNG whose name needs percent-encoding (a space and a
+// non-ASCII letter), and the macOS litter that a copied media/ tree really
+// carries, whose bytes are no image at all. Nothing ever adds either to the
+// manifest, so neither leaves this state.
+export const UNLISTED_PHOTO = 'img/e2e unlisted photo \u00e9.png';
+export const UNLISTED_NOT_IMAGE = 'img/.DS_Store';
+
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
 // real media directory. Every key resolves, which is what lets the
@@ -151,6 +161,9 @@ export default function globalSetup() {
     width: 4,
     height: 4,
   });
+
+  writeFileSync(join(mediaScratch, UNLISTED_PHOTO), pixel);
+  writeFileSync(join(mediaScratch, UNLISTED_NOT_IMAGE), Buffer.from([0, 0, 0, 1, 0x42, 0x75, 0x64, 0x31]));
 
   writeFileSync(
     join(mediaScratch, 'manifest.json'),

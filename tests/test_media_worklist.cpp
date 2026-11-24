@@ -224,6 +224,25 @@ TEST_CASE("a pending file named by an entry is not unlisted; one no entry names 
 	CHECK(unlisted[0].modified == std::filesystem::last_write_time(media.root / "img/stray.png"));
 }
 
+TEST_CASE("an unlisted file says whether its bytes are a JPEG or PNG, whatever its name says", "[worklist]")
+{
+	const temp_media_dir media;
+	media.write("img/real.png", std::string{"\x89PNG\r\n\x1a\n", 8} + "rest");
+	media.write("pending/real.jpg", std::string{"\xFF\xD8\xFF\xE0", 4} + "rest");
+	media.write("img/fake.png", "<html>not a png</html>");
+	media.write("img/.DS_Store", std::string{"\0\0\0\1Bud1", 8});
+	media.write("img/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+
+	std::vector<std::string> images;
+	std::vector<std::string> others;
+	for(const auto& file: media::find_unlisted_files(media::manifest_document{}, media.root))
+	{
+		(file.is_image ? images : others).push_back(file.relative_path);
+	}
+	CHECK(images == std::vector<std::string>{"img/real.png", "pending/real.jpg"});
+	CHECK(others == std::vector<std::string>{"img/.DS_Store", "img/fake.png", "img/logo.svg"});
+}
+
 TEST_CASE("unlisted files are sorted by path whatever order the directory lists them in", "[worklist]")
 {
 	const temp_media_dir media;

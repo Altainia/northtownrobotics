@@ -290,6 +290,32 @@ TEST_CASE("a page slugged 'attachment' is refused")
 	CHECK(result.errors.front().find("attachment") != std::string::npos);
 }
 
+TEST_CASE("unlisted is reserved as a page slug")
+{
+	// /unlisted/<path> is the admin-only preview of files no image-list entry
+	// names, mounted the same way /attachment/ is: Wt's httpd answers under it
+	// before a request reaches the application, so a page with this slug
+	// would be permanently unreachable. A literal, not the table, so the
+	// prefix's removal from claimed_prefixes fails here.
+	const auto dir = make_content_dir("unlistedslug");
+	write_file(dir / "pages.json", R"({"pages":[{
+	  "slug": "unlisted",
+	  "title": "Unlisted",
+	  "nav_label": "Unlisted",
+	  "nav_order": 1,
+	  "published": true,
+	  "meta_description": "",
+	  "sections": []
+	}]})");
+
+	content_db db{":memory:"};
+	const auto result = content::seed_from_directory(db, dir);
+
+	CHECK(result.pages == 0);
+	REQUIRE_FALSE(result.errors.empty());
+	CHECK(result.errors.front().find("unlisted") != std::string::npos);
+}
+
 TEST_CASE("a page slugged with any claimed prefix is refused")
 {
 	// Wt's httpd claims a whole path prefix for a mounted resource or a
