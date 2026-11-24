@@ -837,10 +837,16 @@ async function expectForcedColoursSafe(page: Page, control: string) {
   const icon = link.locator('svg').first();
   await expect(icon).toBeVisible();
   const paint = await icon.evaluate((el) => {
-    const opaque = (c: string) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent';
+    const opaque = (c: string) => !/^rgba\(.*,\s*0\)$/.test(c) && c !== 'transparent';
     // The colour the icon sits on: the nearest opaque ancestor background,
-    // else the canvas, which forced-colors paints as the system Canvas colour.
-    let bg = getComputedStyle(document.documentElement).backgroundColor;
+    // else the system Canvas colour that forced-colors paints beneath the page.
+    // The page's own backgrounds are transparent, so the fallback is a probe
+    // painted with the system Canvas keyword, which the browser resolves.
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'Canvas';
+    document.body.appendChild(probe);
+    let bg = getComputedStyle(probe).backgroundColor;
+    probe.remove();
     for (let n: Element | null = el.parentElement; n; n = n.parentElement) {
       const c = getComputedStyle(n).backgroundColor;
       if (opaque(c)) { bg = c; break; }
@@ -850,6 +856,9 @@ async function expectForcedColoursSafe(page: Page, control: string) {
   });
   // Stroke is currentColor, so it must be the forced text colour and must not
   // be the colour of what it is drawn on (an icon that vanishes into Canvas).
+  // A transparent bg would make the next comparison pass vacuously.
+  expect(paint.bg, `${control}: ${JSON.stringify(paint)}`).toMatch(/^rgb\(/);
+  console.log(`forced-colours ${control}: ${JSON.stringify(paint)}`);
   expect(paint.stroke, JSON.stringify(paint)).toBe(paint.color);
   expect(paint.stroke, JSON.stringify(paint)).not.toBe(paint.bg);
 }
