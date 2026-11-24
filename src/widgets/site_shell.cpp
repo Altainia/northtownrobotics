@@ -1,6 +1,7 @@
 #include "site_shell.hpp"
 
 #include "build_version.hpp"
+#include "theme_switch.hpp"
 
 #include <Wt/WApplication.h>
 #include <Wt/WLink.h>
@@ -18,7 +19,7 @@ namespace
 	}
 } // namespace
 
-site_shell::site_shell(std::vector<nav_item> items):
+site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
   m_items{std::move(items)}
 {
 	setStyleClass("site");
@@ -80,7 +81,20 @@ site_shell::site_shell(std::vector<nav_item> items):
 	auto* const footer = add_landmark(this, "footer", "site-footer");
 	footer->addNew<Wt::WText>("Northtown Robotics &mdash; Team 5098 STING-R, North Kansas City High School");
 
-	Wt::WApplication::instance()->require("/js/nav.js?v=" BUILD_VERSION);
+	// Built ONCE, marked with the session-start choice, and from then on only
+	// re-pointed: each internal path change updates the three hrefs' `return`
+	// and nothing else. Rebuilding the links, or re-setting aria-current from
+	// theme_choice, would undo a switch theme.js has made since -- the server
+	// never hears about a scripted switch, so its choice is stale after one.
+	//
+	// `return` is the internal path alone. This app keeps no state in a query
+	// string (Wt's internal paths carry none), so there is none to preserve.
+	auto* const app = Wt::WApplication::instance();
+	m_theme_switch  = footer->addWidget(ui::make_theme_switch(theme_choice, app->internalPath()));
+	app->internalPathChanged().connect(this, [this, app] { ui::set_theme_return(m_theme_switch, app->internalPath()); });
+
+	app->require("/js/nav.js?v=" BUILD_VERSION);
+	app->require("/js/theme.js?v=" BUILD_VERSION);
 }
 
 void site_shell::show_member_area(bool shown)

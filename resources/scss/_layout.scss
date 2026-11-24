@@ -125,6 +125,56 @@
   box-shadow: inset 0 1px 0 v.role(footer-edge);
 }
 
+// The Dark · Auto · Light switch (widgets/theme_switch.cpp). Footer-text on
+// footer-bg for the links and for their ring: the global ring is ink in light,
+// 1:1 on the ink footer ($pair-focus-footer / $pair-dark-focus-footer).
+.theme-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // The separator is drawn, not text, and has empty alt text, so a screen
+  // reader hears three links rather than "dot" between them.
+  li + li::before {
+    content: '\00b7' / '';
+    padding: 0 v.$space-xs;
+  }
+
+  a {
+    display: inline-block;
+    padding: v.$space-xs;
+    color: v.role(footer-text);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline dotted;
+  }
+
+  // The current choice is marked by weight and a solid underline, not by
+  // colour: both survive forced-colours mode, which repaints every colour.
+  a[aria-current='true'] {
+    font-weight: 700;
+    text-decoration: underline solid;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+
+  :focus-visible {
+    outline-color: v.role(footer-text);
+  }
+}
+
 // The nav is only collapsible once JavaScript marks it so; without JS the
 // menu stays visible and the toggle stays hidden.
 @media (max-width: 48rem) {

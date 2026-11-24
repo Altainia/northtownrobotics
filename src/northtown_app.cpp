@@ -151,7 +151,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// contact form. populate_member_area() is also what on_signed_in and
 	// forget_session call, so a visitor who signs in mid-visit gets the same
 	// header a reload would have given them.
-	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)));
+	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)), m_theme);
 	populate_member_area();
 
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });

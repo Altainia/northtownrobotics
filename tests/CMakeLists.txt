@@ -257,10 +257,22 @@ catch_discover_tests(test_nav_model)
 # would have failed it. Remove the -D and the same test passes on the same
 # value, with nothing shadowed.
 add_executable(test_site_shell test_site_shell.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp)
+  ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp)
 target_include_directories(test_site_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_site_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
 catch_discover_tests(test_site_shell)
+
+# test_theme_switch — the footer's Dark · Auto · Light switch: three plain
+# links to /theme/<choice>?return=<percent-encoded path>, the current one
+# aria-current="true", hrefs updated in place on navigation without touching
+# the marker theme.js owns, and the site footer holding it.
+add_executable(test_theme_switch test_theme_switch.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/theme_switch.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/site_shell.cpp)
+target_include_directories(test_theme_switch PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_theme_switch PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
+catch_discover_tests(test_theme_switch)
 
 # test_icons — the icon catalogue survives Wt's XHTML filter, and the three
 # helpers build named, tooltipped, title-free controls. icons.hpp is

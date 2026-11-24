@@ -62,6 +62,47 @@ namespace theme
 		return "";
 	}
 
+	// The word the URL and the cookie use for each choice.
+	inline std::string_view choice_name(choice c)
+	{
+		switch(c)
+		{
+			case choice::dark: return "dark";
+			case choice::light: return "light";
+			case choice::auto_: break;
+		}
+		return "auto";
+	}
+
+	// /theme/<choice>?return=<return_path>, with return_path percent-encoded
+	// the way encodeURIComponent does it: everything but A-Z a-z 0-9 and
+	// -_.!~*'() becomes %XX (uppercase), so a '/', '?', '&' or '=' in the path
+	// is never read as part of THIS query string, and a space is %20, never
+	// '+' -- Wt decodes `return` once before safe_return sees it, and a '+'
+	// left literal would arrive as a '+' rather than the space it stood for.
+	inline std::string switch_href(choice c, std::string_view return_path)
+	{
+		constexpr std::string_view hex = "0123456789ABCDEF";
+		constexpr std::string_view unreserved_marks = "-_.!~*'()";
+
+		std::string out{"/theme/"};
+		out += choice_name(c);
+		out += "?return=";
+		for(const char ch: return_path)
+		{
+			const auto u = static_cast<unsigned char>(ch);
+			if(text::is_ascii_alnum(ch) || unreserved_marks.find(ch) != std::string_view::npos)
+			{
+				out.push_back(ch);
+				continue;
+			}
+			out.push_back('%');
+			out.push_back(hex[u >> 4]);
+			out.push_back(hex[u & 0x0f]);
+		}
+		return out;
+	}
+
 	namespace detail
 	{
 		inline constexpr int hex_value(char c)

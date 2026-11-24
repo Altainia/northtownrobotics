@@ -56,7 +56,8 @@ $warning-tint: #fbe8c8; // pale amber warning surface (the draft banner)
 //                                                      (dark-member-area) 11.63:1
 //   member-text     #161616    #ece6fa
 //   footer-bg       #161616    #231e30    footer-text on it (dark-footer) 11.60:1
-//   footer-text     #ded7f0    #ded7f0
+//   footer-text     #ded7f0    #ded7f0    also the footer's focus ring
+//                                         (dark-focus-footer)          11.60:1
 //   footer-edge     transparent #4a4160   the footer's top rule: 1.11:1 by tone
 //                                         alone was not separation enough
 //   warning-ink     #8a5300    #d99a3a    on page-bg                       7.39:1
@@ -154,6 +155,9 @@ $pair-focus-raised:    contrast.ensure-contrast($size-large, false, $ink, $white
 $pair-focus-member:    contrast.ensure-contrast($size-large, false, $ink, $purple-pale);
 // The header's home link and Menu button: their ring is on-purple, on brand.
 $pair-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
+// The footer's theme switch: its ring is footer-text, because the global ring
+// (ink) is 1:1 on the ink footer.
+$pair-focus-footer:    contrast.ensure-contrast($size-large, false, $purple-pale, $ink);
 
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
@@ -178,6 +182,7 @@ $pair-dark-focus-member:    contrast.ensure-contrast($size-large, false, $dark-f
 // #cbb9f5 (the dark ring) on the brand purple is 1.99:1, so the header's own
 // controls take on-purple for their ring in both palettes (_layout.scss).
 $pair-dark-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
+$pair-dark-focus-footer:    contrast.ensure-contrast($size-large, false, $dark-footer-text, $dark-footer);
 
 // One colour, several pairs: returns the shared foreground, and stops the
 // build if ensure-contrast had to move it for any one of them — a role has a
@@ -196,7 +201,6 @@ $pair-dark-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $
 $bg-body:           list.nth($pair-body, 2);
 $text-body-surface: list.nth($pair-body-surface, 1);
 $text-link-surface: list.nth($pair-link-surface, 1);
-$text-footer:       list.nth($pair-footer, 1);
 $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
@@ -225,7 +229,7 @@ $roles-light: (
   'member-bg':    $bg-member-area,     // the member area's band
   'member-text':  $text-member-area,   // text on member-bg and pale
   'footer-bg':    $ink,                // footer and tooltip background
-  'footer-text':  $text-footer,        // text on footer-bg
+  'footer-text':  shared-fg('footer-text', $pair-footer, $pair-focus-footer), // text and ring on footer-bg
   'footer-edge':  transparent,         // the footer's top rule (dark only)
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
@@ -256,7 +260,7 @@ $roles-dark: (
   'member-bg':    list.nth($pair-dark-member-area, 2),
   'member-text':  list.nth($pair-dark-member-area, 1),
   'footer-bg':    list.nth($pair-dark-footer, 2),
-  'footer-text':  list.nth($pair-dark-footer, 1),
+  'footer-text':  shared-fg('dark footer-text', $pair-dark-footer, $pair-dark-focus-footer),
   'footer-edge':  $dark-footer-edge,
   'warning-ink':  $dark-warning-ink,
   'warning-tint': list.nth($pair-dark-warning, 2),
@@ -328,6 +332,7 @@ $contrast-pairs: (
   'focus-raised':      $pair-focus-raised,
   'focus-member':      $pair-focus-member,
   'focus-on-purple':   $pair-focus-on-purple,
+  'focus-footer':      $pair-focus-footer,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -348,6 +353,7 @@ $contrast-pairs: (
   'dark-focus-raised': $pair-dark-focus-raised,
   'dark-focus-member': $pair-dark-focus-member,
   'dark-focus-on-purple': $pair-dark-focus-on-purple,
+  'dark-focus-footer': $pair-dark-focus-footer,
 );
 
 @mixin emit-contrast-pairs {

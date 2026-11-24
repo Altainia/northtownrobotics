@@ -101,6 +101,14 @@ interface PageState {
    * here is reached by clicking, which leaves nothing behind.
    */
   cleanup?: () => void;
+  /**
+   * The palette this state FORCES, whatever the device scheme: a state reached
+   * through the footer's theme switch puts data-theme on <html>, so its page is
+   * that palette in both runs, and the scan's scheme check is against this
+   * instead. Omitted, the page follows the run's device scheme, as every
+   * other state does.
+   */
+  palette?: Scheme;
 }
 
 // The stray files the orphan state below plants under <mediaDir>/tasks/, and
@@ -581,7 +589,38 @@ const states: PageState[] = [
     },
     present: ['#task-editor-summary', '#blocker-add-error', '.task-editor-blockers'],
   },
+  {
+    // The footer's theme switch with Dark CHOSEN, through the switch itself
+    // (theme.js, no reload). In the light run this is the forced
+    // data-theme="dark" scan: the dark palette reached by the override path
+    // rather than by the device scheme, which no other scan here takes.
+    name: 'the footer theme switch with Dark chosen',
+    session: 'signed out',
+    palette: 'dark',
+    reach: async (page) => {
+      await chooseTheme(page, 'dark');
+    },
+    present: ['.theme-switch', '[data-theme-choice="dark"][aria-current="true"]'],
+  },
+  {
+    // The same with Light chosen. Its dark run is Light under a dark device
+    // scheme: the explicit choice beating prefers-color-scheme.
+    name: 'the footer theme switch with Light chosen',
+    session: 'signed out',
+    palette: 'light',
+    reach: async (page) => {
+      await chooseTheme(page, 'light');
+    },
+    present: ['.theme-switch', '[data-theme-choice="light"][aria-current="true"]'],
+  },
 ];
+
+async function chooseTheme(page: Page, choice: 'dark' | 'light') {
+  await gotoSettled(page, '/');
+  await page.locator(`.site-footer [data-theme-choice="${choice}"]`).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', choice);
+  await waitForDomQuiet(page);
+}
 
 function readBootstrapClaimPath(): string {
   const output = readFileSync(a11yAdminClaimLinkFile, 'utf8');
@@ -806,7 +845,7 @@ async function runState(state: PageState, page: Page, scheme: Scheme) {
     ).toBeVisible();
   }
 
-  await expectScheme(page, scheme);
+  await expectScheme(page, state.palette ?? scheme);
   await scanPage(page, `${state.name} (${scheme})`);
 }
 

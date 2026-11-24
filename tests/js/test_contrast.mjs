@@ -35,14 +35,15 @@ const LIGHT_PAIRS = [
   // The focus ring against every fill it is drawn on: the page, a surface,
   // a raised fill (links inside the notification panel and task cards), the
   // member area's band, and the brand purple of the header (the home link
-  // and the Menu button, whose ring is on-purple, not the global one). The
-  // footer's ring is not here yet: the footer has no focusable control until
-  // the theme switch lands, and that task declares focus-footer.
+  // and the Menu button, whose ring is on-purple, not the global one), and
+  // the footer (the theme switch, whose ring is footer-text: the global ring
+  // is ink in light, 1:1 on the ink footer).
   'focus',
   'focus-surface',
   'focus-raised',
   'focus-member',
   'focus-on-purple',
+  'focus-footer',
   // A form control's border against the page (WCAG 1.4.11, non-text).
   'ui-border',
 ];

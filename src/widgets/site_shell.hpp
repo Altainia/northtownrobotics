@@ -8,13 +8,16 @@
 #include <vector>
 
 #include "nav_model.hpp"
+#include "theme.hpp"
 
 // The page chrome: skip link, header, navigation, <main>, footer.
 // Every page renders inside content().
 class site_shell: public Wt::WContainerWidget
 {
 public:
-	explicit site_shell(std::vector<nav_item> items);
+	// `theme_choice` is the session-start choice from the visitor's cookie;
+	// it marks the footer's theme switch once and is not consulted again.
+	explicit site_shell(std::vector<nav_item> items, theme::choice theme_choice = theme::choice::auto_);
 
 	// The header's second landmark, <nav aria-label="Member">, after the public
 	// menu and outside it: where controls for a signed-in visitor go.
@@ -54,4 +57,6 @@ private:
 	Wt::WContainerWidget*     m_main{nullptr};
 	Wt::WContainerWidget*     m_member_area{nullptr};
 	std::vector<Wt::WAnchor*> m_links;
+	// The footer's Dark · Auto · Light switch (widgets/theme_switch.hpp).
+	Wt::WContainerWidget* m_theme_switch{nullptr};
 };
