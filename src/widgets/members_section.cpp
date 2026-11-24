@@ -634,6 +634,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	assign_box->setChecked(prefs.watch_on_assign);
 	auto* const assign_label = assign_row->addNew<Wt::WLabel>();
 	ui::set_plain_text(assign_label, "Notify me when I am assigned to a task");
+	assign_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
 	assign_label->setBuddy(assign_box);
 
 	auto* const create_row = section->addNew<Wt::WContainerWidget>();
@@ -643,6 +644,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	create_box->setChecked(prefs.watch_on_create);
 	auto* const create_label = create_row->addNew<Wt::WLabel>();
 	ui::set_plain_text(create_label, "Notify me when I create a task");
+	create_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
 	create_label->setBuddy(create_box);
 
 	// The digest control, and the two ways it can be missing. The watch
@@ -678,6 +680,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 		// either way, which is what the accessibility gate on /members judges.
 		auto* const digest_label = digest_row->addNew<Wt::WLabel>();
 		ui::set_plain_text(digest_label, "Email me a daily summary at");
+		digest_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
 		digest_select = digest_row->addWidget(std::make_unique<Wt::WComboBox>());
 		digest_select->setId("task-pref-digest-at");
 		digest_label->setBuddy(digest_select);

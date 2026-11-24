@@ -15,6 +15,39 @@
   margin-bottom: v.$space-xs;
 }
 
+// A checkbox is not a block-labelled text control: stacked, it lands below its
+// label and the box is centred in the field's full width. Laid out as a
+// two-column grid, box first and label second — the same order as the task
+// preference rows (_members.scss) — so it reads "[x] Published". The DOM order
+// stays label, control, error, which is the order a screen reader wants; only
+// the placement changes. Baseline alignment ties the box to the label's FIRST
+// line, so a label that wraps at 320px does not drag the box to its middle.
+// The error sits under the label, in the second column.
+.field:has(> input[type='checkbox']) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: v.$space-sm;
+  align-items: baseline;
+}
+
+.field:has(> input[type='checkbox']) > label {
+  grid-column: 2;
+  grid-row: 1;
+  margin-bottom: 0;
+}
+
+.field:has(> input[type='checkbox']) > input[type='checkbox'] {
+  grid-column: 1;
+  grid-row: 1;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+
+.field:has(> input[type='checkbox']) > .field-error {
+  grid-column: 2;
+}
+
 .field-required {
   color: v.$text-muted;
   font-weight: 400;
@@ -116,6 +149,10 @@ label.field input[type='file'] {
   border: 2px solid v.$ink;
   border-radius: 4px;
   cursor: pointer;
+  // A long label ("Save and send a confirmation link") wraps rather than
+  // pushing the page wider than a 320px viewport.
+  max-width: 100%;
+  white-space: normal;
 }
 
 // The Show/Hide password toggle (form_field.cpp's add_password_field): an eye

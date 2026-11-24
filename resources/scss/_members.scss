@@ -144,6 +144,16 @@
   padding: v.$space-xs 0;
 }
 
+// The digest time <select> sizes to its widest option and was about 367px on its
+// own, wider than a 320px viewport; the row is a flex row, so let it shrink.
+// (The overflow that actually scrolled the page was the nowrap labels beside it,
+// fixed in members_section.cpp; this keeps the select itself from ever being the
+// cause.)
+#task-pref-digest-at {
+  max-width: 100%;
+  min-width: 0;
+}
+
 .task-preferences-save {
   margin-top: v.$space-sm;
 }

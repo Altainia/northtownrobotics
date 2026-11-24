@@ -597,6 +597,30 @@ test.describe('member accounts', () => {
     await expect(page).toHaveTitle('Task board | Northtown Robotics');
   });
 
+  // The task digest's time <select> was about 367px wide on its own, so signed-in
+  // /members scrolled sideways on a phone. Review: measured on /members itself,
+  // which the header test below deliberately is not.
+  test('signed-in /members does not scroll sideways at 320px, and the digest select fits', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+    const select = page.locator('#task-pref-digest-at');
+    await expect(select).toBeVisible();
+    const box = await select.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
   // At 320px: the bell is the header's last control, at its right edge, and a
   // tooltip centred on it ran off the right of the screen. And with the Menu
   // open, the member area used to drop below the whole full-width menu rather

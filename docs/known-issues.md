@@ -2920,10 +2920,13 @@ phone, scrolling the page with the panel open closes the panel. Not changed here
 listener would not fire for a scroll, but it is a behaviour change to the panel with its own
 tests to rework (`tasks.spec.ts`'s outside-click test), and reopening is one tap.
 
-**Signed in, `/members` scrolls horizontally at 320px.** `#task-pref-digest-at`, the task
-digest's time `<select>`, is about 367px wide on its own, wider than the viewport. Pre-existing,
-not introduced by this branch, and not fixed here; `members.spec.ts`'s 320px header test
-measures on `/` rather than `/members` for exactly this reason, so no test catches it.
+**Signed in, `/members` scrolls horizontally at 320px. FIXED.** Three things overflowed, not
+only `#task-pref-digest-at` (the task digest's time `<select>`, about 367px on its own): the
+three task-preference labels, which Wt renders with an inline `white-space:nowrap`
+(`setWordWrap(true)` in `members_section.cpp` removes it), and the email panel's "Save and send a
+confirmation link" button (`.button` now has `max-width:100%; white-space:normal`). The select
+also gets `max-width:100%`. `members.spec.ts` now measures `scrollWidth` and the select's box on
+signed-in `/members` itself.
 
 **Signed in, the header wraps to a second row at 1280px.** The public menu has eleven links,
 and the member area after it (Tasks, Admin, the bell) no longer fits beside them on one row.

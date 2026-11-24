@@ -833,6 +833,63 @@ test.describe('the authorization boundary, revoked mid-session', () => {
 test.describe('the editing cycle', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
+  // Every checkbox built through add_form_field (grep -rn "WCheckBox>()" src
+  // finds exactly one: the page editor's Published; the other four WCheckBox
+  // sites build their own rows, task-preference-row / task-editor-assignee /
+  // tasks-settings-toggle, and never go through .field). It must sit BESIDE
+  // its label and line up with the label's FIRST line, including when the
+  // label wraps at 320px — a checkbox centred against a wrapped label floats
+  // between its lines.
+  test('the page editor\'s Published checkbox sits beside its label, at 320px with a wrapping label too', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    await createPage(page, { slug: 'e2e-checkbox-layout', title: 'E2E Checkbox Layout', published: false });
+    await gotoSettled(page, '/admin/pages/e2e-checkbox-layout');
+
+    const measure = () =>
+      page.evaluate(() => {
+        const box = document.querySelector('#page-published') as HTMLElement;
+        const label = document.querySelector('label[for="page-published"]') as HTMLElement;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const firstLine = range.getClientRects()[0];
+        const b = box.getBoundingClientRect();
+        return {
+          boxRight: b.right,
+          boxLeft: b.left,
+          boxMid: (b.top + b.bottom) / 2,
+          labelLeft: label.getBoundingClientRect().left,
+          lineTop: firstLine.top,
+          lineBottom: firstLine.bottom,
+          lines: new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size,
+          scrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+    const expectBeside = (m: Awaited<ReturnType<typeof measure>>) => {
+      // Beside, not below: the label starts to the right of the box...
+      expect(m.labelLeft).toBeGreaterThanOrEqual(m.boxRight - 0.5);
+      // ...and the box's vertical centre lies within the label's first line.
+      expect(m.boxMid).toBeGreaterThanOrEqual(m.lineTop);
+      expect(m.boxMid).toBeLessThanOrEqual(m.lineBottom);
+    };
+
+    expectBeside(await measure());
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.evaluate(() => {
+      const label = document.querySelector('label[for="page-published"]') as HTMLElement;
+      label.textContent =
+        'Published, which puts this page in the navigation and on the public site for every visitor to read';
+    });
+    const wrapped = await measure();
+    expect(wrapped.lines).toBeGreaterThan(1);
+    expectBeside(wrapped);
+    expect(wrapped.scrollWidth).toBeLessThanOrEqual(320);
+
+    await coach.close();
+  });
+
   test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
 
