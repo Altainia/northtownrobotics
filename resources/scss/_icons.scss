@@ -103,8 +103,12 @@
   position: relative;
 }
 
+// The card is $surface, not white, so the envelope takes the link colour the
+// contrast gate checked against $surface ($pair-link-surface). `.icon-link`
+// alone would paint $text-link, the colour computed for white.
 .staff-card .icon-link {
   position: static;
+  color: v.$text-link-surface;
 }
 
 .staff-card .icon-link .icon-tooltip {

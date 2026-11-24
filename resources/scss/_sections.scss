@@ -122,7 +122,9 @@
   font-size: 0.9375rem;
 }
 
+// The envelope's colour is set with the rest of the icon link's rules, in
+// _icons.scss: a colour here would lose to `.icon-link`'s, which has the same
+// specificity and comes later.
 .staff-email {
   margin-top: v.$space-xs;
-  color: v.$text-link-surface;
 }

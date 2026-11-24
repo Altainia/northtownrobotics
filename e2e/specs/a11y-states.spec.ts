@@ -945,3 +945,34 @@ test('Escape dismisses the hovered tooltip, not the hidden one of the focused co
     await context.close();
   }
 });
+
+// The contrast gate checks DECLARED pairs, not what an element is painted
+// with: an envelope drawn in $text-link (the pair computed for white) on the
+// staff card's $surface passes the gate and is still the wrong pair. Pin the
+// painted colours to $pair-link-surface's, resolved through the same custom
+// properties the gate reads.
+test('the staff envelope is painted with the link pair computed for its card', async ({ page }) => {
+  await gotoSettled(page, '/frc');
+  const paint = await page.locator('.staff-email').first().evaluate((el) => {
+    const resolve = (prop: 'color' | 'backgroundColor', value: string) => {
+      const probe = document.createElement('div');
+      probe.style[prop] = value;
+      document.body.appendChild(probe);
+      const resolved = getComputedStyle(probe)[prop];
+      probe.remove();
+      return resolved;
+    };
+    return {
+      color: getComputedStyle(el).color,
+      card: getComputedStyle(el.closest('.staff-card')!).backgroundColor,
+      fg: resolve('color', 'var(--pair-link-surface-fg)'),
+      bg: resolve('backgroundColor', 'var(--pair-link-surface-bg)'),
+      plainLink: resolve('color', 'var(--pair-link-fg)'),
+    };
+  });
+  // The two link colours must differ, or this test could not tell them apart.
+  expect(paint.fg, JSON.stringify(paint)).not.toBe(paint.plainLink);
+  expect(paint.card, JSON.stringify(paint)).toBe(paint.bg);
+  expect(paint.color, JSON.stringify(paint)).toBe(paint.fg);
+});
+
