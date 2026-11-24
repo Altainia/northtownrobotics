@@ -125,6 +125,15 @@
   // the member area, instead of between the Menu toggle and it. Without it a
   // full-width open menu pushed the member area onto a row below the whole
   // menu, away from the toggle it is meant to sit beside.
+  //
+  // The trade-off, accepted: with the menu open, the member area is DRAWN
+  // above the menu (on the toggle's row) while the DOM -- and so Tab order
+  // and a screen reader's reading order -- still runs Menu toggle, menu
+  // links, member area. A keyboard user tabbing out of the menu lands on a
+  // control above the one they left. Moving the member area before
+  // #site-nav in the DOM would fix the order but put it first in the header
+  // on wide screens too, ahead of the public menu, and the member area is
+  // deliberately the header's second landmark (site_shell.hpp).
   .site-nav[data-collapsible='true'] {
     display: none;
     width: 100%;
