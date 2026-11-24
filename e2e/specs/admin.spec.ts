@@ -1264,6 +1264,47 @@ test.describe('the editing cycle', () => {
 
     await context.close();
   });
+
+  // Review Focus 3, both directions. The upload control needs scripting; a
+  // visitor without it must get the instructions and no control that cannot
+  // work, and a scripted visitor must get the form and no instructions left
+  // over from the plain-HTML first response.
+  test('the media screen shows the upload form with JavaScript and only the instructions without', async ({
+    browser,
+  }) => {
+    const scripted = await coachBrowser(browser);
+    await gotoSettled(scripted.page, '/admin/media');
+    await expect(scripted.page.locator('#upload-key')).toBeVisible();
+    await expect(scripted.page.locator('#upload-alt')).toBeVisible();
+    await expect(scripted.page.locator('#upload-submit')).toBeVisible();
+    await expect(scripted.page.locator('input[type="file"]')).toHaveCount(1);
+    await expect(scripted.page.locator('#upload-nojs')).toHaveCount(0);
+    await scripted.context.close();
+
+    const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+    await gotoSettled(plain.page, '/admin/media');
+    await expect(plain.page.locator('#upload-nojs')).toBeVisible();
+    await expect(plain.page.locator('#upload-nojs')).toContainText('needs JavaScript, which is off');
+    await expect(plain.page.locator('#upload-key')).toHaveCount(0);
+    await expect(plain.page.locator('#upload-alt')).toHaveCount(0);
+    await expect(plain.page.locator('#upload-submit')).toHaveCount(0);
+    await expect(plain.page.locator('input[type="file"]')).toHaveCount(0);
+    await plain.context.close();
+  });
+
+  // The "Image file" caption sat flush against its control: .field label does
+  // not match a <label class="field"> that is itself the label.
+  test('the "Image file" label has clear space above its file control', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    await gotoSettled(page, '/admin/media');
+    const caption = await page.getByText('Image file', { exact: true }).boundingBox();
+    const box = await page.locator('input[type="file"]').boundingBox();
+    expect(caption).not.toBeNull();
+    expect(box).not.toBeNull();
+    const gap = box!.y - (caption!.y + caption!.height);
+    expect(gap, `caption bottom to control top: ${gap}px`).toBeGreaterThanOrEqual(4);
+    await context.close();
+  });
 });
 
 // ── Accessibility ───────────────────────────────────────────────────────────

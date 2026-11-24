@@ -52,6 +52,13 @@ label.field {
   font-weight: 600;
 }
 
+// The caption inside such a label. It is an inline span by default, so its
+// bottom margin would be ignored and the control would sit against it.
+label.field .field-caption {
+  display: block;
+  margin-bottom: v.$space-xs;
+}
+
 label.field input[type='file'] {
   display: block;
   margin-top: v.$space-xs;
