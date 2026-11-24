@@ -734,9 +734,18 @@
   background: v.role(pale);
 }
 
+// Not inside a .field, so it gets the field's control styling here. Left to
+// the browser it was a borderless #3b3b3b box in dark, 1.6:1 against the
+// page — a control whose edge nobody could find.
 .archive-reason {
   display: block;
   width: 100%;
   min-height: 4rem;
   margin-bottom: v.$space-xs;
+  padding: v.$space-sm;
+  font: inherit;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
 }

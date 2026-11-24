@@ -132,7 +132,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Eight headers hold rules that used to exist in two to twelve places each. Every one of them
+Eight headers (and one stylesheet partial, last) hold rules that used to exist in two to twelve places each. Every one of them
 was consolidated *because a copy had already drifted*, so adding another copy of any of
 these is the specific mistake they exist to prevent.
 
@@ -220,6 +220,22 @@ repeated that warning verbatim. `db::begin_immediate(conn, session)` returns
 which each caller turns into its own refusal. Nine sites wrote the guard out by hand, and
 omitting it does not fail: it leaves a read-compare-write running deferred, which is the
 lost-update window `immediate_sqlite3` exists to close.
+
+**`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
+component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
+`var(--color-*)` custom property, never a palette colour: `$roles-light` and `$roles-dark`
+hold the same keys (a key in one and not the other is a Sass `@error`), emitted light on
+`:root`, dark under `prefers-color-scheme: dark` unless `data-theme="light"`, and dark again
+under `data-theme="dark"`. **No hex, `rgb()` or named colour outside `_variables.scss` and
+`_contrast.scss`** — `ctest`'s `scss_no_raw_colour` fails the build on one. A text, ring or
+border colour drawn on a fill is a **contrast pair** in `$contrast-pairs`, declared once per
+palette (a light name needs its `dark-` twin), and `contrast_css` re-measures every pair from
+the compiled CSS: 4.5:1, or 3:1 when the name has the word `large`, `ui` or `focus`. A role
+painted on several fills takes its value through `shared-fg(...)`, which stops the build if
+any one pair needed a different colour. A new colour on a new fill is therefore three edits —
+the role in both maps, the pair in both palettes, and the component — and skipping the pair
+ships a combination nobody measured in one of the two themes. The QR code is the exception:
+`svg.cpp` paints literal black on white and no role may reach it.
 
 ## Testing
 

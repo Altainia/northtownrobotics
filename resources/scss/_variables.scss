@@ -65,6 +65,8 @@ $warning-tint: #fbe8c8; // pale amber warning surface (the draft banner)
 //   warning-text    #8a5300    #f0c27c    on warning-tint (dark-warning)   8.29:1
 //   border          #161616    #8e8a9b    on page-bg   (dark-ui-border)   5.36:1
 //                                         on raised    (measured)        4.32:1
+//                                         on surface   (dark-ui-border-surface,
+//                                         a plain .button)              4.85:1
 //   divider         #ded7f0    #3b3846    decorative hairlines only
 //   focus           #161616    #cbb9f5    on page-bg   (dark-focus)      10.10:1
 //                                         on surface   (dark-focus-surface) 9.14:1
@@ -101,6 +103,24 @@ $dark-warning-ink:  #d99a3a;
 $dark-warning-tint: #3a2b12;
 $dark-warning-text: #f0c27c;
 $dark-focus:        #cbb9f5;
+
+// The sponsor-logo plaque (_sections.scss). ONE fill in both palettes: a logo
+// with a transparent background is drawn for a light ground, and the plaque is
+// that ground whatever the page is. Pure white, because many logos arrive as
+// opaque white-backed JPEGs and an off-white plaque showed each one as a
+// whiter rectangle inside it. In light that makes the plaque the page's own
+// colour, framed only by its edge, which is the intent. Its edge fades
+// through a soft lavender halo instead of stopping at a hard line.
+$plaque:             #ffffff;
+$plaque-edge-light:  rgba(149, 122, 204, 0.28); // $brand-purple, a hairline on white
+$plaque-glow-light:  rgba(149, 122, 204, 0.14);
+$plaque-edge-dark:   rgba(255, 255, 255, 0.55); // $plaque itself, fading out
+$plaque-glow-dark:   rgba(203, 185, 245, 0.22); // $dark-focus's lavender halo
+
+// A tooltip's edge. In light the tooltip is ink on a white page and needs
+// none; in dark its fill (footer-bg) is 1.1:1 from the page and the surface,
+// so without an edge it read as loose words rather than a tooltip.
+$dark-tooltip-edge: $dark-border;
 
 // ── Type ──────────────────────────────────────────────────────────────────
 $font-heading: 'Titillium Web', system-ui, sans-serif;
@@ -144,6 +164,8 @@ $pair-warning:      contrast.ensure-contrast($size-body, false, $warning-ink, $w
 $pair-focus:         contrast.ensure-contrast($size-large, false, $ink, $white);
 $pair-focus-surface: contrast.ensure-contrast($size-large, false, $ink, $surface);
 $pair-ui-border:     contrast.ensure-contrast($size-large, false, $ink, $white);
+// A plain .button's border, which sits on its own surface fill.
+$pair-ui-border-surface: contrast.ensure-contrast($size-large, false, $ink, $surface);
 // The other fills the same colours are drawn on. Each must leave its text or
 // ring colour UNMOVED (shared-fg below stops the build if it moved), so one
 // role value is held by every pair it appears in.
@@ -173,6 +195,7 @@ $pair-dark-warning:       contrast.ensure-contrast($size-body, false, $dark-warn
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
+$pair-dark-ui-border-surface: contrast.ensure-contrast($size-large, false, $dark-border, $dark-surface);
 $pair-dark-body-raised:     contrast.ensure-contrast($size-body, false, $dark-text, $dark-raised);
 $pair-dark-muted-raised:    contrast.ensure-contrast($size-body, false, $dark-muted, $dark-raised);
 $pair-dark-link-raised:     contrast.ensure-contrast($size-body, false, $dark-link, $dark-raised);
@@ -205,7 +228,7 @@ $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
-$color-ui-border:   list.nth($pair-ui-border, 1);
+$color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface);
 
 // ── Roles ─────────────────────────────────────────────────────────────────
 // Components never name a palette colour: they ask for a role, and a role is
@@ -237,6 +260,10 @@ $roles-light: (
   'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
+  'plaque':       $plaque,             // sponsor-logo ground: the same in BOTH palettes
+  'plaque-edge':  $plaque-edge-light,  // the plaque's hairline
+  'plaque-glow':  $plaque-glow-light,  // the soft halo it fades out through
+  'tooltip-edge': transparent,         // a tooltip's outline (dark only)
 );
 
 // The same keys, every one: a key missing here must fail the build (below),
@@ -252,7 +279,7 @@ $roles-dark: (
   'surface':      list.nth($pair-dark-body-surface, 2),
   'surface-text': list.nth($pair-dark-body-surface, 1),
   'raised':       list.nth($pair-dark-body-raised, 2),
-  'border':       list.nth($pair-dark-ui-border, 1),
+  'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface),
   'divider':      $dark-divider,
   'brand':        list.nth($pair-dark-on-purple, 2),
   'on-purple':    shared-fg('dark on-purple', $pair-dark-on-purple, $pair-dark-focus-on-purple),
@@ -268,6 +295,10 @@ $roles-dark: (
   'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
+  'plaque':       $plaque,
+  'plaque-edge':  $plaque-edge-dark,
+  'plaque-glow':  $plaque-glow-dark,
+  'tooltip-edge': $dark-tooltip-edge,
 );
 
 // Key parity, both directions.
@@ -290,6 +321,12 @@ $roles-dark: (
   @if map.get($roles, 'pale') != map.get($roles, 'member-bg') {
     @error "roles (#{$palette}): 'pale' and 'member-bg' differ, so member-text on pale is no longer gated by the member-area pair";
   }
+}
+
+// The plaque is a fixed ground, not a themed one: a logo must look the same on
+// it in both palettes (e2e/specs/sponsors.spec.ts measures it).
+@if map.get($roles-light, 'plaque') != map.get($roles-dark, 'plaque') {
+  @error "roles: 'plaque' must be the same colour in both palettes";
 }
 
 @function role($name) {
@@ -325,6 +362,7 @@ $contrast-pairs: (
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
+  'ui-border-surface': $pair-ui-border-surface,
   'body-raised':       $pair-body-raised,
   'muted-raised':      $pair-muted-raised,
   'link-raised':       $pair-link-raised,
@@ -346,6 +384,7 @@ $contrast-pairs: (
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,
+  'dark-ui-border-surface': $pair-dark-ui-border-surface,
   'dark-body-raised':  $pair-dark-body-raised,
   'dark-muted-raised': $pair-dark-muted-raised,
   'dark-link-raised':  $pair-dark-link-raised,

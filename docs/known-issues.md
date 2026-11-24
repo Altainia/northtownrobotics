@@ -2010,8 +2010,8 @@ link sent to it.
 sends mail to an address somebody typed — without a limit it is a way to make
 the site mail-bomb an arbitrary person.
 
-**`/verify/` is the eleventh reserved prefix.** `seed_loader.cpp` refuses a
-page slug of `verify` at seed time.
+**`/verify/` was the eleventh reserved prefix when it landed** (`/theme/`, from the dark
+theme, has since made twelve). `seed_loader.cpp` refuses a page slug of `verify` at seed time.
 
 ### Self-service password reset (Part C)
 
@@ -2983,6 +2983,79 @@ axe-scanned.** The design asked for `a11y-states.spec.ts` entries for both state
 state is covered by the axe scan of `/admin/media` in `admin.spec.ts`; the no-JavaScript state
 is asserted visible (`#upload-nojs`) in `admin.spec.ts`'s no-JavaScript test and has no axe
 sweep of its own.
+
+## The dark theme (project B)
+
+Design: `docs/superpowers/specs/2026-11-24-dark-theme-design.md`. Colours are roles
+(`v.role(...)`, `resources/scss/_variables.scss`), with a light and a dark palette held to the
+same contrast gate and the same two axe sweeps; the footer's Dark · Auto · Light switch picks
+one per browser.
+
+**The `northtown_theme` cookie is not `HttpOnly`, on purpose.** With JavaScript, the switch
+never touches the server: `resources/js/theme.js` sets `data-theme` on `<html>` and writes the
+cookie itself, so the next full page load (which the server renders with the attribute already
+in place, no flash) agrees with what the visitor just chose. A script can only write a cookie
+that is not `HttpOnly`. The cookie holds one of two words (`dark` or `light`; Auto deletes it),
+is no secret, authorises nothing, and an unknown value is read as Auto, so a script that could
+tamper with it could already repaint the page directly. `SameSite=Lax`, `Path=/`, a year.
+
+**The no-JavaScript round trip depends on `reload-is-new-session`.** `/theme/<choice>` is a
+stateless resource that sets the cookie and answers `303` back to the page. The app reads the
+cookie only in its constructor, so the page the visitor lands on shows the new theme only
+because `wt_config.template.xml` sets `reload-is-new-session` to `true` and that full-page
+request therefore builds a new application. If that setting is ever turned off, Wt would reuse
+the old session, keep the old `data-theme`, and the no-JavaScript switch would appear to do
+nothing until the session expired. `theme.spec.ts`'s round-trip test is what notices; the fix
+would be to re-read the cookie on every internal-path change.
+
+**The theme is per browser, not per account.** It lives in a cookie, so it does not follow a
+member to another device, and two people sharing a browser share it. Signing in or out does not
+change it. An account-level preference was out of scope.
+
+**Wt's own built-in stylesheet is not themed.** `/wt-resources/themes/default/wt.css` still
+carries its fixed light colours (calendars, date pickers, dialog covers, badges). This
+site uses none of those widgets, so nothing on screen shows them today; a future screen that
+does will get light Wt chrome on a dark page and needs its own overrides. Native controls — the
+file picker's "Choose File", `<select>`, checkboxes — are drawn by the browser, which follows
+the page's `color-scheme` (set with each palette), so they go dark with the page but look like
+the browser's controls rather than ours, in both themes.
+
+**Sponsor logos sit on a fixed plaque, and the sponsors page is now a grid.** `.sponsor-logo-plaque`
+(`_sections.scss`) is role `plaque`, white in both palettes (a Sass `@error` if
+the two ever differ), with a soft hairline-and-halo edge (`plaque-edge`, `plaque-glow`) rather
+than a hard box. Every plaque is 9rem tall and the logo is contained in it, so sponsors are now
+laid out as a grid of equal cards in light too — before, each logo rendered at its own natural
+size, one under another, with no layout at all. Cards are at least 18rem wide (three to a row
+at desktop widths) because a sponsor name that wraps leaves its link — a block sized to fit its
+name — wider than its last line, which `links.spec.ts`'s sponsor-link test refuses; every
+current name fits on one line at 1280px, and a much longer one added later would trip that
+test. `e2e/specs/sponsors.spec.ts` checks the plaque
+computes the same fill in light, Auto-dark and forced dark, and that its edge is soft. Real
+logos have never been through this: the e2e fixtures are 1×1 pixels, and the polish pass used
+synthetic ones (dark and coloured wordmarks on transparency, and one opaque white JPEG-style
+box). A very tall, narrow logo will look small in a 9rem plaque. Only the sponsors section uses
+the class; any later screen that shows a logo should reuse it. The QR code deliberately does
+not: it stays its own black-on-white square.
+
+**A plain `.button` now has a fill of its own.** Before, a `.button` without a variant took the
+browser's button colours, which under a dark `color-scheme` are a flat #6b6b6b slab unlike
+anything else here. It is now `surface` with `surface-text` and the ordinary border (a new
+`ui-border-surface` pair, both palettes). In light this moves the fill from the browser's
+#efefef to #f7f7f7, the one visible light change of the theme work besides the sponsor grid.
+
+**The header stays the brand purple in dark.** The fill is #957acc in both palettes: it is the
+colour the team is recognised by, and ink on it is 5.11:1 either way. On a dark page it is a
+bright band, which is a taste call the partner has seen and not overruled; darkening it would
+mean a second on-purple pair and a different look for the brand on every screen.
+
+**Disabled fields look like enabled ones, in both themes.** A frozen (archived) task's editor
+disables its fields, and only the browser's own disabled styling (on the `<select>`) marks it;
+the text inputs look editable. The notice at the top of that editor says the task is read-only,
+which is the signal, so this was left; it is not dark-specific.
+
+**Form labels wrap now.** `add_form_field` turns on word wrap for its `WLabel`, which Wt
+otherwise renders `white-space: nowrap`. The attachment review's long removal-reason label ran
+about 400px out of its warning box at 1280px, in both themes.
 
 ## Note for the `altinf` project
 

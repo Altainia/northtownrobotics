@@ -3,6 +3,7 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WImage.h>
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -133,4 +134,57 @@ TEST_CASE("the sponsors section renders every tier heading even with no sponsors
 	                 "h3:Education",
 	                 "div:No sponsors listed yet.",
 	               });
+}
+
+namespace
+{
+	void collect_images(Wt::WWidget* widget, std::vector<Wt::WImage*>& out)
+	{
+		if(auto* const image = dynamic_cast<Wt::WImage*>(widget))
+		{
+			out.push_back(image);
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_images(container->widget(i), out);
+			}
+		}
+	}
+} // namespace
+
+// The plaque is what keeps a transparent logo looking the way its owner drew
+// it on a dark page (resources/scss/_sections.scss); a logo added straight to
+// its card would sit on whatever the active palette paints there.
+TEST_CASE("every sponsor logo sits on its own plaque")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	media_db   media{":memory:"};
+	media.upsert_asset({.key = "sponsor.atlas", .path = "img/atlas.png", .alt_text = "Atlas Co logo"});
+
+	sponsor_entry with_logo;
+	with_logo.name           = "Atlas Co";
+	with_logo.tier           = "Business";
+	with_logo.logo_asset_key = "sponsor.atlas";
+	db.add_sponsor(with_logo);
+
+	sponsor_entry without_logo;
+	without_logo.name = "No Logo Co";
+	without_logo.tier = "Business";
+	db.add_sponsor(without_logo);
+
+	const auto widget = make_sponsors_section(heading_section(), db, media, "https://northtownrobotics.com");
+
+	std::vector<Wt::WImage*> images;
+	collect_images(widget.get(), images);
+	REQUIRE(images.size() == 1);
+
+	auto* const plaque = dynamic_cast<Wt::WContainerWidget*>(images.front()->parent());
+	REQUIRE(plaque != nullptr);
+	CHECK(plaque->hasStyleClass("sponsor-logo-plaque"));
+	CHECK(plaque->count() == 1);
 }

@@ -59,7 +59,13 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 
 			if(!sponsor.logo_asset_key.empty())
 			{
-				card->addWidget(make_asset_image(media, sponsor.logo_asset_key));
+				// The plaque is a fixed light ground in both themes, so a logo
+				// with a transparent background looks the way its owner drew it
+				// on a dark page too (resources/scss/_sections.scss). Any later
+				// screen that shows a logo reuses this class.
+				auto* const plaque = card->addNew<Wt::WContainerWidget>();
+				plaque->setStyleClass("sponsor-logo-plaque");
+				plaque->addWidget(make_asset_image(media, sponsor.logo_asset_key));
 			}
 
 			if(has_real_link(sponsor.url))

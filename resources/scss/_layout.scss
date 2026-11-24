@@ -86,6 +86,16 @@
   border-radius: 4px;
 }
 
+// The ring inside the band. Every ring here is paired against member-bg
+// ($pair-focus-member) and never against the purple around it, where the dark
+// ring is 1.99:1. The bell is the band's height less its 4px padding, so the
+// global 2px offset put its 3px ring a pixel past the band, top and bottom,
+// onto the purple; at 1px it fits exactly, and the header keeps its height.
+// tasks.spec.ts measures every control in the band.
+.member-area :focus-visible {
+  outline-offset: 1px;
+}
+
 // "Tasks" and "Admin": ink on the tint ($pair-member-area), underlined so they
 // read as links without relying on colour.
 .member-area a {

@@ -2,6 +2,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WEvent.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WPasswordEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WWidget.h>
@@ -193,4 +194,23 @@ TEST_CASE("without JavaScript, a password field renders no toggle at all", "[for
 	CHECK_FALSE(has(html, "Show password"));
 	// The field itself is unaffected.
 	CHECK(has(element(html, "input", "pw"), R"(type="password")"));
+}
+
+// Wt renders a WLabel with an inline white-space:nowrap unless word wrap is
+// turned on, and a long label then runs out of its form: the attachment
+// review's removal reason label ran ~400px past its warning box at 1280px,
+// in both themes. Every add_form_field label wraps.
+TEST_CASE("add_form_field's label wraps rather than overflowing its form")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	Wt::WContainerWidget parent;
+	add_form_field(&parent, "long-field",
+	               "A label long enough that it must wrap at a narrow width rather than run out of its box",
+	               std::make_unique<Wt::WLineEdit>(), false);
+
+	const auto html = render(parent);
+	CHECK(has(html, "A label long enough"));
+	CHECK_FALSE(has(html, "nowrap"));
 }

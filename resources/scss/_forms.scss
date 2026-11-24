@@ -152,9 +152,17 @@ label.field form > span:has(> iframe) {
   font-weight: 600;
 }
 
+// A plain .button (Cancel, Edit, Revert, Mark read, Add blocker...) used to
+// take the browser's own button colours, and under a dark color-scheme those
+// are a flat #6b6b6b slab that matches nothing else on the site. Surface is
+// the quiet fill light already looked like (#f7f7f7 against the UA's #efefef);
+// its text is $pair-body-surface and its border $pair-ui-border-surface, in
+// both palettes. The variants below override all three.
 .button {
   font: inherit;
   padding: v.$space-sm v.$space-lg;
+  background: v.role(surface);
+  color: v.role(surface-text);
   border: 2px solid v.role(border);
   border-radius: 4px;
   cursor: pointer;

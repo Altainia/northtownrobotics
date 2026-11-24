@@ -46,6 +46,8 @@ const LIGHT_PAIRS = [
   'focus-footer',
   // A form control's border against the page (WCAG 1.4.11, non-text).
   'ui-border',
+  // ...and a plain .button's border against its own surface fill.
+  'ui-border-surface',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 

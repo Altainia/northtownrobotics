@@ -652,6 +652,19 @@ Three independent gates, each closing a gap the others can't see:
 
 Full detail, the palette, and the derived contrast-safe pairs: [`docs/style-guide.md`](docs/style-guide.md).
 
+### Dark, Auto and Light
+
+The footer's **Theme** switch offers Dark · Auto · Light; Auto, the default, follows the
+device's `prefers-color-scheme`. Each choice is a real link to `/theme/<dark|auto|light>?return=<path>`,
+so it works without JavaScript: that resource sets the `northtown_theme` cookie (a year,
+`SameSite=Lax`, `Path=/`; Auto clears it) and answers `303` back to the same page, which the
+server then renders with `data-theme` already on `<html>`, so there is no flash of the other
+palette. With JavaScript, `resources/js/theme.js` switches in place and writes the same cookie.
+The choice is per browser, not per account. Both palettes go through all three gates above —
+every contrast pair is declared and measured twice, and both axe sweeps run once per scheme.
+Sponsor logos sit on a fixed light plaque in both themes; the claim-link QR stays black on
+white. See `docs/known-issues.md` ("The dark theme").
+
 ## Adding content
 
 Tier 1 fixtures (`content/*.json`) seed the database only once, the first time it is empty —

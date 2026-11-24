@@ -1286,6 +1286,42 @@ test.describe('a student', () => {
     await expect(toggle).toBeFocused();
   });
 
+  // The member area is its own band inside the purple header, and its ring
+  // (role focus) is paired against that band only ($pair-dark-focus-member):
+  // on the purple itself the dark ring is 1.99:1. So no control's ring may
+  // reach past the band. The bell is the band's full height less its padding,
+  // and with the global 2px offset its 3px ring overhung the band by a pixel
+  // top and bottom. Axe does not judge outlines; this measures them.
+  test("every member-area control's focus ring stays inside the member band", async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    const controls = page.locator('.member-area a, .member-area button');
+    const count = await controls.count();
+    expect(count).toBeGreaterThan(1);
+    for (let i = 0; i < count; i++) {
+      const control = controls.nth(i);
+      if (!(await control.isVisible())) continue;
+      await control.focus();
+      await page.keyboard.press('Shift');
+      const geometry = await control.evaluate((node) => {
+        const cs = getComputedStyle(node);
+        const reach = parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth);
+        const r = node.getBoundingClientRect();
+        const band = node.closest('.member-area')!.getBoundingClientRect();
+        return {
+          name: node.textContent?.trim(),
+          focusVisible: node.matches(':focus-visible'),
+          style: cs.outlineStyle,
+          ring: { top: r.top - reach, bottom: r.bottom + reach },
+          band: { top: band.top, bottom: band.bottom },
+        };
+      });
+      expect(geometry.focusVisible, JSON.stringify(geometry)).toBe(true);
+      expect(geometry.style, JSON.stringify(geometry)).toBe('solid');
+      expect(geometry.ring.top, JSON.stringify(geometry)).toBeGreaterThanOrEqual(geometry.band.top - 0.01);
+      expect(geometry.ring.bottom, JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.band.bottom + 0.01);
+    }
+  });
+
   test('the notification panel closes when you click elsewhere, and focus stays where you clicked', async ({
     page,
   }) => {

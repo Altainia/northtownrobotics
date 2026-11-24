@@ -23,6 +23,10 @@ form_field add_form_field(Wt::WContainerWidget*            parent,
 	// default XHTML text format; label_text is always a caller's hard-coded
 	// string, never user input, so that is safe.
 	auto* const label = group->addNew<Wt::WLabel>(label_text);
+	// Wt otherwise inlines white-space:nowrap on the label, and a long one
+	// runs out of its form (the attachment review's removal reason did, by
+	// about 400px, in both themes).
+	label->setWordWrap(true);
 
 	auto* const widget = group->addWidget(std::move(control));
 	widget->setId(id);

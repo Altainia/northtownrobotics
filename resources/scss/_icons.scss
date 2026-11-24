@@ -72,6 +72,10 @@
   // $pair-footer: the contrast gate already holds this pair at 4.5:1.
   background: v.role(footer-bg);
   color: v.role(footer-text);
+  // An edge in dark only (tooltip-edge is transparent in light, where the ink
+  // tooltip stands out from a white page on its own). A shadow rather than a
+  // border, so the tooltip's size and position are the same in both themes.
+  box-shadow: 0 0 0 1px v.role(tooltip-edge);
   font-size: 0.875rem;
   font-weight: 400;
   line-height: 1.4;
