@@ -2937,6 +2937,8 @@ member area beside the Menu toggle; the DOM, and so Tab order, still runs toggle
 member area. Moving the member area earlier in the DOM was set aside because it would also put
 it ahead of the public menu on wide screens.
 
+
+**The external-link tooltip is centred on the link's parent block, not on the link, and that relies on CSS `:has()`.** `_icons.scss` makes `:has(> .external-link)` the positioned ancestor, because a tooltip centred on an inline link that wrapped to a line start ran off a 320px screen. `:has()` is in every current browser (since 2023); without it the tooltip falls back to the nearest positioned ancestor and can overflow. `e2e/specs/links.spec.ts` measures it at 320px on `/resources`, `/sponsors` and two robot pages.
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

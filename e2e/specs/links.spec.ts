@@ -21,6 +21,7 @@ test.describe('links to other sites', () => {
     const links = page.locator('a.sponsor-name[href^="http"]');
     expect(await links.count()).toBeGreaterThan(0);
     for (const link of await links.all()) {
+      await expect(link).toHaveClass(/external-link/);
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
       await expect(link).toHaveAccessibleName(/opens in a new tab/);
@@ -50,7 +51,7 @@ test.describe('links to other sites', () => {
     await page.setViewportSize({ width: 320, height: 640 });
     // /resources: three links alone in cards. The robot page: links inside running prose,
     // wherever the line happens to break.
-    for (const route of ['/resources', '/robots/ritter-critter-2022', '/robots/win-nguyen-2023']) {
+    for (const route of ['/resources', '/sponsors', '/robots/ritter-critter-2022', '/robots/win-nguyen-2023']) {
       await gotoSettled(page, route);
       const links = page.locator('a.external-link');
       expect(await links.count(), route).toBeGreaterThan(0);
