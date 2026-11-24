@@ -108,3 +108,29 @@ void site_shell::set_active(const std::string& slug)
 		}
 	}
 }
+
+void site_shell::set_member_active(const std::string& path)
+{
+	for(auto* const child: m_member_area->children())
+	{
+		auto* const link = dynamic_cast<Wt::WAnchor*>(child);
+		if(link == nullptr || link->link().type() != Wt::LinkType::InternalPath)
+		{
+			continue;
+		}
+		const auto& target = link->link().internalPath().toUTF8();
+		if(path == target)
+		{
+			link->setAttributeValue("aria-current", "page");
+		}
+		else if(path.starts_with(target + "/"))
+		{
+			link->setAttributeValue("aria-current", "true");
+		}
+		else
+		{
+			// "false", not "": see set_active.
+			link->setAttributeValue("aria-current", "false");
+		}
+	}
+}

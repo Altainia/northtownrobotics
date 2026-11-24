@@ -976,3 +976,24 @@ test('the staff envelope is painted with the link pair computed for its card', a
   expect(paint.color, JSON.stringify(paint)).toBe(paint.fg);
 });
 
+// The member links carry aria-current the way the main nav's do — the only
+// non-visual signal of where the visitor already is — and lose it on an
+// internal navigation away, within the same session.
+test('the member area marks Tasks as the current page on /tasks, and clears it on leaving', async ({ browser }) => {
+  const { context, page } = await openFor(browser, 'coach');
+  try {
+    await gotoSettled(page, '/tasks');
+    const tasks = page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Tasks' });
+    await expect(tasks).toHaveAttribute('aria-current', 'page');
+
+    await clickSettled(page, page.locator('#site-nav').getByRole('link', { name: 'FRC' }).first());
+    await expect(page).toHaveURL(/\/frc$/);
+    await expect(tasks).toHaveAttribute('aria-current', 'false');
+
+    await clickSettled(page, tasks);
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(tasks).toHaveAttribute('aria-current', 'page');
+  } finally {
+    await context.close();
+  }
+});

@@ -31,6 +31,15 @@ public:
 
 	void show_member_area(bool shown);
 
+	// The member area's counterpart to set_active: marks the member link
+	// whose internal path is `path` with aria-current="page", and one whose
+	// path `path` is beneath (/tasks for /tasks/archive) with "true" -- the
+	// current item of the set, since that link's own page is not the one
+	// shown. Every other member link gets "false". Call on every navigation,
+	// after the area is (re)built; a link added since carries no attribute
+	// until then, which is read as "false".
+	void set_member_active(const std::string& path);
+
 	// The <main> landmark. Page controllers add their sections here.
 	Wt::WContainerWidget* content()
 	{

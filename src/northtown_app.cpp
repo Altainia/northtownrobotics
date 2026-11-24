@@ -193,6 +193,10 @@ void northtown_app::handle_path(const std::string& path)
 		populate_member_area();
 	}
 
+	// After any rebuild above, so the links it marks are the ones on screen.
+	// The main nav's equivalent is each route's set_active call.
+	m_shell->set_member_active(path);
+
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see
 	// notification_badge.hpp's class comment for why this is a per-request

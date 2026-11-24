@@ -1,5 +1,7 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WLink.h>
 #include <Wt/WContainerWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -77,6 +79,39 @@ TEST_CASE("shown, the member area is a labelled nav after #site-nav, inside the 
 
 	shell.show_member_area(false);
 	CHECK(render(shell).find("display:none") != std::string::npos);
+}
+
+// The member links' aria-current, which site_shell::set_active gives the main
+// nav and which the member area went without: a screen reader on /tasks had
+// no way to hear that "Tasks" was where it already was.
+TEST_CASE("set_member_active marks the member link for the current path", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}}};
+	auto* const tasks = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/tasks"}, "Tasks");
+	auto* const admin = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/admin"}, "Admin");
+	// A non-link child (the notification badge, in the real header) is skipped.
+	shell.member_area()->addNew<Wt::WContainerWidget>();
+
+	shell.set_member_active("/tasks");
+	CHECK(tasks->attributeValue("aria-current") == "page");
+	CHECK(admin->attributeValue("aria-current") == "false");
+
+	shell.set_member_active("/admin/media");
+	CHECK(tasks->attributeValue("aria-current") == "false");
+	CHECK(admin->attributeValue("aria-current") == "true");
+
+	// Navigating away clears it -- and a path merely sharing the prefix
+	// ("/tasksx") is not beneath "/tasks".
+	shell.set_member_active("/tasksx");
+	CHECK(tasks->attributeValue("aria-current") == "false");
+	CHECK(admin->attributeValue("aria-current") == "false");
+
+	shell.set_member_active("/frc");
+	CHECK(tasks->attributeValue("aria-current") == "false");
+	CHECK(render(shell).find("aria-current=\"page\"", render(shell).find("member-area")) == std::string::npos);
 }
 
 TEST_CASE("the asset cache-busting stamp is a real value")
