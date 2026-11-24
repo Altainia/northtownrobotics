@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -223,6 +225,33 @@ namespace text
 			}
 		}
 		return out;
+	}
+
+	// ── Sizes ─────────────────────────────────────────────────────────────
+
+	// "N bytes" (or "1 byte") under 1 KB, otherwise one decimal place of KB
+	// or MB. Uploads and attachments are capped at 8 MB, so KB and MB cover
+	// every real file; bytes stays reachable for small fixtures in tests.
+	//
+	// Three screens show a file's size (the attachment review, a task's
+	// comment thread, the dashboard's unlisted files). The first two each
+	// carried their own copy of this, under a comment saying a third should
+	// grow whatever unit the other grew.
+	inline std::string human_size(std::uintmax_t bytes)
+	{
+		if(bytes < 1024)
+		{
+			return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
+		}
+		const double kb = static_cast<double>(bytes) / 1024.0;
+		char         buf[32];
+		if(kb < 1024.0)
+		{
+			std::snprintf(buf, sizeof(buf), "%.1f KB", kb);
+			return buf;
+		}
+		std::snprintf(buf, sizeof(buf), "%.1f MB", kb / 1024.0);
+		return buf;
 	}
 
 	// ── Files ─────────────────────────────────────────────────────────────

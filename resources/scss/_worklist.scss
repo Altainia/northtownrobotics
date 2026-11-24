@@ -1,0 +1,65 @@
+@use 'variables' as v;
+
+// The dashboard's three image worklists (src/admin/dashboard_view.cpp): one
+// row per problem, a 44px thumbnail where there is a picture, and the key,
+// uses or file details beside it.
+//
+// Roles only, and no new fill carries text: the rows sit on the page's own
+// background, so the only pairs drawn here (text and text-muted on it) are
+// the ones every page already measures. The border is decorative, and the
+// thumbnail's surface fill shows only while its image loads.
+
+.worklist {
+  margin-top: v.$space-lg;
+}
+
+.worklist-list {
+  list-style: none;
+  margin: v.$space-md 0 0;
+  padding: 0;
+}
+
+.worklist-row {
+  display: flex;
+  align-items: flex-start;
+  gap: v.$space-md;
+  padding: v.$space-sm 0;
+  border-top: 1px solid v.role(border);
+}
+
+.worklist-row:last-child {
+  border-bottom: 1px solid v.role(border);
+}
+
+// A fixed 44px square, so a list of them lines up and a slow image does not
+// shift the text beside it.
+.worklist-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  background: v.role(surface);
+}
+
+// min-width: 0 lets a long key or path wrap inside the flex row instead of
+// pushing the row wider than a phone's viewport.
+.worklist-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.worklist-key {
+  display: block;
+  font-family: monospace;
+  font-weight: 700;
+}
+
+.worklist-meta {
+  color: v.role(text-muted);
+}
+
+// Each use of a missing key on its own line: label, then its View link.
+.worklist-details > .worklist-meta,
+.worklist-use {
+  display: block;
+}

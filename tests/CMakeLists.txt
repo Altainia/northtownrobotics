@@ -117,6 +117,7 @@ set(NTR_QR_SRC
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
@@ -744,6 +745,22 @@ add_executable(test_media_store test_media_store.cpp
 target_include_directories(test_media_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_store PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_media_store)
+
+# test_media_worklist — the dashboard's three image worklists as pure
+# computations: what counts as an image reference (never a gallery section's
+# album name), missing keys, unlisted files under img/ and pending/, and unused
+# images. No widget, so no admin screen set: media_store.cpp reaches
+# manifest_writer.cpp, and the content and media stores need the migrator.
+add_executable(test_media_worklist test_media_worklist.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${NTR_MEDIA_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_media_worklist PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_media_worklist)
 
 # test_people_editor — the staff and alumni screen, and the takedown.
 # Threads::Threads is unused here; it is on the link line only for parity with

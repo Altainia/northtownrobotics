@@ -29,30 +29,6 @@ namespace admin
 {
 	namespace
 	{
-		// "N bytes" under 1 KB, otherwise one decimal place. A near-copy of
-		// comment_thread.cpp's own human_size, duplicated rather than shared
-		// for the reason that file gives about its trim(): it is a dozen
-		// lines, it lives in an anonymous namespace, and reaching across the
-		// tasks/admin boundary for it would be the first time either module
-		// did. If one grows a unit the other should grow it too.
-		std::string human_size(long long bytes)
-		{
-			if(bytes < 1024)
-			{
-				return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
-			}
-			const double kb = static_cast<double>(bytes) / 1024.0;
-			if(kb < 1024.0)
-			{
-				char buf[32];
-				std::snprintf(buf, sizeof(buf), "%.1f KB", kb);
-				return buf;
-			}
-			char buf[32];
-			std::snprintf(buf, sizeof(buf), "%.1f MB", kb / 1024.0);
-			return buf;
-		}
-
 		// /admin/media/tasks. See attachment_review.hpp for the four rules
 		// this screen exists to hold.
 		//
@@ -323,7 +299,8 @@ namespace admin
 					auto* const text = item->addNew<Wt::WText>();
 					// Plain text, as everywhere on this screen: a file name
 					// read off disk is not this code's own string.
-					set_plain_text(text, file.path.string() + " · " + human_size(file.byte_size));
+					set_plain_text(text, file.path.string() + " · " +
+					                       text::human_size(static_cast<std::uintmax_t>(file.byte_size)));
 				}
 			}
 
@@ -437,7 +414,7 @@ namespace admin
 			set_plain_text(caption,
 			               std::format("{} · {} · {} · {}",
 			                           entry.display_name,
-			                           human_size(entry.byte_size),
+			                           text::human_size(static_cast<std::uintmax_t>(entry.byte_size)),
 			                           uploader_name(entry.uploader_id),
 			                           entry.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
 

@@ -1,0 +1,190 @@
+#include "media_worklist.hpp"
+
+#include <algorithm>
+#include <format>
+#include <optional>
+#include <set>
+#include <tuple>
+
+#include "admin/admin_routes.hpp"
+#include "content/section_types.hpp"
+#include "paths.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		// A published page's public address. "home" is served at "/", not
+		// "/home" (northtown_app.cpp and site_shell.cpp spell the same rule).
+		std::string public_page_path(const std::string& slug)
+		{
+			return slug == "home" ? std::string{paths::home_path} : "/" + slug;
+		}
+
+		std::string page_editor_path(const std::string& slug)
+		{
+			return std::format("{}/{}", path_for(screen::pages), slug);
+		}
+
+		std::set<std::string> asset_keys(const media::manifest_document& doc)
+		{
+			std::set<std::string> keys;
+			for(const auto& asset: doc.assets)
+			{
+				keys.insert(asset.key);
+			}
+			return keys;
+		}
+	} // namespace
+
+	std::vector<image_reference> collect_image_references(content_db& content, const media::manifest_document& doc)
+	{
+		std::vector<image_reference> refs;
+
+		// The page that shows sponsors, if one is published: the first
+		// published page (in load_pages order) with a sponsors section. A
+		// draft one would 404 for the visitor the link is meant to imitate.
+		std::optional<std::string> sponsors_page;
+
+		for(const auto& page: content.load_pages(false))
+		{
+			for(const auto& section: content.load_sections(page.id))
+			{
+				if(page.published && !sponsors_page.has_value() && section.type == "sponsors")
+				{
+					sponsors_page = public_page_path(page.slug);
+				}
+				if(section.asset_key.empty() || !content::section_asset_key_is_image(section.type))
+				{
+					continue;
+				}
+				refs.push_back({
+				  .kind      = reference_kind::section,
+				  .key       = section.asset_key,
+				  .label     = std::format("Page: {}, section {}", page.title.empty() ? page.slug : page.title, section.ordinal),
+				  .view_path = page.published ? public_page_path(page.slug) : page_editor_path(page.slug),
+				  .owner_id  = section.id,
+				});
+			}
+		}
+
+		// Robots have no draft state: every robot has a public page.
+		for(const auto& robot: content.load_robots())
+		{
+			if(robot.hero_asset_key.empty())
+			{
+				continue;
+			}
+			refs.push_back({
+			  .kind      = reference_kind::robot,
+			  .key       = robot.hero_asset_key,
+			  .label     = std::format("Robot: {} ({})", robot.name, robot.year),
+			  .view_path = std::string{paths::robot_prefix} + robot.slug,
+			  .owner_id  = robot.id,
+			});
+		}
+
+		for(const auto& sponsor: content.load_sponsors_all())
+		{
+			if(sponsor.logo_asset_key.empty())
+			{
+				continue;
+			}
+			refs.push_back({
+			  .kind      = reference_kind::sponsor,
+			  .key       = sponsor.logo_asset_key,
+			  .label     = "Sponsor: " + sponsor.name,
+			  .view_path = sponsors_page.value_or(std::format("{}/{}", path_for(screen::sponsors), sponsor.id)),
+			  .owner_id  = sponsor.id,
+			});
+		}
+
+		// Gallery entries are changed on /admin/media, never re-pointed from
+		// a picker (see the design's non-goals), so that is where they link.
+		for(const auto& item: doc.media_items)
+		{
+			if(item.asset_key.empty())
+			{
+				continue;
+			}
+			refs.push_back({
+			  .kind      = reference_kind::gallery_entry,
+			  .key       = item.asset_key,
+			  .label     = "Gallery: " + (item.album.empty() ? std::to_string(item.year) : item.album),
+			  .view_path = std::string{path_for(screen::media)},
+			  .owner_id  = 0,
+			});
+		}
+
+		// Every alumni entry, published or not: a draft entry's photo is
+		// still the one it will show the moment it is published.
+		for(const auto& person: doc.alumni)
+		{
+			if(person.asset_key.empty())
+			{
+				continue;
+			}
+			refs.push_back({
+			  .kind      = reference_kind::alumni,
+			  .key       = person.asset_key,
+			  .label     = "Alumni photo",
+			  .view_path = std::string{path_for(screen::media)} + "/people",
+			  .owner_id  = 0,
+			});
+		}
+
+		std::ranges::stable_sort(refs,
+		                         [](const image_reference& a, const image_reference& b) { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
+		return refs;
+	}
+
+	std::vector<missing_image> find_missing_images(const std::vector<image_reference>& refs,
+	                                               const media::manifest_document&     doc)
+	{
+		const auto listed = asset_keys(doc);
+
+		std::vector<missing_image> missing;
+		for(const auto& ref: refs)
+		{
+			if(listed.contains(ref.key))
+			{
+				continue;
+			}
+			const auto row =
+			  std::ranges::find_if(missing, [&ref](const missing_image& m) { return m.key == ref.key; });
+			if(row == missing.end())
+			{
+				missing.push_back({.key = ref.key, .uses = {ref}});
+			}
+			else
+			{
+				row->uses.push_back(ref);
+			}
+		}
+
+		std::ranges::stable_sort(missing, {}, &missing_image::key);
+		return missing;
+	}
+
+	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,
+	                                            const media::manifest_document&     doc)
+	{
+		std::set<std::string> used;
+		for(const auto& ref: refs)
+		{
+			used.insert(ref.key);
+		}
+
+		std::vector<asset_entry> unused;
+		for(const auto& asset: doc.assets)
+		{
+			if(!used.contains(asset.key))
+			{
+				unused.push_back(asset);
+			}
+		}
+
+		std::ranges::sort(unused, {}, &asset_entry::key);
+		return unused;
+	}
+} // namespace admin

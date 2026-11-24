@@ -32,6 +32,10 @@ function publishDirectory(scratch: string, target: string) {
   }
 }
 
+// The one image key in the fixture media that is referenced and missing — an
+// unpublished alumni entry's photo. Exported so admin.spec.ts can find its row.
+export const MISSING_ALUMNI_PHOTO = 'fixture.alumni.missing-photo';
+
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
 // real media directory. Every key resolves, which is what lets the
@@ -60,11 +64,28 @@ export default function globalSetup() {
   const contentDir = join(__dirname, '..', 'content');
   const keys = new Set<string>();
 
-  for (const file of ['pages.json', 'robots.json', 'sponsors.json']) {
+  // Pages are parsed rather than grepped, so a GALLERY section is skipped: its
+  // asset_key is an album name ("2025"), not an image key
+  // (content::section_asset_key_is_image), and an image planted under it would
+  // sit in the image list as an unused image while hiding the very bug the
+  // dashboard's missing-images list must not have — reporting an album as a
+  // missing image.
+  const pagesFile = join(contentDir, 'pages.json');
+  if (existsSync(pagesFile)) {
+    const parsed = JSON.parse(readFileSync(pagesFile, 'utf8')) as {
+      pages: { sections?: { type?: string; asset_key?: string }[] }[];
+    };
+    for (const page of parsed.pages) {
+      for (const section of page.sections ?? []) {
+        if (section.type !== 'gallery' && section.asset_key) keys.add(section.asset_key);
+      }
+    }
+  }
+  for (const file of ['robots.json', 'sponsors.json']) {
     const path = join(contentDir, file);
     if (!existsSync(path)) continue;
     const text = readFileSync(path, 'utf8');
-    for (const match of text.matchAll(/"(?:asset_key|hero_asset_key|logo_asset_key)":\s*"([^"]+)"/g)) {
+    for (const match of text.matchAll(/"(?:hero_asset_key|logo_asset_key)":\s*"([^"]+)"/g)) {
       if (match[1]) keys.add(match[1]);
     }
   }
@@ -94,6 +115,13 @@ export default function globalSetup() {
   const alumni = [
     { name: 'Fixture Graduate', grad_year: 2020, team_role: 'Driver', note: 'Studying engineering.', asset_key: '', published: true },
     { name: 'Second Graduate', grad_year: 2019, team_role: 'Programmer', note: 'Now a mentor.', asset_key: '', published: true },
+    // UNPUBLISHED, with a photo key nothing provides: the dashboard's
+    // missing-images list is otherwise always empty in this suite (every
+    // content key above resolves by construction), and a list never rendered
+    // populated is a list axe has never seen. Unpublished so no public page
+    // renders a placeholder for it (assets.spec.ts), and validate_manifest does
+    // not check an alumni photo key, so the startup scan stays clean.
+    { name: 'Draft Graduate', grad_year: 2018, team_role: 'Builder', note: '', asset_key: MISSING_ALUMNI_PHOTO, published: false },
   ];
 
   // A gallery album, so figure/figcaption is scanned too.

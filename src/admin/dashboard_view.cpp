@@ -1,22 +1,26 @@
 #include "dashboard_view.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WImage.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WServer.h>
 #include <Wt/WText.h>
 
+#include <chrono>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <vector>
 
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
-#include "admin/media_editor.hpp"
+#include "admin/media_worklist.hpp"
 #include "admin/revision_db.hpp"
 #include "contact/contact_db.hpp"
-#include "media/media_scanner.hpp"
+#include "media/manifest_writer.hpp"
+#include "media/media_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
@@ -66,6 +70,34 @@ namespace admin
 			return std::filesystem::path{server == nullptr ? std::string{} : server->appRoot()} / "content";
 		}
 
+		// When an unlisted file was last written, to the minute, in UTC. The
+		// default-constructed time is what find_unlisted_files records when
+		// the file's time could not be read.
+		std::string format_modified(std::filesystem::file_time_type modified)
+		{
+			if(modified == std::filesystem::file_time_type{})
+			{
+				return "date unknown";
+			}
+			const auto system = std::chrono::clock_cast<std::chrono::system_clock>(modified);
+			return std::format("{:%Y-%m-%d %H:%M} UTC", std::chrono::floor<std::chrono::minutes>(system));
+		}
+
+		// What the dashboard's image section needs, gathered before anything
+		// is drawn (see build()'s comment on why gathering comes first).
+		struct image_worklists
+		{
+			// Set when media/manifest.json could not be read: the three lists
+			// are then not computed at all, because a list worked out from a
+			// partly-parsed manifest would report every entry the parse
+			// dropped as missing or every file it named as unlisted.
+			bool                              unreadable{false};
+			std::vector<std::string>          unfinished_uploads;
+			std::vector<missing_image>        missing;
+			std::vector<media::unlisted_file> unlisted;
+			std::vector<asset_entry>          unused;
+		};
+
 		class dashboard_screen: public admin_shell
 		{
 		public:
@@ -73,6 +105,15 @@ namespace admin
 
 		private:
 			void build();
+			void add_image_worklists(const image_worklists& images);
+			// A section with a heading, a sentence on what it lists, and the
+			// list — or, when there is nothing in it, a sentence instead of an
+			// empty <ul>. Returns the <ul>, or null when the list is empty.
+			Wt::WContainerWidget* add_worklist_section(const std::string& id,
+			                                           const std::string& heading,
+			                                           const std::string& explanation,
+			                                           bool               empty,
+			                                           const std::string& empty_sentence);
 			void add_export_section();
 			void export_now();
 
@@ -80,12 +121,12 @@ namespace admin
 			// struct is built on the stack by the page controller and lives
 			// only for the duration of the render, while the export button's
 			// handler fires long after it has gone.
-			content_db&  m_content;
-			media_db&    m_media;
-			contact_db&  m_contact;
-			revision_db& m_revisions;
-			// A value, not a reference, for the same reason: find_orphan_files
-			// needs it inside build(), which export_now()'s own handler
+			content_db&             m_content;
+			media::manifest_writer& m_manifest;
+			contact_db&             m_contact;
+			revision_db&            m_revisions;
+			// A value, not a reference, for the same reason: the worklists
+			// need it inside build(), which export_now()'s own handler
 			// pattern shows runs long after the render_context that carried
 			// it has gone. std::filesystem::path is cheap to copy.
 			std::filesystem::path m_media_dir;
@@ -103,7 +144,7 @@ namespace admin
 		  // sets alongside it.
 		  admin_shell{screen::dashboard, "Site administration"},
 		  m_content{ctx.content},
-		  m_media{ctx.media},
+		  m_manifest{ctx.manifest},
 		  m_contact{ctx.contact_store},
 		  m_revisions{ctx.revisions},
 		  m_media_dir{ctx.media_dir}
@@ -142,8 +183,7 @@ namespace admin
 			// This is precisely the state in which a coach opens /admin to find
 			// out what is wrong, so it has to render something rather than 500.
 			serialised_content       snapshot;
-			std::vector<std::string> unresolved;
-			std::vector<std::string> orphans;
+			image_worklists          images;
 			std::vector<revision_entry> revisions;
 			int                      markers   = 0;
 			int                      unhandled = 0;
@@ -162,18 +202,37 @@ namespace admin
 					markers += count_occurrences(file.text, needs_input_marker);
 				}
 
-				// Assets are absent at build time by design, so a fixture
-				// pointing at an image the media store does not provide is
-				// invisible everywhere except startup's stderr — which nobody
-				// reads on a running server. This is where a coach sees it.
-				unresolved = media::find_unresolved(m_media, m_content.referenced_asset_keys());
+				// An entry still naming pending/ is an upload interrupted
+				// after its entry was saved (media/media_store.hpp). Finished
+				// here as well as at startup, BEFORE the lists are worked out,
+				// so a finished upload is listed as the image it now is rather
+				// than as a file nothing serves yet.
+				images.unfinished_uploads = media::finish_pending_uploads(m_manifest, m_media_dir);
 
-				// The other direction from unresolved: a file on disk that no
-				// asset names. Harmless — nothing serves it, because nothing
-				// names it — but a coach who uploaded something and then hit a
-				// refusal deserves to know the file is still there, especially
-				// when it might be a photograph of a student.
-				orphans = find_orphan_files(m_media, m_media_dir);
+				// The manifest as it is on disk now, not the database derived
+				// from it: the manifest is authoritative, and the derived
+				// tables lag it whenever a rescan was incomplete.
+				const auto loaded = m_manifest.load();
+				if(!loaded.errors.empty())
+				{
+					images.unreadable = true;
+				}
+				else
+				{
+					// Assets are absent at build time by design, so content
+					// pointing at an image the media store does not provide is
+					// invisible everywhere except startup's stderr — which
+					// nobody reads on a running server. This is where a coach
+					// sees it.
+					const auto refs = collect_image_references(m_content, loaded.document);
+					images.missing  = find_missing_images(refs, loaded.document);
+					images.unused   = find_unused_images(refs, loaded.document);
+					// The other direction: a file on disk that no entry names.
+					// One under img/ is PUBLIC — served from disk without the
+					// manifest being consulted — and might be a photograph of
+					// a student.
+					images.unlisted = media::find_unlisted_files(loaded.document, m_media_dir);
+				}
 
 				revisions = m_revisions.recent(dashboard_revision_limit);
 
@@ -222,40 +281,21 @@ namespace admin
 			add_count_row("Robots", snapshot.robots, "count-robots");
 			add_count_row("Sponsors", snapshot.sponsors, "count-sponsors");
 			add_count_row("Events", snapshot.events, "count-events");
-			add_count_row("Images referenced but missing", static_cast<int>(unresolved.size()), "count-unresolved");
-			add_count_row("Image files with no manifest entry", static_cast<int>(orphans.size()), "count-orphans");
+			if(!images.unreadable)
+			{
+				// The ids are the ones these rows have always had, so a
+				// bookmark or a test addressing a count keeps working; only
+				// the words changed, to the ones the lists below use.
+				add_count_row("Images referenced but missing", static_cast<int>(images.missing.size()),
+				              "count-unresolved");
+				add_count_row("Image files not in the image list", static_cast<int>(images.unlisted.size()),
+				              "count-orphans");
+				add_count_row("Unused images", static_cast<int>(images.unused.size()), "count-unused");
+			}
 			add_count_row("NEEDS-INPUT markers", markers, "count-needs-input");
 			add_count_row("Contact messages needing a reply", unhandled, "count-unhandled");
 
-			if(!unresolved.empty())
-			{
-				// Named, not just counted. "Three images are missing" is not
-				// something anyone can act on; the keys are.
-				const auto keys = text::join(unresolved, ", ");
-				add_paragraph(m_body,
-				              "Content refers to these image keys, and the media store has no image for them: " +
-				                keys +
-				                ". Add them to media/manifest.json, or remove the reference from the content.")
-				  ->setId("dashboard-unresolved");
-			}
-
-			if(!orphans.empty())
-			{
-				// Named, not just counted, for the same reason as unresolved
-				// above — and because one of these files might be a student's
-				// photograph left over from an upload that was never finished.
-				std::string names;
-				for(const auto& path: orphans)
-				{
-					names += names.empty() ? "" : ", ";
-					names += path;
-				}
-				add_paragraph(m_body,
-				              "These image files are in the media store but no content refers to them: " + names +
-				                ". They are not served and they are harmless, but if one of them is a photograph "
-				                "of a student it is still on the server.")
-				  ->setId("dashboard-orphans");
-			}
+			add_image_worklists(images);
 
 			add_heading(m_body, "h2", "Recent changes");
 
@@ -285,6 +325,154 @@ namespace admin
 			set_plain_text(history_link, "See the full history, and revert a change");
 
 			add_export_section();
+		}
+
+		void dashboard_screen::add_image_worklists(const image_worklists& images)
+		{
+			if(!images.unfinished_uploads.empty())
+			{
+				// Key-free, every one of them (finish_pending_uploads' own
+				// contract), and each already a sentence.
+				report("An upload is unfinished: its image is in the image list but not yet on the site. " +
+				       text::join(images.unfinished_uploads, " "));
+			}
+
+			if(images.unreadable)
+			{
+				add_paragraph(m_body,
+				              "The image list (media/manifest.json) could not be read, so the images that are "
+				              "missing, unused or not in the list cannot be worked out. Open Media to see what is "
+				              "wrong with it.")
+				  ->setId("dashboard-images-unreadable");
+				return;
+			}
+
+			if(auto* const list = add_worklist_section(
+			     "dashboard-missing", "Images referenced but missing",
+			     "Content refers to these image keys, and the image list has no image for them, so each place "
+			     "below shows alt text or nothing where its picture should be.",
+			     images.missing.empty(), "No content refers to an image that is missing.");
+			   list != nullptr)
+			{
+				for(const auto& row: images.missing)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					item->setStyleClass("worklist-row");
+
+					auto* const details = item->addNew<Wt::WContainerWidget>();
+					details->setStyleClass("worklist-details");
+					add_text(details, row.key, "worklist-key");
+
+					// Not a nested list: one <li> per missing KEY is what the
+					// count above says, and what a screen reader announces as
+					// the list's length.
+					for(const auto& use: row.uses)
+					{
+						auto* const line = details->addNew<Wt::WContainerWidget>();
+						line->setStyleClass("worklist-use");
+						add_text(line, use.label, "worklist-meta");
+						add_text(line, " ");
+
+						auto* const view =
+						  line->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, use.view_path});
+						add_text(view, "View");
+						// The visible word starts the accessible name (WCAG
+						// 2.5.3); the rest tells several View links apart.
+						add_text(view, ": " + use.label, "visually-hidden");
+					}
+				}
+			}
+
+			if(auto* const list = add_worklist_section(
+			     "dashboard-unlisted", "Image files not in the image list",
+			     "No entry in the image list names these files. A file under img/ is reachable by anyone who "
+			     "knows its address until it is deleted or added to the list; one under pending/ is left over "
+			     "from an upload that did not finish, and is not served but is still on the server.",
+			     images.unlisted.empty(), "Every image file is in the image list.");
+			   list != nullptr)
+			{
+				for(const auto& file: images.unlisted)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					item->setStyleClass("worklist-row");
+
+					auto* const details = item->addNew<Wt::WContainerWidget>();
+					details->setStyleClass("worklist-details");
+					// Plain text: a filename read off disk is not this code's
+					// own string.
+					add_text(details, file.relative_path, "worklist-key");
+					add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified),
+					         "worklist-meta");
+				}
+			}
+
+			if(auto* const list = add_worklist_section(
+			     "dashboard-unused", "Unused images",
+			     "These images are in the image list, but no page, robot, sponsor, gallery entry or alumni photo "
+			     "uses them. They are still reachable by anyone who knows their address.",
+			     images.unused.empty(), "Every image in the image list is used.");
+			   list != nullptr)
+			{
+				for(const auto& asset: images.unused)
+				{
+					auto* const item = list->addNew<Wt::WContainerWidget>();
+					item->setHtmlTagName("li");
+					item->setStyleClass("worklist-row");
+
+					// Only an image /asset/ serves. An entry still naming
+					// pending/ is an upload that could not be finished above,
+					// and its address would be a broken image.
+					if(!media::is_pending_path(asset.path))
+					{
+						// Empty alt, deliberately: the key and the alt text
+						// are right beside it, so a screen reader would
+						// otherwise hear the alt text twice.
+						auto* const thumb = item->addNew<Wt::WImage>(
+						  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + asset.path}, "");
+						thumb->setStyleClass("worklist-thumb");
+						thumb->setAttributeValue("width", "44");
+						thumb->setAttributeValue("height", "44");
+						thumb->setAttributeValue("loading", "lazy");
+					}
+
+					auto* const details = item->addNew<Wt::WContainerWidget>();
+					details->setStyleClass("worklist-details");
+					add_text(details, asset.key, "worklist-key");
+					add_text(details, asset.alt_text, "worklist-meta");
+				}
+			}
+		}
+
+		Wt::WContainerWidget* dashboard_screen::add_worklist_section(const std::string& id,
+		                                                             const std::string& heading,
+		                                                             const std::string& explanation,
+		                                                             bool               empty,
+		                                                             const std::string& empty_sentence)
+		{
+			auto* const section = m_body->addNew<Wt::WContainerWidget>();
+			section->setHtmlTagName("section");
+			section->setId(id);
+			section->setStyleClass("worklist");
+
+			// An id on the heading, and the section labelled by it: the next
+			// task moves focus here when the last row of a list is resolved.
+			auto* const title = add_heading(section, "h2", heading);
+			title->setId(id + "-heading");
+			section->setAttributeValue("aria-labelledby", id + "-heading");
+
+			if(empty)
+			{
+				add_paragraph(section, empty_sentence)->setId(id + "-empty");
+				return nullptr;
+			}
+
+			add_paragraph(section, explanation);
+			auto* const list = section->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setStyleClass("worklist-list");
+			return list;
 		}
 
 		void dashboard_screen::add_export_section()

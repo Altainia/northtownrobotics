@@ -24,28 +24,6 @@ namespace tasks
 {
 	namespace
 	{
-		// "N bytes" under 1 KB, otherwise one decimal place — attachments
-		// are capped at 8 MB (attachment_guard::max_attachment_bytes), so KB
-		// and MB cover every real case; bytes stays reachable for small
-		// fixtures in tests.
-		std::string human_size(long long bytes)
-		{
-			if(bytes < 1024)
-			{
-				return std::to_string(bytes) + (bytes == 1 ? " byte" : " bytes");
-			}
-			const double kb = static_cast<double>(bytes) / 1024.0;
-			if(kb < 1024.0)
-			{
-				char buf[32];
-				std::snprintf(buf, sizeof(buf), "%.1f KB", kb);
-				return buf;
-			}
-			char buf[32];
-			std::snprintf(buf, sizeof(buf), "%.1f MB", kb / 1024.0);
-			return buf;
-		}
-
 		// Names the rule a refusal broke — "a refused upload explains which
 		// rule it broke" is one of this task's own requirements, not merely
 		// a nicety. Mirrors attachment_guard::attachment_error's own doc
@@ -420,7 +398,7 @@ namespace tasks
 		ui::set_plain_text(caption,
 		                   std::format("{} · {} · {} · {}",
 		                               a.display_name,
-		                               human_size(a.byte_size),
+		                               text::human_size(static_cast<std::uintmax_t>(a.byte_size)),
 		                               resolve_name(a.uploader_id),
 		                               a.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
 	}

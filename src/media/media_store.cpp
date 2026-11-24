@@ -1,6 +1,7 @@
 #include "media_store.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <system_error>
 
@@ -204,5 +205,68 @@ namespace media
 	{
 		return std::ranges::any_of(doc.assets, [&](const asset_entry& a)
 		                           { return a.key != except_key && a.path == relative_path; });
+	}
+
+	std::vector<unlisted_file> find_unlisted_files(const manifest_document&     doc,
+	                                               const std::filesystem::path& media_dir)
+	{
+		std::set<std::string> named;
+		for(const auto& asset: doc.assets)
+		{
+			named.insert(asset.path);
+		}
+
+		std::vector<unlisted_file> unlisted;
+		for(const auto directory: {std::string_view{"img"}, pending_dirname})
+		{
+			const auto root = media_dir / directory;
+
+			std::error_code ec;
+			if(!std::filesystem::is_directory(root, ec) || ec)
+			{
+				continue;
+			}
+
+			// Not a range-for, for the reason admin::find_orphan_files gives:
+			// its operator++ throws where increment(ec) does not, and a throw
+			// here would blank the whole dashboard over one bad read.
+			std::filesystem::recursive_directory_iterator it{root, ec};
+			if(ec)
+			{
+				continue;
+			}
+			const std::filesystem::recursive_directory_iterator end;
+			while(it != end)
+			{
+				std::error_code status_error;
+				if(it->is_regular_file(status_error) && !status_error)
+				{
+					std::error_code relative_error;
+					const auto      relative =
+					  std::filesystem::relative(it->path(), media_dir, relative_error).generic_string();
+					if(!relative_error && !named.contains(relative))
+					{
+						std::error_code size_error;
+						std::error_code time_error;
+						const auto      size     = it->file_size(size_error);
+						const auto      modified = it->last_write_time(time_error);
+						unlisted.push_back({
+						  .relative_path = relative,
+						  .size          = size_error ? 0 : size,
+						  .modified      = time_error ? std::filesystem::file_time_type{} : modified,
+						});
+					}
+				}
+
+				it.increment(ec);
+				if(ec)
+				{
+					break;
+				}
+			}
+		}
+
+		std::ranges::sort(unlisted, {}, &unlisted_file::relative_path);
+		return unlisted;
 	}
 } // namespace media

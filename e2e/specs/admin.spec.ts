@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { scanBothSchemes } from '../axe-scan';
 import { readFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 
 import {
   cmsAdminCredentials,
@@ -20,6 +21,7 @@ import {
   type FormEntry,
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
+import { MISSING_ALUMNI_PHOTO } from '../global-setup';
 
 // NOTE ON STRUCTURE. This file is four independent groups, and only the first
 // is serial. That is deliberate and it is the answer to a specific failure:
@@ -1164,6 +1166,72 @@ test.describe('the editing cycle', () => {
     // visible-but-somehow-still-executed).
     await expect(page.locator('#inbox-body')).toHaveText(hostileBody);
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+
+    await coach.close();
+  });
+
+  // The dashboard's image problems are three real lists (one <li> per row,
+  // never the comma-joined paragraphs they replaced), and a gallery section's
+  // album name is not an image key. The seeded content has eleven gallery
+  // sections whose asset_key is an album ("2025", "2024", ...); the dashboard
+  // used to report every one of them as a missing image. global-setup.ts no
+  // longer provisions images under album names, so if the rule regressed they
+  // would show up here as missing rows.
+  //
+  // Counts and rows are read off ONE page load: other workers upload images
+  // into the same server, so a count read after a reload could legitimately
+  // differ from the list read before it.
+  test("the dashboard's three image lists are lists, and a gallery album is not reported missing", async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    await gotoSettled(page, '/admin');
+
+    // The comma paragraphs are gone.
+    await expect(page.locator('p#dashboard-unresolved')).toHaveCount(0);
+    await expect(page.locator('p#dashboard-orphans')).toHaveCount(0);
+
+    // Missing: populated by global-setup's unpublished alumni entry, whose
+    // photo key nothing provides.
+    const missingRows = page.locator('#dashboard-missing > ul > li');
+    await expect(missingRows.filter({ hasText: MISSING_ALUMNI_PHOTO })).toHaveCount(1);
+    const missingCount = Number(await page.locator('#count-unresolved').innerText());
+    await expect(missingRows).toHaveCount(missingCount);
+    // Its use links somewhere real: an alumni photo goes to the people screen.
+    const alumniRow = missingRows.filter({ hasText: MISSING_ALUMNI_PHOTO });
+    await expect(alumniRow.getByRole('link', { name: /^View/ })).toHaveAttribute('href', /admin\/media\/people$/);
+
+    // No album name is a missing key.
+    const pages = JSON.parse(readFileSync(joinPath(__dirname, '..', '..', 'content', 'pages.json'), 'utf8')) as {
+      pages: { sections?: { type?: string; asset_key?: string }[] }[];
+    };
+    const albums = pages.pages.flatMap((p) =>
+      (p.sections ?? []).filter((x) => x.type === 'gallery' && x.asset_key).map((x) => x.asset_key as string),
+    );
+    expect(albums).toContain('2025');
+    const missingKeys = await page.locator('#dashboard-missing .worklist-key').allInnerTexts();
+    for (const album of albums) {
+      expect(missingKeys, `album "${album}" reported as a missing image`).not.toContain(album);
+    }
+
+    // Unused: global-setup's fixture.svg is in the image list and nothing
+    // refers to it. Each row's thumbnail is decorative (alt="").
+    const unusedRows = page.locator('#dashboard-unused > ul > li');
+    await expect(unusedRows.filter({ hasText: 'fixture.svg' })).toHaveCount(1);
+    await expect(unusedRows).toHaveCount(Number(await page.locator('#count-unused').innerText()));
+    await expect(unusedRows.filter({ hasText: 'fixture.svg' }).locator('img')).toHaveAttribute('alt', '');
+
+    // Unlisted: whatever this run has left (possibly nothing), but always a
+    // list or the sentence that replaces an empty one, never both.
+    const unlistedCount = Number(await page.locator('#count-orphans').innerText());
+    if (unlistedCount === 0) {
+      await expect(page.locator('#dashboard-unlisted-empty')).toBeVisible();
+      await expect(page.locator('#dashboard-unlisted ul')).toHaveCount(0);
+    } else {
+      await expect(page.locator('#dashboard-unlisted > ul > li')).toHaveCount(unlistedCount);
+    }
+    // The false "not served" claim is gone, whichever state it is in.
+    await expect(page.locator('main')).not.toContainText('They are not served');
 
     await coach.close();
   });

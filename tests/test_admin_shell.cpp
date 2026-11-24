@@ -259,6 +259,29 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 
 // ── The dashboard ────────────────────────────────────────────────────────────
 
+namespace
+{
+	// The rendered markup of the element with this id, or "" when there is
+	// none: the worklists are containers of rows, not a single WText.
+	std::string section_html(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const found = find_by_id<Wt::WWidget>(root, id);
+		return found == nullptr ? std::string{} : render(*found);
+	}
+
+	int count_of(const std::string& haystack, const std::string& needle)
+	{
+		int         found = 0;
+		std::size_t at    = haystack.find(needle);
+		while(at != std::string::npos)
+		{
+			++found;
+			at = haystack.find(needle, at + needle.size());
+		}
+		return found;
+	}
+} // namespace
+
 TEST_CASE("the dashboard counts what the site holds and what it is still missing")
 {
 	Wt::Test::WTestEnvironment env;
@@ -305,7 +328,7 @@ TEST_CASE("the dashboard counts what the site holds and what it is still missing
 	// missing. Assets are absent at build time by design, which is exactly why
 	// this is invisible everywhere except startup's stderr.
 	CHECK(text_of(*screen, "count-unresolved") == "1");
-	CHECK(text_of(*screen, "dashboard-unresolved").find("robot.tim-2020.hero") != std::string::npos);
+	CHECK(section_html(*screen, "dashboard-missing").find("robot.tim-2020.hero") != std::string::npos);
 }
 
 // The dashboard's own wiring of find_orphan_files — the report's caller,
@@ -334,10 +357,180 @@ TEST_CASE("the dashboard reports image files that no manifest entry names")
 	REQUIRE(screen != nullptr);
 
 	CHECK(text_of(*screen, "count-orphans") == "1");
-	const auto orphan_text = text_of(*screen, "dashboard-orphans");
+	const auto orphan_text = section_html(*screen, "dashboard-unlisted");
 	CHECK(orphan_text.find("img/stray.png") != std::string::npos);
 	// The named asset's own file must not appear as an orphan.
 	CHECK(orphan_text.find("img/logo.png") == std::string::npos);
+	// And the false claim this list used to make is gone.
+	CHECK(render(*screen).find("They are not served") == std::string::npos);
+}
+
+// The three worklists are lists: one <li> per problem, never a comma-joined
+// paragraph. Two missing keys, one of them used twice, so the row count and
+// the link count differ and a list built per USE rather than per KEY fails.
+TEST_CASE("the dashboard lists each missing key as a list item with a View link")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	auto           ctx = fixture.context();
+
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Unnamed Robot";
+	robot.slug           = "unnamed-robot-2025";
+	robot.hero_asset_key = "shared.missing";
+	fixture.content.add_robot(robot);
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Alpha Inc";
+	sponsor.tier           = "Business";
+	sponsor.logo_asset_key = "shared.missing";
+	fixture.content.add_sponsor(sponsor);
+
+	const auto page_id = fixture.add_page("frc", true);
+	section_entry hero;
+	hero.page_id   = page_id;
+	hero.ordinal   = 1;
+	hero.type      = "hero";
+	hero.asset_key = "frc.missing";
+	fixture.content.add_section(hero);
+
+	// A gallery section's album name, which must NOT be reported.
+	section_entry gallery;
+	gallery.page_id   = page_id;
+	gallery.ordinal   = 2;
+	gallery.type      = "gallery";
+	gallery.asset_key = "2025";
+	fixture.content.add_section(gallery);
+
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(text_of(*screen, "count-unresolved") == "2");
+
+	const auto missing = section_html(*screen, "dashboard-missing");
+	CHECK(count_of(missing, "<li") == 2);
+	// One View link per USE: three uses across the two keys.
+	CHECK(count_of(missing, "<a ") == 3);
+	CHECK(count_of(missing, ">View<") == 3);
+	// Slashless, for the reason the sub-nav test above gives: Wt renders an
+	// InternalPath link relative to the deployment path.
+	CHECK(missing.find("robots/unnamed-robot-2025\"") != std::string::npos);
+	CHECK(missing.find("frc\"") != std::string::npos);
+	CHECK(missing.find("Robot: Unnamed Robot (2025)") != std::string::npos);
+	CHECK(missing.find("2025<") == std::string::npos);
+
+	// The comma paragraph is gone, and the empty lists say so in a sentence.
+	const auto html = render(*screen);
+	CHECK(html.find("dashboard-unresolved") == std::string::npos);
+	CHECK(html.find("id=\"dashboard-missing-empty\"") == std::string::npos);
+	CHECK(html.find("id=\"dashboard-unlisted-empty\"") != std::string::npos);
+	CHECK(html.find("id=\"dashboard-unused-empty\"") != std::string::npos);
+}
+
+// The other two lists' rows: an unused image's thumbnail is decorative (its
+// key and alt text are beside it), and an unlisted file shows its size. A
+// pending/ file nothing names is unlisted; one an unfinished upload's entry
+// names is not — and the dashboard finishes that upload before listing.
+TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files with their size")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	fixture.write_media_file("img/unused.png");
+	fixture.write_media_file("pending/leftover.png");
+
+	media::manifest_document document;
+	asset_entry               asset;
+	asset.key      = "nobody.uses.this";
+	asset.path     = "img/unused.png";
+	asset.alt_text = "An image nothing refers to";
+	document.assets.push_back(asset);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(text_of(*screen, "count-unused") == "1");
+	const auto unused = section_html(*screen, "dashboard-unused");
+	CHECK(count_of(unused, "<li") == 1);
+	CHECK(unused.find("nobody.uses.this") != std::string::npos);
+	CHECK(unused.find("An image nothing refers to") != std::string::npos);
+	CHECK(unused.find("src=\"/asset/img/unused.png\"") != std::string::npos);
+	CHECK(unused.find("alt=\"\"") != std::string::npos);
+
+	CHECK(text_of(*screen, "count-orphans") == "1");
+	const auto unlisted = section_html(*screen, "dashboard-unlisted");
+	CHECK(count_of(unlisted, "<li") == 1);
+	CHECK(unlisted.find("pending/leftover.png") != std::string::npos);
+	// write_media_file writes "a real file": eleven bytes.
+	CHECK(unlisted.find("11 bytes") != std::string::npos);
+	CHECK(unlisted.find("reachable by anyone who knows") != std::string::npos);
+
+	const auto html = render(*screen);
+	CHECK(html.find("id=\"dashboard-missing-empty\"") != std::string::npos);
+}
+
+// An entry still naming pending/ is an unfinished upload, and the dashboard
+// finishes it before computing anything — so its file is neither unlisted nor
+// left unreachable.
+TEST_CASE("the dashboard finishes an unfinished upload before listing")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	fixture.write_media_file("pending/upload.png");
+
+	media::manifest_document document;
+	asset_entry               asset;
+	asset.key      = "half.done";
+	asset.path     = "pending/upload.png";
+	asset.alt_text = "An upload interrupted after its entry was saved";
+	document.assets.push_back(asset);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(std::filesystem::exists(fixture.media_root / "img/upload.png"));
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending/upload.png"));
+	CHECK(text_of(*screen, "count-orphans") == "0");
+	CHECK(section_html(*screen, "dashboard-unused").find("src=\"/asset/img/upload.png\"") != std::string::npos);
+}
+
+// A manifest that does not parse: the three lists are not worked out from
+// whatever part of it did, which would report every dropped entry's file as
+// unlisted. The rest of the dashboard still renders.
+TEST_CASE("the dashboard says so when the image list cannot be read, rather than listing from half of it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/named-by-the-broken-manifest.png");
+	{
+		std::ofstream out{fixture.media_root / "manifest.json", std::ios::binary};
+		out << "{ this is not json";
+	}
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK_FALSE(text_of(*screen, "dashboard-images-unreadable").empty());
+	const auto html = render(*screen);
+	CHECK(html.find("id=\"count-orphans\"") == std::string::npos);
+	CHECK(html.find("id=\"dashboard-unlisted\"") == std::string::npos);
+	CHECK(html.find("named-by-the-broken-manifest") == std::string::npos);
+	CHECK(text_of(*screen, "count-pages") == "0");
 }
 
 TEST_CASE("the dashboard's export button writes fixtures under the app root")
@@ -503,7 +696,8 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	};
 
 	CHECK(count_of(html, "<h1") == 1);
-	CHECK(count_of(html, "<h2") == 3);
+	// At a glance, the three image worklists, Recent changes, Export content.
+	CHECK(count_of(html, "<h2") == 6);
 	// No <h3> anywhere, so no skip is possible; and no heading below <h2>
 	// jumping past one. The dashboard's sections are all peers.
 	CHECK(count_of(html, "<h4") == 0);
@@ -513,9 +707,9 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	// count the way test_entity_editors' equivalent is.
 	const auto header_cells = count_of(html, "<th ") + count_of(html, "<th>");
 	CHECK(header_cells == count_of(html, "scope=\"col\"") + count_of(html, "scope=\"row\""));
-	// Six content counts, the inbox's unhandled-message count, and the
-	// orphan-file count Task 13 added.
-	CHECK(count_of(html, "scope=\"row\"") == 8);
+	// Four content counts, the three image-worklist counts, the NEEDS-INPUT
+	// total and the inbox's unhandled-message count.
+	CHECK(count_of(html, "scope=\"row\"") == 9);
 
 	// Both tables are announced by name. A table with no <caption> is read out
 	// only as "table with two columns".

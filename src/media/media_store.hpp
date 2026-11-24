@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -64,4 +65,30 @@ namespace media
 	bool path_named_by_other_entry(const manifest_document& doc,
 	                               const std::string&       relative_path,
 	                               const std::string&       except_key);
+	// A file under img/ or pending/ that no image-list entry names.
+	//
+	// One under img/ is PUBLIC: Caddy and media_resource serve img/ from disk
+	// without consulting the manifest, so it is reachable by anyone who knows
+	// its address until it is deleted or added to the list. One under
+	// pending/ is served by nothing; it is what a failed or crashed upload
+	// leaves (a stray staged file, or a `.uploading`/`.publishing`
+	// temporary). A pending/ file an entry DOES name is an unfinished upload,
+	// not an unlisted file, and is never offered for deletion.
+	struct unlisted_file
+	{
+		// Relative to the media directory, with forward slashes: the form an
+		// asset's `path` takes, so it can be compared with one.
+		std::string                     relative_path;
+		std::uintmax_t                  size{0};
+		std::filesystem::file_time_type modified{};
+	};
+
+	// Every regular file under <media_dir>/img/ and <media_dir>/pending/
+	// (recursively) whose relative path no entry in `doc.assets` names,
+	// sorted by path. Missing directories are not an error. Never throws: a
+	// traversal that fails partway returns what it found, because the
+	// dashboard that calls this would otherwise blank every other count over
+	// a transient read error in one directory.
+	std::vector<unlisted_file> find_unlisted_files(const manifest_document&     doc,
+	                                               const std::filesystem::path& media_dir);
 } // namespace media

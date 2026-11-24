@@ -163,3 +163,13 @@ TEST_CASE("read_file tells a missing file apart from an empty one", "[text]")
 
 	std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("human_size names bytes under a kilobyte and one decimal place above", "[text]")
+{
+	CHECK(text::human_size(0) == "0 bytes");
+	CHECK(text::human_size(1) == "1 byte");
+	CHECK(text::human_size(1023) == "1023 bytes");
+	CHECK(text::human_size(1024) == "1.0 KB");
+	CHECK(text::human_size(1536) == "1.5 KB");
+	CHECK(text::human_size(8 * 1024 * 1024) == "8.0 MB");
+}

@@ -43,9 +43,13 @@ public:
 	// season. Backs /schedule, which retains past events.
 	std::vector<std::pair<int, std::vector<event_entry>>> load_events_by_season();
 
-	// Every non-empty asset key mentioned by tier 1 content, sorted and
-	// de-duplicated. Paired with media::find_unresolved to detect fixtures
-	// pointing at images the media store does not provide.
+	// Every non-empty image key mentioned by tier 1 content, sorted and
+	// de-duplicated — never a gallery section's album name
+	// (content::section_asset_key_is_image). Paired with media::find_unresolved
+	// for startup's report of fixtures pointing at images the media store does
+	// not provide. Keys only, and tier 1 only: the dashboard needs to know
+	// WHERE each reference is and to count gallery entries and alumni photos
+	// too, so it uses admin::collect_image_references instead.
 	std::vector<std::string> referenced_asset_keys();
 
 	// ── Writes ────────────────────────────────────────────────────────────

@@ -122,6 +122,15 @@ function orphanPath(name: string): string {
   return path.join(mediaDir, 'tasks', name);
 }
 
+// The stray image the dashboard state below plants under <mediaDir>/img/, so
+// the "Image files not in the image list" worklist renders a row. One name,
+// removed by that state's cleanup() and by nothing else.
+const UNLISTED_IMAGE = 'a11y-state-unlisted.png';
+
+function unlistedImagePath(): string {
+  return path.join(mediaDir, 'img', UNLISTED_IMAGE);
+}
+
 const states: PageState[] = [
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
@@ -356,6 +365,39 @@ const states: PageState[] = [
       // real attachments into it, and this suite shares one server.
       rmSync(orphanPath(ORPHAN_SERVED), { force: true });
       rmSync(orphanPath(ORPHAN_UNRECOGNISED), { force: true });
+    },
+  },
+  {
+    // The dashboard's three image worklists, every one of them POPULATED. The
+    // /admin route scan in admin.spec.ts sees whatever the run happens to have
+    // left, and the unlisted list in particular is usually its empty-state
+    // sentence there — so its rows, and the thumbnails and View links of the
+    // other two, would otherwise go unscanned in exactly the way this file's
+    // header describes.
+    //
+    // Missing and unused are populated by global-setup.ts for the whole run (an
+    // unpublished alumni entry whose photo key nothing provides, and
+    // fixture.svg, which nothing refers to), so only the unlisted file is
+    // planted: an image-list entry planted by hand would mean editing the
+    // manifest under a running server, whose writer refuses its next save as
+    // "changed on disk" — a failure in another worker's upload test, not here.
+    name: '/admin with all three image lists populated',
+    session: 'coach',
+    reach: async (page) => {
+      mkdirSync(path.join(mediaDir, 'img'), { recursive: true });
+      writeFileSync(unlistedImagePath(), 'not-really-a-png');
+      await gotoSettled(page, '/admin');
+    },
+    present: [
+      '#dashboard-missing > ul > li',
+      // A use's View link, with the label after "View" in its name.
+      '#dashboard-missing > ul > li a[href$="admin/media/people"]',
+      `#dashboard-unlisted > ul > li:has-text("img/${UNLISTED_IMAGE}")`,
+      // The decorative thumbnail: alt="" with the key and alt text beside it.
+      '#dashboard-unused > ul > li img.worklist-thumb[alt=""]',
+    ],
+    cleanup: () => {
+      rmSync(unlistedImagePath(), { force: true });
     },
   },
   {

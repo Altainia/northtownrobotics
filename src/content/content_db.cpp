@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include "content/section_types.hpp"
 #include "db/collect.hpp"
 #include "db/migrator.hpp"
 #include "db/open.hpp"
@@ -553,7 +554,9 @@ std::vector<std::string> content_db::referenced_asset_keys()
 	std::vector<std::string> keys;
 	for(const auto& r: m_dbo.find<section_record>().resultList())
 	{
-		if(!r->asset_key.empty())
+		// Never a gallery section's album name: see
+		// content::section_asset_key_is_image.
+		if(!r->asset_key.empty() && content::section_asset_key_is_image(r->type))
 		{
 			keys.push_back(r->asset_key);
 		}
