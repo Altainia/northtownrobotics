@@ -6,6 +6,8 @@
 #include <Wt/WPasswordEdit.h>
 #include <Wt/WPushButton.h>
 
+#include "widgets/icons.hpp"
+
 form_field add_form_field(Wt::WContainerWidget*            parent,
                           const std::string&               id,
                           const std::string&               label_text,
@@ -66,6 +68,7 @@ namespace
 		: m_edit{edit},
 		  m_field_id{std::move(field_id)}
 		{
+			setStyleClass("password-toggle-slot");
 			if(Wt::WApplication::instance()->environment().ajax())
 			{
 				build();
@@ -88,9 +91,11 @@ namespace
 			}
 			m_built = true;
 
-			auto* const toggle = addNew<Wt::WPushButton>("Show password");
+			// An eye inside the field's right edge (_forms.scss). The visible
+			// name is gone, so the accessible name and the tooltip carry it.
+			auto* const toggle = ui::add_icon_button(this, ui::icon::eye, "Show password");
 			toggle->setId(m_field_id + "-toggle");
-			toggle->setStyleClass("button button-secondary password-toggle");
+			toggle->addStyleClass("password-toggle");
 			toggle->setAttributeValue("aria-controls", m_field_id);
 			toggle->clicked().connect([edit = m_edit, toggle] {
 				const bool show = !edit->isTextVisible();
@@ -98,7 +103,9 @@ namespace
 				// The label states the action, not the state, so no
 				// aria-pressed: a toggle whose name changes AND which reports
 				// pressed is announced twice over.
-				toggle->setText(show ? "Hide password" : "Show password");
+				ui::set_icon_button(toggle,
+				                    show ? ui::icon::eye_off : ui::icon::eye,
+				                    show ? "Hide password" : "Show password");
 			});
 		}
 
@@ -117,6 +124,7 @@ form_field add_password_field(Wt::WContainerWidget* parent,
 	auto input = std::make_unique<Wt::WPasswordEdit>();
 	input->setRequired(false); // see the header: Wt's validator, not ours
 	auto* const edit = input.get();
+	edit->addStyleClass("has-toggle"); // right padding for the eye; _forms.scss
 
 	const auto field = add_form_field(parent, id, label_text, std::move(input), required);
 	edit->setAttributeValue("autocomplete", autocomplete);

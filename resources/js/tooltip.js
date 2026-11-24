@@ -1,0 +1,52 @@
+// Escape dismisses an icon control's tooltip without moving focus (WCAG 1.4.13).
+//
+// The tooltip itself is CSS (resources/scss/_icons.scss): shown on :hover and
+// :focus-visible, so it works with JavaScript disabled. This adds the one thing
+// CSS cannot do — remember that the person asked it to go away — by setting
+// data-tooltip-dismissed on the control, which the stylesheet's :not() honours.
+// The next visit shows the tooltip again: the attribute is removed once the
+// control is neither focused nor hovered. No server round trip.
+//
+// Loaded by src/widgets/icons.hpp through WApplication::require(), which
+// loads a given URL once per session however many controls ask for it.
+(function () {
+  var SELECTOR = '.icon-button, .icon-link';
+
+  // Every control whose tooltip is on screen right now. Asking the stylesheet
+  // rather than guessing from focus matters: a mouse click focuses a button
+  // without :focus-visible, so "the focused control" can be one whose tooltip
+  // is hidden while another control's, under the pointer, is the one showing.
+  function showing() {
+    var found = [];
+    var controls = document.querySelectorAll(SELECTOR);
+    for (var i = 0; i < controls.length; ++i) {
+      var tip = controls[i].querySelector('.icon-tooltip');
+      if (tip && getComputedStyle(tip).display !== 'none') found.push(controls[i]);
+    }
+    return found;
+  }
+
+  // Bound to both blur and mouseleave, but it only restores the tooltip once
+  // the person has left the control both ways: otherwise a pointer passing
+  // over and off a still-focused control would undo a keyboard dismissal.
+  function restore(event) {
+    var control = event.currentTarget;
+    // On blur, activeElement is already the next element (or body); on
+    // mouseleave, :hover is already false.
+    if (control.matches(':hover') || document.activeElement === control) return;
+    control.removeAttribute('data-tooltip-dismissed');
+    control.removeEventListener('blur', restore);
+    control.removeEventListener('mouseleave', restore);
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    var controls = showing();
+    for (var i = 0; i < controls.length; ++i) {
+      var control = controls[i];
+      control.setAttribute('data-tooltip-dismissed', '');
+      control.addEventListener('blur', restore);
+      control.addEventListener('mouseleave', restore);
+    }
+  });
+})();

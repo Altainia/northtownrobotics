@@ -166,7 +166,7 @@ test('the tier-2 fixtures actually rendered, so the axe sweep saw something', as
   // scanned nothing — which is the exact failure this fixture work exists to
   // end, wearing a green tick.
   await page.goto('/frc');
-  await expect(page.getByText('Fixture Coach')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Fixture Coach' })).toBeVisible();
 
   await page.goto('/alumni');
   await expect(page.getByText('Fixture Graduate')).toBeVisible();

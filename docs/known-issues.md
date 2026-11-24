@@ -1702,6 +1702,22 @@ region, an in-place rebuild — and only then reload to confirm. A human cannot 
 navigate within 35ms, so this is a property of the tests, not a defect users can hit. The next
 site that clicks and then navigates without that wait will fail the same way.
 
+**Under forced colours, axe reports a contrast failure the browser never paints — so a
+forced-colours state can never go in the zero-exclusion state registry.** axe evaluates the
+*authored* colours: emulate `forced-colors: active` on an open tooltip and it reads `#ded7f0` on
+white and reports it, while the browser is actually painting `CanvasText` on `Canvas`. A
+`states` entry for it would be red for a reason that is not real, and the registry has no
+exclusion mechanism by design. So `a11y-states.spec.ts`'s forced-colours check is a plain
+computed-style test outside the registry (`expectForcedColoursSafe`): the tooltip has a
+non-`none` border, and each icon's stroke is the forced text colour and differs from what it
+is drawn on. The second half has its own trap. Under forced colours **every page background
+computes to `rgba(255, 255, 255, 0)`**, so "the nearest opaque ancestor's background" finds
+nothing and a stroke-versus-background comparison passes vacuously against transparent. The
+helper therefore resolves `Canvas` itself — a probe element with `background-color: Canvas`,
+which the browser does resolve to an opaque colour — and asserts that the colour it compares
+against is an opaque `rgb()` before comparing. The next forced-colours check needs the same
+probe, not the ancestor walk alone.
+
 ---
 
 ## Content owed by the team
@@ -2868,6 +2884,58 @@ tiebreak, not the timestamp, that orders two rows landing in the same second —
 guarantee the rest of the feed already leans on.
 
 ---
+
+## Icons, tooltips and the member area (the member-UX branch)
+
+**Tooltip containment near a screen edge is per context, not a property of the tooltip.**
+`.icon-tooltip`'s `max-width` bounds its *size* at 320px, never its *position*: a tooltip
+centred on a control near the edge still leaves the viewport. Three contexts each carry their
+own rule — `.staff-card` makes the card the containing block (`_icons.scss`),
+`.notification-badge` does the same with the member area (`_tasks.scss`), and
+`.password-toggle` right-aligns to the control (`_forms.scss`) — and each has its own 320px
+bounding-box test (`a11y-states.spec.ts`, and two in `members.spec.ts`). A new icon control
+that can sit at a screen edge needs a fourth rule and a fourth such test; the existing ones say
+nothing about it, and neither does axe, which does not measure position.
+
+**A touch-only visitor cannot see a coach's address without long-pressing the envelope.** The
+address is the envelope's tooltip, and a tooltip needs hover or keyboard focus; a tap follows
+the `mailto:` link instead. The long-press menu every major mobile browser offers on a link
+("Copy email address") is the route, and the design accepts it: the partner chose the icon over
+a wrapped visible address, which was the overflow this replaced.
+
+**The tooltip is not hoverable, against WCAG 1.4.13's "hoverable" clause.** `.icon-tooltip` has
+`pointer-events: none`, so moving the pointer from the control onto its tooltip hides the
+tooltip. Deliberate: the tooltip sits below its control, often over the next control or the open
+notifications panel, and a hoverable one would swallow the click meant for whatever is beneath
+it. Every tooltip here repeats the control's accessible name (or, for the envelope, an address
+also reachable from the link), so nothing is *only* readable in the tooltip; the 1.4.13
+"dismissible" and "persistent" clauses do hold (Escape, via `tooltip.js`, tested in
+`a11y-states.spec.ts`). Not done: a hover-bridge delay, which is the usual way to make a
+tooltip hoverable without making it a click trap.
+
+**A touch scroll that starts outside the open notifications panel closes it.** The
+outside-click listener (`notification_badge.cpp`) listens for `pointerdown`, not `click`, so it
+fires at the start of a gesture before the browser knows whether it is a tap or a scroll. On a
+phone, scrolling the page with the panel open closes the panel. Not changed here: a `click`
+listener would not fire for a scroll, but it is a behaviour change to the panel with its own
+tests to rework (`tasks.spec.ts`'s outside-click test), and reopening is one tap.
+
+**Signed in, `/members` scrolls horizontally at 320px.** `#task-pref-digest-at`, the task
+digest's time `<select>`, is about 367px wide on its own, wider than the viewport. Pre-existing,
+not introduced by this branch, and not fixed here; `members.spec.ts`'s 320px header test
+measures on `/` rather than `/members` for exactly this reason, so no test catches it.
+
+**Signed in, the header wraps to a second row at 1280px.** The public menu has eleven links,
+and the member area after it (Tasks, Admin, the bell) no longer fits beside them on one row.
+Nothing overflows and nothing is hidden — the header simply grows a second row — but it is a
+layout question for the partner (fewer top-level links, a shorter label, or a narrower member
+area), not something this branch decided.
+
+**At 48rem and below, with the menu open, the member area is drawn above the menu it follows in
+Tab order.** `.site-nav`'s `order: 1` (`_layout.scss`, whose comment has the reasoning) keeps the
+member area beside the Menu toggle; the DOM, and so Tab order, still runs toggle, menu links,
+member area. Moving the member area earlier in the DOM was set aside because it would also put
+it ahead of the public menu on wide screens.
 
 ## Note for the `altinf` project
 

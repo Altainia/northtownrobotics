@@ -148,6 +148,9 @@ const states: PageState[] = [
       // The association is the thing worth pinning: a toggle that names no
       // field is a button a screen reader cannot relate to anything.
       '#signin-password-toggle[aria-controls="signin-password"]',
+      // The tooltip shows because the pointer is still over the button after
+      // the click — hover, not focus: a mouse click does not set :focus-visible.
+      '#signin-password-toggle .icon-tooltip',
       'label[for="signin-password"]',
     ],
   },
@@ -320,6 +323,20 @@ const states: PageState[] = [
     },
   },
   {
+    // The envelope tooltip (icons.hpp). It is display:none until the link is
+    // hovered or keyboard-focused, so the route sweep of /frc scans the page
+    // with every tooltip hidden and never sees its colours or its box.
+    name: '/frc with a staff email\'s tooltip showing',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/frc');
+      await page.locator('.staff-email').first().focus();
+      // focus() from script is not always :focus-visible; a key press makes it so.
+      await page.keyboard.press('Shift');
+    },
+    present: ['.staff-email:focus-visible .icon-tooltip'],
+  },
+  {
     // The notification badge's dropdown, open and POPULATED.
     //
     // Not one of the five recorded blind spots — a sixth of the same shape,
@@ -349,6 +366,40 @@ const states: PageState[] = [
       '#notification-panel',
       '#notification-panel ul li a',
     ],
+  },
+  {
+    // The header's member area at 320px with the Menu open. The route sweep
+    // runs signed out, where the area is hidden and empty; signed in it holds
+    // "Tasks", "Admin" and the bell, on a tinted panel, and the open-menu
+    // reflow (resources/scss/_layout.scss) only happens after a click.
+    name: 'the header\'s member area, signed in, at 320px with the menu open',
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await gotoSettled(page, '/');
+      const toggle = page.getByRole('button', { name: 'Menu' });
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    },
+    present: [
+      'nav.member-area[aria-label="Member"] a[href$="/tasks"]',
+      'nav.member-area[aria-label="Member"] a[href$="/admin"]',
+      '#notification-toggle',
+      '#site-nav[data-open="true"]',
+    ],
+  },
+  {
+    // The bell's tooltip, which is display:none until the bell is hovered or
+    // keyboard-focused — so no other scan has ever seen its colours or box.
+    name: 'the notification bell with its tooltip showing',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/');
+      await page.locator('#notification-toggle').focus();
+      // focus() from script is not always :focus-visible; a key press makes it so.
+      await page.keyboard.press('Shift');
+    },
+    present: ['#notification-toggle:focus-visible .icon-tooltip'],
   },
   {
     // The board's blocked badge. Not covered by the route sweep over
@@ -744,3 +795,205 @@ async function openFor(browser: Browser, session: Session) {
   );
   return { context, page: await context.newPage() };
 }
+
+// Review Focus 3: a long address in the envelope's tooltip must wrap inside a
+// 320px viewport, not run off it. The bounding box is what matters — a
+// max-width rule can be satisfied by a box that is still positioned off-screen.
+test('a staff email tooltip stays inside a 320px viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await gotoSettled(page, '/frc');
+  const link = page.locator('.staff-email').first();
+  await link.focus();
+  await page.keyboard.press('Shift');
+  const tip = link.locator('.icon-tooltip');
+  await expect(tip).toBeVisible();
+  const box = await tip.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollWidth).toBeLessThanOrEqual(320);
+});
+
+// Review Focus 5: under Windows high contrast the tooltip keeps a visible
+// border and icons stay visible. Axe does not evaluate forced-colors rendering
+// (it reads the authored colours, #ded7f0 on white, and reports a contrast
+// failure the browser never paints), so this is deliberately NOT an entry in
+// the `states` registry: that scan has zero exclusions and would be red for a
+// reason that is not real. This reads the computed style instead.
+async function expectForcedColoursSafe(page: Page, control: string) {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const link = page.locator(control).first();
+  await link.focus();
+  await page.keyboard.press('Shift');
+  const tip = link.locator('.icon-tooltip');
+  await expect(tip).toBeVisible();
+  const border = await tip.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.borderTopStyle, width: parseFloat(cs.borderTopWidth) };
+  });
+  expect(border.style, `${control} tooltip border`).not.toBe('none');
+  expect(border.width, `${control} tooltip border`).toBeGreaterThan(0);
+
+  const icon = link.locator('svg').first();
+  await expect(icon).toBeVisible();
+  const paint = await icon.evaluate((el) => {
+    const opaque = (c: string) => !/^rgba\(.*,\s*0\)$/.test(c) && c !== 'transparent';
+    // The colour the icon sits on: the nearest opaque ancestor background,
+    // else the system Canvas colour that forced-colors paints beneath the page.
+    // The page's own backgrounds are transparent, so the fallback is a probe
+    // painted with the system Canvas keyword, which the browser resolves.
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'Canvas';
+    document.body.appendChild(probe);
+    let bg = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    for (let n: Element | null = el.parentElement; n; n = n.parentElement) {
+      const c = getComputedStyle(n).backgroundColor;
+      if (opaque(c)) { bg = c; break; }
+    }
+    const cs = getComputedStyle(el);
+    return { stroke: cs.stroke, color: cs.color, bg };
+  });
+  // Stroke is currentColor, so it must be the forced text colour and must not
+  // be the colour of what it is drawn on (an icon that vanishes into Canvas).
+  // A transparent bg would make the next comparison pass vacuously.
+  expect(paint.bg, `${control}: ${JSON.stringify(paint)}`).toMatch(/^rgb\(/);
+  expect(paint.stroke, JSON.stringify(paint)).toBe(paint.color);
+  expect(paint.stroke, JSON.stringify(paint)).not.toBe(paint.bg);
+}
+
+test('under forced colours the staff email tooltip has a border and its icon contrasts with Canvas', async ({ page }) => {
+  await gotoSettled(page, '/frc');
+  await expectForcedColoursSafe(page, '.staff-email');
+});
+
+test('under forced colours the bell tooltip has a border and its icon contrasts with Canvas', async ({ browser }) => {
+  const { context, page } = await openFor(browser, 'coach');
+  try {
+    await gotoSettled(page, '/');
+    await expectForcedColoursSafe(page, '#notification-toggle');
+  } finally {
+    await context.close();
+  }
+});
+
+// WCAG 1.4.13's "dismissible": Escape hides the tooltip that is SHOWING,
+// without moving focus, and the dismissal lasts until the person has left the
+// control both ways (focus and pointer). resources/js/tooltip.js is the whole
+// of this; with it not loaded, every assertion after the first Escape fails.
+// Not a `states` entry: a dismissed tooltip is an absence, and axe has
+// nothing to say about an element that is not shown.
+test('Escape dismisses a keyboard-focused tooltip until focus leaves the control', async ({ page }) => {
+  await gotoSettled(page, '/frc');
+  const link = page.locator('.staff-email').first();
+  const tip = link.locator('.icon-tooltip');
+  await link.focus();
+  await page.keyboard.press('Shift');
+  await expect(tip).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  await expect(link).toBeFocused();
+
+  // A pointer passing over and off the still-focused control must not undo a
+  // keyboard dismissal.
+  await link.hover();
+  await expect(tip).toBeHidden();
+  await page.mouse.move(0, 0);
+  await expect(tip).toBeHidden();
+  await expect(link).toBeFocused();
+
+  // Leaving and coming back is a new visit: the tooltip shows again.
+  await page.keyboard.press('Tab');
+  await expect(link).not.toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(link).toBeFocused();
+  await expect(tip).toBeVisible();
+});
+
+// The reviewer's repro. A mouse click focuses the bell WITHOUT :focus-visible,
+// so the bell's tooltip is hidden once the pointer moves off it, while the
+// hovered envelope's is the one on screen. Escape must hide the envelope's.
+test('Escape dismisses the hovered tooltip, not the hidden one of the focused control', async ({ browser }) => {
+  const { context, page } = await openFor(browser, 'coach');
+  try {
+    await gotoSettled(page, '/frc');
+    const bell = page.locator('#notification-toggle');
+    const panel = page.locator('#notification-panel');
+    await clickSettled(page, bell);
+    await expect(panel).toBeVisible();
+    await clickSettled(page, bell);
+    await expect(panel).toBeHidden();
+    await expect(bell).toBeFocused();
+
+    const link = page.locator('.staff-email').first();
+    const tip = link.locator('.icon-tooltip');
+    await link.hover();
+    await expect(tip).toBeVisible();
+    await expect(bell.locator('.icon-tooltip')).toBeHidden();
+
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+    await expect(bell).toBeFocused();
+
+    // Pointer off and back on: a new visit for the envelope.
+    await page.mouse.move(0, 0);
+    await link.hover();
+    await expect(tip).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+// The contrast gate checks DECLARED pairs, not what an element is painted
+// with: an envelope drawn in $text-link (the pair computed for white) on the
+// staff card's $surface passes the gate and is still the wrong pair. Pin the
+// painted colours to $pair-link-surface's, resolved through the same custom
+// properties the gate reads.
+test('the staff envelope is painted with the link pair computed for its card', async ({ page }) => {
+  await gotoSettled(page, '/frc');
+  const paint = await page.locator('.staff-email').first().evaluate((el) => {
+    const resolve = (prop: 'color' | 'backgroundColor', value: string) => {
+      const probe = document.createElement('div');
+      probe.style[prop] = value;
+      document.body.appendChild(probe);
+      const resolved = getComputedStyle(probe)[prop];
+      probe.remove();
+      return resolved;
+    };
+    return {
+      color: getComputedStyle(el).color,
+      card: getComputedStyle(el.closest('.staff-card')!).backgroundColor,
+      fg: resolve('color', 'var(--pair-link-surface-fg)'),
+      bg: resolve('backgroundColor', 'var(--pair-link-surface-bg)'),
+      plainLink: resolve('color', 'var(--pair-link-fg)'),
+    };
+  });
+  // The two link colours must differ, or this test could not tell them apart.
+  expect(paint.fg, JSON.stringify(paint)).not.toBe(paint.plainLink);
+  expect(paint.card, JSON.stringify(paint)).toBe(paint.bg);
+  expect(paint.color, JSON.stringify(paint)).toBe(paint.fg);
+});
+
+// The member links carry aria-current the way the main nav's do — the only
+// non-visual signal of where the visitor already is — and lose it on an
+// internal navigation away, within the same session.
+test('the member area marks Tasks as the current page on /tasks, and clears it on leaving', async ({ browser }) => {
+  const { context, page } = await openFor(browser, 'coach');
+  try {
+    await gotoSettled(page, '/tasks');
+    const tasks = page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Tasks' });
+    await expect(tasks).toHaveAttribute('aria-current', 'page');
+
+    await clickSettled(page, page.locator('#site-nav').getByRole('link', { name: 'FRC' }).first());
+    await expect(page).toHaveURL(/\/frc$/);
+    await expect(tasks).toHaveAttribute('aria-current', 'false');
+
+    await clickSettled(page, tasks);
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(tasks).toHaveAttribute('aria-current', 'page');
+  } finally {
+    await context.close();
+  }
+});

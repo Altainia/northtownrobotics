@@ -329,7 +329,7 @@ something new appears — which may be that evening. That is deliberate: it is
 still at most one message a day, and the day's first activity is never held over
 until tomorrow. The notification badge remains the real-time channel.
 
-The Members admin list shows whether each account has **no address**, an
+The Members admin list shows whether each account has **no email address**, an
 address that is **not confirmed**, or a **confirmed** one — never the address
 itself, which is the member's own tier-2 data.
 

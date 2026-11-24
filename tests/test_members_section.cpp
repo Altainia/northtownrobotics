@@ -373,6 +373,30 @@ TEST_CASE("signed out, the gate renders a sign-in form and no account panel")
 	CHECK(find_by_style_class(widget.get(), "account-panel") == nullptr);
 }
 
+TEST_CASE("the signed-out gate puts focus in the username field")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db         tasks_store{":memory:"};
+	mail::config           mail_cfg;
+	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  tasks_store, mail_service, "https://northtownrobotics.com");
+
+	auto* const username = find_by_id(widget.get(), "signin-username");
+	REQUIRE(username != nullptr);
+	CHECK(username->hasFocus());
+}
+
 TEST_CASE("the password field is a password input, not a text input")
 {
 	// A text input here would show the password on screen and offer it to a
@@ -2269,6 +2293,8 @@ TEST_CASE("a signed-in member with no address is offered one, without being nagg
 	// ...and the copy says it is optional. Most members will never set one,
 	// and a screen that implies they must is the thing this design refuses.
 	CHECK(html.find("optional") != std::string::npos);
+	// "No address" alone could mean a postal address.
+	CHECK(html.find("No email address on this account.") != std::string::npos);
 }
 
 TEST_CASE("saving an address stores it unverified and reports that it is unconfirmed")

@@ -239,7 +239,8 @@ TEST_CASE("the members list shows whether an account can receive mail")
 
 	const auto html = render_user_admin(db, admin->user_id);
 
-	CHECK(html.find("No address") != std::string::npos);
+	CHECK(html.find("No email address") != std::string::npos);
+	CHECK(html.find("No address<") == std::string::npos);
 	CHECK(html.find("Not confirmed") != std::string::npos);
 	CHECK(html.find("Confirmed") != std::string::npos);
 }

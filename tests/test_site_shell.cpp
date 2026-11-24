@@ -1,5 +1,7 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WLink.h>
 #include <Wt/WContainerWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -20,62 +22,96 @@ namespace
 	}
 } // namespace
 
-// Task 11's whole reason to touch this file: site_shell must place whatever
-// northtown_app hands it into the header, without ever knowing or caring
-// what that widget is. Every OTHER call site in the tree — page tests,
-// northtown_app.cpp for a viewer session_wants_notification_badge rejects —
-// passes the defaulted nullptr, so nothing else exercises this seam at all.
-TEST_CASE("a non-null header_extra lands inside the <header> landmark", "[site_shell]")
-{
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	auto dummy = std::make_unique<Wt::WContainerWidget>();
-	dummy->setId("dummy-header-extra");
-	// A visible marker, not just an id: proves the widget's own content, not
-	// merely an empty shell carrying the right id, is what got moved in.
-	dummy->addNew<Wt::WContainerWidget>()->setId("dummy-header-extra-child");
-
-	site_shell shell{std::vector<nav_item>{{"home", "Home"}}, std::move(dummy)};
-
-	const auto html = render(shell);
-
-	const auto header_start = html.find("<header");
-	const auto header_end   = html.find("</header>");
-	const auto main_start   = html.find("<main");
-	REQUIRE(header_start != std::string::npos);
-	REQUIRE(header_end != std::string::npos);
-	REQUIRE(main_start != std::string::npos);
-	// Sanity on the landmarks themselves: header precedes main, exactly as
-	// site_shell.cpp builds them in order.
-	REQUIRE(header_start < main_start);
-
-	const auto marker_pos = html.find("dummy-header-extra-child");
-	REQUIRE(marker_pos != std::string::npos);
-	CHECK(marker_pos > header_start);
-	CHECK(marker_pos < header_end);
-	// Not merely somewhere before </header> by accident — outside <main>
-	// too, since header_end < main_start already pins that, but stated
-	// explicitly for a reader who skips the landmark-order check above.
-	CHECK(marker_pos < main_start);
-}
-
-// The default parameter is what keeps every existing site_shell construction
-// site — test_nav_model.cpp's own model-only tests, and every page test that
-// builds a full site_shell around its content — compiling unchanged. Pinned
-// here directly rather than only by inference from the rest of the suite
-// still linking: a header with no extra widget renders exactly what it
-// rendered before this task existed.
-TEST_CASE("with no header_extra, the header renders exactly as before", "[site_shell]")
+// The member area is the header's second landmark: where signed-in-only
+// controls go. It is a seam for northtown_app, which knows the session; the
+// shell only provides the place.
+//
+// Wt renders a hidden empty container in place with style="display:none",
+// which removes it from the accessibility tree: a signed-out visitor's screen
+// reader announces no empty landmark.
+TEST_CASE("the member area is a labelled nav, hidden while empty", "[site_shell]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	site_shell shell{std::vector<nav_item>{{"home", "Home"}}};
+	REQUIRE(shell.member_area() != nullptr);
 
-	const auto html = render(shell);
-	CHECK(html.find("<header") != std::string::npos);
-	CHECK(html.find("dummy-header-extra") == std::string::npos);
+	const auto html   = render(shell);
+	const auto member = html.find("class=\"member-area");
+	REQUIRE(member != std::string::npos);
+	const auto tag_start = html.rfind('<', member);
+	CHECK(html.compare(tag_start, 4, "<nav") == 0);
+	const auto tag = html.substr(tag_start, html.find('>', member) - tag_start);
+	CHECK(tag.find("aria-label=\"Member\"") != std::string::npos);
+	CHECK(tag.find("display:none") != std::string::npos);
+
+	// Outside the public menu, which is untouched.
+	const auto site_nav_end = html.find("</nav>", html.find("id=\"site-nav\""));
+	CHECK(tag_start > site_nav_end);
+}
+
+TEST_CASE("shown, the member area is a labelled nav after #site-nav, inside the header", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}}};
+	shell.member_area()->addNew<Wt::WContainerWidget>()->setId("member-marker");
+	shell.show_member_area(true);
+
+	const auto html   = render(shell);
+	const auto member = html.find("class=\"member-area");
+	REQUIRE(member != std::string::npos);
+	const auto tag_start = html.rfind('<', member);
+	CHECK(html.compare(tag_start, 4, "<nav") == 0);
+	const auto tag = html.substr(tag_start, html.find('>', member) - tag_start);
+	CHECK(tag.find("aria-label=\"Member\"") != std::string::npos);
+	CHECK(tag.find("display:none") == std::string::npos);
+
+	const auto site_nav = html.find("id=\"site-nav\"");
+	REQUIRE(site_nav != std::string::npos);
+	const auto site_nav_end = html.find("</nav>", site_nav);
+	REQUIRE(site_nav_end != std::string::npos);
+	CHECK(tag_start > site_nav_end);
+	CHECK(tag_start < html.find("</header>"));
+	CHECK(html.find("member-marker", tag_start) < html.find("</header>"));
+
+	shell.show_member_area(false);
+	CHECK(render(shell).find("display:none") != std::string::npos);
+}
+
+// The member links' aria-current, which site_shell::set_active gives the main
+// nav and which the member area went without: a screen reader on /tasks had
+// no way to hear that "Tasks" was where it already was.
+TEST_CASE("set_member_active marks the member link for the current path", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}}};
+	auto* const tasks = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/tasks"}, "Tasks");
+	auto* const admin = shell.member_area()->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, "/admin"}, "Admin");
+	// A non-link child (the notification badge, in the real header) is skipped.
+	shell.member_area()->addNew<Wt::WContainerWidget>();
+
+	shell.set_member_active("/tasks");
+	CHECK(tasks->attributeValue("aria-current") == "page");
+	CHECK(admin->attributeValue("aria-current") == "false");
+
+	shell.set_member_active("/admin/media");
+	CHECK(tasks->attributeValue("aria-current") == "false");
+	CHECK(admin->attributeValue("aria-current") == "true");
+
+	// Navigating away clears it -- and a path merely sharing the prefix
+	// ("/tasksx") is not beneath "/tasks".
+	shell.set_member_active("/tasksx");
+	CHECK(tasks->attributeValue("aria-current") == "false");
+	CHECK(admin->attributeValue("aria-current") == "false");
+
+	shell.set_member_active("/frc");
+	CHECK(tasks->attributeValue("aria-current") == "false");
+	CHECK(render(shell).find("aria-current=\"page\"", render(shell).find("member-area")) == std::string::npos);
 }
 
 TEST_CASE("the asset cache-busting stamp is a real value")

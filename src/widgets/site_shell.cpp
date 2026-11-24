@@ -18,7 +18,7 @@ namespace
 	}
 } // namespace
 
-site_shell::site_shell(std::vector<nav_item> items, std::unique_ptr<Wt::WWidget> header_extra):
+site_shell::site_shell(std::vector<nav_item> items):
   m_items{std::move(items)}
 {
 	setStyleClass("site");
@@ -66,13 +66,11 @@ site_shell::site_shell(std::vector<nav_item> items, std::unique_ptr<Wt::WWidget>
 		m_links.push_back(link);
 	}
 
-	// Opaque to this class: whatever northtown_app decided to build (a
-	// notification_badge, today) or nothing at all. site_shell neither
-	// knows nor asks what it is — see the constructor's own comment.
-	if(header_extra)
-	{
-		header->addWidget(std::move(header_extra));
-	}
+	// A separate landmark, not part of #site-nav: it must stay visible beside
+	// the Menu toggle at narrow widths, and it holds nothing public.
+	m_member_area = add_landmark(header, "nav", "member-area");
+	m_member_area->setAttributeValue("aria-label", "Member");
+	m_member_area->hide();
 
 	m_main = add_landmark(this, "main", "site-main");
 	m_main->setId("main-content");
@@ -83,6 +81,11 @@ site_shell::site_shell(std::vector<nav_item> items, std::unique_ptr<Wt::WWidget>
 	footer->addNew<Wt::WText>("Northtown Robotics &mdash; Team 5098 STING-R, North Kansas City High School");
 
 	Wt::WApplication::instance()->require("/js/nav.js?v=" BUILD_VERSION);
+}
+
+void site_shell::show_member_area(bool shown)
+{
+	m_member_area->setHidden(!shown);
 }
 
 void site_shell::set_active(const std::string& slug)
@@ -102,6 +105,32 @@ void site_shell::set_active(const std::string& slug)
 			// value space. axe-core's aria-valid-attr-value rule flags it.
 			link->setAttributeValue("aria-current", "false");
 			link->removeStyleClass("is-active");
+		}
+	}
+}
+
+void site_shell::set_member_active(const std::string& path)
+{
+	for(auto* const child: m_member_area->children())
+	{
+		auto* const link = dynamic_cast<Wt::WAnchor*>(child);
+		if(link == nullptr || link->link().type() != Wt::LinkType::InternalPath)
+		{
+			continue;
+		}
+		const auto& target = link->link().internalPath().toUTF8();
+		if(path == target)
+		{
+			link->setAttributeValue("aria-current", "page");
+		}
+		else if(path.starts_with(target + "/"))
+		{
+			link->setAttributeValue("aria-current", "true");
+		}
+		else
+		{
+			// "false", not "": see set_active.
+			link->setAttributeValue("aria-current", "false");
 		}
 	}
 }

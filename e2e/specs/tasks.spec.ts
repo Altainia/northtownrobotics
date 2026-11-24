@@ -276,6 +276,11 @@ test.describe('the board, signed in as a coach', () => {
       ],
       '#tasks-settings-add-type',
     );
+    // Wait for the add's OWN announcement before navigating: createTask's
+    // first step is a hard navigation, which cancels a click Wt's client has
+    // not sent yet. See docs/known-issues.md, "A click followed immediately
+    // by a hard navigation is a race".
+    await expect(page.locator('[role="status"]')).toContainText('Type added.');
 
     async function createTask(title: string): Promise<string> {
       await gotoSettled(page, '/tasks');
@@ -335,6 +340,10 @@ test.describe('the board, signed in as a coach', () => {
       const card = page.locator('.board-card', { hasText: title });
       await clickSettled(page, card.locator('.card-move'));
       await clickSettled(page, card.locator('.card-move-choice', { hasText: destinationLabel }));
+      // Every caller follows a move with a hard navigation; wait for the
+      // move's own announcement (board_view.cpp's perform_move) first — same
+      // race as the add-type step above.
+      await expect(page.locator('[role="status"]')).toContainText(`${title} moved to ${destinationLabel}.`);
     }
 
     // A card the keyboard tests further down are free to move without ever
@@ -1272,17 +1281,48 @@ test.describe('a student', () => {
     await expect(toggle).toBeFocused();
   });
 
+  test('the notification panel closes when you click elsewhere, and focus stays where you clicked', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks');
+
+    const toggle = page.locator('#notification-toggle');
+    const panel = page.locator('#notification-panel');
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toBeVisible();
+
+    // A click inside the panel's own badge does not count as outside.
+    await panel.click({ position: { x: 2, y: 2 } });
+    await expect(panel).toBeVisible();
+
+    await page.getByRole('main').getByRole('heading').first().click();
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).not.toBeFocused();
+
+    // Close by the bell, then click elsewhere: nothing reopens or breaks,
+    // and the listener has been removed.
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await toggle.click();
+    await expect(panel).toBeHidden();
+    await page.getByRole('main').getByRole('heading').first().click();
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('the badge announces its count as text, not a bare numeral', async ({ page }) => {
     await gotoSettled(page, '/tasks');
 
-    // The toggle's own VISIBLE text is accessible_name()'s output
-    // (notification_badge.cpp sets it with setText, not a separate
-    // aria-label) — so what a sighted user reads and what a screen reader
-    // announces are the same string, and both are a sentence, never a bare
-    // numeral standing alone.
-    const text = ((await page.locator('#notification-toggle').textContent()) ?? '').trim();
-    expect(text).toMatch(/^Notifications, \d+ unread$/);
-    expect(text).not.toMatch(/^\d+$/);
+    // The toggle is a bell icon: the visible numeral beside it is
+    // aria-hidden, and its accessible name is accessible_name()'s sentence,
+    // carried by a visually-hidden span (no aria-label override). So the
+    // NAME is what is asserted — a sentence, never a bare numeral.
+    const toggle = page.locator('#notification-toggle');
+    await expect(toggle).toHaveAccessibleName(/^Notifications, \d+ unread$/);
+    await expect(toggle).not.toHaveAccessibleName(/^\d+$/);
   });
 
   // Last in this describe, deliberately: it clears the student's only
@@ -1309,7 +1349,7 @@ test.describe('a student', () => {
     // The badge agrees — same underlying count, read fresh rather than
     // cached, exactly as notification_badge.cpp's own comments insist on.
     await gotoSettled(page, '/tasks');
-    await expect(page.locator('#notification-toggle')).toHaveText('Notifications, no unread notifications');
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('Notifications, no unread notifications');
 
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
@@ -1336,7 +1376,7 @@ test.describe('an account with no unread notifications', () => {
     // The exact zero-count sentence notification_badge.cpp's
     // accessible_name() produces — a real phrase, not "0" and not an absent
     // badge.
-    await expect(page.locator('#notification-toggle')).toHaveText('Notifications, no unread notifications');
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('Notifications, no unread notifications');
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
     await expect(page.locator('.notifications-view li')).toHaveCount(0);
 

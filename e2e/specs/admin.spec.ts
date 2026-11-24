@@ -1183,7 +1183,7 @@ test.describe('the editing cycle', () => {
     const anonymous = await browser.newContext();
     const visitor = await anonymous.newPage();
     await gotoSettled(visitor, '/frc');
-    await expect(visitor.getByText('Fixture Mentor')).toBeVisible();
+    await expect(visitor.getByRole('heading', { name: 'Fixture Mentor' })).toBeVisible();
 
     const { context: coach, page } = await coachBrowser(browser);
     await gotoSettled(page, '/admin/media/people');
@@ -1198,7 +1198,7 @@ test.describe('the editing cycle', () => {
     // already reloaded as part of this save. media::scan's survives-a-
     // restart half is covered at the unit level instead — see the plan.
     await gotoSettled(visitor, '/frc');
-    await expect(visitor.getByText('Fixture Mentor')).toHaveCount(0);
+    await expect(visitor.getByRole('heading', { name: 'Fixture Mentor' })).toHaveCount(0);
 
     await anonymous.close();
     await coach.close();

@@ -131,7 +131,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Six headers hold rules that used to exist in two to twelve places each. Every one of them
+Seven headers hold rules that used to exist in two to twelve places each. Every one of them
 was consolidated *because a copy had already drifted*, so adding a seventh copy of any of
 these is the specific mistake they exist to prevent.
 
@@ -154,6 +154,20 @@ though the action had worked and not worked. Twelve screens carried byte-identic
 `report()`/`announce()` methods and eleven were missing the clearing line. `admin_shell`
 exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_view` and
 `user_admin_widget` hold one directly.
+
+**`src/widgets/icons.hpp` — every icon, and every control that is only an icon.**
+`ui::icon` is the catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, pinned to
+`lucide-static@0.460.0` and copied verbatim); `icon_svg` is its markup, `add_icon` a decorative
+icon beside text, `add_icon_button` / `set_icon_button` an icon button (and its later icon,
+label or count swap), `add_icon_link` an icon link whose tooltip may differ from its name.
+**Icon-only controls are built only through these helpers** — a hand-rolled one is the copy that
+drifts. **XHTML, never UnsafeXHTML**: `tests/test_icons.cpp` renders every drawing through Wt's
+filter and checks each path, rect and circle attribute survives, which is what makes the safe
+format sufficient. **No `title` attribute**: it never shows on keyboard focus and cannot be
+dismissed, so the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS
+(`_icons.scss`) shows on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on
+Escape without moving focus. A label or count passed in is text and is HTML-encoded there; a
+`WPushButton` is not a container, so `set_plain_text` has nothing to attach to.
 
 **`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a
 temporary gets an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`,
