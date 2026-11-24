@@ -35,3 +35,12 @@ export async function scanPage(page: Page, what: string) {
 
   expect(results.violations).toEqual([]);
 }
+
+// The page under scan is really in `scheme`. Both sweeps run every scan twice,
+// once per colour scheme, and a dark run over a page that never left the light
+// palette — a missing dark block, a context that dropped the emulation — would
+// otherwise report exactly the same green as a dark page that passed.
+export async function expectScheme(page: Page, scheme: 'light' | 'dark') {
+  const actual = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  expect(actual, `this scan is meant to be of the ${scheme} palette`).toBe(scheme);
+}

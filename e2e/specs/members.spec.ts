@@ -428,6 +428,37 @@ test.describe('member accounts', () => {
       `QR round-trip failed. Expected ${JSON.stringify(claimUrl)}; jsQR returned ` +
         (decoded === null ? 'no code found' : JSON.stringify(decoded)),
     ).toBe(claimUrl);
+
+    // ...and the same code under a dark scheme. The QR is literal black on
+    // white in BOTH themes (src/qr/svg.cpp's fill attributes, and nothing in
+    // the stylesheet may override them): a dark palette inherited onto it
+    // would invert the code, and many scanners reject an inverted code.
+    //
+    // In this test rather than one of its own because e2e-admin is near the
+    // per-username sign-in limiter's cap of ten for this file, and a test of
+    // its own would need one more sign-in. The switch is the device scheme
+    // changing with the page open, which Auto follows without a reload
+    // (theme-auto.spec.ts), so the minted link is still on screen.
+    //
+    // Checked by what the browser computes for every rect — the attributes
+    // alone would still read #000/#fff under a CSS fill rule that repaints
+    // them — and then by decoding what is actually painted.
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
+      .toBe('dark');
+    const fills = await qr.evaluate((svg) => {
+      const rects = Array.from(svg.querySelectorAll('rect'));
+      return {
+        ground: getComputedStyle(rects[0]).fill,
+        modules: [...new Set(rects.slice(1).map((r) => getComputedStyle(r).fill))],
+        count: rects.length,
+      };
+    });
+    expect(fills.count, JSON.stringify(fills)).toBeGreaterThan(1);
+    expect(fills.ground, JSON.stringify(fills)).toBe('rgb(255, 255, 255)');
+    expect(fills.modules, JSON.stringify(fills)).toEqual(['rgb(0, 0, 0)']);
+    expect(decodeQrPng(await qr.screenshot()), 'the QR does not decode under dark').toBe(claimUrl);
   });
 
   test('the session survives a reload and ends at sign-out', async ({ page }) => {

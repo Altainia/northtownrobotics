@@ -29,6 +29,71 @@ $warning-ink:  #8a5300; // amber-toned warning text/border — reinforcement onl
                          // already say "Draft"/"cannot be restored" in words
 $warning-tint: #fbe8c8; // pale amber warning surface (the draft banner)
 
+// ── Dark palette ──────────────────────────────────────────────────────────
+// The same jobs on a dark ground. Every value below is measured, and the
+// ratios are re-measured from the compiled CSS by tests/js/test_contrast.mjs;
+// the "worst case" column is the lightest dark background the colour is
+// actually drawn on, which the declared pair alone does not cover.
+//
+//   role            light      dark       dark pair                    ratio
+//   page-bg         #ffffff    #17161c    —  (not black: a cool near-black)
+//   surface         #f7f7f7    #211f28    —  lifted from the page, 1.11:1
+//   raised          #ffffff    #2a2832    —  lifted again: dark elevation is tone
+//   text            #161616    #ecebf0    on page-bg   (dark-body)      15.16:1
+//                                         on raised    (worst case)     12.23:1
+//   surface-text    #161616    #ecebf0    on surface   (dark-body-surface) 13.71:1
+//   text-muted      #5e5e5e    #aeacb8    on page-bg   (dark-muted)      8.04:1
+//                                         on raised    (worst case)      6.49:1
+//   link            #8565c4    #b8a3e8    on page-bg   (dark-link)       8.08:1
+//                                         on pale      (worst case)      6.36:1
+//   link-surface    ≈#8160c2   #b8a3e8    on surface   (dark-link-surface) 7.31:1
+//   brand           #957acc    #957acc    as large text on page-bg
+//                                                      (dark-large-purple) 5.08:1
+//   on-purple       #161616    #161616    on brand     (dark-on-purple)  5.11:1
+//   pale/member-bg  #ded7f0    #2e2742    member-text on it
+//                                                      (dark-member-area) 11.63:1
+//   member-text     #161616    #ece6fa
+//   footer-bg       #161616    #231e30    footer-text on it (dark-footer) 11.60:1
+//   footer-text     #ded7f0    #ded7f0
+//   footer-edge     transparent #4a4160   the footer's top rule: 1.11:1 by tone
+//                                         alone was not separation enough
+//   warning-ink     #8a5300    #d99a3a    on page-bg                       7.39:1
+//   warning-tint    #fbe8c8    #3a2b12
+//   warning-text    #8a5300    #f0c27c    on warning-tint (dark-warning)   8.29:1
+//   border          #161616    #8e8a9b    on page-bg   (dark-ui-border)   5.36:1
+//                                         on raised    (worst case)      4.32:1
+//   divider         #ded7f0    #3b3846    decorative hairlines only
+//   focus           #161616    #cbb9f5    on page-bg   (dark-focus)      10.10:1
+//                                         on surface   (dark-focus-surface) 9.14:1
+//   shadow          rgba(0,0,0,.2) transparent — a shadow on a dark page is
+//                                         invisible; the raised tone and the
+//                                         2px border every popover already has
+//                                         carry the elevation instead
+//   grid-line       rgba(0,0,0,.08) rgba(255,255,255,.08)
+//
+// The brand fill stays #957acc in both, so the header is the same purple: it
+// is the one colour visitors recognise the team by, and ink on it is 5.11:1
+// either way. Purple TEXT is where the two palettes mirror each other: on white
+// it must be the darker $brand-ink, on the dark ground the lighter #b8a3e8.
+
+$dark-page:         #17161c;
+$dark-surface:      #211f28;
+$dark-raised:       #2a2832;
+$dark-text:         #ecebf0;
+$dark-muted:        #aeacb8;
+$dark-link:         #b8a3e8;
+$dark-border:       #8e8a9b;
+$dark-divider:      #3b3846;
+$dark-pale:         #2e2742; // the member band and pale fills
+$dark-pale-text:    #ece6fa;
+$dark-footer:       #231e30;
+$dark-footer-text:  $purple-pale;
+$dark-footer-edge:  #4a4160;
+$dark-warning-ink:  #d99a3a;
+$dark-warning-tint: #3a2b12;
+$dark-warning-text: #f0c27c;
+$dark-focus:        #cbb9f5;
+
 // ── Type ──────────────────────────────────────────────────────────────────
 $font-heading: 'Titillium Web', system-ui, sans-serif;
 $font-body:    'Open Sans', system-ui, sans-serif;
@@ -65,6 +130,27 @@ $pair-large-purple: contrast.ensure-contrast($size-large, false, $brand-purple, 
 $pair-footer:       contrast.ensure-contrast($size-body, false, $purple-pale, $ink);
 $pair-member-area:  contrast.ensure-contrast($size-body, false, $ink, $purple-pale);
 $pair-warning:      contrast.ensure-contrast($size-body, false, $warning-ink, $warning-tint);
+// Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
+// selects the 3:1 target in ensure-contrast. The gate knows them by the words
+// "focus" and "ui" in their names.
+$pair-focus:         contrast.ensure-contrast($size-large, false, $ink, $white);
+$pair-focus-surface: contrast.ensure-contrast($size-large, false, $ink, $surface);
+$pair-ui-border:     contrast.ensure-contrast($size-large, false, $ink, $white);
+
+// The dark twins, one per light pair, the same job on the dark ground.
+$pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
+$pair-dark-body-surface:  contrast.ensure-contrast($size-body, false, $dark-text, $dark-surface);
+$pair-dark-muted:         contrast.ensure-contrast($size-body, false, $dark-muted, $dark-page);
+$pair-dark-link:          contrast.ensure-contrast($size-body, false, $dark-link, $dark-page);
+$pair-dark-link-surface:  contrast.ensure-contrast($size-body, false, $dark-link, $dark-surface);
+$pair-dark-on-purple:     contrast.ensure-contrast($size-body, false, $ink, $brand-purple);
+$pair-dark-large-purple:  contrast.ensure-contrast($size-large, false, $brand-purple, $dark-page);
+$pair-dark-footer:        contrast.ensure-contrast($size-body, false, $dark-footer-text, $dark-footer);
+$pair-dark-member-area:   contrast.ensure-contrast($size-body, false, $dark-pale-text, $dark-pale);
+$pair-dark-warning:       contrast.ensure-contrast($size-body, false, $dark-warning-text, $dark-warning-tint);
+$pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
+$pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
+$pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
 
 $text-body:         list.nth($pair-body, 1);
 $bg-body:           list.nth($pair-body, 2);
@@ -79,6 +165,8 @@ $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
+$color-focus:       list.nth($pair-focus, 1);
+$color-ui-border:   list.nth($pair-ui-border, 1);
 
 // ── Roles ─────────────────────────────────────────────────────────────────
 // Components never name a palette colour: they ask for a role, and a role is
@@ -94,7 +182,7 @@ $roles-light: (
   'surface':      $surface,            // cards, panels, sub-navs
   'surface-text': $text-body-surface,  // text on surface
   'raised':       $white,              // fields, menus, popovers, skip link
-  'border':       $ink,                // strong borders and rules
+  'border':       $color-ui-border,    // strong borders, rules, form controls
   'divider':      $purple-pale,        // hairlines and quiet borders
   'brand':        $brand-purple,       // brand fill, accent borders
   'on-purple':    $text-on-purple,     // text on purple
@@ -103,13 +191,67 @@ $roles-light: (
   'member-text':  $text-member-area,   // text on member-bg and pale
   'footer-bg':    $ink,                // footer and tooltip background
   'footer-text':  $text-footer,        // text on footer-bg
+  'footer-edge':  transparent,         // the footer's top rule (dark only)
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
   'warning-text': $text-warning,       // text on warning-tint
-  'focus':        $ink,                // focus ring
+  'focus':        $color-focus,        // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
 );
+
+// The same keys, every one: a key missing here must fail the build (below),
+// never quietly fall back to its light value, which would put a light colour
+// on a dark page with no gate watching. Each value comes out of a dark pair
+// where one exists, exactly as the light ones do.
+$roles-dark: (
+  'page-bg':      list.nth($pair-dark-body, 2),
+  'text':         list.nth($pair-dark-body, 1),
+  'text-muted':   list.nth($pair-dark-muted, 1),
+  'link':         list.nth($pair-dark-link, 1),
+  'link-surface': list.nth($pair-dark-link-surface, 1),
+  'surface':      list.nth($pair-dark-body-surface, 2),
+  'surface-text': list.nth($pair-dark-body-surface, 1),
+  'raised':       $dark-raised,
+  'border':       list.nth($pair-dark-ui-border, 1),
+  'divider':      $dark-divider,
+  'brand':        list.nth($pair-dark-on-purple, 2),
+  'on-purple':    list.nth($pair-dark-on-purple, 1),
+  'pale':         list.nth($pair-dark-member-area, 2),
+  'member-bg':    list.nth($pair-dark-member-area, 2),
+  'member-text':  list.nth($pair-dark-member-area, 1),
+  'footer-bg':    list.nth($pair-dark-footer, 2),
+  'footer-text':  list.nth($pair-dark-footer, 1),
+  'footer-edge':  $dark-footer-edge,
+  'warning-ink':  $dark-warning-ink,
+  'warning-tint': list.nth($pair-dark-warning, 2),
+  'warning-text': list.nth($pair-dark-warning, 1),
+  'focus':        list.nth($pair-dark-focus, 1),
+  'shadow':       transparent,
+  'grid-line':    rgba(255, 255, 255, 0.08),
+);
+
+// Key parity, both directions.
+@each $name in map.keys($roles-light) {
+  @if not map.has-key($roles-dark, $name) {
+    @error "roles: '#{$name}' is in $roles-light but not $roles-dark";
+  }
+}
+@each $name in map.keys($roles-dark) {
+  @if not map.has-key($roles-light, $name) {
+    @error "roles: '#{$name}' is in $roles-dark but not $roles-light";
+  }
+}
+
+// member-text is drawn on `pale` as well as on `member-bg` (.form-success),
+// and only the member-area pair is gated. While the two fills are one colour
+// that pair covers both; the moment they differ, this stops the build rather
+// than letting text onto an ungated background.
+@each $palette, $roles in ('light': $roles-light, 'dark': $roles-dark) {
+  @if map.get($roles, 'pale') != map.get($roles, 'member-bg') {
+    @error "roles (#{$palette}): 'pale' and 'member-bg' differ, so member-text on pale is no longer gated by the member-area pair";
+  }
+}
 
 @function role($name) {
   @if not map.has-key($roles-light, $name) {
@@ -124,28 +266,44 @@ $roles-light: (
   }
 }
 
-// Machine-readable record of every declared pair. The naming convention is
-// load-bearing: tests/js/test_contrast.mjs requires 3:1 for names containing
-// "large" and 4.5:1 for all others.
+// Machine-readable record of every declared pair, in both palettes, always
+// on :root: these are records for tests/js/test_contrast.mjs and the e2e
+// specs, not colours anything paints with, so they never swap with the scheme.
+// The naming convention is load-bearing: the gate requires 3:1 for names
+// containing the word "large", "ui" or "focus" and 4.5:1 for all others, and
+// every light name must have a "dark-" twin.
+$contrast-pairs: (
+  'body':              $pair-body,
+  'body-surface':      $pair-body-surface,
+  'muted':             $pair-muted,
+  'link':              $pair-link,
+  'link-surface':      $pair-link-surface,
+  'on-purple':         $pair-on-purple,
+  'large-purple':      $pair-large-purple,
+  'footer':            $pair-footer,
+  'member-area':       $pair-member-area,
+  'warning':           $pair-warning,
+  'focus':             $pair-focus,
+  'focus-surface':     $pair-focus-surface,
+  'ui-border':         $pair-ui-border,
+  'dark-body':         $pair-dark-body,
+  'dark-body-surface': $pair-dark-body-surface,
+  'dark-muted':        $pair-dark-muted,
+  'dark-link':         $pair-dark-link,
+  'dark-link-surface': $pair-dark-link-surface,
+  'dark-on-purple':    $pair-dark-on-purple,
+  'dark-large-purple': $pair-dark-large-purple,
+  'dark-footer':       $pair-dark-footer,
+  'dark-member-area':  $pair-dark-member-area,
+  'dark-warning':      $pair-dark-warning,
+  'dark-focus':        $pair-dark-focus,
+  'dark-focus-surface': $pair-dark-focus-surface,
+  'dark-ui-border':    $pair-dark-ui-border,
+);
+
 @mixin emit-contrast-pairs {
-  --pair-body-fg:         #{list.nth($pair-body, 1)};
-  --pair-body-bg:         #{list.nth($pair-body, 2)};
-  --pair-body-surface-fg: #{list.nth($pair-body-surface, 1)};
-  --pair-body-surface-bg: #{list.nth($pair-body-surface, 2)};
-  --pair-muted-fg:        #{list.nth($pair-muted, 1)};
-  --pair-muted-bg:        #{list.nth($pair-muted, 2)};
-  --pair-link-fg:         #{list.nth($pair-link, 1)};
-  --pair-link-bg:         #{list.nth($pair-link, 2)};
-  --pair-link-surface-fg: #{list.nth($pair-link-surface, 1)};
-  --pair-link-surface-bg: #{list.nth($pair-link-surface, 2)};
-  --pair-on-purple-fg:    #{list.nth($pair-on-purple, 1)};
-  --pair-on-purple-bg:    #{list.nth($pair-on-purple, 2)};
-  --pair-large-purple-fg: #{list.nth($pair-large-purple, 1)};
-  --pair-large-purple-bg: #{list.nth($pair-large-purple, 2)};
-  --pair-footer-fg:       #{list.nth($pair-footer, 1)};
-  --pair-footer-bg:       #{list.nth($pair-footer, 2)};
-  --pair-member-area-fg:  #{list.nth($pair-member-area, 1)};
-  --pair-member-area-bg:  #{list.nth($pair-member-area, 2)};
-  --pair-warning-fg:      #{list.nth($pair-warning, 1)};
-  --pair-warning-bg:      #{list.nth($pair-warning, 2)};
+  @each $name, $pair in $contrast-pairs {
+    --pair-#{$name}-fg: #{list.nth($pair, 1)};
+    --pair-#{$name}-bg: #{list.nth($pair, 2)};
+  }
 }

@@ -9,8 +9,24 @@
 @use 'tasks';
 @use 'icons';
 
+// Light on :root. Dark for a dark device unless the visitor chose Light, and
+// dark again for an explicit Dark whatever the device says. Auto is the
+// absence of data-theme. color-scheme follows each, so native controls and
+// scrollbars match the palette around them.
 :root {
   color-scheme: light;
   @include v.emit-roles(v.$roles-light);
   @include v.emit-contrast-pairs;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    @include v.emit-roles(v.$roles-dark);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  @include v.emit-roles(v.$roles-dark);
 }

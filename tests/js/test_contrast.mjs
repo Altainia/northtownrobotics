@@ -10,7 +10,12 @@ const cssPath = resolve(here, '../../resources/css/northtown.css');
 // that vanished from the CSS would simply not be checked, and the gate would
 // report success over a shrinking set — the exact failure this file exists to
 // prevent.
-const EXPECTED_PAIRS = [
+//
+// Both palettes: every light pair has a `dark-` twin, emitted as
+// --pair-dark-<name>-fg/bg. Listing the dark set as a derivation of the light
+// one is deliberate — a pair added to light without its dark twin fails here,
+// because the twin is then expected and absent.
+const LIGHT_PAIRS = [
   'body',
   'body-surface',
   'muted',
@@ -21,7 +26,22 @@ const EXPECTED_PAIRS = [
   'footer',
   'member-area',
   'warning',
+  // The focus ring against what it is drawn on: the page, and a surface.
+  'focus',
+  'focus-surface',
+  // A form control's border against the page (WCAG 1.4.11, non-text).
+  'ui-border',
 ];
+const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
+
+// 3:1 for large text, UI components and focus indicators; 4.5:1 for all else.
+// Matched by whole hyphen-separated word, not substring, so a future name that
+// merely contains the letters (a "guide" pair, say) does not quietly get the
+// weaker threshold.
+const RELAXED_WORDS = ['large', 'ui', 'focus'];
+function requiredRatio(name) {
+  return name.split('-').some((word) => RELAXED_WORDS.includes(word)) ? 3 : 4.5;
+}
 
 // Sass emits an untouched colour as hex, but any colour ensure-contrast had to
 // adjust comes out as rgb() with fractional channels. Those adjusted colours are
@@ -101,9 +121,7 @@ for (const [name, pair] of declarations) {
   assert.ok(pair.fg, `pair '${name}' is missing --pair-${name}-fg`);
   assert.ok(pair.bg, `pair '${name}' is missing --pair-${name}-bg`);
 
-  // Names containing "large" are large text or UI components (3:1);
-  // everything else is body text (4.5:1).
-  const required = name.includes('large') ? 3 : 4.5;
+  const required = requiredRatio(name);
   const actual = ratio(pair.fg, pair.bg);
 
   assert.ok(

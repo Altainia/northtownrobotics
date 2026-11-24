@@ -102,10 +102,15 @@
   outline: none;
 }
 
+// The footer is set apart from the page by its fill in light (ink under
+// white). On dark the two fills are both near-black, so footer-edge draws a
+// rule along its top as well; it is transparent in light. Inset, so it costs
+// no layout and the light footer is unchanged to the pixel.
 .site-footer {
   padding: v.$space-lg;
   background: v.role(footer-bg);
   color: v.role(footer-text);
+  box-shadow: inset 0 1px 0 v.role(footer-edge);
 }
 
 // The nav is only collapsible once JavaScript marks it so; without JS the

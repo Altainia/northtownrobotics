@@ -9,7 +9,7 @@ import {
   a11yCoachStateFile,
   mediaDir,
 } from '../playwright.config';
-import { scanPage } from '../axe-scan';
+import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
 
@@ -72,12 +72,21 @@ const ADMIN_COMMENT = 'Looks right to me.';
 // is signed in, so it is unreachable from any of the sessions below.
 type Session = 'signed out' | 'coach';
 
+// Every scan in this file runs in both colour schemes.
+type Scheme = 'light' | 'dark';
+
 interface PageState {
   /** Appears in the test name and in a failing scan's console line. */
   name: string;
   session: Session;
-  /** Put the page into the state. Must leave the state's controls on screen. */
-  reach: (page: Page) => Promise<void>;
+  /**
+   * Put the page into the state. Must leave the state's controls on screen.
+   * `scheme` is which colour-scheme run this is: every state is reached once
+   * per scheme, in one worker, against one server, so anything reach()
+   * CREATES must be named per scheme or the second run finds the first run's
+   * rows under the same name.
+   */
+  reach: (page: Page, scheme: Scheme) => Promise<void>;
   /**
    * Selectors that must be VISIBLE before scanning. Attribute selectors are
    * welcome and encouraged — `svg[role="img"]`, `[aria-describedby="..."]`,
@@ -441,9 +450,9 @@ const states: PageState[] = [
     // icon must not be announced a second time.
     name: 'the task board with a blocked card',
     session: 'coach',
-    reach: async (page) => {
-      const blockedPath = await createTask(page, 'A11y-states blocked-badge card');
-      await createTask(page, 'A11y-states blocked-badge blocker');
+    reach: async (page, scheme) => {
+      const blockedPath = await createTask(page, `A11y-states blocked-badge card, ${scheme}`);
+      await createTask(page, `A11y-states blocked-badge blocker, ${scheme}`);
 
       // A fresh load, not the internal path the creation click just left
       // us on — matching the task-editor state's own discipline above,
@@ -454,7 +463,7 @@ const states: PageState[] = [
       await gotoSettled(page, blockedPath);
       await submitForm(
         page,
-        [['#blocker-add', { option: 'A11y-states blocked-badge blocker' }]],
+        [['#blocker-add', { option: `A11y-states blocked-badge blocker, ${scheme}` }]],
         '#blocker-add-submit',
       );
       // A genuine ROW, not the fieldset's own text — see
@@ -469,12 +478,12 @@ const states: PageState[] = [
       // Polling for the row gives that queued request time to flush instead
       // of racing past it into the /tasks reload below.
       await expect(
-        page.locator('.task-editor-blocker', { hasText: 'A11y-states blocked-badge blocker' }),
+        page.locator('.task-editor-blocker', { hasText: `A11y-states blocked-badge blocker, ${scheme}` }),
       ).toBeVisible();
 
       await gotoSettled(page, '/tasks');
       await expect(
-        page.locator('.board-card', { hasText: 'A11y-states blocked-badge card' }),
+        page.locator('.board-card', { hasText: `A11y-states blocked-badge card, ${scheme}` }),
       ).toHaveClass(/is-blocked/);
     },
     present: [
@@ -493,9 +502,9 @@ const states: PageState[] = [
     // blocked-badge state above gives.
     name: 'the task editor with a populated Blocked-by fieldset',
     session: 'coach',
-    reach: async (page) => {
-      const blockedPath = await createTask(page, 'A11y-states blockers-fieldset card');
-      await createTask(page, 'A11y-states blockers-fieldset blocker');
+    reach: async (page, scheme) => {
+      const blockedPath = await createTask(page, `A11y-states blockers-fieldset card, ${scheme}`);
+      await createTask(page, `A11y-states blockers-fieldset blocker, ${scheme}`);
 
       // A DIRECT load, for the reason the task-editor state's own comment
       // gives: reaching this editor by an internal-path click reports a
@@ -504,7 +513,7 @@ const states: PageState[] = [
       await gotoSettled(page, blockedPath);
       await submitForm(
         page,
-        [['#blocker-add', { option: 'A11y-states blockers-fieldset blocker' }]],
+        [['#blocker-add', { option: `A11y-states blockers-fieldset blocker, ${scheme}` }]],
         '#blocker-add-submit',
       );
       await expect(page.locator('.task-editor-blocker').first()).toBeVisible();
@@ -535,27 +544,27 @@ const states: PageState[] = [
     // depends on "second".
     name: 'the Blocked-by fieldset showing a cycle refusal',
     session: 'coach',
-    reach: async (page) => {
-      const firstPath = await createTask(page, 'A11y-states cycle first');
-      const secondPath = await createTask(page, 'A11y-states cycle second');
+    reach: async (page, scheme) => {
+      const firstPath = await createTask(page, `A11y-states cycle first, ${scheme}`);
+      const secondPath = await createTask(page, `A11y-states cycle second, ${scheme}`);
 
       await gotoSettled(page, firstPath);
       await submitForm(
         page,
-        [['#blocker-add', { option: 'A11y-states cycle second' }]],
+        [['#blocker-add', { option: `A11y-states cycle second, ${scheme}` }]],
         '#blocker-add-submit',
       );
       // The row, not the fieldset's own text — see the blocked-badge
       // state's own comment above for why.
       await expect(
-        page.locator('.task-editor-blocker', { hasText: 'A11y-states cycle second' }),
+        page.locator('.task-editor-blocker', { hasText: `A11y-states cycle second, ${scheme}` }),
       ).toBeVisible();
 
       // Now the other way round, which must be refused.
       await gotoSettled(page, secondPath);
       await submitForm(
         page,
-        [['#blocker-add', { option: 'A11y-states cycle first' }]],
+        [['#blocker-add', { option: `A11y-states cycle first, ${scheme}` }]],
         '#blocker-add-submit',
       );
       // The alert summary, not the polite live region a cycle refusal
@@ -748,25 +757,35 @@ test.describe('accessibility, by page state', () => {
   // a green one.
   test.describe.configure({ retries: 0 });
 
-  for (const state of states) {
-    test(`${state.name} has no accessibility violations`, async ({ browser }) => {
-      const { context, page } = await openFor(browser, state.session);
+  // Both colour schemes, as in a11y.spec.ts. test.use() alone would not reach these
+  // pages: openFor() builds its own context, and a context built by hand takes
+  // none of the file's `use` options. So the scheme is passed to it, and
+  // runState() checks it actually took before scanning.
+  for (const scheme of ['light', 'dark'] as const satisfies readonly Scheme[]) {
+    test.describe(`in the ${scheme} scheme`, () => {
+      test.use({ colorScheme: scheme });
 
-      try {
-        await runState(state, page);
-      } finally {
-        // Server-side fixtures come back out even when the scan failed: this
-        // suite shares one server across parallel workers, and a state left
-        // planted changes what every OTHER spec sees on that screen.
-        state.cleanup?.();
-        await context.close();
+      for (const state of states) {
+        test(`${state.name} has no accessibility violations (${scheme})`, async ({ browser }) => {
+          const { context, page } = await openFor(browser, state.session, scheme);
+
+          try {
+            await runState(state, page, scheme);
+          } finally {
+            // Server-side fixtures come back out even when the scan failed: this
+            // suite shares one server across parallel workers, and a state left
+            // planted changes what every OTHER spec sees on that screen.
+            state.cleanup?.();
+            await context.close();
+          }
+        });
       }
     });
   }
 });
 
-async function runState(state: PageState, page: Page) {
-  await state.reach(page);
+async function runState(state: PageState, page: Page, scheme: Scheme) {
+  await state.reach(page, scheme);
 
   // toBeVisible(), NOT .not.toHaveCount(0) — and the difference is the
   // whole point of this loop rather than a nicety. The notification
@@ -787,10 +806,11 @@ async function runState(state: PageState, page: Page) {
     ).toBeVisible();
   }
 
-  await scanPage(page, state.name);
+  await expectScheme(page, scheme);
+  await scanPage(page, `${state.name} (${scheme})`);
 }
 
-async function openFor(browser: Browser, session: Session) {
+async function openFor(browser: Browser, session: Session, scheme: Scheme = 'light') {
   // The state file is written by the fixture test above, at the END of its
   // work. When that test fails, all six coach states fail here instead — and
   // they used to fail with an ENOENT raised from inside browser.newContext(),
@@ -809,9 +829,10 @@ async function openFor(browser: Browser, session: Session) {
     );
   }
 
-  const context = await browser.newContext(
-    session === 'coach' ? { storageState: a11yCoachStateFile } : {},
-  );
+  const context = await browser.newContext({
+    colorScheme: scheme,
+    ...(session === 'coach' ? { storageState: a11yCoachStateFile } : {}),
+  });
   return { context, page: await context.newPage() };
 }
 
