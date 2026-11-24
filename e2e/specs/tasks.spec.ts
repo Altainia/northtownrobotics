@@ -276,6 +276,11 @@ test.describe('the board, signed in as a coach', () => {
       ],
       '#tasks-settings-add-type',
     );
+    // Wait for the add's OWN announcement before navigating: createTask's
+    // first step is a hard navigation, which cancels a click Wt's client has
+    // not sent yet. See docs/known-issues.md, "A click followed immediately
+    // by a hard navigation is a race".
+    await expect(page.locator('[role="status"]')).toContainText('Type added.');
 
     async function createTask(title: string): Promise<string> {
       await gotoSettled(page, '/tasks');
@@ -335,6 +340,10 @@ test.describe('the board, signed in as a coach', () => {
       const card = page.locator('.board-card', { hasText: title });
       await clickSettled(page, card.locator('.card-move'));
       await clickSettled(page, card.locator('.card-move-choice', { hasText: destinationLabel }));
+      // Every caller follows a move with a hard navigation; wait for the
+      // move's own announcement (board_view.cpp's perform_move) first — same
+      // race as the add-type step above.
+      await expect(page.locator('[role="status"]')).toContainText(`${title} moved to ${destinationLabel}.`);
     }
 
     // A card the keyboard tests further down are free to move without ever
