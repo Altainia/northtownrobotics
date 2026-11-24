@@ -131,8 +131,8 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Seven headers hold rules that used to exist in two to twelve places each. Every one of them
-was consolidated *because a copy had already drifted*, so adding a seventh copy of any of
+Eight headers hold rules that used to exist in two to twelve places each. Every one of them
+was consolidated *because a copy had already drifted*, so adding another copy of any of
 these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
@@ -156,7 +156,7 @@ exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_
 `user_admin_widget` hold one directly.
 
 **`src/widgets/icons.hpp` — every icon, and every control that is only an icon.**
-`ui::icon` is the catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, pinned to
+`ui::icon` is the catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, pinned to
 `lucide-static@0.460.0` and copied verbatim); `icon_svg` is its markup, `add_icon` a decorative
 icon beside text, `add_icon_button` / `set_icon_button` an icon button (and its later icon,
 label or count swap), `add_icon_link` an icon link whose tooltip may differ from its name.
@@ -168,6 +168,21 @@ dismissed, so the name is a `.visually-hidden` span, the tooltip an `aria-hidden
 (`_icons.scss`) shows on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on
 Escape without moving focus. A label or count passed in is text and is HTML-encoded there; a
 `WPushButton` is not a container, so `set_plain_text` has nothing to attach to.
+
+**`src/links.hpp` and `src/widgets/external_links.hpp` — links to other sites.**
+`links::is_external(url, site_url)` is the one rule: `http`/`https` (any case) or `//host`, and a
+host other than `NORTHTOWN_SITE_URL`'s. `mailto:`, `tel:`, fragments, relative paths, the site's
+own host written absolutely, and anything malformed are not external. The host is the one a
+browser navigates to — after the last `@` of any userinfo, with extra slashes after the scheme
+repaired — so `https://northtownrobotics.com:pw@evil.org/` and `https:///evil.org` are
+external. Pure, no Wt. The rendering half: `ui::render_markdown(markdown, site_url)` is `content::markdown_to_html` plus marking, and
+`ui::mark_external(anchor, text, site_url)` does the same for a `WAnchor`. A marked link gets
+`target="_blank"`, `rel="noopener noreferrer"`, the `.external-link` class, and the
+`external-link` icon with a hidden " (opens in a new tab)" and the tooltip "Opens in a new tab",
+built by the icon helpers. **Render a link a visitor might follow off the site through one of
+these**, never a bare `markdown_to_html` or a hand-set `target`. Note that `WLink::operator==`
+ignores the target, so `setLink()` with the same URL and a new target does nothing;
+`mark_external` clears the link first for that reason.
 
 **`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a
 temporary gets an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`,

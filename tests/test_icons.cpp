@@ -40,7 +40,8 @@ namespace
 		return found;
 	}
 
-	constexpr ui::icon all_icons[] = {ui::icon::envelope, ui::icon::eye, ui::icon::eye_off, ui::icon::bell};
+	constexpr ui::icon all_icons[] = {ui::icon::envelope, ui::icon::eye, ui::icon::eye_off, ui::icon::bell,
+	                                   ui::icon::external_link};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")

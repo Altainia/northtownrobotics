@@ -4,6 +4,16 @@
 // JavaScript disabled. This script reveals the toggle and marks the nav
 // collapsible, which is what activates the CSS that hides it on small screens.
 (function () {
+  // Marks the document as one that runs scripts, synchronously from <head>, so
+  // it is in place before first paint. Wt's first response is plain HTML even
+  // for a scripted visitor (progressive bootstrap) and carries no marker of its
+  // own, so text that is true only WITHOUT JavaScript (the media screen's
+  // #upload-nojs) is hidden by `html[data-scripted]` in _forms.scss rather than
+  // flashing a false claim until Wt's upgrade lands. Other no-JS-only text can
+  // use the same hook. Trade-off, accepted as rare: a scripted browser whose Wt
+  // Ajax upgrade then fails sees neither the instructions nor the form.
+  document.documentElement.setAttribute('data-scripted', 'true');
+
   function init() {
     var toggle = document.querySelector('.nav-toggle');
     var nav = document.getElementById('site-nav');

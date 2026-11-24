@@ -1,4 +1,5 @@
-// Escape dismisses an icon control's tooltip without moving focus (WCAG 1.4.13).
+// Escape dismisses an icon control's or external link's tooltip without moving
+// focus (WCAG 1.4.13).
 //
 // The tooltip itself is CSS (resources/scss/_icons.scss): shown on :hover and
 // :focus-visible, so it works with JavaScript disabled. This adds the one thing
@@ -7,10 +8,11 @@
 // The next visit shows the tooltip again: the attribute is removed once the
 // control is neither focused nor hovered. No server round trip.
 //
-// Loaded by src/widgets/icons.hpp through WApplication::require(), which
-// loads a given URL once per session however many controls ask for it.
+// Loaded by src/widgets/icons.hpp (external_links.cpp included, through it)
+// via WApplication::require(), which loads a given URL once per session
+// however many controls ask for it.
 (function () {
-  var SELECTOR = '.icon-button, .icon-link';
+  var SELECTOR = '.icon-button, .icon-link, .external-link';
 
   // Every control whose tooltip is on screen right now. Asking the stylesheet
   // rather than guessing from focus matters: a mouse click focuses a button
@@ -38,6 +40,31 @@
     control.removeEventListener('blur', restore);
     control.removeEventListener('mouseleave', restore);
   }
+
+  // Keeps a shown tooltip inside the viewport. The stylesheet centres it on its
+  // control, which is right almost everywhere, but CSS cannot know where on the
+  // screen the control sits: a short link at the edge of a column with a 32px
+  // gutter (/sponsors at 769px) put half a centred tooltip off the screen. So
+  // once the tooltip is showing, measure it and nudge it back in by margin-left,
+  // which composes with the stylesheet's transform. Without JavaScript the CSS
+  // placement stands, and narrow screens anchor to the whole paragraph there.
+  var EDGE = 8;
+  function clamp(event) {
+    var control = event.target.closest && event.target.closest(SELECTOR);
+    if (!control) return;
+    var tip = control.querySelector('.icon-tooltip');
+    if (!tip) return;
+    tip.style.marginLeft = '';
+    if (getComputedStyle(tip).display === 'none') return;
+    var rect = tip.getBoundingClientRect();
+    var width = document.documentElement.clientWidth;
+    var shift = 0;
+    if (rect.left < EDGE) shift = EDGE - rect.left;
+    else if (rect.right > width - EDGE) shift = width - EDGE - rect.right;
+    if (shift) tip.style.marginLeft = shift + 'px';
+  }
+  document.addEventListener('mouseover', clamp);
+  document.addEventListener('focusin', clamp);
 
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;

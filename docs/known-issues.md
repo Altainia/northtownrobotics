@@ -603,6 +603,15 @@ rather than Wt's opaque request-too-large behaviour. "Applied to the stream, bef
 written" is not achievable through `WFileUpload` at all — both checks are necessarily
 after-the-fact.
 
+**No longer reachable on `/admin/media`: the no-JavaScript upload path described below.** Since the
+quick-fixes branch, `upload_slot` in `src/admin/media_editor.cpp` builds the upload form only
+for a scripted visitor, and a visitor without JavaScript sees the `#upload-nojs` instructions
+and no form at all, so the refusal and blank page below cannot be reached from that screen. The
+paragraph stays as the record of why the form was withdrawn rather than repaired. The accepted
+trade-off: the choice is made by `data-scripted` in `resources/js/nav.js`, so a scripted browser
+whose Wt upgrade never lands sees neither the instructions nor the form. That state is judged
+rarer and less harmful than offering a form that fails.
+
 **Uploading an image needs JavaScript — the one admin flow that does — but not because the
 collision check and metadata stripping are client-triggered. They aren't; both are plain
 server-side C++ inside `accept_upload`.** With JavaScript disabled, `WFileUpload`'s fallback
@@ -2920,10 +2929,13 @@ phone, scrolling the page with the panel open closes the panel. Not changed here
 listener would not fire for a scroll, but it is a behaviour change to the panel with its own
 tests to rework (`tasks.spec.ts`'s outside-click test), and reopening is one tap.
 
-**Signed in, `/members` scrolls horizontally at 320px.** `#task-pref-digest-at`, the task
-digest's time `<select>`, is about 367px wide on its own, wider than the viewport. Pre-existing,
-not introduced by this branch, and not fixed here; `members.spec.ts`'s 320px header test
-measures on `/` rather than `/members` for exactly this reason, so no test catches it.
+**Signed in, `/members` scrolls horizontally at 320px. FIXED.** Three things overflowed, not
+only `#task-pref-digest-at` (the task digest's time `<select>`, about 367px on its own): the
+three task-preference labels, which Wt renders with an inline `white-space:nowrap`
+(`setWordWrap(true)` in `members_section.cpp` removes it), and the email panel's "Save and send a
+confirmation link" button (`.button` now has `max-width:100%; white-space:normal`). The select
+also gets `max-width:100%`. `members.spec.ts` now measures `scrollWidth` and the select's box on
+signed-in `/members` itself.
 
 **Signed in, the header wraps to a second row at 1280px.** The public menu has eleven links,
 and the member area after it (Tasks, Admin, the bell) no longer fits beside them on one row.
@@ -2936,6 +2948,39 @@ Tab order.** `.site-nav`'s `order: 1` (`_layout.scss`, whose comment has the rea
 member area beside the Menu toggle; the DOM, and so Tab order, still runs toggle, menu links,
 member area. Moving the member area earlier in the DOM was set aside because it would also put
 it ahead of the public menu on wide screens.
+
+
+**At 48rem and below, the external-link tooltip is centred on the link's parent block, not on
+the link, and that relies on CSS `:has()`.** Above 48rem it is centred on the link itself, like
+every icon control's, and `resources/js/tooltip.js` nudges a shown tooltip back inside the
+viewport when its link sits near an edge (a short sponsor name at 769px, where the gutter is
+32px); without JavaScript that nudge is missing and such a tooltip can clip. Centred on the
+parent at desktop widths, the "Learn More" tooltip on `/`
+landed about 260px from its link, the width of half a paragraph. Below the breakpoint the parent
+anchor stays, because a tooltip centred on an inline link that wrapped to a line start ran off a
+320px screen. `_icons.scss` makes `:is(p, li, td, ...):has(> .external-link)` the positioned
+ancestor there. The rule is scoped to block containers: an inline parent (Markdown
+`**[x](https://x.org)**` makes `<strong>` the direct parent) would otherwise become the
+containing block and bring the overflow back, and an unscoped rule could override a parent that
+is deliberately absolute, fixed or sticky. `:has()` is in every current browser (since 2023);
+without it the narrow tooltip falls back to the nearest positioned ancestor and can overflow.
+`e2e/specs/links.spec.ts` measures it at 320px on `/resources`, `/sponsors` and two robot pages,
+and with the link wrapped in `<strong>`; and at 769, 1024 and 1280px on those plus `/`, that each
+tooltip sits just under and overlapping its own link; and that a sponsor link is no wider than
+its name (it is a block, and filled its card until `.sponsor-name` got `width: fit-content`).
+
+**WFileUpload's hidden upload iframe is taken out of flow on `/admin/media`.** Under Ajax, Wt
+renders the control as `<form><span><iframe></span><input></form>`, and the iframe's inline
+`<span>` opened a blank line between "Image file" and its box (33px, against 4px for every other
+field). `_forms.scss` makes that span `position: absolute` (again via `:has()`); the iframe still
+exists and still receives the upload. If a Wt upgrade changes that markup, `admin.spec.ts`'s
+label-gap test, which compares the gap with the "Key" field's, is what notices.
+
+**The quick-fixes no-JavaScript `/admin/media` state is checked for visibility only, not
+axe-scanned.** The design asked for `a11y-states.spec.ts` entries for both states. The scripted
+state is covered by the axe scan of `/admin/media` in `admin.spec.ts`; the no-JavaScript state
+is asserted visible (`#upload-nojs`) in `admin.spec.ts`'s no-JavaScript test and has no axe
+sweep of its own.
 
 ## Note for the `altinf` project
 

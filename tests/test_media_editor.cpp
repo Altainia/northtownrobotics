@@ -74,6 +74,40 @@ TEST_CASE("the media editor lists what the manifest holds", "[media_editor]")
 	CHECK(html.find("The team logo") != std::string::npos);
 }
 
+TEST_CASE("with JavaScript the media screen has the upload form and not the no-JavaScript notice",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-upload-ajax"};
+	auto           ctx    = fixture.context();
+	auto           widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-key") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-file") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-nojs") == nullptr);
+}
+
+TEST_CASE("without JavaScript the media screen has the notice and no upload control that cannot work",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+
+	editor_fixture fixture{"media-upload-noajax"};
+	auto           ctx    = fixture.context();
+	auto           widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-nojs") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-key") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-file") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "upload-submit") == nullptr);
+}
+
 TEST_CASE("saving an asset's alt text writes the manifest and rescans it", "[media_editor]")
 {
 	Wt::Test::WTestEnvironment environment;

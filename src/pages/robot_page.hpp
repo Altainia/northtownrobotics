@@ -24,5 +24,5 @@ namespace robots
 class robot_page: public Wt::WContainerWidget
 {
 public:
-	robot_page(const robot_entry& robot, media_db& media);
+	robot_page(const robot_entry& robot, media_db& media, const std::string& site_url);
 };

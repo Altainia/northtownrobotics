@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <ranges>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <map>
 #include <set>
@@ -31,6 +32,53 @@ namespace admin
 {
 	namespace
 	{
+		// Holds the upload form for a visitor whose browser runs scripts, and the
+		// instructions for one whose browser does not.
+		//
+		// Same shape as password_toggle_slot (form_field.cpp): progressive bootstrap
+		// means even a scripted visitor's FIRST response is plain HTML, so
+		// environment().ajax() is false until Wt upgrades the page and calls
+		// enableAjax() on every widget. Built now when Ajax is already on (a later
+		// rebuild of the screen), otherwise on the upgrade. The form is built once;
+		// its signal connections and doJavaScript() calls run with it.
+		class upload_slot: public Wt::WContainerWidget
+		{
+		public:
+			upload_slot(std::function<void(Wt::WContainerWidget*)> build_form, const std::string& instructions)
+			: m_build_form{std::move(build_form)}
+			{
+				if(Wt::WApplication::instance()->environment().ajax())
+				{
+					build();
+					return;
+				}
+				auto* const nojs = add_paragraph(this, instructions);
+				nojs->setId("upload-nojs");
+			}
+
+		protected:
+			void enableAjax() override
+			{
+				Wt::WContainerWidget::enableAjax();
+				build();
+			}
+
+		private:
+			void build()
+			{
+				if(m_built)
+				{
+					return;
+				}
+				m_built = true;
+				clear(); // the instructions, if they were there
+				m_build_form(this);
+			}
+
+			std::function<void(Wt::WContainerWidget*)> m_build_form;
+			bool                                       m_built{false};
+		};
+
 		class media_editor_screen: public admin_shell
 		{
 		public:
@@ -39,6 +87,7 @@ namespace admin
 		private:
 			void build();
 			void build_upload_section();
+			void build_upload_form(Wt::WContainerWidget* parent);
 			void build_assets();
 			void build_items();
 
@@ -203,20 +252,23 @@ namespace admin
 			              "is stored. Review every photograph of a student before uploading it.");
 
 			// WFileUpload needs JavaScript to upload without a full page
-			// submit, so this control is the one exception to the screen's
-			// otherwise no-JS rule. Said here rather than left to be
-			// discovered: a coach without JavaScript needs the manual
-			// alternative, not a button that silently does nothing.
-			auto* const nojs = add_paragraph(
-			  m_host,
-			  "Adding an image needs JavaScript. Everything else on this screen works without it. Without "
-			  "JavaScript, add the image to media/img/ on the server and add its entry to media/manifest.json "
-			  "by hand — but not immediately: the site only re-reads the manifest when it restarts, or the next "
-			  "time something is saved through this screen or the people screen, so a hand edit will not show "
-			  "up here until one of those happens.");
-			nojs->setId("upload-nojs");
+			// submit, so uploading is the one thing on this screen that does
+			// not work without it. A control that cannot work is worse than
+			// none, so the slot shows the manual alternative to a visitor
+			// without JavaScript and the form to one with it — never both,
+			// and never the form to a browser that cannot use it.
+			m_host->addNew<upload_slot>(
+			  [this](Wt::WContainerWidget* const parent) { build_upload_form(parent); },
+			  "Adding an image needs JavaScript, which is off in this browser. Everything else on this screen "
+			  "works without it. Without JavaScript, add the image to media/img/ on the server and add its entry "
+			  "to media/manifest.json by hand — but not immediately: the site only re-reads the manifest when it "
+			  "restarts, or the next time something is saved through this screen or the people screen, so a hand "
+			  "edit will not show up here until one of those happens.");
+		}
 
-			auto* const form_host = m_host->addNew<Wt::WContainerWidget>();
+		void media_editor_screen::build_upload_form(Wt::WContainerWidget* const parent)
+		{
+			auto* const form_host = parent->addNew<Wt::WContainerWidget>();
 			form_host->setStyleClass("admin-form");
 
 			auto key_field = add_form_field(form_host, "upload-key", "Key for the new image",
@@ -233,10 +285,9 @@ namespace admin
 			// file" resolves to the <form>, which is not a labelable
 			// element, and the input ends up with no accessible name at all
 			// in the one rendering mode where uploading actually works.
-			// (Non-Ajax mode renders a bare <input id="upload-file">, where
-			// a for= pointing at it works — exactly backwards from what
-			// matters, since #upload-nojs already says uploading needs
-			// JavaScript.)
+			// (Non-Ajax mode would render a bare <input id="upload-file">,
+			// where a for= would work, but this form is not built there at
+			// all: a visitor without JavaScript gets #upload-nojs instead.)
 			//
 			// Making this container ITSELF the <label> sidesteps the id
 			// mismatch entirely: the association is implicit, by nesting,
@@ -249,7 +300,11 @@ namespace admin
 			auto* const file_group = form_host->addNew<Wt::WContainerWidget>();
 			file_group->setHtmlTagName("label");
 			file_group->setStyleClass("field");
-			file_group->addNew<Wt::WText>("Image file");
+			// A block of its own with room beneath, so the caption is not flush
+			// against the control (".field label" in _forms.scss never matched
+			// this label, which IS the .field element).
+			auto* const caption = file_group->addNew<Wt::WText>("Image file");
+			caption->setStyleClass("field-caption");
 			auto* const file_upload = file_group->addNew<Wt::WFileUpload>();
 			file_upload->setId("upload-file");
 			// Guides the file picker toward what sniff() actually accepts;
@@ -272,9 +327,9 @@ namespace admin
 			// a library-internal call the bootstrap upgrade makes on its own
 			// schedule, not something application code is notified of. So a
 			// one-shot doJavaScript() querySelector, issued here at
-			// construction time, runs during the FIRST, plain-HTML render —
-			// before the Ajax upgrade has swapped in the iframe at all — and
-			// silently finds nothing. (Measured, not assumed: the one-shot
+			// construction time, runs while this form is being built (only ever in
+			// Ajax mode, or inside upload_slot's enableAjax()) — before the
+			// iframe is in the DOM to be found — and silently finds nothing. (Measured, not assumed: the one-shot
 			// version shipped first and the axe violation was still present
 			// after it, unattached to the iframe on inspection.)
 			//

@@ -128,3 +128,14 @@
 .staff-email {
   margin-top: v.$space-xs;
 }
+
+// A sponsor's name sits on a line of its own under its logo: sponsors_section.cpp
+// makes the link a block (setInline(false), an inline display:block). A block
+// fills its card, so the clickable area ran on into the empty space right of
+// the name, and the external-link tooltip, centred on the link, landed under
+// that space rather than the words. fit-content keeps the line to itself but
+// shrinks the link to its name; max-width lets a long name still wrap.
+.sponsor-name {
+  width: fit-content;
+  max-width: 100%;
+}

@@ -4,12 +4,13 @@
 
 #include <utility>
 
-#include "content/markdown.hpp"
 #include "widgets/asset_image.hpp"
+#include "widgets/external_links.hpp"
 
 namespace
 {
-	void add_prose(Wt::WContainerWidget* parent, const std::string& heading, const std::string& markdown)
+	void add_prose(Wt::WContainerWidget* parent, const std::string& heading, const std::string& markdown,
+	              const std::string& site_url)
 	{
 		if(markdown.empty())
 		{
@@ -20,7 +21,7 @@ namespace
 		h->setInline(false);
 		h->setHtmlTagName("h2");
 
-		auto* const body = parent->addNew<Wt::WText>(content::markdown_to_html(markdown), Wt::TextFormat::XHTML);
+		auto* const body = parent->addNew<Wt::WText>(ui::render_markdown(markdown, site_url), Wt::TextFormat::XHTML);
 		body->setInline(false);
 		body->setStyleClass("prose");
 	}
@@ -63,7 +64,7 @@ namespace robots
 	}
 } // namespace robots
 
-robot_page::robot_page(const robot_entry& robot, media_db& media)
+robot_page::robot_page(const robot_entry& robot, media_db& media, const std::string& site_url)
 {
 	setStyleClass("section section-robot");
 
@@ -83,9 +84,9 @@ robot_page::robot_page(const robot_entry& robot, media_db& media)
 		addWidget(make_asset_image(media, robot.hero_asset_key));
 	}
 
-	add_prose(this, "About", robot.description);
-	add_prose(this, "Specifications", robot.specs);
-	add_prose(this, "Awards", robot.awards);
+	add_prose(this, "About", robot.description, site_url);
+	add_prose(this, "Specifications", robot.specs, site_url);
+	add_prose(this, "Awards", robot.awards, site_url);
 
 	// Gallery images come from media_item rows in the album named for the
 	// robot's slug, so no image reference lives in tier 1.

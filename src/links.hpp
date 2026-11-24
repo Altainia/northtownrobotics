@@ -1,0 +1,119 @@
+#pragma once
+
+#include <optional>
+#include <string_view>
+
+#include "text.hpp"
+
+// What counts as an external link: the one rule, in one place.
+//
+// Every link the site renders — Markdown copy, sponsor cards — decides
+// whether it opens in a new tab and says so by asking this function, so the
+// rule cannot drift between callers the way the copies text.hpp replaced did.
+// The rendering half lives in widgets/external_links.hpp; this header is the
+// decision alone, with no Wt and nothing but text.hpp, so it is testable
+// without an application and includable from anywhere.
+namespace links
+{
+	namespace detail
+	{
+		// '/' or '\\': browsers treat a backslash as a slash in http(s) URLs.
+		inline constexpr bool is_slash(char c) { return c == '/' || c == '\\'; }
+
+		// The host a browser would navigate to for an http(s) or
+		// protocol-relative URL, or nothing when `url` is neither or names no
+		// usable host.
+		//
+		// Read the way a browser reads it, because the cases where a naive
+		// read differs are exactly the ones that make an off-site link look
+		// like ours:
+		//
+		//   * Scheme "http:" or "https:" in any case, then a run of TWO OR
+		//     MORE slashes — "https:///evil.org" and "////evil.org" are
+		//     repaired by browsers and go to evil.org, so they are read the
+		//     same. Without a scheme, two or more leading slashes are a
+		//     protocol-relative URL. One slash, or none, is a path.
+		//   * The authority runs to the first '/', '\\', '?' or '#'.
+		//   * Userinfo is dropped: the host follows the LAST '@'. Cutting at
+		//     the first ':' instead read "https://northtownrobotics.com:pw@evil.org/"
+		//     as our own host when a browser goes to evil.org.
+		//   * Then the port is dropped at the first ':', which is what lets
+		//     "http://localhost:9000/x" match a site at "http://localhost:9000".
+		//
+		// Still a heuristic, not a URL parser, for site_url.hpp's reason. An
+		// empty host ("https://", "https://:8443/", "//") or one containing
+		// whitespace is malformed and yields nothing. An IPv6 literal splits
+		// at its first colon and yields "[", which matches no site host and so
+		// reads as external — the safe direction for a real address.
+		inline constexpr std::optional<std::string_view> host_of(std::string_view url)
+		{
+			url = text::trim(url);
+
+			std::string_view rest = url;
+			if(text::istarts_with(url, "https:"))
+			{
+				rest = url.substr(6);
+			}
+			else if(text::istarts_with(url, "http:"))
+			{
+				rest = url.substr(5);
+			}
+
+			if(rest.size() < 2 || !is_slash(rest[0]) || !is_slash(rest[1]))
+			{
+				return std::nullopt;
+			}
+			while(!rest.empty() && is_slash(rest.front()))
+			{
+				rest.remove_prefix(1);
+			}
+
+			const auto authority_end = rest.find_first_of("/\\?#");
+			auto       host = authority_end == std::string_view::npos ? rest : rest.substr(0, authority_end);
+
+			if(const auto at = host.rfind('@'); at != std::string_view::npos)
+			{
+				host.remove_prefix(at + 1);
+			}
+			if(const auto port = host.find(':'); port != std::string_view::npos)
+			{
+				host = host.substr(0, port);
+			}
+
+			if(host.empty())
+			{
+				return std::nullopt;
+			}
+			for(const char c: host)
+			{
+				if(text::is_ascii_space(c))
+				{
+					return std::nullopt;
+				}
+			}
+			return host;
+		}
+	} // namespace detail
+
+	// True when `url` is http://, https:// (any case) or protocol-relative
+	// AND its host is not `site_url`'s host (compared case-insensitively).
+	//
+	// Not external: mailto:, tel:, a #fragment, a relative path, any other
+	// scheme, the site's own host written as an absolute URL, and anything
+	// malformed ("https://", "not a url"). The host is the one a browser
+	// would go to (see host_of): after any userinfo, and with extra slashes
+	// repaired, so "https://northtownrobotics.com:pw@evil.org/" and
+	// "https:///evil.org" are both external. `site_url` is the
+	// already-resolved NORTHTOWN_SITE_URL (site_url::resolve); when it names
+	// no host, every well-formed http(s) link is external.
+	inline constexpr bool is_external(std::string_view url, std::string_view site_url)
+	{
+		const auto host = detail::host_of(url);
+		if(!host)
+		{
+			return false;
+		}
+		const auto own = detail::host_of(text::trim(site_url));
+		return !own || !text::iequals(*host, *own);
+	}
+} // namespace links

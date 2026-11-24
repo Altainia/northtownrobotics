@@ -833,6 +833,63 @@ test.describe('the authorization boundary, revoked mid-session', () => {
 test.describe('the editing cycle', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
+  // Every checkbox built through add_form_field (grep -rn "WCheckBox>()" src
+  // finds exactly one: the page editor's Published; the other four WCheckBox
+  // sites build their own rows, task-preference-row / task-editor-assignee /
+  // tasks-settings-toggle, and never go through .field). It must sit BESIDE
+  // its label and line up with the label's FIRST line, including when the
+  // label wraps at 320px — a checkbox centred against a wrapped label floats
+  // between its lines.
+  test('the page editor\'s Published checkbox sits beside its label, at 320px with a wrapping label too', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    await createPage(page, { slug: 'e2e-checkbox-layout', title: 'E2E Checkbox Layout', published: false });
+    await gotoSettled(page, '/admin/pages/e2e-checkbox-layout');
+
+    const measure = () =>
+      page.evaluate(() => {
+        const box = document.querySelector('#page-published') as HTMLElement;
+        const label = document.querySelector('label[for="page-published"]') as HTMLElement;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const firstLine = range.getClientRects()[0];
+        const b = box.getBoundingClientRect();
+        return {
+          boxRight: b.right,
+          boxLeft: b.left,
+          boxMid: (b.top + b.bottom) / 2,
+          labelLeft: label.getBoundingClientRect().left,
+          lineTop: firstLine.top,
+          lineBottom: firstLine.bottom,
+          lines: new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size,
+          scrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+    const expectBeside = (m: Awaited<ReturnType<typeof measure>>) => {
+      // Beside, not below: the label starts to the right of the box...
+      expect(m.labelLeft).toBeGreaterThanOrEqual(m.boxRight - 0.5);
+      // ...and the box's vertical centre lies within the label's first line.
+      expect(m.boxMid).toBeGreaterThanOrEqual(m.lineTop);
+      expect(m.boxMid).toBeLessThanOrEqual(m.lineBottom);
+    };
+
+    expectBeside(await measure());
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.evaluate(() => {
+      const label = document.querySelector('label[for="page-published"]') as HTMLElement;
+      label.textContent =
+        'Published, which puts this page in the navigation and on the public site for every visitor to read';
+    });
+    const wrapped = await measure();
+    expect(wrapped.lines).toBeGreaterThan(1);
+    expectBeside(wrapped);
+    expect(wrapped.scrollWidth).toBeLessThanOrEqual(320);
+
+    await coach.close();
+  });
+
   test('a coach can draft a page, publish it, and see it on the public site', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
 
@@ -1254,14 +1311,93 @@ test.describe('the editing cycle', () => {
     await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
     await saveForm(page, [['#staff-role-0', 'Head coach (edited without JavaScript)']], '#staff-save-0');
 
-    // Only checks the notice is visible, not what it says or that upload
-    // itself is unavailable — see the test's own name and the comment on
-    // its declaration above for why this stops here. This visibility check
-    // is still what would have caught Task 13's label defect had it been on
+    // Only checks the notice is visible, not what it says — see the test's
+    // own name and the comment on its declaration above for why this stops
+    // here (that no upload form is offered is checked by the test below).
+    // This visibility check is still what would have caught Task 13's label defect had it been on
     // the axe sweep from the start: the finding this task exists to close.
     await gotoSettled(page, '/admin/media');
     await expect(page.locator('#upload-nojs')).toBeVisible();
 
+    await context.close();
+  });
+
+  // Review Focus 3, both directions. The upload control needs scripting; a
+  // visitor without it must get the instructions and no control that cannot
+  // work, and a scripted visitor must get the form and no instructions left
+  // over from the plain-HTML first response.
+  test('the media screen shows the upload form with JavaScript and only the instructions without', async ({
+    browser,
+  }) => {
+    const scripted = await coachBrowser(browser);
+    await gotoSettled(scripted.page, '/admin/media');
+    await expect(scripted.page.locator('#upload-key')).toBeVisible();
+    await expect(scripted.page.locator('#upload-alt')).toBeVisible();
+    await expect(scripted.page.locator('#upload-submit')).toBeVisible();
+    await expect(scripted.page.locator('input[type="file"]')).toHaveCount(1);
+    await expect(scripted.page.locator('#upload-nojs')).toHaveCount(0);
+    await scripted.context.close();
+
+    const plain = await coachBrowser(browser, { javaScriptEnabled: false });
+    await gotoSettled(plain.page, '/admin/media');
+    await expect(plain.page.locator('#upload-nojs')).toBeVisible();
+    await expect(plain.page.locator('#upload-nojs')).toContainText('needs JavaScript, which is off');
+    await expect(plain.page.locator('#upload-key')).toHaveCount(0);
+    await expect(plain.page.locator('#upload-alt')).toHaveCount(0);
+    await expect(plain.page.locator('#upload-submit')).toHaveCount(0);
+    await expect(plain.page.locator('input[type="file"]')).toHaveCount(0);
+    await plain.context.close();
+  });
+
+  // Review Focus 3, the direct landing. A scripted visitor's FIRST response is
+  // plain HTML (Wt's progressive bootstrap) and says nothing about scripting, so
+  // the no-JS instructions are in it. They must not be SEEN: nav.js marks <html>
+  // from <head> before first paint and the stylesheet hides them. Wt's upgrade
+  // request is blocked so the page stays in exactly that first-response state.
+  test('a scripted direct landing on /admin/media never shows the no-JavaScript instructions', async ({
+    browser,
+  }) => {
+    const { context, page } = await coachBrowser(browser);
+    await page.route(
+      (url) => url.searchParams.get('request') === 'script',
+      (route) => route.abort(),
+    );
+    const response = await page.goto('/admin/media', { waitUntil: 'domcontentloaded' });
+    const html = await response!.text();
+    // The premise: still the plain first response, instructions present, and
+    // nav.js a synchronous script ahead of the body.
+    await expect(page.locator('#upload-nojs')).toHaveCount(1);
+    await expect(page.locator('#upload-key')).toHaveCount(0);
+    const navTag = html.match(/<script[^>]*src="?\/js\/nav\.js[^>]*>/);
+    expect(navTag, 'nav.js script tag in the first response').not.toBeNull();
+    expect(navTag![0]).not.toMatch(/\b(async|defer)\b/);
+    expect(html.indexOf('/js/nav.js')).toBeLessThan(html.indexOf('<body'));
+    // The point.
+    await expect(page.locator('#upload-nojs')).toBeHidden();
+    await context.close();
+  });
+
+  // The "Image file" caption sat flush against its control: .field label does
+  // not match a <label class="field"> that is itself the label.
+  // ...and then, once fixed, sat a blank line BELOW it: WFileUpload's hidden
+  // upload iframe opened a line box of its own above the control (33px at
+  // desktop). The gap must match the other fields' label-to-control gap.
+  test('the "Image file" label sits the same distance above its control as every other label', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await gotoSettled(page, '/admin/media');
+    const caption = await page.getByText('Image file', { exact: true }).boundingBox();
+    const box = await page.locator('input[type="file"]').boundingBox();
+    const keyLabel = await page.locator('label[for="upload-key"]').boundingBox();
+    const keyBox = await page.locator('#upload-key').boundingBox();
+    expect(caption).not.toBeNull();
+    expect(box).not.toBeNull();
+    expect(keyLabel).not.toBeNull();
+    expect(keyBox).not.toBeNull();
+    const gap = box!.y - (caption!.y + caption!.height);
+    const keyGap = keyBox!.y - (keyLabel!.y + keyLabel!.height);
+    expect(gap, `caption bottom to control top: ${gap}px`).toBeGreaterThanOrEqual(4);
+    expect(Math.abs(gap - keyGap), `"Image file" gap ${gap}px vs "Key" gap ${keyGap}px`).toBeLessThanOrEqual(2);
     await context.close();
   });
 });

@@ -579,5 +579,5 @@ void northtown_app::show_robot(const robot_entry& robot)
 	// does not go through show_page, so it has to do this itself.
 	setInternalPathValid(true);
 	m_shell->set_active("");
-	m_shell->content()->addNew<robot_page>(robot, *m_media);
+	m_shell->content()->addNew<robot_page>(robot, *m_media, m_site_url);
 }
