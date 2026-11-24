@@ -50,6 +50,22 @@
   outline-color: v.$text-on-purple;
 }
 
+// The signed-in area: a lighter tint with a vertical divider on its leading
+// edge, so it reads as set apart from the public menu. It is a sibling of
+// #site-nav, never inside it, so the narrow-width collapse leaves it alone.
+// :not([hidden]) is not needed: Wt hides it with an inline display:none,
+// which beats this rule's display.
+.member-area {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs v.$space-md;
+  background: v.$bg-member-area;
+  color: v.$text-member-area;
+  border-inline-start: 2px solid v.$ink;
+  border-radius: 4px;
+}
+
 .nav-toggle {
   display: none;
   font: inherit;

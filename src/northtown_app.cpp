@@ -141,21 +141,18 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// WApplication; nullptr for anyone who fails it, including a signed-out
 	// visitor and a parent account (which holds no capabilities at all), and
 	// task_db::unread_count/unread_for are never called for either.
-	std::unique_ptr<Wt::WWidget> header_extra;
+	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)));
+
 	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
 	{
-		// Built, then the raw pointer kept in m_notification_badge BEFORE the
-		// unique_ptr is moved into site_shell below — site_shell takes
-		// ownership from here on, but handle_path still needs a way to reach
-		// this specific widget on every internal path change without
-		// site_shell ever knowing what it is holding.
-		auto badge = std::make_unique<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
-		m_notification_badge          = badge.get();
+		// The raw pointer is kept in m_notification_badge; the member area owns
+		// the widget. handle_path still needs a way to reach this specific
+		// widget on every internal path change without site_shell ever knowing
+		// what it is holding.
+		m_notification_badge          = m_shell->member_area()->addNew<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
 		m_notification_badge_owner_id = m_session.user_id;
-		header_extra                  = std::move(badge);
+		m_shell->show_member_area(true);
 	}
-
-	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)), std::move(header_extra));
 
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
 	handle_path(internalPath());

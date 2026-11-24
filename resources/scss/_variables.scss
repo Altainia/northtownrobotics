@@ -62,6 +62,7 @@ $pair-link-surface: contrast.ensure-contrast($size-body, false, $brand-ink, $sur
 $pair-on-purple:    contrast.ensure-contrast($size-body, false, $ink, $brand-purple);
 $pair-large-purple: contrast.ensure-contrast($size-large, false, $brand-purple, $white);
 $pair-footer:       contrast.ensure-contrast($size-body, false, $purple-pale, $ink);
+$pair-member-area:  contrast.ensure-contrast($size-body, false, $ink, $purple-pale);
 $pair-warning:      contrast.ensure-contrast($size-body, false, $warning-ink, $warning-tint);
 
 $text-body:         list.nth($pair-body, 1);
@@ -73,6 +74,8 @@ $text-link-surface: list.nth($pair-link-surface, 1);
 $text-on-purple:    list.nth($pair-on-purple, 1);
 $bg-on-purple:      list.nth($pair-on-purple, 2);
 $text-footer:       list.nth($pair-footer, 1);
+$text-member-area:  list.nth($pair-member-area, 1);
+$bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
 
@@ -96,6 +99,8 @@ $bg-warning:        list.nth($pair-warning, 2);
   --pair-large-purple-bg: #{list.nth($pair-large-purple, 2)};
   --pair-footer-fg:       #{list.nth($pair-footer, 1)};
   --pair-footer-bg:       #{list.nth($pair-footer, 2)};
+  --pair-member-area-fg:  #{list.nth($pair-member-area, 1)};
+  --pair-member-area-bg:  #{list.nth($pair-member-area, 2)};
   --pair-warning-fg:      #{list.nth($pair-warning, 1)};
   --pair-warning-bg:      #{list.nth($pair-warning, 2)};
 }

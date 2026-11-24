@@ -19,6 +19,7 @@ const EXPECTED_PAIRS = [
   'on-purple',
   'large-purple',
   'footer',
+  'member-area',
   'warning',
 ];
 
