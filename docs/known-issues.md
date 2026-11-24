@@ -2952,7 +2952,10 @@ it ahead of the public menu on wide screens.
 
 **At 48rem and below, the external-link tooltip is centred on the link's parent block, not on
 the link, and that relies on CSS `:has()`.** Above 48rem it is centred on the link itself, like
-every icon control's: centred on the parent at desktop widths, the "Learn More" tooltip on `/`
+every icon control's, and `resources/js/tooltip.js` nudges a shown tooltip back inside the
+viewport when its link sits near an edge (a short sponsor name at 769px, where the gutter is
+32px); without JavaScript that nudge is missing and such a tooltip can clip. Centred on the
+parent at desktop widths, the "Learn More" tooltip on `/`
 landed about 260px from its link, the width of half a paragraph. Below the breakpoint the parent
 anchor stays, because a tooltip centred on an inline link that wrapped to a line start ran off a
 320px screen. `_icons.scss` makes `:is(p, li, td, ...):has(> .external-link)` the positioned
@@ -2963,7 +2966,8 @@ is deliberately absolute, fixed or sticky. `:has()` is in every current browser 
 without it the narrow tooltip falls back to the nearest positioned ancestor and can overflow.
 `e2e/specs/links.spec.ts` measures it at 320px on `/resources`, `/sponsors` and two robot pages,
 and with the link wrapped in `<strong>`; and at 769, 1024 and 1280px on those plus `/`, that each
-tooltip sits just under and overlapping its own link.
+tooltip sits just under and overlapping its own link; and that a sponsor link is no wider than
+its name (it is a block, and filled its card until `.sponsor-name` got `width: fit-content`).
 
 **WFileUpload's hidden upload iframe is taken out of flow on `/admin/media`.** Under Ajax, Wt
 renders the control as `<form><span><iframe></span><input></form>`, and the iframe's inline

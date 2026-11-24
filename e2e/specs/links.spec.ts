@@ -74,6 +74,30 @@ test.describe('links to other sites', () => {
     }
   });
 
+  // A sponsor name sits on a line of its own (display:block, from setInline(false)), and a
+  // block fills its card: the clickable area ran on into the whitespace to the right of
+  // the name, and the tooltip centred under that whole width, far from the words.
+  test('a sponsor link is only as wide as its name, and its tooltip sits under the name', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await gotoSettled(page, '/sponsors');
+    const links = page.locator('a.sponsor-name.external-link');
+    expect(await links.count()).toBeGreaterThan(0);
+    for (const link of await links.all()) {
+      const box = (await link.boundingBox())!;
+      const icon = (await link.locator('svg').boundingBox())!;
+      const href = await link.getAttribute('href');
+      // The icon is the last thing drawn in the link; nothing clickable lies past it.
+      expect(box.x + box.width, `${href}: link ${JSON.stringify(box)} runs past its icon ${JSON.stringify(icon)}`)
+        .toBeLessThanOrEqual(icon.x + icon.width + 1);
+      await link.scrollIntoViewIfNeeded();
+      await link.hover();
+      const tip = (await link.locator('.icon-tooltip').boundingBox())!;
+      const centre = tip.x + tip.width / 2;
+      expect(centre, `${href}: tooltip centre ${centre} is not under the name`).toBeGreaterThanOrEqual(box.x);
+      expect(centre, `${href}: tooltip centre ${centre} is not under the name`).toBeLessThanOrEqual(box.x + box.width);
+    }
+  });
+
   // Above the 48rem breakpoint the tooltip anchors to the link, not its paragraph:
   // centred on a 672px paragraph, the "Learn More" tooltip on / landed 260px to the
   // right of the link it described. Swept at the breakpoint's edge and two desktops.

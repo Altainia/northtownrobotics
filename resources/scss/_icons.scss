@@ -98,9 +98,10 @@
 // Wide (above the 48rem breakpoint): to the link itself, centred under it, the
 // way every icon control's tooltip sits. Anchoring it anywhere wider put it
 // under the middle of the paragraph — a "Learn More" at the start of a 672px
-// paragraph got its tooltip 260px to the right of it. There is a gutter
-// either side of the column at these widths, wider than half the tooltip, so
-// centring on even the first or last word of a line stays on screen.
+// paragraph got its tooltip 260px to the right of it. The gutter beside the
+// column is only 32px at 769px, less than half the tooltip, so a short link at
+// the column's edge still pushes a centred tooltip off screen; tooltip.js
+// measures a shown tooltip and nudges it back inside the viewport.
 //
 // Narrow (48rem and below): to the link's block parent (the paragraph or card,
 // whose edges are the column's), centred on that and dropped a line below the

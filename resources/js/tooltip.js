@@ -41,6 +41,31 @@
     control.removeEventListener('mouseleave', restore);
   }
 
+  // Keeps a shown tooltip inside the viewport. The stylesheet centres it on its
+  // control, which is right almost everywhere, but CSS cannot know where on the
+  // screen the control sits: a short link at the edge of a column with a 32px
+  // gutter (/sponsors at 769px) put half a centred tooltip off the screen. So
+  // once the tooltip is showing, measure it and nudge it back in by margin-left,
+  // which composes with the stylesheet's transform. Without JavaScript the CSS
+  // placement stands, and narrow screens anchor to the whole paragraph there.
+  var EDGE = 8;
+  function clamp(event) {
+    var control = event.target.closest && event.target.closest(SELECTOR);
+    if (!control) return;
+    var tip = control.querySelector('.icon-tooltip');
+    if (!tip) return;
+    tip.style.marginLeft = '';
+    if (getComputedStyle(tip).display === 'none') return;
+    var rect = tip.getBoundingClientRect();
+    var width = document.documentElement.clientWidth;
+    var shift = 0;
+    if (rect.left < EDGE) shift = EDGE - rect.left;
+    else if (rect.right > width - EDGE) shift = width - EDGE - rect.right;
+    if (shift) tip.style.marginLeft = shift + 'px';
+  }
+  document.addEventListener('mouseover', clamp);
+  document.addEventListener('focusin', clamp);
+
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
     var controls = showing();
