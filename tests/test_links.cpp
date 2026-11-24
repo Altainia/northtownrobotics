@@ -62,9 +62,39 @@ TEST_CASE("relative, fragment and non-web links are not external", "[links]")
 TEST_CASE("malformed links are not external", "[links]")
 {
 	CHECK_FALSE(links::is_external("https://", site));
-	CHECK_FALSE(links::is_external("https:///frc", site));
 	CHECK_FALSE(links::is_external("https://:8443/", site));
 	CHECK_FALSE(links::is_external("//", site));
 	CHECK_FALSE(links::is_external("not a url", site));
 	CHECK_FALSE(links::is_external("https://north town.org/", site));
+}
+
+TEST_CASE("userinfo before the host does not disguise another host as ours", "[links]")
+{
+	// A browser takes the host after the last '@'; these all go to evil.org.
+	CHECK(links::is_external("https://northtownrobotics.com:pw@evil.org/", site));
+	CHECK(links::is_external("https://northtownrobotics.com:443@evil.org/", site));
+	CHECK(links::is_external("https://northtownrobotics.com@evil.org/", site));
+	CHECK(links::is_external("//northtownrobotics.com:pw@evil.org/", site));
+	CHECK(links::is_external("https://a@b:c@evil.org:8443/x", site));
+
+	// And userinfo in front of our own host still lands on our own host.
+	CHECK_FALSE(links::is_external("https://someone:pw@northtownrobotics.com/frc", site));
+	CHECK_FALSE(links::is_external("https://someone@northtownrobotics.com:443/frc", site));
+}
+
+TEST_CASE("extra slashes after the scheme are repaired, as a browser does", "[links]")
+{
+	CHECK(links::is_external("https:///frc", site));
+	CHECK(links::is_external("https:///evil.org", site));
+	CHECK(links::is_external("HTTPS:////evil.org", site));
+	CHECK(links::is_external("///evil.org", site));
+	CHECK(links::is_external("https:\\\\evil.org/", site));
+	CHECK(links::is_external("https://evil.org\\@northtownrobotics.com/", site));
+	CHECK_FALSE(links::is_external("https:///northtownrobotics.com/frc", site));
+
+	// One slash, or none, is a path, not a host.
+	CHECK_FALSE(links::is_external("https:/evil.org", site));
+	CHECK_FALSE(links::is_external("/evil.org", site));
+	// Nothing after the slashes is still nothing.
+	CHECK_FALSE(links::is_external("https:///", site));
 }

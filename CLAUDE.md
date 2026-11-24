@@ -172,8 +172,10 @@ Escape without moving focus. A label or count passed in is text and is HTML-enco
 **`src/links.hpp` and `src/widgets/external_links.hpp` — links to other sites.**
 `links::is_external(url, site_url)` is the one rule: `http`/`https` (any case) or `//host`, and a
 host other than `NORTHTOWN_SITE_URL`'s. `mailto:`, `tel:`, fragments, relative paths, the site's
-own host written absolutely, and anything malformed are not external. Pure, no Wt. The rendering
-half: `ui::render_markdown(markdown, site_url)` is `content::markdown_to_html` plus marking, and
+own host written absolutely, and anything malformed are not external. The host is the one a
+browser navigates to — after the last `@` of any userinfo, with extra slashes after the scheme
+repaired — so `https://northtownrobotics.com:pw@evil.org/` and `https:///evil.org` are
+external. Pure, no Wt. The rendering half: `ui::render_markdown(markdown, site_url)` is `content::markdown_to_html` plus marking, and
 `ui::mark_external(anchor, text, site_url)` does the same for a `WAnchor`. A marked link gets
 `target="_blank"`, `rel="noopener noreferrer"`, the `.external-link` class, and the
 `external-link` icon with a hidden " (opens in a new tab)" and the tooltip "Opens in a new tab",
