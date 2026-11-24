@@ -148,7 +148,8 @@ const states: PageState[] = [
       // The association is the thing worth pinning: a toggle that names no
       // field is a button a screen reader cannot relate to anything.
       '#signin-password-toggle[aria-controls="signin-password"]',
-      // The tooltip appears on focus; the click above left focus on the button.
+      // The tooltip shows because the pointer is still over the button after
+      // the click — hover, not focus: a mouse click does not set :focus-visible.
       '#signin-password-toggle .icon-tooltip',
       'label[for="signin-password"]',
     ],
@@ -858,7 +859,6 @@ async function expectForcedColoursSafe(page: Page, control: string) {
   // be the colour of what it is drawn on (an icon that vanishes into Canvas).
   // A transparent bg would make the next comparison pass vacuously.
   expect(paint.bg, `${control}: ${JSON.stringify(paint)}`).toMatch(/^rgb\(/);
-  console.log(`forced-colours ${control}: ${JSON.stringify(paint)}`);
   expect(paint.stroke, JSON.stringify(paint)).toBe(paint.color);
   expect(paint.stroke, JSON.stringify(paint)).not.toBe(paint.bg);
 }
@@ -873,6 +873,74 @@ test('under forced colours the bell tooltip has a border and its icon contrasts 
   try {
     await gotoSettled(page, '/');
     await expectForcedColoursSafe(page, '#notification-toggle');
+  } finally {
+    await context.close();
+  }
+});
+
+// WCAG 1.4.13's "dismissible": Escape hides the tooltip that is SHOWING,
+// without moving focus, and the dismissal lasts until the person has left the
+// control both ways (focus and pointer). resources/js/tooltip.js is the whole
+// of this; with it not loaded, every assertion after the first Escape fails.
+// Not a `states` entry: a dismissed tooltip is an absence, and axe has
+// nothing to say about an element that is not shown.
+test('Escape dismisses a keyboard-focused tooltip until focus leaves the control', async ({ page }) => {
+  await gotoSettled(page, '/frc');
+  const link = page.locator('.staff-email').first();
+  const tip = link.locator('.icon-tooltip');
+  await link.focus();
+  await page.keyboard.press('Shift');
+  await expect(tip).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  await expect(link).toBeFocused();
+
+  // A pointer passing over and off the still-focused control must not undo a
+  // keyboard dismissal.
+  await link.hover();
+  await expect(tip).toBeHidden();
+  await page.mouse.move(0, 0);
+  await expect(tip).toBeHidden();
+  await expect(link).toBeFocused();
+
+  // Leaving and coming back is a new visit: the tooltip shows again.
+  await page.keyboard.press('Tab');
+  await expect(link).not.toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(link).toBeFocused();
+  await expect(tip).toBeVisible();
+});
+
+// The reviewer's repro. A mouse click focuses the bell WITHOUT :focus-visible,
+// so the bell's tooltip is hidden once the pointer moves off it, while the
+// hovered envelope's is the one on screen. Escape must hide the envelope's.
+test('Escape dismisses the hovered tooltip, not the hidden one of the focused control', async ({ browser }) => {
+  const { context, page } = await openFor(browser, 'coach');
+  try {
+    await gotoSettled(page, '/frc');
+    const bell = page.locator('#notification-toggle');
+    const panel = page.locator('#notification-panel');
+    await clickSettled(page, bell);
+    await expect(panel).toBeVisible();
+    await clickSettled(page, bell);
+    await expect(panel).toBeHidden();
+    await expect(bell).toBeFocused();
+
+    const link = page.locator('.staff-email').first();
+    const tip = link.locator('.icon-tooltip');
+    await link.hover();
+    await expect(tip).toBeVisible();
+    await expect(bell.locator('.icon-tooltip')).toBeHidden();
+
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+    await expect(bell).toBeFocused();
+
+    // Pointer off and back on: a new visit for the envelope.
+    await page.mouse.move(0, 0);
+    await link.hover();
+    await expect(tip).toBeVisible();
   } finally {
     await context.close();
   }
