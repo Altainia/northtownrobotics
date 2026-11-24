@@ -472,3 +472,59 @@ TEST_CASE("a viewer without use_task_board gets no badge at all", "[badge]")
 	CHECK(tasks::session_wants_notification_badge(
 	  /*signed_in=*/true, auth::capabilities_for(auth::role::student)));
 }
+
+TEST_CASE("the outside-click listener is armed exactly while the panel is open, on every close route", "[badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-outside"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::notification_badge badge{db, 99, users};
+
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
+	REQUIRE(toggle != nullptr);
+	REQUIRE(panel != nullptr);
+	CHECK_FALSE(badge.outside_listener_armed());
+
+	// Outside click: closes, does not take focus.
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.outside_listener_armed());
+	Wt::WApplication::instance()->setFocus("", -1, -1);
+	badge.outside_click().emit();
+	CHECK(panel->isHidden());
+	CHECK(toggle->attributeValue("aria-expanded") == "false");
+	CHECK_FALSE(badge.outside_listener_armed());
+	CHECK(Wt::WApplication::instance()->focusedWidget() != toggle);
+
+	// Toggle closes, then a stale outside click is harmless and nothing is armed.
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.outside_listener_armed());
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	CHECK(panel->isHidden());
+	CHECK_FALSE(badge.outside_listener_armed());
+	badge.outside_click().emit();
+	CHECK(panel->isHidden());
+
+	// Escape.
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.outside_listener_armed());
+	badge.keyWentDown().emit(escape_key_event());
+	CHECK_FALSE(badge.outside_listener_armed());
+
+	// Navigation (refresh).
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.outside_listener_armed());
+	badge.refresh();
+	CHECK(panel->isHidden());
+	CHECK_FALSE(badge.outside_listener_armed());
+
+	// Sign-out.
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(badge.outside_listener_armed());
+	badge.set_authorized(false);
+	CHECK_FALSE(badge.outside_listener_armed());
+}

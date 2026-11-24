@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/WContainerWidget.h>
+#include <Wt/WSignal.h>
 #include <Wt/WPushButton.h>
 
 #include <string>
@@ -49,6 +50,24 @@ namespace tasks
 	{
 	public:
 		notification_badge(task_db& db, long long viewer_id, auth::user_db& users);
+		~notification_badge() override;
+
+		// True while the document-level outside-click listener is installed
+		// in the browser: exactly while the panel is open. For tests, which
+		// cannot see the JavaScript that was queued.
+		bool outside_listener_armed() const
+		{
+			return m_listener_armed;
+		}
+
+		// Emitted by the browser when a pointerdown lands outside this
+		// widget while the panel is open. Public so a test can stand in for
+		// the browser; connected to collapse() (focus stays where the
+		// person clicked).
+		Wt::JSignal<>& outside_click()
+		{
+			return m_outside_click;
+		}
 
 		// Recomputes the unread count and the panel's contents from
 		// task_db, and collapses the panel if it was open — WITHOUT moving
@@ -92,6 +111,17 @@ namespace tasks
 
 		Wt::WPushButton*      m_toggle{nullptr};
 		Wt::WContainerWidget* m_panel{nullptr};
+
+		// One-shot pointerdown listener on the document, installed when the
+		// panel opens and removed by collapse() on EVERY close route (toggle,
+		// Escape, outside click, refresh(), set_authorized(false)) and by the
+		// destructor — populate_member_area destroys and rebuilds this widget,
+		// and a listener outliving it must not fire into a dead widget.
+		Wt::JSignal<> m_outside_click{this, "outsideClick"};
+		bool          m_listener_armed{false};
+
+		void arm_outside_listener();
+		void disarm_outside_listener();
 
 		// Applies one already-computed, uncapped, newest-first unread list to
 		// both halves of the widget: the toggle's count (entries.size()) and

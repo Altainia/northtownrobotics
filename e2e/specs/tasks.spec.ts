@@ -1281,6 +1281,38 @@ test.describe('a student', () => {
     await expect(toggle).toBeFocused();
   });
 
+  test('the notification panel closes when you click elsewhere, and focus stays where you clicked', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks');
+
+    const toggle = page.locator('#notification-toggle');
+    const panel = page.locator('#notification-panel');
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toBeVisible();
+
+    // A click inside the panel's own badge does not count as outside.
+    await panel.click({ position: { x: 2, y: 2 } });
+    await expect(panel).toBeVisible();
+
+    await page.getByRole('main').getByRole('heading').first().click();
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).not.toBeFocused();
+
+    // Close by the bell, then click elsewhere: nothing reopens or breaks,
+    // and the listener has been removed.
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await toggle.click();
+    await expect(panel).toBeHidden();
+    await page.getByRole('main').getByRole('heading').first().click();
+    await expect(panel).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('the badge announces its count as text, not a bare numeral', async ({ page }) => {
     await gotoSettled(page, '/tasks');
 

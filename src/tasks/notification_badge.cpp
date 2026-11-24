@@ -1,6 +1,7 @@
 #include "notification_badge.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
 #include <Wt/WEvent.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
@@ -60,9 +61,21 @@ namespace tasks
 
 		m_toggle->clicked().connect([this] {
 			const bool opening = m_panel->isHidden();
-			m_panel->setHidden(!opening);
-			m_toggle->setAttributeValue("aria-expanded", opening ? "true" : "false");
+			if(opening)
+			{
+				m_panel->show();
+				m_toggle->setAttributeValue("aria-expanded", "true");
+				arm_outside_listener();
+			}
+			else
+			{
+				collapse();
+			}
 		});
+
+		// A click outside closes the panel WITHOUT moving focus: the person
+		// clicked somewhere else on purpose and focus belongs there.
+		m_outside_click.connect([this] { collapse(); });
 
 		// Escape closes the panel and returns focus to the toggle button
 		// that opened it. Bound on `this` — the container that is the
@@ -80,8 +93,50 @@ namespace tasks
 		});
 	}
 
+	notification_badge::~notification_badge()
+	{
+		disarm_outside_listener();
+	}
+
+	void notification_badge::arm_outside_listener()
+	{
+		// A single handler on window: a second arm replaces the first. The
+		// handler removes itself before emitting (one-shot, but only on an
+		// outside press), ignores events
+		// inside this widget (the bell itself included, so clicking it to
+		// close does not emit twice), and does nothing if the widget is gone
+		// from the DOM.
+		m_listener_armed = true;
+		doJavaScript(
+		  "(function(){var w=window;"
+		  "if(w.ntNotifOutside){document.removeEventListener('pointerdown',w.ntNotifOutside,true);}"
+		  "var h=function(e){"
+		  "var el=" + jsRef() + ";"
+		  "if(el&&el.contains(e.target)){return;}"
+		  "document.removeEventListener('pointerdown',h,true);if(w.ntNotifOutside===h){w.ntNotifOutside=null;}"
+		  "if(!el){return;}"
+		  + m_outside_click.createCall({}) + "};"
+		  "w.ntNotifOutside=h;document.addEventListener('pointerdown',h,true);})();");
+	}
+
+	void notification_badge::disarm_outside_listener()
+	{
+		if(!m_listener_armed)
+		{
+			return;
+		}
+		m_listener_armed = false;
+		if(Wt::WApplication::instance() != nullptr)
+		{
+			Wt::WApplication::instance()->doJavaScript(
+			  "(function(){var w=window;if(w.ntNotifOutside){"
+			  "document.removeEventListener('pointerdown',w.ntNotifOutside,true);w.ntNotifOutside=null;}})();");
+		}
+	}
+
 	void notification_badge::collapse()
 	{
+		disarm_outside_listener();
 		m_panel->hide();
 		m_toggle->setAttributeValue("aria-expanded", "false");
 	}
