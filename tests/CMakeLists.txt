@@ -107,12 +107,12 @@ set(NTR_QR_SRC
 # so linking any one of them means linking all of them. The tail is what
 # those screens call in turn — attachment_review.cpp reaches
 # attachment_orphans.cpp, which asks attachment_resource.cpp what names the
-# store can hold; media_editor.cpp reaches upload_guard.cpp and
-# manifest_writer.cpp; dashboard_view.cpp reads the inbox count through
+# store can hold; media_editor.cpp reaches upload_guard.cpp,
+# manifest_writer.cpp and media_store.cpp; dashboard_view.cpp reads the inbox count through
 # contact_db.cpp; render_context holds a tasks::task_db&.
 #
-# 9 targets. Exactly one of them, test_revision_db, links this and nothing
-# else. Seven more link ${NTR_ADMIN_SCREEN_SRC} below, and test_admin_shell
+# 10 targets. Exactly one of them, test_revision_db, links this and nothing
+# else. Eight more link ${NTR_ADMIN_SCREEN_SRC} below, and test_admin_shell
 # links that plus the public-site widgets its preview test renders.
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
@@ -130,6 +130,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
@@ -142,11 +143,11 @@ set(NTR_ADMIN_CORE_SRC
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 
-# The admin core as the seven screen-level targets actually link it: plus the
+# The admin core as the eight screen-level targets actually link it: plus the
 # mail module (render_context holds a mail::service&) and contact_guard.cpp
 # (the inbox's rate limiter). test_attachment_review, test_entity_editors,
-# test_history_view, test_inbox_view, test_media_editor, test_page_editor and
-# test_people_editor have identical source lists, and this is that list.
+# test_history_view, test_inbox_view, test_media_editor, test_media_store,
+# test_page_editor and test_people_editor have identical source lists, and this is that list.
 # test_revision_db links ${NTR_ADMIN_CORE_SRC} without these; it stands up no
 # render_context.
 set(NTR_ADMIN_SCREEN_SRC
@@ -734,6 +735,15 @@ add_executable(test_media_editor test_media_editor.cpp
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_media_editor)
+
+# test_media_store — media/pending/, where an upload waits until its entry
+# exists, and the routine that finishes an interrupted one. Links the admin
+# screen set because the ordering case drives accept_upload itself.
+add_executable(test_media_store test_media_store.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_media_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_media_store PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+catch_discover_tests(test_media_store)
 
 # test_people_editor — the staff and alumni screen, and the takedown.
 # Threads::Threads is unused here; it is on the link line only for parity with

@@ -1,6 +1,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WServer.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include "mail/config.hpp"
 #include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
+#include "media/media_store.hpp"
 #include "media/media_resource.hpp"
 #include "media/media_scanner.hpp"
 #include "northtown_app.hpp"
@@ -429,6 +431,28 @@ int main(int argc, char** argv)
 		// connection that outlives it too.
 		media_db                media_store{db_path};
 		media::manifest_writer  manifest{media_store, media_dir};
+
+		// An entry still naming media/pending/ is an upload interrupted after
+		// its entry was saved and before it was published to media/img/ (see
+		// media_store.hpp). Finished here, after the startup scan, because
+		// finishing writes the manifest and needs the writer. Counts only: a
+		// key or a filename can name a person, and this is a log.
+		{
+			const auto before = manifest.load();
+			const auto unfinished =
+			  std::ranges::count_if(before.document.assets, [](const asset_entry& a) { return media::is_pending_path(a.path); });
+			if(unfinished > 0)
+			{
+				const auto errors = media::finish_pending_uploads(manifest, media_dir);
+				for(const auto& error: errors)
+				{
+					std::cerr << "media: " << error << "\n";
+				}
+				std::cout << "media: " << unfinished << " unfinished upload(s) found at startup, "
+				          << (static_cast<long>(unfinished) - static_cast<long>(errors.size()))
+				          << " finished\n";
+			}
+		}
 
 		auto media_serving = std::make_shared<media_resource>(media_dir);
 		server.addResource(media_serving, std::string{paths::media_prefix});

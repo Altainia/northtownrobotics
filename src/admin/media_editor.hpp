@@ -28,14 +28,27 @@ namespace admin
 	// testable without driving a WFileUpload — which spools to a temp file and
 	// cannot be exercised under Wt::Test.
 	//
-	// Returns an error message, empty on success. The ORDER matters and is the
-	// opposite of the intuitive one: the file is written BEFORE the manifest
-	// entry, so a failure never leaves an entry pointing at a missing file. An
-	// orphaned file with no entry is harmless and is surfaced on the dashboard.
+	// Returns an error message, empty on success. The ORDER matters: the file is
+	// written to media/pending/ (served by nothing) BEFORE the manifest entry,
+	// so a failure never leaves an entry pointing at a missing file, and it
+	// reaches media/img/ (served straight from disk) only AFTER an entry names
+	// it. The five steps are in media/media_store.hpp. A failure before the
+	// entry is saved removes the staged file; one after leaves an unfinished
+	// upload, which is still a valid manifest and is finished at startup.
 	std::string accept_upload(const render_context& ctx,
 	                          const std::string&    asset_key,
 	                          const std::string&    alt_text,
 	                          const std::string&    file_bytes);
+
+	// Deletes the asset `key` from the image list, with the gallery entries
+	// that use it, and then deletes the file it named. Returns an error
+	// message, empty on success (including when the key was already gone).
+	//
+	// The manifest is written FIRST and the file deleted second: a failed file
+	// delete then leaves a file nothing names, which the dashboard lists,
+	// rather than an entry naming nothing, which fails validation and disables
+	// every takedown. A file that another remaining entry still names is kept.
+	std::string delete_asset_and_file(const render_context& ctx, const std::string& key);
 
 	// Files under <media_dir>/img/ that no asset names, sorted, relative to the
 	// media directory.

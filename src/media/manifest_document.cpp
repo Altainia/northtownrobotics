@@ -414,7 +414,13 @@ namespace media
 			// media_resource::safe_resolve). A "file" pointing outside that
 			// tree would either 404 at render time or, worse, name something
 			// that happens to resolve — so it fails loudly here instead.
-			if(e.path.rfind("img/", 0) != 0)
+			//
+			// pending/ is the one other place an entry may name: an upload
+			// whose entry is saved before its file is published to img/ (see
+			// media_store.hpp). Nothing serves pending/, so such an entry
+			// renders its alt text until the upload is finished — and the
+			// manifest stays valid in between, which is the point.
+			if(e.path.rfind("img/", 0) != 0 && e.path.rfind("pending/", 0) != 0)
 			{
 				errors.push_back("media: asset '" + e.key + "' file must be under img/: " + e.path);
 				continue;

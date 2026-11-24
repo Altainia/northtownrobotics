@@ -3057,6 +3057,60 @@ which is the signal, so this was left; it is not dark-specific.
 otherwise renders `white-space: nowrap`. The attachment review's long removal-reason label ran
 about 400px out of its warning box at 1280px, in both themes.
 
+## Media worklists (project C)
+
+Design: `docs/superpowers/specs/2026-11-24-media-worklists-design.md`.
+
+### `media/pending/`, and the five-step upload
+
+**`media/img/` is served straight from disk, so a file there is public whether or not anything
+names it.** Before this project an upload wrote its file to `img/` first and the manifest entry
+second, so for a moment — and permanently, if the save was refused — a file sat in `img/` with
+no entry. Uploads now wait in **`media/pending/`**, a third directory beside `media/img/` and
+`media/tasks/`, outside git, created on first upload rather than provisioned. Nothing serves it:
+`media_resource`'s boundary is `<media>/img`, and Caddy serves only `/asset/img/*`. The order
+(`accept_upload`, then `media::finish_pending_upload` in `src/media/media_store.cpp`):
+
+1. The stripped file is written to `pending/<file>`.
+2. The entry is saved naming `pending/<file>`. `validate_manifest` accepts a `pending/` path as
+   well as an `img/` one, and the file exists, so this is a valid manifest. The image is listed
+   but not reachable: a page using it renders `/asset/pending/...`, which 404s, so it shows its
+   alt text for a moment.
+3. The file is hard-linked (or, where the filesystem refuses links, copied) to a temporary name
+   in `pending/` and renamed over `img/<file>`, so `img/` never holds a half-written image.
+4. The entry is saved again naming `img/<file>`.
+5. The `pending/` copy is removed.
+
+A failure at step 1 or 2 removes the pending file (unless a concurrent same-key upload's entry
+now names it). **Every state between the steps passes `validate_manifest`**, because the file
+each entry names always exists — and that is the constraint, not a nicety: one manifest error
+disables reconciliation for every category, takedowns included.
+
+**An entry naming `pending/` is an unfinished upload.** Steps 3 to 5 are re-run, each skipped if
+already done, by `media::finish_pending_uploads` at startup (after the startup scan; the log
+says `media: N unfinished upload(s) found at startup, M finished`, counts only) and by the
+single-key `finish_pending_upload` at the end of every upload. A step-3 failure is therefore not
+a refusal: `accept_upload` says the image is listed but not yet on the site. Its messages never
+name a key or a filename, because either can name a person.
+
+**Known windows.** Between steps 3 and 4 the `img/` copy is reachable while its entry still
+names `pending/` — acceptable, because the image is listed and meant to be published. A crash
+between steps 4 and 5 leaves a `pending/` file nothing names; it is a leftover, not an
+unfinished upload, and nothing removes it automatically. Two sessions uploading the **same key**
+at the same moment can still interleave their staged bytes, exactly as they could interleave
+`img/` writes before.
+
+### Deleting an image-list entry deletes its file
+
+`/admin/media`'s Delete (`admin::delete_asset_and_file`) writes the manifest first and deletes
+the file second, so a failed file delete leaves a file nothing names rather than an entry naming
+nothing. A file another remaining entry still names is kept, and the confirmation says which
+happened. Deleting an entry that is still an unfinished upload also removes its `img/` copy, if
+step 3 had already run and no other entry names it. The file path is checked by `media::store_file` before anything is removed: only a
+plain `img/...` or `pending/...` path with no `.` or `..` segment, so a hand-edited manifest
+cannot aim a delete at `manifest.json` or the database. `validate_manifest` itself still checks
+only the prefix.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

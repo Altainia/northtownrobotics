@@ -82,6 +82,13 @@ downloads, gated on `use_task_board` — and must reach the app over a reverse p
 production, never be file-served directly the way `/asset/img/*` is, or the membership check
 never runs; see `docs/known-issues.md`.
 
+**`media/pending/` holds uploads whose manifest entry is being written, outside git like the
+rest of `media/`.** Created on first upload, served by nothing. An upload writes there, saves its
+entry naming `pending/<file>`, publishes to `img/`, flips the entry, and removes the pending copy
+(`src/media/media_store.hpp`); every step leaves a valid manifest. An entry still naming
+`pending/` is an unfinished upload, finished at startup. Deleting an entry on `/admin/media` now
+deletes its file too, unless another entry names it. See `docs/known-issues.md`.
+
 **`media/tasks/` holds task attachment files, outside git like the rest of `media/`.** A second
 directory alongside `media/img/` and `media/manifest.json`, created on first upload rather than
 provisioned up front — a `media/` tree copied from elsewhere without it works until the first

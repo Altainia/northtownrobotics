@@ -784,11 +784,11 @@ TEST_CASE("a failed file write leaves no manifest entry behind", "[media_editor]
 	editor_fixture fixture{"upload-write-fails"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
-	// img/ is where the file must go, so a regular FILE at that path makes
-	// create_directories and the write fail while everything else is fine.
-	std::filesystem::remove_all(fixture.media_root / "img");
+	// pending/ is where the file is first written, so a regular FILE at that
+	// path makes create_directories and the write fail while everything else
+	// is fine.
 	{
-		std::ofstream blocker{fixture.media_root / "img"};
+		std::ofstream blocker{fixture.media_root / "pending"};
 		blocker << "not a directory";
 	}
 
@@ -821,8 +821,10 @@ TEST_CASE("a failed file write leaves no manifest entry behind, even with a stal
 	editor_fixture fixture{"upload-write-fails-stale"};
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
-	// The exact path filename_for("logo.new", image_kind::png) generates.
-	const auto target = fixture.media_root / "img" / "logo-new.png";
+	// The exact path filename_for("logo.new", image_kind::png) generates, in
+	// pending/, where an upload is first written.
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	const auto target = fixture.media_root / "pending" / "logo-new.png";
 	{
 		std::ofstream stale{target, std::ios::binary};
 		stale << "stale content from an unrelated earlier file";
@@ -841,6 +843,36 @@ TEST_CASE("a failed file write leaves no manifest entry behind, even with a stal
 	std::stringstream buffer;
 	buffer << in.rdbuf();
 	CHECK(buffer.str() == "stale content from an unrelated earlier file");
+}
+
+// The publish step (pending/ to img/) failing is not a refusal: the entry
+// already exists and names the staged file, which is a valid manifest. It is
+// an unfinished upload, finished at the next start.
+TEST_CASE("an upload whose publish step fails stays listed as unfinished, and the manifest stays valid",
+          "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-publish-fails"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	std::filesystem::remove_all(fixture.media_root / "img");
+	{
+		std::ofstream blocker{fixture.media_root / "img"};
+		blocker << "not a directory";
+	}
+
+	auto       ctx    = fixture.context();
+	const auto result = admin::accept_upload(ctx, "logo.new", "Described", valid_png());
+	CHECK_FALSE(result.empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.errors.empty());
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].path == "pending/logo-new.png");
+	media::manifest_document accepted;
+	CHECK(media::validate_manifest(reloaded.document, fixture.media_root, accepted).empty());
 }
 
 // ── Review findings (round 2) ───────────────────────────────────────────
@@ -1078,4 +1110,119 @@ TEST_CASE("a failure clears the confirmation from the press before it", "[media_
 	// moment earlier. The pair reads as though the action both worked and did
 	// not. status_region::report() is what now makes the two exclusive.
 	CHECK(text_of(*widget, "media-editor-live").empty());
+}
+
+// ── Project C, task 1: deleting an entry deletes its file ───────────────
+
+TEST_CASE("deleting an asset deletes its file", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete-file"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "asset-delete-logo.site");
+
+	CHECK(fixture.manifest.load().document.assets.empty());
+	// img/ is served straight from disk, so a file left behind would still be
+	// reachable by anyone who knew its address.
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img/logo.png"));
+
+	const auto confirmation = text_of(*widget, "media-editor-live");
+	CHECK(confirmation.find("image file was deleted") != std::string::npos);
+	CHECK(confirmation.find("still in the media store") == std::string::npos);
+	CHECK(text_of(*widget, "media-editor-summary").empty());
+}
+
+TEST_CASE("a file another entry names is kept", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete-shared"};
+	fixture.write_media_file("img/logo.png");
+	auto        document = with_one_asset();
+	asset_entry twin     = document.assets[0];
+	twin.key             = "logo.footer";
+	document.assets.push_back(twin);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx = fixture.context();
+	CHECK(admin::delete_asset_and_file(ctx, "logo.footer").empty());
+
+	// The remaining entry still names the file, so deleting it would leave
+	// an entry pointing at nothing — a manifest error, which disables every
+	// takedown.
+	CHECK(std::filesystem::exists(fixture.media_root / "img/logo.png"));
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.errors.empty());
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "logo.site");
+
+	// And the screen says so: put the twin back and delete it through Delete.
+	auto again = reloaded.document;
+	again.assets.push_back(twin);
+	REQUIRE(fixture.manifest.save(again, reloaded.on_disk_text).ok);
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+	click(*widget, "asset-delete-logo.footer");
+	CHECK(std::filesystem::exists(fixture.media_root / "img/logo.png"));
+	CHECK(text_of(*widget, "media-editor-live").find("kept") != std::string::npos);
+}
+
+TEST_CASE("re-uploading an existing key replaces its image", "[media_editor][upload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"upload-replaces-image"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+
+	png_builder second_image;
+	second_image.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+	second_image.chunk("IDAT", "a different photograph entirely");
+	second_image.chunk("IEND", "");
+
+	auto ctx = fixture.context();
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_png()).empty());
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", second_image.bytes).empty());
+
+	std::ifstream     in{fixture.media_root / "img/robot-tim-hero.png", std::ios::binary};
+	std::stringstream buffer;
+	buffer << in.rdbuf();
+	CHECK(buffer.str() == second_image.bytes);
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].path == "img/robot-tim-hero.png");
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending/robot-tim-hero.png"));
+}
+
+// An unfinished upload interrupted after step 3 has a copy in img/ too, which
+// is served; deleting its entry must not leave that copy reachable.
+TEST_CASE("deleting an unfinished upload deletes its published copy too", "[media_editor]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-delete-unfinished"};
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	fixture.write_media_file("pending/logo.png");
+	fixture.write_media_file("img/logo.png");
+	auto document              = with_one_asset();
+	document.assets[0].path    = "pending/logo.png";
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx = fixture.context();
+	CHECK(admin::delete_asset_and_file(ctx, "logo.site").empty());
+
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending/logo.png"));
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img/logo.png"));
 }

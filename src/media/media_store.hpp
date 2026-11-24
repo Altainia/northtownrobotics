@@ -1,0 +1,66 @@
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "manifest_document.hpp"
+#include "manifest_writer.hpp"
+
+namespace media
+{
+	// media/pending/: where an upload waits until its manifest entry exists.
+	//
+	// media/img/ is served straight from disk (Caddy, and media_resource), so a
+	// file there is public whether or not anything names it. pending/ is served
+	// by nothing. An upload therefore runs in five steps, each leaving a
+	// manifest that validate_manifest accepts, because the file each entry
+	// names always exists:
+	//   1. the stripped file is written to pending/<file>;
+	//   2. the entry is saved naming pending/<file>;
+	//   3. the file is hard-linked (or copied) to img/<file>;
+	//   4. the entry is saved again naming img/<file>;
+	//   5. the pending/ copy is removed.
+	// A failure at 1 or 2 removes the pending file. An entry still naming
+	// pending/ after that is an UNFINISHED upload: steps 3 to 5 are what
+	// finish_pending_upload runs, each skipped if it is already done.
+	//
+	// Created on first use, like media/tasks/, never provisioned up front.
+	inline constexpr std::string_view pending_dirname = "pending";
+
+	// "pending/<file>" names an unfinished upload.
+	bool is_pending_path(std::string_view relative_path);
+
+	// The file an asset's `path` names, under media_dir — or nullopt when the
+	// path is not a plain "img/<...>" or "pending/<...>" with no "." or ".."
+	// segment. Everything here that copies, renames or deletes a file goes
+	// through this first, so a hand-edited manifest cannot point a delete at
+	// manifest.json or the database.
+	std::optional<std::filesystem::path> store_file(const std::filesystem::path& media_dir,
+	                                                const std::string&           relative_path);
+
+	// Finishes ONE key's unfinished upload: steps 3 to 5 above. Returns "" on
+	// success, and also when there is nothing to do (no such entry, or one
+	// that already names img/). Every message is key-free and filename-free,
+	// because a key or a filename can name a person and these reach a log.
+	//
+	// A failure at step 3 leaves the entry naming pending/, which is still a
+	// valid manifest; it is tried again on the next call.
+	std::string finish_pending_upload(manifest_writer&             writer,
+	                                  const std::filesystem::path& media_dir,
+	                                  const std::string&           key);
+
+	// finish_pending_upload for every entry whose path names pending/. Returns
+	// one message per upload that could not be finished (plus one if the
+	// manifest could not be read at all); empty when everything is finished.
+	std::vector<std::string> finish_pending_uploads(manifest_writer& writer, const std::filesystem::path& media_dir);
+
+	// True when an asset other than `except_key` names `relative_path`. A file
+	// still named by a remaining entry is never deleted: the entry would then
+	// name nothing, which is a manifest error, which disables every takedown.
+	bool path_named_by_other_entry(const manifest_document& doc,
+	                               const std::string&       relative_path,
+	                               const std::string&       except_key);
+} // namespace media

@@ -15,6 +15,7 @@
 #include <functional>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <system_error>
@@ -23,6 +24,7 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
+#include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
 #include "text.hpp"
@@ -79,6 +81,157 @@ namespace admin
 			bool                                       m_built{false};
 		};
 
+		// Both of the "the file cannot be parsed at all" refusals — a reload
+		// at the top of a mutation, and save()'s unreadable_on_disk — are the
+		// same failure caught at two different moments, and both need the
+		// same guidance: a reload will not fix this, the file itself needs a
+		// hand repair. A coach seeing two different messages for the same
+		// underlying problem would reasonably infer two different remedies.
+		std::string hand_repair_message(const std::vector<std::string>& detail)
+		{
+			const auto joined = text::join(detail, " ");
+			return "The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will not "
+			       "help — the file itself needs a hand repair before anything here can save again." +
+			       (joined.empty() ? std::string{} : " " + joined);
+		}
+
+		// Three distinct refusals, three distinct next steps — collapsing
+		// them into one string would leave a coach guessing which one
+		// applies.
+		std::string save_refusal_message(const media::save_result& result)
+		{
+			if(result.unreadable_on_disk)
+			{
+				return hand_repair_message(result.errors);
+			}
+			if(result.changed_on_disk)
+			{
+				return "The manifest changed on disk since this screen loaded it — someone edited it by hand, "
+				       "or in another window. Nothing was saved. Reload this screen to see the current file "
+				       "and make the change again.";
+			}
+			return "The change was refused: " + text::join(result.errors, " ");
+		}
+
+		constexpr std::string_view rescan_incomplete_message =
+		  "Saved, but the site's own copy could not be refreshed, so it may not appear there until the server "
+		  "is restarted.";
+
+		enum class file_fate
+		{
+			none,    // the entry was already gone, so no file was known
+			deleted, // removed, or already absent
+			shared,  // kept: another remaining entry names it
+			failed,  // the entry is gone and the file is still there
+		};
+
+		struct asset_deletion
+		{
+			// Empty on success. Set alongside `saved` when the manifest write
+			// happened and something after it did not.
+			std::string error;
+			bool        saved{false};
+			int         gallery_entries{0};
+			file_fate   file{file_fate::none};
+		};
+
+		// delete_asset_and_file, with what the screen's confirmation needs to
+		// say. Counted against the FRESHLY reloaded document rather than
+		// whatever a screen was showing when it rendered — someone else may
+		// have added or removed gallery entries for this asset since.
+		asset_deletion delete_asset_entry(const render_context& ctx, const std::string& key)
+		{
+			asset_deletion outcome;
+
+			auto loaded = ctx.manifest.load();
+			if(!loaded.errors.empty())
+			{
+				outcome.error = hand_repair_message(loaded.errors);
+				return outcome;
+			}
+
+			auto&      assets = loaded.document.assets;
+			const auto entry  = std::ranges::find_if(assets, [&key](const asset_entry& a) { return a.key == key; });
+			std::optional<std::string> named_path;
+			if(entry != assets.end())
+			{
+				named_path = entry->path;
+			}
+			std::erase_if(assets, [&key](const asset_entry& a) { return a.key == key; });
+
+			// A media item pointing at a deleted asset is the one shape
+			// validate_manifest accepts and media_db::load_album then renders
+			// as a gap — so the item goes with the asset, not left dangling.
+			auto& items             = loaded.document.media_items;
+			outcome.gallery_entries = static_cast<int>(
+			  std::ranges::count_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; }));
+			std::erase_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; });
+
+			// A delete is idempotent even if the asset was already gone by the
+			// time this reload ran: the erase above is a no-op, and the save
+			// still runs so the confirmation reports what is really on disk.
+			const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+			if(!result.ok)
+			{
+				outcome.error = save_refusal_message(result);
+				return outcome;
+			}
+			outcome.saved = true;
+			if(result.rescan_incomplete)
+			{
+				outcome.error = std::string{rescan_incomplete_message};
+			}
+
+			if(!named_path.has_value())
+			{
+				return outcome;
+			}
+
+			// THE MANIFEST FIRST, the file second. A failed delete here
+			// leaves a file nothing names, which the dashboard lists — never
+			// an entry naming nothing, which fails validation and disables
+			// every takedown. For the same reason a file a remaining entry
+			// still names is kept.
+			if(media::path_named_by_other_entry(loaded.document, *named_path, key))
+			{
+				outcome.file = file_fate::shared;
+				return outcome;
+			}
+
+			const auto file = media::store_file(ctx.media_dir, *named_path);
+			std::error_code ec;
+			if(file.has_value())
+			{
+				std::filesystem::remove(*file, ec);
+			}
+
+			// An unfinished upload interrupted after step 3 also has its
+			// published copy in img/, which is served. It belonged to this key
+			// alone (a re-upload's previous image, or this upload's own copy),
+			// so it goes too — unless, again, another entry names it.
+			if(file.has_value() && !ec && media::is_pending_path(*named_path))
+			{
+				const auto published_relative =
+				  "img/" + named_path->substr(media::pending_dirname.size() + 1);
+				if(!media::path_named_by_other_entry(loaded.document, published_relative, key))
+				{
+					std::filesystem::remove(ctx.media_dir / published_relative, ec);
+				}
+			}
+
+			if(!file.has_value() || ec)
+			{
+				outcome.file = file_fate::failed;
+				const auto failure = std::string{"The image was removed from the image list, but its file could "
+				                                 "not be deleted. It is listed on the dashboard as an image file "
+				                                 "that is not in the image list, and can be deleted from there."};
+				outcome.error = outcome.error.empty() ? failure : outcome.error + " " + failure;
+				return outcome;
+			}
+			outcome.file = file_fate::deleted;
+			return outcome;
+		}
+
 		class media_editor_screen: public admin_shell
 		{
 		public:
@@ -129,13 +282,7 @@ namespace admin
 			template<class Mutate, class Confirm>
 			void apply(Mutate mutate, Confirm confirm);
 
-			// Both of apply()'s "the file cannot be parsed at all" refusals —
-			// its own reload at the top, and save()'s unreadable_on_disk —
-			// are the same failure caught at two different moments, and both
-			// need the same guidance: a reload will not fix this, the file
-			// itself needs a hand repair. A coach seeing two different
-			// messages for the same underlying problem would reasonably infer
-			// two different remedies.
+			// report(hand_repair_message(detail)); see that function.
 			void report_needs_hand_repair(const std::vector<std::string>& detail);
 
 			// A COPY, never a reference: render_context is built on the stack
@@ -193,10 +340,7 @@ namespace admin
 
 		void media_editor_screen::report_needs_hand_repair(const std::vector<std::string>& detail)
 		{
-			const auto joined = text::join(detail, " ");
-			report("The manifest file on disk cannot be parsed at all, so nothing was saved. A reload will not "
-			       "help — the file itself needs a hand repair before anything here can save again." +
-			       (joined.empty() ? std::string{} : " " + joined));
+			report(hand_repair_message(detail));
 		}
 
 		void media_editor_screen::build()
@@ -604,42 +748,38 @@ namespace admin
 
 		void media_editor_screen::delete_asset(const std::string& key)
 		{
-			// Filled in by the mutate lambda below, against the FRESHLY
-			// reloaded document rather than m_document (what this screen
-			// happened to be showing when it rendered) — someone else may
-			// have added or removed gallery entries for this asset in the
-			// meantime, and the confirmation must name what was actually
-			// just deleted, not what this render's snapshot predicted.
-			int items_using_it = 0;
+			const auto outcome = delete_asset_entry(m_ctx, key);
+			if(!outcome.saved)
+			{
+				// Nothing was written; the screen still shows what it did.
+				report(outcome.error);
+				return;
+			}
 
-			apply(
-			  [key, &items_using_it](media::manifest_document& document) -> bool
-			  {
-				  auto& assets = document.assets;
-				  std::erase_if(assets, [&key](const asset_entry& a) { return a.key == key; });
-
-				  // A media item pointing at a deleted asset is the one shape
-				  // validate_manifest accepts and media_db::load_album then
-				  // renders as a gap — so the item goes with the asset, not
-				  // left dangling.
-				  auto& items = document.media_items;
-				  items_using_it = static_cast<int>(
-				    std::ranges::count_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; }));
-				  std::erase_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; });
-				  // A delete is idempotent even if the asset was already gone
-				  // by the time this reload ran: the erase above is a no-op
-				  // in that case, and the confirmation below correctly says
-				  // zero gallery entries rather than lying about a save that
-				  // did not happen the way Finding 3 describes for saves.
-				  return true;
-			  },
-			  [key, &items_using_it]
-			  {
-				  return "Deleted " + key + ", and the " + std::to_string(items_using_it) +
-				         (items_using_it == 1 ? " gallery entry" : " gallery entries") +
-				         " that used it. The image file is still in the media store — delete it from the server "
-				         "if it must not exist at all.";
-			  });
+			// The write happened, so the list must show the file as it now is
+			// whether or not something after the write failed.
+			const auto loaded = m_manifest.load();
+			m_document        = loaded.document;
+			if(!outcome.error.empty())
+			{
+				report(outcome.error);
+			}
+			else
+			{
+				std::string confirmation = "Deleted " + key + ", and the " + std::to_string(outcome.gallery_entries) +
+				                           (outcome.gallery_entries == 1 ? " gallery entry" : " gallery entries") +
+				                           " that used it.";
+				if(outcome.file == file_fate::deleted)
+				{
+					confirmation += " Its image file was deleted too.";
+				}
+				else if(outcome.file == file_fate::shared)
+				{
+					confirmation += " Its image file was kept, because another image in the list still uses it.";
+				}
+				announce(confirmation);
+			}
+			build();
 		}
 
 		void media_editor_screen::save_item(const std::string& asset_key, Wt::WFormWidget* album_control,
@@ -734,24 +874,7 @@ namespace admin
 			const auto result = m_manifest.save(loaded.document, loaded.on_disk_text);
 			if(!result.ok)
 			{
-				// Three distinct refusals, three distinct next steps — collapsing
-				// them into one string would leave a coach guessing which one
-				// applies.
-				if(result.unreadable_on_disk)
-				{
-					report_needs_hand_repair(result.errors);
-				}
-				else if(result.changed_on_disk)
-				{
-					report("The manifest changed on disk since this screen loaded it — someone edited it by hand, "
-					       "or in another window. Nothing was saved. Reload this screen to see the current file "
-					       "and make the change again.");
-				}
-				else
-				{
-					const auto joined = text::join(result.errors, " ");
-					report("The change was refused: " + joined);
-				}
+				report(save_refusal_message(result));
 				return;
 			}
 
@@ -769,8 +892,7 @@ namespace admin
 			// directly, not the derived database, so it stays accurate.
 			if(result.rescan_incomplete)
 			{
-				report("Saved, but the site's own copy could not be refreshed, so it may not appear there until "
-				       "the server is restarted.");
+				report(std::string{rescan_incomplete_message});
 			}
 			else
 			{
@@ -839,7 +961,23 @@ namespace admin
 			// would be a hidden file with no name on disk.
 			return "That key does not produce a usable filename — it needs at least one letter or digit in it.";
 		}
-		const auto relative = std::string{"img/"} + *filename;
+		// Where the file waits until its entry exists, and where it ends up.
+		// Both are checked for a collision: a different key's unfinished
+		// upload owns its pending/ name exactly as a finished one owns img/.
+		const auto staged_relative    = std::string{media::pending_dirname} + "/" + *filename;
+		const auto published_relative = std::string{"img/"} + *filename;
+		const auto collision          = [&](const media::manifest_document& document) -> std::string
+		{
+			for(const auto& asset: document.assets)
+			{
+				if(asset.key != key && (asset.path == published_relative || asset.path == staged_relative))
+				{
+					return "The filename generated for \"" + key + "\" (" + published_relative +
+					       ") is already used by \"" + asset.key + "\". Choose a different key.";
+				}
+			}
+			return {};
+		};
 
 		{
 			// A collision check against a FRESH load, before anything is
@@ -856,42 +994,54 @@ namespace admin
 				return "The media manifest could not be read, so the image was not added: " +
 				       collision_check.errors.front();
 			}
-			for(const auto& asset: collision_check.document.assets)
+			if(auto refusal = collision(collision_check.document); !refusal.empty())
 			{
-				if(asset.path == relative && asset.key != key)
-				{
-					return "The filename generated for \"" + key + "\" (" + relative + ") is already used by \"" +
-					       asset.key + "\". Choose a different key.";
-				}
+				return refusal;
 			}
 		}
 
-		const auto target = ctx.media_dir / relative;
+		const auto staged = ctx.media_dir / staged_relative;
+
+		// A failure before the entry is saved removes the staged file — unless
+		// an entry names it after all, which only a concurrent upload of the
+		// same key can have done, and whose entry would then name nothing.
+		const auto discard_staged = [&]
+		{
+			const auto now = ctx.manifest.load();
+			if(!now.errors.empty() || media::path_named_by_other_entry(now.document, staged_relative, std::string{}))
+			{
+				return;
+			}
+			std::error_code ignored;
+			std::filesystem::remove(staged, ignored);
+		};
 
 		std::error_code ec;
-		std::filesystem::create_directories(ctx.media_dir / "img", ec);
+		std::filesystem::create_directories(staged.parent_path(), ec);
 		if(ec)
 		{
-			return "Could not create " + (ctx.media_dir / "img").string() + ": " + ec.message();
+			return "Could not create the upload staging directory. Nothing was uploaded.";
 		}
 
 		{
-			// THE FILE FIRST. A manifest entry naming a file that does not
-			// exist fails validation for the WHOLE document, which disables
+			// STEP 1: THE FILE FIRST, in pending/, which nothing serves. A
+			// manifest entry naming a file that does not exist fails
+			// validation for the WHOLE document, which disables
 			// reconciliation for every category — a broken manifest is a
-			// silently disabled takedown. A file with no entry is harmless
-			// and is reported on the dashboard instead.
-			std::ofstream out{target, std::ios::binary | std::ios::trunc};
+			// silently disabled takedown. And img/ is served straight from
+			// disk, so the file must not appear there until an entry names
+			// it: see media_store.hpp for the five steps.
+			std::ofstream out{staged, std::ios::binary | std::ios::trunc};
 			if(!out)
 			{
-				return "Could not write " + target.string() + ". Nothing was uploaded.";
+				return "Could not write the image file. Nothing was uploaded.";
 			}
 			out.write(stripped.bytes.data(), static_cast<std::streamsize>(stripped.bytes.size()));
 			if(!out)
 			{
 				out.close();
-				std::filesystem::remove(target, ec);
-				return "Could not write " + target.string() + ". Nothing was uploaded.";
+				discard_staged();
+				return "Could not write the image file. Nothing was uploaded.";
 			}
 		}
 
@@ -905,9 +1055,7 @@ namespace admin
 		auto loaded = ctx.manifest.load();
 		if(!loaded.errors.empty())
 		{
-			// The file is already on disk at this point and stays there: it
-			// is harmless with no manifest entry naming it, and the orphan
-			// report on the dashboard is what surfaces it.
+			discard_staged();
 			return "The media manifest could not be read, so the image was not added: " + loaded.errors.front();
 		}
 
@@ -923,13 +1071,10 @@ namespace admin
 		// on this screen; only manifest_writer::save() itself is mutex-
 		// serialised, and the two files' bytes are still written outside
 		// that lock.
-		for(const auto& asset: assets)
+		if(auto refusal = collision(loaded.document); !refusal.empty())
 		{
-			if(asset.path == relative && asset.key != key)
-			{
-				return "The filename generated for \"" + key + "\" (" + relative + ") is already used by \"" +
-				       asset.key + "\". Choose a different key.";
-			}
+			discard_staged();
+			return refusal;
 		}
 
 		// Replace an existing entry with the same key rather than adding a
@@ -940,7 +1085,7 @@ namespace admin
 
 		asset_entry entry;
 		entry.key      = key;
-		entry.path     = relative;
+		entry.path     = staged_relative;
 		entry.alt_text = description;
 		if(existing != assets.end())
 		{
@@ -955,15 +1100,13 @@ namespace admin
 			assets.push_back(entry);
 		}
 
+		// STEP 2: the entry, naming pending/. Valid, because the file exists;
+		// listed but not yet reachable.
 		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
 		if(!result.ok)
 		{
-			// The file stays. Removing it here would be right in the common
-			// case and wrong in the one that matters: if the save refused
-			// because someone else edited the manifest, that edit may
-			// already name this file.
-			std::string joined = "The image file was written, but the manifest was not updated, so it is not on "
-			                     "the site yet. ";
+			discard_staged();
+			std::string joined = "The manifest was not updated, so the image was not added. ";
 			for(const auto& error: result.errors)
 			{
 				joined += error + " ";
@@ -971,21 +1114,34 @@ namespace admin
 			return joined;
 		}
 
-		if(result.rescan_incomplete)
+		// STEPS 3 to 5: publish to img/, flip the entry, remove the staged
+		// copy — the same routine startup runs on an upload this one never
+		// got to finish.
+		if(auto unfinished = media::finish_pending_upload(ctx.manifest, ctx.media_dir, key); !unfinished.empty())
 		{
-			// Both the image file and the manifest entry are written and
-			// real — ok is true — but save()'s own rescan could not confirm
-			// the derived database (what the live site actually reads) was
-			// reconciled against them. Returned through the same non-empty-
-			// string channel as a refusal, which is milder than this
-			// deserves (nothing was actually refused) but keeps the message
-			// visible to the coach rather than silently announcing success
-			// handle_uploaded() cannot yet back up.
-			return "Saved, but the site's own copy could not be refreshed, so it may not appear there until the "
-			       "server is restarted.";
+			// Past the flip (step 5 or the rescan failed), the message stands
+			// on its own. Before it, this is not a refusal either: the entry
+			// exists and names the staged file, which is a valid manifest, and
+			// the upload is finished at the next start.
+			const auto now = ctx.manifest.load();
+			const auto it  = std::ranges::find_if(now.document.assets, [&key](const asset_entry& e) { return e.key == key; });
+			if(now.errors.empty() && it != now.document.assets.end() && !media::is_pending_path(it->path))
+			{
+				return unfinished;
+			}
+			return "The image was added to the image list, but is not on the site yet. " + unfinished +
+			       " It will be finished when the site next starts.";
 		}
 
+		// No separate rescan_incomplete check for step 2's save: the flip in
+		// step 4 rescans again, and finish_pending_upload returns "" only
+		// when that later rescan completed, so the site matches now.
 		return {};
+	}
+
+	std::string delete_asset_and_file(const render_context& ctx, const std::string& key)
+	{
+		return delete_asset_entry(ctx, key).error;
 	}
 
 	std::vector<std::string> find_orphan_files(media_db& db, const std::filesystem::path& media_dir)
