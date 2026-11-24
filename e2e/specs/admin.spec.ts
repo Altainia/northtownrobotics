@@ -1292,6 +1292,34 @@ test.describe('the editing cycle', () => {
     await plain.context.close();
   });
 
+  // Review Focus 3, the direct landing. A scripted visitor's FIRST response is
+  // plain HTML (Wt's progressive bootstrap) and says nothing about scripting, so
+  // the no-JS instructions are in it. They must not be SEEN: nav.js marks <html>
+  // from <head> before first paint and the stylesheet hides them. Wt's upgrade
+  // request is blocked so the page stays in exactly that first-response state.
+  test('a scripted direct landing on /admin/media never shows the no-JavaScript instructions', async ({
+    browser,
+  }) => {
+    const { context, page } = await coachBrowser(browser);
+    await page.route(
+      (url) => url.searchParams.get('request') === 'script',
+      (route) => route.abort(),
+    );
+    const response = await page.goto('/admin/media', { waitUntil: 'domcontentloaded' });
+    const html = await response!.text();
+    // The premise: still the plain first response, instructions present, and
+    // nav.js a synchronous script ahead of the body.
+    await expect(page.locator('#upload-nojs')).toHaveCount(1);
+    await expect(page.locator('#upload-key')).toHaveCount(0);
+    const navTag = html.match(/<script[^>]*src="?\/js\/nav\.js[^>]*>/);
+    expect(navTag, 'nav.js script tag in the first response').not.toBeNull();
+    expect(navTag![0]).not.toMatch(/\b(async|defer)\b/);
+    expect(html.indexOf('/js/nav.js')).toBeLessThan(html.indexOf('<body'));
+    // The point.
+    await expect(page.locator('#upload-nojs')).toBeHidden();
+    await context.close();
+  });
+
   // The "Image file" caption sat flush against its control: .field label does
   // not match a <label class="field"> that is itself the label.
   test('the "Image file" label has clear space above its file control', async ({ browser }) => {

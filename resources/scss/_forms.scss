@@ -163,3 +163,10 @@ label.field input[type='file'] {
   height: 1px;
   overflow: hidden;
 }
+
+// Instructions that are true only without JavaScript. nav.js sets
+// data-scripted on <html> from <head>, before first paint, so a scripted
+// visitor never sees them even in Wt's plain-HTML first response.
+html[data-scripted] #upload-nojs {
+  display: none;
+}
