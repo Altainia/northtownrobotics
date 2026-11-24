@@ -1311,10 +1311,10 @@ test.describe('the editing cycle', () => {
     await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
     await saveForm(page, [['#staff-role-0', 'Head coach (edited without JavaScript)']], '#staff-save-0');
 
-    // Only checks the notice is visible, not what it says or that upload
-    // itself is unavailable — see the test's own name and the comment on
-    // its declaration above for why this stops here. This visibility check
-    // is still what would have caught Task 13's label defect had it been on
+    // Only checks the notice is visible, not what it says — see the test's
+    // own name and the comment on its declaration above for why this stops
+    // here (that no upload form is offered is checked by the test below).
+    // This visibility check is still what would have caught Task 13's label defect had it been on
     // the axe sweep from the start: the finding this task exists to close.
     await gotoSettled(page, '/admin/media');
     await expect(page.locator('#upload-nojs')).toBeVisible();

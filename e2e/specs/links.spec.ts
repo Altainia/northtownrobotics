@@ -73,4 +73,33 @@ test.describe('links to other sites', () => {
       }
     }
   });
+
+  test('at 320px a bold external link\'s tooltip still anchors to the paragraph, not the <strong>', async ({ page }) => {
+    // Markdown `**[x](https://x.org)**` renders <strong><a class="external-link">, so the
+    // link's direct parent is inline. An unscoped `:has(> .external-link)` rule would make
+    // that <strong> the containing block. The seeded copy has no bold link, so the page is
+    // reshaped the same way the renderer would have shaped it.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoSettled(page, '/robots/win-nguyen-2023');
+    const count = await page.locator('a.external-link').count();
+    expect(count).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      for (const a of Array.from(document.querySelectorAll('a.external-link'))) {
+        const strong = document.createElement('strong');
+        a.replaceWith(strong);
+        strong.appendChild(a);
+      }
+    });
+    for (let i = 0; i < count; i++) {
+      const link = page.locator('strong > a.external-link').nth(i);
+      await link.focus();
+      await expect(link).toBeFocused();
+      const tooltip = link.locator('.icon-tooltip');
+      await expect(tooltip).toBeVisible();
+      const tip = (await tooltip.boundingBox())!;
+      const href = await link.getAttribute('href');
+      expect(tip.x, `${href} runs off the left`).toBeGreaterThanOrEqual(0);
+      expect(tip.x + tip.width, `${href} runs off the right`).toBeLessThanOrEqual(320);
+    }
+  });
 });

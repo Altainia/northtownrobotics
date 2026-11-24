@@ -603,6 +603,15 @@ rather than Wt's opaque request-too-large behaviour. "Applied to the stream, bef
 written" is not achievable through `WFileUpload` at all — both checks are necessarily
 after-the-fact.
 
+**No longer reachable on `/admin/media`: the no-JavaScript upload path described below.** Since the
+quick-fixes branch, `upload_slot` in `src/admin/media_editor.cpp` builds the upload form only
+for a scripted visitor, and a visitor without JavaScript sees the `#upload-nojs` instructions
+and no form at all, so the refusal and blank page below cannot be reached from that screen. The
+paragraph stays as the record of why the form was withdrawn rather than repaired. The accepted
+trade-off: the choice is made by `data-scripted` in `resources/js/nav.js`, so a scripted browser
+whose Wt upgrade never lands sees neither the instructions nor the form. That state is judged
+rarer and less harmful than offering a form that fails.
+
 **Uploading an image needs JavaScript — the one admin flow that does — but not because the
 collision check and metadata stripping are client-triggered. They aren't; both are plain
 server-side C++ inside `accept_upload`.** With JavaScript disabled, `WFileUpload`'s fallback
@@ -2941,7 +2950,23 @@ member area. Moving the member area earlier in the DOM was set aside because it 
 it ahead of the public menu on wide screens.
 
 
-**The external-link tooltip is centred on the link's parent block, not on the link, and that relies on CSS `:has()`.** `_icons.scss` makes `:has(> .external-link)` the positioned ancestor, because a tooltip centred on an inline link that wrapped to a line start ran off a 320px screen. `:has()` is in every current browser (since 2023); without it the tooltip falls back to the nearest positioned ancestor and can overflow. `e2e/specs/links.spec.ts` measures it at 320px on `/resources`, `/sponsors` and two robot pages.
+**The external-link tooltip is centred on the link's parent block, not on the link, and that
+relies on CSS `:has()`.** `_icons.scss` makes `:is(p, li, td, ...):has(> .external-link)` the
+positioned ancestor, because a tooltip centred on an inline link that wrapped to a line start
+ran off a 320px screen. The rule is scoped to block containers: an inline parent (Markdown
+`**[x](https://x.org)**` makes `<strong>` the direct parent) would otherwise become the
+containing block and bring the overflow back, and an unscoped rule could override a parent that
+is deliberately absolute, fixed or sticky. `:has()` is in every current browser (since 2023);
+without it the tooltip falls back to the nearest positioned ancestor and can overflow.
+`e2e/specs/links.spec.ts` measures it at 320px on `/resources`, `/sponsors` and two robot pages,
+and with the link wrapped in `<strong>`.
+
+**The quick-fixes no-JavaScript `/admin/media` state is checked for visibility only, not
+axe-scanned.** The design asked for `a11y-states.spec.ts` entries for both states. The scripted
+state is covered by the axe scan of `/admin/media` in `admin.spec.ts`; the no-JavaScript state
+is asserted visible (`#upload-nojs`) in `admin.spec.ts`'s no-JavaScript test and has no axe
+sweep of its own.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

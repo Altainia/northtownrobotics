@@ -104,7 +104,7 @@
   position: static;
 }
 
-:has(> .external-link) {
+:is(p, li, td, th, dd, dt, blockquote, h1, h2, h3, h4, h5, h6, .sponsor-card):has(> .external-link) {
   position: relative;
 }
 

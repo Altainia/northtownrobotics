@@ -40,5 +40,6 @@ namespace ui
 	// tooltip. An internal link gets the text and nothing else.
 	//
 	// Call it after the anchor's link is set: the link is what it judges.
+	// A later setStyleClass on the anchor drops "external-link"; use addStyleClass.
 	void mark_external(Wt::WAnchor* anchor, const std::string& text, std::string_view site_url);
 } // namespace ui

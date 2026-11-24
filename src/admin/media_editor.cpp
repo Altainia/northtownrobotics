@@ -285,10 +285,9 @@ namespace admin
 			// file" resolves to the <form>, which is not a labelable
 			// element, and the input ends up with no accessible name at all
 			// in the one rendering mode where uploading actually works.
-			// (Non-Ajax mode renders a bare <input id="upload-file">, where
-			// a for= pointing at it works — exactly backwards from what
-			// matters, since #upload-nojs already says uploading needs
-			// JavaScript.)
+			// (Non-Ajax mode would render a bare <input id="upload-file">,
+			// where a for= would work, but this form is not built there at
+			// all: a visitor without JavaScript gets #upload-nojs instead.)
 			//
 			// Making this container ITSELF the <label> sidesteps the id
 			// mismatch entirely: the association is implicit, by nesting,
@@ -328,9 +327,9 @@ namespace admin
 			// a library-internal call the bootstrap upgrade makes on its own
 			// schedule, not something application code is notified of. So a
 			// one-shot doJavaScript() querySelector, issued here at
-			// construction time, runs during the FIRST, plain-HTML render —
-			// before the Ajax upgrade has swapped in the iframe at all — and
-			// silently finds nothing. (Measured, not assumed: the one-shot
+			// construction time, runs while this form is being built (only ever in
+			// Ajax mode, or inside upload_slot's enableAjax()) — before the
+			// iframe is in the DOM to be found — and silently finds nothing. (Measured, not assumed: the one-shot
 			// version shipped first and the axe violation was still present
 			// after it, unattached to the iframe on inspection.)
 			//

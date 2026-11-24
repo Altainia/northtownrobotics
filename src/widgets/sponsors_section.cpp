@@ -66,9 +66,9 @@ std::unique_ptr<Wt::WWidget> make_sponsors_section(const section_entry& section,
 			{
 				auto* const link = card->addNew<Wt::WAnchor>(Wt::WLink{sponsor.url});
 				link->setInline(false);
-				// Before mark_external: setStyleClass replaces the whole class
-				// attribute, and mark_external's "external-link" must survive it.
-				link->setStyleClass("sponsor-name");
+				// addStyleClass, so the order against mark_external cannot
+				// matter: setStyleClass would drop its "external-link".
+				link->addStyleClass("sponsor-name");
 				ui::mark_external(link, sponsor.name, site_url);
 			}
 			else
