@@ -2,6 +2,7 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
@@ -217,6 +218,25 @@ namespace tasks
 		build_post_form();
 	}
 
+	void comment_thread::rebuild_focusing(const std::string& widget_id)
+	{
+		rebuild();
+		auto* target = findById(widget_id);
+		if(target == nullptr)
+		{
+			target = findById("comment-thread-heading");
+		}
+		if(target == nullptr)
+		{
+			return;
+		}
+		if(dynamic_cast<Wt::WFormWidget*>(target) == nullptr)
+		{
+			target->setTabIndex(-1);
+		}
+		target->setFocus(true);
+	}
+
 	void comment_thread::build_comment_row(Wt::WContainerWidget* item, const comment_entry& c)
 	{
 		auto* const byline = item->addNew<Wt::WText>();
@@ -281,7 +301,7 @@ namespace tasks
 				// having already been consumed).
 				m_pending_edit_body.reset();
 				m_pending_edit_error.reset();
-				rebuild();
+				rebuild_focusing("comment-edit-input-" + std::to_string(comment_id));
 			});
 
 			auto* const delete_btn = item->addNew<Wt::WPushButton>("Delete");
@@ -330,11 +350,11 @@ namespace tasks
 		auto* const cancel_btn = item->addNew<Wt::WPushButton>("Cancel");
 		cancel_btn->setId("comment-cancel-" + std::to_string(c.id));
 		cancel_btn->setStyleClass("button");
-		cancel_btn->clicked().connect([this] {
+		cancel_btn->clicked().connect([this, comment_id] {
 			m_editing_id.reset();
 			m_pending_edit_body.reset();
 			m_pending_edit_error.reset();
-			rebuild();
+			rebuild_focusing("comment-edit-" + std::to_string(comment_id));
 		});
 	}
 
@@ -569,7 +589,8 @@ namespace tasks
 		// does for the comment form — the new attachment appears in the
 		// list, and the alt-text field/file control are fresh, empty
 		// controls rather than ones still holding what was typed/selected.
-		rebuild();
+		// Focus goes to the new attachment's row, which is what changed.
+		rebuild_focusing("attachment-" + std::to_string(m_stored_attachment_id));
 	}
 
 	std::string comment_thread::store_attachment(const std::string& client_filename, const std::string& bytes,
@@ -640,6 +661,7 @@ namespace tasks
 			return "Could not write the file to the server. Nothing was attached.";
 		}
 
+		m_stored_attachment_id = id;
 		return {};
 	}
 
@@ -757,8 +779,9 @@ namespace tasks
 		// form: rebuild() replaces m_body_input with a fresh, empty
 		// WTextArea rather than leaving the typed text behind in a control
 		// that a naive "just refresh the list" approach would have left
-		// untouched.
-		rebuild();
+		// untouched. Focus goes to the new comment, so what is read next is
+		// what was just posted.
+		rebuild_focusing("comment-" + std::to_string(posted_id));
 	}
 
 	void comment_thread::perform_edit(long long comment_id, const std::string& body, int expected_version)
@@ -779,7 +802,7 @@ namespace tasks
 			m_editing_id.reset();
 			m_pending_edit_body.reset();
 			m_pending_edit_error.reset();
-			rebuild();
+			rebuild_focusing("comment-" + std::to_string(comment_id));
 			return;
 		}
 
@@ -806,7 +829,7 @@ namespace tasks
 					    ? "A comment can't be empty."
 					    : "Someone else edited this comment first. Your change was not saved — "
 					      "review what it says now and edit again if it still applies.";
-					rebuild();
+					rebuild_focusing("comment-edit-input-" + std::to_string(comment_id));
 					return;
 				default:
 					// not_found (deleted out from under this edit) or
@@ -821,7 +844,7 @@ namespace tasks
 		m_editing_id.reset();
 		m_pending_edit_body.reset();
 		m_pending_edit_error.reset();
-		rebuild();
+		rebuild_focusing("comment-" + std::to_string(comment_id));
 	}
 
 	void comment_thread::perform_delete(long long comment_id)
@@ -832,6 +855,6 @@ namespace tasks
 			return;
 		}
 		m_db.delete_comment(comment_id, m_viewer_id);
-		rebuild();
+		rebuild_focusing("comment-" + std::to_string(comment_id));
 	}
 } // namespace tasks

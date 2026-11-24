@@ -153,6 +153,16 @@ namespace tasks
 		// and after any action, exactly as task_editor.cpp's
 		// rebuild_history() does for its own container.
 		void rebuild();
+		// rebuild(), then focus the widget with this id. Every rebuild
+		// destroys whatever control had focus, and with nothing focused
+		// afterward the browser falls back to <body>: a keyboard or
+		// screen-reader user is thrown to the top of the page. So every
+		// action that rebuilds names where focus goes next. A target that
+		// is not a form control (a comment's <li>) is made focusable by
+		// script only (tabindex -1), never added to the Tab order. A target
+		// the rebuild did not produce (the comment vanished meanwhile)
+		// falls back to the "Comments" heading, never to nothing.
+		void rebuild_focusing(const std::string& widget_id);
 
 		void build_comment_row(Wt::WContainerWidget* item, const comment_entry& c);
 		void build_edit_form(Wt::WContainerWidget* item, const comment_entry& c);
@@ -174,6 +184,9 @@ namespace tasks
 		// via delete_attachment, rather than left pointing at nothing.
 		std::string store_attachment(const std::string& client_filename, const std::string& bytes,
 		                             const std::string& alt_text);
+		// The id of the row the last successful store_attachment() added, so
+		// the rebuild after an upload can move focus to it. 0 before any.
+		long long m_stored_attachment_id{0};
 
 		void post();
 		// Re-fetches the comment fresh from the database and re-derives
