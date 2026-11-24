@@ -2,6 +2,8 @@
 
 #include "build_version.hpp"
 
+#include <Wt/WAnchor.h>
+#include <Wt/WLink.h>
 #include <Wt/WText.h>
 
 #include "admin/admin_shell.hpp"
@@ -133,26 +135,14 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		}
 	}
 
-	// Built here, never inside site_shell: site_shell renders every page on
-	// this site, including public ones, and giving IT a session and a
-	// task_db would put a tasks query on the home page and the contact form.
-	// session_wants_notification_badge names the exact guard — signed in AND
-	// holding use_task_board — so a test can pin it without a real
-	// WApplication; nullptr for anyone who fails it, including a signed-out
-	// visitor and a parent account (which holds no capabilities at all), and
-	// task_db::unread_count/unread_for are never called for either.
+	// The member area is filled here, never inside site_shell: site_shell
+	// renders every page on this site, including public ones, and giving IT a
+	// session and a task_db would put a tasks query on the home page and the
+	// contact form. populate_member_area() is also what on_signed_in and
+	// forget_session call, so a visitor who signs in mid-visit gets the same
+	// header a reload would have given them.
 	m_shell = root()->addNew<site_shell>(nav::build(m_content->load_pages(false)));
-
-	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
-	{
-		// The raw pointer is kept in m_notification_badge; the member area owns
-		// the widget. handle_path still needs a way to reach this specific
-		// widget on every internal path change without site_shell ever knowing
-		// what it is holding.
-		m_notification_badge          = m_shell->member_area()->addNew<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
-		m_notification_badge_owner_id = m_session.user_id;
-		m_shell->show_member_area(true);
-	}
+	populate_member_area();
 
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
 	handle_path(internalPath());
@@ -192,23 +182,30 @@ void northtown_app::handle_path(const std::string& path)
 	// row still present.
 	admin::refresh_actor(*m_users, m_session, [this] { forget_session(); });
 
+	// The member area follows the session's identity and authority. Sign-in
+	// and sign-out rebuild it themselves (on_signed_in, forget_session); this
+	// catches what neither sees — refresh_actor above picking up a role
+	// change made by another administrator — so a demoted coach loses the
+	// "Admin" link at their next navigation, the same moment try_admin_path
+	// starts refusing them.
+	if(m_session.user_id != m_member_area_user_id || m_session.capabilities != m_member_area_capabilities)
+	{
+		populate_member_area();
+	}
+
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see
 	// notification_badge.hpp's class comment for why this is a per-request
 	// refresh rather than something the widget only ever computes once.
 	// nullptr, silently, for a viewer session_wants_notification_badge
-	// rejected at CONSTRUCTION time — no widget, so nothing to check here.
+	// rejected — no widget, so nothing to check here.
 	//
-	// Re-checked on every call, not merely refreshed: m_session can change
-	// underneath this widget without an internal path change ever firing
-	// (sign-out does not move the visitor anywhere), but the NEXT internal
-	// navigation after a sign-out must not keep refreshing a badge that no
-	// longer has anyone authorized behind it — see set_authorized's header
-	// comment for the full shape of the bug this guards against, and
-	// forget_session() — which the members gate's sign-out callback and
-	// refresh_actor's account_gone path now share — for the immediate half
-	// (this call alone would leave the badge showing the previous
-	// member's data until the NEXT navigation, which is not immediate).
+	// Re-checked on every call, not merely refreshed, and against the id the
+	// widget was built for: populate_member_area rebuilds the badge whenever
+	// the identity changes, and this is the second line behind it — a path
+	// that ever changed m_session without rebuilding would hide the badge
+	// here rather than keep refreshing the previous member's count under
+	// someone else's login. See set_authorized's header comment.
 	if(m_notification_badge)
 	{
 		const bool authorized = tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
@@ -322,14 +319,52 @@ void northtown_app::forget_session()
 	// Immediately, not left for handle_path's next call: sign-out does not
 	// itself change the internal path (the visitor stays on /members), so
 	// nothing would otherwise re-check this until the next navigation --
-	// during which the badge would still be showing this member's count and
-	// panel to whoever is looking at the screen right now. See
+	// during which the header would still be showing this member's links,
+	// count and panel to whoever is looking at the screen right now. See
 	// notification_badge::set_authorized's header comment for the
 	// shared-machine scenario this closes.
-	if(m_notification_badge)
+	//
+	// m_session is reset HERE, before the rebuild, so the area is rebuilt for
+	// nobody. The callers reset it again afterwards; see the header comment.
+	m_session = auth::session_data{};
+	populate_member_area();
+}
+
+void northtown_app::populate_member_area()
+{
+	// Drop the pointer first: clear() below destroys the widget it points at,
+	// and handle_path dereferences it on every navigation.
+	m_notification_badge          = nullptr;
+	m_notification_badge_owner_id = 0;
+	m_member_area_user_id         = m_session.user_id;
+	m_member_area_capabilities    = m_session.capabilities;
+
+	auto* const area = m_shell->member_area();
+	area->clear();
+
+	// Each link names exactly the capability its route checks, so a link is
+	// never shown to someone that route would 404: use_task_board is
+	// try_tasks_path's check, administer_site is try_admin_path's.
+	if(auth::can(m_session.capabilities, auth::capability::use_task_board))
 	{
-		m_notification_badge->set_authorized(false);
+		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path}}, "Tasks");
 	}
+	if(auth::can(m_session.capabilities, auth::capability::administer_site))
+	{
+		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path}}, "Admin");
+	}
+
+	// session_wants_notification_badge names the exact guard -- signed in AND
+	// holding use_task_board -- so a test can pin it without a real
+	// WApplication; task_db::unread_count/unread_for are never called for a
+	// signed-out visitor or a parent account (which holds no capabilities).
+	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
+	{
+		m_notification_badge          = area->addNew<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
+		m_notification_badge_owner_id = m_session.user_id;
+	}
+
+	m_shell->show_member_area(area->count() > 0);
 }
 
 render_context northtown_app::make_render_context()
@@ -360,6 +395,11 @@ render_context northtown_app::make_render_context()
 		                      changeSessionId();
 		                      m_session_token = raw_session_token;
 		                      setCookie(auth::make_session_cookie(raw_session_token, m_secure_connection));
+		                      // members_section has already set m_session to the new
+		                      // member (it holds it by reference) before calling this,
+		                      // so the rebuild below is for them — the bell and their
+		                      // links appear now, not after a reload.
+		                      populate_member_area();
 	                      },
 	                      .on_signed_out = [this] { forget_session(); },
 	                      .manifest = m_manifest,

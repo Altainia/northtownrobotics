@@ -12,13 +12,18 @@
 namespace tasks
 {
 	// The unread-notifications control in the site header — the one Part B
-	// surface that appears outside /tasks. site_shell takes it as an opaque
-	// Wt::WWidget (see site_shell.hpp's header_extra parameter): the shell
-	// renders every page on this site, including public ones, and giving it a
-	// session and a task_db would put a tasks query on the home page and the
-	// contact form. northtown_app knows the session and decides whether to
-	// build one at all (see session_wants_notification_badge below); this
-	// class only finds a place for it once built.
+	// surface that appears outside /tasks. It lives in site_shell's member
+	// area (site_shell::member_area(), the header's <nav aria-label="Member">),
+	// which site_shell keeps empty and opaque: the shell renders every page on
+	// this site, including public ones, and giving it a session and a task_db
+	// would put a tasks query on the home page and the contact form.
+	// northtown_app::populate_member_area knows the session and decides
+	// whether to build one at all (see session_wants_notification_badge
+	// below), at construction, at sign-in and at sign-out alike.
+	//
+	// The toggle is a bell icon button (ui::add_icon_button): the sentence
+	// "Notifications, 3 unread" is its visually-hidden accessible name and its
+	// tooltip, and the count is an aria-hidden numeral beside the bell.
 	//
 	// A <button> disclosure control, same shape as board_view.cpp's move
 	// menu: aria-expanded tracks an initially-hidden panel, and Escape closes
@@ -52,10 +57,10 @@ namespace tasks
 		// deliberate choice.
 		void refresh();
 
-		// This widget is built ONCE, for whichever member (if any) was
-		// signed in when northtown_app's constructor ran, and is bound to
-		// that member's id for its whole life — northtown_app never
-		// constructs a second one. `authorized` is the caller's answer to
+		// This widget is bound to one member's id for its whole life.
+		// northtown_app::populate_member_area destroys it and builds a new one
+		// whenever the signed-in identity changes (sign-in, sign-out), so a
+		// second member is never shown through the first member's widget. `authorized` is the caller's answer to
 		// "does the CURRENT session still belong to that same member and
 		// still hold use_task_board" — northtown_app is the one that knows
 		// both halves of that (session_wants_notification_badge() for the
@@ -73,13 +78,11 @@ namespace tasks
 		// DOM inspection or a later CSS override finds nothing left to
 		// read.
 		//
-		// true re-shows it and calls refresh() — the same member signed
-		// back in without a page reload. A newly signed-in DIFFERENT
-		// member is a separate, accepted gap this does not create: this
-		// widget stays hidden for them (they get no badge until the next
-		// reload builds a real one for their own id), which is the only
-		// safe choice when the widget itself cannot be rebuilt for a new
-		// identity.
+		// true re-shows it and calls refresh(). northtown_app still passes
+		// false whenever the session's id is not the one this widget was
+		// built for — a second line behind populate_member_area's rebuild,
+		// so a path that ever changes identity without rebuilding shows
+		// nothing rather than the wrong member's data.
 		void set_authorized(bool authorized);
 
 	private:

@@ -55,15 +55,30 @@
 // #site-nav, never inside it, so the narrow-width collapse leaves it alone.
 // :not([hidden]) is not needed: Wt hides it with an inline display:none,
 // which beats this rule's display.
+//
+// position: relative makes this area the containing block for the bell's
+// tooltip and panel (_tasks.scss), which is what keeps the tooltip inside a
+// 320px screen. margin-left: auto puts it at the header's trailing edge on a
+// wide screen; the narrow-width block below hands that job to the Menu
+// toggle instead, so the two sit together.
 .member-area {
+  position: relative;
   display: flex;
   align-items: center;
   gap: v.$space-sm;
+  margin-left: auto;
   padding: v.$space-xs v.$space-md;
   background: v.$bg-member-area;
   color: v.$text-member-area;
   border-inline-start: 2px solid v.$ink;
   border-radius: 4px;
+}
+
+// "Tasks" and "Admin": ink on the tint ($pair-member-area), underlined so they
+// read as links without relying on colour.
+.member-area a {
+  color: v.$text-member-area;
+  padding: v.$space-xs 0;
 }
 
 .nav-toggle {
@@ -106,9 +121,29 @@
     margin-left: auto;
   }
 
+  // order: 1 sends the open menu to the end of the header's flex row, after
+  // the member area, instead of between the Menu toggle and it. Without it a
+  // full-width open menu pushed the member area onto a row below the whole
+  // menu, away from the toggle it is meant to sit beside.
   .site-nav[data-collapsible='true'] {
     display: none;
     width: 100%;
+    order: 1;
+  }
+
+  // Beside the Menu toggle, on its row. The toggle's margin-left: auto pushes
+  // both to the trailing edge, so this one gives its own up, and a tighter
+  // column gap and padding are what let the toggle and a full member area
+  // ("Tasks", "Admin", the bell and a one- or two-digit count) share one row
+  // of a 320px screen. A longer count wraps the area onto the next row — still
+  // above the open menu, never inside it.
+  .site-header {
+    column-gap: v.$space-sm;
+  }
+
+  .member-area {
+    margin-left: 0;
+    padding: v.$space-xs;
   }
 
   .site-nav[data-collapsible='true'][data-open='true'] {

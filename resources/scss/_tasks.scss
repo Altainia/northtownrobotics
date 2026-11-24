@@ -573,30 +573,51 @@
   margin-top: v.$space-lg;
 }
 
-// ── The notification badge (notification_badge.cpp), injected into
-// site_shell's header ─────────────────────────────────────────────────────
+// ── The notification badge (notification_badge.cpp), in site_shell's
+// member area ───────────────────────────────────────────────────────────
 
-// position: relative so .notification-panel, absolutely positioned below,
-// sits against THIS element rather than the header or the page — the same
-// technique .board-card gives .card-move-menu. margin-left: auto pushes it
-// to the header's trailing edge regardless of how many nav links sit before
-// it.
-.notification-badge {
-  position: relative;
-  margin-left: auto;
+// position: static, on the badge AND on its icon button, so that both the
+// panel and the bell's tooltip are positioned against the member area
+// (_layout.scss's .member-area is position: relative) rather than the bell.
+// The bell is the last thing in the header, at its right edge, and a tooltip
+// centred on it ran off the right of a 320px screen. Spanning the member
+// area instead — left and right both 0, the shape .staff-card's tooltips use
+// — it can never be wider or further out than the area itself, which is
+// inside the viewport wherever the header's wrapping happens to put it.
+.notification-badge,
+.notification-badge .icon-button {
+  position: static;
 }
 
-// Same shape as .nav-toggle immediately above (_layout.scss): a control
-// living in the purple .site-header, so it needs its own light fill rather
-// than relying on the header's own on-purple treatment.
-.notification-toggle {
-  font: inherit;
-  padding: v.$space-xs v.$space-sm;
-  background: v.$white;
-  color: v.$text-link;
-  border: 2px solid v.$ink;
-  border-radius: 4px;
-  cursor: pointer;
+.notification-badge .icon-tooltip {
+  left: 0;
+  right: 0;
+  transform: none;
+  width: auto;
+  max-width: none;
+}
+
+// The unread count beside the bell. aria-hidden in the markup: the button's
+// visually-hidden name already says "Notifications, 3 unread". Purple-pale on
+// ink is $pair-footer, which the contrast gate already holds at 4.5:1.
+.notification-count {
+  min-width: 1.25rem;
+  margin-inline-start: 2px;
+  padding: 0 v.$space-xs;
+  border-radius: 999px;
+  background: v.$ink;
+  color: v.$text-footer;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+@media (forced-colors: active) {
+  // The pill's fill is discarded; a border keeps the numeral set apart.
+  .notification-count {
+    border: 1px solid CanvasText;
+  }
 }
 
 .notification-panel {

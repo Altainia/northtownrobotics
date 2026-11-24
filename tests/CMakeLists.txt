@@ -222,10 +222,10 @@ target_include_directories(test_nav_model PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_nav_model PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo)
 catch_discover_tests(test_nav_model)
 
-# test_site_shell — Task 11's header_extra seam: a non-null widget lands
-# inside the <header> landmark, opaque to site_shell itself, and the
-# defaulted-nullptr case (every other construction site in the tree) still
-# renders exactly what it rendered before that parameter existed.
+# test_site_shell — the header's member area: a <nav aria-label="Member">
+# landmark after #site-nav and outside it, inside the <header>, hidden while
+# empty so a signed-out visitor hears no empty landmark, and opaque to
+# site_shell itself (northtown_app::populate_member_area fills it).
 #
 # BUILD_VERSION comes from the GENERATED HEADER and from nothing else. The
 # top-level CMakeLists.txt does not define it as a compile definition for

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -38,9 +39,13 @@ namespace tasks
 	{
 		setStyleClass("notification-badge");
 
-		m_toggle = addNew<Wt::WPushButton>();
+		// A bell, through the icon system rather than a hand-placed <svg>: the
+		// sentence below is its visually-hidden name and its tooltip, and the
+		// unread count, when there is one, is an aria-hidden numeral beside
+		// the bell. apply_unread() rebuilds all three together.
+		m_toggle = ui::add_icon_button(this, ui::icon::bell, accessible_name(0));
 		m_toggle->setId("notification-toggle");
-		m_toggle->setStyleClass("notification-toggle");
+		m_toggle->addStyleClass("notification-toggle");
 		m_toggle->setAttributeValue("aria-expanded", "false");
 
 		m_panel = addNew<Wt::WContainerWidget>();
@@ -140,7 +145,11 @@ namespace tasks
 		// takes its first five from this same list, so the toggle and the
 		// panel are reading the identical query result rather than two
 		// independent ones that happen to agree.
-		m_toggle->setText(accessible_name(entries.size()));
+		//
+		// The numeral is only drawn for a non-zero count: a "0" beside the
+		// bell would read as something to look at when there is nothing.
+		const auto unread = entries.size();
+		ui::set_icon_button(m_toggle, ui::icon::bell, accessible_name(unread), unread == 0 ? std::string{} : std::to_string(unread));
 
 		m_panel->clear();
 		build_panel(entries);

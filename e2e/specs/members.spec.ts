@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import jsQR from 'jsqr';
@@ -29,6 +29,17 @@ import { claimAccount } from '../claim-flow';
 // The claim link is printed once, by --create-admin, before the server starts.
 // The database holds only its hash, so this file is the only place the raw
 // token exists — exactly the property the design is aiming for.
+// The header's member landmark (site_shell's member area). Hidden while
+// empty, so for a signed-out visitor this matches nothing at all.
+function memberArea(page: Page) {
+  return page.getByRole('navigation', { name: 'Member' });
+}
+
+// A student account of this file's own, created in "signing out and in as
+// another member" and reused by the student test after it. Its own username,
+// because spec files run in parallel workers against one shared server.
+const memberStudentCredentials = { username: 'e2e-members-student', password: 'northtown-members-student' };
+
 function readClaimPath(): string {
   const output = readFileSync(claimLinkFile, 'utf8');
   const match = output.match(/\/claim\/[0-9a-f]{64}/);
@@ -451,36 +462,24 @@ test.describe('member accounts', () => {
     await expect(page.locator('.account-panel')).toHaveCount(0);
   });
 
-  // admin holds use_task_board (role.hpp's capabilities_for), so a SESSION
-  // signed in as admin builds a real notification_badge in the header, the
-  // same as any coach or student would get. The bug this pins: the badge
-  // used to be built once and never re-checked, so it survived sign-out
-  // entirely -- still showing this account's count, its panel still
-  // openable and still naming its watched task titles -- for whoever used
-  // the browser next on a shared machine. Sign-out does not change the
-  // internal path (the visitor stays on /members), so this specifically
-  // exercises the IMMEDIATE half of the fix (northtown_app's sign-out
-  // callback), not the next-navigation refresh, which a reload would also
-  // happen to cover.
+  // admin holds use_task_board and administer_site (role.hpp's
+  // capabilities_for), so its member area holds "Tasks", "Admin" and the bell.
   //
-  // The reload after signing in is deliberate and load-bearing, not
-  // incidental: notification_badge is built once, in northtown_app's
-  // CONSTRUCTOR, gated on whatever session cookie that request already
-  // carried. Signing in through this form is an AJAX submit on the SAME
-  // WApplication instance that was constructed signed-out -- it sets the
-  // cookie and updates the session in place, but never re-runs the
-  // constructor, so no badge exists yet to show. Confirmed directly:
-  // asserting the badge's presence right after submitForm(), with no
-  // reload, failed with "element(s) not found" -- the accepted, cosmetic
-  // gap set_authorized's own header comment describes ("signing in
-  // mid-session gets no badge until reload"), not the bug this test is
-  // for. Reloading here is what makes a badge exist in the first place, so
-  // the sign-out click below can prove it disappears immediately rather
-  // than merely never having existed.
-  test('the notification badge disappears immediately at sign-out, without a reload', async ({
-    page,
-  }) => {
+  // NO RELOAD, and that is the bug this pins. Signing in through this form is
+  // an AJAX submit on the SAME WApplication that was constructed signed-out,
+  // and the bell used to be built only in northtown_app's constructor — so it
+  // appeared only after a reload re-ran it. northtown_app's on_signed_in now
+  // calls populate_member_area(). Deleting that call turns this red: checked.
+  //
+  // The second half is the shared-machine bug: sign-out does not change the
+  // internal path (the visitor stays on /members), so this is forget_session's
+  // immediate rebuild, not the next-navigation refresh a reload would cover.
+  test('signing in shows the bell and member links without a reload', async ({ page }) => {
     await gotoSettled(page, '/members');
+    // Signed out: the member area is empty, and hidden, so no empty landmark
+    // is announced (Review Focus 2's second half).
+    await expect(memberArea(page)).toHaveCount(0);
+
     await submitForm(
       page,
       [
@@ -491,16 +490,168 @@ test.describe('member accounts', () => {
     );
     await expect(page.locator('.account-panel')).toBeVisible();
 
-    await reloadSettled(page);
-    await expect(page.locator('.account-panel')).toBeVisible();
     await expect(page.locator('#notification-toggle')).toBeVisible();
+    await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
+    await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
+      /^Notifications, (\d+ unread|no unread notifications)$/,
+    );
 
     await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
-
     await expect(page.locator('#signin-username')).toBeVisible();
-    // Not merely absent from the accessible tree — genuinely gone, on the
-    // SAME page, with no reload in between.
-    await expect(page.locator('#notification-toggle')).toBeHidden();
+    // Genuinely gone, on the SAME page, with no reload in between.
+    await expect(page.locator('#notification-toggle')).toHaveCount(0);
+    await expect(memberArea(page)).toHaveCount(0);
+  });
+
+  // Review Focus 1: one tab, two people. The admin signs out and a student
+  // signs in without the page ever reloading; the header must be rebuilt for
+  // the student — "Tasks" and their own bell, and no "Admin" carried over.
+  //
+  // The student is created here, through the accounts panel, under a username
+  // no other spec uses: specs run in parallel workers against one server.
+  test('signing out and in as another member shows that member\'s area', async ({ page, context }) => {
+    // An account create, a claim in a second context, and two sign-ins.
+    test.setTimeout(60_000);
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.user-admin')).toBeVisible();
+
+    await submitForm(
+      page,
+      [
+        ['#new-user-username', memberStudentCredentials.username],
+        ['#new-user-display-name', memberStudentCredentials.username],
+        ['#new-user-role', { option: 'Student' }],
+      ],
+      '.create-user-submit',
+    );
+    // The action's own on-screen result, before anything else happens: see
+    // docs/known-issues.md on a click followed by a navigation.
+    await expect(page.locator('#user-admin-summary')).toContainText(
+      `Account created for '${memberStudentCredentials.username}'`,
+    );
+    const link = page.locator('.claim-link');
+    await expect(link).toBeVisible();
+    const studentClaim = ((await link.textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
+    expect(studentClaim, 'no claim link shown for the student').toMatch(/\/claim\/[0-9a-f]{64}/);
+
+    const fresh = await context.browser()!.newContext();
+    await claimAccount(await fresh.newPage(), studentClaim, memberStudentCredentials.password);
+    await fresh.close();
+
+    // Back in the admin's tab, which still shows the admin's header.
+    await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
+    await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
+    await expect(page.locator('#signin-username')).toBeVisible();
+
+    await submitForm(
+      page,
+      [
+        ['#signin-username', memberStudentCredentials.username],
+        ['#signin-password', memberStudentCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+    await expect(page.locator('.user-admin')).toHaveCount(0);
+
+    await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
+    await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
+    // A brand-new student watches nothing, so this is the student's own
+    // count, not whatever the admin's was.
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
+      'Notifications, no unread notifications',
+    );
+    await expect(page.locator('#notification-toggle')).toHaveCount(1);
+  });
+
+  // Review Focus 2, in a tab that only ever held the student.
+  test('a student sees Tasks but not Admin', async ({ page }) => {
+    await gotoSettled(page, '/members');
+    await expect(memberArea(page)).toHaveCount(0);
+    await submitForm(
+      page,
+      [
+        ['#signin-username', memberStudentCredentials.username],
+        ['#signin-password', memberStudentCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+
+    await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
+    await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
+    await expect(page.locator('#notification-toggle')).toBeVisible();
+
+    // The link goes where it says, and the student is allowed there.
+    await clickSettled(page, memberArea(page).getByRole('link', { name: 'Tasks', exact: true }));
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page).toHaveTitle('Task board | Northtown Robotics');
+  });
+
+  // At 320px: the bell is the header's last control, at its right edge, and a
+  // tooltip centred on it ran off the right of the screen. And with the Menu
+  // open, the member area used to drop below the whole full-width menu rather
+  // than stay up beside the Menu toggle. Both fixes are CSS; both were
+  // mutation-checked by removing them.
+  test('at 320px the bell\'s tooltip fits, and the open menu does not push the member area below it', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', adminCredentials.username],
+        ['#signin-password', adminCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.account-panel')).toBeVisible();
+    // Measured on the home page, not /members: the account panel's digest-time
+    // select is wider than 320px on its own, which is not this test's subject
+    // and would fail the scroll-width checks below for a reason unrelated to
+    // the header.
+    await gotoSettled(page, '/');
+
+    const bell = page.locator('#notification-toggle');
+    await bell.focus();
+    // focus() from script is not always :focus-visible; a key press makes it so.
+    await page.keyboard.press('Shift');
+    const tip = bell.locator('.icon-tooltip');
+    await expect(tip).toBeVisible();
+    const box = await tip.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+    const toggle = page.getByRole('button', { name: 'Menu' });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const menu = page.getByRole('navigation', { name: 'Main' });
+    await expect(menu).toBeVisible();
+
+    const area = await memberArea(page).boundingBox();
+    const menuBox = await menu.boundingBox();
+    const toggleBox = await toggle.boundingBox();
+    expect(area).not.toBeNull();
+    expect(menuBox).not.toBeNull();
+    expect(toggleBox).not.toBeNull();
+    // Above the open menu, not below it...
+    expect(area!.y + area!.height).toBeLessThanOrEqual(menuBox!.y);
+    // ...and on the Menu toggle's own row: their vertical extents overlap.
+    expect(area!.y).toBeLessThan(toggleBox!.y + toggleBox!.height);
+    expect(toggleBox!.y).toBeLessThan(area!.y + area!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
   // WHY THIS TEST NEEDS TWO OF THEM NOW, and why the second one is not a
@@ -545,6 +696,19 @@ test.describe('member accounts', () => {
     );
 
     await expect(page.locator('.account-panel')).toBeVisible();
+
+    // Review Focus 4: the member links are plain anchors, rendered into the
+    // same no-script response, and following one is an ordinary page load.
+    await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
+    await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
+    await expect(page.locator('#notification-toggle')).toBeVisible();
+    await Promise.all([
+      // No cookies yet in a scriptless first visit, so Wt keeps the session in
+      // the URL: /admin?wtd=...
+      page.waitForURL(/\/admin(\?|$)/),
+      memberArea(page).getByRole('link', { name: 'Admin', exact: true }).click(),
+    ]);
+    await expect(page).toHaveTitle('Site administration | Northtown Robotics');
     await context.close();
   });
 

@@ -367,6 +367,40 @@ const states: PageState[] = [
     ],
   },
   {
+    // The header's member area at 320px with the Menu open. The route sweep
+    // runs signed out, where the area is hidden and empty; signed in it holds
+    // "Tasks", "Admin" and the bell, on a tinted panel, and the open-menu
+    // reflow (resources/scss/_layout.scss) only happens after a click.
+    name: 'the header\'s member area, signed in, at 320px with the menu open',
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await gotoSettled(page, '/');
+      const toggle = page.getByRole('button', { name: 'Menu' });
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    },
+    present: [
+      'nav.member-area[aria-label="Member"] a[href$="/tasks"]',
+      'nav.member-area[aria-label="Member"] a[href$="/admin"]',
+      '#notification-toggle',
+      '#site-nav[data-open="true"]',
+    ],
+  },
+  {
+    // The bell's tooltip, which is display:none until the bell is hovered or
+    // keyboard-focused — so no other scan has ever seen its colours or box.
+    name: 'the notification bell with its tooltip showing',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/');
+      await page.locator('#notification-toggle').focus();
+      // focus() from script is not always :focus-visible; a key press makes it so.
+      await page.keyboard.press('Shift');
+    },
+    present: ['#notification-toggle:focus-visible .icon-tooltip'],
+  },
+  {
     // The board's blocked badge. Not covered by the route sweep over
     // /tasks: a card only carries `.is-blocked` while a real blocker LINK
     // exists AND that blocker is itself unfinished (task_db::live_blockers,

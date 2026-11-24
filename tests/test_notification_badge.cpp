@@ -44,6 +44,27 @@ namespace
 		return nullptr;
 	}
 
+	// The toggle is an icon button (ui::set_icon_button): its content is
+	// XHTML, and its accessible name is the visually-hidden span inside it,
+	// not the whole text. These read the two spans a test cares about.
+	std::string span_text(const Wt::WPushButton& toggle, const std::string& css_class)
+	{
+		const auto        markup = toggle.text().toUTF8();
+		const std::string open   = "<span class=\"" + css_class + "\"";
+		const auto        start  = markup.find(open);
+		if(start == std::string::npos)
+		{
+			return "(no " + css_class + " span)";
+		}
+		const auto body = markup.find('>', start) + 1;
+		return markup.substr(body, markup.find("</span>", body) - body);
+	}
+
+	std::string hidden_name(const Wt::WPushButton& toggle)
+	{
+		return span_text(toggle, "visually-hidden");
+	}
+
 	// A synthetic Escape keydown, matching the raw keyCode WKeyEvent::key()
 	// switches on (WEvent.C: `case 27: // Escape`). There is no public
 	// constructor that takes a Wt::Key directly — only the default one and
@@ -90,9 +111,63 @@ TEST_CASE("the badge names its count in words", "[badge]")
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
 	// Words, not a bare numeral and not a styled dot: the count is spelled
-	// out in the button's own accessible name (its text, here — no
-	// aria-label override).
-	CHECK(toggle->text().toUTF8() == "Notifications, 3 unread");
+	// out in the button's own accessible name (its visually-hidden span —
+	// no aria-label override; the numeral beside the bell is aria-hidden).
+	CHECK(hidden_name(*toggle) == "Notifications, 3 unread");
+}
+
+TEST_CASE("the toggle is a bell icon, with the count as a numeral beside it only when unread", "[badge]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-icon"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+
+	// Nothing unread yet: a bell, the sentence as its hidden name, no numeral.
+	tasks::notification_badge badge{db, 99, users};
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+
+	const auto bell_path_1 = std::string{R"(d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9")"};
+	const auto bell_path_2 = std::string{R"(d="M10.3 21a1.94 1.94 0 0 0 3.4 0")"};
+
+	CHECK(toggle->hasStyleClass("icon-button"));
+	CHECK(toggle->attributeValue("type") == "button");
+	CHECK(toggle->text().toUTF8().find(bell_path_1) != std::string::npos);
+	CHECK(toggle->text().toUTF8().find(bell_path_2) != std::string::npos);
+	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+	CHECK(toggle->text().toUTF8().find("notification-count") == std::string::npos);
+
+	// Three unread: the numeral appears, aria-hidden, because the hidden name
+	// already says "3 unread" and a screen reader must not hear it twice.
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "one", {}) != 0);
+	REQUIRE(db.post_comment(id, actor->user_id, "two", {}) != 0);
+	REQUIRE(db.post_comment(id, actor->user_id, "three", {}) != 0);
+	badge.refresh();
+
+	CHECK(hidden_name(*toggle) == "Notifications, 3 unread");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">3</span>)") !=
+	      std::string::npos);
+	CHECK(toggle->text().toUTF8().find(bell_path_1) != std::string::npos);
+	// Rendered, not merely set: the XHTML filter must keep both the drawing
+	// and the count span.
+	const auto html = render(badge);
+	CHECK(html.find(bell_path_1) != std::string::npos);
+	CHECK(html.find(R"(aria-hidden="true">3</span>)") != std::string::npos);
+
+	// Back to none: the numeral goes with them.
+	db.mark_all_read(99);
+	badge.refresh();
+	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+	CHECK(toggle->text().toUTF8().find("notification-count") == std::string::npos);
 }
 
 TEST_CASE("the panel is collapsed until pressed, and aria-expanded tracks it", "[badge]")
@@ -241,7 +316,7 @@ TEST_CASE("with nothing unread the button still renders and says so", "[badge]")
 	// and disappears is worse than one that says "no unread notifications."
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
-	CHECK(toggle->text().toUTF8() == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
 
 	// Same lazy-load reasoning as "the panel lists at most five" above:
 	// pressing the button is what actually delivers the panel's content.
@@ -273,7 +348,7 @@ TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses
 	auto* const panel  = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&badge, "notification-panel"));
 	REQUIRE(toggle != nullptr);
 	REQUIRE(panel != nullptr);
-	CHECK(toggle->text().toUTF8() == "Notifications, 1 unread");
+	CHECK(hidden_name(*toggle) == "Notifications, 1 unread");
 
 	// Open it, exactly as a member would to read the one unread row.
 	toggle->clicked().emit(Wt::WMouseEvent{});
@@ -289,7 +364,7 @@ TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses
 	badge.refresh();
 
 	// The accessible name reflects the new total...
-	CHECK(toggle->text().toUTF8() == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
 	// ...and the panel was collapsed, not left open with stale rows: this
 	// task's deliberate choice (see notification_badge.cpp's refresh()
 	// comment) is that a route change collapses rather than silently
@@ -344,7 +419,7 @@ TEST_CASE("set_authorized(false) hides the badge and blanks its content, not jus
 	badge.set_authorized(false);
 
 	CHECK(badge.isHidden());
-	CHECK(toggle->text().toUTF8() == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
 	CHECK(toggle->attributeValue("aria-expanded") == "false");
 
 	// The panel's own content, not merely the toggle's text: htmlText()
@@ -372,7 +447,7 @@ TEST_CASE("set_authorized(false) hides the badge and blanks its content, not jus
 
 	badge.set_authorized(true);
 	CHECK_FALSE(badge.isHidden());
-	CHECK(toggle->text().toUTF8() == "Notifications, 1 unread");
+	CHECK(hidden_name(*toggle) == "Notifications, 1 unread");
 }
 
 TEST_CASE("a viewer without use_task_board gets no badge at all", "[badge]")

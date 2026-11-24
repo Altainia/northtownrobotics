@@ -63,21 +63,31 @@ private:
 	auth::session_data                  m_session;
 	std::string                         m_source_ip;
 	site_shell*                         m_shell{nullptr};
-	// Non-owning: site_shell owns it once handed over. Kept here, not
+	// Non-owning: the shell's member area owns it. Kept here, not
 	// discoverable through m_shell, so handle_path can call refresh() on it
 	// every internal path change without teaching site_shell anything about
-	// what the opaque header_extra it was given actually is. nullptr for a
+	// what populate_member_area put in its member area. nullptr for a
 	// session that session_wants_notification_badge rejected; handle_path's
 	// call is then a no-op guarded on this being non-null.
+	//
+	// populate_member_area() resets this to nullptr BEFORE it clears the
+	// area, so it never outlives the widget it points at.
 	tasks::notification_badge*          m_notification_badge{nullptr};
-	// The id this widget was built for, captured once alongside it and
-	// never updated — the widget itself is never rebuilt for a different
-	// member. handle_path and the sign-out callback both compare
-	// m_session.user_id against this before re-authorizing the badge, so a
-	// DIFFERENT member signing in on the same browser session can never
-	// see the ORIGINAL member's data re-shown under their own login — see
+	// The id this widget was built for, captured alongside it and never
+	// updated — a different member gets a different widget, built by
+	// populate_member_area. handle_path still compares m_session.user_id
+	// against this before re-authorizing the badge, as a second line behind
+	// that rebuild: if identity ever changes by a path that does not
+	// rebuild, the badge hides rather than showing the ORIGINAL member's
+	// data under someone else's login — see
 	// notification_badge::set_authorized's header comment.
 	long long                           m_notification_badge_owner_id{0};
+	// Whom the member area was last built for: the id and the capabilities.
+	// handle_path rebuilds the area when either differs from the session's,
+	// which is how a coach demoted mid-visit loses the "Admin" link at the
+	// next navigation rather than at the next reload.
+	long long                           m_member_area_user_id{0};
+	auth::capability_set                m_member_area_capabilities{0};
 	// The raw token from this browser's cookie, kept so sign-out can delete
 	// the matching row rather than only clearing the browser's copy.
 	std::string                         m_session_token;
@@ -99,15 +109,29 @@ private:
 
 	// Ends this browser session in place: deletes the stored session-token
 	// row (so a copied cookie dies here rather than at expiry), clears the
-	// browser's copy, and de-authorizes the notification badge immediately.
+	// browser's copy, and empties the member area immediately — badge and
+	// links alike.
 	//
 	// One body, two callers, and that is the point: the members gate's
 	// on_signed_out callback and handle_path's revocation check must sign
 	// out the SAME way, or a session ended by one route would keep something
-	// the other route drops. It does NOT clear m_session — the sign-out
-	// callback's own caller (members_section) resets that itself, and
-	// handle_path's revocation branch does it through admin::refresh_actor.
+	// the other route drops. It resets m_session itself, before rebuilding
+	// the member area, so the area is rebuilt for nobody; both callers
+	// (members_section's sign-out and admin::refresh_actor) reset it again
+	// afterwards, which is harmless — every caller's session is this one.
 	void forget_session();
+
+	// Clears the header's member area and rebuilds it for the CURRENT
+	// session: "Tasks" (use_task_board), "Admin" (administer_site — the exact
+	// check try_admin_path makes), then the notification badge (when
+	// session_wants_notification_badge). Plain internal-path anchors, so they
+	// work without JavaScript. Shows the area only when it is non-empty, so
+	// a signed-out visitor's screen reader announces no empty landmark.
+	//
+	// Called from the constructor, on_signed_in, forget_session, and
+	// handle_path when the session's identity or authority has changed —
+	// signing in mid-visit is the case that used to get no bell at all.
+	void populate_member_area();
 
 	void handle_path(const std::string& path);
 	void show_page(const page_entry& page);

@@ -1284,14 +1284,13 @@ test.describe('a student', () => {
   test('the badge announces its count as text, not a bare numeral', async ({ page }) => {
     await gotoSettled(page, '/tasks');
 
-    // The toggle's own VISIBLE text is accessible_name()'s output
-    // (notification_badge.cpp sets it with setText, not a separate
-    // aria-label) — so what a sighted user reads and what a screen reader
-    // announces are the same string, and both are a sentence, never a bare
-    // numeral standing alone.
-    const text = ((await page.locator('#notification-toggle').textContent()) ?? '').trim();
-    expect(text).toMatch(/^Notifications, \d+ unread$/);
-    expect(text).not.toMatch(/^\d+$/);
+    // The toggle is a bell icon: the visible numeral beside it is
+    // aria-hidden, and its accessible name is accessible_name()'s sentence,
+    // carried by a visually-hidden span (no aria-label override). So the
+    // NAME is what is asserted — a sentence, never a bare numeral.
+    const toggle = page.locator('#notification-toggle');
+    await expect(toggle).toHaveAccessibleName(/^Notifications, \d+ unread$/);
+    await expect(toggle).not.toHaveAccessibleName(/^\d+$/);
   });
 
   // Last in this describe, deliberately: it clears the student's only
@@ -1318,7 +1317,7 @@ test.describe('a student', () => {
     // The badge agrees — same underlying count, read fresh rather than
     // cached, exactly as notification_badge.cpp's own comments insist on.
     await gotoSettled(page, '/tasks');
-    await expect(page.locator('#notification-toggle')).toHaveText('Notifications, no unread notifications');
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('Notifications, no unread notifications');
 
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
@@ -1345,7 +1344,7 @@ test.describe('an account with no unread notifications', () => {
     // The exact zero-count sentence notification_badge.cpp's
     // accessible_name() produces — a real phrase, not "0" and not an absent
     // badge.
-    await expect(page.locator('#notification-toggle')).toHaveText('Notifications, no unread notifications');
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('Notifications, no unread notifications');
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
     await expect(page.locator('.notifications-view li')).toHaveCount(0);
 
