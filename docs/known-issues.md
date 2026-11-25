@@ -3210,6 +3210,17 @@ so, and leaves the list when the popup closes. What these do **not** do:
   temporary in `pending/`, where it is listed as an unlisted file and can be deleted from the same
   popup. A `pending/` file finishes into `img/` under its own name, and is refused if that name is
   already taken in `img/`, listed or not.
+- **An adopted file keeps its filename, and its extension decides how the public site serves it.**
+  `media_resource::mime_for` and Caddy's file server both choose the `Content-Type` from the
+  extension; only `/unlisted/` sniffs the bytes (`media::sniff`). So an SVG placed by hand as
+  `logo.png`, or a raster named `photo.svg`, previews correctly in the review popup and the
+  picker, adopts without complaint, and then **breaks on the public site**: the SVG is sent as
+  `image/png`, the raster as `image/svg+xml`, and `nosniff` stops the browser correcting either.
+  A raster under the *wrong raster* extension (a JPEG named `.png`, a WebP named `.jpg`) is fine,
+  because browsers decode `<img>` rasters by content. An upload is not affected: it is named by
+  `media::filename_for` from what `sniff` found. **The proper fix, not yet done:** refuse an
+  adoption whose extension disagrees with `sniff` between SVG and raster, with a sentence saying
+  to rename the file on the server (or delete it and upload it instead).
 - **Containment is `media::resolve_within`** (`media_store.hpp`), the rule `/unlisted/` uses too:
   a symlink in `img/` leading anywhere outside `img/` is refused, and a delete removes the link
   itself, never what it points at. `media_resource` and `attachment_resource` still carry their
