@@ -63,7 +63,7 @@ Sub-project 10 (popups, the two-way picker, and WebP/SVG uploads) is complete: t
 (`media::strip_webp`) and SVG uploads rebuilt by our own allow-list (`src/media/svg_clean.cpp`),
 the missing-key chooser (`src/admin/key_chooser.hpp`) on every "add an unlisted file", unlisted
 files offered on the picker's Choose tab, and adding a photo to a gallery section's album from
-the page editor.
+the page editor, with previews of a chosen file and of the image a key names.
 
 ## Project-specific hazards
 

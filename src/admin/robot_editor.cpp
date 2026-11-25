@@ -270,6 +270,8 @@ namespace admin
 			m_hero_asset_key =
 			  add_form_field(form, "robot-hero-asset-key", "Hero image asset key", std::make_unique<Wt::WLineEdit>(),
 			                 false);
+			// Before the button: its preview reads the field's value as it is built.
+			m_hero_asset_key.control->setValueText(Wt::WString::fromUTF8(robot->hero_asset_key));
 			add_choose_image_button(form, *m_picker, m_ctx, m_hero_asset_key,
 			                        "Hero image for " + robot->name + " (" + std::to_string(robot->year) + ")",
 			                        [this](const std::string& message) { announce(message); });
@@ -286,7 +288,6 @@ namespace admin
 			m_description.control->setValueText(Wt::WString::fromUTF8(robot->description));
 			m_specs.control->setValueText(Wt::WString::fromUTF8(robot->specs));
 			m_awards.control->setValueText(Wt::WString::fromUTF8(robot->awards));
-			m_hero_asset_key.control->setValueText(Wt::WString::fromUTF8(robot->hero_asset_key));
 
 			// Through add_paragraph rather than a hand-rolled WText:
 			// setInline(false) alone emits a bare <div>, which is not what a

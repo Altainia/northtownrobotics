@@ -710,6 +710,41 @@ namespace admin
 		dialog.open();
 	}
 
+	static void fill_key_preview(Wt::WContainerWidget* const preview, const render_context& ctx, const std::string& raw_key)
+	{
+		preview->clear();
+		const std::string key{text::trim(raw_key)};
+		if(key.empty())
+		{
+			return;
+		}
+		// The manifest, not media_db: it is what the picker's own tiles read,
+		// and it is current the instant an upload on the Add tab has written
+		// it, where media_db's tables lag whenever a rescan was incomplete.
+		const auto loaded = ctx.manifest.load();
+		const auto found  = std::ranges::find(loaded.document.assets, key, &asset_entry::key);
+		if(found == loaded.document.assets.end())
+		{
+			ui::add_paragraph(preview, "No image has this key yet.", "field-help");
+			return;
+		}
+		if(media::is_pending_path(found->path))
+		{
+			ui::add_paragraph(preview, "This image's upload hasn't finished yet.", "field-help");
+			return;
+		}
+		auto* const thumb = preview->addNew<Wt::WImage>(
+		  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + found->path},
+		  Wt::WString::fromUTF8(found->alt_text));
+		thumb->setStyleClass("worklist-thumb");
+		thumb->setAttributeValue("width", "44");
+		thumb->setAttributeValue("height", "44");
+		// The picture already carries the alt text for a screen reader; the
+		// visible caption is for everyone else, so it is not read twice.
+		ui::add_text(preview, found->alt_text, "key-preview-caption field-help")
+		  ->setAttributeValue("aria-hidden", "true");
+	}
+
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* const             parent,
 	                                         ui::modal_dialog&                       dialog,
 	                                         const render_context&                   ctx,
@@ -727,6 +762,22 @@ namespace admin
 			holder = holder->parent();
 		}
 		const int at = holder != nullptr ? parent->indexOf(holder) + 1 : parent->count();
+
+		// Server-rendered, so it works without JavaScript and is built outside
+		// the scripted slot. Always present (an empty live region is what
+		// screen readers need in order to announce a later change).
+		auto  preview_owner = std::make_unique<Wt::WContainerWidget>();
+		auto* const preview = preview_owner.get();
+		preview->setId(control->id() + "-preview");
+		preview->setStyleClass("key-preview");
+		preview->setAttributeValue("role", "status");
+		preview->setAttributeValue("aria-live", "polite");
+		preview->setAttributeValue("aria-atomic", "true");
+		fill_key_preview(preview, ctx, control->valueText().toUTF8());
+		// A key typed, then left; and a pick, which emits changed() itself
+		// (even for the key already in the field).
+		control->changed().connect(preview,
+		                           [preview, ctx, control] { fill_key_preview(preview, ctx, control->valueText().toUTF8()); });
 
 		auto slot = std::make_unique<ui::scripted_slot>(
 		  [&dialog, ctx, control, title, announce](Wt::WContainerWidget* const host)
@@ -776,6 +827,7 @@ namespace admin
 		  });
 		auto* const placed = parent->insertWidget(at, std::move(slot));
 		placed->setStyleClass("picker-open-slot");
+		parent->insertWidget(at + 1, std::move(preview_owner));
 		return placed->count() > 0 ? dynamic_cast<Wt::WPushButton*>(placed->widget(0)) : nullptr;
 	}
 } // namespace admin

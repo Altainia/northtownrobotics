@@ -1819,6 +1819,23 @@ test.describe('the editing cycle', () => {
     return new URL(href!, page.url()).pathname;
   }
 
+  test('choosing an image in the picker shows it in the hero field\'s preview', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      const editor = await firstEditorPath(page, '/admin/robots', '/admin/robots/');
+      await gotoSettled(page, editor);
+      const preview = page.locator('#robot-hero-asset-key-preview');
+      await clickSettled(page, '#robot-hero-asset-key-choose');
+      await chooseInPicker(page, 'fixture.svg');
+      await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
+      await expect(preview.locator('img')).toBeVisible();
+      await expect(preview.locator('img')).toHaveAttribute('src', /\/asset\//);
+      await expect(preview).not.toContainText('No image has this key yet.');
+    } finally {
+      await coach.close();
+    }
+  });
+
   test('the picker fills the robot hero field; an edit typed elsewhere survives; nothing saves until Save', async ({
     browser,
   }) => {

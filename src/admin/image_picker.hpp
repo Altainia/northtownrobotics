@@ -128,6 +128,15 @@ namespace admin
 	// the field's value — marked changed as a typed edit would be — and
 	// returns focus to it. Nothing is saved: the editor's own Save does that.
 	//
+	// Beside the button, built now and without JavaScript, is a preview of the
+	// image the field's key names (DOM id "<field-id>-preview", a polite live
+	// region): a thumbnail and its alt text, "No image has this key yet." or
+	// "This image's upload hasn't finished yet." (an entry still naming
+	// pending/); nothing for an empty field. It is read from the image list
+	// itself, as the picker's tiles are, and redrawn on the field's changed()
+	// and so after a pick. The field must already hold its value when this
+	// is called.
+	//
 	// Without JavaScript the button is a sentence saying to type the key
 	// instead (ui::scripted_slot). Returns the button when it was built now,
 	// null when it is built on the page's upgrade to Ajax or never.

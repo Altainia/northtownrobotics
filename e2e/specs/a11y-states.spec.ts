@@ -184,6 +184,14 @@ async function openRobotPicker(page: Page) {
   await expect(page.locator('dialog#picker-dialog[open]')).toBeVisible();
 }
 
+// The first robot's editor, without opening the picker.
+async function openRobotEditor(page: Page) {
+  await gotoSettled(page, '/admin/robots');
+  const href = await page.locator('main a[href*="/admin/robots/"]').first().getAttribute('href');
+  expect(href, 'no robot editor link on /admin/robots').toBeTruthy();
+  await gotoSettled(page, new URL(href!, page.url()).pathname);
+}
+
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
 
 // A gallery section's album controls (page_editor.cpp), on the seeded Media
@@ -197,6 +205,31 @@ async function openAlbumSection(page: Page) {
 }
 
 const states: PageState[] = [
+  {
+    // The preview beside an image-key field (admin/image_picker.cpp), for a key
+    // no image has. Typed and left, never saved.
+    name: 'image-key preview with a missing key',
+    session: 'coach',
+    reach: async (page) => {
+      await openRobotEditor(page);
+      await page.locator('#robot-hero-asset-key').fill('e2e.no.such.key');
+      await page.locator('#robot-hero-asset-key').blur();
+      await expect(page.locator('#robot-hero-asset-key-preview')).toContainText('No image has this key yet.');
+    },
+    present: ['#robot-hero-asset-key-preview[aria-live="polite"]', '#robot-hero-asset-key-preview .field-help'],
+  },
+  {
+    // The same preview for a key that names an image: thumbnail and caption.
+    name: 'image-key preview with an image',
+    session: 'coach',
+    reach: async (page) => {
+      await openRobotEditor(page);
+      await page.locator('#robot-hero-asset-key').fill('fixture.svg');
+      await page.locator('#robot-hero-asset-key').blur();
+      await expect(page.locator('#robot-hero-asset-key-preview img.worklist-thumb')).toBeVisible();
+    },
+    present: ['#robot-hero-asset-key-preview img.worklist-thumb', '#robot-hero-asset-key-preview .key-preview-caption'],
+  },
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
     // shows only on hover or keyboard focus, so a route scan never sees it.

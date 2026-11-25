@@ -21,7 +21,9 @@
 #include "admin/image_picker.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/page_editor.hpp"
+#include "admin/people_editor.hpp"
 #include "admin/robot_editor.hpp"
+#include "admin/sponsor_editor.hpp"
 #include "admin/upload_form.hpp"
 #include "admin_test_fixture.hpp"
 #include "paths.hpp"
@@ -1832,4 +1834,247 @@ TEST_CASE("the upload form renders an empty preview region and binds the script"
 	       markup.find("This file can't be previewed here; it's checked when you upload it.") != std::string::npos));
 	// Bound to the stable wrapper, not the input.
 	CHECK(js.str().find("ntrUploadPreview.bind('up-file-group','up-preview')") != std::string::npos);
+}
+
+// ── The preview beside an image-key field ───────────────────────────────────
+
+namespace
+{
+	struct robot_with_key
+	{
+		long long                     id{};
+		std::unique_ptr<Wt::WWidget> editor;
+	};
+
+	robot_with_key robot_editor_for(editor_fixture& fixture, const std::string& key)
+	{
+		robot_entry robot;
+		robot.name           = "Unnamed Robot";
+		robot.slug           = "unnamed-robot-2025";
+		robot.year           = 2025;
+		robot.hero_asset_key = key;
+		robot.id             = fixture.content.add_robot(robot);
+		auto ctx             = fixture.context();
+		return {robot.id, admin::make_robot_editor(robot.id, ctx)};
+	}
+
+	std::string preview_html(Wt::WWidget& root, const std::string& field_id)
+	{
+		auto* const preview = find_by_id<Wt::WWidget>(root, field_id + "-preview");
+		REQUIRE(preview != nullptr);
+		return render(*preview);
+	}
+
+	void set_key_and_leave(Wt::WWidget& root, const std::string& id, const std::string& key)
+	{
+		auto* const control = find_by_id<Wt::WFormWidget>(root, id);
+		REQUIRE(control != nullptr);
+		control->setValueText(Wt::WString::fromUTF8(key));
+		control->changed().emit();
+	}
+} // namespace
+
+TEST_CASE("an empty key shows no preview", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto robot = robot_editor_for(fixture, "");
+	REQUIRE(robot.editor != nullptr);
+	const auto html = preview_html(*robot.editor, "robot-hero-asset-key");
+	CHECK(html.find("<img") == std::string::npos);
+	CHECK(html.find("No image") == std::string::npos);
+	// The live region itself is always there.
+	CHECK(html.find("aria-live=\"polite\"") != std::string::npos);
+}
+
+TEST_CASE("a listed key shows its thumbnail with its alt text", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto robot = robot_editor_for(fixture, "robot.tim.hero");
+	REQUIRE(robot.editor != nullptr);
+	const auto html = preview_html(*robot.editor, "robot-hero-asset-key");
+	CHECK(html.find("<img") != std::string::npos);
+	CHECK(html.find("worklist-thumb") != std::string::npos);
+	CHECK(html.find("img/robot.png") != std::string::npos);
+	CHECK(html.find("Tim lifting a cone") != std::string::npos);
+}
+
+TEST_CASE("an unknown key says No image has this key yet.", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto robot = robot_editor_for(fixture, "no.such.key");
+	REQUIRE(robot.editor != nullptr);
+	const auto html = preview_html(*robot.editor, "robot-hero-asset-key");
+	CHECK(html.find("No image has this key yet.") != std::string::npos);
+	CHECK(html.find("<img") == std::string::npos);
+}
+
+TEST_CASE("a pending key says the upload hasn't finished", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	fixture.write_media_file("pending/half.png");
+	media::manifest_document document;
+	asset_entry              half;
+	half.key      = "half.done";
+	half.path     = "pending/half.png";
+	half.alt_text = "Unfinished";
+	document.assets.push_back(half);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	const auto robot = robot_editor_for(fixture, "half.done");
+	REQUIRE(robot.editor != nullptr);
+	const auto html = preview_html(*robot.editor, "robot-hero-asset-key");
+	CHECK(html.find("This image's upload hasn't finished yet.") != std::string::npos);
+	CHECK(html.find("<img") == std::string::npos);
+	CHECK(html.find("pending/") == std::string::npos);
+}
+
+TEST_CASE("editing the field and leaving it refreshes the preview", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto robot = robot_editor_for(fixture, "");
+	REQUIRE(robot.editor != nullptr);
+
+	// Typing alone changes nothing; leaving the field does.
+	type_into(*robot.editor, "robot-hero-asset-key", "sponsor.atlas");
+	CHECK(preview_html(*robot.editor, "robot-hero-asset-key").find("Atlas") == std::string::npos);
+	set_key_and_leave(*robot.editor, "robot-hero-asset-key", "sponsor.atlas");
+	CHECK(preview_html(*robot.editor, "robot-hero-asset-key").find("The Atlas Tube logo") != std::string::npos);
+	set_key_and_leave(*robot.editor, "robot-hero-asset-key", "nope");
+	const auto html = preview_html(*robot.editor, "robot-hero-asset-key");
+	CHECK(html.find("No image has this key yet.") != std::string::npos);
+	CHECK(html.find("<img") == std::string::npos);
+	set_key_and_leave(*robot.editor, "robot-hero-asset-key", "");
+	CHECK(preview_html(*robot.editor, "robot-hero-asset-key").find("No image") == std::string::npos);
+}
+
+TEST_CASE("a pick refreshes the preview, including a pick of the key already there", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto robot = robot_editor_for(fixture, "old.key");
+	REQUIRE(robot.editor != nullptr);
+	auto& editor = *robot.editor;
+	CHECK(preview_html(editor, "robot-hero-asset-key").find("No image has this key yet.") != std::string::npos);
+
+	click(editor, "robot-hero-asset-key-choose");
+	press(editor, tile_for(editor, "robot.tim.hero"));
+	click(editor, "picker-use");
+	CHECK(preview_html(editor, "robot-hero-asset-key").find("Tim lifting a cone") != std::string::npos);
+
+	// The same key again: still matches.
+	click(editor, "robot-hero-asset-key-choose");
+	press(editor, tile_for(editor, "robot.tim.hero"));
+	click(editor, "picker-use");
+	const auto html = preview_html(editor, "robot-hero-asset-key");
+	CHECK(html.find("Tim lifting a cone") != std::string::npos);
+	CHECK(html.find("No image") == std::string::npos);
+}
+
+TEST_CASE("a key uploaded from the picker's Add tab previews at once", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto robot = robot_editor_for(fixture, "brand.new");
+	REQUIRE(robot.editor != nullptr);
+	auto& editor = *robot.editor;
+	CHECK(preview_html(editor, "robot-hero-asset-key").find("No image has this key yet.") != std::string::npos);
+
+	click(editor, "robot-hero-asset-key-choose");
+	click(editor, "picker-tab-add");
+	type_into(editor, "picker-upload-key", "brand.new");
+	type_into(editor, "picker-upload-alt", "A brand new photo");
+	find_by_id<admin::image_picker>(editor, "image-picker")->receive_upload(valid_png());
+
+	const auto html = preview_html(editor, "robot-hero-asset-key");
+	CHECK(html.find("A brand new photo") != std::string::npos);
+	CHECK(html.find("<img") != std::string::npos);
+}
+
+TEST_CASE("a gallery section's album field has no key preview", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	const auto page    = fixture.add_page("picker-page", true);
+	const auto hero    = fixture.add_section(page, 1, "hero");
+	const auto gallery = fixture.add_section(page, 2, "gallery");
+	auto       ctx     = fixture.context();
+	const auto editor  = admin::make_page_editor("picker-page", ctx);
+	REQUIRE(editor != nullptr);
+	// The page section's image field has one; the gallery's album does not.
+	CHECK(find_by_id<Wt::WWidget>(*editor, "section-" + std::to_string(hero) + "-asset-key-preview") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*editor, "section-" + std::to_string(gallery) + "-asset-key-preview") == nullptr);
+}
+
+TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::admin);
+	auto document = two_images(fixture);
+	alumni_entry alumnus;
+	alumnus.name      = "A Graduate";
+	alumnus.grad_year = 2020;
+	alumnus.asset_key = "sponsor.atlas";
+	alumnus.published = true;
+	document.alumni.push_back(alumnus);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	auto ctx = fixture.context();
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Atlas";
+	sponsor.tier           = "Foundations";
+	sponsor.logo_asset_key = "sponsor.atlas";
+	sponsor.id             = fixture.content.add_sponsor(sponsor);
+	const auto sponsor_editor = admin::make_sponsor_editor(sponsor.id, ctx);
+	REQUIRE(sponsor_editor != nullptr);
+	CHECK(preview_html(*sponsor_editor, "sponsor-logo-asset-key").find("The Atlas Tube logo") != std::string::npos);
+
+	const auto people = admin::make_people_editor(ctx);
+	REQUIRE(people != nullptr);
+	CHECK(preview_html(*people, "alumni-asset-0").find("The Atlas Tube logo") != std::string::npos);
+}
+
+TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto page = fixture.add_page("picker-page", true);
+	const auto hero = fixture.add_section(page, 1, "hero");
+	auto       ctx  = fixture.context();
+	const auto editor = admin::make_page_editor("picker-page", ctx);
+	REQUIRE(editor != nullptr);
+	const auto id = "section-" + std::to_string(hero) + "-asset-key";
+	set_key_and_leave(*editor, id, "robot.tim.hero");
+	CHECK(preview_html(*editor, id).find("Tim lifting a cone") != std::string::npos);
 }
