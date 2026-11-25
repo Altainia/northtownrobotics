@@ -11,7 +11,7 @@ import {
 } from '../playwright.config';
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
 // answer to a gap that shipped five times.
@@ -509,13 +509,32 @@ const states: PageState[] = [
     },
     present: [
       REVIEW_DIALOG,
-      'label[for="review-adopt-key"]',
-      '#review-adopt-key[aria-describedby="review-adopt-key-error"]',
+      'label[for="review-adopt-key-select"]',
+      '#review-adopt-key-select[aria-describedby="review-adopt-key-select-error"]',
       'label[for="review-adopt-alt"]',
       'label[for="review-adopt-credit"]',
       '#review-adopt-continue',
     ],
     cleanup: (scheme) => removeReviewFile('form', scheme),
+  },
+  {
+    // "Another key…" chosen: the text field the chooser reveals
+    // (admin/key_chooser.cpp) exists only after that choice.
+    name: '/admin with the review popup showing the key chooser with Another key revealed',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('chooser', scheme);
+      await openUnlistedReview(page, reviewFile('chooser', scheme));
+      await clickSettled(page, '#review-adopt');
+      await setForm(page, [['#review-adopt-key-select', { option: 'Another key…' }]]);
+    },
+    present: [
+      REVIEW_DIALOG,
+      '#review-adopt-key-select',
+      '[id$="-key-other"]',
+      'label[for="review-adopt-key-other"]',
+    ],
+    cleanup: (scheme) => removeReviewFile('chooser', scheme),
   },
   {
     // The adopt confirmation, then confirmed under a key the image list
@@ -527,10 +546,11 @@ const states: PageState[] = [
       plantReviewFile('adopt', scheme);
       await openUnlistedReview(page, reviewFile('adopt', scheme));
       await clickSettled(page, '#review-adopt');
+      await setForm(page, [['#review-adopt-key-select', { option: 'Another key…' }]]);
       await submitForm(
         page,
         [
-          ['#review-adopt-key', 'fixture.svg'],
+          ['#review-adopt-key-other', 'fixture.svg'],
           ['#review-adopt-alt', 'Alt text for an adoption that is refused'],
         ],
         '#review-adopt-continue',
@@ -546,10 +566,11 @@ const states: PageState[] = [
       plantReviewFile('refusal', scheme);
       await openUnlistedReview(page, reviewFile('refusal', scheme));
       await clickSettled(page, '#review-adopt');
+      await setForm(page, [['#review-adopt-key-select', { option: 'Another key…' }]]);
       await submitForm(
         page,
         [
-          ['#review-adopt-key', 'fixture.svg'],
+          ['#review-adopt-key-other', 'fixture.svg'],
           ['#review-adopt-alt', 'Alt text for an adoption that is refused'],
         ],
         '#review-adopt-continue',
@@ -557,7 +578,7 @@ const states: PageState[] = [
       await clickSettled(page, '#review-confirm');
       await expect(page.locator('#review-summary')).toContainText('already has an image called "fixture.svg"');
     },
-    present: [REVIEW_DIALOG, '#review-summary', '#review-adopt-key'],
+    present: [REVIEW_DIALOG, '#review-summary', '#review-adopt-key-select', '#review-adopt-key-other'],
     cleanup: (scheme) => removeReviewFile('refusal', scheme),
   },
   {

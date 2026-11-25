@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "admin/editor_widgets.hpp"
+#include "admin/key_chooser.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
 #include "paths.hpp"
@@ -305,12 +306,21 @@ namespace admin
 				ui::add_paragraph(form,
 				                  "Its camera details (location, date, camera serial number) are removed and the file "
 				                  "is rewritten without them, exactly as an upload's are.");
-				m_key_field = add_form_field(form, "review-adopt-key", "Key", std::make_unique<Wt::WLineEdit>(), true);
+				// Every key something refers to that the image list lacks, so
+				// the file can be added under the one a page is waiting for.
+				// An unreadable image list offers none: "Another key…" still
+				// works, and adopt_unlisted_file says what is wrong.
+				std::vector<missing_image> missing;
+				if(const auto loaded = m_ctx.manifest.load(); !loaded.parse_failed)
+				{
+					missing = find_missing_images(collect_image_references(m_ctx.content, loaded.document),
+					                              loaded.document);
+				}
+				m_chooser = std::make_unique<key_chooser>(form, "review-adopt", missing, m_key);
 				m_alt_field =
 				  add_form_field(form, "review-adopt-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), true);
 				m_credit_field =
 				  add_form_field(form, "review-adopt-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
-				m_key_field.control->setValueText(Wt::WString::fromUTF8(m_key));
 				m_alt_field.control->setValueText(Wt::WString::fromUTF8(m_alt_text));
 				m_credit_field.control->setValueText(Wt::WString::fromUTF8(m_credit));
 
@@ -324,15 +334,15 @@ namespace admin
 					  r.m_status.clear();
 					  r.show_choices_focusing("review-adopt");
 				  }));
-				m_key_field.control->setFocus();
+				m_chooser->focus_target()->setFocus();
 			}
 
 			void continue_adopt()
 			{
-				m_key      = trim(m_key_field.control->valueText().toUTF8());
+				m_key      = m_chooser->key();
 				m_alt_text = trim(m_alt_field.control->valueText().toUTF8());
 				m_credit   = trim(m_credit_field.control->valueText().toUTF8());
-				clear_field_error(m_key_field);
+				m_chooser->clear_errors();
 				clear_field_error(m_alt_field);
 				if(m_key.empty() || m_alt_text.empty())
 				{
@@ -340,14 +350,13 @@ namespace admin
 					// given here against their fields before a confirmation.
 					if(m_key.empty())
 					{
-						set_field_error(m_key_field, "Give the image a key.");
+						set_field_error(m_chooser->focus_field(), "Choose a key.");
 					}
 					if(m_alt_text.empty())
 					{
 						set_field_error(m_alt_field, "Give the image alt text.");
 					}
-					m_status.report(m_key.empty() ? "Give the image a key — a short name like robot.tim.hero that the "
-					                                "page content refers to."
+					m_status.report(m_key.empty() ? "Choose a key, or pick Another key… and type one."
 					                              : "Every image needs alt text — a sentence describing what is in "
 					                                "it, for anyone who cannot see it.");
 					return;
@@ -392,7 +401,7 @@ namespace admin
 
 			media::unlisted_file m_file;
 			adoption_check       m_adoption;
-			form_field           m_key_field;
+			std::unique_ptr<key_chooser> m_chooser;
 			form_field           m_alt_field;
 			form_field           m_credit_field;
 			std::string          m_key;

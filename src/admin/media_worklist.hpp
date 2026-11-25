@@ -75,6 +75,11 @@ namespace admin
 	std::vector<missing_image> find_missing_images(const std::vector<image_reference>& refs,
 	                                               const media::manifest_document&     doc);
 
+	// Where a missing key is used, in one line: the uses' labels, joined with
+	// "; " ("Page: FRC, section 2; Robot: Tim (2025)"). The dashboard's rows
+	// list the same labels one to a line; a select option has room for one.
+	std::string describe_uses(const std::vector<image_reference>& uses);
+
 	// Image-list entries nothing in `refs` names, sorted by key. A gallery
 	// entry or an alumni photo IS a use: an image only the gallery shows is
 	// published, not forgotten.

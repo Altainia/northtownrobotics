@@ -152,7 +152,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Thirteen headers (and one stylesheet partial, last) hold rules that used to exist, or would
+Twelve headers (and one stylesheet partial, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 for sub-project 10, so that no second copy gets written — `resolve_within` aside, whose two older
@@ -269,6 +269,13 @@ it; a delete removes a symlink itself, never what it points at. `media_resource`
 `attachment_resource` still carry their own older copies — the next thing that serves, rewrites
 or deletes an unnamed file uses this, not a fourth copy. (A file an entry names needs only
 `store_file`'s lexical rule, because `validate_manifest` already holds.)
+
+**`src/admin/key_chooser.hpp` — the key an image is added under.** A `<select>` of every missing
+key (labelled with where it is used, via `admin::describe_uses`), "Choose a key…" first and
+"Another key…" last, which reveals a text field. `key()` is the chosen key, `focus_target()` /
+`focus_field()` what a refusal reports against. The dashboard's unlisted-file review uses it, and
+the picker's adopt step is its second caller: add another key `<input>` there and the two forms
+stop asking the same question.
 
 **`src/admin/upload_form.hpp` — the image upload form.** `/admin/media`'s "Add an image" and the
 picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG, WebP or SVG,

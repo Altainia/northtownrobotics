@@ -216,6 +216,17 @@ namespace admin
 		}
 		return url;
 	}
+	std::string describe_uses(const std::vector<image_reference>& uses)
+	{
+		std::string out;
+		for(const auto& use: uses)
+		{
+			out += out.empty() ? "" : "; ";
+			out += use.label;
+		}
+		return out;
+	}
+
 	std::string format_modified(std::filesystem::file_time_type modified)
 	{
 		if(modified == std::filesystem::file_time_type{})

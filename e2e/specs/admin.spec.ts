@@ -17,6 +17,7 @@ import {
   expectFormValues,
   gotoSettled,
   markUnscripted,
+  setForm,
   submitForm,
   waitForDomQuiet,
   type FormEntry,
@@ -1421,11 +1422,13 @@ test.describe('the editing cycle', () => {
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await clickSettled(page, '#review-adopt');
-      await expect(page.locator('#review-adopt-key')).toBeFocused();
+      await expect(page.locator('#review-adopt-key-select')).toBeFocused();
+      // Not a missing key, so "Another key…"; its field appears once chosen.
+      await setForm(page, [['#review-adopt-key-select', { option: 'Another key…' }]]);
       await submitForm(
         page,
         [
-          ['#review-adopt-key', key],
+          ['#review-adopt-key-other', key],
           ['#review-adopt-alt', 'An e2e image adopted from the unlisted files'],
         ],
         '#review-adopt-continue',
@@ -1949,6 +1952,139 @@ test.describe('the editing cycle', () => {
       } finally {
         await coach.close();
       }
+    }
+  });
+
+  test('adopting an unlisted file under a missing key resolves that missing row', async ({ browser }) => {
+    const file = 'img/e2e-review-missing-key.png';
+    const key = 'e2e-review-missing-key';
+    const slug = 'e2e-review-missing-key-page';
+    plantUnlisted([file]);
+    const { context: coach, page } = await coachBrowser(browser);
+    let adopted = false;
+    try {
+      await createPage(page, { slug, title: 'E2E Review Missing', published: false });
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      await openPageEditor(page, slug, 'E2E Review Missing');
+      await expect(ordinal).toHaveCount(1);
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
+
+      await gotoSettled(page, '/admin');
+      const missingRow = page.locator('#dashboard-missing > ul > li').filter({ hasText: key });
+      await expect(missingRow).toHaveCount(1);
+
+      const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
+      await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+      await clickSettled(page, '#review-adopt');
+      // The select lists the missing key with where it is used; the text
+      // field is not there until "Another key…" is chosen.
+      const select = page.locator('#review-adopt-key-select');
+      await expect(select).toBeFocused();
+      await expect(page.locator('#review-adopt-key-other')).toBeHidden();
+      const optionLabel = await select.locator('option').filter({ hasText: key }).first().innerText();
+      expect(optionLabel).toContain('Page: E2E Review Missing');
+      await submitForm(
+        page,
+        [
+          ['#review-adopt-key-select', { option: optionLabel }],
+          ['#review-adopt-alt', 'An e2e image adopted for a missing key'],
+        ],
+        '#review-adopt-continue',
+      );
+      await clickSettled(page, '#review-confirm');
+      await expect(page.locator('dialog#review-dialog[open]')).toHaveCount(0);
+      adopted = true;
+
+      await expect(missingRow).toHaveCount(0);
+      expect((await page.request.get('/asset/' + file)).status()).toBe(200);
+    } finally {
+      try {
+        await openPageEditor(page, slug, 'E2E Review Missing');
+        await clickSettled(page, '#delete-page');
+        await page.waitForURL(/\/admin\/pages(\?|$)/);
+        await waitForDomQuiet(page);
+        if (adopted) {
+          await gotoSettled(page, '/admin');
+          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
+          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
+          await clickSettled(page, '#review-remove');
+          await clickSettled(page, '#review-confirm');
+          await expect(unused).toHaveCount(0);
+        } else {
+          removePlanted([file]);
+        }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  // Task 1's deferred check: an Escape pressed while a select's list is open
+  // is the select's, and neither closes the popup nor shows the discard strip.
+  test('Escape inside the key select does not close the popup', async ({ browser }) => {
+    const file = 'img/e2e-review-select-escape.png';
+    plantUnlisted([file]);
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
+      await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+      await clickSettled(page, '#review-adopt');
+      const dialog = page.locator('dialog#review-dialog[open]');
+      const select = page.locator('#review-adopt-key-select');
+      await expect(select).toBeFocused();
+      await waitForDomQuiet(page);
+
+      // Make the popup dirty (a select's change is typed work), so a
+      // wrongly-handled Escape would show the strip rather than just close.
+      await setForm(page, [['#review-adopt-key-select', { option: 'Another key…' }]]);
+      await expect(page.locator('#review-adopt-key-other')).toBeVisible();
+      await select.focus();
+
+      // Open the native list. Headless Chromium has no list to see, so ask
+      // for it the two ways a browser offers; whichever opens it, the
+      // select reports :open.
+      await page.keyboard.press('Alt+ArrowDown');
+      let opened = await select.evaluate((el) => {
+        try {
+          return el.matches(':open');
+        } catch {
+          return false;
+        }
+      });
+      if (!opened) {
+        opened = await select
+          .evaluate((el) => {
+            try {
+              (el as HTMLSelectElement).showPicker();
+              return el.matches(':open');
+            } catch {
+              return false;
+            }
+          })
+          .catch(() => false);
+      }
+      test.info().annotations.push({ type: 'select-list-opened', description: String(opened) });
+
+      await page.keyboard.press('Escape');
+      // The first Escape was the select's own: the popup is still there and
+      // is not asking.
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#review-dialog-confirm')).toBeHidden();
+
+      // With the list closed, Escape is a close request again, and the popup
+      // is dirty, so it asks.
+      await select.focus();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#review-dialog-confirm')).toBeVisible();
+      await page.locator('#review-dialog-discard').click();
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      removePlanted([file]);
+      await coach.close();
     }
   });
 

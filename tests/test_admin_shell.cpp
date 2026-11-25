@@ -1,3 +1,4 @@
+#include <Wt/WComboBox.h>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -969,7 +970,8 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 
 	click(*screen, "dashboard-unlisted-review-1");
 	click(*screen, "review-adopt");
-	type_into(*screen, "review-adopt-key", "found.photo");
+	type_into(*screen, "review-adopt-key-select", "Another key…");
+	type_into(*screen, "review-adopt-key-other", "found.photo");
 	type_into(*screen, "review-adopt-alt", "A photo somebody left");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm");
@@ -998,7 +1000,8 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 
 	click(*screen, "dashboard-unlisted-review-1");
 	click(*screen, "review-adopt");
-	type_into(*screen, "review-adopt-key", "drawing");
+	type_into(*screen, "review-adopt-key-select", "Another key…");
+	type_into(*screen, "review-adopt-key-other", "drawing");
 	type_into(*screen, "review-adopt-alt", "A drawing somebody left");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm");
@@ -1110,7 +1113,12 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 
 	click(*screen, "dashboard-unlisted-review-1");
 	click(*screen, "review-adopt");
-	type_into(*screen, "review-adopt-key", "found.photo");
+	// The key the page is waiting for is in the select, labelled with where it is used.
+	auto* const chooser = find_by_id<Wt::WComboBox>(*screen, "review-adopt-key-select");
+	REQUIRE(chooser != nullptr);
+	REQUIRE(chooser->count() == 3);
+	CHECK(chooser->itemText(1).toUTF8().starts_with("found.photo — "));
+	chooser->setCurrentIndex(1);
 	type_into(*screen, "review-adopt-alt", "The photo the page was waiting for");
 	click(*screen, "review-adopt-continue");
 	click(*screen, "review-confirm");
@@ -1150,4 +1158,33 @@ TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes",
 	close_dialog_in_browser(*screen, "review-dialog");
 	CHECK(text_of(*screen, "count-orphans") == "1");
 	CHECK(section_html(*screen, "dashboard-unlisted").find("img/link.png") != std::string::npos);
+}
+
+TEST_CASE("continuing without choosing a key refuses against the select", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		std::ofstream out{fixture.media_root / "img" / "found.png", std::ios::binary};
+		out << builder.bytes;
+	}
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	click(*screen, "dashboard-unlisted-review-1");
+	click(*screen, "review-adopt");
+	type_into(*screen, "review-adopt-alt", "Some alt text");
+	click(*screen, "review-adopt-continue");
+
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-confirm") == nullptr);
+	CHECK(render(*screen).find("Choose a key, or pick Another key… and type one.") != std::string::npos);
+	CHECK(text_of(*screen, "review-adopt-key-select-error") == "Choose a key.");
 }

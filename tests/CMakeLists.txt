@@ -129,6 +129,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_repoint.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/key_chooser.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
@@ -1572,3 +1573,11 @@ foreach(ntr_target IN LISTS ntr_test_targets)
   endif()
 endforeach()
 # ---------------------------------------------------------------------------
+
+# test_key_chooser — the select of missing keys plus "Another key...", used by
+# the unlisted-file review (and the picker's adopt step).
+add_executable(test_key_chooser test_key_chooser.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_key_chooser PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_key_chooser PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_key_chooser)
