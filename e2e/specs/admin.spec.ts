@@ -23,6 +23,7 @@ import {
   type FormEntry,
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
+import { removeUnusedImage } from '../media-cleanup';
 import { MISSING_ALUMNI_PHOTO, UNLISTED_NOT_IMAGE, UNLISTED_PHOTO } from '../global-setup';
 
 // NOTE ON STRUCTURE. This file is four independent groups, and only the first
@@ -1446,15 +1447,16 @@ test.describe('the editing cycle', () => {
       expect(served.headers()['content-type']).toContain('image/png');
       // The admin-only preview stops answering for it the moment it is listed.
       expect((await page.request.get('/unlisted/' + file)).status()).toBe(404);
-
-      // Leave nothing behind: removed through the app, not by hand.
-      await clickSettled(page, unusedRow.getByRole('button', { name: /^Review/ }));
-      await clickSettled(page, '#review-remove');
-      await clickSettled(page, '#review-confirm');
-      await expect(unusedRow).toHaveCount(0);
     } finally {
-      removePlanted([file]);
-      await coach.close();
+      // Leave nothing behind, through the app when it was adopted: a listed
+      // image left over moves the Unused count other workers read.
+      try {
+        if (!(await removeUnusedImage(page, key))) {
+          removePlanted([file]);
+        }
+      } finally {
+        await coach.close();
+      }
     }
   });
 
@@ -1961,7 +1963,6 @@ test.describe('the editing cycle', () => {
     const slug = 'e2e-review-missing-key-page';
     plantUnlisted([file]);
     const { context: coach, page } = await coachBrowser(browser);
-    let adopted = false;
     try {
       await createPage(page, { slug, title: 'E2E Review Missing', published: false });
       await clickSettled(page, '#add-section');
@@ -1996,7 +1997,6 @@ test.describe('the editing cycle', () => {
       );
       await clickSettled(page, '#review-confirm');
       await expect(page.locator('dialog#review-dialog[open]')).toHaveCount(0);
-      adopted = true;
 
       await expect(missingRow).toHaveCount(0);
       expect((await page.request.get('/asset/' + file)).status()).toBe(200);
@@ -2006,14 +2006,8 @@ test.describe('the editing cycle', () => {
         await clickSettled(page, '#delete-page');
         await page.waitForURL(/\/admin\/pages(\?|$)/);
         await waitForDomQuiet(page);
-        if (adopted) {
-          await gotoSettled(page, '/admin');
-          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
-          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
-          await clickSettled(page, '#review-remove');
-          await clickSettled(page, '#review-confirm');
-          await expect(unused).toHaveCount(0);
-        } else {
+        // Whether or not the adopt got as far as listing it.
+        if (!(await removeUnusedImage(page, key))) {
           removePlanted([file]);
         }
       } finally {
@@ -2038,7 +2032,6 @@ test.describe('the editing cycle', () => {
     plantUnlisted([file]);
     const { context: coach, page } = await coachBrowser(browser);
     let robotPath = '';
-    let adopted = false;
     try {
       await gotoSettled(page, '/admin/robots');
       await clickSettled(page, '#new-robot');
@@ -2068,7 +2061,6 @@ test.describe('the editing cycle', () => {
       await page.locator('#picker-adopt-alt').fill(alt);
       await clickSettled(page, '#picker-adopt-submit');
       await expect(dialog).toHaveCount(0);
-      adopted = true;
 
       const hero = page.locator('#robot-hero-asset-key');
       await expect(hero).toHaveValue(key);
@@ -2090,14 +2082,8 @@ test.describe('the editing cycle', () => {
           await page.waitForURL(/\/admin\/robots(\?|$)/);
           await waitForDomQuiet(page);
         }
-        if (adopted) {
-          await gotoSettled(page, '/admin');
-          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
-          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
-          await clickSettled(page, '#review-remove');
-          await clickSettled(page, '#review-confirm');
-          await expect(unused).toHaveCount(0);
-        } else {
+        // Whether or not the adopt got as far as listing it.
+        if (!(await removeUnusedImage(page, key))) {
           removePlanted([file]);
         }
       } finally {
@@ -2113,7 +2099,6 @@ test.describe('the editing cycle', () => {
     plantUnlisted([file]);
     const { context: coach, page } = await coachBrowser(browser);
     let pageMade = false;
-    let adopted = false;
     try {
       await createPage(page, { slug, title: 'E2E Picker Missing Adopt', published: false });
       pageMade = true;
@@ -2144,7 +2129,6 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#picker-adopt-submit');
       // No re-point summary: adopting under the key is the resolution.
       await expect(dialog).toHaveCount(0);
-      adopted = true;
 
       await expect(row).toHaveCount(0);
       await expect(unlistedRow).toHaveCount(0);
@@ -2158,14 +2142,8 @@ test.describe('the editing cycle', () => {
           await page.waitForURL(/\/admin\/pages(\?|$)/);
           await waitForDomQuiet(page);
         }
-        if (adopted) {
-          await gotoSettled(page, '/admin');
-          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
-          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
-          await clickSettled(page, '#review-remove');
-          await clickSettled(page, '#review-confirm');
-          await expect(unused).toHaveCount(0);
-        } else {
+        // Whether or not the adopt got as far as listing it.
+        if (!(await removeUnusedImage(page, key))) {
           removePlanted([file]);
         }
       } finally {
@@ -2435,8 +2413,10 @@ test.describe('the editing cycle', () => {
       const dialog = await addToAlbum();
       await page.locator('#album-caption').fill(caption);
       await clickSettled(page, '#album-step-add');
-      await expect(dialog).toHaveCount(0);
+      // Before anything can fail: the entry may be written even if the close
+      // is never seen.
       added = true;
+      await expect(dialog).toHaveCount(0);
       await expect(page.locator('#page-editor-live')).toHaveText(
         `Added ${key} to ${album}. It's on the site now; the page's Save isn't needed for this.`,
       );
@@ -2493,8 +2473,8 @@ test.describe('the editing cycle', () => {
 
   test('an SVG uploaded through /admin/media says what the cleaner removed', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
+    const key = 'e2e-svg-upload';
     try {
-      const key = 'e2e-svg-upload';
       await gotoSettled(page, '/admin/media');
       // The file chooser is steered toward all four formats; the bytes, not
       // this, decide what is accepted.
@@ -2519,7 +2499,13 @@ test.describe('the editing cycle', () => {
       );
       await expect(page.locator(`#asset-save-${key}`)).toBeVisible();
     } finally {
-      await coach.close();
+      // A listed image nothing uses, left behind, moves the dashboard's
+      // Unused count that other workers read.
+      try {
+        await removeUnusedImage(page, key);
+      } finally {
+        await coach.close();
+      }
     }
   });
 
