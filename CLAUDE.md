@@ -152,10 +152,10 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twelve headers (and one stylesheet partial, last) hold rules that used to exist, or would
+Fourteen headers (and one stylesheet partial, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
-for sub-project 10, so that no second copy gets written — `resolve_within` aside, whose two older
+and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy gets written — `resolve_within` aside, whose two older
 copies in `media_resource` and `attachment_resource` predate it. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
