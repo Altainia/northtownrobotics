@@ -829,6 +829,10 @@ add_executable(test_upload_guard test_upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp)
 target_include_directories(test_upload_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
+# Real-encoder WebP files (tests/fixtures/webp/make_fixtures.py), read from the
+# source tree so the committed bytes are what is tested.
+target_compile_definitions(test_upload_guard PRIVATE
+  NTR_WEBP_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/webp")
 catch_discover_tests(test_upload_guard)
 
 # test_task_db — the tasks schema, reads, and status parsing

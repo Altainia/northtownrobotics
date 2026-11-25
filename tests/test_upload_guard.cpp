@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -759,6 +762,26 @@ TEST_CASE("stripping refuses malformed WebPs", "[upload_guard][webp]")
 	// An odd size without its pad byte at the end.
 	CHECK(refused(media::strip_webp(riff_webp("VP8 " + le32(11) + "eleven byte"))));
 
+	// A partial chunk header: the RIFF size tells the truth, and one to seven
+	// bytes follow the last whole chunk — too few to hold a fourcc and a size.
+	for(std::size_t tail = 1; tail < 8; ++tail)
+	{
+		INFO("trailing bytes: " << tail);
+		CHECK(refused(media::strip_webp(riff_webp(webp_chunk("VP8 ", "lossy picture data") +
+		                                          std::string{"VP8 \x01\x00\x00"}.substr(0, tail)))));
+	}
+
+	// The same inside an animation frame.
+	for(std::size_t tail = 1; tail < 8; ++tail)
+	{
+		INFO("trailing bytes in the frame: " << tail);
+		CHECK(refused(media::strip_webp(webp_file({
+		  {"VP8X", vp8x_payload(vp8x_animation)},
+		  {"ANIM", std::string(6, '\0')},
+		  {"ANMF", anmf_payload({{"VP8 ", "frame one"}}) + std::string{"VP8 \x01\x00\x00"}.substr(0, tail)},
+		}))));
+	}
+
 	// Nested ANMF lies: a frame chunk claiming more than its frame holds, a
 	// frame shorter than its own header, and a frame with no picture in it.
 	CHECK(refused(media::strip_webp(webp_file({
@@ -808,4 +831,105 @@ TEST_CASE("strip_metadata routes a WebP to strip_webp", "[upload_guard][dispatch
 	REQUIRE(result.error.empty());
 	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
 	CHECK(media::sniff(result.bytes) == media::image_kind::webp);
+}
+
+namespace
+{
+	std::string read_webp_fixture(const std::string& name)
+	{
+		const std::string path = std::string{NTR_WEBP_FIXTURE_DIR} + "/" + name;
+		std::ifstream     in{path, std::ios::binary};
+		REQUIRE(in);
+		return std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+	}
+
+	// Hex, so a mismatch prints as text rather than as raw binary, which
+	// Catch2's reporter cannot lay out.
+	std::string hex(const std::string& bytes)
+	{
+		static constexpr char digits[] = "0123456789abcdef";
+		std::string           out;
+		for(const unsigned char byte: bytes)
+		{
+			out.push_back(digits[byte >> 4]);
+			out.push_back(digits[byte & 0x0F]);
+		}
+		return out;
+	}
+
+	// Every top-level picture chunk whole, and each ANMF's frame header and
+	// nested chunks, in order and in hex: what the picture is made of.
+	std::vector<std::string> picture_chunks_of(const std::string& webp)
+	{
+		std::vector<std::string> out;
+		std::size_t              pos = 12;
+		while(pos + 8 <= webp.size())
+		{
+			const auto fourcc = webp.substr(pos, 4);
+			const auto size   = read_le32(webp, pos + 4);
+			if(fourcc == "VP8 " || fourcc == "VP8L" || fourcc == "ALPH" || fourcc == "ANIM")
+			{
+				out.push_back(hex(webp.substr(pos, 8 + size)));
+			}
+			if(fourcc == "ANMF")
+			{
+				// The frame header, then the frame's own chunks.
+				out.push_back("ANMF header " + hex(webp.substr(pos + 8, 16)));
+				std::size_t inner = pos + 8 + 16;
+				while(inner + 8 <= pos + 8 + size)
+				{
+					const auto inner_size = read_le32(webp, inner + 4);
+					out.push_back(hex(webp.substr(inner, 8 + inner_size)));
+					inner += 8 + inner_size + (inner_size % 2);
+				}
+			}
+			pos += 8 + size + (size % 2);
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("real lossy, lossless and animated WebPs lose their EXIF, XMP and ICC and keep the picture",
+          "[upload_guard][webp]")
+{
+	// Written by libwebp through Pillow (tests/fixtures/webp/make_fixtures.py),
+	// each carrying fake camera and GPS details in EXIF, an XMP packet, and an
+	// ICC profile — so this is the layout a real encoder emits, not only our
+	// own reading of it in webp_fixtures.hpp.
+	for(const std::string name: {"lossy.webp", "lossless.webp", "animated.webp"})
+	{
+		INFO("fixture: " << name);
+		const auto input = read_webp_fixture(name);
+
+		REQUIRE(media::sniff(input) == media::image_kind::webp);
+		// The fixture really does carry what is to be removed.
+		const auto before = webp_fourccs(input);
+		REQUIRE(std::ranges::find(before, "EXIF") != before.end());
+		REQUIRE(std::ranges::find(before, "XMP ") != before.end());
+		REQUIRE(std::ranges::find(before, "ICCP") != before.end());
+		REQUIRE((vp8x_flags_of(input) & (vp8x_icc | vp8x_exif | vp8x_xmp)) == (vp8x_icc | vp8x_exif | vp8x_xmp));
+		REQUIRE(contains(input, "FixtureCam"));
+
+		const auto result = media::strip_webp(input);
+		REQUIRE(result.error.empty());
+		CHECK(result.notes.empty());
+
+		const auto after = webp_fourccs(result.bytes);
+		CHECK(std::ranges::find(after, "EXIF") == after.end());
+		CHECK(std::ranges::find(after, "XMP ") == after.end());
+		CHECK(std::ranges::find(after, "ICCP") == after.end());
+		CHECK_FALSE(contains(result.bytes, "FixtureCam"));
+		CHECK_FALSE(contains(result.bytes, "FIXTURE-SERIAL"));
+
+		CHECK((vp8x_flags_of(result.bytes) & (vp8x_icc | vp8x_exif | vp8x_xmp)) == 0);
+		// Alpha and animation are about the picture, and survive as they were.
+		CHECK((vp8x_flags_of(result.bytes) & (vp8x_alpha | vp8x_animation)) ==
+		      (vp8x_flags_of(input) & (vp8x_alpha | vp8x_animation)));
+		CHECK(read_le32(result.bytes, 4) == result.bytes.size() - 8);
+
+		// Byte-identical picture data: copied, never re-encoded.
+		const auto picture = picture_chunks_of(input);
+		REQUIRE_FALSE(picture.empty());
+		CHECK(picture_chunks_of(result.bytes) == picture);
+	}
 }
