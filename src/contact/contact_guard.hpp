@@ -58,11 +58,12 @@ namespace contact
 	// request comes from 127.0.0.1 to one shared server, so the default
 	// would give the whole suite five valid submissions an hour.
 	//
-	// Unset gives limits{}.max_per_ip_per_hour, silently. A positive integer
-	// (digits only) replaces it, with a message saying so. Anything else
-	// (empty, non-numeric, zero, negative, out of range) falls back to the
-	// default with a warning. Never "unlimited": a typo must not switch off
-	// the only volume cap on the site's one unauthenticated form.
+	// Unset gives limits{}.max_per_ip_per_hour, silently. A whole number from
+	// 1 to 10000 (digits only) replaces it, with a message saying so and that
+	// it is test-only. Anything else (empty, non-numeric, zero, negative,
+	// above 10000, out of range) falls back to the default with a warning.
+	// Never "unlimited", nor large enough to be so in effect: a typo must not
+	// switch off the only volume cap on the site's one unauthenticated form.
 	struct resolved_rate_limit
 	{
 		int                        max_per_hour;

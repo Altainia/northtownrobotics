@@ -35,6 +35,10 @@ namespace contact
 	resolved_rate_limit resolve_max_per_hour(const char* configured)
 	{
 		const int fallback = limits{}.max_per_ip_per_hour;
+		// The highest accepted value. Above it a cap is unlimited in effect,
+		// and this is the only volume cap on the site's one unauthenticated
+		// form, so a larger number is refused rather than honoured.
+		constexpr int ceiling = 10000;
 		if(configured == nullptr)
 		{
 			return {fallback, std::nullopt};
@@ -48,18 +52,19 @@ namespace contact
 		// value is refused for rather than repaired.
 		const auto parsed = text.empty() ? std::from_chars_result{text.data(), std::errc::invalid_argument}
 		                                 : std::from_chars(text.data(), end, value);
-		if(parsed.ec != std::errc{} || parsed.ptr != end || value <= 0)
+		if(parsed.ec != std::errc{} || parsed.ptr != end || value <= 0 || value > ceiling)
 		{
 			return {fallback,
 			        "warning: NORTHTOWN_CONTACT_MAX_PER_HOUR='" + std::string{text}
-			          + "' is not a positive whole number; using the default of " + std::to_string(fallback)
-			          + " per hour"};
+			          + "' is not a whole number from 1 to " + std::to_string(ceiling) + "; using the default of "
+			          + std::to_string(fallback) + " per hour"};
 		}
 		if(value == fallback)
 		{
 			return {fallback, std::nullopt};
 		}
-		return {value, "contact rate limit overridden to " + std::to_string(value) + " per hour"};
+		return {value, "contact rate limit overridden to " + std::to_string(value)
+		                 + " per hour (test-only; must not be set in production)"};
 	}
 
 	reject_reason validate(const submission_input& in, const limits& lim)

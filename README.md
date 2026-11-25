@@ -91,8 +91,9 @@ links to production. **It is the one name in this list that is read from the env
 on purpose: it exists **for the e2e suite only and must not be set in production**. It
 overrides the contact form's per-IP hourly cap (default 5), which the suite needs because all
 of its requests come from 127.0.0.1 to one shared server. It is read from the environment
-only. A value that is not a positive whole number warns and falls back to 5, never to
-unlimited, and any override is logged at startup.
+only. A value that is not a whole number from 1 to 10000 warns and falls back to 5, never to
+unlimited (or anything large enough to be unlimited in effect), and any override is logged at
+startup as test-only.
 
 Those may equally be set in `wt_config.xml`, as `<property name="NORTHTOWN_SMTP_HOST">`
 and so on — the template ships them commented out. The container seeds that file into the data

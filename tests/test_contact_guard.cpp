@@ -250,17 +250,25 @@ TEST_CASE("a positive contact rate limit overrides the default, and says so", "[
 	const auto resolved = contact::resolve_max_per_hour("1000");
 	CHECK(resolved.max_per_hour == 1000);
 	REQUIRE(resolved.message.has_value());
-	CHECK(*resolved.message == "contact rate limit overridden to 1000 per hour");
+	CHECK(*resolved.message == "contact rate limit overridden to 1000 per hour (test-only; must not be set in production)");
 
 	// The default spelled out is not an override.
 	const auto same = contact::resolve_max_per_hour("5");
 	CHECK(same.max_per_hour == 5);
 	CHECK_FALSE(same.message.has_value());
+
+	// The ceiling itself is still a limit.
+	const auto ceiling = contact::resolve_max_per_hour("10000");
+	CHECK(ceiling.max_per_hour == 10000);
+	REQUIRE(ceiling.message.has_value());
+	CHECK(ceiling.message->starts_with("contact rate limit overridden to 10000 per hour"));
 }
 
 TEST_CASE("an invalid contact rate limit falls back to 5 and warns, never unlimited", "[contact_limit]")
 {
-	for(const char* bad: {"", " ", "abc", "0", "-3", "12x", "1.5", " 7", "99999999999999999999"})
+	for(const char* bad: {"", " ", "abc", "0", "-3", "12x", "1.5", " 7", "99999999999999999999",
+	                       // Above the ceiling: large enough to be unlimited in effect.
+	                       "10001", "2147483647"})
 	{
 		INFO("value: '" << bad << "'");
 		const auto resolved = contact::resolve_max_per_hour(bad);
@@ -268,5 +276,6 @@ TEST_CASE("an invalid contact rate limit falls back to 5 and warns, never unlimi
 		REQUIRE(resolved.message.has_value());
 		CHECK(resolved.message->starts_with("warning:"));
 		CHECK(resolved.message->find("NORTHTOWN_CONTACT_MAX_PER_HOUR") != std::string::npos);
+		CHECK(resolved.message->find("using the default of 5 per hour") != std::string::npos);
 	}
 }
