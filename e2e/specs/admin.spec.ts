@@ -66,6 +66,22 @@ const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 
 type Credentials = { username: string; password: string };
 
+// An "At a glance" count. A row is there only when its count is above zero
+// (sub-project 11), so an absent row reads as 0 rather than as a timeout.
+async function glanceCount(page: Page, id: string): Promise<number> {
+  const cell = page.locator(`#${id}`);
+  return (await cell.count()) === 0 ? 0 : Number(await cell.innerText());
+}
+
+// The count after a change: the row's number, or no row at all at zero.
+async function expectGlanceCount(page: Page, id: string, expected: number) {
+  if (expected === 0) {
+    await expect(page.locator(`#${id}`)).toHaveCount(0);
+  } else {
+    await expect(page.locator(`#${id}`)).toHaveText(String(expected));
+  }
+}
+
 function readBootstrapClaimPath(): string {
   const output = readFileSync(cmsClaimLinkFile, 'utf8');
   const match = output.match(CLAIM_LINK);
@@ -1224,6 +1240,18 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser);
     await gotoSettled(page, '/admin');
 
+    // At a glance counts only work: the content totals and the inbox's
+    // count (now on the Inbox tab) are gone, under the new caption.
+    const glance = page.locator('#dashboard-glance');
+    await expect(glance.locator('caption')).toHaveText('What needs attention');
+    for (const gone of ['count-pages', 'count-robots', 'count-sponsors', 'count-events', 'count-unhandled']) {
+      await expect(page.locator(`#${gone}`)).toHaveCount(0);
+    }
+    await expect(glance).not.toContainText('Contact messages needing a reply');
+    // The seeded content's NEEDS-INPUT markers keep that row, and the table, here.
+    expect(await glanceCount(page, 'count-needs-input')).toBeGreaterThan(0);
+    await expect(page.locator('#dashboard-glance-empty')).toHaveCount(0);
+
     // The comma paragraphs are gone.
     await expect(page.locator('p#dashboard-unresolved')).toHaveCount(0);
     await expect(page.locator('p#dashboard-orphans')).toHaveCount(0);
@@ -1232,7 +1260,7 @@ test.describe('the editing cycle', () => {
     // photo key nothing provides.
     const missingRows = page.locator('#dashboard-missing > ul > li');
     await expect(missingRows.filter({ hasText: MISSING_ALUMNI_PHOTO })).toHaveCount(1);
-    const missingCount = Number(await page.locator('#count-unresolved').innerText());
+    const missingCount = await glanceCount(page, 'count-unresolved');
     await expect(missingRows).toHaveCount(missingCount);
     // Its use links somewhere real: an alumni photo goes to the people screen.
     const alumniRow = missingRows.filter({ hasText: MISSING_ALUMNI_PHOTO });
@@ -1255,12 +1283,12 @@ test.describe('the editing cycle', () => {
     // refers to it. Each row's thumbnail is decorative (alt="").
     const unusedRows = page.locator('#dashboard-unused > ul > li');
     await expect(unusedRows.filter({ hasText: 'fixture.svg' })).toHaveCount(1);
-    await expect(unusedRows).toHaveCount(Number(await page.locator('#count-unused').innerText()));
+    await expect(unusedRows).toHaveCount(await glanceCount(page, 'count-unused'));
     await expect(unusedRows.filter({ hasText: 'fixture.svg' }).locator('img')).toHaveAttribute('alt', '');
 
     // Unlisted: whatever this run has left (possibly nothing), but always a
     // list or the sentence that replaces an empty one, never both.
-    const unlistedCount = Number(await page.locator('#count-orphans').innerText());
+    const unlistedCount = await glanceCount(page, 'count-orphans');
     if (unlistedCount === 0) {
       await expect(page.locator('#dashboard-unlisted-empty')).toBeVisible();
       await expect(page.locator('#dashboard-unlisted ul')).toHaveCount(0);
@@ -1377,7 +1405,7 @@ test.describe('the editing cycle', () => {
       const rows = page.locator('#dashboard-unlisted > ul > li');
       const row = rows.filter({ hasText: planted[0] });
       await expect(row).toHaveCount(1);
-      const before = Number(await page.locator('#count-orphans').innerText());
+      const before = await glanceCount(page, 'count-orphans');
       // The row after it, whichever that is in this run: b at the latest.
       const nextButton = row.locator('xpath=following-sibling::li[1]').getByRole('button', { name: /^Review/ });
       const nextId = await nextButton.getAttribute('id');
@@ -1394,7 +1422,7 @@ test.describe('the editing cycle', () => {
 
       await expect(dialog).toHaveCount(0);
       await expect(row).toHaveCount(0);
-      await expect(page.locator('#count-orphans')).toHaveText(String(before - 1));
+      await expectGlanceCount(page, 'count-orphans', before - 1);
       await expect(page.locator(`#${nextId}`)).toBeFocused();
       await expect(page.locator('.form-success')).toContainText(`Deleted ${planted[0]}`);
     } finally {
@@ -1556,7 +1584,7 @@ test.describe('the editing cycle', () => {
 
     await gotoSettled(page, '/admin');
     const row = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
-    const before = Number(await page.locator('#count-unused').innerText());
+    const before = await glanceCount(page, 'count-unused');
     await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
     await expect(page.getByRole('dialog', { name: 'Review an unused image' })).toBeVisible();
     await clickSettled(page, '#review-remove');
@@ -1564,7 +1592,7 @@ test.describe('the editing cycle', () => {
     await clickSettled(page, '#review-confirm');
 
     await expect(row).toHaveCount(0);
-    await expect(page.locator('#count-unused')).toHaveText(String(before - 1));
+    await expectGlanceCount(page, 'count-unused', before - 1);
     expect((await page.request.get(address)).status()).toBe(404);
     await coach.close();
   });
@@ -1983,7 +2011,7 @@ test.describe('the editing cycle', () => {
       const rows = page.locator('#dashboard-missing > ul > li');
       const row = rows.filter({ hasText: key });
       await expect(row).toHaveCount(1);
-      const before = Number(await page.locator('#count-unresolved').innerText());
+      const before = await glanceCount(page, 'count-unresolved');
       // Where focus should land: the next row's button, else the previous
       // row's, else the list's heading.
       const next = row.locator('xpath=following-sibling::li[1]').getByRole('button');
@@ -2025,7 +2053,7 @@ test.describe('the editing cycle', () => {
       expect(await page.evaluate(() => (window as unknown as { stripShown: boolean }).stripShown)).toBe(false);
 
       await expect(row).toHaveCount(0);
-      await expect(page.locator('#count-unresolved')).toHaveText(String(before - 1));
+      await expectGlanceCount(page, 'count-unresolved', before - 1);
       await expect(page.locator(target)).toBeFocused();
       await expect(page.locator('.form-success')).toContainText(`Uploaded the image for "${key}"`);
       // Under that key, and served.
@@ -2383,7 +2411,7 @@ test.describe('the editing cycle', () => {
       await expect(row).toHaveCount(1);
       await expect(row).toContainText(`Robot: ${robotName}`);
       await expect(row).toContainText('Page: E2E Repoint, section 1');
-      const before = Number(await page.locator('#count-unresolved').innerText());
+      const before = await glanceCount(page, 'count-unresolved');
 
       await clickSettled(page, row.getByRole('button', { name: `Add image for ${missing}` }));
       const dialog = page.locator('dialog#review-dialog[open]');
@@ -2405,7 +2433,7 @@ test.describe('the editing cycle', () => {
       await expect(dialog).toHaveCount(0);
 
       await expect(row).toHaveCount(0);
-      await expect(page.locator('#count-unresolved')).toHaveText(String(before - 1));
+      await expectGlanceCount(page, 'count-unresolved', before - 1);
       await expect(page.locator('.form-success')).toContainText(
         `Changed 2 places to use "${chosen}" instead of "${missing}"`,
       );

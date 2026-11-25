@@ -25,7 +25,6 @@
 #include "admin/media_review.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/revision_db.hpp"
-#include "contact/contact_db.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_store.hpp"
 #include "paths.hpp"
@@ -134,7 +133,6 @@ namespace admin
 			Wt::WText*            explanation_text{nullptr};
 			Wt::WText*            empty_text{nullptr};
 			Wt::WContainerWidget* list{nullptr};
-			Wt::WText*            count{nullptr};
 			// A std::list, so a row's address — which its Review button's
 			// handler holds — survives the others being erased.
 			std::list<row> rows;
@@ -200,7 +198,18 @@ namespace admin
 			// a row; an unlisted row whose file is listed now leaves. Focus is the
 			// caller's: resolve_row the row acted on first.
 			void sync_after_adoption();
-			void set_count(const worklist_state& state);
+			// "At a glance", redrawn from the worklists as they are on
+			// screen now: a row only for a count above zero, the image list
+			// being unreadable as a row of its own, and one sentence when
+			// nothing needs attention. Called once the worklists are built
+			// and again after anything changes them, so a review can take a
+			// row away and an adoption can bring one (or the whole table)
+			// back.
+			void rebuild_glance();
+			// announce(), with "Nothing needs attention right now." after
+			// the message when the change it reports emptied the glance.
+			// Polite only: the glance changing is never an alert.
+			void announce_change(const std::string& message);
 			void add_export_section();
 			void export_now();
 
@@ -210,7 +219,6 @@ namespace admin
 			// handler fires long after it has gone.
 			content_db&             m_content;
 			media::manifest_writer& m_manifest;
-			contact_db&             m_contact;
 			revision_db&            m_revisions;
 			// A value, not a reference, for the same reason: the worklists
 			// need it inside build(), which export_now()'s own handler
@@ -237,6 +245,19 @@ namespace admin
 			worklist_state m_unused;
 			int            m_review_serial{0};
 			int            m_add_serial{0};
+
+			// The glance's contents, cleared and refilled by rebuild_glance.
+			// Inside m_body, so build() clearing that takes it too.
+			Wt::WContainerWidget* m_glance{nullptr};
+			// What rebuild_glance cannot read off the worklists: the
+			// NEEDS-INPUT total, which nothing on this screen changes, and
+			// whether the image list could be read at build time.
+			int  m_markers{0};
+			bool m_images_unreadable{false};
+			// Whether the glance showed anything before its last rebuild,
+			// and whether that rebuild emptied it with nothing said yet.
+			bool m_glance_had_rows{false};
+			bool m_glance_emptied{false};
 		};
 
 		dashboard_screen::dashboard_screen(const render_context& ctx):
@@ -247,7 +268,6 @@ namespace admin
 		  admin_shell{screen::dashboard, "Site administration"},
 		  m_content{ctx.content},
 		  m_manifest{ctx.manifest},
-		  m_contact{ctx.contact_store},
 		  m_revisions{ctx.revisions},
 		  m_media_dir{ctx.media_dir},
 		  m_ctx{ctx}
@@ -293,7 +313,6 @@ namespace admin
 			image_worklists          images;
 			std::vector<revision_entry> revisions;
 			int                      markers   = 0;
-			int                      unhandled = 0;
 			std::string              read_error;
 			try
 			{
@@ -350,8 +369,6 @@ namespace admin
 				}
 
 				revisions = m_revisions.recent(dashboard_revision_limit);
-
-				unhandled = static_cast<int>(m_contact.unhandled_count());
 			}
 			catch(const std::exception& e)
 			{
@@ -378,42 +395,24 @@ namespace admin
 				return;
 			}
 
-			add_heading(m_body, "h2", "At a glance");
-
-			auto* const rows = add_table(m_body, "Content at a glance", {"What", "How many"});
-
-			const auto add_count_row = [rows](const std::string& label, int value, const std::string& id)
-			{
-				// A row header, not a column one — add_row_header supplies the
-				// scope attribute a screen reader needs to tell them apart,
-				// and axe flags the table without it.
-				auto* const row  = add_row(rows);
-				add_row_header(row, label);
-				auto* const cell = add_cell(row, std::to_string(value));
-				cell->setId(id);
-				return cell;
-			};
-
-			add_count_row("Pages", snapshot.pages, "count-pages");
-			add_count_row("Robots", snapshot.robots, "count-robots");
-			add_count_row("Sponsors", snapshot.sponsors, "count-sponsors");
-			add_count_row("Events", snapshot.events, "count-events");
-			if(!images.unreadable)
-			{
-				// The ids are the ones these rows have always had, so a
-				// bookmark or a test addressing a count keeps working; only
-				// the words changed, to the ones the lists below use.
-				m_missing.count = add_count_row("Images referenced but missing",
-				                                static_cast<int>(images.missing.size()), "count-unresolved");
-				m_unlisted.count = add_count_row("Image files not in the image list",
-				                                 static_cast<int>(images.unlisted.size()), "count-orphans");
-				m_unused.count =
-				  add_count_row("Unused images", static_cast<int>(images.unused.size()), "count-unused");
-			}
-			add_count_row("NEEDS-INPUT markers", markers, "count-needs-input");
-			add_count_row("Contact messages needing a reply", unhandled, "count-unhandled");
+			// One section, its contents redrawn whenever a worklist below
+			// changes. Only work is counted here: what the site holds
+			// (pages, robots, sponsors, events) is nothing to act on, and
+			// unhandled contact messages are counted on the Inbox tab.
+			auto* const glance = m_body->addNew<Wt::WContainerWidget>();
+			glance->setHtmlTagName("section");
+			glance->setId("dashboard-glance");
+			add_heading(glance, "h2", "At a glance")->setId("dashboard-glance-heading");
+			glance->setAttributeValue("aria-labelledby", "dashboard-glance-heading");
+			m_glance            = glance->addNew<Wt::WContainerWidget>();
+			m_markers           = markers;
+			m_images_unreadable = images.unreadable;
+			m_glance_had_rows   = false;
+			m_glance_emptied    = false;
 
 			add_image_worklists(images);
+			// After the worklists: the glance counts their rows.
+			rebuild_glance();
 
 			add_heading(m_body, "h2", "Recent changes");
 
@@ -701,10 +700,7 @@ namespace admin
 				{
 					resolve_row(state, row);
 				}
-				if(!announcement.empty())
-				{
-					announce(announcement);
-				}
+				announce_change(announcement);
 			};
 			if(&state == &m_unlisted)
 			{
@@ -799,7 +795,7 @@ namespace admin
 				                   {
 					                   message = added + " Nothing refers to it yet, so \"" + key + "\" is still missing.";
 				                   }
-				                   announce(message + (removed->empty() ? "" : " " + *removed));
+				                   announce_change(message + (removed->empty() ? "" : " " + *removed));
 			                   }},
 			                  [this, &row, key, repointed, confirmed, removed](const std::string& uploaded)
 			                  {
@@ -818,7 +814,7 @@ namespace admin
 				                  // Either way the image list has a new image: one a
 				                  // missing row was waiting for, or one nothing uses yet.
 				                  sync_after_adoption();
-				                  announce((uploaded == key
+				                  announce_change((uploaded == key
 				                              ? "Uploaded the image for \"" + key +
 				                                  "\". Every place that refers to it shows it now."
 				                              : "Uploaded the image for \"" + uploaded +
@@ -1014,10 +1010,13 @@ namespace admin
 
 			if(outcome.error.empty())
 			{
-				announce(message);
+				announce_change(message);
 			}
 			else
 			{
+				// A failure is reported as one; the glance's own change is
+				// in the table for anyone who looks, and not worth an alert.
+				m_glance_emptied = false;
 				report(message);
 			}
 		}
@@ -1049,6 +1048,7 @@ namespace admin
 			{
 				sync_after_adoption();
 			}
+			rebuild_glance();
 		}
 
 		void dashboard_screen::remove_row(worklist_state& state, std::list<worklist_state::row>::iterator it)
@@ -1064,7 +1064,6 @@ namespace admin
 				state.empty_text       = add_paragraph(state.section, state.empty_sentence);
 				state.empty_text->setId(state.id + "-empty");
 			}
-			set_count(state);
 		}
 
 		void dashboard_screen::sync_after_adoption()
@@ -1119,7 +1118,6 @@ namespace admin
 					add_unused_row(asset);
 				}
 			}
-			set_count(m_unused);
 
 			// A file adopted from elsewhere — the picker's unlisted group —
 			// is no longer unlisted.
@@ -1135,13 +1133,94 @@ namespace admin
 				}
 				it = next;
 			}
+
+			rebuild_glance();
 		}
 
-		void dashboard_screen::set_count(const worklist_state& state)
+		void dashboard_screen::rebuild_glance()
 		{
-			if(state.count != nullptr)
+			m_glance->clear();
+
+			struct count_row
 			{
-				set_plain_text(state.count, std::to_string(state.rows.size()));
+				const char* label;
+				std::size_t count;
+				const char* id;
+			};
+			// The ids are the ones these rows have always had, so a bookmark
+			// or a test addressing a count keeps working.
+			std::vector<count_row> counts;
+			if(!m_images_unreadable)
+			{
+				counts.push_back({"Images referenced but missing", m_missing.rows.size(), "count-unresolved"});
+				counts.push_back({"Image files not in the image list", m_unlisted.rows.size(), "count-orphans"});
+				counts.push_back({"Unused images", m_unused.rows.size(), "count-unused"});
+			}
+			counts.push_back({"NEEDS-INPUT markers", static_cast<std::size_t>(m_markers), "count-needs-input"});
+			std::erase_if(counts, [](const count_row& row) { return row.count == 0; });
+
+			// An unreadable image list is itself a to-do. Its three counts
+			// cannot be worked out, so without this row a broken manifest.json
+			// would read as "nothing needs attention" — the one thing the
+			// glance must never claim while something is wrong.
+			const bool has_rows = m_images_unreadable || !counts.empty();
+			// Kept across rebuilds until announced: one change can rebuild
+			// twice (resolve_row after sync_after_adoption), and the second,
+			// from empty to empty, must not forget that the first emptied it.
+			if(has_rows)
+			{
+				m_glance_emptied = false;
+			}
+			else if(m_glance_had_rows)
+			{
+				m_glance_emptied = true;
+			}
+			m_glance_had_rows = has_rows;
+
+			if(!has_rows)
+			{
+				// Not an empty table: the worklists below each say they are
+				// empty too, but this is the answer a coach came for.
+				add_paragraph(m_glance, "Nothing needs attention right now.")->setId("dashboard-glance-empty");
+				return;
+			}
+
+			auto* const rows = add_table(m_glance, "What needs attention", {"What", "How many"});
+			if(m_images_unreadable)
+			{
+				// A row header holding the link, so the row is named by it;
+				// the count cell is left empty because there is no count.
+				auto* const row    = add_row(rows);
+				auto* const header = row->addNew<Wt::WContainerWidget>();
+				header->setHtmlTagName("th");
+				header->setAttributeValue("scope", "row");
+				auto* const link = header->addNew<Wt::WAnchor>(
+				  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media"});
+				link->setId("glance-images-unreadable");
+				set_plain_text(link, "The image list can't be read");
+				ui::add_data_cell(row);
+			}
+			for(const auto& count: counts)
+			{
+				// A row header, not a column one — add_row_header supplies
+				// the scope attribute a screen reader needs to tell them
+				// apart, and axe flags the table without it.
+				auto* const row = add_row(rows);
+				add_row_header(row, count.label);
+				add_cell(row, std::to_string(count.count))->setId(count.id);
+			}
+		}
+
+		void dashboard_screen::announce_change(const std::string& message)
+		{
+			auto spoken = message;
+			if(std::exchange(m_glance_emptied, false))
+			{
+				spoken += (spoken.empty() ? "" : " ") + std::string{"Nothing needs attention right now."};
+			}
+			if(!spoken.empty())
+			{
+				announce(spoken);
 			}
 		}
 

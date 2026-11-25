@@ -1371,6 +1371,11 @@ const states: PageState[] = [
   // the other workers change at any moment. It is scanned by the
   // serial-after-all project (e2e/serial-after-all/), which runs alone after
   // every other spec.
+  //
+  // "At a glance empty" is not here either: the shared server's seeded content
+  // and media fixtures always leave something to do, by design. It is scanned
+  // by specs/glance-empty.spec.ts, against a server of its own that has
+  // nothing to do.
 ];
 
 // Per scheme, because each state runs once per scheme against one server.

@@ -34,6 +34,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   popup (outside click, and a confirmation before discarding what was typed), the picker from both
   directions, WebP and SVG uploads, and why SVG is rebuilt by our own allow-list over libxml2
   rather than DOMPurify on the server or rasterised
+- `docs/superpowers/specs/2026-11-25-admin-inbox-design.md` — sub-project 11, the Inbox tab set
+  apart with Handled / Unhandled, per-person read marks, new contact messages in the bell, and
+  "At a glance" counting only what needs work
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -64,6 +67,11 @@ Sub-project 10 (popups, the two-way picker, and WebP/SVG uploads) is complete: t
 the missing-key chooser (`src/admin/key_chooser.hpp`) on every "add an unlisted file", unlisted
 files offered on the picker's Choose tab, and adding a photo to a gallery section's album from
 the page editor, with previews of a chosen file and of the image a key names.
+Sub-project 11 (admin navigation and the inbox) is complete: the Inbox tab at the end of the bar,
+labelled "Inbox (N unhandled)" and listing unhandled messages by default; per-person read marks
+(contact migration version 2) driving each person's "New" and a "Contact messages" group in the
+bell; and an "At a glance" that shows only rows with work in them, rebuilt as the worklists
+change, with "Nothing needs attention right now." when none has any.
 
 ## Project-specific hazards
 
@@ -351,6 +359,13 @@ goes through `scanBothSchemes(page, what)` in `e2e/axe-scan.ts`, which scans lig
 device to dark, checks the page really went dark, and scans again. A new scan is that call,
 never a bare `new AxeBuilder(...).analyze()`, which is light-only and lets a dark regression
 pass.
+
+**Two Playwright projects.** `main` is every spec in `e2e/specs/`, in parallel. `serial-after-all`
+(`e2e/serial-after-all/`) depends on it, so it runs alone once `main` has finished, and is skipped
+when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
+scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
+any other. "At a glance" empty cannot be reached on the shared server at all, so
+`e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
 `NORTHTOWN_SMTP_HOST`), which is what makes the mail-gated controls exist for it at all.

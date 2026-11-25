@@ -458,7 +458,7 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	CHECK(missing.find("first.photo") == std::string::npos);
 	CHECK(missing.find("second.photo") != std::string::npos);
 	// Used the moment it exists, so it is not unused either.
-	CHECK(text_of(*screen, "count-unused") == "0");
+	CHECK(text_of(*screen, "count-unused").empty());
 	CHECK(render(*screen).find("Every place that refers to it shows it now.") != std::string::npos);
 }
 
@@ -736,7 +736,7 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 
 	CHECK(live_text(*screen) ==
 	      "Uploaded the image for \"team.logo\". Every place that refers to it shows it now. Removed from the SVG: an "
-	      "embedded picture.");
+	      "embedded picture. Nothing needs attention right now.");
 }
 
 // ── Unlisted files in the Choose tab ────────────────────────────────────
@@ -1294,7 +1294,7 @@ TEST_CASE("adopting from a missing key's picker resolves the row with no re-poin
 	// No summary: adopting under the key is the resolution.
 	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
 	CHECK(listed(fixture, "team.photo", "img/loose-photo.png"));
-	CHECK(text_of(*screen, "count-unresolved") == "0");
+	CHECK(text_of(*screen, "count-unresolved").empty());
 	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". Every place that refers to it "
 	                           "shows it now.") != std::string::npos);
 	// And the file has left the unlisted list.
