@@ -489,12 +489,12 @@ namespace admin
 		// and goes with it when the next open clears the dialog.
 		m_review_step(picker_review{.host    = host,
 		                            .back    = [this] { close_review(route::use); },
-		                            .confirm = [this, key] { complete(key, route::use); },
+		                            .confirm = [this, key] { complete(key, route::use, true); },
 		                            .report  = [this](const std::string& message) { m_status.report(message); }},
 		              key);
 	}
 
-	void image_picker::open_finish_step(const std::string& key, route how)
+	void image_picker::open_finish_step(const std::string& key, route how, bool inside_step)
 	{
 		hide_tabs();
 		if(how != route::use)
@@ -503,11 +503,21 @@ namespace admin
 			// so closing from here loses nothing and need not ask.
 			m_dialog.mark_clean();
 		}
-		// A step of its own, beside any review step this one follows, which
-		// is hidden rather than deleted: its Confirm is what is running.
-		for(auto* const child: m_review->children())
+		if(inside_step)
 		{
-			child->hide();
+			// After a review step, whose Confirm is what is running: hidden,
+			// not deleted, beside this one. open_review cleared any earlier
+			// step, so it is the only one.
+			for(auto* const child: m_review->children())
+			{
+				child->hide();
+			}
+		}
+		else
+		{
+			// From Use, an upload or an adopt, none of them inside the host:
+			// a step left by an earlier Back goes, so its ids are not repeated.
+			m_review->clear();
 		}
 		m_review->show();
 		auto* const host = m_review->addNew<Wt::WContainerWidget>();
@@ -646,12 +656,12 @@ namespace admin
 		complete(key, route::adopt);
 	}
 
-	void image_picker::complete(const std::string& key, route how)
+	void image_picker::complete(const std::string& key, route how, bool inside_step)
 	{
 		m_finished_adopted = how == route::adopt;
 		if(m_finish_step)
 		{
-			open_finish_step(key, how);
+			open_finish_step(key, how, inside_step);
 			return;
 		}
 		finish(key);
@@ -725,18 +735,21 @@ namespace admin
 			  button->clicked().connect(
 			    [&dialog, ctx, control, title, announce]
 			    {
+				    // What an upload's or adopt's cleaner removed: set inside the
+				    // close just before chosen(), which says it with the key.
+				    auto removed = std::make_shared<std::string>();
 				    open_image_picker(dialog, ctx,
 				                      {.title       = title,
 				                       .prefill_key = control->valueText().toUTF8(),
-				                       .removed     = [announce](const std::string& removed)
-				                       {
-					                       if(announce)
-					                       {
-						                       announce("Uploaded the image. " + removed);
-					                       }
-				                       }},
-				                      [&dialog, control](const std::string& key)
+				                       .removed = [removed](const std::string& sentence) { *removed = sentence; }},
+				                      [&dialog, control, announce, removed](const std::string& key)
 				                      {
+					                      // Either route put the image in the list, so one
+					                      // wording fits both an upload and an adopt.
+					                      if(!removed->empty() && announce)
+					                      {
+						                      announce("Added " + key + " to the image list. " + *removed);
+					                      }
 					                      // Only the field. The editor's own Save is what
 					                      // stores it, so every other unsaved edit in the
 					                      // form is exactly as it was.

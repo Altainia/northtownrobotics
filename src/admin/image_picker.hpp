@@ -124,9 +124,10 @@ namespace admin
 	// instead (ui::scripted_slot). Returns the button when it was built now,
 	// null when it is built on the page's upgrade to Ajax or never.
 	//
-	// `announce` is the editor's own status announcement: an upload whose
-	// SVG had something visible removed says so there, after the picker
-	// closes (picker_options::removed).
+	// `announce` is the editor's own status announcement: an upload or an
+	// adopt whose SVG had something visible removed says so there, after the
+	// picker closes ("Added <key> to the image list. Removed from the SVG:
+	// …", picker_options::removed).
 	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget*                   parent,
 	                                         ui::modal_dialog&                       dialog,
 	                                         const render_context&                   ctx,
@@ -197,8 +198,10 @@ namespace admin
 		void close_adopt();
 		void submit_adopt();
 		// A key is known: finish_step, when set, or finish().
-		void complete(const std::string& key, route how);
-		void open_finish_step(const std::string& key, route how);
+		// `inside_step`: called from a review step's own Confirm, which is
+		// still running, so that step is hidden rather than cleared.
+		void complete(const std::string& key, route how, bool inside_step = false);
+		void open_finish_step(const std::string& key, route how, bool inside_step);
 		// Closes, and has chosen(key) — or on_adopted(key) — fire inside
 		// that close.
 		void finish(const std::string& key);

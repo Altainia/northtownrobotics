@@ -703,7 +703,7 @@ TEST_CASE("the robot editor announces what an SVG uploaded from its picker lost"
 	find_by_id<admin::image_picker>(*editor, "image-picker")->receive_upload(svg_with_picture);
 
 	CHECK(find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == "robot.drawing");
-	CHECK(live_text(*editor) == "Uploaded the image. Removed from the SVG: an embedded picture.");
+	CHECK(live_text(*editor) == "Added robot.drawing to the image list. Removed from the SVG: an embedded picture.");
 }
 
 TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker][svg]")
@@ -1289,4 +1289,137 @@ TEST_CASE("adopting from a missing key's picker resolves the row with no re-poin
 	                           "shows it now.") != std::string::npos);
 	// And the file has left the unlisted list.
 	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-unlisted-empty") != nullptr);
+}
+
+namespace
+{
+	int count_ids(Wt::WWidget& root, const std::string& id)
+	{
+		int n = root.id() == id ? 1 : 0;
+		for(auto* const child: root.children())
+		{
+			if(child != nullptr)
+			{
+				n += count_ids(*child, id);
+			}
+		}
+		return n;
+	}
+} // namespace
+
+TEST_CASE("a finish step reached again after Back is the only one", "[picker][finish-step]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/first-loose.png", valid_png());
+	plant(fixture, "img/second-loose.png", valid_png());
+
+	auto          ctx = fixture.context();
+	bare_picker   host;
+	step_recorder recorder;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick", .finish_step = recorder.hook()},
+	                         [](const std::string&) {});
+
+	SECTION("Use, Back, Use")
+	{
+		press(host.root, tile_for(host.root, "robot.tim.hero"));
+		click(host.root, "picker-use");
+		recorder.step.back();
+		press(host.root, tile_for(host.root, "sponsor.atlas"));
+		click(host.root, "picker-use");
+		CHECK(recorder.keys == std::vector<std::string>{"robot.tim.hero", "sponsor.atlas"});
+	}
+	SECTION("adopt, Back, adopt another file")
+	{
+		press(host.root, unlisted_tile_for(host.root, "img/first-loose.png"));
+		type_into(host.root, "picker-adopt-alt", "The first");
+		click(host.root, "picker-adopt-submit");
+		recorder.step.back();
+		press(host.root, unlisted_tile_for(host.root, "img/second-loose.png"));
+		type_into(host.root, "picker-adopt-alt", "The second");
+		click(host.root, "picker-adopt-submit");
+		CHECK(recorder.keys == std::vector<std::string>{"first-loose", "second-loose"});
+	}
+	CHECK(count_ids(host.root, "test-finish") == 1);
+}
+
+TEST_CASE("the robot editor announces an adopted SVG's removals as an addition, not an upload", "[picker][svg]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/drawing.svg", svg_with_picture);
+
+	auto       ctx    = fixture.context();
+	const auto opened = open_robot_picker(fixture, ctx, "");
+	auto&      editor = *opened.editor;
+	press(editor, unlisted_tile_for(editor, "img/drawing.svg"));
+	type_into(editor, "picker-adopt-alt", "A drawing of the robot");
+	click(editor, "picker-adopt-submit");
+
+	CHECK(find_by_id<Wt::WLineEdit>(editor, "robot-hero-asset-key")->valueText().toUTF8() == "drawing");
+	const auto said = live_text(editor);
+	CHECK(said == "Added drawing to the image list. Removed from the SVG: an embedded picture.");
+	CHECK(said.find("Uploaded") == std::string::npos);
+}
+
+TEST_CASE("adopting under another missing key says that key is resolved, and its row leaves", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+	const auto page = fixture.add_page("wants-two", true);
+	for(const auto& [ordinal, key]: {std::pair{1, "team.logo"}, std::pair{2, "team.photo"}})
+	{
+		section_entry section;
+		section.page_id   = page;
+		section.ordinal   = ordinal;
+		section.type      = "hero";
+		section.asset_key = key;
+		fixture.content.add_section(section);
+	}
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-unresolved") == "2");
+
+	// Sorted by key: team.logo, then team.photo. Opened on team.photo.
+	click(*screen, "dashboard-missing-add-2");
+	click(*screen, "picker-tab-choose");
+	press(*screen, unlisted_tile_for(*screen, "img/loose-photo.png"));
+	auto* const select = adopt_select(*screen);
+	REQUIRE(select->currentText().toUTF8().starts_with("team.photo — "));
+	int logo = -1;
+	for(int i = 0; i < select->count(); ++i)
+	{
+		if(select->itemText(i).toUTF8().starts_with("team.logo — "))
+		{
+			logo = i;
+		}
+	}
+	REQUIRE(logo > 0);
+	select->setCurrentIndex(logo);
+	type_into(*screen, "picker-adopt-alt", "The team logo");
+	click(*screen, "picker-adopt-submit");
+
+	CHECK(listed(fixture, "team.logo", "img/loose-photo.png"));
+	CHECK(render(*screen).find("Added the file to the image list as \"team.logo\". Every place that refers to "
+	                           "\"team.logo\" shows it now, but \"team.photo\" is still missing.") != std::string::npos);
+	CHECK(render(*screen).find("Nothing refers to it yet") == std::string::npos);
+	CHECK(text_of(*screen, "count-unresolved") == "1");
+	const auto missing = render(*find_by_id<Wt::WWidget>(*screen, "dashboard-missing"));
+	CHECK(missing.find("team.logo") == std::string::npos);
+	CHECK(missing.find("team.photo") != std::string::npos);
 }

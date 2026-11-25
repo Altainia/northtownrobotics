@@ -14,6 +14,7 @@
 #include "admin/key_chooser.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/revocation.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
@@ -180,6 +181,23 @@ namespace admin
 				return [self = shared_from_this(), fn] { fn(*self); };
 			}
 
+			// The actor as the database has it now, re-read just before an
+			// action writes, as every admin action does. True when the
+			// action may go ahead; otherwise the refusal is said and every
+			// action goes, since each would be refused the same way.
+			// `what_did_not_happen` is the screen's own verb for the act.
+			bool actor_may(const std::string& what_did_not_happen)
+			{
+				const auto refusal =
+				  content_delete_refusal(m_ctx.users, m_ctx.session, m_ctx.on_signed_out, what_did_not_happen);
+				if(refusal.empty())
+				{
+					return true;
+				}
+				refuse_at_open(refusal);
+				return false;
+			}
+
 			ui::modal_dialog& m_dialog;
 			// A COPY of the context, for media_editor_screen's m_ctx reason:
 			// these handlers fire long after the render that built the
@@ -285,6 +303,10 @@ namespace admin
 				confirm->clicked().connect(handler(
 				  [](unlisted_review& r)
 				  {
+					  if(!r.actor_may("deleted"))
+					  {
+						  return;
+					  }
 					  const auto error = delete_unlisted_file(r.m_ctx, r.m_file.relative_path);
 					  if(!error.empty())
 					  {
@@ -357,6 +379,10 @@ namespace admin
 				confirm->clicked().connect(handler(
 				  [](unlisted_review& r)
 				  {
+					  if(!r.actor_may("added"))
+					  {
+						  return;
+					  }
 					  std::vector<std::string> notes;
 					  const auto error = adopt_unlisted_file(r.m_ctx, r.m_file.relative_path, r.m_key, r.m_alt_text,
 					                                         r.m_credit, &notes);
@@ -449,6 +475,10 @@ namespace admin
 				confirm->clicked().connect(handler(
 				  [](unused_review& r)
 				  {
+					  if(!r.actor_may("removed"))
+					  {
+						  return;
+					  }
 					  const auto error = remove_unused_image(r.m_ctx, r.m_asset.key);
 					  if(!error.empty())
 					  {

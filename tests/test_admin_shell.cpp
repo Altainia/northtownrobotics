@@ -906,6 +906,8 @@ TEST_CASE("reviewing an unlisted file and deleting it removes its row and update
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	fixture.write_media_file("img/first.png");
 	fixture.write_media_file("img/second.png");
 
@@ -953,6 +955,8 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	{
 		// A PNG the upload rules accept: chunk CRCs and all.
 		png_builder builder;
@@ -988,6 +992,8 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	{
 		std::ofstream out{fixture.media_root / "img" / "drawing.svg", std::ios::binary};
 		out << "<svg xmlns=\"http://www.w3.org/2000/svg\"><a href=\"https://example.org/\"><rect width=\"1\" "
@@ -1017,6 +1023,8 @@ TEST_CASE("a refusal stays in the review popup", "[review]")
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	fixture.write_media_file("img/stray.png");
 	auto       ctx    = fixture.context();
 	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
@@ -1047,6 +1055,8 @@ TEST_CASE("a review opened on a file that is already gone says so, and only so",
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	fixture.write_media_file("img/stray.png");
 	auto       ctx    = fixture.context();
 	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
@@ -1075,6 +1085,8 @@ TEST_CASE("without JavaScript a Review button is a sentence naming the file", "[
 	Wt::WApplication app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	fixture.write_media_file("img/stray.png");
 	auto       ctx    = fixture.context();
 	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
@@ -1091,6 +1103,8 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	section_entry  section;
 	section.page_id   = fixture.add_page("wants-photo", true);
 	section.ordinal   = 1;
@@ -1136,6 +1150,8 @@ TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes",
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	{
 		std::ofstream out{fixture.media_root / "outside.png", std::ios::binary};
 		out << "outside";
@@ -1166,6 +1182,8 @@ TEST_CASE("continuing without choosing a key refuses against the select", "[revi
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// The review actions re-read the actor before they write.
+	fixture.sign_in_as(auth::role::coach);
 	{
 		png_builder builder;
 		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
@@ -1187,4 +1205,86 @@ TEST_CASE("continuing without choosing a key refuses against the select", "[revi
 	CHECK(find_by_id<Wt::WWidget>(*screen, "review-confirm") == nullptr);
 	CHECK(render(*screen).find("Choose a key, or pick Another key… and type one.") != std::string::npos);
 	CHECK(text_of(*screen, "review-adopt-key-select-error") == "Choose a key.");
+}
+
+namespace
+{
+	// The first Review button whose id starts with `prefix`: the dashboard's
+	// three lists share one serial, so a row's number depends on the others.
+	std::string first_review(Wt::WWidget& root, const std::string& prefix)
+	{
+		for(int i = 1; i < 20; ++i)
+		{
+			if(find_by_id<Wt::WWidget>(root, prefix + std::to_string(i)) != nullptr)
+			{
+				return prefix + std::to_string(i);
+			}
+		}
+		FAIL("no review button " << prefix);
+		return {};
+	}
+} // namespace
+
+TEST_CASE("a review action by a session demoted since the popup opened is refused and changes nothing", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	const auto     user = fixture.sign_in_as(auth::role::coach);
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		std::ofstream out{fixture.media_root / "img" / "found.png", std::ios::binary};
+		out << builder.bytes;
+	}
+	fixture.write_media_file("img/unused.png");
+	media::manifest_document document;
+	asset_entry              unused;
+	unused.key      = "nobody.uses";
+	unused.path     = "img/unused.png";
+	unused.alt_text = "An image nothing uses";
+	document.assets.push_back(unused);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	std::string verb;
+	SECTION("deleting an unlisted file")
+	{
+		verb = "deleted";
+		click(*screen, first_review(*screen, "dashboard-unlisted-review-"));
+		click(*screen, "review-delete");
+	}
+	SECTION("adding an unlisted file to the image list")
+	{
+		verb = "added";
+		click(*screen, first_review(*screen, "dashboard-unlisted-review-"));
+		click(*screen, "review-adopt");
+		type_into(*screen, "review-adopt-key-select", "Another key…");
+		type_into(*screen, "review-adopt-key-other", "found.photo");
+		type_into(*screen, "review-adopt-alt", "A photo somebody left");
+		click(*screen, "review-adopt-continue");
+	}
+	SECTION("removing an unused image")
+	{
+		verb = "removed";
+		click(*screen, first_review(*screen, "dashboard-unused-review-"));
+		click(*screen, "review-remove");
+	}
+
+	fixture.demote(user, auth::role::mentor);
+	click(*screen, "review-confirm");
+
+	CHECK(text_of(*screen, "review-summary").starts_with("Nothing was " + verb + ": you are no longer permitted"));
+	// No action left to press: each would be refused the same way.
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-confirm") == nullptr);
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "found.png"));
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "unused.png"));
+	CHECK(fixture.manifest.load().on_disk_text == before);
 }

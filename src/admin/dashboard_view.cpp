@@ -773,17 +773,33 @@ namespace admin
 			                   // resolution: no re-point summary, just the adopt.
 			                   .on_adopted = [this, &row, key, removed](const std::string& adopted)
 			                   {
+				                   // The chooser offers every missing key, so the file may
+				                   // have gone in under another row's: asked before the
+				                   // sync below takes that row away.
+				                   const bool was_missing =
+				                     std::ranges::any_of(m_missing.rows, [&adopted](const worklist_state::row& r)
+				                                         { return r.asset.key == adopted; });
 				                   if(adopted == key)
 				                   {
 					                   resolve_row(m_missing, row);
 				                   }
 				                   sync_after_adoption();
-				                   announce((adopted == key
-				                               ? "Added the file to the image list as \"" + key +
-				                                   "\". Every place that refers to it shows it now."
-				                               : "Added the file to the image list as \"" + adopted +
-				                                   "\". Nothing refers to it yet, so \"" + key + "\" is still missing.") +
-				                            (removed->empty() ? "" : " " + *removed));
+				                   const auto added = "Added the file to the image list as \"" + adopted + "\".";
+				                   std::string message;
+				                   if(adopted == key)
+				                   {
+					                   message = added + " Every place that refers to it shows it now.";
+				                   }
+				                   else if(was_missing)
+				                   {
+					                   message = added + " Every place that refers to \"" + adopted +
+					                             "\" shows it now, but \"" + key + "\" is still missing.";
+				                   }
+				                   else
+				                   {
+					                   message = added + " Nothing refers to it yet, so \"" + key + "\" is still missing.";
+				                   }
+				                   announce(message + (removed->empty() ? "" : " " + *removed));
 			                   }},
 			                  [this, &row, key, repointed, confirmed, removed](const std::string& uploaded)
 			                  {
