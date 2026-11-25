@@ -1199,6 +1199,13 @@ CSP, `nosniff` and `Cache-Control: no-store, private`, for the reason `/attachme
 Not yet exercised against a real Caddy instance: `scripts/verify-deployment.sh` checks
 `/attachment/*` and should check `/unlisted/*` the same way (reaches the app; hardened headers).
 
+**`/unlisted/<filename>` URLs reach the access logs.** Like `/asset/img/<file>` and
+`/attachment/<id>.<kind>`, the request path is the filename, and both Wt's access log and
+Caddy's record it. An unlisted file's name can name a person (tier 2) — `jane-smith.png`,
+`IMG_0412.jpg` from a phone that put a name in it — so filenames can land in logs that the
+application's own key-free and filename-free log lines never would. Whether to strip or rotate
+those logs is a deployment-level decision, not something the application can make.
+
 **Neither Caddy block — `/asset/img/*`'s or `/attachment/*`'s — has ever been exercised against
 a real Caddy instance.** This `Caddyfile` is an unwired stub no test in this project starts (see
 the CSP correction above, and the CUTOVER BLOCKER entry on the media CSP/nosniff headers). The
@@ -3111,19 +3118,38 @@ a refusal: `accept_upload` says the image is listed but not yet on the site. Its
 name a key or a filename, because either can name a person.
 
 **Known windows.** Between steps 3 and 4 the `img/` copy is reachable while its entry still
-names `pending/` — acceptable, because the image is listed and meant to be published. A crash
+names `pending/` — acceptable, because the image is listed and meant to be published. That copy
+is the entry's: `media::find_unlisted_files` and `media::entry_naming` count `img/<file>` as named
+by an entry naming `pending/<file>`, so it is never listed as unlisted or offered for Delete. A crash
 between steps 4 and 5 leaves a `pending/` file nothing names; it is a leftover, not an
 unfinished upload, and nothing removes it automatically. Two sessions uploading the **same key**
 at the same moment can still interleave their staged bytes, exactly as they could interleave
 `img/` writes before.
+
+**A re-upload under a different filename deletes the old file.** A same-key re-upload of a
+different type (a JPEG, then a PNG: `img/<slug>.jpg`, then `img/<slug>.png`), or of an image
+adopted under its original name (`img/IMG_0412.jpg`), lands at a new name. Once the new entry is
+finished — never before — `accept_upload` deletes the old file, by delete's rule: kept if any
+entry still names it. If finishing fails the old file stays, unlisted and public, and the
+dashboard lists it; if the delete fails the upload says so.
+
+**The picker's Add tab never replaces.** `/admin/media`'s own upload replaces an image whose key
+is already listed (a re-upload). The picker's Add tab, in the four editors and on the dashboard's
+missing rows, refuses such a key instead (`admin::existing_key::refuse`): "That key is already an
+image — choose it on the Choose tab, or use a different key." Typing another robot's or sponsor's
+key there would otherwise overwrite that image everywhere it appears.
 
 ### Deleting an image-list entry deletes its file
 
 `/admin/media`'s Delete (`admin::delete_asset_and_file`) writes the manifest first and deletes
 the file second, so a failed file delete leaves a file nothing names rather than an entry naming
 nothing. A file another remaining entry still names is kept, and the confirmation says which
-happened. Deleting an entry that is still an unfinished upload also removes its `img/` copy, if
-step 3 had already run and no other entry names it. The file path is checked by `media::store_file` before anything is removed: only a
+happened. "Names" is `media::path_named_by_other_entry`, which compares the way
+`media::entry_naming` does — by spelling, as an unfinished upload's published copy, and as the
+canonical file — so an entry naming a symlink to the file keeps it: deleting it would leave that
+entry naming nothing, a manifest error that disables every takedown. Deleting an entry that is
+still an unfinished upload also removes its `img/` copy, if step 3 had already run and no other
+entry names it. The file path is checked by `media::store_file` before anything is removed: only a
 plain `img/...` or `pending/...` path with no `.` or `..` segment, so a hand-edited manifest
 cannot aim a delete at `manifest.json` or the database. That rule is
 `media::is_store_relative_path` (`manifest_document.hpp`), and `validate_manifest` applies the
@@ -3154,9 +3180,16 @@ so, and leaves the list when the popup closes. What these do **not** do:
   a symlink in `img/` leading anywhere outside `img/` is refused, and a delete removes the link
   itself, never what it points at. `media_resource` and `attachment_resource` still carry their
   own copies of the same check.
-- **Upload temporaries** (`pending/*.uploading`, `pending/*.publishing`) can only be deleted, never
-  adopted. One may belong to an upload in progress at that very moment; deleting it makes that
-  upload fail with "Could not write the image file", which is the honest outcome.
+- **Upload and adoption temporaries** (`pending/*.uploading`, `pending/*.publishing`,
+  `pending/*.adopting`) can only be deleted, never adopted — an adopted `.adopting` file would
+  publish as `img/<file>.adopting`. One may belong to an upload or adoption in progress at that
+  very moment; deleting it makes that one fail with "Could not write the image file" (or "Could not
+  rewrite the file without its metadata"), which is the honest outcome.
+- **"Can only be deleted" means the file is there and breaks the upload rules.** A file that is
+  already gone, or listed, when its popup opens gets a popup saying so with no actions, and its row
+  leaves the list when the popup closes. One the screen cannot act on at all (a link leading
+  outside `img/`, or an image list that will not parse) also opens with no actions, and its row
+  stays.
 - **Without JavaScript** each Review button is a sentence naming the file or key and saying what
   to do on the server or on `/admin/media` instead.
 - **One row at a time: there is no bulk delete.** A directory of fifty stray files is fifty
@@ -3184,10 +3217,16 @@ editable. The row leaves the list only when nothing still refers to the key.
   reference is re-read when confirmed and changed only if it **still** names the missing key
   (inside one `content_db::transaction_scope`, so a write committed by another connection between
   the read and the write fails rather than being overwritten). One that someone changed meanwhile
-  is skipped and listed as skipped. A reference that began using the key **after** the summary
-  was drawn is not touched — it is not one of "these" — and keeps the row in the list. A database
-  failure part way through stops there and says so; what had already changed stays changed and is
-  listed.
+  is skipped and listed as skipped. A page section whose type changed meanwhile to one whose key is
+  not an image (a `gallery`, where the field holds an album name) is skipped too, even if the text
+  still matches. A page, robot or sponsor reference that began using the key **after** the
+  summary was drawn is not touched — it is not one of "these" — and keeps the row in the list.
+  **Alumni are the exception:** every alumni entry naming the key when Confirm is pressed is
+  changed, including one that began using it after the summary (see below). A database failure
+  part way through stops there and says so; what had already changed stays changed and is
+  listed. A failure to record the history entry for a change that was already committed says that
+  the change was made and its history entry may be missing; a failure before anything changed says
+  nothing was changed.
 - **Recorded as a hand edit would be.** A page (one revision per page, however many of its
   sections changed), robot or sponsor gets one revision, with the summary its editor writes for
   the same change — "Changed section content", "Changed hero image", "Changed logo" — and the

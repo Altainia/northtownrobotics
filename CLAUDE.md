@@ -153,9 +153,10 @@ it against something that did not.
 
 Twelve headers (and one stylesheet partial, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
-had already drifted*; the four after them were written once, for sub-project 9, so the second
-copy never gets written. Adding another copy of any of these is the specific mistake they exist
-to prevent.
+had already drifted*; the four after them were written once, for sub-project 9, so that no
+second copy gets written — `resolve_within` aside, whose two older copies in `media_resource` and
+`attachment_resource` predate it. Adding another copy of any of these is the specific mistake
+they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
