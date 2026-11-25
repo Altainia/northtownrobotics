@@ -29,10 +29,20 @@ namespace ui
 		{
 			return Wt::WWebWidget::jsStringLiteral(value);
 		}
+
+		// A JSlot body that calls ntrDialog.<method>(id) in the browser and
+		// nothing on the server.
+		std::string client_call(const std::string& method, const std::string& id)
+		{
+			return "function(){ntrDialog." + method + "(" + literal(id) + ");}";
+		}
 	} // namespace
 
 	modal_dialog::modal_dialog(const std::string& id, const std::string& title):
-	  m_browser_closed{this, "dialog-closed"}
+	  m_browser_closed{this, "dialog-closed"},
+	  m_request_close{client_call("requestClose", id), this},
+	  m_keep{client_call("keep", id), this},
+	  m_discard{client_call("discard", id), this}
 	{
 		setHtmlTagName("dialog");
 		setId(id);
@@ -44,9 +54,40 @@ namespace ui
 		m_title = add_heading(header, "h2", title);
 		m_title->setId(id + "-title");
 
+		// Close is a close REQUEST, which the browser answers: it closes a
+		// clean dialog, and asks first in one with typed work in it. So the
+		// click has no server half; the close, when it happens, is reported
+		// back through m_browser_closed as Escape's is.
 		auto* const close_button = add_icon_button(header, icon::close, "Close");
 		close_button->setId(id + "-close");
-		close_button->clicked().connect(this, [this] { close(); });
+		close_button->clicked().connect(m_request_close);
+
+		// The discard confirmation, hidden until dialog.js shows it. Its copy
+		// and markup are here so they go through the text helpers; the
+		// script only shows, hides and focuses.
+		auto* const strip = addNew<Wt::WContainerWidget>();
+		strip->setId(id + "-confirm");
+		strip->setStyleClass("modal-dialog-confirm");
+		strip->setAttributeValue("role", "group");
+		strip->setAttributeValue("aria-labelledby", id + "-confirm-q");
+		strip->setAttributeValue("hidden", "hidden");
+		auto* const question = add_paragraph(strip, "Discard what you've entered?");
+		question->setId(id + "-confirm-q");
+		question->setAttributeValue("aria-live", "polite");
+		auto* const actions = strip->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("modal-dialog-confirm-actions");
+		const auto add_strip_button = [actions](const std::string& button_id, const std::string& label,
+		                                        const std::string& style, Wt::JSlot& slot)
+		{
+			auto* const button = actions->addNew<Wt::WPushButton>();
+			button->setId(button_id);
+			button->setStyleClass(style);
+			button->setAttributeValue("type", "button");
+			set_plain_text(button, label);
+			button->clicked().connect(slot);
+		};
+		add_strip_button(id + "-keep", "Keep editing", "button button-primary", m_keep);
+		add_strip_button(id + "-discard", "Discard", "button", m_discard);
 
 		m_content = addNew<Wt::WContainerWidget>();
 		m_content->setStyleClass("modal-dialog-body");
@@ -74,6 +115,11 @@ namespace ui
 		// close cannot close this one.
 		doJavaScript("ntrDialog.open(" + literal(id()) + ",function(){" +
 		             m_browser_closed.createCall({std::to_string(m_open_serial)}) + "});");
+	}
+
+	void modal_dialog::mark_clean()
+	{
+		doJavaScript("ntrDialog.clean(" + literal(id()) + ");");
 	}
 
 	void modal_dialog::close()

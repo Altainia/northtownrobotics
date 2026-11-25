@@ -18,10 +18,21 @@ namespace ui
 	//
 	// THE SERVER AND THE BROWSER KEEP ONE OPEN/CLOSED STATE BETWEEN THEM.
 	// open() and close() send the script; a close the browser does on its own
-	// (Escape) arrives back as the "dialog-closed" JSignal, which dialog.js
-	// emits from the native `close` event. closed() fires exactly once per
-	// open, whichever of the three closed it: a server close() fires it at
-	// once, and the browser's own report of that same close is then ignored.
+	// arrives back as the "dialog-closed" JSignal, which dialog.js emits from
+	// the native `close` event. closed() fires exactly once per open, however
+	// it closed: a server close() fires it at once, and the browser's own
+	// report of that same close is then ignored.
+	//
+	// CLOSE REQUESTS ARE THE BROWSER'S. Escape, the visible Close button and
+	// a click outside the dialog (press and release both on the backdrop) are
+	// requests, answered in dialog.js with no server round trip: a clean
+	// dialog closes; one with typed work in it shows the confirmation strip
+	// (DOM id `<id>-confirm`, question `<id>-confirm-q`, buttons `<id>-keep`
+	// and `<id>-discard`) and closes only on Discard. "Typed work" is an
+	// `input` in a text control or a `change` in a select or file input, since
+	// the last open() or mark_clean(); a control carrying `data-dialog-ignore`
+	// (a search box) never counts. A server close() never asks: the server
+	// knows the work was used.
 	//
 	// Focus: on a close, the browser returns focus to the control that had
 	// it when the dialog opened, unless return_focus_to() named somewhere
@@ -40,7 +51,8 @@ namespace ui
 		modal_dialog(const std::string& id, const std::string& title);
 
 		// Where the popup's own content goes. A caller clears and refills it
-		// for each use; the heading and Close button are not inside it.
+		// for each use; the heading, Close button and discard confirmation
+		// are not inside it.
 		Wt::WContainerWidget* content() { return m_content; }
 
 		void set_title(const std::string& title);
@@ -50,8 +62,14 @@ namespace ui
 		void close();
 		bool is_open() const { return m_open; }
 
-		// Fires for close(), Escape, and the visible Close button alike, once
-		// per open. For a handler that belongs to one use, on_next_close().
+		// Tells the browser that what was typed so far has been used — a step
+		// succeeded and the dialog moved on to the next — so a close request
+		// closes without asking until something is typed again.
+		void mark_clean();
+
+		// Fires for close() and every browser close (Escape, Close, an outside
+		// click, Discard) alike, once per open. For a handler that belongs to
+		// one use, on_next_close().
 		Wt::Signal<>& closed() { return m_closed; }
 
 		// A one-shot handler for the next close, run after closed()'s own
@@ -84,6 +102,10 @@ namespace ui
 		Wt::WText*            m_title{nullptr};
 		Wt::WContainerWidget* m_content{nullptr};
 		Wt::JSignal<int>      m_browser_closed;
+		// Client-only clicks: Close, and the confirmation's two buttons.
+		Wt::JSlot             m_request_close;
+		Wt::JSlot             m_keep;
+		Wt::JSlot             m_discard;
 		Wt::Signal<>          m_closed;
 		std::function<void()> m_on_next_close;
 		std::string           m_focus_after;

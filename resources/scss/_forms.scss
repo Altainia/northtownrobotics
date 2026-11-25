@@ -54,7 +54,8 @@
 }
 
 .field input,
-.field textarea {
+.field textarea,
+.field select {
   width: 100%;
   padding: v.$space-sm;
   font: inherit;
@@ -66,6 +67,15 @@
 
 .field textarea {
   min-height: 8rem;
+}
+
+// A select takes the rule above, but Chromium lays its one line out at its
+// own height rather than the inherited line-height, which left it about 2px
+// shorter than the text input beside it. Its height is stated as the input's:
+// one line (`lh`, this element's own line-height, inherited through `font`),
+// the padding, and the 2px border twice, under _base.scss's border-box.
+.field select {
+  height: calc(1lh + 2 * #{v.$space-sm} + 4px);
 }
 
 // WFileUpload cannot use the <div class="field"><label> shape above (see

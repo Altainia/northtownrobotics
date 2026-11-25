@@ -680,6 +680,31 @@ const states: PageState[] = [
     ],
   },
   {
+    // The discard confirmation (widgets/modal_dialog.hpp): typed work in a
+    // popup, then Escape. Shown only by script, inside the open dialog,
+    // with focus on Keep editing. Never discarded here, so nothing changes.
+    name: 'popup discard confirmation',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
+      await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
+      await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
+      await waitForDomQuiet(page);
+      await page.locator('#picker-upload-alt').fill('Typed and not yet uploaded');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#review-dialog-keep')).toBeFocused();
+    },
+    present: [
+      'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]',
+      '[id$="-confirm"]:not([hidden])',
+      '#review-dialog-confirm[role="group"][aria-labelledby="review-dialog-confirm-q"]',
+      '#review-dialog-confirm-q[aria-live="polite"]',
+      '#review-dialog-keep',
+      '#review-dialog-discard',
+    ],
+  },
+  {
     // The same row's Choose tab, an image picked and Use pressed: the
     // summary a re-point is confirmed from (dashboard_view.cpp), drawn in
     // place of the tabs. Never confirmed here, so the row stays.

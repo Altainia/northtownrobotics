@@ -3,9 +3,16 @@
 // Escape closes it.
 //
 // The server opens and closes it through ntrDialog.open/close. A close the
-// browser makes on its own — Escape — is reported back from the native
-// `close` event through the callback open() was given, which emits the
-// widget's "dialog-closed" JSignal.
+// browser makes on its own is reported back from the native `close` event
+// through the callback open() was given, which emits the widget's
+// "dialog-closed" JSignal.
+//
+// Close requests are this file's, not the server's: Escape, the visible
+// Close button (ntrDialog.requestClose, a client-only click) and a click
+// outside the dialog. A clean dialog closes. A dirty one — typed work since
+// the last open or ntrDialog.clean — shows the server-rendered confirmation
+// strip (<id>-confirm) instead, and closes only on its Discard. A server
+// close never asks.
 //
 // Focus on close is the browser's: a modal <dialog> returns it to the element
 // that had it when showModal() ran, the Review button that opened it. The one
@@ -34,20 +41,223 @@
   // the time it runs the server may already have re-opened the dialog with a
   // new report; reading dialog state then would apply one use's close to the
   // next. A server close() needs no report (the server already knows), so it
-  // queues none; an Escape queues the current open's, from the `cancel` event,
+  // queues none; a close request answered here (Escape, Close, an outside
+  // click, Discard) queues the current open's as it calls dialog.close(), and
+  // a native `cancel` this file did not prevent queues it from that event,
   // which fires synchronously before the close.
   function bind(dialog) {
     if (dialog.ntrBound) return;
     dialog.ntrBound = true;
     dialog.ntrQueue = [];
-    dialog.addEventListener('cancel', function () {
+    dialog.ntrDirty = false;
+
+    // Typed work. A text control's `input`, or a select's or file input's
+    // `change`, inside the dialog's content; never a control under
+    // data-dialog-ignore (a filter: closing after a search loses nothing),
+    // and never a picker tile, which is a button.
+    function noteWork(event) {
+      var target = event.target;
+      if (!target || !target.closest) return;
+      if (target.closest('[data-dialog-ignore]')) return;
+      var body = dialog.querySelector('.modal-dialog-body');
+      if (!body || !body.contains(target)) return;
+      if (event.type === 'input' ? isTextEntry(target) : isChoice(target)) dialog.ntrDirty = true;
+    }
+    dialog.addEventListener('input', noteWork);
+    dialog.addEventListener('change', noteWork);
+
+    // The last control in the content that had focus: where Keep editing
+    // returns to. Not simply the focus at the moment of the request, which
+    // for a click on Close is Close itself and for an outside click is
+    // wherever the browser put it.
+    dialog.addEventListener('focusin', function (event) {
+      var body = dialog.querySelector('.modal-dialog-body');
+      if (body && body.contains(event.target)) dialog.ntrLastFocus = event.target;
+    });
+
+    // Escape, in the capture phase so it is seen before anything inside
+    // gets it, and prevented so no native `cancel` follows. Intercepting
+    // `cancel` instead does not work: Chromium makes a cancel uncancellable
+    // when there has been no user activation since the last one, and Escape
+    // is not an activation, so a second Escape would force the close.
+    dialog.addEventListener(
+      'keydown',
+      function (event) {
+        if (event.key !== 'Escape' && event.key !== 'Esc') return;
+        dialog.ntrNativeEscape = false;
+        if (stripShowing(dialog)) {
+          // The strip is already asking: Escape answers Keep editing.
+          event.preventDefault();
+          keep(dialog);
+          return;
+        }
+        if (escapeBelongsToControl(event.target)) {
+          // An open select closes, a search field empties: that keypress is
+          // theirs, and the popup neither closes nor asks.
+          dialog.ntrNativeEscape = true;
+          return;
+        }
+        event.preventDefault();
+        requestClose(dialog);
+      },
+      true,
+    );
+
+    // Defensive. A keypress left to a control above should never reach the
+    // dialog's own Escape handling; if a browser sends a `cancel` for it
+    // anyway, refuse that one. Any other cancel (one that no keydown above
+    // prevented) is still a close request; a cancel that cannot be
+    // cancelled closes regardless, and the `close` below reports it.
+    dialog.addEventListener('cancel', function (event) {
+      if (dialog.ntrNativeEscape) {
+        dialog.ntrNativeEscape = false;
+        event.preventDefault();
+        return;
+      }
+      if (dialog.ntrDirty || stripShowing(dialog)) {
+        event.preventDefault();
+        if (!stripShowing(dialog)) showStrip(dialog);
+        return;
+      }
       dialog.ntrQueue.push({ report: dialog.ntrReport, focus: null });
     });
+
+    // An outside click: the press AND the release both on the <dialog>
+    // element itself, outside its box. A selection dragged out of a field
+    // and released over the backdrop started inside, so it is not one; a
+    // press on the dialog's own border targets the dialog but is inside the
+    // box, so neither is that. Below 48rem the dialog fills the viewport and
+    // there is no outside.
+    dialog.addEventListener('pointerdown', function (event) {
+      dialog.ntrPressedOutside = event.target === dialog && outsideBox(dialog, event);
+    });
+    dialog.addEventListener('pointerup', function (event) {
+      var pressed = dialog.ntrPressedOutside;
+      dialog.ntrPressedOutside = false;
+      if (pressed && event.target === dialog && outsideBox(dialog, event)) requestClose(dialog);
+    });
+
     dialog.addEventListener('close', function () {
+      hideStrip(dialog);
+      dialog.ntrDirty = false;
       var entry = dialog.ntrQueue.shift() || { report: dialog.ntrReport, focus: null };
       if (entry.focus) focusOn(document.getElementById(entry.focus));
       if (entry.report) entry.report();
     });
+  }
+
+  var NOT_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'hidden'];
+
+  function isTextEntry(element) {
+    if (element.tagName === 'TEXTAREA') return true;
+    return element.tagName === 'INPUT' && NOT_TEXT.indexOf((element.type || '').toLowerCase()) < 0;
+  }
+
+  function isChoice(element) {
+    if (element.tagName === 'SELECT') return true;
+    return element.tagName === 'INPUT' && (element.type || '').toLowerCase() === 'file';
+  }
+
+  // Whether this Escape is the control's own. A search field with text in it
+  // empties. A select whose list is open closes it — and in most browsers
+  // that keypress never reaches the page at all, since the open list is the
+  // browser's own widget; `:open` (where supported) covers one that does.
+  function escapeBelongsToControl(target) {
+    if (!target || !target.tagName) return false;
+    if (target.tagName === 'SELECT') {
+      try {
+        return target.matches(':open');
+      } catch (unsupported) {
+        return false;
+      }
+    }
+    return target.tagName === 'INPUT' && (target.type || '').toLowerCase() === 'search' && target.value !== '';
+  }
+
+  function outsideBox(dialog, event) {
+    var box = dialog.getBoundingClientRect();
+    return (
+      event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
+    );
+  }
+
+  function strip(dialog) {
+    return document.getElementById(dialog.id + '-confirm');
+  }
+
+  function stripShowing(dialog) {
+    var element = strip(dialog);
+    return !!element && !element.hidden;
+  }
+
+  function hideStrip(dialog) {
+    var element = strip(dialog);
+    if (element) element.hidden = true;
+  }
+
+  function showStrip(dialog) {
+    var element = strip(dialog);
+    if (!element) {
+      // No strip rendered: nothing can ask, so nothing is kept from closing.
+      discard(dialog);
+      return;
+    }
+    dialog.ntrReturn = dialog.ntrLastFocus || null;
+    element.hidden = false;
+    // Announced through the question's polite live region: emptied and
+    // refilled, because a region that merely becomes visible with its text
+    // already in it is not reliably announced.
+    var question = document.getElementById(dialog.id + '-confirm-q');
+    if (question) {
+      var text = question.textContent;
+      question.textContent = '';
+      setTimeout(function () {
+        if (question.textContent === '') question.textContent = text;
+      }, 50);
+    }
+    focusOn(document.getElementById(dialog.id + '-keep'));
+  }
+
+  function requestClose(dialog) {
+    if (!dialog.open) return;
+    // Already asking: a further request does nothing more.
+    if (stripShowing(dialog)) return;
+    if (dialog.ntrDirty) {
+      showStrip(dialog);
+      return;
+    }
+    discard(dialog);
+  }
+
+  // Keep editing: the strip goes, focus goes back where it was.
+  function keep(dialog) {
+    hideStrip(dialog);
+    var back = dialog.ntrReturn;
+    dialog.ntrReturn = null;
+    if (back && back.isConnected && dialog.contains(back)) {
+      focusOn(back);
+    } else {
+      var body = dialog.querySelector('.modal-dialog-body');
+      var first = body ? body.querySelector(FOCUSABLE) : null;
+      if (first) first.focus();
+    }
+  }
+
+  // Close, reporting this open's close to the server. Focus follows the
+  // ordinary close rule: back to the opener, unless the server names a
+  // target from its closed() handler.
+  function discard(dialog) {
+    if (!dialog.open) return;
+    hideStrip(dialog);
+    dialog.ntrDirty = false;
+    dialog.ntrQueue.push({ report: dialog.ntrReport, focus: null });
+    dialog.close();
+  }
+
+  function byId(id) {
+    var dialog = document.getElementById(id);
+    if (dialog) bind(dialog);
+    return dialog;
   }
 
   // The WAI-ARIA tab pattern's keys, for any role="tablist" (the image
@@ -79,16 +289,21 @@
 
   window.ntrDialog = {
     open: function (id, report) {
-      var dialog = document.getElementById(id);
+      var dialog = byId(id);
       if (!dialog) return;
-      bind(dialog);
       dialog.ntrReport = report;
+      dialog.ntrDirty = false;
+      dialog.ntrReturn = null;
+      dialog.ntrLastFocus = null;
+      hideStrip(dialog);
       if (!dialog.open) dialog.showModal();
     },
+    // A server close: never asks.
     close: function (id, focusId) {
-      var dialog = document.getElementById(id);
+      var dialog = byId(id);
       if (!dialog) return;
-      bind(dialog);
+      hideStrip(dialog);
+      dialog.ntrDirty = false;
       if (!dialog.open) {
         if (focusId) focusOn(document.getElementById(focusId));
         return;
@@ -98,6 +313,26 @@
     },
     focus: function (id) {
       focusOn(document.getElementById(id));
+    },
+    // The visible Close button's click.
+    requestClose: function (id) {
+      var dialog = byId(id);
+      if (dialog) requestClose(dialog);
+    },
+    keep: function (id) {
+      var dialog = byId(id);
+      if (dialog) keep(dialog);
+    },
+    discard: function (id) {
+      var dialog = byId(id);
+      if (dialog) discard(dialog);
+    },
+    // modal_dialog::mark_clean(): what was typed has been used.
+    clean: function (id) {
+      var dialog = byId(id);
+      if (!dialog) return;
+      dialog.ntrDirty = false;
+      hideStrip(dialog);
     },
   };
 })();

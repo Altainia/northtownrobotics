@@ -1517,6 +1517,217 @@ test.describe('the editing cycle', () => {
     await context.close();
   });
 
+  // ── Popup closing (widgets/modal_dialog.hpp, resources/js/dialog.js) ──
+  //
+  // Escape, the visible Close and an outside click are close REQUESTS: a
+  // clean popup closes, one with typed work in it asks first. Driven on the
+  // dashboard's Add image for global-setup.ts's missing alumni photo, which
+  // nothing here uploads, so the row stays for every other test.
+  test.describe('popup closing', () => {
+    const STRIP = '#review-dialog-confirm';
+
+    async function openAddImage(page: Page) {
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
+      const opener = row.getByRole('button', { name: /^Add image/ });
+      await clickSettled(page, opener);
+      const dialog = page.locator('dialog#review-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#picker-upload-key')).toHaveValue(MISSING_ALUMNI_PHOTO);
+      await waitForDomQuiet(page);
+      await expect(page.locator(STRIP)).toBeHidden();
+      return { dialog, opener };
+    }
+
+    // A point on the backdrop: the top-left corner, well clear of a
+    // centred 40rem dialog at the default viewport.
+    async function clickOutside(page: Page) {
+      await page.mouse.click(4, 4);
+    }
+
+    test('popup closing: an outside click closes a clean popup; a drag released outside does not', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        const { dialog, opener } = await openAddImage(page);
+
+        // A text selection dragged out of the key field onto the backdrop.
+        const key = await page.locator('#picker-upload-key').boundingBox();
+        expect(key).not.toBeNull();
+        await page.mouse.move(key!.x + key!.width / 2, key!.y + key!.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(40, 40, { steps: 5 });
+        await page.mouse.move(4, 4, { steps: 5 });
+        await page.mouse.up();
+        await waitForDomQuiet(page);
+        await expect(dialog).toBeVisible();
+        await expect(page.locator(STRIP)).toBeHidden();
+
+        // A click on the dialog's own box is not outside: neither its
+        // heading nor its border, which targets the <dialog> element itself
+        // exactly as the backdrop does.
+        await page.locator('#review-dialog-title').click();
+        const box = await dialog.boundingBox();
+        expect(box).not.toBeNull();
+        await page.mouse.click(box!.x + 1, box!.y + box!.height / 2);
+        await waitForDomQuiet(page);
+        await expect(dialog).toBeVisible();
+
+        await clickOutside(page);
+        await expect(dialog).toHaveCount(0);
+        await expect(opener).toBeFocused();
+      } finally {
+        await coach.close();
+      }
+    });
+
+    test('popup closing: typed work asks before Escape, Close or an outside click discards it', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        const { dialog, opener } = await openAddImage(page);
+        const alt = page.locator('#picker-upload-alt');
+        const typed = 'Half an alt text';
+        await alt.fill(typed);
+
+        const requests: [string, () => Promise<void>][] = [
+          ['Escape', () => page.keyboard.press('Escape')],
+          ['Close', () => page.locator('#review-dialog-close').click()],
+          ['an outside click', () => clickOutside(page)],
+        ];
+        for(const [what, request] of requests) {
+          await alt.focus();
+          await request();
+          await expect(page.locator(STRIP), what).toBeVisible();
+          await expect(dialog, what).toBeVisible();
+          await expect(page.locator('#review-dialog-confirm-q'), what).toHaveText("Discard what you've entered?");
+          await expect(page.locator('#review-dialog-keep'), what).toBeFocused();
+
+          // A further outside click while it asks does nothing more.
+          await clickOutside(page);
+          await expect(dialog, what).toBeVisible();
+          await expect(page.locator(STRIP), what).toBeVisible();
+          await page.locator('#review-dialog-keep').focus();
+
+          // Keep editing: the strip goes, the text stays, focus is back.
+          await page.locator('#review-dialog-keep').click();
+          await expect(page.locator(STRIP), what).toBeHidden();
+          await expect(dialog, what).toBeVisible();
+          await expect(alt, what).toHaveValue(typed);
+          await expect(alt, what).toBeFocused();
+        }
+
+        // Escape while the strip shows is Keep editing.
+        await page.keyboard.press('Escape');
+        await expect(page.locator(STRIP)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.locator(STRIP)).toBeHidden();
+        await expect(dialog).toBeVisible();
+        await expect(alt).toHaveValue(typed);
+        await expect(alt).toBeFocused();
+
+        // Discard closes, and focus goes back to the opener.
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#review-dialog-discard')).toBeVisible();
+        await page.locator('#review-dialog-discard').click();
+        await expect(dialog).toHaveCount(0);
+        await expect(opener).toBeFocused();
+
+        // And the server heard the close: the next open is a fresh use, with
+        // nothing typed and nothing asking.
+        await clickSettled(page, opener);
+        await expect(dialog).toBeVisible();
+        await expect(page.locator(STRIP)).toBeHidden();
+        await waitForDomQuiet(page);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+      } finally {
+        await coach.close();
+      }
+    });
+
+    test('popup closing: a search is not typed work, and Escape in a search field clears it first', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        const { dialog } = await openAddImage(page);
+        await clickSettled(page, '#picker-tab-choose');
+        const search = page.locator('#picker-search');
+        await expect(search).toHaveAttribute('data-dialog-ignore');
+        await search.fill('fixture');
+        await waitForDomQuiet(page);
+
+        // Escape in a search field with text in it is the field's own: it
+        // empties, and the popup neither closes nor asks.
+        await search.focus();
+        await page.keyboard.press('Escape');
+        await expect(search).toHaveValue('');
+        await expect(dialog).toBeVisible();
+        await expect(page.locator(STRIP)).toBeHidden();
+
+        // Only the search was typed in, so the next Escape just closes.
+        await search.fill('fixture');
+        await waitForDomQuiet(page);
+        await page.locator('#picker-tab-choose').focus();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(page.locator(STRIP)).toBeHidden();
+      } finally {
+        await coach.close();
+      }
+    });
+
+    test('popup closing: Escape in a search field of a popup with typed work clears it without asking', async ({
+      browser,
+    }) => {
+      const { context: coach, page } = await coachBrowser(browser);
+      try {
+        const { dialog } = await openAddImage(page);
+        await page.locator('#picker-upload-alt').fill('Typed before searching');
+        await clickSettled(page, '#picker-tab-choose');
+        const search = page.locator('#picker-search');
+        await search.fill('fixture');
+        await waitForDomQuiet(page);
+        await search.focus();
+        await page.keyboard.press('Escape');
+        await expect(search).toHaveValue('');
+        await expect(dialog).toBeVisible();
+        await expect(page.locator(STRIP)).toBeHidden();
+        // The next Escape, with the field empty, is the popup's, and asks.
+        await page.keyboard.press('Escape');
+        await expect(page.locator(STRIP)).toBeVisible();
+      } finally {
+        await coach.close();
+      }
+    });
+  });
+
+  // ── The page editor's dropdown (_forms.scss) ──────────────────────────
+
+  test('dropdown: the section-type select is sized like the Order input beside it', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/pages/frc');
+      const select = page.locator('select[id^="section-"][id$="-type"]').first();
+      await expect(select).toBeVisible();
+      const prefix = (await select.getAttribute('id'))!.replace(/-type$/, '');
+      const order = page.locator(`#${prefix}-ordinal`);
+      const measure = (el: Element) => {
+        const style = getComputedStyle(el);
+        return { fontSize: style.fontSize, height: el.getBoundingClientRect().height };
+      };
+      const selectSize = await select.evaluate(measure);
+      const orderSize = await order.evaluate(measure);
+      expect(selectSize.fontSize).toBe(orderSize.fontSize);
+      expect(selectSize.height).toBe(orderSize.height);
+    } finally {
+      await coach.close();
+    }
+  });
+
   // ── The image picker ──────────────────────────────────────────────────
   //
   // Choose image… beside every image-key field (admin/image_picker.cpp). The
@@ -1691,6 +1902,15 @@ test.describe('the editing cycle', () => {
       await expect(dialog.getByRole('tab')).toHaveCount(2);
       await expect(page.locator('#picker-tab-add')).toHaveAttribute('aria-selected', 'true');
 
+      // Typed work, used by the upload: the server's close never asks. A
+      // MutationObserver notes any moment the discard confirmation showed,
+      // since once the popup has closed the strip is hidden either way.
+      await page.locator('#review-dialog-confirm').evaluate((strip) => {
+        (window as unknown as { stripShown: boolean }).stripShown = false;
+        new MutationObserver(() => {
+          if (!strip.hidden) (window as unknown as { stripShown: boolean }).stripShown = true;
+        }).observe(strip, { attributes: true });
+      });
       await page.locator('#picker-upload-alt').fill('An e2e image uploaded from the dashboard');
       await dialog.locator('input[type="file"]').setInputFiles({
         name: 'fixture.png',
@@ -1700,6 +1920,7 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, '#picker-upload-submit');
       await expect(dialog).toHaveCount(0, { timeout: 20_000 });
       uploaded = true;
+      expect(await page.evaluate(() => (window as unknown as { stripShown: boolean }).stripShown)).toBe(false);
 
       await expect(row).toHaveCount(0);
       await expect(page.locator('#count-unresolved')).toHaveText(String(before - 1));

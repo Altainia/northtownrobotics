@@ -169,6 +169,9 @@ namespace admin
 		m_search    = static_cast<Wt::WLineEdit*>(search.control);
 		m_search->setAttributeValue("type", "search");
 		m_search->setAttributeValue("autocomplete", "off");
+		// A filter, not work: closing the popup after a search loses
+		// nothing, so typing here never makes dialog.js ask first.
+		m_search->setAttributeValue("data-dialog-ignore", "");
 		m_search->textInput().connect(this, [this] { filter(); });
 
 		// Says how many tiles a search left, or that it left none. Polite,

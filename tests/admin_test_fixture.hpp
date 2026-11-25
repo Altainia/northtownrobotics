@@ -18,6 +18,8 @@
 #include <string>
 #include <system_error>
 
+#include "widgets/modal_dialog.hpp"
+
 #include "admin/entity_snapshot.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/revision_db.hpp"
@@ -78,6 +80,19 @@ namespace
 		auto* const button = find_by_id<Wt::WPushButton>(root, id);
 		REQUIRE(button != nullptr);
 		button->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	// A popup's visible Close, as the browser answers it. The click itself
+	// has no server half (dialog.js decides whether to close or to ask
+	// first), so a test does what the browser does on a clean dialog:
+	// reports the close, for the current open.
+	void close_dialog_in_browser(Wt::WWidget& root, const std::string& dialog_id)
+	{
+		auto* const dialog = find_by_id<ui::modal_dialog>(root, dialog_id);
+		REQUIRE(dialog != nullptr);
+		REQUIRE(dialog->is_open());
+		dialog->browser_closed().emit(dialog->open_serial());
+		REQUIRE_FALSE(dialog->is_open());
 	}
 
 	void type_into(Wt::WWidget& root, const std::string& id, const std::string& value)

@@ -1003,7 +1003,7 @@ TEST_CASE("a refusal stays in the review popup", "[review]")
 	CHECK(text_of(*screen, "review-summary").find("no longer there") != std::string::npos);
 	// Still listed until the popup closes; then it leaves.
 	CHECK(text_of(*screen, "count-orphans") == "1");
-	click(*screen, "review-dialog-close");
+	close_dialog_in_browser(*screen, "review-dialog");
 	CHECK(text_of(*screen, "count-orphans") == "0");
 }
 
@@ -1033,7 +1033,7 @@ TEST_CASE("a review opened on a file that is already gone says so, and only so",
 	CHECK(summary.find("can only be deleted") == std::string::npos);
 	CHECK(summary.find("Close this") != std::string::npos);
 
-	click(*screen, "review-dialog-close");
+	close_dialog_in_browser(*screen, "review-dialog");
 	CHECK(text_of(*screen, "count-orphans") == "0");
 }
 
@@ -1119,7 +1119,7 @@ TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes",
 	const auto summary = text_of(*screen, "review-summary");
 	CHECK(summary.find("leads outside") != std::string::npos);
 	CHECK(summary.find("Close this") == std::string::npos);
-	click(*screen, "review-dialog-close");
+	close_dialog_in_browser(*screen, "review-dialog");
 	CHECK(text_of(*screen, "count-orphans") == "1");
 	CHECK(section_html(*screen, "dashboard-unlisted").find("img/link.png") != std::string::npos);
 }

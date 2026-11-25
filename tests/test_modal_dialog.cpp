@@ -2,6 +2,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
+#include <Wt/WStringStream.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <sstream>
@@ -59,6 +60,56 @@ TEST_CASE("a modal_dialog renders a dialog element labelled by its heading", "[m
 	CHECK(render(dialog).find("Review &lt;an&gt; image") != std::string::npos);
 }
 
+TEST_CASE("the confirm strip is rendered hidden, labelled by its question", "[modal_dialog]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	ui::modal_dialog dialog{"review", "Review"};
+	const auto       html = render(dialog);
+
+	const auto strip = html.find("id=\"review-confirm\"");
+	REQUIRE(strip != std::string::npos);
+	const auto open_tag = html.substr(html.rfind('<', strip), html.find('>', strip) - html.rfind('<', strip));
+	CHECK(open_tag.find("role=\"group\"") != std::string::npos);
+	CHECK(open_tag.find("aria-labelledby=\"review-confirm-q\"") != std::string::npos);
+	CHECK(open_tag.find(" hidden") != std::string::npos);
+
+	// Between the heading row and the content.
+	CHECK(html.find("id=\"review-close\"") < strip);
+	CHECK(strip < html.find("modal-dialog-body"));
+
+	const auto question = html.find("id=\"review-confirm-q\"");
+	REQUIRE(question != std::string::npos);
+	const auto q_tag = html.substr(html.rfind('<', question), html.find('>', question) - html.rfind('<', question));
+	CHECK(q_tag.find("aria-live=\"polite\"") != std::string::npos);
+	const auto text_at = html.find('>', question) + 1;
+	CHECK(html.substr(text_at, html.find('<', text_at) - text_at) == "Discard what you've entered?");
+
+	auto* const keep    = find_button(dialog, "review-keep");
+	auto* const discard = find_button(dialog, "review-discard");
+	REQUIRE(keep != nullptr);
+	REQUIRE(discard != nullptr);
+	CHECK(keep->text().toUTF8() == "Keep editing");
+	CHECK(discard->text().toUTF8() == "Discard");
+}
+
+TEST_CASE("mark_clean sends the clean call", "[modal_dialog]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	ui::modal_dialog dialog{"review", "Review"};
+	dialog.open();
+	dialog.mark_clean();
+
+	// The script a widget queues before it is rendered goes out with it.
+	std::stringstream html;
+	Wt::WStringStream js;
+	dialog.htmlText(html, js);
+	CHECK(js.str().find("ntrDialog.clean('review')") != std::string::npos);
+}
+
 TEST_CASE("closed() fires when the dialog-closed signal arrives", "[modal_dialog]")
 {
 	Wt::Test::WTestEnvironment environment;
@@ -89,14 +140,21 @@ TEST_CASE("closed() fires when the dialog-closed signal arrives", "[modal_dialog
 		CHECK(fired == 1);
 	}
 
-	SECTION("the visible Close button closes it")
+	SECTION("the Close button closes through the browser, not the server")
 	{
+		// Close is a close REQUEST, which the browser may answer with the
+		// discard confirmation instead; so its click has no server handler
+		// at all, and the close arrives, as Escape's does, as the browser's
+		// report.
 		dialog.open();
 		auto* const button = find_button(dialog, "review-close");
 		REQUIRE(button != nullptr);
 		button->clicked().emit(Wt::WMouseEvent{});
-		CHECK(fired == 1);
+		CHECK(dialog.is_open());
+		CHECK(fired == 0);
+		dialog.browser_closed().emit(dialog.open_serial());
 		CHECK_FALSE(dialog.is_open());
+		CHECK(fired == 1);
 	}
 
 	SECTION("nothing fires for a dialog that was never opened")
