@@ -18,12 +18,14 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
 
 namespace admin
 {
@@ -239,6 +241,14 @@ namespace admin
 			form_field                m_nav_order;
 			form_field                m_published;
 			std::vector<section_form> m_sections;
+
+			// A COPY of the context, for media_editor_screen's m_ctx reason:
+			// the image picker's handlers fire long after the render that
+			// built this screen has returned.
+			render_context            m_ctx;
+			// One picker for every image-key field here, outside m_body,
+			// which build() clears.
+			ui::modal_dialog*         m_picker{nullptr};
 		};
 
 		page_editor_screen::page_editor_screen(const page_entry& page, const render_context& ctx):
@@ -248,7 +258,8 @@ namespace admin
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
-		  m_page_id{page.id}
+		  m_page_id{page.id},
+		  m_ctx{ctx}
 		{
 			// The <h1> is the shell's and says only "Edit page"; this says which
 			// page. A title is person-typed text, so it goes through the
@@ -270,7 +281,8 @@ namespace admin
 			// what just happened must survive the rebuild it triggered.
 			attach_status("page-editor-summary");
 
-			m_body = body()->addNew<Wt::WContainerWidget>();
+			m_body   = body()->addNew<Wt::WContainerWidget>();
+			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			build();
 		}
 
@@ -493,6 +505,16 @@ namespace admin
 					// help text silently unnames the error.
 					fields.asset_key.control->setAttributeValue("aria-describedby",
 					                                            asset_id + "-help " + asset_id + "-error");
+
+					// Only where the key names an image: a gallery's is an
+					// album name, and choosing an image there would put an
+					// image key where an album belongs.
+					if(content::section_asset_key_is_image(section.type))
+					{
+						add_choose_image_button(block, *m_picker, m_ctx, fields.asset_key,
+						                        "Image for section " + std::to_string(section.ordinal) + " of " +
+						                          m_title_text->text().toUTF8());
+					}
 				}
 
 				// The same guard the page's own Delete carries, on the other

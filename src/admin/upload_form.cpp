@@ -1,0 +1,208 @@
+#include "upload_form.hpp"
+
+#include <Wt/WApplication.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WText.h>
+
+#include <memory>
+#include <utility>
+
+#include "admin/editor_widgets.hpp"
+#include "admin/media_editor.hpp"
+#include "text.hpp"
+
+namespace admin
+{
+	void add_upload_rules(Wt::WContainerWidget* const parent)
+	{
+		add_paragraph(parent,
+		              "JPEG or PNG, up to 8 MB. The file is renamed after the key you give it, and every "
+		              "camera detail it carries — location, date, camera serial number — is removed before it "
+		              "is stored. Review every photograph of a student before uploading it.");
+	}
+
+	upload_form add_upload_form(Wt::WContainerWidget* const                   parent,
+	                            const std::string&                              id_prefix,
+	                            std::function<void(const upload_form&)>         received,
+	                            std::function<void(const std::string& message)> refused)
+	{
+		upload_form out;
+		auto* const form_host = parent->addNew<Wt::WContainerWidget>();
+		form_host->setStyleClass("admin-form");
+
+		out.key = add_form_field(form_host, id_prefix + "-key", "Key for the new image",
+		                         std::make_unique<Wt::WLineEdit>(), true);
+		out.alt = add_form_field(form_host, id_prefix + "-alt", "Alt text for the new image",
+		                         std::make_unique<Wt::WLineEdit>(), true);
+
+		// WFileUpload is a WWebWidget, not a WFormWidget, so it cannot go
+		// through add_form_field's setBuddy() wiring. A for="upload-file"
+		// pointing AT the control by id would not work either: under
+		// Ajax, WFileUpload::domElementType() renders a <form> wrapping
+		// the real <input type=file>, whose own DOM id becomes
+		// "in" + id() rather than id() — so a for= pointing at "upload-
+		// file" resolves to the <form>, which is not a labelable
+		// element, and the input ends up with no accessible name at all
+		// in the one rendering mode where uploading actually works.
+		// (Non-Ajax mode would render a bare <input id="upload-file">,
+		// where a for= would work, but this form is not built there at
+		// all: a visitor without JavaScript gets #upload-nojs instead,
+		// and the picker exists only for a scripted page.)
+		//
+		// Making this container ITSELF the <label> sidesteps the id
+		// mismatch entirely: the association is implicit, by nesting,
+		// and holds regardless of what element WFileUpload wraps its
+		// <input> in. A <form> nested inside a <label> is not valid
+		// HTML phrasing content, so a strict validator would flag this —
+		// but axe and every screen reader resolve the implicit
+		// label/control association correctly regardless, and that is
+		// the trade this makes on purpose.
+		auto* const file_group = form_host->addNew<Wt::WContainerWidget>();
+		file_group->setHtmlTagName("label");
+		file_group->setStyleClass("field");
+		// A block of its own with room beneath, so the caption is not flush
+		// against the control (".field label" in _forms.scss never matched
+		// this label, which IS the .field element).
+		auto* const caption = file_group->addNew<Wt::WText>("Image file");
+		caption->setStyleClass("field-caption");
+		auto* const file_upload = file_group->addNew<Wt::WFileUpload>();
+		file_upload->setId(id_prefix + "-file");
+		// Guides the file picker toward what sniff() actually accepts;
+		// sniff() by magic bytes remains the real gate; this is a
+		// convenience, not a security boundary a client controls.
+		file_upload->setFilters("image/png,image/jpeg");
+
+		// Under Ajax, WFileUpload wraps a second element nobody is meant to
+		// perceive: a hidden <iframe> that receives the multipart upload's
+		// response (see WFileUpload.C's createDomElement — it is built
+		// entirely inside the Wt library). Found as a real axe violation
+		// ("Frames must have an accessible name") the first time
+		// /admin/media was scanned populated — this screen was previously
+		// absent from the sweep entirely, so nothing had ever rendered
+		// this control under axe before.
+		//
+		// Wt exposes no signal or override point for "this widget's Ajax
+		// markup just landed" — WFileUpload has no rendered()/loaded()
+		// hook, and enableAjax() (where the iframe is actually built) is
+		// a library-internal call the bootstrap upgrade makes on its own
+		// schedule, not something application code is notified of. So a
+		// one-shot doJavaScript() querySelector, issued here at
+		// construction time, runs while this form is being built (only ever in
+		// Ajax mode, or inside ui::scripted_slot's enableAjax()) — before the
+		// iframe is in the DOM to be found — and silently finds nothing. (Measured, not assumed: the one-shot
+		// version shipped first and the axe violation was still present
+		// after it, unattached to the iframe on inspection.)
+		//
+		// A MutationObserver sidesteps the timing question by waiting
+		// for the iframe to actually exist, however long that takes —
+		// but the node it watches matters. WFileUpload's own root DOM
+		// node is what the ajax upgrade REPLACES wholesale (an <input>
+		// swapped for a <form>, see getDomChanges()'s replaceWith), so a
+		// reference captured once via file_upload->jsRef() would end up
+		// pointing at the detached, pre-upgrade <input> and would never
+		// observe anything again. Observing file_group instead — the
+		// stable <label> wrapper one level up, which the upgrade only
+		// ever mutates a CHILD of rather than replacing itself — and
+		// re-querying by id inside patch() rather than trusting a
+		// cached reference is what makes this correct across that swap.
+		// Disconnects itself once it has applied the attributes, so it
+		// does not run for the rest of the session.
+		//
+		// aria-hidden plus tabindex="-1" rather than a title, because
+		// the iframe carries no content a screen reader should ever
+		// announce — the same treatment the contact form gives its
+		// honeypot field.
+		//
+		// The WIDGET's doJavaScript, not the application's: the picker
+		// builds this form inside an event, already under Ajax, and an
+		// application-level script then ran before the <label> was in the
+		// DOM, found no container, and returned — leaving the iframe
+		// unnamed (an axe frame-title failure in the picker's Add tab). A
+		// widget's script runs once the widget itself has been rendered.
+		file_group->doJavaScript(
+		  "(function(){"
+		  "var container=" + file_group->jsRef() + ";"
+		  "if(!container)return;"
+		  "var patch=function(){"
+		  "var e=document.getElementById('" + file_upload->id() + "');"
+		  "var f=e&&e.querySelector&&e.querySelector('iframe');"
+		  "if(!f)return false;"
+		  "f.setAttribute('aria-hidden','true');"
+		  "f.setAttribute('tabindex','-1');"
+		  "return true;"
+		  "};"
+		  "if(patch())return;"
+		  "var obs=new MutationObserver(function(){if(patch())obs.disconnect();});"
+		  "obs.observe(container,{childList:true,subtree:true});"
+		  "})();");
+
+		auto* const submit = form_host->addNew<Wt::WPushButton>("Upload");
+		submit->setId(id_prefix + "-submit");
+		submit->setStyleClass("button button-primary");
+
+		// upload() only actually starts an asynchronous upload when
+		// JavaScript is present (canUpload()); without it, the browser's
+		// own form submit has already delivered the file by the time
+		// this click event reaches the server, and upload() is a no-op.
+		// Either way, uploaded() is what fires next — UNLESS the file is
+		// larger than wt_config.template.xml's <max-request-size> (10
+		// MB), in which case Wt aborts the request before uploaded() can
+		// fire and emits fileTooLarge() instead. Leaving that signal
+		// unconnected is exactly the silent-button failure this screen
+		// exists to avoid: between accept_upload's own 8 MB cap and 10
+		// MB, the coach gets that message; above 10 MB, without this
+		// connection, nothing happens at all.
+		submit->clicked().connect([file_upload] { file_upload->upload(); });
+		out.file   = file_upload;
+		out.submit = submit;
+		file_upload->uploaded().connect([out, received = std::move(received)] { received(out); });
+		file_upload->fileTooLarge().connect(
+		  [refused = std::move(refused)](::int64_t)
+		  { refused("That file is larger than the server accepts (10 MB). Nothing was uploaded."); });
+		return out;
+	}
+
+	std::optional<std::string> received_bytes(const Wt::WFileUpload& file)
+	{
+		if(file.empty())
+		{
+			return std::nullopt;
+		}
+		// value_or(""): an unreadable spool file is indistinguishable from
+		// an empty upload here, and accept_upload refuses both — its own
+		// first check is on empty bytes.
+		return text::read_file(file.spoolFileName()).value_or(std::string{});
+	}
+
+	std::string submit_upload(const render_context&             ctx,
+	                          const upload_form&                form,
+	                          const std::optional<std::string>& bytes)
+	{
+		clear_field_error(form.alt);
+
+		if(!bytes.has_value())
+		{
+			return "No file was received. Nothing was uploaded.";
+		}
+
+		const auto key = form.key.control->valueText().toUTF8();
+		const auto alt = form.alt.control->valueText().toUTF8();
+
+		// Mirrors accept_upload's own empty-alt check, which stays
+		// authoritative (it is what a caller that skips this form entirely
+		// goes through, and what the tests pin). This copy exists so a
+		// refusal marks the alt field itself — aria-describedby and all —
+		// the same way /admin/media's save_asset marks an asset row's,
+		// rather than landing only in the summary a screen-reader user would
+		// have to go find.
+		if(trim(alt).empty())
+		{
+			set_field_error(form.alt,
+			                "Every image needs alt text — a sentence describing what is in it, for anyone who "
+			                "cannot see it. An image without it is refused when the site starts.");
+			return "The image was not uploaded: it needs alt text.";
+		}
+
+		return accept_upload(ctx, key, alt, *bytes);
+	}
+} // namespace admin

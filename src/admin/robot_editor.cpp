@@ -14,12 +14,14 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
 #include "admin/revocation.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
 
 namespace admin
 {
@@ -189,6 +191,14 @@ namespace admin
 			form_field m_specs;
 			form_field m_awards;
 			form_field m_hero_asset_key;
+
+			// A COPY of the context, for media_editor_screen's m_ctx reason:
+			// the image picker's handlers fire long after the render that
+			// built this screen has returned.
+			render_context     m_ctx;
+			// One picker for every image-key field here, outside m_body,
+			// which build() clears.
+			ui::modal_dialog* m_picker{nullptr};
 		};
 
 		robot_editor_screen::robot_editor_screen(const robot_entry& robot, const render_context& ctx):
@@ -198,7 +208,8 @@ namespace admin
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
-		  m_robot_id{robot.id}
+		  m_robot_id{robot.id},
+		  m_ctx{ctx}
 		{
 			// The <h1> is the shell's and says only "Edit robot"; this says which
 			// robot. Left empty here and filled by build(), for the reason
@@ -211,7 +222,8 @@ namespace admin
 			// just happened must survive the rebuild it triggered.
 			attach_status("robot-editor-summary");
 
-			m_body = body()->addNew<Wt::WContainerWidget>();
+			m_body   = body()->addNew<Wt::WContainerWidget>();
+			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			build();
 		}
 
@@ -258,6 +270,8 @@ namespace admin
 			m_hero_asset_key =
 			  add_form_field(form, "robot-hero-asset-key", "Hero image asset key", std::make_unique<Wt::WLineEdit>(),
 			                 false);
+			add_choose_image_button(form, *m_picker, m_ctx, m_hero_asset_key,
+			                        "Hero image for " + robot->name + " (" + std::to_string(robot->year) + ")");
 
 			m_name.control->setValueText(Wt::WString::fromUTF8(robot->name));
 			m_slug.control->setValueText(Wt::WString::fromUTF8(robot->slug));

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <list>
 #include <string>
 #include <utility>
@@ -19,6 +20,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/media_review.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/revision_db.hpp"
@@ -103,8 +105,8 @@ namespace admin
 			struct row
 			{
 				Wt::WContainerWidget* item{nullptr};
-				// Null until the scripted slot builds it, and without
-				// JavaScript for good.
+				// The row's Review or Add image button: null until the
+				// scripted slot builds it, and without JavaScript for good.
 				Wt::WPushButton*      review{nullptr};
 				media::unlisted_file  file;  // the unlisted list's rows
 				// The unused list's rows; for the missing list's, only the key.
@@ -150,7 +152,15 @@ namespace admin
 			// without JavaScript.
 			void add_review_slot(worklist_state& state, worklist_state::row& row, const std::string& subject,
 			                     const std::string& without_script);
+			// A row's one button — `label`, named "<label> <subject>" — or the
+			// sentence that stands in for it without JavaScript.
+			void add_action_slot(worklist_state::row& row, const std::string& label,
+			                     const std::string& button_id, const std::string& subject,
+			                     const std::string& without_script, std::function<void()> action);
 			void open_review(worklist_state& state, worklist_state::row& row);
+			// A missing row's Add image: the picker on its Add tab with the key
+			// filled in. Choose is not offered here yet.
+			void open_add_image(worklist_state::row& row);
 			// After a review resolved `row`: it leaves the list, the counts
 			// follow, and focus moves to the next row's Review button, else
 			// the previous one's, else the section's heading.
@@ -158,9 +168,10 @@ namespace admin
 			// Takes `it` off its list, giving way to the empty sentence when it
 			// was the last, and updates the count. Focus is the caller's.
 			void remove_row(worklist_state& state, std::list<worklist_state::row>::iterator it);
-			// After an adoption, from a fresh read: the image may be one a
-			// missing row was waiting for (that row leaves), or one nothing
-			// uses yet (an unused row is added).
+			// After an image joined the image list (an adoption, or an Add
+			// image upload), from a fresh read: the image may be one a missing
+			// row was waiting for (that row leaves), or one nothing uses yet
+			// (an unused row is added).
 			void sync_after_adoption();
 			void set_count(const worklist_state& state);
 			void add_export_section();
@@ -191,13 +202,14 @@ namespace admin
 			Wt::WContainerWidget* m_body{nullptr};
 			ui::modal_dialog*     m_dialog{nullptr};
 
-			// The missing list is kept too: an adoption can resolve its rows
-			// (and Task 5's Add image will), so they leave it one at a time
-			// like the other two lists' rows.
+			// The missing list is kept too: an adoption or an Add image can
+			// resolve its rows, so they leave it one at a time like the other
+			// two lists' rows.
 			worklist_state m_missing;
 			worklist_state m_unlisted;
 			worklist_state m_unused;
 			int            m_review_serial{0};
+			int            m_add_serial{0};
 		};
 
 		dashboard_screen::dashboard_screen(const render_context& ctx):
@@ -473,6 +485,13 @@ namespace admin
 						// 2.5.3); the rest tells several View links apart.
 						add_text(view, ": " + use.label, "visually-hidden");
 					}
+
+					add_action_slot(kept, "Add image", "dashboard-missing-add-" + std::to_string(++m_add_serial),
+					                "for " + row.key,
+					                "Adding an image for \"" + row.key +
+					                  "\" needs JavaScript, which is off in this browser. Without it, add the image "
+					                  "to media/img/ on the server and its entry to media/manifest.json by hand.",
+					                [this, &kept] { open_add_image(kept); });
 				}
 			}
 
@@ -631,18 +650,30 @@ namespace admin
 		                                       const std::string&   subject,
 		                                       const std::string&   without_script)
 		{
-			const auto button_id = state.id + "-review-" + std::to_string(++m_review_serial);
+			add_action_slot(row, "Review", state.id + "-review-" + std::to_string(++m_review_serial), subject,
+			                without_script, [this, &state, &row] { open_review(state, row); });
+		}
+
+		void dashboard_screen::add_action_slot(worklist_state::row&  row,
+		                                       const std::string&    label,
+		                                       const std::string&    button_id,
+		                                       const std::string&    subject,
+		                                       const std::string&    without_script,
+		                                       std::function<void()> action)
+		{
 			auto* const slot = row.item->addNew<ui::scripted_slot>(
-			  [this, &state, &row, subject, button_id](Wt::WContainerWidget* const parent)
+			  [&row, label, subject, button_id, action = std::move(action)](Wt::WContainerWidget* const parent)
 			  {
 				  auto* const button = parent->addNew<Wt::WPushButton>();
 				  button->setId(button_id);
 				  button->setStyleClass("button");
-				  ui::set_plain_text(button, "Review");
-				  // The visible word first (WCAG 2.5.3), then what it reviews,
-				  // so a list of Review buttons is told apart.
-				  button->setAttributeValue("aria-label", "Review " + subject);
-				  button->clicked().connect([this, &state, &row] { open_review(state, row); });
+				  ui::set_plain_text(button, label);
+				  // The visible words first (WCAG 2.5.3), then what they act
+				  // on, so a list of the same button is told apart.
+				  button->setAttributeValue("aria-label", label + " " + subject);
+				  // Every one of them opens the popup.
+				  button->setAttributeValue("aria-haspopup", "dialog");
+				  button->clicked().connect(action);
 				  row.review = button;
 			  },
 			  [without_script](Wt::WContainerWidget* const parent)
@@ -671,6 +702,34 @@ namespace admin
 			{
 				open_unused_review(*m_dialog, m_ctx, row.asset, std::move(done));
 			}
+		}
+
+		void dashboard_screen::open_add_image(worklist_state::row& row)
+		{
+			const auto key = row.asset.key;
+			open_image_picker(*m_dialog, m_ctx,
+			                  {.title           = "Add an image for \"" + key + "\"",
+			                   .prefill_key     = key,
+			                   .initial_tab     = picker_tab::add,
+			                   .show_choose_tab = false},
+			                  [this, &row, key](const std::string& uploaded)
+			                  {
+				                  // The key field can be changed before uploading, and
+				                  // then this row is still missing: only an upload under
+				                  // ITS key resolves it.
+				                  if(uploaded == key)
+				                  {
+					                  resolve_row(m_missing, row);
+				                  }
+				                  // Either way the image list has a new image: one a
+				                  // missing row was waiting for, or one nothing uses yet.
+				                  sync_after_adoption();
+				                  announce(uploaded == key
+				                             ? "Uploaded the image for \"" + key +
+				                                 "\". Every place that refers to it shows it now."
+				                             : "Uploaded the image for \"" + uploaded + "\". Nothing refers to it yet, so \"" +
+				                                 key + "\" is still missing.");
+			                  });
 		}
 
 		void dashboard_screen::resolve_row(worklist_state& state, worklist_state::row& row)

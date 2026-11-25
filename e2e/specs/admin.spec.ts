@@ -1517,6 +1517,236 @@ test.describe('the editing cycle', () => {
     await context.close();
   });
 
+  // ── The image picker ──────────────────────────────────────────────────
+  //
+  // Choose image… beside every image-key field (admin/image_picker.cpp). The
+  // field cases never press Save on seeded content: what they pin is that
+  // choosing fills the field and nothing else, which a fresh load of the
+  // editor proves by showing the stored value unchanged.
+
+  // Picks `key` on the open picker's Choose tab and presses Use.
+  async function chooseInPicker(page: Page, key: string) {
+    const dialog = page.locator('dialog#picker-dialog[open]');
+    await expect(dialog).toBeVisible();
+    await page.locator('#picker-search').fill(key);
+    await waitForDomQuiet(page);
+    const tile = dialog.locator('.picker-tile', { hasText: key });
+    await clickSettled(page, tile);
+    await expect(tile).toHaveAttribute('aria-pressed', 'true');
+    await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
+    await expect(dialog).toHaveCount(0);
+  }
+
+  async function firstEditorPath(page: Page, list: string, prefix: string): Promise<string> {
+    await gotoSettled(page, list);
+    const href = await page.locator(`main a[href*="${prefix}"]`).first().getAttribute('href');
+    expect(href, `no editor link on ${list}`).toBeTruthy();
+    return new URL(href!, page.url()).pathname;
+  }
+
+  test('the picker fills the robot hero field; an edit typed elsewhere survives; nothing saves until Save', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      const editor = await firstEditorPath(page, '/admin/robots', '/admin/robots/');
+      await gotoSettled(page, editor);
+      const hero = page.locator('#robot-hero-asset-key');
+      const season = page.locator('#robot-season');
+      const heroBefore = await hero.inputValue();
+      const seasonBefore = await season.inputValue();
+      expect(heroBefore).not.toBe('fixture.svg');
+
+      // Typed, not saved.
+      await season.fill('E2E typed and never saved');
+
+      const open = page.locator('#robot-hero-asset-key-choose');
+      await expect(open).toHaveAccessibleName(/^Choose image: Hero image for /);
+      await clickSettled(page, open);
+      await expect(page.getByRole('dialog', { name: /^Hero image for / })).toBeVisible();
+
+      // The tab pattern's keys: Right to Add, its panel shown; Left back.
+      const chooseTab = page.locator('#picker-tab-choose');
+      const addTab = page.locator('#picker-tab-add');
+      await expect(chooseTab).toHaveAttribute('aria-selected', 'true');
+      await chooseTab.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(addTab).toBeFocused();
+      await expect(addTab).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#picker-panel-add')).toBeVisible();
+      await expect(page.locator('#picker-panel-choose')).toBeHidden();
+      await page.keyboard.press('ArrowLeft');
+      await expect(chooseTab).toBeFocused();
+      await expect(chooseTab).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#picker-panel-choose')).toBeVisible();
+
+      await chooseInPicker(page, 'fixture.svg');
+      await expect(hero).toHaveValue('fixture.svg');
+      await expect(hero).toBeFocused();
+      await expect(season).toHaveValue('E2E typed and never saved');
+
+      // Nothing was saved: a fresh load shows both stored values.
+      await gotoSettled(page, editor);
+      await expect(hero).toHaveValue(heroBefore);
+      await expect(season).toHaveValue(seasonBefore);
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test('the picker fills the sponsor logo field without saving it', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      const editor = await firstEditorPath(page, '/admin/sponsors', '/admin/sponsors/');
+      await gotoSettled(page, editor);
+      const logo = page.locator('#sponsor-logo-asset-key');
+      const before = await logo.inputValue();
+      await clickSettled(page, '#sponsor-logo-asset-key-choose');
+      await chooseInPicker(page, 'fixture.svg');
+      await expect(logo).toHaveValue('fixture.svg');
+      await gotoSettled(page, editor);
+      await expect(logo).toHaveValue(before);
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test("the picker fills a page section's image field without saving it", async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await createPage(page, { slug: 'e2e-picker-section', title: 'E2E Picker Section', published: false });
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      // Reloaded before it is touched: see createPage.
+      await openPageEditor(page, 'e2e-picker-section', 'E2E Picker Section');
+      await expect(ordinal).toHaveCount(1);
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      const field = page.locator(`#${prefix}-asset-key`);
+      // A new section is a hero, whose key names an image.
+      await clickSettled(page, `#${prefix}-asset-key-choose`);
+      await chooseInPicker(page, 'fixture.svg');
+      await expect(field).toHaveValue('fixture.svg');
+      await openPageEditor(page, 'e2e-picker-section', 'E2E Picker Section');
+      await expect(field).toHaveValue('');
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test("the picker fills an alumni row's photo field without saving it", async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      const field = page.locator('#alumni-asset-0');
+      const before = await field.inputValue();
+      await clickSettled(page, '#alumni-asset-0-choose');
+      await chooseInPicker(page, 'fixture.svg');
+      await expect(field).toHaveValue('fixture.svg');
+      await gotoSettled(page, '/admin/media/people');
+      await expect(field).toHaveValue(before);
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test('Add image on a missing key uploads under that key and removes the row', async ({ browser }) => {
+    const key = 'e2e-picker-missing';
+    const slug = 'e2e-picker-missing-page';
+    const { context: coach, page } = await coachBrowser(browser);
+    let uploaded = false;
+    try {
+      // A page section that refers to an image nobody has uploaded.
+      await createPage(page, { slug, title: 'E2E Picker Missing', published: false });
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      await openPageEditor(page, slug, 'E2E Picker Missing');
+      await expect(ordinal).toHaveCount(1);
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
+
+      await gotoSettled(page, '/admin');
+      const rows = page.locator('#dashboard-missing > ul > li');
+      const row = rows.filter({ hasText: key });
+      await expect(row).toHaveCount(1);
+      const before = Number(await page.locator('#count-unresolved').innerText());
+      // Where focus should land: the next row's button, else the previous
+      // row's, else the list's heading.
+      const next = row.locator('xpath=following-sibling::li[1]').getByRole('button');
+      const previous = row.locator('xpath=preceding-sibling::li[1]').getByRole('button');
+      const target =
+        (await next.count()) > 0
+          ? `#${await next.getAttribute('id')}`
+          : (await previous.count()) > 0
+            ? `#${await previous.getAttribute('id')}`
+            : '#dashboard-missing-heading';
+
+      await clickSettled(page, row.getByRole('button', { name: `Add image for ${key}` }));
+      const dialog = page.locator('dialog#review-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await expect(page.getByRole('dialog', { name: `Add an image for "${key}"` })).toBeVisible();
+      // On Add, the key filled in, and no tabs to choose instead.
+      await expect(page.locator('#picker-upload-key')).toHaveValue(key);
+      await expect(dialog.getByRole('tab')).toHaveCount(0);
+
+      await page.locator('#picker-upload-alt').fill('An e2e image uploaded from the dashboard');
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name: 'fixture.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#picker-upload-submit');
+      await expect(dialog).toHaveCount(0, { timeout: 20_000 });
+      uploaded = true;
+
+      await expect(row).toHaveCount(0);
+      await expect(page.locator('#count-unresolved')).toHaveText(String(before - 1));
+      await expect(page.locator(target)).toBeFocused();
+      await expect(page.locator('.form-success')).toContainText(`Uploaded the image for "${key}"`);
+      // Under that key, and served.
+      expect((await page.request.get(`/asset/img/${key}.png`)).status()).toBe(200);
+    } finally {
+      // Leave nothing behind, through the app: the page goes, which leaves
+      // the image unused, and then the image goes.
+      try {
+        await openPageEditor(page, slug, 'E2E Picker Missing');
+        await clickSettled(page, '#delete-page');
+        // A delete moves to the pages list; wait for it, or the navigation
+        // below cancels the delete in flight.
+        await page.waitForURL(/\/admin\/pages(\?|$)/);
+        await waitForDomQuiet(page);
+        if (uploaded) {
+          await gotoSettled(page, '/admin');
+          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
+          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
+          await clickSettled(page, '#review-remove');
+          await clickSettled(page, '#review-confirm');
+          await expect(unused).toHaveCount(0);
+        }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#alumni-asset-0-choose')).toHaveCount(0);
+      await expect(page.locator('.picker-open-slot .script-needed').first()).toContainText(
+        'Choosing an image needs JavaScript',
+      );
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
+      await expect(row.getByRole('button')).toHaveCount(0);
+      await expect(row.locator('.script-needed')).toContainText('needs JavaScript');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('an image uploaded through /admin/media renders on a public page', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
 

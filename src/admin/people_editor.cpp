@@ -11,10 +11,12 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
 
 namespace admin
 {
@@ -135,6 +137,14 @@ namespace admin
 			// rather than trusting this snapshot.
 			media::manifest_document m_document;
 			std::vector<std::string> m_load_errors;
+
+			// A COPY of the context, for media_editor_screen's m_ctx reason:
+			// the image picker's handlers fire long after the render that
+			// built this screen has returned.
+			render_context    m_ctx;
+			// One picker for every image-key field here, outside m_host,
+			// which build() clears.
+			ui::modal_dialog* m_picker{nullptr};
 		};
 
 		// A row's identity, captured when a screen is built and checked again
@@ -292,7 +302,8 @@ namespace admin
 		  m_manifest{ctx.manifest},
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
-		  m_session{ctx.session}
+		  m_session{ctx.session},
+		  m_ctx{ctx}
 		{
 			const auto loaded = ctx.manifest.load();
 			m_document         = loaded.document;
@@ -303,7 +314,8 @@ namespace admin
 			attach_status("people-editor-summary");
 			status().live()->setId("people-editor-live");
 
-			m_host = body()->addNew<Wt::WContainerWidget>();
+			m_host   = body()->addNew<Wt::WContainerWidget>();
+			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			build();
 		}
 
@@ -500,6 +512,7 @@ namespace admin
 				auto asset_field = add_form_field(row, "alumni-asset-" + index_text, "Asset key for " + row_label,
 				                                  std::make_unique<Wt::WLineEdit>(), false);
 				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
+				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label);
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");

@@ -119,6 +119,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
@@ -735,6 +737,16 @@ add_executable(test_inbox_view test_inbox_view.cpp
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_inbox_view)
+
+# test_image_picker — the two-tab image picker (admin/image_picker.hpp), the
+# Choose image… button beside an editor's image-key field, and the dashboard's
+# Add image on a missing key. Links the admin screen set because it drives the
+# robot and page editors and the dashboard themselves.
+add_executable(test_image_picker test_image_picker.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_image_picker PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_image_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_image_picker)
 
 # test_media_editor — the assets and media items screen. Threads::Threads is
 # needed for the concurrent-save race test, which races a background

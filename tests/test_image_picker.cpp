@@ -1,0 +1,448 @@
+#include <Wt/WContainerWidget.h>
+#include <Wt/WLineEdit.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+
+#include "admin/image_picker.hpp"
+#include "admin/admin_shell.hpp"
+#include "admin/page_editor.hpp"
+#include "admin/robot_editor.hpp"
+#include "admin_test_fixture.hpp"
+#include "paths.hpp"
+#include "png_fixtures.hpp"
+#include "widgets/modal_dialog.hpp"
+
+// The image picker (admin/image_picker.hpp), driven through the controls a
+// coach presses: the robot editor's Choose image… button for the field case,
+// and a bare dialog for the picker on its own.
+
+namespace
+{
+	// A tile is a <button> container, not a WPushButton, so the fixture's
+	// click() cannot press it.
+	void press(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const widget = find_by_id<Wt::WInteractWidget>(root, id);
+		REQUIRE(widget != nullptr);
+		widget->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	// What a typed search does: the value, then the input event.
+	void search(Wt::WWidget& root, const std::string& query)
+	{
+		auto* const box = find_by_id<Wt::WLineEdit>(root, "picker-search");
+		REQUIRE(box != nullptr);
+		box->setValueText(Wt::WString::fromUTF8(query));
+		box->textInput().emit();
+	}
+
+	bool tile_visible(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const tile = find_by_id<Wt::WWidget>(root, id);
+		REQUIRE(tile != nullptr);
+		// The tile's <li> is what the filter hides.
+		return !tile->parent()->isHidden();
+	}
+
+	// The tile whose key is `key`, by its text: tiles are ordered by key, but a
+	// test that assumes an index would pass against a picker that ignored the
+	// order.
+	std::string tile_for(Wt::WWidget& root, const std::string& key)
+	{
+		for(int i = 0; i < 20; ++i)
+		{
+			const auto id   = "picker-tile-" + std::to_string(i);
+			auto* const tile = find_by_id<Wt::WWidget>(root, id);
+			if(tile == nullptr)
+			{
+				break;
+			}
+			if(render(*tile).find(">" + key + "<") != std::string::npos)
+			{
+				return id;
+			}
+		}
+		FAIL("no tile for " << key);
+		return {};
+	}
+
+	media::manifest_document two_images(editor_fixture& fixture)
+	{
+		fixture.write_media_file("img/robot.png");
+		fixture.write_media_file("img/sponsor.png");
+		media::manifest_document document;
+		asset_entry              robot;
+		robot.key      = "robot.tim.hero";
+		robot.path     = "img/robot.png";
+		robot.alt_text = "Tim lifting a cone";
+		asset_entry sponsor;
+		sponsor.key      = "sponsor.atlas";
+		sponsor.path     = "img/sponsor.png";
+		sponsor.alt_text = "The Atlas Tube logo";
+		document.assets = {sponsor, robot};
+		return document;
+	}
+
+	std::string valid_png()
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		return builder.bytes;
+	}
+
+	// A dialog on its own, for the picker cases that need no editor.
+	struct bare_picker
+	{
+		Wt::WContainerWidget root;
+		ui::modal_dialog*    dialog{root.addNew<ui::modal_dialog>("picker-dialog", "Pick")};
+	};
+} // namespace
+
+TEST_CASE("choosing a tile and Use fills the field and saves nothing", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	robot_entry robot;
+	robot.name           = "Unnamed Robot";
+	robot.slug           = "unnamed-robot-2025";
+	robot.year           = 2025;
+	robot.hero_asset_key = "old.key";
+	robot.id             = fixture.content.add_robot(robot);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(editor != nullptr);
+
+	// Beside the field, named for what it chooses.
+	const auto html = render(*editor);
+	CHECK(html.find("aria-label=\"Choose image: Hero image for Unnamed Robot (2025)\"") != std::string::npos);
+
+	// A typed edit elsewhere, not yet saved.
+	type_into(*editor, "robot-season", "Typed but not saved");
+
+	click(*editor, "robot-hero-asset-key-choose");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*editor, "picker-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+	CHECK(text_of(*editor, "picker-dialog-title") == "Hero image for Unnamed Robot (2025)");
+	// The tiles carry the picture's own alt text.
+	CHECK(render(*dialog).find("alt=\"Tim lifting a cone\"") != std::string::npos);
+
+	// Nothing to Use until a tile is pressed.
+	auto* const use_before = find_by_id<Wt::WPushButton>(*editor, "picker-use");
+	REQUIRE(use_before != nullptr);
+	CHECK(use_before->parent()->isHidden());
+
+	const auto tile = tile_for(*editor, "robot.tim.hero");
+	press(*editor, tile);
+	CHECK(render(*find_by_id<Wt::WWidget>(*editor, tile)).find("aria-pressed=\"true\"") != std::string::npos);
+	auto* const use = find_by_id<Wt::WPushButton>(*editor, "picker-use");
+	REQUIRE(use != nullptr);
+	CHECK(use->text().toUTF8() == "Use robot.tim.hero");
+
+	bool changed = false;
+	auto* const field = find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key");
+	REQUIRE(field != nullptr);
+	field->changed().connect([&changed] { changed = true; });
+
+	click(*editor, "picker-use");
+	CHECK_FALSE(dialog->is_open());
+	CHECK(field->valueText().toUTF8() == "robot.tim.hero");
+	// Marked changed as a typed edit would be.
+	CHECK(changed);
+	// The other field's typed value is untouched.
+	CHECK(find_by_id<Wt::WLineEdit>(*editor, "robot-season")->valueText().toUTF8() == "Typed but not saved");
+
+	// And nothing was saved: the stored row is as it was, and no revision.
+	const auto stored = fixture.content.find_robot_by_id(robot.id);
+	REQUIRE(stored.has_value());
+	CHECK(stored->hero_asset_key == "old.key");
+	CHECK(stored->season.empty());
+	CHECK(fixture.revisions.recent(10).empty());
+}
+
+TEST_CASE("the search filters by key and by alt text", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+	const auto robot   = tile_for(host.root, "robot.tim.hero");
+	const auto sponsor = tile_for(host.root, "sponsor.atlas");
+	CHECK(tile_visible(host.root, robot));
+	CHECK(tile_visible(host.root, sponsor));
+
+	// By key, case-insensitively.
+	search(host.root, "ROBOT.tim");
+	CHECK(tile_visible(host.root, robot));
+	CHECK_FALSE(tile_visible(host.root, sponsor));
+
+	// By alt text.
+	search(host.root, "atlas tube");
+	CHECK_FALSE(tile_visible(host.root, robot));
+	CHECK(tile_visible(host.root, sponsor));
+	CHECK(text_of(host.root, "picker-matches") == "1 of 2 images match.");
+
+	// Cleared, everything is back.
+	search(host.root, "  ");
+	CHECK(tile_visible(host.root, robot));
+	CHECK(tile_visible(host.root, sponsor));
+}
+
+TEST_CASE("a search with no matches, and an empty image list, each say so in a sentence", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	SECTION("no matches")
+	{
+		editor_fixture fixture;
+		REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+		auto        ctx = fixture.context();
+		bare_picker host;
+		admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+		search(host.root, "zebra");
+		CHECK(text_of(host.root, "picker-matches") == "No image's key or alt text contains \"zebra\".");
+		CHECK_FALSE(tile_visible(host.root, "picker-tile-0"));
+		CHECK_FALSE(tile_visible(host.root, "picker-tile-1"));
+	}
+
+	SECTION("an empty image list")
+	{
+		editor_fixture fixture;
+		REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+		auto        ctx = fixture.context();
+		bare_picker host;
+		admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+		CHECK(text_of(host.root, "picker-empty").find("The image list is empty") != std::string::npos);
+		// No grid, and no search box over nothing.
+		CHECK(find_by_id<Wt::WWidget>(host.root, "picker-tile-0") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(host.root, "picker-search") == nullptr);
+	}
+}
+
+TEST_CASE("reopening after a refused upload shows no error and empty fields", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto        ctx = fixture.context();
+	bare_picker host;
+	bool        fired = false;
+	const auto  open  = [&]
+	{
+		admin::open_image_picker(*host.dialog, ctx, {.title = "Pick", .initial_tab = admin::picker_tab::add},
+		                         [&fired](const std::string&) { fired = true; });
+	};
+
+	open();
+	type_into(host.root, "picker-upload-key", "half.typed");
+	type_into(host.root, "picker-upload-alt", "");
+	auto* const picker = find_by_id<admin::image_picker>(host.root, "image-picker");
+	REQUIRE(picker != nullptr);
+	picker->receive_upload(valid_png());
+	CHECK(text_of(host.root, "picker-summary") == "The image was not uploaded: it needs alt text.");
+	CHECK_FALSE(text_of(host.root, "picker-upload-alt-error").empty());
+	// A refusal stays in the popup and chooses nothing.
+	CHECK(host.dialog->is_open());
+	CHECK_FALSE(fired);
+
+	host.dialog->close();
+	CHECK_FALSE(fired);
+	open();
+	CHECK(text_of(host.root, "picker-summary").empty());
+	CHECK(text_of(host.root, "picker-upload-alt-error").empty());
+	CHECK(find_by_id<Wt::WLineEdit>(host.root, "picker-upload-key")->valueText().empty());
+	CHECK(find_by_id<Wt::WLineEdit>(host.root, "picker-upload-alt")->valueText().empty());
+}
+
+TEST_CASE("a successful upload in the picker fires chosen with the new key", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto        ctx = fixture.context();
+	bare_picker host;
+	std::string chosen;
+	admin::open_image_picker(*host.dialog, ctx,
+	                         {.title           = "Add an image for \"new.photo\"",
+	                          .prefill_key     = "new.photo",
+	                          .initial_tab     = admin::picker_tab::add,
+	                          .show_choose_tab = false},
+	                         [&chosen](const std::string& key) { chosen = key; });
+
+	// Opened on Add with the key filled in, and no Choose tab at all.
+	CHECK(find_by_id<Wt::WLineEdit>(host.root, "picker-upload-key")->valueText().toUTF8() == "new.photo");
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-tab-choose") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-search") == nullptr);
+
+	type_into(host.root, "picker-upload-alt", "A photo uploaded from the picker");
+	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
+
+	CHECK(chosen == "new.photo");
+	CHECK_FALSE(host.dialog->is_open());
+	// It really is in the image list now.
+	const auto loaded = fixture.manifest.load();
+	CHECK(std::ranges::any_of(loaded.document.assets, [](const asset_entry& a) { return a.key == "new.photo"; }));
+}
+
+TEST_CASE("the picker's tabs are a tablist, and each tab selects its panel", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+	const auto html = render(*host.dialog);
+	CHECK(html.find("role=\"tablist\"") != std::string::npos);
+	auto* const choose = find_by_id<Wt::WWidget>(host.root, "picker-tab-choose");
+	auto* const add    = find_by_id<Wt::WWidget>(host.root, "picker-tab-add");
+	REQUIRE(choose != nullptr);
+	REQUIRE(add != nullptr);
+	CHECK(render(*choose).find("aria-selected=\"true\"") != std::string::npos);
+	CHECK(render(*choose).find("aria-controls=\"picker-panel-choose\"") != std::string::npos);
+	CHECK(render(*add).find("aria-selected=\"false\"") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-panel-add")->isHidden());
+
+	click(host.root, "picker-tab-add");
+	CHECK(render(*find_by_id<Wt::WWidget>(host.root, "picker-tab-add")).find("aria-selected=\"true\"") !=
+	      std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-panel-choose")->isHidden());
+	CHECK_FALSE(find_by_id<Wt::WWidget>(host.root, "picker-panel-add")->isHidden());
+}
+
+TEST_CASE("an unfinished upload's tile says so instead of drawing a broken image", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	std::filesystem::create_directories(fixture.media_root / "pending");
+	fixture.write_media_file("pending/half.png");
+	media::manifest_document document;
+	asset_entry              half;
+	half.key      = "half.done";
+	half.path     = "pending/half.png";
+	half.alt_text = "An upload that has not finished";
+	document.assets.push_back(half);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+	const auto tile = render(*find_by_id<Wt::WWidget>(host.root, tile_for(host.root, "half.done")));
+	CHECK(tile.find("<img") == std::string::npos);
+	CHECK(tile.find("pending/") == std::string::npos);
+	CHECK(tile.find("no picture yet") != std::string::npos);
+}
+
+TEST_CASE("a page section gets a picker only when its key names an image", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	const auto page    = fixture.add_page("picker-page", true);
+	const auto hero    = fixture.add_section(page, 1, "hero");
+	const auto gallery = fixture.add_section(page, 2, "gallery");
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_page_editor("picker-page", ctx);
+	REQUIRE(editor != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*editor, "section-" + std::to_string(hero) + "-asset-key-choose") != nullptr);
+	// A gallery's asset_key is an album name, not an image.
+	CHECK(find_by_id<Wt::WWidget>(*editor, "section-" + std::to_string(gallery) + "-asset-key") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*editor, "section-" + std::to_string(gallery) + "-asset-key-choose") ==
+	      nullptr);
+}
+
+TEST_CASE("without JavaScript Choose image… is a sentence", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	robot_entry robot;
+	robot.name = "Unnamed Robot";
+	robot.slug = "unnamed-robot";
+	robot.id   = fixture.content.add_robot(robot);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(editor != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*editor, "robot-hero-asset-key-choose") == nullptr);
+	CHECK(render(*editor).find("Choosing an image needs JavaScript") != std::string::npos);
+}
+
+TEST_CASE("Add image on a missing key uploads under that key and the row leaves the list", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	const auto page = fixture.add_page("wants-photos", true);
+	for(const auto& [ordinal, key]: {std::pair{1, "first.photo"}, std::pair{2, "second.photo"}})
+	{
+		section_entry section;
+		section.page_id   = page;
+		section.ordinal   = ordinal;
+		section.type      = "hero";
+		section.asset_key = key;
+		fixture.content.add_section(section);
+	}
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-unresolved") == "2");
+	auto* const add = find_by_id<Wt::WPushButton>(*screen, "dashboard-missing-add-1");
+	REQUIRE(add != nullptr);
+	CHECK(add->text().toUTF8() == "Add image");
+	CHECK(render(*add).find("aria-label=\"Add image for first.photo\"") != std::string::npos);
+
+	click(*screen, "dashboard-missing-add-1");
+	// Opened on Add, the key already in, and no Choose tab (yet).
+	CHECK(find_by_id<Wt::WLineEdit>(*screen, "picker-upload-key")->valueText().toUTF8() == "first.photo");
+	CHECK(find_by_id<Wt::WWidget>(*screen, "picker-tab-choose") == nullptr);
+	type_into(*screen, "picker-upload-alt", "The first photo");
+	find_by_id<admin::image_picker>(*screen, "image-picker")->receive_upload(valid_png());
+
+	CHECK(text_of(*screen, "count-unresolved") == "1");
+	const auto missing = render(*find_by_id<Wt::WWidget>(*screen, "dashboard-missing"));
+	CHECK(missing.find("first.photo") == std::string::npos);
+	CHECK(missing.find("second.photo") != std::string::npos);
+	// Used the moment it exists, so it is not unused either.
+	CHECK(text_of(*screen, "count-unused") == "0");
+	CHECK(render(*screen).find("Every place that refers to it shows it now.") != std::string::npos);
+}

@@ -164,6 +164,20 @@ async function openUnlistedReview(page: Page, file: string) {
 
 const REVIEW_DIALOG = 'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]';
 
+// The image picker (admin/image_picker.cpp), opened from the first robot's
+// hero-image field. Nothing here is ever saved: choosing only fills the
+// field, and none of these states presses the editor's Save.
+async function openRobotPicker(page: Page) {
+  await gotoSettled(page, '/admin/robots');
+  const href = await page.locator('main a[href*="/admin/robots/"]').first().getAttribute('href');
+  expect(href, 'no robot editor link on /admin/robots').toBeTruthy();
+  await gotoSettled(page, new URL(href!, page.url()).pathname);
+  await clickSettled(page, '#robot-hero-asset-key-choose');
+  await expect(page.locator('dialog#picker-dialog[open]')).toBeVisible();
+}
+
+const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
+
 const states: PageState[] = [
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
@@ -578,6 +592,106 @@ const states: PageState[] = [
     },
     present: [REVIEW_DIALOG, '#review-dialog-close', '#review-adopt'],
     cleanup: (scheme) => removeReviewFile('narrow', scheme),
+  },
+  {
+    // The picker on its Choose tab with a tile picked, so the Use button is
+    // on screen too: a tablist, two tabs, a tabpanel, a search box and a
+    // grid of toggle buttons, none of which exists until Choose image… is
+    // pressed.
+    name: 'a robot editor with the image picker open on Choose, a tile picked',
+    session: 'coach',
+    reach: async (page) => {
+      await openRobotPicker(page);
+      await clickSettled(page, page.locator('.picker-tile', { hasText: 'fixture.svg' }));
+      await expect(page.locator('#picker-use')).toHaveText('Use fixture.svg');
+    },
+    present: [
+      PICKER_DIALOG,
+      '[role="tablist"][aria-label]',
+      '#picker-tab-choose[role="tab"][aria-selected="true"][aria-controls="picker-panel-choose"]',
+      '#picker-tab-add[role="tab"][aria-selected="false"][tabindex="-1"]',
+      '#picker-panel-choose[role="tabpanel"][aria-labelledby="picker-tab-choose"]',
+      'label[for="picker-search"]',
+      '.picker-tile[aria-pressed="true"] img[alt]',
+      '.picker-tile[aria-pressed="false"]',
+      '#picker-use',
+    ],
+  },
+  {
+    // The Add tab, reached by the arrow key rather than a click, so the scan
+    // is of the panel the tab pattern's keyboard path shows.
+    name: 'a robot editor with the image picker on its Add tab',
+    session: 'coach',
+    reach: async (page) => {
+      await openRobotPicker(page);
+      await page.locator('#picker-tab-choose').focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.locator('#picker-tab-add')).toBeFocused();
+      await expect(page.locator('#picker-tab-add')).toHaveAttribute('aria-selected', 'true');
+      await waitForDomQuiet(page);
+    },
+    present: [
+      PICKER_DIALOG,
+      '#picker-panel-add[role="tabpanel"]',
+      'label[for="picker-upload-key"]',
+      'label[for="picker-upload-alt"]',
+      '#picker-upload-alt[aria-describedby="picker-upload-alt-error"]',
+      '#picker-upload-submit',
+    ],
+  },
+  {
+    // A missing row's Add image (dashboard_view.cpp): the picker with no
+    // tabs at all, opened on Add with the missing key already in its field.
+    // global-setup.ts's unpublished alumni photo is that row; it is never
+    // uploaded here, so the row stays for every other state.
+    name: '/admin with Add image open on a missing key',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
+      await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
+      await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
+      await expect(page.locator('#picker-upload-key')).toHaveValue('fixture.alumni.missing-photo');
+    },
+    present: [
+      'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]',
+      '#picker-panel-add',
+      'label[for="picker-upload-key"]',
+      '#picker-upload-submit',
+    ],
+  },
+  {
+    // A search that matches nothing: the grid empties and a sentence in a
+    // polite live region says so.
+    name: 'the image picker with a search that matches nothing',
+    session: 'coach',
+    reach: async (page) => {
+      await openRobotPicker(page);
+      await page.locator('#picker-search').fill('no-image-is-called-this');
+      await expect(page.locator('#picker-matches')).toContainText('No image');
+      await waitForDomQuiet(page);
+    },
+    present: [PICKER_DIALOG, '#picker-search', '#picker-matches[role="status"][aria-live="polite"]'],
+  },
+  {
+    // Below 48rem the dialog fills the viewport, and the grid and the tabs
+    // reflow into 320px.
+    name: 'the image picker open at 320px, filling the viewport',
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await openRobotPicker(page);
+      const box = await page.locator('dialog#picker-dialog').boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBe(0);
+      expect(box!.width).toBe(320);
+      // Nothing inside it runs wider than the screen.
+      const overflow = await page
+        .locator('dialog#picker-dialog')
+        .evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    },
+    present: [PICKER_DIALOG, '#picker-tab-choose', '#picker-tab-add', '.picker-tile'],
   },
   {
     // The envelope tooltip (icons.hpp). It is display:none until the link is

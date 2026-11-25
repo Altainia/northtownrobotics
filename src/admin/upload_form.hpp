@@ -1,0 +1,61 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+#include <Wt/WFileUpload.h>
+#include <Wt/WPushButton.h>
+
+#include <functional>
+#include <optional>
+#include <string>
+
+#include "widgets/form_field.hpp"
+#include "widgets/render_context.hpp"
+
+namespace admin
+{
+	// The image upload form, shared by /admin/media's "Add an image" and the
+	// image picker's Add tab (admin/image_picker.hpp): the same fields, the
+	// same copy and the same accept_upload rules in both, because two copies
+	// of an upload form are two places for the 8 MB, alt-text and
+	// camera-details rules to drift apart in.
+	//
+	// Built only where JavaScript runs: WFileUpload needs it to upload without
+	// a full page submit. /admin/media puts it in a ui::scripted_slot; the
+	// picker is a dialog, which only a scripted page can open.
+
+	struct upload_form
+	{
+		form_field       key;
+		form_field       alt;
+		Wt::WFileUpload* file{nullptr};
+		Wt::WPushButton* submit{nullptr};
+	};
+
+	// What is accepted, and what is removed before anything is stored: the
+	// paragraph above the form.
+	void add_upload_rules(Wt::WContainerWidget* parent);
+
+	// The key and alt-text fields, the file control and the Upload button,
+	// with DOM ids `<prefix>-key`, `<prefix>-alt`, `<prefix>-file` and
+	// `<prefix>-submit`. `received` runs when the browser has delivered the
+	// file — or nothing, which submit_upload refuses — and `refused` with a
+	// whole sentence when the request was larger than the server accepts at
+	// all, so that is never a button that silently does nothing.
+	upload_form add_upload_form(Wt::WContainerWidget*                           parent,
+	                            const std::string&                              id_prefix,
+	                            std::function<void(const upload_form&)>         received,
+	                            std::function<void(const std::string& message)> refused);
+
+	// The bytes the browser delivered, or nullopt when it delivered no file.
+	// An unreadable spool file reads as empty bytes, which accept_upload
+	// refuses as its first check.
+	std::optional<std::string> received_bytes(const Wt::WFileUpload& file);
+
+	// A received upload: refuses no file, and empty alt text against the alt
+	// field itself, then hands the rest to accept_upload. Returns the message
+	// to report, empty on success. The key is not trimmed here: accept_upload
+	// trims it and the caller's announcement should use admin::trim too.
+	std::string submit_upload(const render_context&             ctx,
+	                          const upload_form&                form,
+	                          const std::optional<std::string>& bytes);
+} // namespace admin

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "admin/admin_shell.hpp"
+#include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
 #include "admin/revision_db.hpp"
@@ -22,6 +23,7 @@
 #include "content/section_types.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
 
 namespace admin
 {
@@ -188,6 +190,14 @@ namespace admin
 			form_field m_url;
 			form_field m_logo_asset_key;
 			form_field m_sort_order;
+
+			// A COPY of the context, for media_editor_screen's m_ctx reason:
+			// the image picker's handlers fire long after the render that
+			// built this screen has returned.
+			render_context    m_ctx;
+			// One picker for every image-key field here, outside m_body,
+			// which build() clears.
+			ui::modal_dialog* m_picker{nullptr};
 		};
 
 		sponsor_editor_screen::sponsor_editor_screen(const sponsor_entry& sponsor, const render_context& ctx):
@@ -197,7 +207,8 @@ namespace admin
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
 		  m_session{ctx.session},
-		  m_sponsor_id{sponsor.id}
+		  m_sponsor_id{sponsor.id},
+		  m_ctx{ctx}
 		{
 			// Left empty here and filled by build(): setting it in both places
 			// would mean the second call always ran against an already-Plain
@@ -206,7 +217,8 @@ namespace admin
 
 			attach_status("sponsor-editor-summary");
 
-			m_body = body()->addNew<Wt::WContainerWidget>();
+			m_body   = body()->addNew<Wt::WContainerWidget>();
+			m_picker = body()->addNew<ui::modal_dialog>("picker-dialog", "Choose an image");
 			build();
 		}
 
@@ -286,6 +298,7 @@ namespace admin
 			m_logo_asset_key = add_form_field(form, "sponsor-logo-asset-key", "Logo asset key",
 			                                  std::make_unique<Wt::WLineEdit>(), false);
 			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor->logo_asset_key));
+			add_choose_image_button(form, *m_picker, m_ctx, m_logo_asset_key, "Logo for " + sponsor->name);
 
 			m_sort_order =
 			  add_form_field(form, "sponsor-sort-order", "Order within tier", std::make_unique<Wt::WLineEdit>(), false);

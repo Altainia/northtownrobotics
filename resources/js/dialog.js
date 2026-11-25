@@ -13,6 +13,8 @@
 // in has just been removed), which every close, whoever made it, applies
 // here.
 //
+// Also the arrow keys of a tablist inside one (below).
+//
 // Loaded by site_shell.cpp and modal_dialog.cpp via WApplication::require(),
 // which loads a URL once per session however many widgets ask for it.
 (function () {
@@ -47,6 +49,33 @@
       if (entry.report) entry.report();
     });
   }
+
+  // The WAI-ARIA tab pattern's keys, for any role="tablist" (the image
+  // picker's, admin/image_picker.cpp): Left and Right move to the previous
+  // and next tab, wrapping, Home and End to the first and last. Activation is
+  // automatic: the tab is focused and clicked, and the server shows its panel
+  // and moves aria-selected and the one tabindex="0" onto it. Delegated from
+  // the document, so a tablist built after this script loaded — every picker
+  // is — needs nothing of its own.
+  document.addEventListener('keydown', function (event) {
+    var tab = event.target && event.target.closest ? event.target.closest('[role="tab"]') : null;
+    if (!tab) return;
+    var list = tab.closest('[role="tablist"]');
+    if (!list) return;
+    var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+    var at = tabs.indexOf(tab);
+    var next;
+    switch (event.key) {
+      case 'ArrowRight': next = (at + 1) % tabs.length; break;
+      case 'ArrowLeft': next = (at - 1 + tabs.length) % tabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    tabs[next].focus();
+    if (tabs[next].getAttribute('aria-selected') !== 'true') tabs[next].click();
+  });
 
   window.ntrDialog = {
     open: function (id, report) {
