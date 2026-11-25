@@ -293,9 +293,10 @@ namespace admin
 
 			void save_asset(const std::string& key);
 			void delete_asset(const std::string& key);
-			void save_item(const std::string& asset_key, Wt::WFormWidget* album_control,
-			               Wt::WFormWidget* year_control, Wt::WFormWidget* ordinal_control);
-			void delete_item(const std::string& asset_key);
+			void save_item(const std::string& asset_key, const std::string& original_album,
+			               Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
+			               Wt::WFormWidget* ordinal_control);
+			void delete_item(const std::string& asset_key, const std::string& album);
 
 			// Applies `mutate` to a fresh load of the manifest and saves the
 			// result. Every mutation on this screen goes through here, so the
@@ -350,7 +351,7 @@ namespace admin
 			// what a control's DOM id is built from.
 			std::map<std::string, form_field> m_alt_fields;
 			std::map<std::string, form_field> m_credit_fields;
-			std::map<std::string, form_field> m_caption_fields;
+			std::map<std::pair<std::string, std::string>, form_field> m_caption_fields;
 		};
 
 		media_editor_screen::media_editor_screen(const render_context& ctx):
@@ -536,39 +537,43 @@ namespace admin
 			for(const auto& item: m_document.media_items)
 			{
 				const auto asset_key = item.asset_key;
+				const auto album     = item.album;
+				// An entry is identified by (asset_key, album): one photo can
+				// sit in several albums, so the key alone would repeat DOM ids.
+				const auto suffix = text::slugify(asset_key) + "--" + text::slugify(album);
 
 				auto* const row = m_host->addNew<Wt::WContainerWidget>();
 				row->setStyleClass("admin-form media-item-row");
 
 				add_heading(row, "h3", asset_key);
 
-				auto caption_field = add_form_field(row, "item-caption-" + asset_key, "Caption for " + asset_key,
+				auto caption_field = add_form_field(row, "item-caption-" + suffix, "Caption for " + asset_key,
 				                                    std::make_unique<Wt::WLineEdit>(), false);
 				caption_field.control->setValueText(Wt::WString::fromUTF8(item.caption));
 
-				auto album_field = add_form_field(row, "item-album-" + asset_key, "Album for " + asset_key,
+				auto album_field = add_form_field(row, "item-album-" + suffix, "Album for " + asset_key,
 				                                  std::make_unique<Wt::WLineEdit>(), false);
 				album_field.control->setValueText(Wt::WString::fromUTF8(item.album));
 
-				auto year_field = add_form_field(row, "item-year-" + asset_key, "Year for " + asset_key,
+				auto year_field = add_form_field(row, "item-year-" + suffix, "Year for " + asset_key,
 				                                 std::make_unique<Wt::WLineEdit>(), false);
 				year_field.control->setValueText(std::to_string(item.year));
 				// type=number is a native input attribute, so the field still
 				// constrains input with JavaScript off.
 				year_field.control->setAttributeValue("type", "number");
 
-				auto ordinal_field = add_form_field(row, "item-ordinal-" + asset_key, "Order for " + asset_key,
+				auto ordinal_field = add_form_field(row, "item-ordinal-" + suffix, "Order for " + asset_key,
 				                                    std::make_unique<Wt::WLineEdit>(), false);
 				ordinal_field.control->setValueText(std::to_string(item.ordinal));
 				ordinal_field.control->setAttributeValue("type", "number");
 
-				m_caption_fields[asset_key] = caption_field;
+				m_caption_fields[{asset_key, album}] = caption_field;
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
 				auto* const save_button = actions->addNew<Wt::WPushButton>("Save");
-				save_button->setId("item-save-" + asset_key);
+				save_button->setId("item-save-" + suffix);
 				save_button->setStyleClass("button button-primary");
 				// Album, year and ordinal have no error target, so they are
 				// captured by pointer straight into the handler rather than
@@ -578,13 +583,13 @@ namespace admin
 				auto* const year_control    = year_field.control;
 				auto* const ordinal_control = ordinal_field.control;
 				save_button->clicked().connect(
-				  [this, asset_key, album_control, year_control, ordinal_control]
-				  { save_item(asset_key, album_control, year_control, ordinal_control); });
+				  [this, asset_key, album, album_control, year_control, ordinal_control]
+				  { save_item(asset_key, album, album_control, year_control, ordinal_control); });
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
-				delete_button->setId("item-delete-" + asset_key);
+				delete_button->setId("item-delete-" + suffix);
 				delete_button->setStyleClass("button button-danger");
-				delete_button->clicked().connect([this, asset_key] { delete_item(asset_key); });
+				delete_button->clicked().connect([this, asset_key, album] { delete_item(asset_key, album); });
 			}
 		}
 
@@ -672,10 +677,11 @@ namespace admin
 			build();
 		}
 
-		void media_editor_screen::save_item(const std::string& asset_key, Wt::WFormWidget* album_control,
-		                                    Wt::WFormWidget* year_control, Wt::WFormWidget* ordinal_control)
+		void media_editor_screen::save_item(const std::string& asset_key, const std::string& original_album,
+		                                    Wt::WFormWidget* album_control, Wt::WFormWidget* year_control,
+		                                    Wt::WFormWidget* ordinal_control)
 		{
-			const auto caption_it = m_caption_fields.find(asset_key);
+			const auto caption_it = m_caption_fields.find({asset_key, original_album});
 			if(caption_it == m_caption_fields.end())
 			{
 				return;
@@ -691,12 +697,24 @@ namespace admin
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
 
 			apply(
-			  [this, asset_key, caption, album, year_text, ordinal_text](media::manifest_document& document) -> bool
+			  [this, asset_key, original_album, caption, album, year_text, ordinal_text](
+			    media::manifest_document& document) -> bool
 			  {
 				  for(auto& item: document.media_items)
 				  {
-					  if(item.asset_key == asset_key)
+					  if(item.asset_key == asset_key && item.album == original_album)
 					  {
+						  if(album != original_album)
+						  {
+							  for(const auto& other: document.media_items)
+							  {
+								  if(other.asset_key == asset_key && other.album == album)
+								  {
+									  report("That image is already in " + album + ".");
+									  return false;
+								  }
+							  }
+						  }
 						  item.caption = caption;
 						  item.album   = album;
 						  // A malformed number must leave the stored value
@@ -718,14 +736,14 @@ namespace admin
 			  [asset_key] { return "Saved the gallery entry for " + asset_key + "."; });
 		}
 
-		void media_editor_screen::delete_item(const std::string& asset_key)
+		void media_editor_screen::delete_item(const std::string& asset_key, const std::string& album)
 		{
 			apply(
-			  [asset_key](media::manifest_document& document) -> bool
+			  [asset_key, album](media::manifest_document& document) -> bool
 			  {
 				  auto& items = document.media_items;
 				  std::erase_if(items,
-				                [&asset_key](const media_item_entry& item) { return item.asset_key == asset_key; });
+				                [&asset_key, &album](const media_item_entry& item) { return item.asset_key == asset_key && item.album == album; });
 				  // Idempotent, same as delete_asset: an entry already gone by
 				  // the time this reload ran is not a dishonest "delete", it
 				  // is simply already done.

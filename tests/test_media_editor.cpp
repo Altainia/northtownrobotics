@@ -1,6 +1,7 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -8,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "admin/media_editor.hpp"
@@ -230,8 +232,8 @@ TEST_CASE("a media item is edited and removed through the same file", "[media_ed
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	type_into(*widget, "item-caption-logo.site", "At the state championship");
-	click(*widget, "item-save-logo.site");
+	type_into(*widget, "item-caption-logo-site--2025", "At the state championship");
+	click(*widget, "item-save-logo-site--2025");
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.media_items.size() == 1);
@@ -376,6 +378,7 @@ TEST_CASE("deleting an asset announces the gallery count actually on disk, not t
 	item_a.year      = 2025;
 	item_a.ordinal   = 1;
 	media_item_entry item_b = item_a;
+	item_b.album             = "2024";
 	item_b.caption           = "At the state championship";
 	item_b.ordinal           = 2;
 	document.media_items.push_back(item_a);
@@ -436,8 +439,8 @@ TEST_CASE("a malformed gallery number falls back to what is on disk now, not wha
 	// A malformed value: parse_int must fall back rather than zero it, and
 	// the fallback has to be the value actually on disk (5) at save time,
 	// not the one this screen was showing when it rendered (1).
-	type_into(*widget, "item-ordinal-logo.site", "not a number");
-	click(*widget, "item-save-logo.site");
+	type_into(*widget, "item-ordinal-logo-site--2025", "not a number");
+	click(*widget, "item-save-logo-site--2025");
 
 	const auto reloaded = fixture.manifest.load();
 	REQUIRE(reloaded.document.media_items.size() == 1);
@@ -498,14 +501,14 @@ TEST_CASE("saving a gallery entry that was deleted by someone else is reported h
 	auto widget = admin::make_media_editor(ctx);
 	REQUIRE(widget != nullptr);
 
-	type_into(*widget, "item-caption-logo.site", "An edit aimed at something about to vanish");
+	type_into(*widget, "item-caption-logo-site--2025", "An edit aimed at something about to vanish");
 
 	// Someone else deletes the gallery entry (but not the asset) between
 	// render and this click.
 	auto without_item = with_one_asset();
 	REQUIRE(fixture.manifest.save(without_item, fixture.manifest.load().on_disk_text).ok);
 
-	click(*widget, "item-save-logo.site");
+	click(*widget, "item-save-logo-site--2025");
 
 	const auto summary = text_of(*widget, "media-editor-summary");
 	CHECK_FALSE(summary.empty());
@@ -1530,4 +1533,134 @@ TEST_CASE("check_adoption tells a file that breaks the rules from one that is go
 	CHECK(fine.refusal.empty());
 	CHECK_FALSE(fine.only_delete);
 	CHECK_FALSE(fine.gone);
+}
+
+namespace
+{
+	media::manifest_document one_photo_in_two_albums()
+	{
+		auto document = with_one_asset();
+		for(const auto& [album, caption, year]: {std::tuple{"2025", "Caption A", 2025}, {"2024", "Caption B", 2024}})
+		{
+			media_item_entry item;
+			item.album     = album;
+			item.asset_key = "logo.site";
+			item.caption   = caption;
+			item.year      = year;
+			item.ordinal   = 1;
+			document.media_items.push_back(item);
+		}
+		return document;
+	}
+
+	void collect_ids(Wt::WWidget& root, std::vector<std::string>& ids)
+	{
+		if(!root.id().empty())
+		{
+			ids.push_back(root.id());
+		}
+		for(auto* const child: root.children())
+		{
+			if(child != nullptr)
+			{
+				collect_ids(*child, ids);
+			}
+		}
+	}
+
+	std::string caption_for(editor_fixture& fixture, const std::string& album)
+	{
+		for(const auto& item: fixture.manifest.load().document.media_items)
+		{
+			if(item.asset_key == "logo.site" && item.album == album)
+			{
+				return item.caption;
+			}
+		}
+		return "<absent>";
+	}
+} // namespace
+
+TEST_CASE("a photo in two albums renders two rows with distinct ids", "[media_editor][gallery]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-two-albums-ids"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	CHECK(find_by_id<Wt::WWidget>(*widget, "item-save-logo-site--2025") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "item-save-logo-site--2024") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "item-delete-logo-site--2025") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "item-delete-logo-site--2024") != nullptr);
+
+	std::vector<std::string> ids;
+	collect_ids(*widget, ids);
+	std::ranges::sort(ids);
+	CHECK(std::ranges::adjacent_find(ids) == ids.end());
+}
+
+TEST_CASE("Save on one album's row edits only that entry", "[media_editor][gallery]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-two-albums-save"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "item-caption-logo-site--2024", "Edited B");
+	click(*widget, "item-save-logo-site--2024");
+
+	CHECK(caption_for(fixture, "2024") == "Edited B");
+	CHECK(caption_for(fixture, "2025") == "Caption A");
+}
+
+TEST_CASE("Delete on one album's row removes only that entry", "[media_editor][gallery]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-two-albums-delete"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	click(*widget, "item-delete-logo-site--2024");
+
+	CHECK(caption_for(fixture, "2024") == "<absent>");
+	CHECK(caption_for(fixture, "2025") == "Caption A");
+}
+
+TEST_CASE("moving an entry into an album that already holds the key is refused", "[media_editor][gallery]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"media-two-albums-move"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(one_photo_in_two_albums()).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_media_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	type_into(*widget, "item-album-logo-site--2024", "2025");
+	click(*widget, "item-save-logo-site--2024");
+
+	CHECK(text_of(*widget, "media-editor-summary") == "That image is already in 2025.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
 }

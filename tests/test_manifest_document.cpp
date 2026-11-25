@@ -415,3 +415,28 @@ TEST_CASE("an empty manifest serialises to something that parses", "[manifest]")
 	CHECK(parsed.document.assets.empty());
 	CHECK(parsed.document.staff.empty());
 }
+
+TEST_CASE("two gallery entries sharing (asset_key, album) are refused", "[manifest]")
+{
+	const temp_media_dir media_dir{"manifest-gallery-dup"};
+
+	media_item_entry first;
+	first.asset_key = "logo.site";
+	first.album     = "2025";
+	first.caption   = "First";
+	media_item_entry other_album = first;
+	other_album.album            = "2024";
+	media_item_entry duplicate   = first;
+	duplicate.caption            = "Second";
+
+	media::manifest_document candidate;
+	candidate.media_items = {first, other_album, duplicate};
+
+	media::manifest_document accepted;
+	const auto               errors = media::validate_manifest(candidate, media_dir.path, accepted);
+
+	REQUIRE(errors.size() == 1);
+	CHECK(errors[0] == "media: That image is already in 2025.");
+	REQUIRE(accepted.media_items.size() == 2);
+	CHECK(accepted.media_items[0].caption == "First");
+}

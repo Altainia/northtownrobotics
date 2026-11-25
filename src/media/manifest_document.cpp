@@ -489,11 +489,19 @@ namespace media
 			accepted.assets.push_back(e);
 		}
 
+		// One photo may sit in several albums, but never twice in the same one:
+		// (asset_key, album) is an entry's identity everywhere else. First wins.
+		std::set<std::pair<std::string, std::string>> seen_items;
 		for(const auto& e: candidate.media_items)
 		{
 			if(e.asset_key.empty())
 			{
 				errors.push_back("media: media_item with no asset_key");
+				continue;
+			}
+			if(!seen_items.insert({e.asset_key, e.album}).second)
+			{
+				errors.push_back("media: That image is already in " + e.album + ".");
 				continue;
 			}
 			accepted.media_items.push_back(e);
