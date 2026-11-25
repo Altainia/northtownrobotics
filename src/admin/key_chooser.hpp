@@ -22,7 +22,7 @@ namespace admin
 	class key_chooser
 	{
 	public:
-		// Builds a labelled <select> ("Key") and a "Key" text field, hidden
+		// Builds a labelled <select> ("Key") and a "New key" text field, hidden
 		// until "Another key…" is chosen, inside `parent`; ids
 		// `<id_prefix>-key-select` and `<id_prefix>-key-other`. Options:
 		// "Choose a key…" (value ""), one per missing key labelled

@@ -2,6 +2,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -125,4 +126,40 @@ TEST_CASE("with nothing missing the options are the placeholder and Another keyâ
 	admin::key_chooser         chooser{&root, "alpha", {}, ""};
 
 	CHECK(select_of(root)->count() == 2);
+}
+
+namespace
+{
+	// The text of the <label> whose buddy is `control`.
+	std::string label_for(Wt::WWidget& root, const Wt::WWidget* control)
+	{
+		if(auto* const label = dynamic_cast<Wt::WLabel*>(&root); label != nullptr && label->buddy() == control)
+		{
+			return label->text().toUTF8();
+		}
+		for(auto* const child: root.children())
+		{
+			if(child != nullptr)
+			{
+				if(auto found = label_for(*child, control); !found.empty())
+				{
+					return found;
+				}
+			}
+		}
+		return {};
+	}
+} // namespace
+
+TEST_CASE("the select and the revealed text field have different accessible names", "[key_chooser]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       root;
+	const auto                 rows = missing_rows();
+	admin::key_chooser         chooser{&root, "alpha", rows, "fresh.key"};
+
+	// Two controls under one name read to a screen reader as the same one.
+	CHECK(label_for(root, select_of(root)).starts_with("Key "));
+	CHECK(label_for(root, other_of(root)) == "New key");
 }

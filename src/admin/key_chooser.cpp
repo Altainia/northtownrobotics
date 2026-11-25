@@ -37,7 +37,7 @@ namespace admin
 		auto* const combo_raw = combo.get();
 
 		m_select = add_form_field(parent, id_prefix + "-key-select", "Key", std::move(combo), true);
-		m_other  = add_form_field(parent, id_prefix + "-key-other", "Key", std::make_unique<Wt::WLineEdit>(), false);
+		m_other  = add_form_field(parent, id_prefix + "-key-other", "New key", std::make_unique<Wt::WLineEdit>(), false);
 
 		const auto trimmed = std::string{text::trim(prefill)};
 		int        index   = 0;
