@@ -1,7 +1,6 @@
 #include "media_store.hpp"
 
 #include <algorithm>
-#include <array>
 #include <fstream>
 #include <set>
 #include <string>
@@ -27,9 +26,10 @@ namespace media
 		bool starts_like_an_image(const std::filesystem::path& file)
 		{
 			std::ifstream in{file, std::ios::binary};
-			std::array<char, 8> head{};
+			std::string head(sniff_prefix_bytes, '\0');
 			in.read(head.data(), static_cast<std::streamsize>(head.size()));
-			return sniff(std::string_view{head.data(), static_cast<std::size_t>(in.gcount())}).has_value();
+			head.resize(static_cast<std::size_t>(in.gcount()));
+			return sniff(head).has_value();
 		}
 
 		// Step 3: the staged file appears at img/<file> in one rename, so

@@ -3,7 +3,7 @@
 #include <Wt/Http/Request.h>
 #include <Wt/Http/Response.h>
 
-#include <array>
+#include <string>
 #include <system_error>
 
 #include "auth/capability.hpp"
@@ -52,7 +52,16 @@ namespace
 
 	std::string mime_for(media::image_kind kind)
 	{
-		return kind == media::image_kind::png ? "image/png" : "image/jpeg";
+		switch(kind)
+		{
+		case media::image_kind::png:
+			return "image/png";
+		case media::image_kind::webp:
+			return "image/webp";
+		case media::image_kind::jpeg:
+			break;
+		}
+		return "image/jpeg";
 	}
 } // namespace
 
@@ -132,9 +141,10 @@ std::optional<unlisted_resource::preview> unlisted_resource::resolve(const std::
 	{
 		return std::nullopt;
 	}
-	std::array<char, 8> head{};
+	std::string head(media::sniff_prefix_bytes, '\0');
 	out.stream.read(head.data(), static_cast<std::streamsize>(head.size()));
-	const auto kind = media::sniff(std::string_view{head.data(), static_cast<std::size_t>(out.stream.gcount())});
+	head.resize(static_cast<std::size_t>(out.stream.gcount()));
+	const auto kind = media::sniff(head);
 	if(!kind.has_value())
 	{
 		return std::nullopt;

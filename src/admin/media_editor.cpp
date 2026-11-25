@@ -10,7 +10,6 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
-#include <array>
 #include <iterator>
 #include <ranges>
 #include <filesystem>
@@ -1188,9 +1187,10 @@ namespace admin
 			{
 				return "That file could not be read, so it cannot be added to the image list.";
 			}
-			std::array<char, 8> head{};
+			std::string head(media::sniff_prefix_bytes, '\0');
 			in.read(head.data(), static_cast<std::streamsize>(head.size()));
-			return content_refusal(size, std::string_view{head.data(), static_cast<std::size_t>(in.gcount())});
+			head.resize(static_cast<std::size_t>(in.gcount()));
+			return content_refusal(size, head);
 		}
 
 		std::optional<std::string> read_whole(const std::filesystem::path& file)

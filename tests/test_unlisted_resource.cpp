@@ -16,6 +16,7 @@
 #include "media/manifest_document.hpp"
 #include "media/unlisted_resource.hpp"
 #include "paths.hpp"
+#include "webp_fixtures.hpp"
 
 // /unlisted/: the admin-only preview of files no image-list entry names.
 // handleRequest itself cannot be driven here (Wt::Http::Response has no public
@@ -137,6 +138,22 @@ TEST_CASE("an unlisted image under img/ or pending/ is served with its sniffed t
 	auto pending = unlisted_resource::resolve(sb.root, "pending/upload.png");
 	REQUIRE(pending.has_value());
 	CHECK(pending->mime == "image/jpeg");
+}
+
+TEST_CASE("an unlisted WebP is served as image/webp with the media CSP", "[unlisted_resource]")
+{
+	const sandbox sb{"webp"};
+	sb.list({});
+	const auto webp = webp_file({{"VP8L", "lossless picture"}});
+	// The extension lies; the type comes from the bytes.
+	sb.write("img/stray.png", webp);
+
+	auto served = unlisted_resource::resolve(sb.root, "img/stray.png");
+	REQUIRE(served.has_value());
+	CHECK(served->mime == "image/webp");
+	CHECK(body_of(*served) == webp);
+	CHECK(header("Content-Security-Policy") == "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+	CHECK(header("X-Content-Type-Options") == "nosniff");
 }
 
 TEST_CASE("a listed image is refused", "[unlisted_resource]")

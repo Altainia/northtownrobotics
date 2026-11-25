@@ -35,7 +35,7 @@ namespace tasks
 
 		// Not on the CAD/document allow-list below — a separate, narrower
 		// question of "does this filename claim to be one of the two image
-		// formats sniff() recognises," asked only once sniff() has already
+		// formats an attachment may be," asked only once sniff() has already
 		// said the bytes are not one.
 		bool is_image_extension(const std::string& ext)
 		{
@@ -65,7 +65,13 @@ namespace tasks
 		// Type by magic bytes, never by extension. Sniff runs before the
 		// extension is ever looked at, so a real image is stripped and
 		// stored as what it is, whatever name it carries.
-		if(const auto kind = media::sniff(bytes); kind.has_value())
+		//
+		// An image attachment is a JPEG or a PNG, named explicitly rather than
+		// "whatever sniff recognises": sniff also knows formats the media
+		// library accepts (WebP), and those are judged here by the non-image
+		// rules below, exactly as they were before sniff learned them.
+		if(const auto kind = media::sniff(bytes);
+		   kind == media::image_kind::jpeg || kind == media::image_kind::png)
 		{
 			const auto stripped = media::strip_metadata(bytes);
 			if(!stripped.error.empty())

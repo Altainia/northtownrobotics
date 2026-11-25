@@ -5,6 +5,7 @@
 
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
+#include "webp_fixtures.hpp"
 
 namespace
 {
@@ -551,4 +552,260 @@ TEST_CASE("strip_metadata sniffs, then dispatches, and refuses whatever is neith
 		CHECK_FALSE(result.error.empty());
 		CHECK(contains(result.error, "does not decide this"));
 	}
+}
+
+// ── WebP ────────────────────────────────────────────────────────────────────
+
+namespace
+{
+	// VP8X flag bits (byte 0 of its payload): ICC 5, alpha 4, EXIF 3, XMP 2,
+	// animation 1.
+	constexpr unsigned char vp8x_icc       = 0x20;
+	constexpr unsigned char vp8x_alpha     = 0x10;
+	constexpr unsigned char vp8x_exif      = 0x08;
+	constexpr unsigned char vp8x_xmp       = 0x04;
+	constexpr unsigned char vp8x_animation = 0x02;
+
+	// Byte 0 of the VP8X payload, which a well-formed output carries first.
+	unsigned char vp8x_flags_of(const std::string& webp)
+	{
+		return static_cast<unsigned char>(webp[20]);
+	}
+
+	// A refusal both says why and hands back nothing that could be stored.
+	bool refused(const media::strip_result& result)
+	{
+		return !result.error.empty() && result.bytes.empty();
+	}
+} // namespace
+
+TEST_CASE("WebP is recognised by RIFF….WEBP", "[upload_guard][webp]")
+{
+	const auto lossy = webp_file({{"VP8 ", "lossy picture data"}});
+	CHECK(media::sniff(lossy) == media::image_kind::webp);
+
+	// RIFF is a container: a WAVE file has the same first four bytes, and is
+	// not a picture.
+	CHECK_FALSE(media::sniff("RIFF" + le32(4) + "WAVE").has_value());
+	// Shorter than the twelve bytes the rule reads must not read past its end.
+	CHECK_FALSE(media::sniff(lossy.substr(0, 11)).has_value());
+
+	CHECK(media::extension_for(media::image_kind::webp) == ".webp");
+	CHECK(media::filename_for("robot.tim.hero", media::image_kind::webp) == "robot-tim-hero.webp");
+}
+
+TEST_CASE("the first-bytes read is long enough for every sniff rule", "[upload_guard]")
+{
+	CHECK(media::sniff_prefix_bytes == 4096);
+}
+
+TEST_CASE("stripping a WebP drops ICCP, EXIF, XMP and unknown chunks and clears their VP8X flags",
+          "[upload_guard][webp]")
+{
+	const auto input = webp_file({
+	  {"VP8X", vp8x_payload(vp8x_icc | vp8x_alpha | vp8x_exif | vp8x_xmp)},
+	  {"ICCP", "an ICC profile naming a camera"},
+	  {"ALPH", "alpha plane"},
+	  {"VP8 ", "lossy picture data"},
+	  {"EXIF", "GPSLatitude 41.8781 GPSLongitude -87.6298"},
+	  {"XMP ", "<x:xmpmeta>Some Phone Camera 12.3</x:xmpmeta>"},
+	  {"ZZZZ", "an unknown chunk"},
+	});
+
+	const auto result = media::strip_webp(input);
+	REQUIRE(result.error.empty());
+
+	CHECK(webp_fourccs(result.bytes) == std::vector<std::string>{"VP8X", "ALPH", "VP8 "});
+	const auto flags = vp8x_flags_of(result.bytes);
+	CHECK((flags & vp8x_icc) == 0);
+	CHECK((flags & vp8x_exif) == 0);
+	CHECK((flags & vp8x_xmp) == 0);
+	// Alpha is image data, not metadata, and its ALPH chunk was kept.
+	CHECK((flags & vp8x_alpha) != 0);
+
+	CHECK(read_le32(result.bytes, 4) == result.bytes.size() - 8);
+	CHECK(result.notes.empty());
+
+	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+	CHECK_FALSE(contains(result.bytes, "Some Phone Camera"));
+	CHECK_FALSE(contains(result.bytes, "naming a camera"));
+	CHECK_FALSE(contains(result.bytes, "unknown chunk"));
+	CHECK(contains(result.bytes, "lossy picture data"));
+	CHECK(contains(result.bytes, "alpha plane"));
+}
+
+TEST_CASE("a simple lossy and a lossless WebP pass through unchanged", "[upload_guard][webp]")
+{
+	// Odd and even payload lengths, so the pad byte is part of what survives.
+	const auto lossy    = webp_file({{"VP8 ", "lossy picture data"}});
+	const auto lossless = webp_file({{"VP8L", "lossless picture"}});
+	const auto odd      = webp_file({{"VP8L", "odd-length data"}});
+
+	for(const auto& input: {lossy, lossless, odd})
+	{
+		const auto result = media::strip_webp(input);
+		REQUIRE(result.error.empty());
+		CHECK(result.bytes == input);
+		CHECK(result.notes.empty());
+	}
+}
+
+TEST_CASE("an animated WebP keeps ANIM and every ANMF in order", "[upload_guard][webp]")
+{
+	const auto input = webp_file({
+	  {"VP8X", vp8x_payload(vp8x_animation | vp8x_exif)},
+	  {"ANIM", std::string(6, '\0')},
+	  {"ANMF", anmf_payload({{"VP8 ", "frame one"}})},
+	  {"ANMF", anmf_payload({{"ALPH", "frame two alpha"}, {"VP8 ", "frame two"}})},
+	  // A chunk nested inside a frame is metadata by the same rule as one at
+	  // the top level, and the frame's size shrinks to match.
+	  {"ANMF", anmf_payload({{"VP8L", "frame three"}, {"XMP ", "nested camera details"}})},
+	  {"EXIF", "GPSLatitude 41.8781"},
+	});
+
+	const auto result = media::strip_webp(input);
+	REQUIRE(result.error.empty());
+
+	CHECK(webp_fourccs(result.bytes) == std::vector<std::string>{"VP8X", "ANIM", "ANMF", "ANMF", "ANMF"});
+	CHECK((vp8x_flags_of(result.bytes) & vp8x_animation) != 0);
+	CHECK((vp8x_flags_of(result.bytes) & vp8x_exif) == 0);
+	CHECK(read_le32(result.bytes, 4) == result.bytes.size() - 8);
+
+	const auto one   = result.bytes.find("frame one");
+	const auto two   = result.bytes.find("frame two");
+	const auto three = result.bytes.find("frame three");
+	REQUIRE(one != std::string::npos);
+	REQUIRE(two != std::string::npos);
+	REQUIRE(three != std::string::npos);
+	CHECK(one < two);
+	CHECK(two < three);
+	CHECK(contains(result.bytes, "frame two alpha"));
+	CHECK_FALSE(contains(result.bytes, "nested camera details"));
+	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+
+	// The output is itself a WebP the stripper accepts, unchanged.
+	const auto again = media::strip_webp(result.bytes);
+	REQUIRE(again.error.empty());
+	CHECK(again.bytes == result.bytes);
+}
+
+TEST_CASE("a VP8X flag claiming EXIF with no EXIF chunk comes out with the flag clear", "[upload_guard][webp]")
+{
+	const auto input = webp_file({
+	  {"VP8X", vp8x_payload(vp8x_exif | vp8x_xmp | vp8x_icc)},
+	  {"VP8 ", "lossy picture data"},
+	});
+
+	const auto result = media::strip_webp(input);
+	REQUIRE(result.error.empty());
+	CHECK(webp_fourccs(result.bytes) == std::vector<std::string>{"VP8X", "VP8 "});
+	CHECK((vp8x_flags_of(result.bytes) & (vp8x_exif | vp8x_xmp | vp8x_icc)) == 0);
+}
+
+TEST_CASE("an EXIF chunk after the image data is dropped", "[upload_guard][webp]")
+{
+	// The format puts EXIF after the image, so "after the picture" is where
+	// a real encoder writes it, not an evasion.
+	const auto input = webp_file({
+	  {"VP8X", vp8x_payload(vp8x_exif)},
+	  {"VP8L", "lossless picture"},
+	  {"EXIF", "GPSLatitude 41.8781 GPSLongitude -87.6298"},
+	});
+
+	const auto result = media::strip_webp(input);
+	REQUIRE(result.error.empty());
+	CHECK(webp_fourccs(result.bytes) == std::vector<std::string>{"VP8X", "VP8L"});
+	CHECK((vp8x_flags_of(result.bytes) & vp8x_exif) == 0);
+	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+	CHECK(read_le32(result.bytes, 4) == result.bytes.size() - 8);
+}
+
+TEST_CASE("stripping refuses malformed WebPs", "[upload_guard][webp]")
+{
+	const auto valid = webp_file({
+	  {"VP8X", vp8x_payload(vp8x_exif)},
+	  {"VP8 ", "lossy picture data"},
+	  {"EXIF", "GPSLatitude 41.8781"},
+	});
+	REQUIRE(media::strip_webp(valid).error.empty());
+
+	// A truncated header.
+	CHECK(refused(media::strip_webp(std::string{"RIFF\x10\x00\x00\x00WEB", 11})));
+
+	// A chunk size past the end, with the RIFF size telling the truth about
+	// the file so it is the chunk that lies.
+	CHECK(refused(media::strip_webp(riff_webp("VP8 " + le32(1000) + "only ten b"))));
+
+	// A chunk size of 0xFFFFFFFF: an addition that wraps would pass.
+	CHECK(refused(media::strip_webp(riff_webp("VP8 " + le32(0xFFFFFFFFu) + "only ten b"))));
+
+	// A RIFF size that lies, in either direction.
+	{
+		auto larger = valid;
+		larger.replace(4, 4, le32(read_le32(valid, 4) + 2));
+		CHECK(refused(media::strip_webp(larger)));
+		auto smaller = valid;
+		smaller.replace(4, 4, le32(read_le32(valid, 4) - 2));
+		CHECK(refused(media::strip_webp(smaller)));
+	}
+
+	// VP8X not first.
+	CHECK(refused(media::strip_webp(webp_file({{"VP8 ", "lossy picture data"}, {"VP8X", vp8x_payload(0)}}))));
+
+	// No image chunk: metadata alone, and nothing at all.
+	CHECK(refused(media::strip_webp(webp_file({{"VP8X", vp8x_payload(0)}, {"EXIF", "GPSLatitude 41.8781"}}))));
+	CHECK(refused(media::strip_webp(riff_webp(""))));
+
+	// An odd size without its pad byte at the end.
+	CHECK(refused(media::strip_webp(riff_webp("VP8 " + le32(11) + "eleven byte"))));
+
+	// Nested ANMF lies: a frame chunk claiming more than its frame holds, a
+	// frame shorter than its own header, and a frame with no picture in it.
+	CHECK(refused(media::strip_webp(webp_file({
+	  {"VP8X", vp8x_payload(vp8x_animation)},
+	  {"ANIM", std::string(6, '\0')},
+	  {"ANMF", std::string(16, '\0') + "VP8 " + le32(500) + "short"},
+	}))));
+	CHECK(refused(media::strip_webp(webp_file({
+	  {"VP8X", vp8x_payload(vp8x_animation)},
+	  {"ANIM", std::string(6, '\0')},
+	  {"ANMF", std::string(10, '\0')},
+	}))));
+	CHECK(refused(media::strip_webp(webp_file({
+	  {"VP8X", vp8x_payload(vp8x_animation)},
+	  {"ANIM", std::string(6, '\0')},
+	  {"ANMF", anmf_payload({{"XMP ", "no frame picture"}})},
+	}))));
+
+	// A VP8X shorter than its ten bytes, whose flags byte would be read
+	// regardless.
+	CHECK(refused(media::strip_webp(webp_file({{"VP8X", std::string(4, '\0')}, {"VP8 ", "lossy picture data"}}))));
+
+	// Extended-format chunks with no VP8X to declare them.
+	CHECK(refused(media::strip_webp(webp_file({{"ALPH", "alpha plane"}, {"VP8 ", "lossy picture data"}}))));
+
+	// Every prefix short of the whole file, each in its own allocation for the
+	// reason the PNG case gives.
+	for(std::size_t length = 1; length < valid.size(); ++length)
+	{
+		const std::vector<char> buffer(valid.begin(), valid.begin() + static_cast<long>(length));
+		CHECK(refused(media::strip_webp(std::string_view{buffer.data(), buffer.size()})));
+	}
+
+	// Not a WebP at all.
+	CHECK(refused(media::strip_webp("")));
+	CHECK(refused(media::strip_webp("RIFF" + le32(4) + "WAVE")));
+}
+
+TEST_CASE("strip_metadata routes a WebP to strip_webp", "[upload_guard][dispatch][webp]")
+{
+	const auto input = webp_file({
+	  {"VP8X", vp8x_payload(vp8x_exif)},
+	  {"VP8 ", "lossy picture data"},
+	  {"EXIF", "GPSLatitude 41.8781"},
+	});
+	const auto result = media::strip_metadata(input);
+	REQUIRE(result.error.empty());
+	CHECK_FALSE(contains(result.bytes, "GPSLatitude"));
+	CHECK(media::sniff(result.bytes) == media::image_kind::webp);
 }

@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "text.hpp"
 
@@ -25,6 +27,13 @@ namespace media
 			return image_kind::png;
 		}
 
+		// RIFF is a container: the form type at bytes 8-11 is what says WebP,
+		// and a WAVE or AVI shares the first four bytes.
+		if(bytes.size() >= 12 && bytes.substr(0, 4) == "RIFF" && bytes.substr(8, 4) == "WEBP")
+		{
+			return image_kind::webp;
+		}
+
 		// SOI followed by any marker. Matching the full JFIF signature would
 		// reject an Exif JPEG, and every phone emits one or the other.
 		if(bytes.size() >= 4 && at(0) == 0xFF && at(1) == 0xD8 && at(2) == 0xFF)
@@ -37,7 +46,16 @@ namespace media
 
 	std::string extension_for(image_kind kind)
 	{
-		return kind == image_kind::png ? ".png" : ".jpg";
+		switch(kind)
+		{
+		case image_kind::png:
+			return ".png";
+		case image_kind::webp:
+			return ".webp";
+		case image_kind::jpeg:
+			break;
+		}
+		return ".jpg";
 	}
 
 	std::optional<std::string> filename_for(const std::string& asset_key, image_kind kind)
@@ -365,6 +383,214 @@ namespace media
 		return {out, {}};
 	}
 
+	namespace
+	{
+		std::uint32_t le32_at(std::string_view bytes, std::size_t index)
+		{
+			const auto at = [bytes](std::size_t i) -> std::uint32_t
+			{
+				return static_cast<unsigned char>(bytes[i]);
+			};
+			return at(index) | (at(index + 1) << 8) | (at(index + 2) << 16) | (at(index + 3) << 24);
+		}
+
+		void append_le32(std::string& out, std::size_t value)
+		{
+			for(int shift = 0; shift < 32; shift += 8)
+			{
+				out.push_back(static_cast<char>((value >> shift) & 0xFF));
+			}
+		}
+
+		// fourcc | size | payload | a zero pad byte when the size is odd.
+		void append_chunk(std::string& out, std::string_view fourcc, std::string_view payload)
+		{
+			out += fourcc;
+			append_le32(out, payload.size());
+			out += payload;
+			if(payload.size() % 2 != 0)
+			{
+				out.push_back('\0');
+			}
+		}
+
+		struct riff_chunk
+		{
+			std::string_view fourcc;
+			std::string_view payload;
+		};
+
+		// Splits a run of RIFF chunks, or names the rule it broke. Used for the
+		// top level and again inside each ANMF, so a frame's own chunks are held
+		// to exactly the same arithmetic as the file's.
+		std::string split_chunks(std::string_view body, std::vector<riff_chunk>& out)
+		{
+			std::size_t pos = 0;
+			while(pos < body.size())
+			{
+				if(body.size() - pos < 8)
+				{
+					return "That WebP ends in the middle of a chunk and was not uploaded.";
+				}
+				const std::uint32_t size = le32_at(body, pos + 4);
+				// Compared against what remains, never added to pos first: a
+				// size near 0xFFFFFFFF would wrap an addition into a small,
+				// passing sum.
+				const std::size_t remaining = body.size() - pos - 8;
+				if(size > remaining)
+				{
+					return "That WebP's internal lengths do not add up and was not uploaded.";
+				}
+				// Odd sizes are followed by one pad byte, and the pad is part of
+				// the chunk: a last chunk without it is a file cut short.
+				if(size % 2 != 0 && size == remaining)
+				{
+					return "That WebP is missing a padding byte its format requires and was not uploaded.";
+				}
+				out.push_back({body.substr(pos, 4), body.substr(pos + 8, size)});
+				pos += 8 + static_cast<std::size_t>(size) + (size % 2);
+			}
+			return {};
+		}
+
+		bool is_picture_chunk(std::string_view fourcc)
+		{
+			return fourcc == "VP8 " || fourcc == "VP8L";
+		}
+
+		// The extended-format chunks, meaningless without a VP8X to declare
+		// them.
+		bool needs_vp8x(std::string_view fourcc)
+		{
+			return fourcc == "ALPH" || fourcc == "ANIM" || fourcc == "ANMF";
+		}
+
+		// Kept at the top level because dropping any of them changes the
+		// picture. Everything else — ICCP, EXIF, XMP, and every chunk type
+		// invented tomorrow — is dropped by default, the safe direction to be
+		// wrong in.
+		bool is_image_critical_webp_chunk(std::string_view fourcc)
+		{
+			return fourcc == "VP8X" || is_picture_chunk(fourcc) || needs_vp8x(fourcc);
+		}
+
+		// The 16-byte frame header, then the frame's own ALPH and picture
+		// chunks, with anything else nested there dropped like a top-level
+		// unknown. Empty `rebuilt` and a sentence when the frame is malformed.
+		std::string rebuild_frame(std::string_view payload, std::string& rebuilt)
+		{
+			constexpr std::size_t frame_header = 16;
+			if(payload.size() < frame_header)
+			{
+				return "That WebP has an animation frame too short to hold its own header and was not uploaded.";
+			}
+			std::vector<riff_chunk> inner;
+			if(auto error = split_chunks(payload.substr(frame_header), inner); !error.empty())
+			{
+				return error;
+			}
+			rebuilt.assign(payload.substr(0, frame_header));
+			bool saw_picture = false;
+			for(const auto& chunk: inner)
+			{
+				if(is_picture_chunk(chunk.fourcc) || chunk.fourcc == "ALPH")
+				{
+					saw_picture = saw_picture || is_picture_chunk(chunk.fourcc);
+					append_chunk(rebuilt, chunk.fourcc, chunk.payload);
+				}
+			}
+			if(!saw_picture)
+			{
+				return "That WebP has an animation frame with no picture in it and was not uploaded.";
+			}
+			return {};
+		}
+	} // namespace
+
+	strip_result strip_webp(std::string_view input)
+	{
+		if(sniff(input) != image_kind::webp)
+		{
+			return {{}, "That file is not a WebP."};
+		}
+
+		// The RIFF size counts everything after its own eight bytes. Equal, not
+		// "at least": a shorter claim leaves trailing bytes nothing accounts
+		// for, a longer one is a file cut short.
+		if(le32_at(input, 4) != input.size() - 8)
+		{
+			return {{}, "That WebP's declared size does not match the file and was not uploaded."};
+		}
+
+		std::vector<riff_chunk> chunks;
+		if(auto error = split_chunks(input.substr(12), chunks); !error.empty())
+		{
+			return {{}, std::move(error)};
+		}
+
+		const bool  extended = !chunks.empty() && chunks.front().fourcc == "VP8X";
+		std::string body;
+		bool        saw_picture = false;
+		for(std::size_t i = 0; i < chunks.size(); ++i)
+		{
+			const auto& [fourcc, payload] = chunks[i];
+			if(fourcc == "VP8X" && i != 0)
+			{
+				return {{}, "That WebP's VP8X header is not its first chunk, as the format requires, and was not "
+				            "uploaded."};
+			}
+			if(needs_vp8x(fourcc) && !extended)
+			{
+				return {{}, "That WebP has animation or transparency chunks without the VP8X header that declares "
+				            "them, and was not uploaded."};
+			}
+			if(!is_image_critical_webp_chunk(fourcc))
+			{
+				continue; // ICCP, EXIF, XMP, unknown: never copied anywhere.
+			}
+
+			if(fourcc == "VP8X")
+			{
+				if(payload.size() < 10)
+				{
+					return {{}, "That WebP's VP8X header is too short and was not uploaded."};
+				}
+				// ICC (bit 5), EXIF (bit 3) and XMP (bit 2) describe chunks that
+				// are not in the output, whether or not they were in the input.
+				constexpr unsigned char dropped_flags = 0x20 | 0x08 | 0x04;
+				std::string             rewritten{payload};
+				rewritten[0] = static_cast<char>(static_cast<unsigned char>(rewritten[0]) & ~dropped_flags);
+				append_chunk(body, fourcc, rewritten);
+			}
+			else if(fourcc == "ANMF")
+			{
+				std::string frame;
+				if(auto error = rebuild_frame(payload, frame); !error.empty())
+				{
+					return {{}, std::move(error)};
+				}
+				saw_picture = true;
+				append_chunk(body, fourcc, frame);
+			}
+			else
+			{
+				saw_picture = saw_picture || is_picture_chunk(fourcc);
+				append_chunk(body, fourcc, payload);
+			}
+		}
+
+		if(!saw_picture)
+		{
+			return {{}, "That file has no image data in it and was not uploaded."};
+		}
+
+		std::string out{"RIFF"};
+		append_le32(out, body.size() + 4);
+		out += "WEBP";
+		out += body;
+		return {out, {}};
+	}
+
 	strip_result strip_metadata(std::string_view input)
 	{
 		const auto kind = sniff(input);
@@ -373,7 +599,16 @@ namespace media
 			return {{}, "That file is not a JPEG or a PNG. The name it was given does not decide this — the "
 			            "contents do."};
 		}
-		return *kind == image_kind::png ? strip_png(input) : strip_jpeg(input);
+		switch(*kind)
+		{
+		case image_kind::png:
+			return strip_png(input);
+		case image_kind::webp:
+			return strip_webp(input);
+		case image_kind::jpeg:
+			break;
+		}
+		return strip_jpeg(input);
 	}
 
 } // namespace media

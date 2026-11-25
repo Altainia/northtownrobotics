@@ -3,6 +3,7 @@
 
 #include "png_fixtures.hpp"
 #include "tasks/attachment_guard.hpp"
+#include "webp_fixtures.hpp"
 
 namespace
 {
@@ -260,4 +261,26 @@ TEST_CASE("extension matching is case-insensitive", "[attachment]")
 	const auto refused = tasks::accept_attachment("part.exe", "exe bytes");
 	REQUIRE_FALSE(refused.has_value());
 	CHECK(refused.error() == tasks::attachment_error::disallowed_type);
+}
+
+TEST_CASE("a WebP attachment is not treated as an image", "[attachment]")
+{
+	// sniff() recognises WebP for the media library, but an image attachment
+	// is a JPEG or a PNG and nothing else. A WebP is judged by the rules for
+	// any other file: its name decides, and .webp is not on the allow-list.
+	const auto webp = webp_file({{"VP8X", std::string(10, '\0')},
+	                             {"VP8 ", "lossy picture data"},
+	                             {"EXIF", "GPSLatitude 41.8781"}});
+	REQUIRE(media::sniff(webp) == media::image_kind::webp);
+
+	const auto named_webp = tasks::accept_attachment("photo.webp", webp);
+	REQUIRE_FALSE(named_webp.has_value());
+	CHECK(named_webp.error() == tasks::attachment_error::disallowed_type);
+
+	// Under an allow-listed name it is an inert blob, byte for byte: never
+	// stripped, never given an image kind.
+	const auto named_txt = tasks::accept_attachment("notes.txt", webp);
+	REQUIRE(named_txt.has_value());
+	CHECK(named_txt->kind == "txt");
+	CHECK(named_txt->bytes == webp);
 }

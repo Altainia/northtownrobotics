@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace media
 {
@@ -11,19 +12,26 @@ namespace media
 	{
 		jpeg,
 		png,
+		webp,
 	};
 
 	// Type by magic bytes, NEVER by extension. A .png that is not a PNG is
 	// refused: an extension is attacker-chosen, and a browser told a file is an
 	// image when it is markup is the whole of stored XSS.
 	//
-	// Only JPEG and PNG are uploadable. SVG remains servable — the existing
+	// JPEG, PNG and WebP are uploadable. SVG remains servable — the existing
 	// store holds logos — but not uploadable through the browser, because
 	// stripping metadata from SVG means parsing untrusted XML, and an XML
 	// sanitiser against a script vector is a well-known way to be almost right.
 	// SVG that is already in the store is made inert by the CSP on every media
 	// response instead.
 	std::optional<image_kind> sniff(std::string_view bytes);
+
+	// How many leading bytes a caller reads from a file before handing them to
+	// sniff. Every first-bytes read uses this, never its own number: a rule
+	// that needs more than a caller read would see a short prefix and answer
+	// "not an image" for a file that is one.
+	inline constexpr std::size_t sniff_prefix_bytes = 4096;
 
 	// 8 MB. Above a full-resolution phone photograph, below the
 	// max-request-size in wt_config.template.xml — so this refusal, which can
@@ -54,6 +62,10 @@ namespace media
 		std::string bytes;
 		// Non-empty means refused. Names the rule, so a coach can act on it.
 		std::string error;
+		// Plain sentences about something removed that a person might notice.
+		// Always empty for JPEG, PNG and WebP, whose removals are metadata
+		// nobody sees.
+		std::vector<std::string> notes;
 	};
 
 	// Re-emit the image from its image-critical segments only, discarding all
@@ -74,6 +86,13 @@ namespace media
 	strip_result strip_jpeg(std::string_view input);
 
 	strip_result strip_png(std::string_view input);
+
+	// Walks the RIFF chunks and keeps VP8 , VP8L, VP8X, ALPH, ANIM and ANMF
+	// (each ANMF's own nested chunks filtered the same way). ICCP, EXIF, XMP
+	// and every unknown chunk are dropped — ICCP by the policy strip_png
+	// already applies to iCCP. VP8X's ICC, EXIF and XMP flags are cleared and
+	// the RIFF size recomputed. Picture data is copied, never re-encoded.
+	strip_result strip_webp(std::string_view input);
 
 	// Sniffs, then dispatches. The single entry point every caller outside this
 	// file uses: a caller that picked the stripper itself would be a caller
