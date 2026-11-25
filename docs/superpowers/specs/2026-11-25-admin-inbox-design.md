@@ -148,6 +148,16 @@ reordering every page's refresh.
     already shows it, so including it is acceptable. *My call:* subject and time only. The panel
     sits in the site header on every page, so it is kept to the minimum.
   - Below the rows sits a link, "Open the inbox".
+  - **Long subjects** (the partner's request) stay on one line and end in an ellipsis. Use CSS:
+    `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`, with `min-width: 0` on the
+    flex or grid child so it can actually shrink. The time stays visible beside it, never pushed
+    out.
+    - The full subject stays in the DOM, so a screen reader reads all of it.
+    - No `title` attribute, per CLAUDE.md's icon rule. The whole subject is one click away on the
+      message itself.
+    - The panel's width stays fixed, so a long subject never widens it.
+    - Tests: a unit or e2e case with a 300-character subject. The row's height equals a one-line
+      row's, its `scrollWidth` exceeds its `clientWidth`, and the panel's width is unchanged.
 - **The count.**
   - The bell's visible number is task unread plus contact new.
   - Its spoken name names both, e.g. "Notifications: 3 unread, 1 new contact message". When a half
