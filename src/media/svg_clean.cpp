@@ -202,12 +202,48 @@ namespace media
 			return i;
 		}
 
+		// CSS Syntax §3.3's preprocessing: CRLF, a lone CR and FF each become
+		// one LF. After it the tokeniser only ever meets "\n", so a backslash
+		// before a newline is one escape by construction — never an escaped
+		// "\r" followed by a "\n" that ends the string, which is how
+		// `'a\<CR><LF>'` once hid the url() after it. XML has already done this
+		// for literal line breaks; &#13; and &#12; arrive here untouched.
+		std::string normalised_newlines(std::string_view css)
+		{
+			std::string out;
+			out.reserve(css.size());
+			for(std::size_t i = 0; i < css.size(); ++i)
+			{
+				if(css[i] == '\r')
+				{
+					out.push_back('\n');
+					if(i + 1 < css.size() && css[i + 1] == '\n')
+					{
+						++i;
+					}
+				}
+				else
+				{
+					out.push_back(css[i] == '\f' ? '\n' : css[i]);
+				}
+			}
+			return out;
+		}
+
 		// Every comment becomes one space, so that `url/**/(` reads as
 		// `url (` — which reference_leaves_document treats as url( — and two
 		// tokens a comment separated stay separate. Strings are copied whole:
 		// a /* inside one is text.
-		std::string without_comments(std::string_view css)
+		//
+		// Newlines are normalised first (normalised_newlines). This is the
+		// entry point for every CSS text the cleaner reads — a style
+		// attribute, a <style> element, a presentation attribute's value — so
+		// nothing after it sees a CR or an FF, and the cleaned output carries
+		// the normalised text.
+		std::string without_comments(std::string_view raw)
 		{
+			const auto  normalised = normalised_newlines(raw);
+			const auto  css        = std::string_view{normalised};
 			std::string out;
 			out.reserve(css.size());
 			std::size_t i = 0;

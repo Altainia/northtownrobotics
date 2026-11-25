@@ -591,7 +591,9 @@ is what makes a served SVG inert, cleaned or not. What else to know:
   `@media a{` overflowed the stack and took the whole site down with one upload. Each level's
   block is rescanned once, so the bound also keeps the scan linear. A CSS string that an unescaped
   newline ends is ended there, as a browser ends it (the bad-string rule), so a `url()` after
-  the newline is seen and removed.
+  the newline is seen and removed. Newlines are normalised first, as CSS Syntax §3.3 does (CRLF,
+  a lone CR and FF all become LF), so a backslash before `&#13;&#10;` is one escaped newline and
+  the cleaned CSS carries LF only.
 - **Any DOCTYPE is refused, checked on the raw bytes before the parser runs**, so no entity
   declaration ever reaches libxml2. The text `<!DOCTYPE` inside a comment refuses the file too.
 - **libxml2 2.9's API only.** Ubuntu 24.04, the Docker runtime, ships 2.9; a development machine may

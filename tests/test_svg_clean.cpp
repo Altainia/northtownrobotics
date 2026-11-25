@@ -499,6 +499,40 @@ TEST_CASE("a string a newline ends does not hide the CSS after it", "[svg_clean]
 		CHECK_FALSE(contains(out, "evil.example"));
 	}
 
+	SECTION("a backslash before CRLF is one escaped newline, wherever the CRLF comes from")
+	{
+		// CSS Syntax §3.3 turns CRLF into one LF before tokenising, so
+		// `\<CR><LF>` is a single escape and the string goes on — a browser
+		// reads the url() below as text inside it, then the string ends at
+		// the next quote and the url() after THAT is a declaration.
+		for(const std::string& markup:
+		    {std::string{"<rect style=\"fill:red;x:'a\\&#13;&#10;';fill:url(http://evil.example/c);y:'\"/>"},
+		     std::string{"<style>rect{x:'a\\&#13;&#10;';fill:url(http://evil.example/d);y:'}</style>"},
+		     std::string{"<rect style=\"fill:url('#g\\&#13;&#10;');fill:url(http://evil.example/e);x:'\"/>"}})
+		{
+			INFO(markup);
+			const auto result = media::clean_svg(svg(markup));
+			CHECK_FALSE(contains(result.bytes, "evil.example"));
+			if(result.error.empty())
+			{
+				CHECK(media::clean_svg(result.bytes).bytes == result.bytes);
+			}
+		}
+	}
+
+	SECTION("a lone CR, and a CRLF, end a string like a newline")
+	{
+		// (No form feed: XML 1.0 has no way to carry one, &#12; included.)
+		for(const std::string& newline: {std::string{"&#13;"}, std::string{"&#13;&#10;"}})
+		{
+			INFO(newline);
+			const auto out =
+			  accepted(svg("<rect style=\"fill:red;x:'a" + newline + ";fill:url(http://evil.example/f);'\"/>")).bytes;
+			CHECK_FALSE(contains(out, "evil.example"));
+			CHECK(contains(out, "fill:red"));
+		}
+	}
+
 	SECTION("an escaped newline continues the string")
 	{
 		const auto out = accepted(svg("<style>.a::after{content:'a\\\nurl(http://x)'}.b{fill:red}</style>")).bytes;

@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg"><style>rect{x:'a\&#13;&#10;';fill:url(http://evil.example/d);y:'}</style><rect width="10" height="10"/></svg>
