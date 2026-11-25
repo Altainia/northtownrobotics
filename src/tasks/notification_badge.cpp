@@ -293,7 +293,8 @@ namespace tasks
 			                                notice.received_at.toString("yyyy-MM-dd HH:mm").toUTF8(),
 			                                "notification-contact-time");
 			when->setHtmlTagName("time");
-			when->setAttributeValue("datetime", notice.received_at.toString("yyyy-MM-ddTHH:mm:ss").toUTF8());
+			// received_at is UTC, so the machine-readable form says so.
+			when->setAttributeValue("datetime", notice.received_at.toString("yyyy-MM-ddTHH:mm:ss").toUTF8() + "Z");
 		}
 
 		auto* const open = group->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, "/admin/inbox"));

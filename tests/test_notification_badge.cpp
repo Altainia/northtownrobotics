@@ -705,7 +705,8 @@ TEST_CASE("the panel shows a Contact messages group first, up to five rows, then
 	CHECK(html.find("&lt;b&gt;Sponsorship") != std::string::npos);
 	// When it arrived, shown beside the subject (notices(6)'s newest: 09:06).
 	CHECK(html.find("2026-11-20 09:06") != std::string::npos);
-	CHECK(html.find("datetime=\"2026-11-20T09:06") != std::string::npos);
+	// UTC, as received_at is, and said so.
+	CHECK(html.find("datetime=\"2026-11-20T09:06:00Z\"") != std::string::npos);
 	// No title attribute: the full subject stays in the DOM instead.
 	CHECK(html.find(" title=") == std::string::npos);
 }
