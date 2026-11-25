@@ -1829,6 +1829,9 @@ test.describe('the editing cycle', () => {
       await chooseInPicker(page, 'fixture.svg');
       await expect(page.locator('#robot-hero-asset-key')).toHaveValue('fixture.svg');
       await expect(preview.locator('img')).toBeVisible();
+      // The picture's own alt text is all a screen reader gets: the caption is aria-hidden.
+      await expect(preview.locator('img')).toHaveAttribute('alt', /\S/);
+      await expect(preview.locator('img')).toHaveAttribute('alt', (await preview.locator('.key-preview-caption').textContent()) ?? '');
       await expect(preview.locator('img')).toHaveAttribute('src', /\/asset\//);
       await expect(preview).not.toContainText('No image has this key yet.');
     } finally {

@@ -153,7 +153,9 @@ namespace admin
 		auto* const preview = form_host->addNew<Wt::WContainerWidget>();
 		preview->setId(id_prefix + "-preview");
 		preview->setStyleClass("upload-preview");
+		preview->setAttributeValue("role", "status");
 		preview->setAttributeValue("aria-live", "polite");
+		preview->setAttributeValue("aria-atomic", "true");
 		auto* const fallback = ui::add_paragraph(form_host, "This file can't be previewed here; it's checked when you upload it.");
 		fallback->setId(id_prefix + "-preview-fallback");
 		// The hidden attribute, not setHidden(): Wt renders a hidden widget's

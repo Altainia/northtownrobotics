@@ -1904,6 +1904,8 @@ TEST_CASE("a listed key shows its thumbnail with its alt text", "[picker][key-pr
 	CHECK(html.find("worklist-thumb") != std::string::npos);
 	CHECK(html.find("img/robot.png") != std::string::npos);
 	CHECK(html.find("Tim lifting a cone") != std::string::npos);
+	// On the <img> itself: the caption is aria-hidden, so this is what a screen reader hears.
+	CHECK(html.find("alt=\"Tim lifting a cone\"") != std::string::npos);
 }
 
 TEST_CASE("an unknown key says No image has this key yet.", "[picker][key-preview]")

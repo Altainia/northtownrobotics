@@ -750,6 +750,22 @@ const states: PageState[] = [
     present: ['[id$="-preview"] img', '#upload-preview .upload-preview-name', '#upload-submit'],
   },
   {
+    // The same preview when the browser cannot decode the chosen file: the
+    // sentence replaces the picture.
+    name: 'upload form with a preview that fell back to its sentence',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.locator('#upload-file-group input[type="file"]').setInputFiles({
+        name: 'not-an-image.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from('plain text'),
+      });
+      await expect(page.locator('#upload-preview .upload-preview-fallback')).toBeVisible();
+    },
+    present: ['#upload-preview[role="status"] .upload-preview-fallback', '#upload-submit'],
+  },
+  {
     // The Choose tab's second group, "Files not in the image list yet"
     // (admin/image_picker.cpp): built only when an unlisted file sniffs as an
     // image, so a real PNG is planted for this scheme's run and removed again.

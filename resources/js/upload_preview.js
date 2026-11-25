@@ -13,7 +13,8 @@
 // the file, so no copy lives in this file.
 //
 // The object URL is revoked when the file changes and, by a MutationObserver
-// that runs only while a URL is held, when the preview leaves the document.
+// that runs only while a URL is held, when the preview leaves the document,
+// and when the <dialog> holding it closes (its content stays in the DOM).
 (function () {
   function bind(groupId, previewId) {
     var group = document.getElementById(groupId);
@@ -60,7 +61,7 @@
       var image = document.createElement('img');
       image.alt = '';
       image.addEventListener('error', function () {
-        if (image.parentNode === item) fallback(preview);
+        if (item.isConnected && item.parentNode === preview) fallback(preview);
       });
       image.src = url;
       var name = document.createElement('span');
@@ -69,6 +70,16 @@
       item.appendChild(image);
       item.appendChild(name);
       preview.appendChild(item);
+
+      // A closed popup keeps its content in the document until the next
+      // open, so the preview does not leave it: release on the dialog's close.
+      var dialog = preview.closest && preview.closest('dialog');
+      if (dialog) {
+        dialog.addEventListener('close', function onClose() {
+          dialog.removeEventListener('close', onClose);
+          release();
+        });
+      }
 
       observer = new MutationObserver(function () {
         if (!preview.isConnected) release();
