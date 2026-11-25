@@ -88,7 +88,10 @@ hidden behind a count that means nothing.
     `INSERT OR IGNORE` against the unique index, which is atomic on its own. No immediate
     transaction is needed, and `contact_db` keeps its plain connection.
   - `std::size_t new_count_for(long long user_id)`: unhandled, with no read mark of this user's.
-  - `std::vector<contact_submission_entry> new_for(long long user_id)`: the same set, newest first.
+  - `std::vector<contact_notice> newest_new_for(long long user_id, std::size_t limit)`: the
+    newest `limit` of the same set, newest first, as id, subject and `received_at` only (no
+    body), limited in SQL. The bell asks on every page, so it takes `new_count_for` for its
+    number and the newest five of these for its rows, never every new message whole.
   - `bool is_read_by(long long submission_id, long long user_id)`, for the list's "New" marker.
   - `unhandled_count()` keeps its name. The wording change is UI-only.
 - **Tier.** A read mark holds ids and a time, no person-identifying text. It sits in
