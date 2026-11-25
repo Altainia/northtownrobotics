@@ -140,7 +140,7 @@ TEST_CASE("the count span appears only when a count is given", "[icons]")
 	auto* const button = ui::add_icon_button(&c, ui::icon::bell, "Notifications, no unread notifications");
 	CHECK(render(c).find("notification-count") == std::string::npos);
 
-	ui::set_icon_button(button, ui::icon::bell, "Notifications, 3 unread", "3");
+	ui::set_icon_button(button, ui::icon::bell, "Notifications: 3 unread", "3");
 	const auto with_count = render(c);
 	INFO(with_count);
 	CHECK(with_count.find(R"(class="notification-count" aria-hidden="true">3<)") != std::string::npos);

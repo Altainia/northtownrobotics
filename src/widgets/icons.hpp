@@ -189,7 +189,7 @@ namespace ui
 	// (Re)builds an icon button's whole content: `label` is both its
 	// accessible name and its tooltip, and `count`, when non-empty, is shown
 	// as a badge. The count is aria-hidden — the label must already say it
-	// ("Notifications, 3 unread"), or a screen reader hears it twice.
+	// ("Notifications: 3 unread"), or a screen reader hears it twice.
 	//
 	// Call this again to change any of the three; it replaces, never appends.
 	inline void set_icon_button(Wt::WPushButton*   button,
