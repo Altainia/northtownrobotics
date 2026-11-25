@@ -627,6 +627,52 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 	CHECK(text_of(*screen, "dashboard-summary").find("unfinished") == std::string::npos);
 }
 
+// The same validation-only failure with nothing else to count: the one image
+// is referenced and on disk, and only its empty alt text is wrong. Zero rows
+// must not read as "Nothing needs attention right now." above the sentence
+// saying the image list has errors.
+TEST_CASE("an image list that only fails validation has its own glance row, never the empty sentence", "[glance]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/present.png");
+	{
+		std::ofstream out{fixture.media_root / "manifest.json", std::ios::binary};
+		out << R"({ "assets": [ { "key": "robot.hero", "file": "img/present.png", "alt": "" } ] })";
+	}
+
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Unnamed Robot";
+	robot.slug           = "unnamed-robot-2025";
+	robot.hero_asset_key = "robot.hero";
+	fixture.content.add_robot(robot);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	REQUIRE_FALSE(text_of(*screen, "dashboard-images-invalid").empty());
+	CHECK(text_of(*screen, "count-unresolved").empty());
+	CHECK(text_of(*screen, "count-unused").empty());
+	CHECK(text_of(*screen, "count-orphans").empty());
+
+	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-glance-empty") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "glance-images-unreadable") == nullptr);
+	const auto glance = section_html(*screen, "dashboard-glance");
+	CHECK(glance.find("What needs attention") != std::string::npos);
+	auto* const link = find_by_id<Wt::WAnchor>(*screen, "glance-images-invalid");
+	REQUIRE(link != nullptr);
+	CHECK(link->link().internalPath().toUTF8() == "/admin/media");
+	CHECK(link->text().toUTF8() == "The image list has errors");
+	CHECK(count_of(glance, "scope=\"row\"") == 1);
+	// One data cell in the whole table, the row's empty "How many": there
+	// is no count to give, and no count row beside it.
+	CHECK(count_of(glance, "<td") == 1);
+}
+
 TEST_CASE("the dashboard's export button writes fixtures under the app root")
 {
 	Wt::Test::WTestEnvironment env;

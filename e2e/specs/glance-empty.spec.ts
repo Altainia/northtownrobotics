@@ -219,3 +219,27 @@ test('At a glance with the image list unreadable has no accessibility violations
 
   await scanBothSchemes(page, 'At a glance, image list unreadable');
 });
+
+// The row an image list that PARSES but fails validation gets: the same
+// hand-built row header and empty count cell, under its own name. Here the
+// one entry has empty alt text, the accessibility gate's own refusal. Last,
+// after the unreadable test, since it rewrites the manifest again.
+test('At a glance with the image list failing validation has no accessibility violations', async ({ page }) => {
+  test.setTimeout(90_000);
+  writeFileSync(
+    joinPath(ROOT, 'media', 'manifest.json'),
+    JSON.stringify({ assets: [{ key: 'glance.no-alt', file: 'img/glance-no-alt.png', alt: '' }] }),
+  );
+  await signInAdmin(page);
+
+  await gotoSettled(page, '/admin');
+  const link = page.locator('#glance-images-invalid');
+  await expect(link).toBeVisible();
+  await expect(link).toHaveText('The image list has errors');
+  await expect(link).toHaveAttribute('href', /admin\/media$/);
+  await expect(page.locator('#dashboard-images-invalid')).toBeVisible();
+  await expect(page.locator('#glance-images-unreadable')).toHaveCount(0);
+  await expect(page.locator('#dashboard-glance-empty')).toHaveCount(0);
+
+  await scanBothSchemes(page, 'At a glance, image list failing validation');
+});

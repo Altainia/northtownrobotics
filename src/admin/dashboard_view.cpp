@@ -251,9 +251,11 @@ namespace admin
 			Wt::WContainerWidget* m_glance{nullptr};
 			// What rebuild_glance cannot read off the worklists: the
 			// NEEDS-INPUT total, which nothing on this screen changes, and
-			// whether the image list could be read at build time.
+			// whether the image list could be read, or read but failed
+			// validation, at build time.
 			int  m_markers{0};
 			bool m_images_unreadable{false};
+			bool m_images_invalid{false};
 			// Whether the glance showed anything before its last rebuild,
 			// and whether that rebuild emptied it with nothing said yet.
 			bool m_glance_had_rows{false};
@@ -407,6 +409,7 @@ namespace admin
 			m_glance            = glance->addNew<Wt::WContainerWidget>();
 			m_markers           = markers;
 			m_images_unreadable = images.unreadable;
+			m_images_invalid    = images.invalid;
 			m_glance_had_rows   = false;
 			m_glance_emptied    = false;
 
@@ -1162,8 +1165,12 @@ namespace admin
 			// An unreadable image list is itself a to-do. Its three counts
 			// cannot be worked out, so without this row a broken manifest.json
 			// would read as "nothing needs attention" — the one thing the
-			// glance must never claim while something is wrong.
-			const bool has_rows = m_images_unreadable || !counts.empty();
+			// glance must never claim while something is wrong. An image
+			// list that parses but fails validation is the same: its counts
+			// are real, but no change to it can be saved until it is fixed,
+			// and zero of everything above "The image list has errors"
+			// would read as a contradiction.
+			const bool has_rows = m_images_unreadable || m_images_invalid || !counts.empty();
 			// Kept across rebuilds until announced: one change can rebuild
 			// twice (resolve_row after sync_after_adoption), and the second,
 			// from empty to empty, must not forget that the first emptied it.
@@ -1186,19 +1193,26 @@ namespace admin
 			}
 
 			auto* const rows = add_table(m_glance, "What needs attention", {"What", "How many"});
-			if(m_images_unreadable)
-			{
-				// A row header holding the link, so the row is named by it;
-				// the count cell is left empty because there is no count.
+			// A row header holding the link, so the row is named by it; the
+			// count cell is left empty because there is no count.
+			const auto add_flag_row = [rows](const char* id, const char* label) {
 				auto* const row    = add_row(rows);
 				auto* const header = row->addNew<Wt::WContainerWidget>();
 				header->setHtmlTagName("th");
 				header->setAttributeValue("scope", "row");
 				auto* const link = header->addNew<Wt::WAnchor>(
 				  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media"});
-				link->setId("glance-images-unreadable");
-				set_plain_text(link, "The image list can't be read");
+				link->setId(id);
+				set_plain_text(link, label);
 				ui::add_data_cell(row);
+			};
+			if(m_images_unreadable)
+			{
+				add_flag_row("glance-images-unreadable", "The image list can't be read");
+			}
+			else if(m_images_invalid)
+			{
+				add_flag_row("glance-images-invalid", "The image list has errors");
 			}
 			for(const auto& count: counts)
 			{
