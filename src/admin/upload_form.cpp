@@ -9,7 +9,9 @@
 
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
+#include "build_version.hpp"
 #include "text.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace admin
 {
@@ -61,6 +63,9 @@ namespace admin
 		auto* const file_group = form_host->addNew<Wt::WContainerWidget>();
 		file_group->setHtmlTagName("label");
 		file_group->setStyleClass("field");
+		// Named at once: the scripts below capture its id (jsRef) when they are
+		// queued, so a later setId() would leave them pointing at the old one.
+		file_group->setId(id_prefix + "-file-group");
 		// A block of its own with room beneath, so the caption is not flush
 		// against the control (".field label" in _forms.scss never matched
 		// this label, which IS the .field element).
@@ -136,6 +141,30 @@ namespace admin
 		  "var obs=new MutationObserver(function(){if(patch())obs.disconnect();});"
 		  "obs.observe(container,{childList:true,subtree:true});"
 		  "})();");
+
+		// The preview of the chosen file (resources/js/upload_preview.js): an
+		// empty polite live region the script fills, and the sentence it shows
+		// when the browser cannot decode the file, rendered here so no copy
+		// lives in the script. The script is bound to file_group, the stable
+		// wrapper, because WFileUpload's Ajax upgrade replaces the <input>.
+		// Built only here, where JavaScript runs (see the header), so there is
+		// no no-script state to describe. Outside the <label> so the preview's
+		// file name does not become part of the control's accessible name.
+		auto* const preview = form_host->addNew<Wt::WContainerWidget>();
+		preview->setId(id_prefix + "-preview");
+		preview->setStyleClass("upload-preview");
+		preview->setAttributeValue("aria-live", "polite");
+		auto* const fallback = ui::add_paragraph(form_host, "This file can't be previewed here; it's checked when you upload it.");
+		fallback->setId(id_prefix + "-preview-fallback");
+		// The hidden attribute, not setHidden(): Wt renders a hidden widget's
+		// content lazily ("..." until it is shown), and the script reads this
+		// text while it stays hidden.
+		fallback->setAttributeValue("hidden", "hidden");
+		if(auto* const app = Wt::WApplication::instance())
+		{
+			app->require("/js/upload_preview.js?v=" BUILD_VERSION);
+		}
+		file_group->doJavaScript("ntrUploadPreview.bind('" + file_group->id() + "','" + preview->id() + "');");
 
 		auto* const submit = form_host->addNew<Wt::WPushButton>("Upload");
 		submit->setId(id_prefix + "-submit");

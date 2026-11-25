@@ -117,6 +117,35 @@ label.field form > span:has(> iframe) {
   position: absolute;
 }
 
+// The chosen file's preview (resources/js/upload_preview.js): the picture,
+// capped in width and keeping its shape, with the file name beside it.
+.upload-preview:not(:empty) {
+  margin-bottom: v.$space-md;
+}
+
+.upload-preview-item {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+.upload-preview img {
+  display: block;
+  max-width: min(16rem, 100%);
+  height: auto;
+  max-height: 16rem;
+}
+
+.upload-preview-name {
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.upload-preview-fallback {
+  margin: 0;
+}
+
 // Errors are never signalled by color alone: the border thickens, the message
 // is text, and aria-invalid is set.
 .field .has-error {

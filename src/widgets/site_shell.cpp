@@ -98,6 +98,12 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// ui::modal_dialog's browser half. modal_dialog requires it too; loaded
 	// here as well so it is in place before the first popup opens.
 	app->require("/js/dialog.js?v=" BUILD_VERSION);
+	// The upload form's file preview. upload_form requires it too, but a
+	// script first required inside a response holds that whole response back
+	// until it has loaded, and a later response (a search typed at once) can
+	// then be applied first and overwritten by the late one. Loading it with
+	// the page keeps every response synchronous.
+	app->require("/js/upload_preview.js?v=" BUILD_VERSION);
 }
 
 void site_shell::show_member_area(bool shown)

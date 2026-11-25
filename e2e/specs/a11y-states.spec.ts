@@ -698,6 +698,25 @@ const states: PageState[] = [
     ],
   },
   {
+    // A file chosen in an upload form (admin/upload_form.cpp): the preview
+    // the browser draws from the local file, which only a choice makes.
+    name: 'upload form with a preview',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media');
+      await page.locator('#upload-file-group input[type="file"]').setInputFiles({
+        name: 'preview.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+          'base64',
+        ),
+      });
+      await expect(page.locator('#upload-preview img')).toBeVisible();
+    },
+    present: ['[id$="-preview"] img', '#upload-preview .upload-preview-name', '#upload-submit'],
+  },
+  {
     // The Choose tab's second group, "Files not in the image list yet"
     // (admin/image_picker.cpp): built only when an unlisted file sniffs as an
     // image, so a real PNG is planted for this scheme's run and removed again.

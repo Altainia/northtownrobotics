@@ -1460,6 +1460,65 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test('upload preview: a chosen file is drawn before anything is uploaded, and replaced by the next', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/media');
+      const input = page.locator('#upload-file-group input[type="file"]');
+      const preview = page.locator('#upload-preview');
+      await expect(preview).toBeEmpty();
+      await expect(preview).toHaveAttribute('aria-live', 'polite');
+
+      await input.setInputFiles({ name: 'first-choice.png', mimeType: 'image/png', buffer: UPLOAD_FIXTURE_PNG });
+      await expect(preview.locator('img')).toBeVisible();
+      await expect(preview.locator('img')).toHaveAttribute('alt', '');
+      await expect(preview).toContainText('first-choice.png');
+      const first = await preview.locator('img').getAttribute('src');
+
+      await input.setInputFiles({ name: 'second-choice.png', mimeType: 'image/png', buffer: UPLOAD_FIXTURE_PNG });
+      await expect(preview).toContainText('second-choice.png');
+      await expect(preview.locator('img')).toHaveCount(1);
+      expect(await preview.locator('img').getAttribute('src')).not.toBe(first);
+
+      // Bytes the browser cannot decode: the sentence, and no picture.
+      await input.setInputFiles({ name: 'not-an-image.png', mimeType: 'image/png', buffer: Buffer.from('plain text') });
+      await expect(preview).toContainText("This file can't be previewed here; it's checked when you upload it.");
+      await expect(preview.locator('img')).toHaveCount(0);
+
+      // Clearing the choice empties it again.
+      await input.setInputFiles({ name: 'again.png', mimeType: 'image/png', buffer: UPLOAD_FIXTURE_PNG });
+      await expect(preview.locator('img')).toBeVisible();
+      await input.setInputFiles([]);
+      await expect(preview).toBeEmpty();
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test('upload preview: the picker\'s Add tab shows the chosen file too', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/robots');
+      const href = await page.locator('main a[href*="/admin/robots/"]').first().getAttribute('href');
+      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      await clickSettled(page, '#robot-hero-asset-key-choose');
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, '#picker-tab-add');
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name: 'picked.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await expect(page.locator('#picker-upload-preview img')).toBeVisible();
+      await expect(page.locator('#picker-upload-preview')).toContainText('picked.png');
+    } finally {
+      await coach.close();
+    }
+  });
+
   test('removing an unused image makes its /asset/ address 404', async ({ browser }) => {
     const key = 'e2e-review-remove';
     const { context: coach, page } = await coachBrowser(browser);

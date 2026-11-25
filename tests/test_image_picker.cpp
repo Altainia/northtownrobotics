@@ -22,6 +22,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/robot_editor.hpp"
+#include "admin/upload_form.hpp"
 #include "admin_test_fixture.hpp"
 #include "paths.hpp"
 #include "png_fixtures.hpp"
@@ -1803,4 +1804,32 @@ TEST_CASE("the album's finish step says what an uploaded or adopted SVG lost, be
 	REQUIRE(shown(root, "album-step-lead"));
 	// In the step itself, so a Close from here has already shown it.
 	CHECK(text_of(root, "album-step-removed") == "Removed from the SVG: an embedded picture.");
+}
+
+TEST_CASE("the upload form renders an empty preview region and binds the script", "[upload_preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	Wt::WContainerWidget root;
+	admin::add_upload_form(&root, "up", [](const admin::upload_form&) {}, [](const std::string&) {});
+
+	std::stringstream html;
+	Wt::WStringStream js;
+	root.htmlText(html, js);
+	const auto markup = html.str();
+
+	// The live region exists and is empty: the script fills it.
+	const auto region = markup.find("id=\"up-preview\"");
+	REQUIRE(region != std::string::npos);
+	const auto region_end = markup.find("</div>", region);
+	REQUIRE(region_end != std::string::npos);
+	CHECK(markup.substr(region, region_end - region).find("aria-live=\"polite\"") != std::string::npos);
+	CHECK(markup.substr(markup.find('>', region) + 1, region_end - markup.find('>', region) - 1).empty());
+	// The sentence the script shows is server-rendered, hidden.
+	CHECK((markup.find("This file can&apos;t be previewed here; it&apos;s checked when you upload it.") !=
+	         std::string::npos ||
+	       markup.find("This file can't be previewed here; it's checked when you upload it.") != std::string::npos));
+	// Bound to the stable wrapper, not the input.
+	CHECK(js.str().find("ntrUploadPreview.bind('up-file-group','up-preview')") != std::string::npos);
 }
