@@ -27,6 +27,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   who uploaded it
 - `docs/superpowers/specs/2026-08-26-task-blocking-design.md` — sub-project 8, task blocking, and
   why blocked-ness is derived rather than stored
+- `docs/superpowers/specs/2026-11-24-media-worklists-design.md` — sub-project 9, the dashboard's
+  image worklists, the review popups and the image picker, and why deleting and adopting are not
+  in the admin history while re-pointing content is
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -46,6 +49,11 @@ Sub-project 7 (task attachment review) is complete and merged: `src/admin/attach
 the `/admin/media/tasks` screen, and `task_db::all_attachments` / `remove_attachment` under it.
 Sub-project 8 (task blocking) is complete and merged: the `task_blocker` join table, the
 board's "Blocked by N" badge and border, and the task editor's "Blocked by" fieldset.
+Sub-project 9 (media worklists and the image picker) is complete: uploads staged in
+`media/pending/`, the dashboard's missing / unlisted / unused image lists with their review
+popups (`src/admin/media_review.cpp`), the admin-only `/unlisted/` preview, the image picker
+beside every image-key field (`src/admin/image_picker.cpp`), and "use an existing image instead"
+for a missing key (`admin::repoint_references`, `src/admin/media_repoint.cpp`).
 
 ## Project-specific hazards
 
@@ -143,9 +151,11 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Eight headers (and one stylesheet partial, last) hold rules that used to exist in two to twelve places each. Every one of them
-was consolidated *because a copy had already drifted*, so adding another copy of any of
-these is the specific mistake they exist to prevent.
+Twelve headers (and one stylesheet partial, last) hold rules that used to exist, or would
+otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
+had already drifted*; the four after them were written once, for sub-project 9, so the second
+copy never gets written. Adding another copy of any of these is the specific mistake they exist
+to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -231,6 +241,37 @@ repeated that warning verbatim. `db::begin_immediate(conn, session)` returns
 which each caller turns into its own refusal. Nine sites wrote the guard out by hand, and
 omitting it does not fail: it leaves a read-compare-write running deferred, which is the
 lost-update window `immediate_sqlite3` exists to close.
+
+**`src/widgets/modal_dialog.hpp` and `resources/js/dialog.js` — every popup.** `ui::modal_dialog`
+is a native `<dialog>`, opened modally, labelled by its own heading, with a visible Close as well
+as Escape; below 48rem it fills the viewport (`_dialog.scss`). **The server and the browser keep
+one open/closed state between them**: a close the browser does itself arrives as a `JSignal`
+carrying the open's sequence number, so a stale report for an earlier open is ignored, and
+`closed()` / `on_next_close()` fire exactly once per open however it closed. Focus returns to the
+opener unless `return_focus_to()` names another target — which a handler must, when the row the
+opener sat in is being removed. A hand-rolled overlay gets none of that, and the focus rule is
+the part that drifts. One dialog per screen, cleared and refilled per use.
+
+**`src/widgets/scripted_slot.hpp` — a control that only works with JavaScript.** `ui::scripted_slot`
+holds the control for a visitor whose browser runs scripts and a sentence saying what to do
+instead for one whose browser does not — never both, and never a button that cannot work.
+Progressive bootstrap makes even a scripted visitor's first response plain HTML, so the control
+is built on the Ajax upgrade; checking `environment().ajax()` once at construction instead
+builds the sentence for everyone. Give the sentence `.script-needed` so `html[data-scripted]`
+hides it.
+
+**`media::resolve_within` (`src/media/media_store.hpp`) — containment for a file no entry names.**
+The canonical file a relative path names, only when it lies strictly inside `media/<subdir>`
+after every symlink and `..` is resolved. `/unlisted/`, and the dashboard's delete and adopt, use
+it; a delete removes a symlink itself, never what it points at. `media_resource` and
+`attachment_resource` still carry their own older copies — the next thing that serves, rewrites
+or deletes an unnamed file uses this, not a fourth copy. (A file an entry names needs only
+`store_file`'s lexical rule, because `validate_manifest` already holds.)
+
+**`src/admin/upload_form.hpp` — the image upload form.** `/admin/media`'s "Add an image" and the
+picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG/PNG, 8 MB, alt text
+required, camera details stripped) through `add_upload_rules` / `add_upload_form` /
+`submit_upload`. Two upload forms are two places for those rules to drift apart in.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

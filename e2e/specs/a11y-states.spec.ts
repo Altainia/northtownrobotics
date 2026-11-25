@@ -661,6 +661,35 @@ const states: PageState[] = [
     ],
   },
   {
+    // The same row's Choose tab, an image picked and Use pressed: the
+    // summary a re-point is confirmed from (dashboard_view.cpp), drawn in
+    // place of the tabs. Never confirmed here, so the row stays.
+    name: '/admin with the re-point summary for a missing key',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
+      await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
+      const dialog = page.locator('dialog#review-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, '#picker-tab-choose');
+      await page.locator('#picker-search').fill('fixture.svg');
+      await waitForDomQuiet(page);
+      await clickSettled(page, dialog.locator('.picker-tile', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      await expect(page.locator('#repoint-confirm')).toBeVisible();
+      await waitForDomQuiet(page);
+    },
+    present: [
+      'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]',
+      '#repoint-confirmation[role="group"][aria-labelledby="repoint-question"]',
+      '#repoint-question',
+      '#repoint-uses li',
+      '#repoint-confirm',
+      '#repoint-back',
+    ],
+  },
+  {
     // A search that matches nothing: the grid empties and a sentence in a
     // polite live region says so.
     name: 'the image picker with a search that matches nothing',

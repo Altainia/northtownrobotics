@@ -45,12 +45,33 @@ namespace admin
 		add
 	};
 
+	// A step between Use <key> on the Choose tab and chosen(key), for a
+	// caller whose choice changes more than a form field and so has to be
+	// confirmed first (the dashboard's missing keys). The tabs and panels
+	// give way to `host`, which the caller fills, inside the same popup.
+	struct picker_review
+	{
+		// Empty, shown in place of the tabs. Its DOM id is "picker-review".
+		Wt::WContainerWidget* host{nullptr};
+		// Back to the Choose tab as it was left, the tile still picked, and
+		// focus on its Use button.
+		std::function<void()> back;
+		// Closes the popup; chosen(key) fires inside that close.
+		std::function<void()> confirm;
+		// A refusal, said in the popup's own status region.
+		std::function<void(const std::string& message)> report;
+	};
+
 	struct picker_options
 	{
 		std::string title;       // "Hero image for Unnamed Robot (2025)"
 		std::string prefill_key; // Add tab's key field
 		picker_tab  initial_tab{picker_tab::choose};
 		bool        show_choose_tab{true};
+		// When set, Use <key> opens this step instead of choosing straight
+		// away. An upload on the Add tab is not reviewed: it adds an image
+		// under the key typed, and changes no content.
+		std::function<void(const picker_review& step, const std::string& key)> review{};
 	};
 
 	// Opens the picker in `dialog`. `chosen(key)` fires on Use <key> or after
@@ -111,6 +132,8 @@ namespace admin
 		void filter();
 		void pick(std::size_t index);
 		void use();
+		void open_review(const std::string& key);
+		void close_review();
 		// Closes, and has chosen(key) fire inside that close.
 		void finish(const std::string& key);
 
@@ -123,6 +146,12 @@ namespace admin
 		std::function<void(const std::string& key)> m_chosen;
 		status_region                               m_status;
 
+		// The caller's review step (picker_options::review), if any, and
+		// where it is drawn.
+		std::function<void(const picker_review&, const std::string&)> m_review_step;
+		Wt::WContainerWidget* m_review{nullptr};
+
+		Wt::WContainerWidget* m_tab_list{nullptr};
 		Wt::WPushButton*      m_choose_tab{nullptr};
 		Wt::WPushButton*      m_add_tab{nullptr};
 		Wt::WContainerWidget* m_choose_panel{nullptr};

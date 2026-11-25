@@ -3159,6 +3159,47 @@ so, and leaves the list when the popup closes. What these do **not** do:
   upload fail with "Could not write the image file", which is the honest outcome.
 - **Without JavaScript** each Review button is a sentence naming the file or key and saying what
   to do on the server or on `/admin/media` instead.
+- **One row at a time: there is no bulk delete.** A directory of fifty stray files is fifty
+  reviews. Deliberate — each delete is permanent and each file might be a photograph of a student,
+  so each one is looked at — but slow for a large clean-up, which is still a job for the server.
+- **No undo, for any of them.** A removed image is in the manifest backups (its entry, not its
+  file); a deleted unlisted file is gone.
+- **A file already in `img/` is public until it is deleted.** The worklist makes such a file
+  visible; it does not make it private. `media_resource` serves anything under `img/` without
+  consulting the manifest, so a file that was in `img/` before this project shipped (or was put
+  there by hand since) has been reachable by anyone who knows or guesses its address all along,
+  and stays so until someone presses Delete. Staging uploads in `pending/` stops new ones; it
+  does nothing for what is already there.
+
+### Using an existing image for a missing key
+
+A missing row's **Add image** opens the picker on its Add tab with the key filled in, and its
+**Choose** tab re-points every reference to the missing key at an existing image
+(`admin::repoint_references`, `src/admin/media_repoint.cpp`). Using a tile shows a summary in the
+same popup — how many places, and which — before anything changes; **Use <key> for all of these**
+then changes them, and the dashboard says what changed, what was skipped and what was not
+editable. The row leaves the list only when nothing still refers to the key.
+
+- **Per reference, not all-or-nothing.** There is no version column on content, so each
+  reference is re-read when confirmed and changed only if it **still** names the missing key
+  (inside one `content_db::transaction_scope`, so a write committed by another connection between
+  the read and the write fails rather than being overwritten). One that someone changed meanwhile
+  is skipped and listed as skipped. A reference that began using the key **after** the summary
+  was drawn is not touched — it is not one of "these" — and keeps the row in the list. A database
+  failure part way through stops there and says so; what had already changed stays changed and is
+  listed.
+- **Recorded as a hand edit would be.** A page (one revision per page, however many of its
+  sections changed), robot or sponsor gets one revision, with the summary its editor writes for
+  the same change — "Changed section content", "Changed hero image", "Changed logo" — and the
+  snapshot from before, so a revert on `/admin/history` puts the old key back, one entity at a
+  time. There is no single undo for the whole re-point.
+- **Alumni photos** are one `manifest_writer` save, with no revision (tier 2 has none; the
+  backups are the record). An alumni reference carries no id, so every alumni entry still naming
+  the missing key is changed, matched to the summary's lines by count.
+- **Gallery entries are not re-pointed.** The summary counts them and says they are changed on
+  `/admin/media`; until they are, the key stays missing and its row stays.
+- **Uploading from the Add tab is not reviewed**: it adds an image under the key typed and
+  changes no content, so there is nothing to confirm.
 
 ## Note for the `altinf` project
 

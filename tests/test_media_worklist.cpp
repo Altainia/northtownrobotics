@@ -8,10 +8,13 @@
 #include <string>
 #include <vector>
 
+#include "admin/entity_snapshot.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin_test_fixture.hpp"
 #include "content/content_db.hpp"
 #include "media/manifest_document.hpp"
 #include "media/media_store.hpp"
+#include "text.hpp"
 
 // The dashboard's three image worklists, as pure computations. The dashboard's
 // own rendering of them is pinned in test_admin_shell.cpp.
@@ -389,4 +392,254 @@ TEST_CASE("a symlinked img directory still lists paths under img/", "[worklist]"
 		paths.push_back(file.relative_path);
 	}
 	CHECK(paths == std::vector<std::string>{"img/stray.png"});
+}
+
+// ── Re-pointing a missing key at an existing image ──────────────────────────
+
+namespace
+{
+	// The fixture's image list: one image to choose, and whatever tier-2
+	// references the test adds to `doc` first.
+	void seed_with_chosen(editor_fixture& fixture, media::manifest_document doc = {})
+	{
+		fixture.write_media_file("img/chosen.png");
+		doc.assets.push_back(asset("chosen.key", "img/chosen.png"));
+		REQUIRE(fixture.seed_manifest(doc).ok);
+	}
+
+	long long add_robot_using(editor_fixture& fixture, const std::string& name, const std::string& key)
+	{
+		robot_entry robot;
+		robot.year           = 2025;
+		robot.name           = name;
+		robot.slug           = text::slugify(name);
+		robot.hero_asset_key = key;
+		return fixture.content.add_robot(robot);
+	}
+
+	long long add_section_using(editor_fixture& fixture, long long page_id, int ordinal, const std::string& key)
+	{
+		section_entry section;
+		section.page_id   = page_id;
+		section.ordinal   = ordinal;
+		section.type      = "hero";
+		section.asset_key = key;
+		return fixture.content.add_section(section);
+	}
+
+	// The dashboard's row for `key`, worked out the way the dashboard does.
+	admin::missing_image missing_row(editor_fixture& fixture, const std::string& key)
+	{
+		const auto doc     = fixture.manifest.load().document;
+		const auto missing = admin::find_missing_images(admin::collect_image_references(fixture.content, doc), doc);
+		const auto row = std::ranges::find_if(missing, [&key](const admin::missing_image& m) { return m.key == key; });
+		REQUIRE(row != missing.end());
+		return *row;
+	}
+
+	std::string section_key(editor_fixture& fixture, long long page_id, long long section_id)
+	{
+		for(const auto& section: fixture.content.load_sections(page_id))
+		{
+			if(section.id == section_id)
+			{
+				return section.asset_key;
+			}
+		}
+		return "(no such section)";
+	}
+} // namespace
+
+TEST_CASE("re-pointing changes every editable reference and records one revision each", "[worklist]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+
+	media::manifest_document doc;
+	alumni_entry             person;
+	person.name      = "Fixture Graduate";
+	person.asset_key = "gone.key";
+	doc.alumni.push_back(person);
+	seed_with_chosen(fixture, doc);
+
+	const auto page_id    = fixture.add_page("frc", true);
+	const auto section_id = add_section_using(fixture, page_id, 1, "gone.key");
+	// The same page, a section using something else: untouched.
+	const auto other_section = add_section_using(fixture, page_id, 2, "other.key");
+	const auto robot_id      = add_robot_using(fixture, "Unnamed Robot", "gone.key");
+	const auto bystander     = add_robot_using(fixture, "Other Robot", "other.key");
+
+	sponsor_entry sponsor;
+	sponsor.name           = "Alpha Inc";
+	sponsor.tier           = "Business";
+	sponsor.logo_asset_key = "gone.key";
+	const auto sponsor_id  = fixture.content.add_sponsor(sponsor);
+
+	const auto row = missing_row(fixture, "gone.key");
+	REQUIRE(row.uses.size() == 4);
+
+	const auto ctx     = fixture.context();
+	const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+
+	CHECK(outcome.error.empty());
+	CHECK(outcome.changed.size() == 4);
+	CHECK(outcome.skipped.empty());
+	CHECK(outcome.not_editable.empty());
+
+	CHECK(fixture.content.find_robot_by_id(robot_id)->hero_asset_key == "chosen.key");
+	CHECK(fixture.content.find_robot_by_id(bystander)->hero_asset_key == "other.key");
+	CHECK(fixture.content.find_sponsor_by_id(sponsor_id)->logo_asset_key == "chosen.key");
+	CHECK(section_key(fixture, page_id, section_id) == "chosen.key");
+	CHECK(section_key(fixture, page_id, other_section) == "other.key");
+	const auto after = fixture.manifest.load();
+	REQUIRE(after.document.alumni.size() == 1);
+	CHECK(after.document.alumni[0].asset_key == "chosen.key");
+	CHECK(after.document.alumni[0].name == "Fixture Graduate");
+
+	// One revision each, with what the editor's own Save would have written
+	// for the same change — field names, never the keys — and the state
+	// before, so a revert puts the old key back.
+	const auto robot_history = fixture.revisions.history_for(admin::entity_kind::robot, robot_id);
+	REQUIRE(robot_history.size() == 1);
+	CHECK(robot_history[0].summary == "Changed hero image");
+	CHECK(robot_history[0].actor_id == actor);
+	CHECK(admin::robot_from_json(robot_history[0].snapshot_json)->hero_asset_key == "gone.key");
+
+	const auto sponsor_history = fixture.revisions.history_for(admin::entity_kind::sponsor, sponsor_id);
+	REQUIRE(sponsor_history.size() == 1);
+	CHECK(sponsor_history[0].summary == "Changed logo");
+	CHECK(admin::sponsor_from_json(sponsor_history[0].snapshot_json)->logo_asset_key == "gone.key");
+
+	const auto page_history = fixture.revisions.history_for(admin::entity_kind::page, page_id);
+	REQUIRE(page_history.size() == 1);
+	CHECK(page_history[0].summary == "Changed section content");
+	const auto snapshot = admin::page_from_json(page_history[0].snapshot_json);
+	REQUIRE(snapshot.has_value());
+	REQUIRE(snapshot->sections.size() == 2);
+	CHECK(snapshot->sections[0].asset_key == "gone.key");
+
+	CHECK(fixture.revisions.history_for(admin::entity_kind::robot, bystander).empty());
+
+	// And the dashboard has nothing left to say about it.
+	const auto fresh = fixture.manifest.load().document;
+	CHECK_FALSE(has_key(admin::find_missing_images(admin::collect_image_references(fixture.content, fresh), fresh),
+	                    "gone.key"));
+}
+
+TEST_CASE("a reference changed meanwhile is skipped, not overwritten", "[worklist]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+	seed_with_chosen(fixture);
+
+	const auto first   = add_robot_using(fixture, "First Robot", "gone.key");
+	const auto second  = add_robot_using(fixture, "Second Robot", "gone.key");
+	const auto page_id = fixture.add_page("frc", true);
+	const auto section = add_section_using(fixture, page_id, 1, "gone.key");
+
+	// The summary is drawn from this...
+	const auto row = missing_row(fixture, "gone.key");
+	REQUIRE(row.uses.size() == 3);
+
+	// ...and then someone else edits two of them by hand before Confirm.
+	auto edited           = *fixture.content.find_robot_by_id(second);
+	edited.hero_asset_key = "someone.else";
+	REQUIRE(fixture.content.update_robot(edited));
+	for(auto entry: fixture.content.load_sections(page_id))
+	{
+		entry.asset_key = "their.choice";
+		REQUIRE(fixture.content.update_section(entry));
+	}
+
+	const auto ctx     = fixture.context();
+	const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+
+	CHECK(outcome.error.empty());
+	REQUIRE(outcome.changed.size() == 1);
+	CHECK(outcome.changed[0].owner_id == first);
+	REQUIRE(outcome.skipped.size() == 2);
+	CHECK(std::ranges::any_of(outcome.skipped, [&](const admin::image_reference& r) { return r.owner_id == second; }));
+	CHECK(std::ranges::any_of(outcome.skipped, [&](const admin::image_reference& r) { return r.owner_id == section; }));
+
+	CHECK(fixture.content.find_robot_by_id(first)->hero_asset_key == "chosen.key");
+	CHECK(fixture.content.find_robot_by_id(second)->hero_asset_key == "someone.else");
+	CHECK(section_key(fixture, page_id, section) == "their.choice");
+	// Nothing changed on them, so nothing is recorded for them.
+	CHECK(fixture.revisions.history_for(admin::entity_kind::robot, second).empty());
+	CHECK(fixture.revisions.history_for(admin::entity_kind::page, page_id).empty());
+	CHECK(fixture.revisions.history_for(admin::entity_kind::robot, first).size() == 1);
+}
+
+TEST_CASE("gallery entries are reported, not changed", "[worklist]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+
+	media::manifest_document doc;
+	media_item_entry         item;
+	item.year      = 2024;
+	item.album     = "2024";
+	item.asset_key = "gone.key";
+	doc.media_items.push_back(item);
+	seed_with_chosen(fixture, doc);
+	const auto robot_id = add_robot_using(fixture, "Unnamed Robot", "gone.key");
+
+	const auto row     = missing_row(fixture, "gone.key");
+	const auto ctx     = fixture.context();
+	const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+
+	CHECK(outcome.error.empty());
+	REQUIRE(outcome.changed.size() == 1);
+	CHECK(outcome.changed[0].owner_id == robot_id);
+	REQUIRE(outcome.not_editable.size() == 1);
+	CHECK(outcome.not_editable[0].kind == admin::reference_kind::gallery_entry);
+	CHECK(outcome.skipped.empty());
+
+	const auto after = fixture.manifest.load().document;
+	REQUIRE(after.media_items.size() == 1);
+	CHECK(after.media_items[0].asset_key == "gone.key");
+	// So the key is still missing, used by the gallery entry alone.
+	const auto still = admin::find_missing_images(admin::collect_image_references(fixture.content, after), after);
+	REQUIRE(has_key(still, "gone.key"));
+	CHECK(still[0].uses.size() == 1);
+}
+
+TEST_CASE("re-pointing to the missing key itself or to a key not in the image list is refused", "[worklist]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+
+	media::manifest_document doc;
+	alumni_entry             person;
+	person.name      = "Fixture Graduate";
+	person.asset_key = "gone.key";
+	doc.alumni.push_back(person);
+	seed_with_chosen(fixture, doc);
+	const auto robot_id = add_robot_using(fixture, "Unnamed Robot", "gone.key");
+	const auto row      = missing_row(fixture, "gone.key");
+	const auto ctx      = fixture.context();
+	const auto before   = fixture.manifest.load().on_disk_text;
+
+	for(const std::string chosen: {"gone.key", "not.listed", ""})
+	{
+		INFO(chosen);
+		const auto outcome = admin::repoint_references(ctx, row, chosen, actor);
+		CHECK_FALSE(outcome.error.empty());
+		CHECK(outcome.changed.empty());
+		CHECK(outcome.skipped.empty());
+		CHECK(fixture.content.find_robot_by_id(robot_id)->hero_asset_key == "gone.key");
+		CHECK(fixture.revisions.history_for(admin::entity_kind::robot, robot_id).empty());
+		CHECK(fixture.manifest.load().on_disk_text == before);
+	}
+
+	// The missing key itself, even once an upload has listed it meanwhile:
+	// re-pointing a key at itself is not a choice.
+	fixture.write_media_file("img/gone.png");
+	auto listed = fixture.manifest.load();
+	listed.document.assets.push_back(asset("gone.key", "img/gone.png"));
+	REQUIRE(fixture.manifest.save(listed.document, listed.on_disk_text).ok);
+	const auto outcome = admin::repoint_references(ctx, row, "gone.key", actor);
+	CHECK_FALSE(outcome.error.empty());
+	CHECK(outcome.changed.empty());
+	CHECK(fixture.revisions.history_for(admin::entity_kind::robot, robot_id).empty());
 }

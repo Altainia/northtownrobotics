@@ -118,6 +118,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_repoint.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/image_picker.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/upload_form.cpp
@@ -772,19 +773,13 @@ catch_discover_tests(test_media_store)
 # test_media_worklist — the dashboard's three image worklists as pure
 # computations: what counts as an image reference (never a gallery section's
 # album name), missing keys, unlisted files under img/ and pending/, and unused
-# images. No widget, so no admin screen set: media_store.cpp reaches
-# manifest_writer.cpp and (to say whether an unlisted file is an image)
-# upload_guard.cpp, and the content and media stores need the migrator.
+# images — and repoint_references, the one write among them, which takes a
+# render_context and records revisions with the editors' own summaries
+# (describe_*_change), so it links the admin screen set.
 add_executable(test_media_worklist test_media_worklist.cpp
-  ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
-  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
-  ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+  ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_worklist PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
 catch_discover_tests(test_media_worklist)
 
 # test_people_editor — the staff and alumni screen, and the takedown.

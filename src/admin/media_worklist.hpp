@@ -8,6 +8,8 @@
 #include "media/asset.hpp"
 #include "media/manifest_document.hpp"
 
+struct render_context; // widgets/render_context.hpp
+
 namespace admin
 {
 	// The dashboard's image worklists: what refers to an image, which of those
@@ -17,7 +19,10 @@ namespace admin
 	// and the admin-only preview in the media layer asks it too.
 	//
 	// Pure computations over values a caller has already read, so the rules
-	// are testable without a widget, and none of this writes anything. Keys,
+	// are testable without a widget — all but repoint_references, the one
+	// function here that writes, and the only one that needs a
+	// render_context (it is defined in media_repoint.cpp, so the targets that
+	// link this file for the URL builder need not link the editors). Keys,
 	// labels and alt text are tier 2 the moment a manifest-held kind is
 	// involved (an alumni photo's key can name a person): nothing here logs.
 
@@ -75,6 +80,49 @@ namespace admin
 	// published, not forgotten.
 	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,
 	                                            const media::manifest_document&     doc);
+
+	// What repoint_references did, reference by reference, so the person
+	// who confirmed it is told exactly what changed and what did not.
+	struct repoint_outcome
+	{
+		std::vector<image_reference> changed;
+		// No longer naming the missing key when re-read (someone changed or
+		// removed it meanwhile): left alone, never overwritten.
+		std::vector<image_reference> skipped;
+		// Gallery entries: changed on /admin/media, never re-pointed here.
+		std::vector<image_reference> not_editable;
+		// A refusal (nothing changed) or a database or manifest failure part
+		// way through (`changed` is then what had already been changed, and
+		// stays changed). Empty otherwise. Never names a key or a filename.
+		std::string error;
+	};
+
+	// "Use an existing image instead" for a missing key: every reference in
+	// `missing.uses` — the ones the person was shown and confirmed — is
+	// pointed at `chosen_key` instead of `missing.key`.
+	//
+	// Each reference is re-read at this moment and changed only if it STILL
+	// names `missing.key`: content rows carry no version column, so that
+	// compare-and-set is the concurrency check, and a row someone else
+	// changed after the summary was drawn is skipped rather than overwritten.
+	// A reference that started using the key after the summary was drawn is
+	// not touched: it is not one of "these".
+	//
+	// A page section, robot or sponsor is changed through content_db's own
+	// update, and records one revision per page, robot or sponsor, with the
+	// summary its editor would write for the same change by hand ("Changed
+	// section content", "Changed hero image", "Changed logo") — never the
+	// keys, which are tier 2. Alumni photos are one manifest_writer save,
+	// with no revision (tier 2 has none); being indistinguishable to the
+	// person who confirmed them, every alumni entry still naming the missing
+	// key is changed. Gallery entries go into not_editable.
+	//
+	// Refused, changing nothing, when `chosen_key` is `missing.key` itself or
+	// is not in the image list as it is on disk now.
+	repoint_outcome repoint_references(const render_context& ctx,
+	                                   const missing_image&  missing,
+	                                   const std::string&    chosen_key,
+	                                   long long             actor_user_id);
 
 	// The admin-only preview's address for an unlisted file
 	// (media/unlisted_resource.hpp): paths::unlisted_prefix, then

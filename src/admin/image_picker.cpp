@@ -60,7 +60,7 @@ namespace admin
 	                           const render_context&                       ctx,
 	                           const picker_options&                       options,
 	                           std::function<void(const std::string& key)> chosen):
-	  m_dialog{dialog}, m_ctx{ctx}, m_chosen{std::move(chosen)}
+	  m_dialog{dialog}, m_ctx{ctx}, m_chosen{std::move(chosen)}, m_review_step{options.review}
 	{
 		setId("image-picker");
 		setStyleClass("image-picker");
@@ -94,6 +94,7 @@ namespace admin
 		}
 
 		auto* const list = addNew<Wt::WContainerWidget>();
+		m_tab_list       = list;
 		list->setStyleClass("picker-tabs");
 		list->setAttributeValue("role", "tablist");
 		list->setAttributeValue("aria-label", "Where the image comes from");
@@ -107,6 +108,14 @@ namespace admin
 		build_choose(m_choose_panel);
 		build_add(m_add_panel, options.prefill_key);
 		select_tab(options.initial_tab, false);
+
+		if(m_review_step)
+		{
+			m_review = addNew<Wt::WContainerWidget>();
+			m_review->setId("picker-review");
+			m_review->setStyleClass("picker-review");
+			m_review->hide();
+		}
 	}
 
 	void image_picker::select_tab(picker_tab tab, bool clear_status)
@@ -279,10 +288,45 @@ namespace admin
 
 	void image_picker::use()
 	{
-		if(m_picked.has_value())
+		if(!m_picked.has_value())
 		{
-			finish(m_tiles[*m_picked].key);
+			return;
 		}
+		if(m_review_step)
+		{
+			open_review(m_tiles[*m_picked].key);
+			return;
+		}
+		finish(m_tiles[*m_picked].key);
+	}
+
+	void image_picker::open_review(const std::string& key)
+	{
+		m_status.clear();
+		m_tab_list->hide();
+		m_choose_panel->hide();
+		m_add_panel->hide();
+		m_review->clear();
+		m_review->show();
+		// The step's handlers are this widget's: the step lives inside it,
+		// and goes with it when the next open clears the dialog.
+		m_review_step(picker_review{.host    = m_review,
+		                            .back    = [this] { close_review(); },
+		                            .confirm = [this, key] { finish(key); },
+		                            .report  = [this](const std::string& message) { m_status.report(message); }},
+		              key);
+	}
+
+	void image_picker::close_review()
+	{
+		m_status.clear();
+		// Hidden, not cleared: this runs inside the step's own Back button's
+		// click, and the step is redrawn from scratch on the next Use.
+		m_review->hide();
+		m_tab_list->show();
+		select_tab(picker_tab::choose, true);
+		// Where the person was: the button that opened the step.
+		m_use->setFocus();
 	}
 
 	void image_picker::receive_upload(const std::optional<std::string>& bytes)

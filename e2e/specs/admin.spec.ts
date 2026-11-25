@@ -1685,10 +1685,11 @@ test.describe('the editing cycle', () => {
       await clickSettled(page, row.getByRole('button', { name: `Add image for ${key}` }));
       const dialog = page.locator('dialog#review-dialog[open]');
       await expect(dialog).toBeVisible();
-      await expect(page.getByRole('dialog', { name: `Add an image for "${key}"` })).toBeVisible();
-      // On Add, the key filled in, and no tabs to choose instead.
+      await expect(page.getByRole('dialog', { name: `An image for "${key}"` })).toBeVisible();
+      // On Add, the key filled in, with Choose beside it.
       await expect(page.locator('#picker-upload-key')).toHaveValue(key);
-      await expect(dialog.getByRole('tab')).toHaveCount(0);
+      await expect(dialog.getByRole('tab')).toHaveCount(2);
+      await expect(page.locator('#picker-tab-add')).toHaveAttribute('aria-selected', 'true');
 
       await page.locator('#picker-upload-alt').fill('An e2e image uploaded from the dashboard');
       await dialog.locator('input[type="file"]').setInputFiles({
@@ -1719,6 +1720,141 @@ test.describe('the editing cycle', () => {
         if (uploaded) {
           await gotoSettled(page, '/admin');
           const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
+          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
+          await clickSettled(page, '#review-remove');
+          await clickSettled(page, '#review-confirm');
+          await expect(unused).toHaveCount(0);
+        }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  test('choosing an existing image for a missing key re-points the robot and the page section and records history', async ({
+    browser,
+  }) => {
+    const missing = 'e2e-repoint-missing';
+    const chosen = 'e2e-repoint-chosen';
+    const slug = 'e2e-repoint-page';
+    const robotName = 'E2E Repoint Robot';
+    const { context: coach, page } = await coachBrowser(browser);
+    let uploaded = false;
+    let pageMade = false;
+    let robotPath = '';
+    // History rows for one entity with one summary, matched exactly: the
+    // saves that set the test up record revisions of their own.
+    const historyRows = (entity: string, summary: string) =>
+      page
+        .locator('table.admin-table tbody tr')
+        .filter({ has: page.locator('.revision-entity', { hasText: entity }) })
+        .filter({ has: page.locator('.revision-summary', { hasText: new RegExp(`^${summary}$`) }) });
+    try {
+      // The image to choose: uploaded here, so no other spec's image changes
+      // from unused to used under it.
+      await gotoSettled(page, '/admin/media');
+      await page.locator('#upload-key').fill(chosen);
+      await page.locator('#upload-alt').fill('An e2e image chosen in place of a missing one');
+      await page.locator('input[type="file"]').setInputFiles({
+        name: 'fixture.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#upload-submit');
+      await expect(page.locator(`#asset-save-${chosen}`)).toBeVisible({ timeout: 20_000 });
+      uploaded = true;
+
+      // A page section and a robot, both referring to a key nothing provides.
+      await createPage(page, { slug, title: 'E2E Repoint', published: false });
+      pageMade = true;
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      await openPageEditor(page, slug, 'E2E Repoint');
+      await expect(ordinal).toHaveCount(1);
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await saveForm(page, [[`#${prefix}-asset-key`, missing]], '#save-page');
+
+      await gotoSettled(page, '/admin/robots');
+      await clickSettled(page, '#new-robot');
+      await page.waitForURL(/\/admin\/robots\/\d+/);
+      robotPath = new URL(page.url()).pathname;
+      await gotoSettled(page, robotPath);
+      await saveForm(
+        page,
+        [
+          ['#robot-name', robotName],
+          ['#robot-slug', 'e2e-repoint-robot'],
+          ['#robot-hero-asset-key', missing],
+        ],
+        '#save-robot',
+      );
+
+      await gotoSettled(page, '/admin/history');
+      const robotBefore = await historyRows(robotName, 'Changed hero image').count();
+      const pageBefore = await historyRows(slug, 'Changed section content').count();
+
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: missing });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(`Robot: ${robotName}`);
+      await expect(row).toContainText('Page: E2E Repoint, section 1');
+      const before = Number(await page.locator('#count-unresolved').innerText());
+
+      await clickSettled(page, row.getByRole('button', { name: `Add image for ${missing}` }));
+      const dialog = page.locator('dialog#review-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, '#picker-tab-choose');
+      await page.locator('#picker-search').fill(chosen);
+      await waitForDomQuiet(page);
+      const tile = dialog.locator('.picker-tile', { hasText: chosen });
+      await clickSettled(page, tile);
+      await clickSettled(page, dialog.getByRole('button', { name: `Use ${chosen}` }));
+
+      // The summary, before anything changes: how many, and where.
+      await expect(page.locator('#repoint-question')).toContainText(
+        `Use "${chosen}" for all of these? 2 places refer to "${missing}"`,
+      );
+      await expect(page.locator('#repoint-uses li')).toHaveCount(2);
+      await expect(page.locator('#repoint-back')).toBeFocused();
+      await clickSettled(page, page.locator('#repoint-confirm'));
+      await expect(dialog).toHaveCount(0);
+
+      await expect(row).toHaveCount(0);
+      await expect(page.locator('#count-unresolved')).toHaveText(String(before - 1));
+      await expect(page.locator('.form-success')).toContainText(
+        `Changed 2 places to use "${chosen}" instead of "${missing}"`,
+      );
+
+      // Changed where a hand edit would change them...
+      await gotoSettled(page, robotPath);
+      await expect(page.locator('#robot-hero-asset-key')).toHaveValue(chosen);
+      await openPageEditor(page, slug, 'E2E Repoint');
+      await expect(page.locator(`#${prefix}-asset-key`)).toHaveValue(chosen);
+
+      // ...and recorded as one would be.
+      await gotoSettled(page, '/admin/history');
+      await expect(historyRows(robotName, 'Changed hero image')).toHaveCount(robotBefore + 1);
+      await expect(historyRows(slug, 'Changed section content')).toHaveCount(pageBefore + 1);
+    } finally {
+      // Leave nothing behind, through the app: the robot and the page go,
+      // which leaves the image unused, and then the image goes.
+      try {
+        if (robotPath) {
+          await gotoSettled(page, robotPath);
+          await clickSettled(page, '#delete-robot');
+          await page.waitForURL(/\/admin\/robots(\?|$)/);
+          await waitForDomQuiet(page);
+        }
+        if (pageMade) {
+          await openPageEditor(page, slug, 'E2E Repoint');
+          await clickSettled(page, '#delete-page');
+          await page.waitForURL(/\/admin\/pages(\?|$)/);
+          await waitForDomQuiet(page);
+        }
+        if (uploaded) {
+          await gotoSettled(page, '/admin');
+          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: chosen });
           await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
           await clickSettled(page, '#review-remove');
           await clickSettled(page, '#review-confirm');

@@ -432,9 +432,11 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	CHECK(render(*add).find("aria-label=\"Add image for first.photo\"") != std::string::npos);
 
 	click(*screen, "dashboard-missing-add-1");
-	// Opened on Add, the key already in, and no Choose tab (yet).
+	// Opened on Add, the key already in, with Choose beside it.
 	CHECK(find_by_id<Wt::WLineEdit>(*screen, "picker-upload-key")->valueText().toUTF8() == "first.photo");
-	CHECK(find_by_id<Wt::WWidget>(*screen, "picker-tab-choose") == nullptr);
+	REQUIRE(find_by_id<Wt::WWidget>(*screen, "picker-tab-choose") != nullptr);
+	CHECK(render(*find_by_id<Wt::WWidget>(*screen, "picker-tab-add")).find("aria-selected=\"true\"") !=
+	      std::string::npos);
 	type_into(*screen, "picker-upload-alt", "The first photo");
 	find_by_id<admin::image_picker>(*screen, "image-picker")->receive_upload(valid_png());
 
@@ -445,4 +447,105 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	// Used the moment it exists, so it is not unused either.
 	CHECK(text_of(*screen, "count-unused") == "0");
 	CHECK(render(*screen).find("Every place that refers to it shows it now.") != std::string::npos);
+}
+
+TEST_CASE("Choose on a missing key re-points every reference after a summary", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	auto document = two_images(fixture);
+	media_item_entry item;
+	item.year      = 2024;
+	item.album     = "2024";
+	item.asset_key = "gallery.gone";
+	document.media_items.push_back(item);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	robot_entry robot;
+	robot.name           = "Unnamed Robot";
+	robot.slug           = "unnamed-robot-2025";
+	robot.year           = 2025;
+	robot.hero_asset_key = "robot.gone";
+	robot.id             = fixture.content.add_robot(robot);
+	const auto page      = fixture.add_page("wants-photos", true);
+	section_entry section;
+	section.page_id   = page;
+	section.ordinal   = 1;
+	section.type      = "hero";
+	section.asset_key = "robot.gone";
+	section.id        = fixture.content.add_section(section);
+	// The second key: a gallery entry alone uses it.
+	robot_entry other = robot;
+	other.slug        = "other-robot";
+	other.name        = "Other Robot";
+	other.hero_asset_key = "gallery.gone";
+	other.id             = fixture.content.add_robot(other);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-unresolved") == "2");
+	// Sorted by key: gallery.gone, then robot.gone.
+	click(*screen, "dashboard-missing-add-2");
+	click(*screen, "picker-tab-choose");
+	// Sorted by key: robot.tim.hero is the first tile.
+	press(*screen, "picker-tile-0");
+	click(*screen, "picker-use");
+
+	// The summary, and nothing changed yet.
+	REQUIRE(find_by_id<Wt::WWidget>(*screen, "picker-review") != nullptr);
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*screen, "picker-review")->isHidden());
+	CHECK(find_by_id<Wt::WWidget>(*screen, "picker-panel-choose")->isHidden());
+	CHECK(text_of(*screen, "repoint-question") ==
+	      "Use \"robot.tim.hero\" for all of these? 2 places refer to \"robot.gone\", and will show "
+	      "\"robot.tim.hero\" instead:");
+	const auto uses = render(*find_by_id<Wt::WWidget>(*screen, "repoint-uses"));
+	CHECK(uses.find("Robot: Unnamed Robot (2025)") != std::string::npos);
+	CHECK(uses.find("Page: Title wants-photos, section 1") != std::string::npos);
+	CHECK(fixture.content.find_robot_by_id(robot.id)->hero_asset_key == "robot.gone");
+
+	// Back returns to the grid, the tile still picked.
+	click(*screen, "repoint-back");
+	CHECK(find_by_id<Wt::WWidget>(*screen, "picker-review")->isHidden());
+	CHECK_FALSE(find_by_id<Wt::WWidget>(*screen, "picker-panel-choose")->isHidden());
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "picker-use")->text().toUTF8() == "Use robot.tim.hero");
+	click(*screen, "picker-use");
+
+	auto* const confirm = find_by_id<Wt::WPushButton>(*screen, "repoint-confirm");
+	REQUIRE(confirm != nullptr);
+	CHECK(confirm->text().toUTF8() == "Use robot.tim.hero for all of these");
+	click(*screen, "repoint-confirm");
+
+	CHECK(fixture.content.find_robot_by_id(robot.id)->hero_asset_key == "robot.tim.hero");
+	CHECK(fixture.content.load_sections(page)[0].asset_key == "robot.tim.hero");
+	CHECK(text_of(*screen, "count-unresolved") == "1");
+	const auto missing = render(*find_by_id<Wt::WWidget>(*screen, "dashboard-missing"));
+	CHECK(missing.find("robot.gone") == std::string::npos);
+	// The chosen image is used now, so it has left the unused list.
+	CHECK(text_of(*screen, "count-unused") == "1");
+	CHECK(render(*find_by_id<Wt::WWidget>(*screen, "dashboard-unused")).find("robot.tim.hero") == std::string::npos);
+	CHECK(render(*screen).find("Changed 2 places to use \"robot.tim.hero\" instead of \"robot.gone\"") !=
+	      std::string::npos);
+
+	// The gallery-only key: the summary says it cannot be changed here,
+	// and there is nothing to confirm.
+	click(*screen, "dashboard-missing-add-1");
+	click(*screen, "picker-tab-choose");
+	press(*screen, "picker-tile-0");
+	click(*screen, "picker-use");
+	CHECK(text_of(*screen, "repoint-question").find("Only 1 gallery entry uses \"gallery.gone\"") == std::string::npos);
+	CHECK(find_by_id<Wt::WPushButton>(*screen, "repoint-confirm") != nullptr);
+	const auto gallery = text_of(*screen, "repoint-gallery");
+	CHECK(gallery.find("1 gallery entry also uses \"gallery.gone\"") != std::string::npos);
+	click(*screen, "repoint-confirm");
+	CHECK(fixture.content.find_robot_by_id(other.id)->hero_asset_key == "robot.tim.hero");
+	// The gallery entry still uses it, so the row stays, its uses redrawn.
+	CHECK(text_of(*screen, "count-unresolved") == "1");
+	const auto still = render(*find_by_id<Wt::WWidget>(*screen, "dashboard-missing"));
+	CHECK(still.find("gallery.gone") != std::string::npos);
+	CHECK(still.find("Robot: Other Robot") == std::string::npos);
+	CHECK(render(*screen).find("stays in the list until nothing refers to it") != std::string::npos);
 }

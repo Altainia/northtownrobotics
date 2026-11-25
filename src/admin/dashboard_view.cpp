@@ -13,6 +13,7 @@
 #include <format>
 #include <functional>
 #include <list>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,6 +79,15 @@ namespace admin
 			return std::filesystem::path{server == nullptr ? std::string{} : server->appRoot()} / "content";
 		}
 
+		// The row a popup step's buttons sit in (_dialog.scss), as the review
+		// popups' own (media_review.cpp).
+		Wt::WContainerWidget* add_button_row(Wt::WContainerWidget* parent)
+		{
+			auto* const row = parent->addNew<Wt::WContainerWidget>();
+			row->setStyleClass("review-actions");
+			return row;
+		}
+
 		// What the dashboard's image section needs, gathered before anything
 		// is drawn (see build()'s comment on why gathering comes first).
 		struct image_worklists
@@ -111,6 +121,9 @@ namespace admin
 				media::unlisted_file  file;  // the unlisted list's rows
 				// The unused list's rows; for the missing list's, only the key.
 				asset_entry           asset;
+				// A missing row's lines saying where the key is used, redrawn
+				// when a re-point leaves the row in the list.
+				Wt::WContainerWidget* uses{nullptr};
 			};
 
 			std::string           id;
@@ -158,9 +171,20 @@ namespace admin
 			                     const std::string& button_id, const std::string& subject,
 			                     const std::string& without_script, std::function<void()> action);
 			void open_review(worklist_state& state, worklist_state::row& row);
+			// A missing row's lines saying where its key is used.
+			void fill_uses(worklist_state::row& row, const std::vector<image_reference>& uses);
 			// A missing row's Add image: the picker on its Add tab with the key
-			// filled in. Choose is not offered here yet.
+			// filled in, and a Choose tab whose Use re-points every reference
+			// to the key at the chosen image, after a summary.
 			void open_add_image(worklist_state::row& row);
+			// The summary a re-point is confirmed from, inside the picker.
+			void show_repoint_summary(const picker_review& step, const std::string& missing_key,
+			                          const std::string& chosen_key, std::shared_ptr<repoint_outcome> result);
+			// After a confirmed re-point: the row leaves the list only when
+			// nothing still refers to its key, and the dashboard says what
+			// changed, was skipped, or was not editable.
+			void finish_repoint(worklist_state::row& row, const std::string& missing_key,
+			                    const std::string& chosen_key, const repoint_outcome& outcome);
 			// After a review resolved `row`: it leaves the list, the counts
 			// follow, and focus moves to the next row's Review button, else
 			// the previous one's, else the section's heading.
@@ -168,10 +192,12 @@ namespace admin
 			// Takes `it` off its list, giving way to the empty sentence when it
 			// was the last, and updates the count. Focus is the caller's.
 			void remove_row(worklist_state& state, std::list<worklist_state::row>::iterator it);
-			// After an image joined the image list (an adoption, or an Add
-			// image upload), from a fresh read: the image may be one a missing
-			// row was waiting for (that row leaves), or one nothing uses yet
-			// (an unused row is added).
+			// After the image list or a reference changed (an adoption, an Add
+			// image upload, a re-point), from a fresh read: a missing row whose
+			// key is listed now, or that nothing refers to any more, leaves;
+			// one still missing has its uses redrawn; an unused row whose
+			// image is used now leaves; and an image nothing uses yet gains
+			// a row. Focus is the caller's: resolve_row the row acted on first.
 			void sync_after_adoption();
 			void set_count(const worklist_state& state);
 			void add_export_section();
@@ -467,30 +493,15 @@ namespace admin
 					auto* const details = item->addNew<Wt::WContainerWidget>();
 					details->setStyleClass("worklist-details");
 					add_text(details, row.key, "worklist-key");
-
-					// Not a nested list: one <li> per missing KEY is what the
-					// count above says, and what a screen reader announces as
-					// the list's length.
-					for(const auto& use: row.uses)
-					{
-						auto* const line = details->addNew<Wt::WContainerWidget>();
-						line->setStyleClass("worklist-use");
-						add_text(line, use.label, "worklist-meta");
-						add_text(line, " ");
-
-						auto* const view =
-						  line->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, use.view_path});
-						add_text(view, "View");
-						// The visible word starts the accessible name (WCAG
-						// 2.5.3); the rest tells several View links apart.
-						add_text(view, ": " + use.label, "visually-hidden");
-					}
+					kept.uses = details->addNew<Wt::WContainerWidget>();
+					fill_uses(kept, row.uses);
 
 					add_action_slot(kept, "Add image", "dashboard-missing-add-" + std::to_string(++m_add_serial),
 					                "for " + row.key,
-					                "Adding an image for \"" + row.key +
+					                "Adding or choosing an image for \"" + row.key +
 					                  "\" needs JavaScript, which is off in this browser. Without it, add the image "
-					                  "to media/img/ on the server and its entry to media/manifest.json by hand.",
+					                  "to media/img/ on the server and its entry to media/manifest.json by hand, or "
+					                  "type an existing image's key into each place listed above.",
 					                [this, &kept] { open_add_image(kept); });
 				}
 			}
@@ -704,16 +715,62 @@ namespace admin
 			}
 		}
 
+		void dashboard_screen::fill_uses(worklist_state::row& row, const std::vector<image_reference>& uses)
+		{
+			row.uses->clear();
+			// Not a nested list: one <li> per missing KEY is what the count
+			// above says, and what a screen reader announces as the list's
+			// length.
+			for(const auto& use: uses)
+			{
+				auto* const line = row.uses->addNew<Wt::WContainerWidget>();
+				line->setStyleClass("worklist-use");
+				add_text(line, use.label, "worklist-meta");
+				add_text(line, " ");
+
+				auto* const view = line->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, use.view_path});
+				add_text(view, "View");
+				// The visible word starts the accessible name (WCAG 2.5.3);
+				// the rest tells several View links apart.
+				add_text(view, ": " + use.label, "visually-hidden");
+			}
+		}
+
 		void dashboard_screen::open_add_image(worklist_state::row& row)
 		{
 			const auto key = row.asset.key;
+			// Set by the summary's confirm, which is what tells the close
+			// below a re-point from an upload. Shared: the summary's handlers
+			// and the close both hold it, and both go with this use.
+			auto repointed = std::make_shared<repoint_outcome>();
+			auto confirmed = std::make_shared<bool>(false);
 			open_image_picker(*m_dialog, m_ctx,
-			                  {.title           = "Add an image for \"" + key + "\"",
+			                  {.title           = "An image for \"" + key + "\"",
 			                   .prefill_key     = key,
 			                   .initial_tab     = picker_tab::add,
-			                   .show_choose_tab = false},
-			                  [this, &row, key](const std::string& uploaded)
+			                   .show_choose_tab = true,
+			                   .review          = [this, key, repointed, confirmed](const picker_review& step,
+			                                                                        const std::string& chosen)
+			                   {
+				                   *confirmed = false;
+				                   show_repoint_summary(
+				                     picker_review{.host    = step.host,
+				                                   .back    = step.back,
+				                                   .confirm = [confirmed, confirm = step.confirm]
+				                                   {
+					                                   *confirmed = true;
+					                                   confirm();
+				                                   },
+				                                   .report = step.report},
+				                     key, chosen, repointed);
+			                   }},
+			                  [this, &row, key, repointed, confirmed](const std::string& uploaded)
 			                  {
+				                  if(*confirmed)
+				                  {
+					                  finish_repoint(row, key, uploaded, *repointed);
+					                  return;
+				                  }
 				                  // The key field can be changed before uploading, and
 				                  // then this row is still missing: only an upload under
 				                  // ITS key resolves it.
@@ -730,6 +787,201 @@ namespace admin
 				                             : "Uploaded the image for \"" + uploaded + "\". Nothing refers to it yet, so \"" +
 				                                 key + "\" is still missing.");
 			                  });
+		}
+
+		void dashboard_screen::show_repoint_summary(const picker_review&             step,
+		                                            const std::string&               missing_key,
+		                                            const std::string&               chosen_key,
+		                                            std::shared_ptr<repoint_outcome> result)
+		{
+			auto* const host = step.host;
+
+			const auto add_step_button = [](Wt::WContainerWidget* parent, const std::string& id,
+			                                const std::string& label, bool primary)
+			{
+				auto* const button = parent->addNew<Wt::WPushButton>();
+				button->setId(id);
+				button->setStyleClass(primary ? "button button-primary" : "button");
+				button->setAttributeValue("type", "button");
+				set_plain_text(button, label);
+				return button;
+			};
+
+			// From a fresh read, not from the row as it was drawn: the
+			// summary must be what Confirm will act on.
+			const auto loaded = m_manifest.load();
+			if(loaded.parse_failed)
+			{
+				auto* const row  = add_button_row(host);
+				auto* const back = add_step_button(row, "repoint-back", "Choose a different image", false);
+				back->clicked().connect(step.back);
+				step.report("The image list (media/manifest.json) could not be read, so nothing can be changed. Open "
+				            "Media to see what is wrong with it.");
+				back->setFocus();
+				return;
+			}
+
+			missing_image shown{.key = missing_key, .uses = {}};
+			std::vector<image_reference> editable;
+			std::size_t                  gallery = 0;
+			bool                         alumni  = false;
+			for(const auto& ref: collect_image_references(m_content, loaded.document))
+			{
+				if(ref.key != missing_key)
+				{
+					continue;
+				}
+				shown.uses.push_back(ref);
+				if(ref.kind == reference_kind::gallery_entry)
+				{
+					++gallery;
+					continue;
+				}
+				alumni = alumni || ref.kind == reference_kind::alumni;
+				editable.push_back(ref);
+			}
+
+			const auto quoted_missing = "\"" + missing_key + "\"";
+			const auto quoted_chosen  = "\"" + chosen_key + "\"";
+			const auto gallery_words  = std::to_string(gallery) + (gallery == 1 ? " gallery entry" : " gallery entries");
+
+			auto* const group = host->addNew<Wt::WContainerWidget>();
+			group->setId("repoint-confirmation");
+			group->setAttributeValue("role", "group");
+			group->setAttributeValue("aria-labelledby", "repoint-question");
+
+			if(editable.empty())
+			{
+				add_paragraph(group, gallery == 0
+				                       ? "Nothing refers to " + quoted_missing + " any more, so there is nothing to "
+				                                                                 "change."
+				                       : "Only " + gallery_words + " " + (gallery == 1 ? "uses " : "use ") +
+				                           quoted_missing +
+				                           ", and gallery entries are not changed here: change them on Media.")
+				  ->setId("repoint-question");
+				auto* const row  = add_button_row(group);
+				auto* const back = add_step_button(row, "repoint-back", "Choose a different image", false);
+				back->clicked().connect(step.back);
+				back->setFocus();
+				return;
+			}
+
+			const auto places = std::to_string(editable.size()) + (editable.size() == 1 ? " place" : " places");
+			add_paragraph(group, "Use " + quoted_chosen + " for all of these? " + places +
+			                       (editable.size() == 1 ? " refers" : " refer") + " to " + quoted_missing +
+			                       ", and will show " + quoted_chosen + " instead:")
+			  ->setId("repoint-question");
+
+			auto* const list = group->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setId("repoint-uses");
+			for(const auto& ref: editable)
+			{
+				auto* const item = list->addNew<Wt::WContainerWidget>();
+				item->setHtmlTagName("li");
+				add_text(item, ref.label);
+			}
+
+			if(gallery > 0)
+			{
+				add_paragraph(group, gallery_words + " also " + (gallery == 1 ? "uses " : "use ") + quoted_missing +
+				                       ". Gallery entries are not changed here: change them on Media. Until they are, " +
+				                       quoted_missing + " stays in the list.")
+				  ->setId("repoint-gallery");
+			}
+			add_paragraph(group, std::string{"A page, robot or sponsor changed here is recorded in the history, where "
+			                                 "it can be reverted."} +
+			                       (alumni ? " An alumni photo is changed in the image list, which keeps no history."
+			                               : ""));
+
+			auto* const row     = add_button_row(group);
+			auto* const confirm = add_step_button(row, "repoint-confirm", "Use " + chosen_key + " for all of these", true);
+			auto* const back    = add_step_button(row, "repoint-back", "Choose a different image", false);
+			back->clicked().connect(step.back);
+			confirm->clicked().connect(
+			  [this, step, shown, chosen_key, result]
+			  {
+				  auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
+				  if(outcome.changed.empty() && !outcome.error.empty())
+				  {
+					  // Nothing happened, so the popup stays, where it can
+					  // be tried again with another image.
+					  step.report(outcome.error);
+					  return;
+				  }
+				  *result = std::move(outcome);
+				  step.confirm();
+			  });
+			// The least destructive choice, as an alert dialog's is.
+			back->setFocus();
+		}
+
+		void dashboard_screen::finish_repoint(worklist_state::row& row,
+		                                      const std::string&   missing_key,
+		                                      const std::string&   chosen_key,
+		                                      const repoint_outcome& outcome)
+		{
+			const auto labels = [](const std::vector<image_reference>& refs)
+			{ return text::join_with(refs, ", ", [](const image_reference& r) { return r.label; }); };
+			const auto quoted_missing = "\"" + missing_key + "\"";
+
+			std::string message;
+			if(outcome.changed.empty())
+			{
+				message = "Nothing was changed.";
+			}
+			else
+			{
+				message = "Changed " + std::to_string(outcome.changed.size()) +
+				          (outcome.changed.size() == 1 ? " place" : " places") + " to use \"" + chosen_key +
+				          "\" instead of " + quoted_missing + ": " + labels(outcome.changed) + ".";
+			}
+			if(!outcome.skipped.empty())
+			{
+				message += " Left " + std::to_string(outcome.skipped.size()) + " alone, because " +
+				           (outcome.skipped.size() == 1 ? "it was" : "they were") +
+				           " changed by someone else meanwhile: " + labels(outcome.skipped) + ".";
+			}
+			if(!outcome.not_editable.empty())
+			{
+				const auto n = outcome.not_editable.size();
+				message += " " + std::to_string(n) + (n == 1 ? " gallery entry still uses " : " gallery entries still use ") +
+				           quoted_missing + "; change " + (n == 1 ? "it" : "them") + " on Media.";
+			}
+			if(!outcome.error.empty())
+			{
+				message += " " + outcome.error;
+			}
+
+			// Whether the row goes is a fresh question, not one the outcome
+			// answers: a skipped reference, a gallery entry or one added
+			// meanwhile all keep the key missing.
+			const auto loaded = m_manifest.load();
+			bool       still_used = true;
+			if(!loaded.parse_failed)
+			{
+				const auto refs = collect_image_references(m_content, loaded.document);
+				still_used      = std::ranges::any_of(refs, [&missing_key](const image_reference& r)
+				                                      { return r.key == missing_key; });
+			}
+			if(still_used)
+			{
+				message += " " + quoted_missing + " stays in the list until nothing refers to it.";
+			}
+			else
+			{
+				resolve_row(m_missing, row);
+			}
+			sync_after_adoption();
+
+			if(outcome.error.empty())
+			{
+				announce(message);
+			}
+			else
+			{
+				report(message);
+			}
 		}
 
 		void dashboard_screen::resolve_row(worklist_state& state, worklist_state::row& row)
@@ -785,22 +1037,42 @@ namespace admin
 				return;
 			}
 
-			// A missing key that is listed now is no longer missing.
+			const auto refs    = collect_image_references(m_content, loaded.document);
+			const auto missing = find_missing_images(refs, loaded.document);
+			const auto unused  = find_unused_images(refs, loaded.document);
+
+			// A missing key that is listed now, or that nothing refers to any
+			// more, is no longer missing; one that still is shows its uses as
+			// they are now.
 			for(auto it = m_missing.rows.begin(); it != m_missing.rows.end();)
 			{
-				const auto& key    = it->asset.key;
-				const bool  listed = std::ranges::any_of(loaded.document.assets,
-				                                         [&key](const asset_entry& a) { return a.key == key; });
-				const auto  next   = std::next(it);
-				if(listed)
+				const auto& key  = it->asset.key;
+				const auto  now  = std::ranges::find_if(missing, [&key](const missing_image& m) { return m.key == key; });
+				const auto  next = std::next(it);
+				if(now == missing.end())
 				{
 					remove_row(m_missing, it);
+				}
+				else if(it->uses != nullptr)
+				{
+					fill_uses(*it, now->uses);
 				}
 				it = next;
 			}
 
-			const auto refs = collect_image_references(m_content, loaded.document);
-			for(const auto& asset: find_unused_images(refs, loaded.document))
+			// An image that is used now is no longer unused.
+			for(auto it = m_unused.rows.begin(); it != m_unused.rows.end();)
+			{
+				const auto& key  = it->asset.key;
+				const auto  next = std::next(it);
+				if(std::ranges::none_of(unused, [&key](const asset_entry& a) { return a.key == key; }))
+				{
+					remove_row(m_unused, it);
+				}
+				it = next;
+			}
+
+			for(const auto& asset: unused)
 			{
 				const bool shown = std::ranges::any_of(m_unused.rows, [&asset](const worklist_state::row& r)
 				                                       { return r.asset.key == asset.key; });
