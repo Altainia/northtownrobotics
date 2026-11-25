@@ -11,6 +11,7 @@ import {
 } from '../playwright.config';
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
+import { removeUnusedImage } from '../media-cleanup';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
@@ -101,6 +102,13 @@ interface PageState {
    * here is reached by clicking, which leaves nothing behind.
    */
   cleanup?: (scheme: Scheme) => void;
+  /**
+   * Undo, through the app, whatever reach() wrote that cleanup() cannot take
+   * out of the media tree by hand — an image reach() put in the image list.
+   * Runs in the same finally, before cleanup(), on the same page. Optional,
+   * and for the few states whose controls exist only after a write.
+   */
+  undo?: (page: Page, scheme: Scheme) => Promise<void>;
   /**
    * The palette this state FORCES, whatever the device scheme: a state reached
    * through the footer's theme switch puts data-theme on <html>, so its page is
@@ -739,6 +747,44 @@ const states: PageState[] = [
     cleanup: (scheme) => removeReviewFile('picker-adopt', scheme),
   },
   {
+    // The same form submitted with no key and no alt text: each field's error
+    // under it, aria-invalid on both, and the refusal in the picker's summary.
+    // "Another key…" with its field emptied, so the revealed New key field is
+    // what carries the key's error. Refused, so nothing is adopted.
+    name: 'a robot editor with the image picker\'s adopt form showing field errors',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('picker-adopt-errors', scheme);
+      await openRobotPicker(page);
+      await clickSettled(
+        page,
+        page.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('picker-adopt-errors', scheme) }),
+      );
+      await expect(page.locator('#picker-adopt')).toBeVisible();
+      await setForm(page, [['#picker-adopt-key-select', { option: 'Another key…' }]]);
+      await expect(page.locator('#picker-adopt-key-other')).toBeVisible();
+      await submitForm(
+        page,
+        [
+          ['#picker-adopt-key-other', ''],
+          ['#picker-adopt-alt', ''],
+        ],
+        '#picker-adopt-submit',
+      );
+      await expect(page.locator('#picker-summary')).toContainText('Choose a key');
+    },
+    present: [
+      PICKER_DIALOG,
+      '#picker-summary',
+      'label[for="picker-adopt-key-other"]',
+      '#picker-adopt-key-other[aria-invalid="true"]',
+      '#picker-adopt-key-other-error',
+      '#picker-adopt-alt[aria-invalid="true"][aria-describedby="picker-adopt-alt-error"]',
+      '#picker-adopt-alt-error',
+    ],
+    cleanup: (scheme) => removeReviewFile('picker-adopt-errors', scheme),
+  },
+  {
     // Under a saved gallery section's Album field: the album's photos as a
     // list of thumbnails with their alt text, Add image to this album and the
     // link to Media. Rendered only for a section saved as a gallery.
@@ -776,6 +822,46 @@ const states: PageState[] = [
       '#album-step-back',
       '#album-step-add',
     ],
+  },
+  {
+    // The same finish step reached by adopting an unlisted file from the
+    // album's picker: the lead line saying the image is in the list now,
+    // which only an upload or an adopt draws. Never confirmed, so the album
+    // is unchanged; the adopted image is removed again through the
+    // dashboard, which takes its file with it.
+    name: 'add-to-album step after an adopt',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('album-adopt', scheme);
+      const section = await openAlbumSection(page);
+      await clickSettled(page, section.locator('[id$="-album-add"]'));
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(
+        page,
+        dialog.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('album-adopt', scheme) }),
+      );
+      await expect(page.locator('#picker-adopt')).toBeVisible();
+      await submitForm(
+        page,
+        [['#picker-adopt-alt', 'A picture adopted into the image list for an album']],
+        '#picker-adopt-submit',
+      );
+      await expect(page.locator('#album-step-lead')).toContainText('is now in the image list');
+    },
+    present: [
+      PICKER_DIALOG,
+      '#picker-review',
+      '#album-step-lead',
+      '#album-step-picture[alt]',
+      'label[for="album-caption"]',
+      '#album-step-add',
+    ],
+    // The key the adopt form suggested from the file's name.
+    undo: async (page, scheme) => {
+      await removeUnusedImage(page, `a11y-review-album-adopt-${scheme}`);
+    },
+    cleanup: (scheme) => removeReviewFile('album-adopt', scheme),
   },
   {
     // A missing row's Add image (dashboard_view.cpp): the picker with no
@@ -1341,8 +1427,12 @@ test.describe('accessibility, by page state', () => {
             // Server-side fixtures come back out even when the scan failed: this
             // suite shares one server across parallel workers, and a state left
             // planted changes what every OTHER spec sees on that screen.
-            state.cleanup?.(scheme);
-            await context.close();
+            try {
+              await state.undo?.(page, scheme);
+            } finally {
+              state.cleanup?.(scheme);
+              await context.close();
+            }
           }
         });
       }
