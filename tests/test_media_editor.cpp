@@ -1445,3 +1445,43 @@ TEST_CASE("removing an image that became used meanwhile is refused and removes n
 	CHECK(find_asset(fixture.manifest.load().document, "logo.site") != nullptr);
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
 }
+
+TEST_CASE("a refusal that is not a resolution keeps the row on its list", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-still"};
+	auto           ctx = fixture.context();
+
+	SECTION("a symlink in img/ leading outside it")
+	{
+		write_bytes_to(fixture.media_root / "outside.png", valid_png());
+		std::filesystem::create_symlink(fixture.media_root / "outside.png", fixture.media_root / "img" / "link.png");
+		CHECK_FALSE(admin::delete_unlisted_file(ctx, "img/link.png").empty());
+		CHECK(admin::is_still_unlisted(ctx, "img/link.png"));
+		CHECK(std::filesystem::exists(fixture.media_root / "outside.png"));
+	}
+
+	SECTION("a manifest that does not parse")
+	{
+		write_bytes_to(fixture.media_root / "img" / "stray.png", valid_png());
+		fixture.write_media_file("img/logo.png");
+		REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+		write_bytes_to(fixture.media_root / "manifest.json", "{ not json");
+
+		CHECK_FALSE(admin::delete_unlisted_file(ctx, "img/stray.png").empty());
+		CHECK(admin::is_still_unlisted(ctx, "img/stray.png"));
+		CHECK_FALSE(admin::remove_unused_image(ctx, "logo.site").empty());
+		CHECK(admin::is_still_unused(ctx, "logo.site"));
+	}
+}
+
+TEST_CASE("adopting a file with a short name in img/ works", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-adopt-short"};
+	write_bytes_to(fixture.media_root / "img" / "ab", valid_png());
+	auto ctx = fixture.context();
+
+	CHECK(admin::adopt_unlisted_file(ctx, "img/ab", "short.name", "A short name", "").empty());
+	const auto* entry = find_asset(fixture.manifest.load().document, "short.name");
+	REQUIRE(entry != nullptr);
+	CHECK(entry->path == "img/ab");
+}

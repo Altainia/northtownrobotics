@@ -1365,10 +1365,12 @@ namespace admin
 		// A pending/ file finishes into img/ under the same name, as an
 		// upload's does — so that name must be free, listed or not:
 		// publishing renames over whatever is there.
-		const bool pending            = media::is_pending_path(relative_path);
-		const auto published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
+		const bool pending = media::is_pending_path(relative_path);
 		if(pending)
 		{
+			// Only for a pending/ path: an img/ name shorter than "pending/"
+			// would make this substr throw.
+			const auto      published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
 			std::error_code ec;
 			if(media::entry_naming(target.loaded.document, ctx.media_dir, published_relative).has_value() ||
 			   std::filesystem::exists(std::filesystem::symlink_status(ctx.media_dir / published_relative, ec)))
@@ -1491,13 +1493,23 @@ namespace admin
 
 	bool is_still_unlisted(const render_context& ctx, const std::string& relative_path)
 	{
-		return locate_unlisted(ctx, relative_path).error.empty();
+		// Only a row someone else RESOLVED leaves its list: the file gone, or
+		// an entry naming it now. A refusal that resolves nothing — a
+		// manifest that will not parse, a link leading outside img/ — keeps
+		// the row, which a reload would show again anyway.
+		return !locate_unlisted(ctx, relative_path).gone;
 	}
 
 	bool is_still_unused(const render_context& ctx, const std::string& key)
 	{
 		const auto loaded = ctx.manifest.load();
-		if(loaded.parse_failed || !key_is_listed(loaded.document, key))
+		if(loaded.parse_failed)
+		{
+			// Whether it is still unused cannot be told, which is not the
+			// same as someone else having dealt with it.
+			return true;
+		}
+		if(!key_is_listed(loaded.document, key))
 		{
 			return false;
 		}

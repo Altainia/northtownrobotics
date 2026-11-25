@@ -26,14 +26,25 @@
     element.focus();
   }
 
+  // Each close is queued, at the moment it is made, with what belongs to IT:
+  // the focus target the server named, and the report for the open it ends.
+  // The native `close` event that follows is dispatched asynchronously, so by
+  // the time it runs the server may already have re-opened the dialog with a
+  // new report; reading dialog state then would apply one use's close to the
+  // next. A server close() needs no report (the server already knows), so it
+  // queues none; an Escape queues the current open's, from the `cancel` event,
+  // which fires synchronously before the close.
   function bind(dialog) {
     if (dialog.ntrBound) return;
     dialog.ntrBound = true;
+    dialog.ntrQueue = [];
+    dialog.addEventListener('cancel', function () {
+      dialog.ntrQueue.push({ report: dialog.ntrReport, focus: null });
+    });
     dialog.addEventListener('close', function () {
-      var named = dialog.ntrFocusAfter;
-      dialog.ntrFocusAfter = null;
-      if (named) focusOn(document.getElementById(named));
-      if (dialog.ntrReport) dialog.ntrReport();
+      var entry = dialog.ntrQueue.shift() || { report: dialog.ntrReport, focus: null };
+      if (entry.focus) focusOn(document.getElementById(entry.focus));
+      if (entry.report) entry.report();
     });
   }
 
@@ -48,11 +59,12 @@
     close: function (id, focusId) {
       var dialog = document.getElementById(id);
       if (!dialog) return;
+      bind(dialog);
       if (!dialog.open) {
         if (focusId) focusOn(document.getElementById(focusId));
         return;
       }
-      dialog.ntrFocusAfter = focusId || null;
+      dialog.ntrQueue.push({ report: null, focus: focusId || null });
       dialog.close();
     },
     focus: function (id) {

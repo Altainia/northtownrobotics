@@ -72,11 +72,11 @@ TEST_CASE("closed() fires when the dialog-closed signal arrives", "[modal_dialog
 	{
 		dialog.open();
 		REQUIRE(dialog.is_open());
-		dialog.browser_closed().emit();
+		dialog.browser_closed().emit(dialog.open_serial());
 		CHECK(fired == 1);
 		CHECK_FALSE(dialog.is_open());
 		// A second report of the same close is not a second close.
-		dialog.browser_closed().emit();
+		dialog.browser_closed().emit(dialog.open_serial());
 		CHECK(fired == 1);
 	}
 
@@ -85,7 +85,7 @@ TEST_CASE("closed() fires when the dialog-closed signal arrives", "[modal_dialog
 		dialog.open();
 		dialog.close();
 		CHECK(fired == 1);
-		dialog.browser_closed().emit();
+		dialog.browser_closed().emit(dialog.open_serial());
 		CHECK(fired == 1);
 	}
 
@@ -102,14 +102,14 @@ TEST_CASE("closed() fires when the dialog-closed signal arrives", "[modal_dialog
 	SECTION("nothing fires for a dialog that was never opened")
 	{
 		dialog.close();
-		dialog.browser_closed().emit();
+		dialog.browser_closed().emit(dialog.open_serial());
 		CHECK(fired == 0);
 	}
 
 	SECTION("each open closes once")
 	{
 		dialog.open();
-		dialog.browser_closed().emit();
+		dialog.browser_closed().emit(dialog.open_serial());
 		dialog.open();
 		dialog.close();
 		CHECK(fired == 2);
@@ -120,10 +120,25 @@ TEST_CASE("closed() fires when the dialog-closed signal arrives", "[modal_dialog
 		int once = 0;
 		dialog.open();
 		dialog.on_next_close([&] { once += 1 + fired * 10; });
-		dialog.browser_closed().emit();
+		dialog.browser_closed().emit(dialog.open_serial());
 		CHECK(once == 11);
 		dialog.open();
 		dialog.close();
 		CHECK(once == 11);
+	}
+
+	SECTION("a late report of an earlier open's close does not close the next open")
+	{
+		dialog.open();
+		const auto first = dialog.open_serial();
+		dialog.close();
+		dialog.open();
+		REQUIRE(dialog.open_serial() != first);
+		dialog.browser_closed().emit(first);
+		CHECK(dialog.is_open());
+		CHECK(fired == 1);
+		dialog.browser_closed().emit(dialog.open_serial());
+		CHECK_FALSE(dialog.is_open());
+		CHECK(fired == 2);
 	}
 }

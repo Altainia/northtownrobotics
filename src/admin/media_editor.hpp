@@ -97,11 +97,12 @@ namespace admin
 	// exists and that nothing refers to it.
 	std::string remove_unused_image(const render_context& ctx, const std::string& key);
 
-	// Whether a dashboard row still belongs on its list, from a fresh read:
-	// the file is still there, inside img/ or pending/, and still named by no
-	// entry; the image is still listed and still used by nothing. The review
-	// popup asks after a refusal, so a row someone else resolved leaves the
-	// list when the popup closes. False when the manifest cannot be read.
+	// Whether a dashboard row still belongs on its list, from a fresh read.
+	// False only when someone else RESOLVED it: the file is gone or an entry
+	// names it now; the image is gone from the list or something uses it now.
+	// The review popup asks after a refusal, so such a row leaves the list
+	// when the popup closes. A refusal that resolves nothing — the manifest
+	// cannot be read, a link leads outside img/ — answers true: the row stays.
 	bool is_still_unlisted(const render_context& ctx, const std::string& relative_path);
 	bool is_still_unused(const render_context& ctx, const std::string& key);
 } // namespace admin

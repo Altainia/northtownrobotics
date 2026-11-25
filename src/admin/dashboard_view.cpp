@@ -107,7 +107,8 @@ namespace admin
 				// JavaScript for good.
 				Wt::WPushButton*      review{nullptr};
 				media::unlisted_file  file;  // the unlisted list's rows
-				asset_entry           asset; // the unused list's rows
+				// The unused list's rows; for the missing list's, only the key.
+				asset_entry           asset;
 			};
 
 			std::string           id;
@@ -154,9 +155,13 @@ namespace admin
 			// follow, and focus moves to the next row's Review button, else
 			// the previous one's, else the section's heading.
 			void resolve_row(worklist_state& state, worklist_state::row& row);
-			// An adopted file is an image nothing uses yet: rows for every
-			// unused image not already listed, from a fresh read.
-			void add_new_unused_rows();
+			// Takes `it` off its list, giving way to the empty sentence when it
+			// was the last, and updates the count. Focus is the caller's.
+			void remove_row(worklist_state& state, std::list<worklist_state::row>::iterator it);
+			// After an adoption, from a fresh read: the image may be one a
+			// missing row was waiting for (that row leaves), or one nothing
+			// uses yet (an unused row is added).
+			void sync_after_adoption();
 			void set_count(const worklist_state& state);
 			void add_export_section();
 			void export_now();
@@ -186,6 +191,10 @@ namespace admin
 			Wt::WContainerWidget* m_body{nullptr};
 			ui::modal_dialog*     m_dialog{nullptr};
 
+			// The missing list is kept too: an adoption can resolve its rows
+			// (and Task 5's Add image will), so they leave it one at a time
+			// like the other two lists' rows.
+			worklist_state m_missing;
 			worklist_state m_unlisted;
 			worklist_state m_unused;
 			int            m_review_serial{0};
@@ -214,6 +223,7 @@ namespace admin
 		void dashboard_screen::build()
 		{
 			m_body->clear();
+			m_missing  = worklist_state{};
 			m_unlisted = worklist_state{};
 			m_unused   = worklist_state{};
 
@@ -354,8 +364,8 @@ namespace admin
 				// The ids are the ones these rows have always had, so a
 				// bookmark or a test addressing a count keeps working; only
 				// the words changed, to the ones the lists below use.
-				add_count_row("Images referenced but missing", static_cast<int>(images.missing.size()),
-				              "count-unresolved");
+				m_missing.count = add_count_row("Images referenced but missing",
+				                                static_cast<int>(images.missing.size()), "count-unresolved");
 				m_unlisted.count = add_count_row("Image files not in the image list",
 				                                 static_cast<int>(images.unlisted.size()), "count-orphans");
 				m_unused.count =
@@ -427,16 +437,18 @@ namespace admin
 				  ->setId("dashboard-images-invalid");
 			}
 
-			worklist_state missing;
-			add_worklist_section(missing, "dashboard-missing", "Images referenced but missing",
+			add_worklist_section(m_missing, "dashboard-missing", "Images referenced but missing",
 			                     "Content refers to these image keys, and the image list has no image for them, so "
 			                     "each place below shows alt text or nothing where its picture should be.",
 			                     images.missing.empty(), "No content refers to an image that is missing.");
-			if(auto* const list = missing.list; list != nullptr)
+			if(auto* const list = m_missing.list; list != nullptr)
 			{
 				for(const auto& row: images.missing)
 				{
-					auto* const item = list->addNew<Wt::WContainerWidget>();
+					auto& kept     = m_missing.rows.emplace_back();
+					kept.asset.key = row.key;
+					kept.item      = list->addNew<Wt::WContainerWidget>();
+					auto* const item = kept.item;
 					item->setHtmlTagName("li");
 					item->setStyleClass("worklist-row");
 
@@ -683,6 +695,15 @@ namespace admin
 			}
 			m_dialog->return_focus_to(*target);
 
+			remove_row(state, it);
+			if(&state == &m_unlisted)
+			{
+				sync_after_adoption();
+			}
+		}
+
+		void dashboard_screen::remove_row(worklist_state& state, std::list<worklist_state::row>::iterator it)
+		{
 			state.list->removeWidget(it->item);
 			state.rows.erase(it);
 			if(state.rows.empty())
@@ -694,21 +715,31 @@ namespace admin
 				state.empty_text       = add_paragraph(state.section, state.empty_sentence);
 				state.empty_text->setId(state.id + "-empty");
 			}
-
-			if(&state == &m_unlisted)
-			{
-				add_new_unused_rows();
-			}
 			set_count(state);
 		}
 
-		void dashboard_screen::add_new_unused_rows()
+		void dashboard_screen::sync_after_adoption()
 		{
 			const auto loaded = m_manifest.load();
 			if(loaded.parse_failed)
 			{
 				return;
 			}
+
+			// A missing key that is listed now is no longer missing.
+			for(auto it = m_missing.rows.begin(); it != m_missing.rows.end();)
+			{
+				const auto& key    = it->asset.key;
+				const bool  listed = std::ranges::any_of(loaded.document.assets,
+				                                         [&key](const asset_entry& a) { return a.key == key; });
+				const auto  next   = std::next(it);
+				if(listed)
+				{
+					remove_row(m_missing, it);
+				}
+				it = next;
+			}
+
 			const auto refs = collect_image_references(m_content, loaded.document);
 			for(const auto& asset: find_unused_images(refs, loaded.document))
 			{

@@ -1023,3 +1023,68 @@ TEST_CASE("without JavaScript a Review button is a sentence naming the file", "[
 	CHECK(unlisted.find(">Review</button>") == std::string::npos);
 	CHECK(unlisted.find("Reviewing img/stray.png needs JavaScript") != std::string::npos);
 }
+
+TEST_CASE("adopting a file under a missing key takes that row off the missing list", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	section_entry  section;
+	section.page_id   = fixture.add_page("wants-photo", true);
+	section.ordinal   = 1;
+	section.type      = "hero";
+	section.asset_key = "found.photo";
+	fixture.content.add_section(section);
+	{
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		std::ofstream out{fixture.media_root / "img" / "found.png", std::ios::binary};
+		out << builder.bytes;
+	}
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-unresolved") == "1");
+
+	click(*screen, "dashboard-unlisted-review-1");
+	click(*screen, "review-adopt");
+	type_into(*screen, "review-adopt-key", "found.photo");
+	type_into(*screen, "review-adopt-alt", "The photo the page was waiting for");
+	click(*screen, "review-adopt-continue");
+	click(*screen, "review-confirm");
+
+	CHECK(text_of(*screen, "count-orphans") == "0");
+	CHECK(text_of(*screen, "count-unresolved") == "0");
+	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-missing-empty") != nullptr);
+	// Used now, so not unused either.
+	CHECK(text_of(*screen, "count-unused") == "0");
+}
+
+TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	{
+		std::ofstream out{fixture.media_root / "outside.png", std::ios::binary};
+		out << "outside";
+	}
+	std::filesystem::create_symlink(fixture.media_root / "outside.png", fixture.media_root / "img" / "link.png");
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-orphans") == "1");
+
+	click(*screen, "dashboard-unlisted-review-1");
+	click(*screen, "review-delete");
+	click(*screen, "review-confirm");
+	CHECK_FALSE(text_of(*screen, "review-summary").empty());
+	click(*screen, "review-dialog-close");
+	CHECK(text_of(*screen, "count-orphans") == "1");
+	CHECK(section_html(*screen, "dashboard-unlisted").find("img/link.png") != std::string::npos);
+}

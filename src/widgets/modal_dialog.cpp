@@ -1,5 +1,7 @@
 #include "modal_dialog.hpp"
 
+#include <string>
+
 #include <Wt/WApplication.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WWebWidget.h>
@@ -51,7 +53,7 @@ namespace ui
 
 		// Connected here, before anything renders, so the signal is exposed
 		// and Wt accepts the browser's emit of it.
-		m_browser_closed.connect(this, [this] { finish_close(true); });
+		m_browser_closed.connect(this, &modal_dialog::browser_reported_close);
 
 		require_dialog_script();
 	}
@@ -64,10 +66,14 @@ namespace ui
 	void modal_dialog::open()
 	{
 		m_open = true;
+		++m_open_serial;
 		m_focus_after.clear();
 		// The callback is the JSignal's own call, so dialog.js need not know
-		// Wt's versioned scope name ("Wt4_15_0") to report a close.
-		doJavaScript("ntrDialog.open(" + literal(id()) + ",function(){" + m_browser_closed.createCall({}) + "});");
+		// Wt's versioned scope name ("Wt4_15_0") to report a close. It
+		// carries this open's serial, so a late report of an earlier open's
+		// close cannot close this one.
+		doJavaScript("ntrDialog.open(" + literal(id()) + ",function(){" +
+		             m_browser_closed.createCall({std::to_string(m_open_serial)}) + "});");
 	}
 
 	void modal_dialog::close()
@@ -78,6 +84,15 @@ namespace ui
 	void modal_dialog::return_focus_to(const Wt::WWidget& target)
 	{
 		m_focus_after = target.id();
+	}
+
+	void modal_dialog::browser_reported_close(int serial)
+	{
+		if(serial != m_open_serial)
+		{
+			return;
+		}
+		finish_close(true);
 	}
 
 	void modal_dialog::finish_close(bool browser_already_closed)

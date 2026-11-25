@@ -66,19 +66,28 @@ namespace ui
 		// of close.
 		void return_focus_to(const Wt::WWidget& target);
 
-		// dialog.js's report that the browser closed the dialog itself.
-		// Public so a test can deliver it; nothing else should emit it.
-		Wt::JSignal<>& browser_closed() { return m_browser_closed; }
+		// dialog.js's report that the browser closed the dialog itself,
+		// carrying the open_serial() of the open it closed. A report for an
+		// earlier open is ignored: native close events are delivered
+		// asynchronously, so a close() and an open() in one response can see
+		// the first close reported while the second use is showing. Public so
+		// a test can deliver it; nothing else should emit it.
+		Wt::JSignal<int>& browser_closed() { return m_browser_closed; }
+
+		// Which open() this is: incremented by every open.
+		int open_serial() const { return m_open_serial; }
 
 	private:
 		void finish_close(bool browser_already_closed);
+		void browser_reported_close(int serial);
 
 		Wt::WText*            m_title{nullptr};
 		Wt::WContainerWidget* m_content{nullptr};
-		Wt::JSignal<>         m_browser_closed;
+		Wt::JSignal<int>      m_browser_closed;
 		Wt::Signal<>          m_closed;
 		std::function<void()> m_on_next_close;
 		std::string           m_focus_after;
 		bool                  m_open{false};
+		int                   m_open_serial{0};
 	};
 } // namespace ui
