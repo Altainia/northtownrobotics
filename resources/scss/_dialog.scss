@@ -1,0 +1,104 @@
+@use 'variables' as v;
+
+// ui::modal_dialog (src/widgets/modal_dialog.hpp): a native <dialog>, opened
+// modally by resources/js/dialog.js.
+//
+// Roles only, and no new pair: the dialog is the `raised` fill, on which
+// text, text-muted, link, border and the focus ring are already measured
+// pairs (body-raised, muted-raised, link-raised, ui-border-raised,
+// focus-raised) in both palettes, and the controls inside it bring their own
+// fills (.button on surface, .button-primary on brand, .form-summary on
+// surface). The backdrop is a new colour but carries no text, so it has no
+// pair to measure.
+
+.modal-dialog {
+  box-sizing: border-box;
+  width: min(40rem, calc(100% - 2 * #{v.$space-md}));
+  max-height: calc(100% - 2 * #{v.$space-md});
+  padding: 0;
+  overflow: auto;
+  border: 2px solid v.role(border);
+  border-radius: 8px;
+  background: v.role(raised);
+  color: v.role(text);
+}
+
+.modal-dialog::backdrop {
+  background: v.role(backdrop);
+}
+
+// Heading and Close button on one line; the button keeps its 44px target.
+.modal-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm;
+  padding: v.$space-sm v.$space-sm v.$space-sm v.$space-md;
+  border-bottom: 1px solid v.role(divider);
+}
+
+.modal-dialog-header h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.modal-dialog-body {
+  padding: v.$space-md;
+  overflow-wrap: anywhere;
+}
+
+// On a phone the dialog IS the screen.
+@media (max-width: v.$bp-mobile) {
+  .modal-dialog {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+// ── The dashboard's review popups (src/admin/media_review.cpp) ──────────
+
+.review-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 16rem;
+  height: auto;
+  margin-bottom: v.$space-md;
+  object-fit: contain;
+}
+
+.review-facts {
+  margin: 0 0 v.$space-md;
+}
+
+.review-facts dt {
+  font-weight: 700;
+}
+
+.review-facts dd {
+  margin: 0 0 v.$space-sm;
+}
+
+.review-path {
+  font-family: monospace;
+}
+
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+}
+
+// The "this needs JavaScript" sentence that stands in for a Review button:
+// true only without it, so hidden the moment nav.js marks the page scripted,
+// as #upload-nojs is (_forms.scss).
+html[data-scripted] .script-needed {
+  display: none;
+}

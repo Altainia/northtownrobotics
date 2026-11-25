@@ -8,6 +8,7 @@
 #include "admin/admin_shell.hpp"
 #include "admin/dashboard_view.hpp"
 #include "admin_test_fixture.hpp"
+#include "png_fixtures.hpp"
 #include "content/page.hpp"
 #include "pages/content_page.hpp"
 
@@ -791,8 +792,9 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	};
 
 	CHECK(count_of(html, "<h1") == 1);
-	// At a glance, the three image worklists, Recent changes, Export content.
-	CHECK(count_of(html, "<h2") == 6);
+	// At a glance, the three image worklists, Recent changes, Export content,
+	// and the review dialog's own heading (closed, but in the markup).
+	CHECK(count_of(html, "<h2") == 7);
 	// No <h3> anywhere, so no skip is possible; and no heading below <h2>
 	// jumping past one. The dashboard's sections are all peers.
 	CHECK(count_of(html, "<h4") == 0);
@@ -892,4 +894,132 @@ TEST_CASE("path_for and find_screen agree for every admin screen", "[admin_route
 		REQUIRE(resolved != nullptr);
 		CHECK(resolved->id == info.id);
 	}
+}
+
+// The review popups, driven through the dashboard's own controls: a Review
+// button per unlisted and unused row, one shared dialog, a confirmation inside
+// it, and the row leaving its list with the counts following.
+TEST_CASE("reviewing an unlisted file and deleting it removes its row and updates the count", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/first.png");
+	fixture.write_media_file("img/second.png");
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-orphans") == "2");
+
+	// One Review button per row, named for what it reviews.
+	const auto unlisted = section_html(*screen, "dashboard-unlisted");
+	CHECK(count_of(unlisted, ">Review</button>") == 2);
+	CHECK(unlisted.find("aria-label=\"Review img/first.png\"") != std::string::npos);
+
+	click(*screen, "dashboard-unlisted-review-1");
+	auto* const dialog = find_by_id<Wt::WWidget>(*screen, "review-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(render(*dialog).find("img/first.png") != std::string::npos);
+
+	// Delete asks first; Cancel deletes nothing.
+	click(*screen, "review-delete");
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-confirmation") != nullptr);
+	click(*screen, "review-cancel");
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "first.png"));
+
+	click(*screen, "review-delete");
+	click(*screen, "review-confirm");
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "first.png"));
+	CHECK(text_of(*screen, "count-orphans") == "1");
+	const auto after = section_html(*screen, "dashboard-unlisted");
+	CHECK(after.find("img/first.png") == std::string::npos);
+	CHECK(after.find("img/second.png") != std::string::npos);
+
+	// The last one: the list gives way to its empty-state sentence.
+	click(*screen, "dashboard-unlisted-review-2");
+	click(*screen, "review-delete");
+	click(*screen, "review-confirm");
+	CHECK(text_of(*screen, "count-orphans") == "0");
+	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-unlisted-empty") != nullptr);
+	CHECK(section_html(*screen, "dashboard-unlisted").find("<ul") == std::string::npos);
+}
+
+TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	{
+		// A PNG the upload rules accept: chunk CRCs and all.
+		png_builder builder;
+		builder.chunk("IHDR", std::string{"\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00", 13});
+		builder.chunk("IDAT", "compressed image data");
+		builder.chunk("IEND", "");
+		std::ofstream out{fixture.media_root / "img" / "found.png", std::ios::binary};
+		out << builder.bytes;
+	}
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-unused") == "0");
+
+	click(*screen, "dashboard-unlisted-review-1");
+	click(*screen, "review-adopt");
+	type_into(*screen, "review-adopt-key", "found.photo");
+	type_into(*screen, "review-adopt-alt", "A photo somebody left");
+	click(*screen, "review-adopt-continue");
+	click(*screen, "review-confirm");
+
+	CHECK(text_of(*screen, "review-summary").empty());
+	CHECK(text_of(*screen, "count-orphans") == "0");
+	CHECK(text_of(*screen, "count-unused") == "1");
+	CHECK(section_html(*screen, "dashboard-unused").find("found.photo") != std::string::npos);
+}
+
+TEST_CASE("a refusal stays in the review popup", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/stray.png");
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	click(*screen, "dashboard-unlisted-review-1");
+	// The bytes are no image, so it can only be deleted, and the popup says why.
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-adopt") == nullptr);
+	CHECK(text_of(*screen, "review-only-delete").find("not a JPEG or a PNG") != std::string::npos);
+
+	// Someone else deletes it first.
+	std::filesystem::remove(fixture.media_root / "img" / "stray.png");
+	click(*screen, "review-delete");
+	click(*screen, "review-confirm");
+	CHECK(text_of(*screen, "review-summary").find("no longer there") != std::string::npos);
+	// Still listed until the popup closes; then it leaves.
+	CHECK(text_of(*screen, "count-orphans") == "1");
+	click(*screen, "review-dialog-close");
+	CHECK(text_of(*screen, "count-orphans") == "0");
+}
+
+TEST_CASE("without JavaScript a Review button is a sentence naming the file", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/stray.png");
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	const auto unlisted = section_html(*screen, "dashboard-unlisted");
+	CHECK(unlisted.find(">Review</button>") == std::string::npos);
+	CHECK(unlisted.find("Reviewing img/stray.png needs JavaScript") != std::string::npos);
 }

@@ -10,6 +10,8 @@
 #include <Wt/WText.h>
 
 #include <algorithm>
+#include <array>
+#include <iterator>
 #include <ranges>
 #include <filesystem>
 #include <functional>
@@ -24,63 +26,18 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/media_worklist.hpp"
 #include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/scripted_slot.hpp"
 
 namespace admin
 {
 	namespace
 	{
-		// Holds the upload form for a visitor whose browser runs scripts, and the
-		// instructions for one whose browser does not.
-		//
-		// Same shape as password_toggle_slot (form_field.cpp): progressive bootstrap
-		// means even a scripted visitor's FIRST response is plain HTML, so
-		// environment().ajax() is false until Wt upgrades the page and calls
-		// enableAjax() on every widget. Built now when Ajax is already on (a later
-		// rebuild of the screen), otherwise on the upgrade. The form is built once;
-		// its signal connections and doJavaScript() calls run with it.
-		class upload_slot: public Wt::WContainerWidget
-		{
-		public:
-			upload_slot(std::function<void(Wt::WContainerWidget*)> build_form, const std::string& instructions)
-			: m_build_form{std::move(build_form)}
-			{
-				if(Wt::WApplication::instance()->environment().ajax())
-				{
-					build();
-					return;
-				}
-				auto* const nojs = add_paragraph(this, instructions);
-				nojs->setId("upload-nojs");
-			}
-
-		protected:
-			void enableAjax() override
-			{
-				Wt::WContainerWidget::enableAjax();
-				build();
-			}
-
-		private:
-			void build()
-			{
-				if(m_built)
-				{
-					return;
-				}
-				m_built = true;
-				clear(); // the instructions, if they were there
-				m_build_form(this);
-			}
-
-			std::function<void(Wt::WContainerWidget*)> m_build_form;
-			bool                                       m_built{false};
-		};
-
 		// Both of the "the file cannot be parsed at all" refusals — a reload
 		// at the top of a mutation, and save()'s unreadable_on_disk — are the
 		// same failure caught at two different moments, and both need the
@@ -230,6 +187,80 @@ namespace admin
 			}
 			outcome.file = file_fate::deleted;
 			return outcome;
+		}
+
+		// accept_upload's rules, in its order, for any bytes about to be
+		// listed — an upload's, or an unlisted file's being adopted — so the
+		// two cannot drift. Every check runs before anything is written.
+		struct checked_upload
+		{
+			std::string        error; // empty when the bytes may be listed
+			std::string        key;   // trimmed
+			std::string        alt_text;
+			media::image_kind  kind{};
+			media::strip_result stripped;
+		};
+
+		// The size and type rules alone: what decides whether a file could
+		// EVER be listed, whatever key and alt text it is given.
+		std::string content_refusal(std::uintmax_t size, std::string_view head)
+		{
+			if(size > media::max_upload_bytes)
+			{
+				return "That file is larger than 8 MB. Nothing was uploaded.";
+			}
+			if(!media::sniff(head).has_value())
+			{
+				return "That file is not a JPEG or a PNG. The name it was given does not decide this — the contents "
+				       "do.";
+			}
+			return {};
+		}
+
+		checked_upload check_upload(const std::string& asset_key,
+		                            const std::string& alt_text,
+		                            const std::string& file_bytes)
+		{
+			checked_upload out;
+			out.key = trim(asset_key);
+			if(out.key.empty())
+			{
+				out.error = "Give the image a key — a short name like robot.tim.hero that the page content refers to.";
+				return out;
+			}
+
+			// Before anything is read or written. An empty alt is refused at
+			// startup by the scan, and requiring it here means the
+			// accessibility gate is never the thing that discovers the
+			// problem. Note that asset_entry::alt_text is NOT NULL and NOT
+			// NULL accepts "", so the column is not this check.
+			out.alt_text = trim(alt_text);
+			if(out.alt_text.empty())
+			{
+				out.error = "Every image needs alt text — a sentence describing what is in it, for anyone who cannot "
+				            "see it. An image without it is refused when the site starts.";
+				return out;
+			}
+
+			if(out.error = content_refusal(file_bytes.size(), file_bytes); !out.error.empty())
+			{
+				return out;
+			}
+			out.kind = *media::sniff(file_bytes);
+
+			// strip_metadata, never strip_jpeg or strip_png directly: it
+			// sniffs again internally and dispatches, so type is decided by
+			// magic bytes in exactly one place. It does not itself enforce
+			// max_upload_bytes, which is why the size check above runs
+			// first, before anything here is written.
+			out.stripped = media::strip_metadata(file_bytes);
+			if(!out.stripped.error.empty())
+			{
+				// The partial file is never written, so there is nothing to
+				// remove.
+				out.error = out.stripped.error;
+			}
+			return out;
 		}
 
 		class media_editor_screen: public admin_shell
@@ -401,13 +432,19 @@ namespace admin
 			// none, so the slot shows the manual alternative to a visitor
 			// without JavaScript and the form to one with it — never both,
 			// and never the form to a browser that cannot use it.
-			m_host->addNew<upload_slot>(
+			m_host->addNew<ui::scripted_slot>(
 			  [this](Wt::WContainerWidget* const parent) { build_upload_form(parent); },
-			  "Adding an image needs JavaScript, which is off in this browser. Everything else on this screen "
-			  "works without it. Without JavaScript, add the image to media/img/ on the server and add its entry "
-			  "to media/manifest.json by hand — but not immediately: the site only re-reads the manifest when it "
-			  "restarts, or the next time something is saved through this screen or the people screen, so a hand "
-			  "edit will not show up here until one of those happens.");
+			  [](Wt::WContainerWidget* const parent)
+			  {
+				  add_paragraph(parent,
+				                "Adding an image needs JavaScript, which is off in this browser. Everything else on "
+				                "this screen works without it. Without JavaScript, add the image to media/img/ on the "
+				                "server and add its entry to media/manifest.json by hand — but not immediately: the "
+				                "site only re-reads the manifest when it restarts, or the next time something is saved "
+				                "through this screen or the people screen, so a hand edit will not show up here until "
+				                "one of those happens.")
+				    ->setId("upload-nojs");
+			  });
 		}
 
 		void media_editor_screen::build_upload_form(Wt::WContainerWidget* const parent)
@@ -472,7 +509,7 @@ namespace admin
 			// schedule, not something application code is notified of. So a
 			// one-shot doJavaScript() querySelector, issued here at
 			// construction time, runs while this form is being built (only ever in
-			// Ajax mode, or inside upload_slot's enableAjax()) — before the
+			// Ajax mode, or inside ui::scripted_slot's enableAjax()) — before the
 			// iframe is in the DOM to be found — and silently finds nothing. (Measured, not assumed: the one-shot
 			// version shipped first and the axe violation was still present
 			// after it, unattached to the iframe on inspection.)
@@ -910,50 +947,16 @@ namespace admin
 	std::string accept_upload(const render_context& ctx, const std::string& asset_key, const std::string& alt_text,
 	                          const std::string& file_bytes)
 	{
-		const auto key = trim(asset_key);
-		if(key.empty())
+		auto checked = check_upload(asset_key, alt_text, file_bytes);
+		if(!checked.error.empty())
 		{
-			return "Give the image a key — a short name like robot.tim.hero that the page content refers to.";
+			return checked.error;
 		}
+		const auto& key         = checked.key;
+		const auto& description = checked.alt_text;
+		const auto& stripped    = checked.stripped;
 
-		// Before anything is read or written. An empty alt is refused at
-		// startup by the scan, and requiring it here means the accessibility
-		// gate is never the thing that discovers the problem. Note that
-		// asset_entry::alt_text is NOT NULL and NOT NULL accepts "", so the
-		// column is not this check.
-		const auto description = trim(alt_text);
-		if(description.empty())
-		{
-			return "Every image needs alt text — a sentence describing what is in it, for anyone who cannot see "
-			       "it. An image without it is refused when the site starts.";
-		}
-
-		if(file_bytes.size() > media::max_upload_bytes)
-		{
-			return "That file is larger than 8 MB. Nothing was uploaded.";
-		}
-
-		const auto kind = media::sniff(file_bytes);
-		if(!kind.has_value())
-		{
-			return "That file is not a JPEG or a PNG. The name it was given does not decide this — the contents "
-			       "do.";
-		}
-
-		// strip_metadata, never strip_jpeg or strip_png directly: it sniffs
-		// again internally and dispatches, so type is decided by magic bytes
-		// in exactly one place. It does not itself enforce max_upload_bytes,
-		// which is why the size check above runs first, before anything here
-		// is written.
-		const auto stripped = media::strip_metadata(file_bytes);
-		if(!stripped.error.empty())
-		{
-			// The partial file is never written, so there is nothing to
-			// remove.
-			return stripped.error;
-		}
-
-		const auto filename = media::filename_for(key, *kind);
+		const auto filename = media::filename_for(key, checked.kind);
 		if(!filename.has_value())
 		{
 			// The key slugifies to nothing — empty or entirely punctuation.
@@ -1164,5 +1167,341 @@ namespace admin
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key)
 	{
 		return delete_asset_entry(ctx, key).error;
+	}
+	namespace
+	{
+		constexpr std::string_view unlisted_gone_message =
+		  "That file is no longer there — someone else deleted or moved it since this page loaded. Nothing was "
+		  "changed.";
+
+		// What a review action needs to know about an unlisted file before it
+		// touches it, from a fresh read of the manifest and the disk.
+		struct unlisted_target
+		{
+			// Empty when the file may be acted on.
+			std::string error;
+			// Set alongside `error` when the row has been resolved by someone
+			// else: the file is gone, or an entry names it now.
+			bool gone{false};
+			// The NAME the row shows, under media_dir — never its canonical
+			// target — so a delete removes a symlink, not what it points at.
+			std::filesystem::path   file;
+			media::loaded_manifest loaded;
+		};
+
+		unlisted_target locate_unlisted(const render_context& ctx, const std::string& relative_path)
+		{
+			unlisted_target out;
+			out.loaded = ctx.manifest.load();
+			if(out.loaded.parse_failed)
+			{
+				out.error = "The image list (media/manifest.json) could not be read, so whether this file is in it "
+				            "cannot be told. Nothing was changed.";
+				return out;
+			}
+
+			// The one lexical rule first, then containment after every
+			// symlink is resolved, against the directory the path names.
+			if(!media::is_store_relative_path(relative_path))
+			{
+				out.error = "That file is not under img/ or pending/, so it cannot be changed from here. Nothing was "
+				            "changed.";
+				return out;
+			}
+			const std::string_view top = relative_path.starts_with("img/") ? "img" : media::pending_dirname;
+			const auto             lexical = ctx.media_dir / relative_path;
+			const auto             resolved = media::resolve_within(ctx.media_dir, top, relative_path);
+			std::error_code        ec;
+			if(!resolved.has_value())
+			{
+				const bool there = std::filesystem::exists(std::filesystem::symlink_status(lexical, ec));
+				out.gone         = !there;
+				out.error        = there ? "That file leads outside img/ and pending/ (it is a link to somewhere "
+				                           "else), so it cannot be changed from here. Nothing was changed."
+				                         : std::string{unlisted_gone_message};
+				return out;
+			}
+			if(!std::filesystem::is_regular_file(*resolved, ec) || ec)
+			{
+				out.gone  = true;
+				out.error = std::string{unlisted_gone_message};
+				return out;
+			}
+
+			// Listed NOW, by spelling or as the same file.
+			if(const auto key = media::entry_naming(out.loaded.document, ctx.media_dir, relative_path); key.has_value())
+			{
+				out.gone  = true;
+				out.error = "That file is now in the image list, as \"" + *key +
+				            "\" — someone else added it since this page loaded. Nothing was changed.";
+				return out;
+			}
+			out.file = lexical;
+			return out;
+		}
+
+		// A temporary an upload writes and renames (media_store.hpp's steps
+		// 1 and 3): one that is still there is either in flight or left by a
+		// crash. Either way it is no image of anyone's choosing to list.
+		bool is_upload_temporary(const std::string& relative_path)
+		{
+			return media::is_pending_path(relative_path) &&
+			       (relative_path.ends_with(".uploading") || relative_path.ends_with(".publishing"));
+		}
+
+		// adoption_refusal's rules, for a file locate_unlisted has accepted.
+		std::string content_refusal_of(const std::string& relative_path, const std::filesystem::path& file)
+		{
+			if(is_upload_temporary(relative_path))
+			{
+				return "This is a temporary file an upload writes while it is in progress, or one a failed upload "
+				       "left behind. It can only be deleted.";
+			}
+			std::error_code ec;
+			const auto      size = std::filesystem::file_size(file, ec);
+			std::ifstream   in{file, std::ios::binary};
+			if(ec || !in)
+			{
+				return "That file could not be read, so it cannot be added to the image list.";
+			}
+			std::array<char, 8> head{};
+			in.read(head.data(), static_cast<std::streamsize>(head.size()));
+			return content_refusal(size, std::string_view{head.data(), static_cast<std::size_t>(in.gcount())});
+		}
+
+		std::optional<std::string> read_whole(const std::filesystem::path& file)
+		{
+			std::ifstream in{file, std::ios::binary};
+			if(!in)
+			{
+				return std::nullopt;
+			}
+			std::string bytes{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+			if(in.bad())
+			{
+				return std::nullopt;
+			}
+			return bytes;
+		}
+
+		bool key_is_listed(const media::manifest_document& doc, const std::string& key)
+		{
+			return std::ranges::any_of(doc.assets, [&key](const asset_entry& a) { return a.key == key; });
+		}
+
+		std::string key_taken_message(const std::string& key)
+		{
+			return "The image list already has an image called \"" + key +
+			       "\". Choose a different key, or remove that image first.";
+		}
+	} // namespace
+
+	std::string delete_unlisted_file(const render_context& ctx, const std::string& relative_path)
+	{
+		const auto target = locate_unlisted(ctx, relative_path);
+		if(!target.error.empty())
+		{
+			return target.error;
+		}
+		std::error_code ec;
+		std::filesystem::remove(target.file, ec);
+		if(ec)
+		{
+			return "That file could not be deleted. It is still on the server.";
+		}
+		return {};
+	}
+
+	std::string adoption_refusal(const render_context& ctx, const std::string& relative_path)
+	{
+		const auto target = locate_unlisted(ctx, relative_path);
+		if(!target.error.empty())
+		{
+			return target.error;
+		}
+		return content_refusal_of(relative_path, target.file);
+	}
+
+	std::string adopt_unlisted_file(const render_context& ctx,
+	                                const std::string&    relative_path,
+	                                const std::string&    key,
+	                                const std::string&    alt_text,
+	                                const std::string&    credit)
+	{
+		const auto target = locate_unlisted(ctx, relative_path);
+		if(!target.error.empty())
+		{
+			return target.error;
+		}
+		if(!target.loaded.errors.empty())
+		{
+			// It parsed, but the writer refuses every save until the errors
+			// are fixed — so refuse before the file is rewritten.
+			return "The image list has errors, so nothing can be added to it until they are fixed on the Media "
+			       "screen. Nothing was changed.";
+		}
+
+		// Size and type by the bytes' first few, before the whole file is
+		// read: an 8 GB file is refused without reading it.
+		if(auto refusal = content_refusal_of(relative_path, target.file); !refusal.empty())
+		{
+			return refusal;
+		}
+		const auto bytes = read_whole(target.file);
+		if(!bytes.has_value())
+		{
+			return "That file could not be read, so it cannot be added to the image list.";
+		}
+		auto checked = check_upload(key, alt_text, *bytes);
+		if(!checked.error.empty())
+		{
+			return checked.error;
+		}
+		if(key_is_listed(target.loaded.document, checked.key))
+		{
+			return key_taken_message(checked.key);
+		}
+
+		// A pending/ file finishes into img/ under the same name, as an
+		// upload's does — so that name must be free, listed or not:
+		// publishing renames over whatever is there.
+		const bool pending            = media::is_pending_path(relative_path);
+		const auto published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
+		if(pending)
+		{
+			std::error_code ec;
+			if(media::entry_naming(target.loaded.document, ctx.media_dir, published_relative).has_value() ||
+			   std::filesystem::exists(std::filesystem::symlink_status(ctx.media_dir / published_relative, ec)))
+			{
+				return "A file called " + published_relative +
+				       " is already in the image directory, so this one cannot be moved there. Review that file "
+				       "first. Nothing was changed.";
+			}
+		}
+
+		// The stripped bytes replace the file by rename, never by writing in
+		// place: an img/ file is served from disk, and must never be read
+		// half-written. The temporary is in pending/, which nothing serves,
+		// as media_store's own publish step makes its temporary there.
+		{
+			const auto      staging = ctx.media_dir / media::pending_dirname;
+			std::error_code ec;
+			std::filesystem::create_directories(staging, ec);
+			auto temporary = staging / target.file.filename();
+			temporary += ".adopting";
+			const auto failed = [&]
+			{
+				std::error_code ignored;
+				std::filesystem::remove(temporary, ignored);
+				return std::string{"Could not rewrite the file without its metadata. Nothing was changed."};
+			};
+			if(ec)
+			{
+				return failed();
+			}
+			{
+				std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
+				out.write(checked.stripped.bytes.data(), static_cast<std::streamsize>(checked.stripped.bytes.size()));
+				out.close();
+				if(!out)
+				{
+					return failed();
+				}
+			}
+			std::filesystem::rename(temporary, target.file, ec);
+			if(ec)
+			{
+				return failed();
+			}
+		}
+
+		// Loaded FRESH for the save, for accept_upload's reason: the document
+		// saved must be the whole document as it is now. The key and the file
+		// are checked again against it.
+		auto loaded = ctx.manifest.load();
+		if(!loaded.errors.empty())
+		{
+			return "The image list could not be read, so the file was not added to it. Its metadata has been "
+			       "removed; it is otherwise as it was.";
+		}
+		if(key_is_listed(loaded.document, checked.key))
+		{
+			return key_taken_message(checked.key);
+		}
+		if(const auto named = media::entry_naming(loaded.document, ctx.media_dir, relative_path); named.has_value())
+		{
+			return "That file is now in the image list, as \"" + *named +
+			       "\" — someone else added it since this page loaded.";
+		}
+
+		asset_entry entry;
+		entry.key      = checked.key;
+		entry.path     = relative_path;
+		entry.alt_text = checked.alt_text;
+		entry.credit   = trim(credit);
+		loaded.document.assets.push_back(entry);
+
+		const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
+		if(!result.ok)
+		{
+			return save_refusal_message(result);
+		}
+
+		if(pending)
+		{
+			// Steps 3 to 5 of an upload: the entry names pending/ now, which
+			// is a valid manifest, and this moves it to img/.
+			if(auto unfinished = media::finish_pending_upload(ctx.manifest, ctx.media_dir, checked.key);
+			   !unfinished.empty())
+			{
+				return "The image was added to the image list, but is not on the site yet. " + unfinished +
+				       " It will be finished when the site next starts.";
+			}
+			return {};
+		}
+		if(result.rescan_incomplete)
+		{
+			return std::string{rescan_incomplete_message};
+		}
+		return {};
+	}
+
+	std::string remove_unused_image(const render_context& ctx, const std::string& key)
+	{
+		const auto loaded = ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			return hand_repair_message(loaded.errors);
+		}
+		if(!key_is_listed(loaded.document, key))
+		{
+			return "That image is no longer in the image list — someone else removed it since this page loaded. "
+			       "Nothing was changed.";
+		}
+		for(const auto& use: collect_image_references(ctx.content, loaded.document))
+		{
+			if(use.key == key)
+			{
+				return "That image is now used (" + use.label +
+				       ") — someone else chose it since this page loaded — so it was not removed.";
+			}
+		}
+		return delete_asset_and_file(ctx, key);
+	}
+
+	bool is_still_unlisted(const render_context& ctx, const std::string& relative_path)
+	{
+		return locate_unlisted(ctx, relative_path).error.empty();
+	}
+
+	bool is_still_unused(const render_context& ctx, const std::string& key)
+	{
+		const auto loaded = ctx.manifest.load();
+		if(loaded.parse_failed || !key_is_listed(loaded.document, key))
+		{
+			return false;
+		}
+		const auto refs = collect_image_references(ctx.content, loaded.document);
+		return std::ranges::none_of(refs, [&key](const image_reference& r) { return r.key == key; });
 	}
 } // namespace admin

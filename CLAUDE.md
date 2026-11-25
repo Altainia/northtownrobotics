@@ -168,7 +168,7 @@ exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_
 `user_admin_widget` hold one directly.
 
 **`src/widgets/icons.hpp` — every icon, and every control that is only an icon.**
-`ui::icon` is the catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, pinned to
+`ui::icon` is the catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, `x`, pinned to
 `lucide-static@0.460.0` and copied verbatim); `icon_svg` is its markup, `add_icon` a decorative
 icon beside text, `add_icon_button` / `set_icon_button` an icon button (and its later icon,
 label or count swap), `add_icon_link` an icon link whose tooltip may differ from its name.

@@ -3130,6 +3130,36 @@ cannot aim a delete at `manifest.json` or the database. That rule is
 same function, so `img/../manifest.json` and `pending/../manifest.json` are manifest errors rather
 than paths that happen to resolve.
 
+### The dashboard's review popups
+
+The dashboard's unlisted and unused rows each have a **Review** button that opens one shared
+native `<dialog>` (`ui::modal_dialog`, `resources/js/dialog.js`; the popups themselves are
+`src/admin/media_review.cpp`). An unlisted file can be **deleted** or **added to the image list**;
+an unused image can be **removed** (entry and file, as `/admin/media`'s Delete). Each asks for
+confirmation inside the popup, and each re-reads the manifest when it is confirmed
+(`admin::delete_unlisted_file`, `adopt_unlisted_file`, `remove_unused_image` in
+`media_editor.hpp`), so a row someone else resolved meanwhile is refused with a sentence saying
+so, and leaves the list when the popup closes. What these do **not** do:
+
+- **None of them is in the admin history.** A key, alt text or filename can name a person, which is
+  tier 2 and must not reach `northtown.db`. The popup's and the dashboard's status regions say
+  what happened, and the manifest backups are the record of an adoption or a removal. A deleted
+  unlisted file has **no** record at all, and no undo: it was in no backup to begin with.
+- **Adopting rewrites the file in place**, stripped of its camera details, by writing
+  `pending/<name>.adopting` and renaming it over the file. A crash between the two leaves that
+  temporary in `pending/`, where it is listed as an unlisted file and can be deleted from the same
+  popup. A `pending/` file finishes into `img/` under its own name, and is refused if that name is
+  already taken in `img/`, listed or not.
+- **Containment is `media::resolve_within`** (`media_store.hpp`), the rule `/unlisted/` uses too:
+  a symlink in `img/` leading anywhere outside `img/` is refused, and a delete removes the link
+  itself, never what it points at. `media_resource` and `attachment_resource` still carry their
+  own copies of the same check.
+- **Upload temporaries** (`pending/*.uploading`, `pending/*.publishing`) can only be deleted, never
+  adopted. One may belong to an upload in progress at that very moment; deleting it makes that
+  upload fail with "Could not write the image file", which is the honest outcome.
+- **Without JavaScript** each Review button is a sentence naming the file or key and saying what
+  to do on the server or on `/admin/media` instead.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

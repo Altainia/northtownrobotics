@@ -201,6 +201,68 @@ namespace media
 		       "tried again.";
 	}
 
+	std::optional<std::filesystem::path> resolve_within(const std::filesystem::path& media_dir,
+	                                                    std::string_view             subdir,
+	                                                    const std::string&           relative)
+	{
+		std::error_code ec;
+		const auto      canonical_root = std::filesystem::weakly_canonical(media_dir, ec);
+		if(ec)
+		{
+			return std::nullopt;
+		}
+		const auto served_root = std::filesystem::weakly_canonical(canonical_root / subdir, ec);
+		if(ec)
+		{
+			return std::nullopt;
+		}
+		auto candidate = std::filesystem::weakly_canonical(canonical_root / relative, ec);
+		if(ec)
+		{
+			return std::nullopt;
+		}
+
+		// Strictly inside, with a separator boundary.
+		const auto root_str      = served_root.string();
+		const auto candidate_str = candidate.string();
+		const bool inside = candidate_str.size() > root_str.size() &&
+		                    candidate_str.compare(0, root_str.size(), root_str) == 0 &&
+		                    candidate_str[root_str.size()] == std::filesystem::path::preferred_separator;
+		if(!inside)
+		{
+			return std::nullopt;
+		}
+		return candidate;
+	}
+
+	std::optional<std::string> entry_naming(const manifest_document&     doc,
+	                                        const std::filesystem::path& media_dir,
+	                                        const std::string&           relative)
+	{
+		std::error_code ec;
+		const auto      canonical_root = std::filesystem::weakly_canonical(media_dir, ec);
+		std::error_code candidate_error;
+		const auto      candidate = std::filesystem::weakly_canonical(canonical_root / relative, candidate_error);
+		for(const auto& asset: doc.assets)
+		{
+			if(asset.path == relative)
+			{
+				return asset.key;
+			}
+			if(ec || candidate_error)
+			{
+				continue;
+			}
+			std::error_code entry_error;
+			const auto      named = std::filesystem::weakly_canonical(canonical_root / asset.path, entry_error);
+			if(!entry_error && named == candidate)
+			{
+				return asset.key;
+			}
+		}
+		return std::nullopt;
+	}
+
 	std::vector<std::string> finish_pending_uploads(manifest_writer& writer, const std::filesystem::path& media_dir)
 	{
 		const auto loaded = writer.load();

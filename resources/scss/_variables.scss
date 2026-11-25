@@ -274,6 +274,7 @@ $roles-light: (
   'plaque-edge':  $plaque-edge-light,  // the plaque's hairline
   'plaque-glow':  $plaque-glow-light,  // the soft halo it fades out through
   'tooltip-edge': transparent,         // a tooltip's outline (dark only)
+  'backdrop':     rgba(22, 22, 22, 0.6), // behind a modal dialog: no text is drawn on it
 );
 
 // The same keys, every one: a key missing here must fail the build (below),
@@ -309,6 +310,7 @@ $roles-dark: (
   'plaque-edge':  $plaque-edge-dark,
   'plaque-glow':  $plaque-glow-dark,
   'tooltip-edge': $dark-tooltip-edge,
+  'backdrop':     rgba(0, 0, 0, 0.7),
 );
 
 // Key parity, both directions.

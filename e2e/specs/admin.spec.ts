@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { scanBothSchemes } from '../axe-scan';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
 
 import {
@@ -8,6 +8,7 @@ import {
   cmsClaimLinkFile,
   coachCredentials,
   coachStateFile,
+  mediaDir,
   mentorCredentials,
   revokedCoachCredentials,
 } from '../playwright.config';
@@ -319,6 +320,22 @@ async function coachBrowser(
   }
   const page = await context.newPage();
   return { context, page };
+}
+
+// Unlisted image files the review tests plant in the server's media tree, and
+// remove again: a real PNG, so the review offers Add to image list.
+function plantUnlisted(relativePaths: string[]) {
+  for (const relative of relativePaths) {
+    const full = joinPath(mediaDir, relative);
+    mkdirSync(joinPath(full, '..'), { recursive: true });
+    writeFileSync(full, UPLOAD_FIXTURE_PNG);
+  }
+}
+
+function removePlanted(relativePaths: string[]) {
+  for (const relative of relativePaths) {
+    rmSync(joinPath(mediaDir, relative), { force: true });
+  }
 }
 
 // Creates a page through the CMS and returns once it is saved.
@@ -1321,6 +1338,183 @@ test.describe('the editing cycle', () => {
     await expect(litterRow.locator('.worklist-badge')).toHaveText('Not an image');
 
     await coach.close();
+  });
+
+  // ── The review popups ─────────────────────────────────────────────────
+  //
+  // Each test plants its OWN unlisted files under names nothing else uses and
+  // removes only those, because every spec shares one server and one media
+  // tree. The manifest is never edited from here: entries are made and removed
+  // through the app's own actions, so another worker's save is never refused
+  // as "changed on disk".
+
+  test('reviewing and deleting an unlisted file removes the row and focuses the next one', async ({ browser }) => {
+    const planted = ['img/e2e-review-delete-a.png', 'img/e2e-review-delete-b.png'];
+    plantUnlisted(planted);
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin');
+      const rows = page.locator('#dashboard-unlisted > ul > li');
+      const row = rows.filter({ hasText: planted[0] });
+      await expect(row).toHaveCount(1);
+      const before = Number(await page.locator('#count-orphans').innerText());
+      // The row after it, whichever that is in this run: b at the latest.
+      const nextButton = row.locator('xpath=following-sibling::li[1]').getByRole('button', { name: /^Review/ });
+      const nextId = await nextButton.getAttribute('id');
+      expect(nextId).not.toBeNull();
+
+      await clickSettled(page, row.getByRole('button', { name: `Review ${planted[0]}` }));
+      const dialog = page.locator('dialog#review-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(planted[0]);
+      await clickSettled(page, '#review-delete');
+      await expect(page.locator('#review-confirmation')).toBeVisible();
+      await expect(page.locator('#review-cancel')).toBeFocused();
+      await clickSettled(page, '#review-confirm');
+
+      await expect(dialog).toHaveCount(0);
+      await expect(row).toHaveCount(0);
+      await expect(page.locator('#count-orphans')).toHaveText(String(before - 1));
+      await expect(page.locator(`#${nextId}`)).toBeFocused();
+      await expect(page.locator('.form-success')).toContainText(`Deleted ${planted[0]}`);
+    } finally {
+      removePlanted(planted);
+      await coach.close();
+    }
+  });
+
+  test('Escape closes the review and returns focus to its button', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    await gotoSettled(page, '/admin');
+    const button = page
+      .locator('#dashboard-unlisted > ul > li')
+      .filter({ hasText: UNLISTED_PHOTO })
+      .getByRole('button', { name: /^Review/ });
+    await clickSettled(page, button);
+    const dialog = page.locator('dialog#review-dialog[open]');
+    await expect(dialog).toBeVisible();
+    // Modal: labelled by its heading, which names what it is for.
+    await expect(page.getByRole('dialog', { name: 'Review an image file' })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toBeFocused();
+    // Nothing happened to the file.
+    await expect(page.locator('#dashboard-unlisted > ul > li').filter({ hasText: UNLISTED_PHOTO })).toHaveCount(1);
+
+    // The visible Close button does the same.
+    await clickSettled(page, button);
+    await expect(dialog).toBeVisible();
+    await clickSettled(page, '#review-dialog-close');
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await coach.close();
+  });
+
+  test('adopting an unlisted file lists it and it is served at /asset/', async ({ browser }) => {
+    const file = 'img/e2e-review-adopt.png';
+    const key = 'e2e-review-adopted';
+    plantUnlisted([file]);
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
+      await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+      await clickSettled(page, '#review-adopt');
+      await expect(page.locator('#review-adopt-key')).toBeFocused();
+      await submitForm(
+        page,
+        [
+          ['#review-adopt-key', key],
+          ['#review-adopt-alt', 'An e2e image adopted from the unlisted files'],
+        ],
+        '#review-adopt-continue',
+      );
+      await expect(page.locator('#review-confirmation')).toContainText(key);
+      await clickSettled(page, '#review-confirm');
+
+      await expect(page.locator('dialog#review-dialog[open]')).toHaveCount(0);
+      await expect(row).toHaveCount(0);
+      // Listed now, and nothing uses it yet.
+      const unusedRow = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
+      await expect(unusedRow).toHaveCount(1);
+      const served = await page.request.get('/asset/' + file);
+      expect(served.status()).toBe(200);
+      expect(served.headers()['content-type']).toContain('image/png');
+      // The admin-only preview stops answering for it the moment it is listed.
+      expect((await page.request.get('/unlisted/' + file)).status()).toBe(404);
+
+      // Leave nothing behind: removed through the app, not by hand.
+      await clickSettled(page, unusedRow.getByRole('button', { name: /^Review/ }));
+      await clickSettled(page, '#review-remove');
+      await clickSettled(page, '#review-confirm');
+      await expect(unusedRow).toHaveCount(0);
+    } finally {
+      removePlanted([file]);
+      await coach.close();
+    }
+  });
+
+  test('removing an unused image makes its /asset/ address 404', async ({ browser }) => {
+    const key = 'e2e-review-remove';
+    const { context: coach, page } = await coachBrowser(browser);
+    // An image nothing uses, made the way a coach makes one.
+    await gotoSettled(page, '/admin/media');
+    await page.locator('#upload-key').fill(key);
+    await page.locator('#upload-alt').fill('An e2e image that is uploaded and then removed');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'fixture.png',
+      mimeType: 'image/png',
+      buffer: UPLOAD_FIXTURE_PNG,
+    });
+    await clickSettled(page, '#upload-submit');
+    await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+    const address = `/asset/img/${key}.png`;
+    expect((await page.request.get(address)).status()).toBe(200);
+
+    await gotoSettled(page, '/admin');
+    const row = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
+    const before = Number(await page.locator('#count-unused').innerText());
+    await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+    await expect(page.getByRole('dialog', { name: 'Review an unused image' })).toBeVisible();
+    await clickSettled(page, '#review-remove');
+    await expect(page.locator('#review-confirmation')).toContainText(key);
+    await clickSettled(page, '#review-confirm');
+
+    await expect(row).toHaveCount(0);
+    await expect(page.locator('#count-unused')).toHaveText(String(before - 1));
+    expect((await page.request.get(address)).status()).toBe(404);
+    await coach.close();
+  });
+
+  test("a deleted image's address answers 404", async ({ browser }) => {
+    const file = 'img/e2e-review-deleted-address.png';
+    plantUnlisted([file]);
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      // Unlisted under img/ is public: that is why it is on the list.
+      expect((await page.request.get('/asset/' + file)).status()).toBe(200);
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
+      await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+      await clickSettled(page, '#review-delete');
+      await clickSettled(page, '#review-confirm');
+      await expect(row).toHaveCount(0);
+      expect((await page.request.get('/asset/' + file)).status()).toBe(404);
+    } finally {
+      removePlanted([file]);
+      await coach.close();
+    }
+  });
+
+  test('without JavaScript each Review button is a sentence naming the file', async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    await gotoSettled(page, '/admin');
+    const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: UNLISTED_PHOTO });
+    await expect(row.getByRole('button')).toHaveCount(0);
+    await expect(row.locator('.script-needed')).toBeVisible();
+    await expect(row.locator('.script-needed')).toContainText(`Reviewing ${UNLISTED_PHOTO} needs JavaScript`);
+    await context.close();
   });
 
   test('an image uploaded through /admin/media renders on a public page', async ({ browser }) => {

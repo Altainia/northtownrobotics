@@ -429,3 +429,67 @@ TEST_CASE("a manifest that only fails validation is not reported as unreadable",
 		CHECK(single.find("errors") != std::string::npos);
 	}
 }
+
+TEST_CASE("resolve_within keeps a path inside its directory, after canonicalisation", "[media_store][resolve_within]")
+{
+	editor_fixture fixture{"resolve-within"};
+	const auto&    root = fixture.media_root;
+	write_bytes(root / "img" / "a.png", "x");
+	write_bytes(root / "img" / "nested" / "b.png", "x");
+	write_bytes(root / "img-private" / "c.png", "x");
+	write_bytes(root / "pending" / "d.png", "x");
+
+	const auto canonical = [&](const std::string& relative)
+	{ return std::filesystem::weakly_canonical(root / relative); };
+
+	SECTION("a file inside, nested or not, resolves to its canonical path")
+	{
+		CHECK(media::resolve_within(root, "img", "img/a.png") == canonical("img/a.png"));
+		CHECK(media::resolve_within(root, "img", "img/nested/b.png") == canonical("img/nested/b.png"));
+		CHECK(media::resolve_within(root, "pending", "pending/d.png") == canonical("pending/d.png"));
+	}
+
+	SECTION("a file that does not exist yet still resolves: existence is the caller's question")
+	{
+		CHECK(media::resolve_within(root, "img", "img/not-yet.png") == canonical("img/not-yet.png"));
+	}
+
+	SECTION("another directory, a '..' escape, a sibling sharing the prefix, and the directory itself are refused")
+	{
+		CHECK_FALSE(media::resolve_within(root, "img", "pending/d.png").has_value());
+		CHECK_FALSE(media::resolve_within(root, "img", "img/../manifest.json").has_value());
+		CHECK_FALSE(media::resolve_within(root, "img", "img/../img-private/c.png").has_value());
+		CHECK_FALSE(media::resolve_within(root, "img", "img").has_value());
+		CHECK_FALSE(media::resolve_within(root, "img", "img/.").has_value());
+	}
+
+	SECTION("a symlink inside pointing out of the directory is refused")
+	{
+		std::filesystem::create_symlink(root / "pending" / "d.png", root / "img" / "link-out.png");
+		std::filesystem::create_symlink(root, root / "img" / "link-root");
+		CHECK_FALSE(media::resolve_within(root, "img", "img/link-out.png").has_value());
+		CHECK_FALSE(media::resolve_within(root, "img", "img/link-root/manifest.json").has_value());
+	}
+}
+
+TEST_CASE("entry_naming finds the entry for a path by its spelling or by the file it resolves to",
+          "[media_store][resolve_within]")
+{
+	editor_fixture fixture{"entry-naming"};
+	const auto&    root = fixture.media_root;
+	write_bytes(root / "img" / "listed.png", "x");
+	write_bytes(root / "img" / "other.png", "x");
+	std::filesystem::create_symlink(root / "img" / "listed.png", root / "img" / "alias.png");
+
+	media::manifest_document doc;
+	asset_entry              asset;
+	asset.key      = "the.key";
+	asset.path     = "img/listed.png";
+	asset.alt_text = "Alt";
+	doc.assets.push_back(asset);
+
+	CHECK(media::entry_naming(doc, root, "img/listed.png") == std::optional<std::string>{"the.key"});
+	CHECK(media::entry_naming(doc, root, "img/alias.png") == std::optional<std::string>{"the.key"});
+	CHECK_FALSE(media::entry_naming(doc, root, "img/other.png").has_value());
+	CHECK_FALSE(media::entry_naming(media::manifest_document{}, root, "img/listed.png").has_value());
+}

@@ -17,16 +17,6 @@
 
 namespace
 {
-	// True when `candidate` lies strictly inside `root`, with a separator
-	// boundary so "img-private" never passes for "img". Both canonical.
-	bool strictly_inside(const std::filesystem::path& root, const std::filesystem::path& candidate)
-	{
-		const auto root_str      = root.string();
-		const auto candidate_str = candidate.string();
-		return candidate_str.size() > root_str.size() && candidate_str.compare(0, root_str.size(), root_str) == 0 &&
-		       candidate_str[root_str.size()] == std::filesystem::path::preferred_separator;
-	}
-
 	// The manifest as it is on disk at this instant, or nullopt when what is
 	// listed cannot be told: it exists but cannot be read, or does not parse.
 	// No manifest at all is an empty list, as manifest_writer::load and the
@@ -113,55 +103,31 @@ std::optional<unlisted_resource::preview> unlisted_resource::resolve(const std::
 
 	// Containment after canonicalisation, against the directory the path
 	// itself names — so a symlink in img/ pointing anywhere else, the media
-	// root included, is refused. media_resource::safe_resolve's technique; it
-	// hard-codes img/, and pending/ is served here too.
-	const std::string_view top = relative.starts_with("img/") ? "img" : media::pending_dirname;
+	// root included, is refused. media::resolve_within is the one copy of
+	// that rule for files no entry names; delete and adopt use it too.
+	const std::string_view top       = relative.starts_with("img/") ? "img" : media::pending_dirname;
+	const auto             candidate = media::resolve_within(media_dir, top, relative);
 	std::error_code        ec;
-	const auto             canonical_root = std::filesystem::weakly_canonical(media_dir, ec);
-	if(ec)
-	{
-		return std::nullopt;
-	}
-	const auto served_root = std::filesystem::weakly_canonical(canonical_root / top, ec);
-	if(ec)
-	{
-		return std::nullopt;
-	}
-	const auto candidate = std::filesystem::weakly_canonical(canonical_root / relative, ec);
-	if(ec || !strictly_inside(served_root, candidate))
-	{
-		return std::nullopt;
-	}
-	if(!std::filesystem::is_regular_file(candidate, ec) || ec)
+	if(!candidate.has_value() || !std::filesystem::is_regular_file(*candidate, ec) || ec)
 	{
 		return std::nullopt;
 	}
 
-	// Unlisted NOW. Compared as canonical files rather than as strings, so
-	// neither a symlink to a listed image, nor an entry spelling its path
+	// Unlisted NOW, by spelling and as a canonical file (media::entry_naming),
+	// so neither a symlink to a listed image, nor an entry spelling its path
 	// oddly, nor a decoded %00 ("img/listed.png\0x": the kernel stops at the
 	// NUL, so the file opened would be img/listed.png while the string
-	// matches no entry) makes a listed file previewable here. Every entry
-	// counts, valid or not, an unfinished pending/ upload included.
+	// matches no entry) makes a listed file previewable here.
 	const auto doc = current_manifest(media_dir);
-	if(!doc.has_value())
+	if(!doc.has_value() || media::entry_naming(*doc, media_dir, relative).has_value())
 	{
 		return std::nullopt;
-	}
-	for(const auto& asset: doc->assets)
-	{
-		std::error_code entry_error;
-		const auto      named = std::filesystem::weakly_canonical(canonical_root / asset.path, entry_error);
-		if(asset.path == relative || (!entry_error && named == candidate))
-		{
-			return std::nullopt;
-		}
 	}
 
 	// A picture the site accepts, by its bytes, read from the handle that is
 	// then served.
 	preview out;
-	out.stream.open(candidate, std::ios::binary);
+	out.stream.open(*candidate, std::ios::binary);
 	if(!out.stream)
 	{
 		return std::nullopt;

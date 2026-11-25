@@ -2,7 +2,7 @@
 
 // Icon drawings are Lucide's, lucide-static v0.460.0, copied verbatim from
 // https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
-// eye-off, bell, external-link). Only the drawing elements are taken; the
+// eye-off, bell, external-link, x). Only the drawing elements are taken; the
 // <svg> wrapper is ours, because it carries the accessibility attributes
 // below.
 //
@@ -74,6 +74,7 @@ namespace ui
 		eye_off,
 		bell,
 		external_link,
+		close, // Lucide "x"
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -118,6 +119,11 @@ namespace ui
 			  R"(<path d="M15 3h6v6" />)"
 			  R"(<path d="M10 14 21 3" />)"
 			  R"(<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />)"
+			  "</svg>";
+		case icon::close:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M18 6 6 18" />)"
+			  R"(<path d="m6 6 12 12" />)"
 			  "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN

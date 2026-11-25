@@ -100,7 +100,7 @@ interface PageState {
    * finally, so a failed scan still cleans up. Optional: almost every state
    * here is reached by clicking, which leaves nothing behind.
    */
-  cleanup?: () => void;
+  cleanup?: (scheme: Scheme) => void;
   /**
    * The palette this state FORCES, whatever the device scheme: a state reached
    * through the footer's theme switch puts data-theme on <html>, so its page is
@@ -130,6 +130,39 @@ const UNLISTED_IMAGE = 'a11y-state-unlisted.png';
 function unlistedImagePath(): string {
   return path.join(mediaDir, 'img', UNLISTED_IMAGE);
 }
+
+// The review popups' states plant a real PNG per scheme under these names, so
+// the popup offers Add to image list and draws its picture, and remove exactly
+// that file again. Never a manifest edit: see the dashboard state below.
+const REVIEW_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function reviewFile(state: string, scheme: Scheme): string {
+  return `img/a11y-review-${state}-${scheme}.png`;
+}
+
+function plantReviewFile(state: string, scheme: Scheme) {
+  mkdirSync(path.join(mediaDir, 'img'), { recursive: true });
+  writeFileSync(path.join(mediaDir, reviewFile(state, scheme)), REVIEW_PNG);
+}
+
+// This scheme's file only: the other scheme's run of the same state may be
+// under way in another worker.
+function removeReviewFile(state: string, scheme: Scheme) {
+  rmSync(path.join(mediaDir, reviewFile(state, scheme)), { force: true });
+}
+
+// Opens the review popup on the planted file's row.
+async function openUnlistedReview(page: Page, file: string) {
+  await gotoSettled(page, '/admin');
+  const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
+  await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+  await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
+}
+
+const REVIEW_DIALOG = 'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]';
 
 const states: PageState[] = [
   {
@@ -403,6 +436,148 @@ const states: PageState[] = [
     cleanup: () => {
       rmSync(unlistedImagePath(), { force: true });
     },
+  },
+  {
+    // The review popup for an unlisted image file, open (admin/media_review.cpp).
+    // A native <dialog> shown modally by dialog.js, so no route scan has ever
+    // seen it: it is display:none until a Review button is pressed.
+    name: '/admin with the review popup open on an unlisted image',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('open', scheme);
+      await openUnlistedReview(page, reviewFile('open', scheme));
+    },
+    present: [
+      REVIEW_DIALOG,
+      '#review-dialog-title',
+      '#review-dialog-close',
+      'dialog[open] img.review-picture[alt=""]',
+      'dialog[open] dl.review-facts',
+      '#review-delete',
+      '#review-adopt',
+    ],
+    cleanup: (scheme) => removeReviewFile('open', scheme),
+  },
+  {
+    // The same popup on a file the upload rules refuse: Delete only, and the
+    // sentence saying why. global-setup.ts's .DS_Store is that file.
+    name: '/admin with the review popup open on a file that can only be deleted',
+    session: 'coach',
+    reach: async (page) => {
+      await openUnlistedReview(page, 'img/.DS_Store');
+    },
+    present: [REVIEW_DIALOG, '#review-only-delete', '#review-delete'],
+  },
+  {
+    name: '/admin with the review popup asking to confirm a delete',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('delete', scheme);
+      await openUnlistedReview(page, reviewFile('delete', scheme));
+      await clickSettled(page, '#review-delete');
+    },
+    present: [
+      REVIEW_DIALOG,
+      '#review-confirmation[role="group"][aria-labelledby="review-question"]',
+      '#review-question',
+      '#review-confirm',
+      '#review-cancel',
+    ],
+    cleanup: (scheme) => removeReviewFile('delete', scheme),
+  },
+  {
+    name: '/admin with the review popup showing the Add to image list form',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('form', scheme);
+      await openUnlistedReview(page, reviewFile('form', scheme));
+      await clickSettled(page, '#review-adopt');
+    },
+    present: [
+      REVIEW_DIALOG,
+      'label[for="review-adopt-key"]',
+      '#review-adopt-key[aria-describedby="review-adopt-key-error"]',
+      'label[for="review-adopt-alt"]',
+      'label[for="review-adopt-credit"]',
+      '#review-adopt-continue',
+    ],
+    cleanup: (scheme) => removeReviewFile('form', scheme),
+  },
+  {
+    // The adopt confirmation, then confirmed under a key the image list
+    // already has (global-setup.ts's fixture.svg): refused BEFORE anything is
+    // written, so the refusal is reached without changing the manifest.
+    name: '/admin with the review popup asking to confirm an adoption',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('adopt', scheme);
+      await openUnlistedReview(page, reviewFile('adopt', scheme));
+      await clickSettled(page, '#review-adopt');
+      await submitForm(
+        page,
+        [
+          ['#review-adopt-key', 'fixture.svg'],
+          ['#review-adopt-alt', 'Alt text for an adoption that is refused'],
+        ],
+        '#review-adopt-continue',
+      );
+    },
+    present: [REVIEW_DIALOG, '#review-confirmation[role="group"]', '#review-confirm', '#review-cancel'],
+    cleanup: (scheme) => removeReviewFile('adopt', scheme),
+  },
+  {
+    name: '/admin with a refusal inside the review popup',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('refusal', scheme);
+      await openUnlistedReview(page, reviewFile('refusal', scheme));
+      await clickSettled(page, '#review-adopt');
+      await submitForm(
+        page,
+        [
+          ['#review-adopt-key', 'fixture.svg'],
+          ['#review-adopt-alt', 'Alt text for an adoption that is refused'],
+        ],
+        '#review-adopt-continue',
+      );
+      await clickSettled(page, '#review-confirm');
+      await expect(page.locator('#review-summary')).toContainText('already has an image called "fixture.svg"');
+    },
+    present: [REVIEW_DIALOG, '#review-summary', '#review-adopt-key'],
+    cleanup: (scheme) => removeReviewFile('refusal', scheme),
+  },
+  {
+    // The unused-image popup and its Remove confirmation, on fixture.svg,
+    // which nothing uses. Never confirmed: the scan is of the question.
+    name: '/admin with the unused-image review asking to confirm a removal',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-unused > ul > li').filter({ hasText: 'fixture.svg' });
+      await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+      await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
+      await clickSettled(page, '#review-remove');
+    },
+    present: [REVIEW_DIALOG, 'dialog[open] dl.review-facts', '#review-confirmation[role="group"]', '#review-confirm'],
+  },
+  {
+    // Below 48rem the dialog IS the screen (_dialog.scss): a layout no other
+    // state draws, with the heading and Close button squeezed to 320px.
+    name: '/admin with the review popup open at 320px, filling the viewport',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      plantReviewFile('narrow', scheme);
+      await openUnlistedReview(page, reviewFile('narrow', scheme));
+      const box = await page.locator('dialog#review-dialog').boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBe(0);
+      expect(box!.y).toBe(0);
+      expect(box!.width).toBe(320);
+      expect(box!.height).toBe(640);
+    },
+    present: [REVIEW_DIALOG, '#review-dialog-close', '#review-adopt'],
+    cleanup: (scheme) => removeReviewFile('narrow', scheme),
   },
   {
     // The envelope tooltip (icons.hpp). It is display:none until the link is
@@ -860,7 +1035,7 @@ test.describe('accessibility, by page state', () => {
             // Server-side fixtures come back out even when the scan failed: this
             // suite shares one server across parallel workers, and a state left
             // planted changes what every OTHER spec sees on that screen.
-            state.cleanup?.();
+            state.cleanup?.(scheme);
             await context.close();
           }
         });

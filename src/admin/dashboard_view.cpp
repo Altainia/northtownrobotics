@@ -7,15 +7,19 @@
 #include <Wt/WServer.h>
 #include <Wt/WText.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <list>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/media_review.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/revision_db.hpp"
 #include "contact/contact_db.hpp"
@@ -24,6 +28,8 @@
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/scripted_slot.hpp"
 
 namespace admin
 {
@@ -70,19 +76,6 @@ namespace admin
 			return std::filesystem::path{server == nullptr ? std::string{} : server->appRoot()} / "content";
 		}
 
-		// When an unlisted file was last written, to the minute, in UTC. The
-		// default-constructed time is what find_unlisted_files records when
-		// the file's time could not be read.
-		std::string format_modified(std::filesystem::file_time_type modified)
-		{
-			if(modified == std::filesystem::file_time_type{})
-			{
-				return "date unknown";
-			}
-			const auto system = std::chrono::clock_cast<std::chrono::system_clock>(modified);
-			return std::format("{:%Y-%m-%d %H:%M} UTC", std::chrono::floor<std::chrono::minutes>(system));
-		}
-
 		// What the dashboard's image section needs, gathered before anything
 		// is drawn (see build()'s comment on why gathering comes first).
 		struct image_worklists
@@ -102,6 +95,35 @@ namespace admin
 			std::vector<asset_entry>          unused;
 		};
 
+		// One of the two lists whose rows a review can resolve, as it is on
+		// screen now: rows leave it one at a time, so it is kept rather than
+		// re-rendered, and focus can move to the row beside the one that went.
+		struct worklist_state
+		{
+			struct row
+			{
+				Wt::WContainerWidget* item{nullptr};
+				// Null until the scripted slot builds it, and without
+				// JavaScript for good.
+				Wt::WPushButton*      review{nullptr};
+				media::unlisted_file  file;  // the unlisted list's rows
+				asset_entry           asset; // the unused list's rows
+			};
+
+			std::string           id;
+			std::string           empty_sentence;
+			std::string           explanation;
+			Wt::WContainerWidget* section{nullptr};
+			Wt::WText*            heading{nullptr};
+			Wt::WText*            explanation_text{nullptr};
+			Wt::WText*            empty_text{nullptr};
+			Wt::WContainerWidget* list{nullptr};
+			Wt::WText*            count{nullptr};
+			// A std::list, so a row's address — which its Review button's
+			// handler holds — survives the others being erased.
+			std::list<row> rows;
+		};
+
 		class dashboard_screen: public admin_shell
 		{
 		public:
@@ -112,12 +134,30 @@ namespace admin
 			void add_image_worklists(const image_worklists& images);
 			// A section with a heading, a sentence on what it lists, and the
 			// list — or, when there is nothing in it, a sentence instead of an
-			// empty <ul>. Returns the <ul>, or null when the list is empty.
-			Wt::WContainerWidget* add_worklist_section(const std::string& id,
-			                                           const std::string& heading,
-			                                           const std::string& explanation,
-			                                           bool               empty,
-			                                           const std::string& empty_sentence);
+			// empty <ul>. Fills `out`; out.list is null when the list is empty.
+			void add_worklist_section(worklist_state&    out,
+			                          const std::string& id,
+			                          const std::string& heading,
+			                          const std::string& explanation,
+			                          bool               empty,
+			                          const std::string& empty_sentence);
+			// The <ul> for a list gaining its first row after it was empty.
+			Wt::WContainerWidget* ensure_list(worklist_state& state);
+			void add_unlisted_row(const media::unlisted_file& file);
+			void add_unused_row(const asset_entry& asset);
+			// The Review button, or the sentence that stands in for it
+			// without JavaScript.
+			void add_review_slot(worklist_state& state, worklist_state::row& row, const std::string& subject,
+			                     const std::string& without_script);
+			void open_review(worklist_state& state, worklist_state::row& row);
+			// After a review resolved `row`: it leaves the list, the counts
+			// follow, and focus moves to the next row's Review button, else
+			// the previous one's, else the section's heading.
+			void resolve_row(worklist_state& state, worklist_state::row& row);
+			// An adopted file is an image nothing uses yet: rows for every
+			// unused image not already listed, from a fresh read.
+			void add_new_unused_rows();
+			void set_count(const worklist_state& state);
 			void add_export_section();
 			void export_now();
 
@@ -134,11 +174,21 @@ namespace admin
 			// pattern shows runs long after the render_context that carried
 			// it has gone. std::filesystem::path is cheap to copy.
 			std::filesystem::path m_media_dir;
+			// A COPY of the whole context for the review popups, whose
+			// actions take one (media_editor.hpp): media_editor_screen's
+			// m_ctx comment says why a copy is safe where a reference is not.
+			render_context m_ctx;
 
 			// Both live outside m_body, which build() clears: the sentence
 			// saying what an export just did — or refused to do — must survive
-			// the rebuild it triggers.
+			// the rebuild it triggers. The review dialog too: one, shared by
+			// every row.
 			Wt::WContainerWidget* m_body{nullptr};
+			ui::modal_dialog*     m_dialog{nullptr};
+
+			worklist_state m_unlisted;
+			worklist_state m_unused;
+			int            m_review_serial{0};
 		};
 
 		dashboard_screen::dashboard_screen(const render_context& ctx):
@@ -151,17 +201,21 @@ namespace admin
 		  m_manifest{ctx.manifest},
 		  m_contact{ctx.contact_store},
 		  m_revisions{ctx.revisions},
-		  m_media_dir{ctx.media_dir}
+		  m_media_dir{ctx.media_dir},
+		  m_ctx{ctx}
 		{
 			attach_status("dashboard-summary");
 
-			m_body = body()->addNew<Wt::WContainerWidget>();
+			m_body   = body()->addNew<Wt::WContainerWidget>();
+			m_dialog = body()->addNew<ui::modal_dialog>("review-dialog", "Review");
 			build();
 		}
 
 		void dashboard_screen::build()
 		{
 			m_body->clear();
+			m_unlisted = worklist_state{};
+			m_unused   = worklist_state{};
 
 			add_paragraph(m_body,
 			              "What the site currently holds, what it is still missing, and what changed recently. "
@@ -284,9 +338,11 @@ namespace admin
 				// A row header, not a column one — add_row_header supplies the
 				// scope attribute a screen reader needs to tell them apart,
 				// and axe flags the table without it.
-				auto* const row = add_row(rows);
+				auto* const row  = add_row(rows);
 				add_row_header(row, label);
-				add_cell(row, std::to_string(value))->setId(id);
+				auto* const cell = add_cell(row, std::to_string(value));
+				cell->setId(id);
+				return cell;
 			};
 
 			add_count_row("Pages", snapshot.pages, "count-pages");
@@ -300,9 +356,10 @@ namespace admin
 				// the words changed, to the ones the lists below use.
 				add_count_row("Images referenced but missing", static_cast<int>(images.missing.size()),
 				              "count-unresolved");
-				add_count_row("Image files not in the image list", static_cast<int>(images.unlisted.size()),
-				              "count-orphans");
-				add_count_row("Unused images", static_cast<int>(images.unused.size()), "count-unused");
+				m_unlisted.count = add_count_row("Image files not in the image list",
+				                                 static_cast<int>(images.unlisted.size()), "count-orphans");
+				m_unused.count =
+				  add_count_row("Unused images", static_cast<int>(images.unused.size()), "count-unused");
 			}
 			add_count_row("NEEDS-INPUT markers", markers, "count-needs-input");
 			add_count_row("Contact messages needing a reply", unhandled, "count-unhandled");
@@ -370,12 +427,12 @@ namespace admin
 				  ->setId("dashboard-images-invalid");
 			}
 
-			if(auto* const list = add_worklist_section(
-			     "dashboard-missing", "Images referenced but missing",
-			     "Content refers to these image keys, and the image list has no image for them, so each place "
-			     "below shows alt text or nothing where its picture should be.",
-			     images.missing.empty(), "No content refers to an image that is missing.");
-			   list != nullptr)
+			worklist_state missing;
+			add_worklist_section(missing, "dashboard-missing", "Images referenced but missing",
+			                     "Content refers to these image keys, and the image list has no image for them, so "
+			                     "each place below shows alt text or nothing where its picture should be.",
+			                     images.missing.empty(), "No content refers to an image that is missing.");
+			if(auto* const list = missing.list; list != nullptr)
 			{
 				for(const auto& row: images.missing)
 				{
@@ -407,115 +464,270 @@ namespace admin
 				}
 			}
 
-			if(auto* const list = add_worklist_section(
-			     "dashboard-unlisted", "Image files not in the image list",
-			     "No entry in the image list names these files. A file under img/ is reachable by anyone who "
-			     "knows its address until it is deleted or added to the list; one under pending/ is left over "
-			     "from an upload that did not finish, and is not served but is still on the server.",
-			     images.unlisted.empty(), "Every image file is in the image list.");
-			   list != nullptr)
+			add_worklist_section(m_unlisted, "dashboard-unlisted", "Image files not in the image list",
+			                     "No entry in the image list names these files. A file under img/ is reachable by "
+			                     "anyone who knows its address until it is deleted or added to the list; one under "
+			                     "pending/ is left over from an upload that did not finish, and is not served but is "
+			                     "still on the server.",
+			                     images.unlisted.empty(), "Every image file is in the image list.");
+			for(const auto& file: images.unlisted)
 			{
-				for(const auto& file: images.unlisted)
-				{
-					auto* const item = list->addNew<Wt::WContainerWidget>();
-					item->setHtmlTagName("li");
-					item->setStyleClass("worklist-row");
-
-					// The picture comes from the admin-only preview, never
-					// /asset/: a file nobody published is not loaded from the
-					// public route. Empty alt, as for an unused image: the path
-					// is right beside it. A file whose bytes are not a JPEG or
-					// PNG gets words instead, because the preview answers it
-					// 404 and an <img> there would be a broken image.
-					if(file.is_image)
-					{
-						auto* const thumb = item->addNew<Wt::WImage>(
-						  Wt::WLink{Wt::LinkType::Url, unlisted_preview_url(file.relative_path)}, "");
-						thumb->setStyleClass("worklist-thumb");
-						thumb->setAttributeValue("width", "44");
-						thumb->setAttributeValue("height", "44");
-						thumb->setAttributeValue("loading", "lazy");
-					}
-					else
-					{
-						add_text(item, "Not an image", "worklist-badge");
-					}
-
-					auto* const details = item->addNew<Wt::WContainerWidget>();
-					details->setStyleClass("worklist-details");
-					// Plain text: a filename read off disk is not this code's
-					// own string.
-					add_text(details, file.relative_path, "worklist-key");
-					add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified),
-					         "worklist-meta");
-				}
+				add_unlisted_row(file);
 			}
 
-			if(auto* const list = add_worklist_section(
-			     "dashboard-unused", "Unused images",
-			     "These images are in the image list, but no page, robot, sponsor, gallery entry or alumni photo "
-			     "uses them. They are still reachable by anyone who knows their address.",
-			     images.unused.empty(), "Every image in the image list is used.");
-			   list != nullptr)
+			add_worklist_section(m_unused, "dashboard-unused", "Unused images",
+			                     "These images are in the image list, but no page, robot, sponsor, gallery entry or "
+			                     "alumni photo uses them. They are still reachable by anyone who knows their address.",
+			                     images.unused.empty(), "Every image in the image list is used.");
+			for(const auto& asset: images.unused)
 			{
-				for(const auto& asset: images.unused)
-				{
-					auto* const item = list->addNew<Wt::WContainerWidget>();
-					item->setHtmlTagName("li");
-					item->setStyleClass("worklist-row");
-
-					// Only an image /asset/ serves. An entry still naming
-					// pending/ is an upload that could not be finished above,
-					// and its address would be a broken image.
-					if(!media::is_pending_path(asset.path))
-					{
-						// Empty alt, deliberately: the key and the alt text
-						// are right beside it, so a screen reader would
-						// otherwise hear the alt text twice.
-						auto* const thumb = item->addNew<Wt::WImage>(
-						  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + asset.path}, "");
-						thumb->setStyleClass("worklist-thumb");
-						thumb->setAttributeValue("width", "44");
-						thumb->setAttributeValue("height", "44");
-						thumb->setAttributeValue("loading", "lazy");
-					}
-
-					auto* const details = item->addNew<Wt::WContainerWidget>();
-					details->setStyleClass("worklist-details");
-					add_text(details, asset.key, "worklist-key");
-					add_text(details, asset.alt_text, "worklist-meta");
-				}
+				add_unused_row(asset);
 			}
 		}
 
-		Wt::WContainerWidget* dashboard_screen::add_worklist_section(const std::string& id,
-		                                                             const std::string& heading,
-		                                                             const std::string& explanation,
-		                                                             bool               empty,
-		                                                             const std::string& empty_sentence)
+		void dashboard_screen::add_worklist_section(worklist_state&    out,
+		                                            const std::string& id,
+		                                            const std::string& heading,
+		                                            const std::string& explanation,
+		                                            bool               empty,
+		                                            const std::string& empty_sentence)
 		{
-			auto* const section = m_body->addNew<Wt::WContainerWidget>();
-			section->setHtmlTagName("section");
-			section->setId(id);
-			section->setStyleClass("worklist");
+			out.id             = id;
+			out.explanation    = explanation;
+			out.empty_sentence = empty_sentence;
 
-			// An id on the heading, and the section labelled by it: the next
-			// task moves focus here when the last row of a list is resolved.
-			auto* const title = add_heading(section, "h2", heading);
-			title->setId(id + "-heading");
-			section->setAttributeValue("aria-labelledby", id + "-heading");
+			out.section = m_body->addNew<Wt::WContainerWidget>();
+			out.section->setHtmlTagName("section");
+			out.section->setId(id);
+			out.section->setStyleClass("worklist");
+
+			// An id on the heading, and the section labelled by it: focus
+			// moves here when the last row of a list is resolved.
+			out.heading = add_heading(out.section, "h2", heading);
+			out.heading->setId(id + "-heading");
+			out.section->setAttributeValue("aria-labelledby", id + "-heading");
 
 			if(empty)
 			{
-				add_paragraph(section, empty_sentence)->setId(id + "-empty");
-				return nullptr;
+				out.empty_text = add_paragraph(out.section, empty_sentence);
+				out.empty_text->setId(id + "-empty");
+				return;
+			}
+			ensure_list(out);
+		}
+
+		Wt::WContainerWidget* dashboard_screen::ensure_list(worklist_state& state)
+		{
+			if(state.list != nullptr)
+			{
+				return state.list;
+			}
+			if(state.empty_text != nullptr)
+			{
+				state.section->removeWidget(std::exchange(state.empty_text, nullptr));
+			}
+			state.explanation_text = add_paragraph(state.section, state.explanation);
+			state.list             = state.section->addNew<Wt::WContainerWidget>();
+			state.list->setHtmlTagName("ul");
+			state.list->setStyleClass("worklist-list");
+			return state.list;
+		}
+
+		void dashboard_screen::add_unlisted_row(const media::unlisted_file& file)
+		{
+			auto* const list = ensure_list(m_unlisted);
+			auto&       row  = m_unlisted.rows.emplace_back();
+			row.file         = file;
+			row.item         = list->addNew<Wt::WContainerWidget>();
+			auto* const item = row.item;
+			item->setHtmlTagName("li");
+			item->setStyleClass("worklist-row");
+
+			// The picture comes from the admin-only preview, never /asset/: a
+			// file nobody published is not loaded from the public route.
+			// Empty alt, as for an unused image: the path is right beside it.
+			// A file whose bytes are not a JPEG or PNG gets words instead,
+			// because the preview answers it 404 and an <img> there would be a
+			// broken image.
+			if(file.is_image)
+			{
+				auto* const thumb = item->addNew<Wt::WImage>(
+				  Wt::WLink{Wt::LinkType::Url, unlisted_preview_url(file.relative_path)}, "");
+				thumb->setStyleClass("worklist-thumb");
+				thumb->setAttributeValue("width", "44");
+				thumb->setAttributeValue("height", "44");
+				thumb->setAttributeValue("loading", "lazy");
+			}
+			else
+			{
+				add_text(item, "Not an image", "worklist-badge");
 			}
 
-			add_paragraph(section, explanation);
-			auto* const list = section->addNew<Wt::WContainerWidget>();
-			list->setHtmlTagName("ul");
-			list->setStyleClass("worklist-list");
-			return list;
+			auto* const details = item->addNew<Wt::WContainerWidget>();
+			details->setStyleClass("worklist-details");
+			// Plain text: a filename read off disk is not this code's own
+			// string.
+			add_text(details, file.relative_path, "worklist-key");
+			add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified), "worklist-meta");
+
+			add_review_slot(m_unlisted, row, file.relative_path,
+			                "Reviewing " + file.relative_path +
+			                  " needs JavaScript, which is off in this browser. Without it, delete the file from "
+			                  "media/" + file.relative_path +
+			                  " on the server, or upload it again from the Media screen once JavaScript is on.");
+		}
+
+		void dashboard_screen::add_unused_row(const asset_entry& asset)
+		{
+			auto* const list = ensure_list(m_unused);
+			auto&       row  = m_unused.rows.emplace_back();
+			row.asset        = asset;
+			row.item         = list->addNew<Wt::WContainerWidget>();
+			auto* const item = row.item;
+			item->setHtmlTagName("li");
+			item->setStyleClass("worklist-row");
+
+			// Only an image /asset/ serves. An entry still naming pending/ is
+			// an upload that could not be finished, and its address would be
+			// a broken image.
+			if(!media::is_pending_path(asset.path))
+			{
+				// Empty alt, deliberately: the key and the alt text are right
+				// beside it, so a screen reader would otherwise hear the alt
+				// text twice.
+				auto* const thumb = item->addNew<Wt::WImage>(
+				  Wt::WLink{Wt::LinkType::Url, std::string{paths::media_prefix} + asset.path}, "");
+				thumb->setStyleClass("worklist-thumb");
+				thumb->setAttributeValue("width", "44");
+				thumb->setAttributeValue("height", "44");
+				thumb->setAttributeValue("loading", "lazy");
+			}
+
+			auto* const details = item->addNew<Wt::WContainerWidget>();
+			details->setStyleClass("worklist-details");
+			add_text(details, asset.key, "worklist-key");
+			add_text(details, asset.alt_text, "worklist-meta");
+
+			add_review_slot(m_unused, row, asset.key,
+			                "Reviewing \"" + asset.key +
+			                  "\" needs JavaScript, which is off in this browser. Without it, delete it from the "
+			                  "Media screen.");
+		}
+
+		void dashboard_screen::add_review_slot(worklist_state&      state,
+		                                       worklist_state::row& row,
+		                                       const std::string&   subject,
+		                                       const std::string&   without_script)
+		{
+			const auto button_id = state.id + "-review-" + std::to_string(++m_review_serial);
+			auto* const slot = row.item->addNew<ui::scripted_slot>(
+			  [this, &state, &row, subject, button_id](Wt::WContainerWidget* const parent)
+			  {
+				  auto* const button = parent->addNew<Wt::WPushButton>();
+				  button->setId(button_id);
+				  button->setStyleClass("button");
+				  ui::set_plain_text(button, "Review");
+				  // The visible word first (WCAG 2.5.3), then what it reviews,
+				  // so a list of Review buttons is told apart.
+				  button->setAttributeValue("aria-label", "Review " + subject);
+				  button->clicked().connect([this, &state, &row] { open_review(state, row); });
+				  row.review = button;
+			  },
+			  [without_script](Wt::WContainerWidget* const parent)
+			  { add_paragraph(parent, without_script, "script-needed"); });
+			slot->setStyleClass("worklist-action");
+		}
+
+		void dashboard_screen::open_review(worklist_state& state, worklist_state::row& row)
+		{
+			auto done = [this, &state, &row](bool resolved, const std::string& announcement)
+			{
+				if(resolved)
+				{
+					resolve_row(state, row);
+				}
+				if(!announcement.empty())
+				{
+					announce(announcement);
+				}
+			};
+			if(&state == &m_unlisted)
+			{
+				open_unlisted_review(*m_dialog, m_ctx, row.file, std::move(done));
+			}
+			else
+			{
+				open_unused_review(*m_dialog, m_ctx, row.asset, std::move(done));
+			}
+		}
+
+		void dashboard_screen::resolve_row(worklist_state& state, worklist_state::row& row)
+		{
+			const auto it = std::ranges::find_if(state.rows, [&row](const worklist_state::row& r) { return &r == &row; });
+			if(it == state.rows.end())
+			{
+				return;
+			}
+
+			// Where focus goes: the next row's Review button, else the
+			// previous row's, else the heading (given tabindex="-1" by
+			// dialog.js when focus lands on it, never before).
+			Wt::WWidget* target = state.heading;
+			if(auto next = std::next(it); next != state.rows.end() && next->review != nullptr)
+			{
+				target = next->review;
+			}
+			else if(it != state.rows.begin() && std::prev(it)->review != nullptr)
+			{
+				target = std::prev(it)->review;
+			}
+			m_dialog->return_focus_to(*target);
+
+			state.list->removeWidget(it->item);
+			state.rows.erase(it);
+			if(state.rows.empty())
+			{
+				state.section->removeWidget(state.list);
+				state.section->removeWidget(state.explanation_text);
+				state.list             = nullptr;
+				state.explanation_text = nullptr;
+				state.empty_text       = add_paragraph(state.section, state.empty_sentence);
+				state.empty_text->setId(state.id + "-empty");
+			}
+
+			if(&state == &m_unlisted)
+			{
+				add_new_unused_rows();
+			}
+			set_count(state);
+		}
+
+		void dashboard_screen::add_new_unused_rows()
+		{
+			const auto loaded = m_manifest.load();
+			if(loaded.parse_failed)
+			{
+				return;
+			}
+			const auto refs = collect_image_references(m_content, loaded.document);
+			for(const auto& asset: find_unused_images(refs, loaded.document))
+			{
+				const bool shown = std::ranges::any_of(m_unused.rows, [&asset](const worklist_state::row& r)
+				                                       { return r.asset.key == asset.key; });
+				if(!shown)
+				{
+					add_unused_row(asset);
+				}
+			}
+			set_count(m_unused);
+		}
+
+		void dashboard_screen::set_count(const worklist_state& state)
+		{
+			if(state.count != nullptr)
+			{
+				set_plain_text(state.count, std::to_string(state.rows.size()));
+			}
 		}
 
 		void dashboard_screen::add_export_section()

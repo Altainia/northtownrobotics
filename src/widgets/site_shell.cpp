@@ -95,6 +95,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 
 	app->require("/js/nav.js?v=" BUILD_VERSION);
 	app->require("/js/theme.js?v=" BUILD_VERSION);
+	// ui::modal_dialog's browser half. modal_dialog requires it too; loaded
+	// here as well so it is in place before the first popup opens.
+	app->require("/js/dialog.js?v=" BUILD_VERSION);
 }
 
 void site_shell::show_member_area(bool shown)

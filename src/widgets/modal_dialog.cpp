@@ -1,0 +1,114 @@
+#include "modal_dialog.hpp"
+
+#include <Wt/WApplication.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WWebWidget.h>
+
+#include "build_version.hpp"
+#include "widgets/icons.hpp"
+#include "widgets/ui_text.hpp"
+
+namespace ui
+{
+	namespace
+	{
+		void require_dialog_script()
+		{
+			// Idempotent per URL; site_shell requires it too, and a dialog
+			// built outside the shell (a test, a future screen) must not
+			// depend on that.
+			if(auto* const app = Wt::WApplication::instance())
+			{
+				app->require("/js/dialog.js?v=" BUILD_VERSION);
+			}
+		}
+
+		std::string literal(const std::string& value)
+		{
+			return Wt::WWebWidget::jsStringLiteral(value);
+		}
+	} // namespace
+
+	modal_dialog::modal_dialog(const std::string& id, const std::string& title):
+	  m_browser_closed{this, "dialog-closed"}
+	{
+		setHtmlTagName("dialog");
+		setId(id);
+		setStyleClass("modal-dialog");
+		setAttributeValue("aria-labelledby", id + "-title");
+
+		auto* const header = addNew<Wt::WContainerWidget>();
+		header->setStyleClass("modal-dialog-header");
+		m_title = add_heading(header, "h2", title);
+		m_title->setId(id + "-title");
+
+		auto* const close_button = add_icon_button(header, icon::close, "Close");
+		close_button->setId(id + "-close");
+		close_button->clicked().connect(this, [this] { close(); });
+
+		m_content = addNew<Wt::WContainerWidget>();
+		m_content->setStyleClass("modal-dialog-body");
+
+		// Connected here, before anything renders, so the signal is exposed
+		// and Wt accepts the browser's emit of it.
+		m_browser_closed.connect(this, [this] { finish_close(true); });
+
+		require_dialog_script();
+	}
+
+	void modal_dialog::set_title(const std::string& title)
+	{
+		set_plain_text(m_title, title);
+	}
+
+	void modal_dialog::open()
+	{
+		m_open = true;
+		m_focus_after.clear();
+		// The callback is the JSignal's own call, so dialog.js need not know
+		// Wt's versioned scope name ("Wt4_15_0") to report a close.
+		doJavaScript("ntrDialog.open(" + literal(id()) + ",function(){" + m_browser_closed.createCall({}) + "});");
+	}
+
+	void modal_dialog::close()
+	{
+		finish_close(false);
+	}
+
+	void modal_dialog::return_focus_to(const Wt::WWidget& target)
+	{
+		m_focus_after = target.id();
+	}
+
+	void modal_dialog::finish_close(bool browser_already_closed)
+	{
+		if(!m_open)
+		{
+			// The browser's report of a close the server already made.
+			return;
+		}
+		m_open = false;
+
+		// closed() FIRST, so a handler can still name a focus target for this
+		// very close (return_focus_to) before the script that applies it is
+		// sent.
+		m_closed.emit();
+		if(auto handler = std::exchange(m_on_next_close, {}); handler)
+		{
+			handler();
+		}
+
+		const auto focus = std::exchange(m_focus_after, std::string{});
+		if(browser_already_closed)
+		{
+			// The browser has already returned focus to the opener; move it
+			// on only if a handler asked.
+			if(!focus.empty())
+			{
+				doJavaScript("ntrDialog.focus(" + literal(focus) + ");");
+			}
+			return;
+		}
+		doJavaScript("ntrDialog.close(" + literal(id()) + "," + literal(focus) + ");");
+	}
+} // namespace ui

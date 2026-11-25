@@ -49,4 +49,59 @@ namespace admin
 	// rather than an entry naming nothing, which fails validation and disables
 	// every takedown. A file that another remaining entry still names is kept.
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key);
+
+	// ── The dashboard's review actions (admin/media_review.hpp) ────────────
+	//
+	// Each re-reads the manifest when it runs, never trusting what the
+	// dashboard showed when it rendered: a row someone else resolved since is
+	// refused with a sentence saying so, and nothing else is touched. Each
+	// returns an error message, empty on success, accept_upload-style.
+	//
+	// None of them is recorded in the admin history: a key, alt text or
+	// filename can name a person (tier 2), and the manifest backups are the
+	// record, as for every other media edit.
+
+	// Deletes an image file no image-list entry names: `relative_path` is
+	// "img/<...>" or "pending/<...>" as media::unlisted_file gives it. Refused
+	// when the manifest cannot be read (whether it is listed cannot then be
+	// told), when the file is outside img/ or pending/ after its symlinks are
+	// resolved (media::resolve_within), when an entry now names it, and when
+	// it is already gone. The name itself is deleted, so a symlink is removed
+	// rather than the file it points at.
+	std::string delete_unlisted_file(const render_context& ctx, const std::string& relative_path);
+
+	// Enters an unlisted file into the image list as `key`. The file's bytes
+	// go through accept_upload's rules (alt text required, JPEG/PNG by their
+	// bytes, 8 MB, metadata stripped) and are rewritten stripped, by rename,
+	// before the entry is saved. A file in img/ keeps its name; one in
+	// pending/ is entered naming pending/ and then finished into img/ by
+	// media::finish_pending_upload, exactly as an upload's last steps are,
+	// and is refused when its img/ name is already taken. A key already in
+	// the image list is refused, naming it. The same refusals as
+	// delete_unlisted_file apply first.
+	std::string adopt_unlisted_file(const render_context& ctx,
+	                                const std::string&    relative_path,
+	                                const std::string&    key,
+	                                const std::string&    alt_text,
+	                                const std::string&    credit);
+
+	// Why the file at `relative_path` could never be adopted — too large, not
+	// a JPEG or PNG by its bytes, or a temporary an upload in progress is
+	// writing — or "" when it might be. The review popup asks this when it
+	// opens, so a file that can only be deleted says so before anyone fills
+	// in a form; adopt_unlisted_file applies the same rules again itself.
+	std::string adoption_refusal(const render_context& ctx, const std::string& relative_path);
+
+	// Removes an image nothing uses: delete_asset_and_file, after checking
+	// against the content and manifest as they are NOW that the entry still
+	// exists and that nothing refers to it.
+	std::string remove_unused_image(const render_context& ctx, const std::string& key);
+
+	// Whether a dashboard row still belongs on its list, from a fresh read:
+	// the file is still there, inside img/ or pending/, and still named by no
+	// entry; the image is still listed and still used by nothing. The review
+	// popup asks after a refusal, so a row someone else resolved leaves the
+	// list when the popup closes. False when the manifest cannot be read.
+	bool is_still_unlisted(const render_context& ctx, const std::string& relative_path);
+	bool is_still_unused(const render_context& ctx, const std::string& key);
 } // namespace admin

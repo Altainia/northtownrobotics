@@ -1,6 +1,7 @@
 #include "media_worklist.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <optional>
 #include <set>
@@ -214,5 +215,14 @@ namespace admin
 			}
 		}
 		return url;
+	}
+	std::string format_modified(std::filesystem::file_time_type modified)
+	{
+		if(modified == std::filesystem::file_time_type{})
+		{
+			return "date unknown";
+		}
+		const auto system = std::chrono::clock_cast<std::chrono::system_clock>(modified);
+		return std::format("{:%Y-%m-%d %H:%M} UTC", std::chrono::floor<std::chrono::minutes>(system));
 	}
 } // namespace admin

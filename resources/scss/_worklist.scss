@@ -83,3 +83,16 @@
   color: v.role(text-muted);
   border: 1px dashed v.role(border);
 }
+
+// A row's Review button, at the end of the row. Without JavaScript the slot
+// holds a sentence instead, which wraps under the details at phone widths.
+.worklist-action {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.worklist-row .script-needed {
+  margin: 0;
+  color: v.role(text-muted);
+}

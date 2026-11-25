@@ -118,6 +118,8 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/inbox_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/people_editor.cpp
@@ -275,6 +277,15 @@ add_executable(test_theme_switch test_theme_switch.cpp
 target_include_directories(test_theme_switch PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_theme_switch PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo)
 catch_discover_tests(test_theme_switch)
+
+# test_modal_dialog — ui::modal_dialog: the <dialog> it renders and the one
+# open/closed state it keeps with dialog.js. Header-only helpers plus its own
+# translation unit.
+add_executable(test_modal_dialog test_modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
+target_include_directories(test_modal_dialog PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_modal_dialog PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_modal_dialog)
 
 # test_icons — the icon catalogue survives Wt's XHTML filter, and the three
 # helpers build named, tooltipped, title-free controls. icons.hpp is
@@ -1242,10 +1253,14 @@ catch_discover_tests(test_attachment_resource)
 # admin::unlisted_preview_url's encoding. The auth chain is there for the
 # reason test_attachment_resource's stanza gives (handleRequest opens a
 # user_db per request); media_worklist.cpp is where the URL builder lives, and
-# content_db.cpp is what it calls.
+# content_db.cpp is what it calls. media_store.cpp holds the containment rule
+# (media::resolve_within) the resource shares with the dashboard's delete and
+# adopt, and it reaches manifest_writer.cpp and the media store in turn.
 add_executable(test_unlisted_resource test_unlisted_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/media/unlisted_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/manifest_document.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
+  ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp

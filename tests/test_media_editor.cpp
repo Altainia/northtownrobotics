@@ -1214,3 +1214,234 @@ TEST_CASE("deleting an unfinished upload deletes its published copy too", "[medi
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending/logo.png"));
 	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img/logo.png"));
 }
+
+// ── The dashboard's review actions ───────────────────────────────────────
+// delete_unlisted_file, adopt_unlisted_file and remove_unused_image each
+// re-read the manifest when they are pressed, so a row someone else resolved
+// meanwhile is refused rather than acted on.
+
+namespace
+{
+	void write_bytes_to(const std::filesystem::path& path, const std::string& bytes)
+	{
+		std::filesystem::create_directories(path.parent_path());
+		std::ofstream out{path, std::ios::binary | std::ios::trunc};
+		out << bytes;
+	}
+
+	std::string bytes_of(const std::filesystem::path& path)
+	{
+		std::ifstream     in{path, std::ios::binary};
+		std::stringstream buffer;
+		buffer << in.rdbuf();
+		return buffer.str();
+	}
+
+	const asset_entry* find_asset(const media::manifest_document& doc, const std::string& key)
+	{
+		for(const auto& asset: doc.assets)
+		{
+			if(asset.key == key)
+			{
+				return &asset;
+			}
+		}
+		return nullptr;
+	}
+} // namespace
+
+TEST_CASE("deleting an unlisted file removes it", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-delete"};
+	write_bytes_to(fixture.media_root / "img" / "stray.png", valid_png());
+	write_bytes_to(fixture.media_root / "pending" / "half.png.uploading", "partial");
+	auto ctx = fixture.context();
+
+	CHECK(admin::delete_unlisted_file(ctx, "img/stray.png").empty());
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "stray.png"));
+
+	CHECK(admin::delete_unlisted_file(ctx, "pending/half.png.uploading").empty());
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending" / "half.png.uploading"));
+	CHECK(unlisted_paths(fixture).empty());
+}
+
+TEST_CASE("deleting a file that became listed meanwhile is refused and deletes nothing", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-delete-listed"};
+	fixture.write_media_file("img/logo.png");
+	write_bytes_to(fixture.media_root / "img" / "other.png", "other");
+	auto ctx = fixture.context();
+
+	// Listed by someone else between the dashboard's render and this press.
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+
+	const auto refusal = admin::delete_unlisted_file(ctx, "img/logo.png");
+	CHECK_FALSE(refusal.empty());
+	CHECK(refusal.find("logo.site") != std::string::npos);
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "other.png"));
+
+	SECTION("a symlink to a listed file is the listed file")
+	{
+		std::filesystem::create_symlink(fixture.media_root / "img" / "logo.png", fixture.media_root / "img" / "alias.png");
+		CHECK_FALSE(admin::delete_unlisted_file(ctx, "img/alias.png").empty());
+		CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
+	}
+
+	SECTION("a file already gone is refused, saying so")
+	{
+		const auto gone = admin::delete_unlisted_file(ctx, "img/never-there.png");
+		CHECK(gone.find("no longer") != std::string::npos);
+		CHECK_FALSE(admin::is_still_unlisted(ctx, "img/never-there.png"));
+	}
+
+	SECTION("a path out of img/ and pending/ is refused")
+	{
+		CHECK_FALSE(admin::delete_unlisted_file(ctx, "manifest.json").empty());
+		CHECK_FALSE(admin::delete_unlisted_file(ctx, "img/../manifest.json").empty());
+		CHECK(std::filesystem::exists(fixture.media_root / "manifest.json"));
+	}
+}
+
+TEST_CASE("adopting strips metadata and lists the file under its key", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-adopt"};
+	auto           ctx = fixture.context();
+
+	SECTION("a file in img/ keeps its name")
+	{
+		write_bytes_to(fixture.media_root / "img" / "Found Photo.png", png_with_exif());
+		CHECK(admin::adopt_unlisted_file(ctx, "img/Found Photo.png", " found.photo ", " A found photo ", "A. Photographer")
+		        .empty());
+
+		const auto  doc   = fixture.manifest.load().document;
+		const auto* entry = find_asset(doc, "found.photo");
+		REQUIRE(entry != nullptr);
+		CHECK(entry->path == "img/Found Photo.png");
+		CHECK(entry->alt_text == "A found photo");
+		CHECK(entry->credit == "A. Photographer");
+		const auto bytes = bytes_of(fixture.media_root / "img" / "Found Photo.png");
+		CHECK(bytes.find("eXIf") == std::string::npos);
+		CHECK(bytes.find("GPSLatitude") == std::string::npos);
+		CHECK(media::sniff(bytes).has_value());
+		CHECK(unlisted_paths(fixture).empty());
+		CHECK_FALSE(admin::is_still_unlisted(ctx, "img/Found Photo.png"));
+	}
+
+	SECTION("a file in pending/ is finished into img/")
+	{
+		write_bytes_to(fixture.media_root / "pending" / "left.png", png_with_exif());
+		CHECK(admin::adopt_unlisted_file(ctx, "pending/left.png", "left.over", "Left over", "").empty());
+
+		const auto  doc   = fixture.manifest.load().document;
+		const auto* entry = find_asset(doc, "left.over");
+		REQUIRE(entry != nullptr);
+		CHECK(entry->path == "img/left.png");
+		CHECK_FALSE(std::filesystem::exists(fixture.media_root / "pending" / "left.png"));
+		CHECK(bytes_of(fixture.media_root / "img" / "left.png").find("GPSLatitude") == std::string::npos);
+		CHECK(unlisted_paths(fixture).empty());
+	}
+
+	SECTION("a pending/ file whose img/ name is taken is refused and nothing changes")
+	{
+		write_bytes_to(fixture.media_root / "pending" / "logo.png", valid_png());
+		fixture.write_media_file("img/logo.png");
+		REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+		CHECK_FALSE(admin::adopt_unlisted_file(ctx, "pending/logo.png", "new.key", "Alt", "").empty());
+		CHECK(bytes_of(fixture.media_root / "img" / "logo.png") == "a real file");
+		CHECK(find_asset(fixture.manifest.load().document, "new.key") == nullptr);
+	}
+
+	SECTION("a file that became listed meanwhile is refused")
+	{
+		fixture.write_media_file("img/logo.png");
+		REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+		CHECK_FALSE(admin::adopt_unlisted_file(ctx, "img/logo.png", "second.key", "Alt", "").empty());
+		CHECK(find_asset(fixture.manifest.load().document, "second.key") == nullptr);
+		CHECK(bytes_of(fixture.media_root / "img" / "logo.png") == "a real file");
+	}
+}
+
+TEST_CASE("adopting under an existing key is refused, naming it", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-adopt-key"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+	write_bytes_to(fixture.media_root / "img" / "stray.png", png_with_exif());
+	auto ctx = fixture.context();
+
+	const auto refusal = admin::adopt_unlisted_file(ctx, "img/stray.png", "logo.site", "Alt", "");
+	CHECK(refusal.find("\"logo.site\"") != std::string::npos);
+
+	// Nothing changed: the entry still names its own file, and the stray is
+	// still stray, unrewritten.
+	const auto* entry = find_asset(fixture.manifest.load().document, "logo.site");
+	REQUIRE(entry != nullptr);
+	CHECK(entry->path == "img/logo.png");
+	CHECK(bytes_of(fixture.media_root / "img" / "stray.png") == png_with_exif());
+}
+
+TEST_CASE("adopting an SVG or a file over 8 MB is refused with the rule it broke", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-adopt-rules"};
+	auto           ctx = fixture.context();
+
+	write_bytes_to(fixture.media_root / "img" / "drawing.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+	const auto svg = admin::adopt_unlisted_file(ctx, "img/drawing.svg", "drawing", "A drawing", "");
+	CHECK(svg.find("not a JPEG or a PNG") != std::string::npos);
+	CHECK(admin::adoption_refusal(ctx, "img/drawing.svg").find("not a JPEG or a PNG") != std::string::npos);
+
+	std::string big = valid_png();
+	big.resize(media::max_upload_bytes + 1, '\0');
+	write_bytes_to(fixture.media_root / "img" / "huge.png", big);
+	const auto huge = admin::adopt_unlisted_file(ctx, "img/huge.png", "huge", "A huge image", "");
+	CHECK(huge.find("larger than 8 MB") != std::string::npos);
+	CHECK(admin::adoption_refusal(ctx, "img/huge.png").find("larger than 8 MB") != std::string::npos);
+
+	write_bytes_to(fixture.media_root / "img" / "fine.png", valid_png());
+	CHECK(admin::adoption_refusal(ctx, "img/fine.png").empty());
+	CHECK(admin::adopt_unlisted_file(ctx, "img/fine.png", "fine", "", "").find("alt text") != std::string::npos);
+
+	// Nothing was listed, and nothing was deleted.
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK(unlisted_paths(fixture).size() == 3);
+}
+
+TEST_CASE("removing an unused image deletes entry and file", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-remove"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+	auto ctx = fixture.context();
+
+	REQUIRE(admin::is_still_unused(ctx, "logo.site"));
+	CHECK(admin::remove_unused_image(ctx, "logo.site").empty());
+	CHECK(find_asset(fixture.manifest.load().document, "logo.site") == nullptr);
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
+	CHECK_FALSE(admin::is_still_unused(ctx, "logo.site"));
+
+	// Gone already: refused, saying so.
+	CHECK(admin::remove_unused_image(ctx, "logo.site").find("no longer") != std::string::npos);
+}
+
+TEST_CASE("removing an image that became used meanwhile is refused and removes nothing", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-remove-used"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+	auto ctx = fixture.context();
+
+	// Someone else points a page at it between the render and this press.
+	section_entry section;
+	section.page_id   = fixture.add_page("uses-logo", true);
+	section.ordinal   = 1;
+	section.type      = "hero";
+	section.asset_key = "logo.site";
+	fixture.content.add_section(section);
+
+	CHECK_FALSE(admin::is_still_unused(ctx, "logo.site"));
+	const auto refusal = admin::remove_unused_image(ctx, "logo.site");
+	CHECK(refusal.find("now used") != std::string::npos);
+	CHECK(find_asset(fixture.manifest.load().document, "logo.site") != nullptr);
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
+}
