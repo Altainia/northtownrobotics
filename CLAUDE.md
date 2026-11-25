@@ -148,14 +148,14 @@ gets every table from `createTables()`; an existing one is upgraded in place by
 `tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)
 and version 4 (`task_blocker`); `auth` has one (version 2, the account email columns and the
 verification-token table); `contact` has one (version 2, `contact_read`, the inbox's per-person
-read marks, guarded on `sqlite_master` the way tasks version 4 is). **Every `tasks` migration must be idempotent** — version 2 generates
-its SQL from today's `persist()` definitions, so it already emits columns that later migrations
-add, and version 3 needs a `pragma_table_info` guard because of it. Version 4 creates a table
-rather than adding a column, so it cannot collide with what version 2's generated SQL already
-produced, and its guard is on `sqlite_master` (`select count(*) from sqlite_master where
-type='table' and name='task_blocker'`) rather than `pragma_table_info`. See
-`docs/known-issues.md`; the next field added to a Part B record will need the
-`pragma_table_info` guard, and the next new table will need the `sqlite_master` one.
+read marks, guarded on `sqlite_master` the way tasks version 4 is). **Every `tasks` migration
+must be idempotent** — version 2 generates its SQL from today's `persist()` definitions, so it
+already emits columns that later migrations add, and version 3 needs a `pragma_table_info` guard
+because of it. Version 4 creates a table rather than adding a column, so it cannot collide with
+what version 2's generated SQL already produced, and its guard is on `sqlite_master` (`select
+count(*) from sqlite_master where type='table' and name='task_blocker'`) rather than
+`pragma_table_info`. See `docs/known-issues.md`; the next field added to a Part B record will
+need the `pragma_table_info` guard, and the next new table will need the `sqlite_master` one.
 
 **`src/qr/` is our own QR encoder, and its scope is deliberately narrow.** Byte mode,
 error-correction level M, versions 1 through 10 — not all 40 versions and not all four EC
