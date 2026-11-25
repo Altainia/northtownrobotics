@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join as joinPath, resolve as resolvePath } from 'node:path';
@@ -77,13 +77,55 @@ async function answering(): Promise<boolean> {
   }
 }
 
+// The last of the server's output, kept so a server that dies says why.
+let serverOutput = '';
+function keepOutput(chunk: Buffer) {
+  serverOutput = (serverOutput + chunk.toString('utf8')).slice(-8_000);
+}
+
+// Signs in the bootstrap admin, claiming its link the first time only: the
+// link works once, and both tests below share the one server.
+let claimed = false;
+async function signInAdmin(page: Page) {
+  if (!claimed) {
+    await claimAccount(page, claimPath, ADMIN.password, { spentAfterPendingIsClaimed: true });
+    claimed = true;
+  }
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', ADMIN.username],
+      ['#signin-password', ADMIN.password],
+    ],
+    '.button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+// Whether anything at all answers on the port, whatever it says: a stale
+// server, or something else entirely, is just as wrong as a 200.
+async function portTaken(): Promise<boolean> {
+  try {
+    await fetch(`${BASE}/`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 test.describe.configure({ mode: 'serial' });
 test.use({ baseURL: BASE });
 
 test.beforeAll(async () => {
   test.setTimeout(60_000);
+  // A server left on this port by an earlier run would answer every request
+  // below with ITS content, and the failures would point anywhere but here.
+  expect(await portTaken(), `something is already answering on ${BASE}; stop it first`).toBe(false);
   provision();
-  server = spawn(
+  claimed = false;
+  serverOutput = '';
+  const child = spawn(
     BINARY,
     [
       '--approot',
@@ -99,30 +141,50 @@ test.beforeAll(async () => {
       '--config',
       WT_CONFIG,
     ],
-    { stdio: 'ignore' },
+    { stdio: ['ignore', 'pipe', 'pipe'] },
   );
-  await expect.poll(answering, { timeout: 15_000 }).toBe(true);
+  server = child;
+  // Read both pipes for the whole run: a full pipe would stall the server.
+  child.stdout?.on('data', keepOutput);
+  child.stderr?.on('data', keepOutput);
+
+  // Ready, or dead: whichever comes first, and a death says why.
+  let died: string | undefined;
+  child.once('exit', (code, signal) => {
+    died = `exited (code ${code}, signal ${signal})`;
+  });
+  child.once('error', (error) => {
+    died = `failed to start: ${error.message}`;
+  });
+  await expect
+    .poll(
+      async () => {
+        if (died !== undefined) {
+          throw new Error(`e2e: the glance server ${died}. Its last output:\n${serverOutput}`);
+        }
+        return answering();
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 });
 
 test.afterAll(async () => {
-  server?.kill('SIGTERM');
+  const child = server;
   server = undefined;
+  if (child !== undefined && child.exitCode === null && child.signalCode === null) {
+    // Gone before its directory is: removing the tree under a live server
+    // can leave it writing a database into a directory that no longer exists.
+    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    child.kill('SIGTERM');
+    await exited;
+  }
   rmSync(ROOT, { recursive: true, force: true });
 });
 
 test('At a glance empty has no accessibility violations', async ({ page }) => {
   test.setTimeout(90_000);
-  await claimAccount(page, claimPath, ADMIN.password, { spentAfterPendingIsClaimed: true });
-  await gotoSettled(page, '/members');
-  await submitForm(
-    page,
-    [
-      ['#signin-username', ADMIN.username],
-      ['#signin-password', ADMIN.password],
-    ],
-    '.button-primary',
-  );
-  await expect(page.locator('.account-panel')).toBeVisible();
+  await signInAdmin(page);
 
   await gotoSettled(page, '/admin');
   const glance = page.locator('#dashboard-glance');
@@ -136,4 +198,24 @@ test('At a glance empty has no accessibility violations', async ({ page }) => {
   await expect(page.locator('#dashboard-unused-empty')).toBeVisible();
 
   await scanBothSchemes(page, 'At a glance empty');
+});
+
+// The row an unreadable image list gets in place of its three counts: a link
+// inside a hand-built row header, beside an empty count cell. Broken AFTER the
+// server started, because the dashboard reads the manifest afresh on every
+// render — and runs after the empty test (serial), which needs it readable.
+test('At a glance with the image list unreadable has no accessibility violations', async ({ page }) => {
+  test.setTimeout(90_000);
+  writeFileSync(joinPath(ROOT, 'media', 'manifest.json'), '{ this is not json');
+  await signInAdmin(page);
+
+  await gotoSettled(page, '/admin');
+  const link = page.locator('#glance-images-unreadable');
+  await expect(link).toBeVisible();
+  await expect(link).toHaveText("The image list can't be read");
+  await expect(link).toHaveAttribute('href', /admin\/media$/);
+  await expect(page.locator('#dashboard-glance caption')).toHaveText('What needs attention');
+  await expect(page.locator('#dashboard-glance-empty')).toHaveCount(0);
+
+  await scanBothSchemes(page, 'At a glance, image list unreadable');
 });
