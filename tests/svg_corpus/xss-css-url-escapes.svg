@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:u\72l(http://evil.example/a)}.b{fill:\75 rl(javascript:alert(1))}.c{fill:URL( 'http://evil.example/c' )}</style><rect class="a" width="10" height="10" style="fill:u\000072l(http://evil.example/d);stroke:blue"/></svg>

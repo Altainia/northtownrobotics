@@ -298,7 +298,8 @@ namespace admin
 			m_logo_asset_key = add_form_field(form, "sponsor-logo-asset-key", "Logo asset key",
 			                                  std::make_unique<Wt::WLineEdit>(), false);
 			m_logo_asset_key.control->setValueText(Wt::WString::fromUTF8(sponsor->logo_asset_key));
-			add_choose_image_button(form, *m_picker, m_ctx, m_logo_asset_key, "Logo for " + sponsor->name);
+			add_choose_image_button(form, *m_picker, m_ctx, m_logo_asset_key, "Logo for " + sponsor->name,
+			                        [this](const std::string& message) { announce(message); });
 
 			m_sort_order =
 			  add_form_field(form, "sponsor-sort-order", "Order within tier", std::make_unique<Wt::WLineEdit>(), false);

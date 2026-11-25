@@ -72,6 +72,12 @@ namespace admin
 		// away. An upload on the Add tab is not reviewed: it adds an image
 		// under the key typed, and changes no content.
 		std::function<void(const picker_review& step, const std::string& key)> review{};
+		// When set, and an upload on the Add tab had something removed that
+		// a person would see is missing (an SVG's embedded picture, say),
+		// this runs inside the close, just before chosen(), with
+		// notes_sentence's "Removed from the SVG: …." The picker closes on a
+		// successful upload, so whoever opened it is who says so.
+		std::function<void(const std::string& removed)> removed{};
 	};
 
 	// Opens the picker in `dialog`. `chosen(key)` fires on Use <key> or after
@@ -92,11 +98,16 @@ namespace admin
 	// Without JavaScript the button is a sentence saying to type the key
 	// instead (ui::scripted_slot). Returns the button when it was built now,
 	// null when it is built on the page's upgrade to Ajax or never.
-	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* parent,
-	                                         ui::modal_dialog&     dialog,
-	                                         const render_context& ctx,
-	                                         const form_field&     field,
-	                                         std::string           title);
+	//
+	// `announce` is the editor's own status announcement: an upload whose
+	// SVG had something visible removed says so there, after the picker
+	// closes (picker_options::removed).
+	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget*                   parent,
+	                                         ui::modal_dialog&                       dialog,
+	                                         const render_context&                   ctx,
+	                                         const form_field&                       field,
+	                                         std::string                             title,
+	                                         std::function<void(const std::string&)> announce);
 
 	// The picker's content, with DOM id "image-picker". Declared here rather
 	// than hidden in the .cpp for one reason: receive_upload(), which is what
@@ -165,6 +176,9 @@ namespace admin
 		std::optional<std::size_t> m_picked;
 		// Set by finish(): what chosen() is given when the close it starts runs.
 		std::optional<std::string> m_finished_key;
+		// notes_sentence of the upload that finished, "" for a Use.
+		std::string                                     m_finished_removed;
+		std::function<void(const std::string& removed)> m_removed;
 
 		upload_form m_upload;
 	};

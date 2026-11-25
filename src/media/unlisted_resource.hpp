@@ -35,8 +35,10 @@
 //      compared as canonical files, not strings (see resolve). A manifest
 //      that does not parse is refused outright: with it, what is listed
 //      cannot be told.
-//   4. Only bytes media::sniff recognises (JPEG or PNG), served as that type.
-//      A non-image is a 404: nothing that is not a picture is ever sent.
+//   4. Only bytes media::sniff recognises (JPEG, PNG, WebP or SVG), served as
+//      that type. A non-image is a 404: nothing that is not a picture is ever
+//      sent. An SVG here was placed by hand and is NOT cleaned — the CSP
+//      below is what makes it inert, as for every served SVG.
 //
 // Every response, refusals included, carries hardened_headers(): no-store,
 // private (an admin's browser must not keep the picture, nor a shared cache

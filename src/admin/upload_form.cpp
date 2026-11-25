@@ -16,9 +16,10 @@ namespace admin
 	void add_upload_rules(Wt::WContainerWidget* const parent)
 	{
 		add_paragraph(parent,
-		              "JPEG or PNG, up to 8 MB. The file is renamed after the key you give it, and every "
-		              "camera detail it carries — location, date, camera serial number — is removed before it "
-		              "is stored. Review every photograph of a student before uploading it.");
+		              "JPEG, PNG, WebP or SVG, up to 8 MB (SVG up to 1 MB). The file is renamed after the key you "
+		              "give it, and every camera detail it carries — location, date, camera serial number — is "
+		              "removed before it is stored. An SVG is rebuilt without script, editor details or anything "
+		              "it would load from elsewhere. Review every photograph of a student before uploading it.");
 	}
 
 	upload_form add_upload_form(Wt::WContainerWidget* const                   parent,
@@ -70,7 +71,7 @@ namespace admin
 		// Guides the file picker toward what sniff() actually accepts;
 		// sniff() by magic bytes remains the real gate; this is a
 		// convenience, not a security boundary a client controls.
-		file_upload->setFilters("image/png,image/jpeg");
+		file_upload->setFilters("image/png,image/jpeg,image/webp,image/svg+xml");
 
 		// Under Ajax, WFileUpload wraps a second element nobody is meant to
 		// perceive: a hidden <iframe> that receives the multipart upload's
@@ -177,7 +178,8 @@ namespace admin
 	std::string submit_upload(const render_context&             ctx,
 	                          const upload_form&                form,
 	                          const std::optional<std::string>& bytes,
-	                          existing_key                      on_existing)
+	                          existing_key                      on_existing,
+	                          std::vector<std::string>*         notes_out)
 	{
 		clear_field_error(form.alt);
 
@@ -204,6 +206,6 @@ namespace admin
 			return "The image was not uploaded: it needs alt text.";
 		}
 
-		return accept_upload(ctx, key, alt, *bytes, on_existing);
+		return accept_upload(ctx, key, alt, *bytes, on_existing, notes_out);
 	}
 } // namespace admin

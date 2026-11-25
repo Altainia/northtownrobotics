@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:url/**/(http://evil.example/a)}.b{background:/* x */url(  "http://evil.example/b"  )}</style><rect class="a" width="10" height="10" style="fill:url/* */(//evil.example/c)"/></svg>

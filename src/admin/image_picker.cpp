@@ -60,7 +60,8 @@ namespace admin
 	                           const render_context&                       ctx,
 	                           const picker_options&                       options,
 	                           std::function<void(const std::string& key)> chosen):
-	  m_dialog{dialog}, m_ctx{ctx}, m_chosen{std::move(chosen)}, m_review_step{options.review}
+	  m_dialog{dialog}, m_ctx{ctx}, m_chosen{std::move(chosen)}, m_review_step{options.review},
+	  m_removed{options.removed}
 	{
 		setId("image-picker");
 		setStyleClass("image-picker");
@@ -78,6 +79,10 @@ namespace admin
 		  {
 			  if(m_finished_key.has_value() && m_chosen)
 			  {
+				  if(!m_finished_removed.empty() && m_removed)
+				  {
+					  m_removed(m_finished_removed);
+				  }
 				  m_chosen(*m_finished_key);
 			  }
 		  });
@@ -336,12 +341,14 @@ namespace admin
 	{
 		// Add adds: a key already in the image list is refused, never
 		// replaced, because that image may be another robot's or sponsor's.
-		const auto error = submit_upload(m_ctx, m_upload, bytes, existing_key::refuse);
+		std::vector<std::string> notes;
+		const auto error = submit_upload(m_ctx, m_upload, bytes, existing_key::refuse, &notes);
 		if(!error.empty())
 		{
 			m_status.report(error);
 			return;
 		}
+		m_finished_removed = notes_sentence(notes);
 		finish(trim(m_upload.key.control->valueText().toUTF8()));
 	}
 
@@ -364,11 +371,12 @@ namespace admin
 		dialog.open();
 	}
 
-	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* const parent,
-	                                         ui::modal_dialog&           dialog,
-	                                         const render_context&       ctx,
-	                                         const form_field&           field,
-	                                         std::string                 title)
+	Wt::WPushButton* add_choose_image_button(Wt::WContainerWidget* const             parent,
+	                                         ui::modal_dialog&                       dialog,
+	                                         const render_context&                   ctx,
+	                                         const form_field&                       field,
+	                                         std::string                             title,
+	                                         std::function<void(const std::string&)> announce)
 	{
 		auto* const control = field.control;
 
@@ -382,7 +390,7 @@ namespace admin
 		const int at = holder != nullptr ? parent->indexOf(holder) + 1 : parent->count();
 
 		auto slot = std::make_unique<ui::scripted_slot>(
-		  [&dialog, ctx, control, title](Wt::WContainerWidget* const host)
+		  [&dialog, ctx, control, title, announce](Wt::WContainerWidget* const host)
 		  {
 			  auto* const button = host->addNew<Wt::WPushButton>();
 			  button->setId(control->id() + "-choose");
@@ -394,9 +402,17 @@ namespace admin
 			  // the four on a page of sections are told apart.
 			  button->setAttributeValue("aria-label", "Choose image: " + title);
 			  button->clicked().connect(
-			    [&dialog, ctx, control, title]
+			    [&dialog, ctx, control, title, announce]
 			    {
-				    open_image_picker(dialog, ctx, {.title = title},
+				    open_image_picker(dialog, ctx,
+				                      {.title   = title,
+				                       .removed = [announce](const std::string& removed)
+				                       {
+					                       if(announce)
+					                       {
+						                       announce("Uploaded the image. " + removed);
+					                       }
+				                       }},
 				                      [&dialog, control](const std::string& key)
 				                      {
 					                      // Only the field. The editor's own Save is what

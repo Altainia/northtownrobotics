@@ -90,6 +90,15 @@ set(NTR_MAIL_SRC
   ${CMAKE_SOURCE_DIR}/src/mail/mail_queue.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/config.cpp)
 
+# The image guard: media::sniff and strip_metadata, and the SVG cleaner that
+# strip_metadata dispatches an SVG to. upload_guard.cpp calls clean_svg, so the
+# two travel together — and every target that lists this group links
+# LibXml2::LibXml2, which svg_clean.cpp parses with. 8 targets literally, and
+# every ${NTR_ADMIN_CORE_SRC} target through it.
+set(NTR_IMAGE_GUARD_SRC
+  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/svg_clean.cpp)
+
 # The QR encoder stack. qr::svg_for calls into matrix, which calls encoder,
 # which calls galois — an undefined reference at link time without all four,
 # not a missing image. 4 targets. The qr/* unit tests each link a prefix of
@@ -137,7 +146,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -662,7 +671,7 @@ catch_discover_tests(test_content_export)
 add_executable(test_revision_db test_revision_db.cpp
   ${NTR_ADMIN_CORE_SRC})
 target_include_directories(test_revision_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+target_link_libraries(test_revision_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_revision_db)
 
 # test_history_view — the /admin/history screen and the wiring between its
@@ -672,7 +681,7 @@ catch_discover_tests(test_revision_db)
 add_executable(test_history_view test_history_view.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_history_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+target_link_libraries(test_history_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_history_view)
 
 # test_admin_shell — the admin frame's structure and the routing function
@@ -706,7 +715,7 @@ add_executable(test_admin_shell test_admin_shell.cpp
   # without this, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/mail/reset_mail.cpp)
 target_include_directories(test_admin_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
+target_link_libraries(test_admin_shell PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK LibXml2::LibXml2)
 catch_discover_tests(test_admin_shell)
 
 # test_page_editor — which fields render for which section type, and that
@@ -714,7 +723,7 @@ catch_discover_tests(test_admin_shell)
 add_executable(test_page_editor test_page_editor.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_page_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+target_link_libraries(test_page_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_page_editor)
 
 # test_entity_editors — the robot, sponsor and event editors. Three screens
@@ -729,14 +738,14 @@ catch_discover_tests(test_page_editor)
 add_executable(test_entity_editors test_entity_editors.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_entity_editors PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+target_link_libraries(test_entity_editors PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_entity_editors)
 
 # test_inbox_view — the contact inbox, including its plain-text rendering rule.
 add_executable(test_inbox_view test_inbox_view.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_inbox_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+target_link_libraries(test_inbox_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_inbox_view)
 
 # test_image_picker — the two-tab image picker (admin/image_picker.hpp), the
@@ -746,7 +755,7 @@ catch_discover_tests(test_inbox_view)
 add_executable(test_image_picker test_image_picker.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_image_picker PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_image_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+target_link_libraries(test_image_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_image_picker)
 
 # test_media_editor — the assets and media items screen. Threads::Threads is
@@ -758,7 +767,7 @@ find_package(Threads REQUIRED)
 add_executable(test_media_editor test_media_editor.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+target_link_libraries(test_media_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_media_editor)
 
 # test_media_store — media/pending/, where an upload waits until its entry
@@ -767,7 +776,7 @@ catch_discover_tests(test_media_editor)
 add_executable(test_media_store test_media_store.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_store PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_media_store PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+target_link_libraries(test_media_store PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_media_store)
 
 # test_media_worklist — the dashboard's three image worklists as pure
@@ -779,7 +788,7 @@ catch_discover_tests(test_media_store)
 add_executable(test_media_worklist test_media_worklist.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_media_worklist PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+target_link_libraries(test_media_worklist PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_media_worklist)
 
 # test_people_editor — the staff and alumni screen, and the takedown.
@@ -789,7 +798,7 @@ catch_discover_tests(test_media_worklist)
 add_executable(test_people_editor test_people_editor.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_people_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+target_link_libraries(test_people_editor PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_people_editor)
 
 # test_attachment_review — /admin/media/tasks: the board-wide list of every
@@ -797,7 +806,7 @@ catch_discover_tests(test_people_editor)
 add_executable(test_attachment_review test_attachment_review.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_attachment_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_attachment_review)
 
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
@@ -826,14 +835,27 @@ catch_discover_tests(test_manifest_writer)
 # calling strip_png at once is the ordinary case this guards against, not an
 # edge case.
 add_executable(test_upload_guard test_upload_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp)
+  ${NTR_IMAGE_GUARD_SRC})
 target_include_directories(test_upload_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads)
+target_link_libraries(test_upload_guard PRIVATE Catch2::Catch2WithMain Threads::Threads LibXml2::LibXml2)
 # Real-encoder WebP files (tests/fixtures/webp/make_fixtures.py), read from the
 # source tree so the committed bytes are what is tested.
 target_compile_definitions(test_upload_guard PRIVATE
   NTR_WEBP_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/webp")
 catch_discover_tests(test_upload_guard)
+
+# test_svg_clean — the SVG allow-list rebuild: every refusal, every kept and
+# dropped construct, the CSS tokeniser (through clean_svg), a corpus of known
+# SVG XSS payloads, Inkscape- and Illustrator-shaped exports, and idempotence.
+# The corpus is read from the source tree (tests/svg_corpus/), hand-written,
+# so the committed bytes are what is tested.
+add_executable(test_svg_clean test_svg_clean.cpp
+  ${NTR_IMAGE_GUARD_SRC})
+target_include_directories(test_svg_clean PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_svg_clean PRIVATE Catch2::Catch2WithMain Threads::Threads LibXml2::LibXml2)
+target_compile_definitions(test_svg_clean PRIVATE
+  NTR_SVG_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/svg_corpus")
+catch_discover_tests(test_svg_clean)
 
 # test_task_db — the tasks schema, reads, and status parsing
 add_executable(test_task_db test_task_db.cpp
@@ -1020,14 +1042,14 @@ add_executable(test_task_editor test_task_editor.cpp
   # is what attachment_guard.cpp itself is built on — an undefined
   # reference, not a missing screen, without both.
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_task_editor PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_task_editor PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_task_editor)
 
 # test_blockers_section — the task editor's Blocked-by fieldset: what it lists,
@@ -1046,14 +1068,14 @@ add_executable(test_blockers_section test_blockers_section.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_blockers_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_blockers_section PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_blockers_section)
 
 # test_comment_thread — Task 9's comment thread: markdown bodies, the
@@ -1072,14 +1094,14 @@ add_executable(test_comment_thread test_comment_thread.cpp
   # (media/upload_guard.cpp) — see test_task_editor's identical comment
   # above.
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_comment_thread PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_comment_thread PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2)
 catch_discover_tests(test_comment_thread)
 
 # test_settings_view — the /tasks/settings screen: the five toggles, task
@@ -1205,7 +1227,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   # tasks::accept_attachment, which is built on media::sniff/strip_metadata
   # — see test_task_editor's identical comment.
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
   # render_context's remaining stores, so editor_fixture (admin_test_fixture.hpp)
@@ -1227,7 +1249,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${NTR_MAIL_SRC})
 target_include_directories(test_tasks_shell PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_tasks_shell PRIVATE
-  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK)
+  Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto PkgConfig::CMARK LibXml2::LibXml2)
 catch_discover_tests(test_tasks_shell)
 
 # test_attachment_guard — Task 13's allow-list: size, then sniff (reusing
@@ -1237,9 +1259,9 @@ catch_discover_tests(test_tasks_shell)
 # exist) and no wtdbo link.
 add_executable(test_attachment_guard test_attachment_guard.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp)
+  ${NTR_IMAGE_GUARD_SRC})
 target_include_directories(test_attachment_guard PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_attachment_guard PRIVATE Catch2::Catch2WithMain)
+target_link_libraries(test_attachment_guard PRIVATE Catch2::Catch2WithMain LibXml2::LibXml2)
 catch_discover_tests(test_attachment_guard)
 
 # test_attachment_resource — Task 14's containment rule and membership gate.
@@ -1272,14 +1294,14 @@ add_executable(test_unlisted_resource test_unlisted_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${NTR_MEDIA_SRC}
-  ${CMAKE_SOURCE_DIR}/src/media/upload_guard.cpp
+  ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_unlisted_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_unlisted_resource PRIVATE
-  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
+  Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_unlisted_resource)
 
 # test_archive_view — the /tasks/archive screen: the archived rows and only

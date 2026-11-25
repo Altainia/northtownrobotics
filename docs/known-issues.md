@@ -310,9 +310,10 @@ mistaken for "everything was removed". The server prints an explicit
 and see that line, the takedown did not apply.** Fix the error and restart.
 
 **CUTOVER BLOCKER: the media CSP/nosniff headers are set in two places and must stay in
-step.** The media store accepts uploaded SVG and keeps serving it — sanitising untrusted SVG
-XML against a script vector is the well-known way to be almost right, so it is made inert
-instead: `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`
+step.** The media store accepts uploaded SVG, rebuilt by `media::clean_svg`, and serves it —
+but sanitising untrusted SVG XML against a script vector is the well-known way to be almost
+right, so the cleaner is not what keeps it safe. Every served SVG is made inert instead:
+`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`
 plus `X-Content-Type-Options: nosniff` on every media response — not only SVG ones, and not
 only 200s. In development `src/media/media_resource.cpp` sets both headers as the first two
 statements in `handleRequest`, before either of its two 404 early returns, precisely so that
@@ -560,12 +561,36 @@ the same hand edit that (usually accidentally) created the collision: open `medi
 and change the name or the graduation year on one of the two rows to make them distinguishable,
 then use the CMS normally from there.
 
-**SVG is servable but not uploadable, on purpose.** `media::sniff()` recognises only JPEG and
-PNG magic bytes; there is no `strip_svg`. Stripping metadata from SVG means parsing untrusted
-XML, and an XML sanitiser standing between untrusted input and a script vector is a well-known
-way to be almost right rather than actually right. Existing SVGs already in the store (team
-logos) keep being served, made inert by the CSP/`sandbox` header above instead of being
-sanitised.
+**SVG uploads are cleaned, but the cleaner is a second layer — the CSP is the boundary.**
+`media::clean_svg` (`src/media/svg_clean.cpp`, reached only through `strip_metadata`) parses an
+uploaded or adopted SVG with libxml2 and rebuilds it from a fixed allow-list: script and `on*`
+attributes are refused outright, off-document references and editor metadata (Inkscape's
+`sodipodi:docname` and `inkscape:export-filename`, which carry a local path with a username) are
+dropped. An XML sanitiser standing between untrusted input and a script vector is still the
+well-known way to be almost right, so **nothing may weaken the CSP/`sandbox` header above on the
+grounds that SVGs are now cleaned** — the header, on every media response and in the `Caddyfile`,
+is what makes a served SVG inert, cleaned or not. What else to know:
+
+- **A hand-placed SVG is served uncleaned until it is adopted.** A file put in `media/img/` on the
+  server never went through the cleaner. `media_resource` serves it as it is, and `/unlisted/`
+  previews it as it is — both under the CSP, which is what makes that safe. Adopting it from the
+  dashboard runs the cleaner and rewrites the file, so every **listed** image has been through
+  `strip_metadata`; a file listed by editing `media/manifest.json` by hand has not.
+- **What a person would see is missing is reported, never silent.** An embedded `<image>`, a
+  `<foreignObject>`, an animation, a font (`<font>`, `<font-face>`, CSS `@font-face`) and a link
+  (`<a>`, whose children stay) are dropped with a note, shown as "Removed from the SVG: …" in the
+  upload's or adoption's announcement. Every Illustrator export carries a `<foreignObject>` holding
+  Illustrator's own editing data inside a `<switch>`, so it is reported as "embedded web content"
+  although the browser never drew it.
+- **SVG elements the allow-list does not name are dropped silently with their contents**
+  (`<view>`, `<cursor>`, `<mpath>` and the like) — nothing a logo draws. The list is the spec's
+  plus DOMPurify's `svgFilters`, `<filter>`, `<switch>` and `<textPath>`; widening it is an edit to
+  `is_kept_element`, with a test.
+- **Any DOCTYPE is refused, checked on the raw bytes before the parser runs**, so no entity
+  declaration ever reaches libxml2. The text `<!DOCTYPE` inside a comment refuses the file too.
+- **libxml2 2.9's API only.** Ubuntu 24.04, the Docker runtime, ships 2.9; a development machine may
+  have a far newer one, where 2.9-era calls (`xmlSetStructuredErrorFunc`, `xmlSaveToBuffer`) still
+  build. Anything newer would build locally and fail in the image.
 
 **`strip_jpeg`/`strip_png` are metadata strippers, not covert-channel guards.** Both re-emit an
 image from its image-critical segments only, discarding markers/chunks that carry metadata —
@@ -3171,7 +3196,8 @@ so, and leaves the list when the popup closes. What these do **not** do:
   tier 2 and must not reach `northtown.db`. The popup's and the dashboard's status regions say
   what happened, and the manifest backups are the record of an adoption or a removal. A deleted
   unlisted file has **no** record at all, and no undo: it was in no backup to begin with.
-- **Adopting rewrites the file in place**, stripped of its camera details, by writing
+- **Adopting rewrites the file in place**, stripped of its camera details (and an SVG cleaned,
+  with its notes in the announcement), by writing
   `pending/<name>.adopting` and renaming it over the file. A crash between the two leaves that
   temporary in `pending/`, where it is listed as an unlisted file and can be deleted from the same
   popup. A `pending/` file finishes into `img/` under its own name, and is refused if that name is

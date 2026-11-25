@@ -588,7 +588,7 @@ namespace admin
 			// The picture comes from the admin-only preview, never /asset/: a
 			// file nobody published is not loaded from the public route.
 			// Empty alt, as for an unused image: the path is right beside it.
-			// A file whose bytes are not a JPEG or PNG gets words instead,
+			// A file whose bytes are not an image sniff knows gets words instead,
 			// because the preview answers it 404 and an <img> there would be a
 			// broken image.
 			if(file.is_image)
@@ -744,6 +744,9 @@ namespace admin
 			// and the close both hold it, and both go with this use.
 			auto repointed = std::make_shared<repoint_outcome>();
 			auto confirmed = std::make_shared<bool>(false);
+			// What an upload's SVG cleaner removed, set inside the close just
+			// before the callback below reads it.
+			auto removed = std::make_shared<std::string>();
 			open_image_picker(*m_dialog, m_ctx,
 			                  {.title           = "An image for \"" + key + "\"",
 			                   .prefill_key     = key,
@@ -763,8 +766,9 @@ namespace admin
 				                                   },
 				                                   .report = step.report},
 				                     key, chosen, repointed);
-			                   }},
-			                  [this, &row, key, repointed, confirmed](const std::string& uploaded)
+			                   },
+			                   .removed = [removed](const std::string& sentence) { *removed = sentence; }},
+			                  [this, &row, key, repointed, confirmed, removed](const std::string& uploaded)
 			                  {
 				                  if(*confirmed)
 				                  {
@@ -781,11 +785,12 @@ namespace admin
 				                  // Either way the image list has a new image: one a
 				                  // missing row was waiting for, or one nothing uses yet.
 				                  sync_after_adoption();
-				                  announce(uploaded == key
-				                             ? "Uploaded the image for \"" + key +
-				                                 "\". Every place that refers to it shows it now."
-				                             : "Uploaded the image for \"" + uploaded + "\". Nothing refers to it yet, so \"" +
-				                                 key + "\" is still missing.");
+				                  announce((uploaded == key
+				                              ? "Uploaded the image for \"" + key +
+				                                  "\". Every place that refers to it shows it now."
+				                              : "Uploaded the image for \"" + uploaded +
+				                                  "\". Nothing refers to it yet, so \"" + key + "\" is still missing.") +
+				                           (removed->empty() ? "" : " " + *removed));
 			                  });
 		}
 

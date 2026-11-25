@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "media/svg_clean.hpp"
 #include "text.hpp"
 
 namespace media
@@ -41,6 +42,29 @@ namespace media
 			return image_kind::jpeg;
 		}
 
+		// A cheap claim, not a verdict: after an optional UTF-8 byte order
+		// mark and whitespace the text begins as an SVG file does, and "<svg"
+		// is within the first sniff_prefix_bytes. clean_svg is the verdict
+		// for anything listed; for serving, the CSP makes a wrong claim
+		// harmless. "<!DOCTYPE html>" and "<html>" do not begin that way.
+		{
+			auto text = bytes.substr(0, sniff_prefix_bytes);
+			if(text.starts_with("\xEF\xBB\xBF"))
+			{
+				text.remove_prefix(3);
+			}
+			const auto first = text.find_first_not_of(" \t\r\n");
+			if(first != std::string_view::npos)
+			{
+				const auto start = text.substr(first);
+				if((start.starts_with("<?xml") || start.starts_with("<!--") || start.starts_with("<svg")) &&
+				   start.find("<svg") != std::string_view::npos)
+				{
+					return image_kind::svg;
+				}
+			}
+		}
+
 		return std::nullopt;
 	}
 
@@ -52,6 +76,8 @@ namespace media
 			return ".png";
 		case image_kind::webp:
 			return ".webp";
+		case image_kind::svg:
+			return ".svg";
 		case image_kind::jpeg:
 			break;
 		}
@@ -596,8 +622,8 @@ namespace media
 		const auto kind = sniff(input);
 		if(!kind.has_value())
 		{
-			return {{}, "That file is not a JPEG or a PNG. The name it was given does not decide this — the "
-			            "contents do."};
+			return {{}, "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — "
+			            "the contents do."};
 		}
 		switch(*kind)
 		{
@@ -605,6 +631,8 @@ namespace media
 			return strip_png(input);
 		case image_kind::webp:
 			return strip_webp(input);
+		case image_kind::svg:
+			return clean_svg(input);
 		case image_kind::jpeg:
 			break;
 		}

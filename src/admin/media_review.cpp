@@ -6,7 +6,9 @@
 #include <Wt/WPushButton.h>
 
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "admin/editor_widgets.hpp"
 #include "admin/media_editor.hpp"
@@ -365,14 +367,17 @@ namespace admin
 				confirm->clicked().connect(handler(
 				  [](unlisted_review& r)
 				  {
+					  std::vector<std::string> notes;
 					  const auto error = adopt_unlisted_file(r.m_ctx, r.m_file.relative_path, r.m_key, r.m_alt_text,
-					                                         r.m_credit);
+					                                         r.m_credit, &notes);
 					  if(!error.empty())
 					  {
 						  r.refuse(error, [&r] { r.show_adopt_form(); });
 						  return;
 					  }
-					  r.succeed("Added " + r.m_file.relative_path + " to the image list as \"" + r.m_key + "\".");
+					  const auto removed = notes_sentence(notes);
+					  r.succeed("Added " + r.m_file.relative_path + " to the image list as \"" + r.m_key + "\"." +
+					            (removed.empty() ? "" : " " + removed));
 				  }));
 				back->clicked().connect(handler([](unlisted_review& r) { r.show_adopt_form(); }));
 				back->setFocus();

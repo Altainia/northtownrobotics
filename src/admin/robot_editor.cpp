@@ -271,7 +271,8 @@ namespace admin
 			  add_form_field(form, "robot-hero-asset-key", "Hero image asset key", std::make_unique<Wt::WLineEdit>(),
 			                 false);
 			add_choose_image_button(form, *m_picker, m_ctx, m_hero_asset_key,
-			                        "Hero image for " + robot->name + " (" + std::to_string(robot->year) + ")");
+			                        "Hero image for " + robot->name + " (" + std::to_string(robot->year) + ")",
+			                        [this](const std::string& message) { announce(message); });
 
 			m_name.control->setValueText(Wt::WString::fromUTF8(robot->name));
 			m_slug.control->setValueText(Wt::WString::fromUTF8(robot->slug));

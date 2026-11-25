@@ -28,7 +28,6 @@ TEST_CASE("type is decided by magic bytes, never by extension", "[upload_guard]"
 	// when it is a script.
 	CHECK_FALSE(media::sniff("GIF89a...").has_value());
 	CHECK_FALSE(media::sniff("<?php echo 1; ?>").has_value());
-	CHECK_FALSE(media::sniff("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").has_value());
 	CHECK_FALSE(media::sniff("").has_value());
 
 	// Truncated signatures. A file shorter than the signature must not read
@@ -494,7 +493,7 @@ TEST_CASE("strip_png is safe to call from several threads at once", "[upload_gua
 	}
 }
 
-TEST_CASE("strip_metadata sniffs, then dispatches, and refuses whatever is neither PNG nor JPEG",
+TEST_CASE("strip_metadata sniffs, then dispatches, and refuses whatever is no image it knows",
           "[upload_guard][dispatch]")
 {
 	SECTION("a PNG routes to strip_png")
@@ -528,11 +527,11 @@ TEST_CASE("strip_metadata sniffs, then dispatches, and refuses whatever is neith
 
 	// Each of these is refused with the message naming the rule: the contents
 	// decide the type, never the name it was given.
-	SECTION("an SVG is refused")
+	SECTION("HTML is refused, even with an SVG inside it")
 	{
-		const auto result = media::strip_metadata("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>");
-		CHECK_FALSE(result.error.empty());
-		CHECK(contains(result.error, "does not decide this"));
+		const auto result = media::strip_metadata("<!DOCTYPE html><html><svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+		CHECK(result.error == "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide "
+		                      "this — the contents do.");
 	}
 
 	SECTION("a GIF is refused")
@@ -595,6 +594,35 @@ TEST_CASE("WebP is recognised by RIFF….WEBP", "[upload_guard][webp]")
 
 	CHECK(media::extension_for(media::image_kind::webp) == ".webp");
 	CHECK(media::filename_for("robot.tim.hero", media::image_kind::webp) == "robot-tim-hero.webp");
+}
+
+TEST_CASE("an SVG is sniffed after a BOM and whitespace, and HTML is not", "[upload_guard][svg]")
+{
+	const std::string root = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+	CHECK(media::sniff(root) == media::image_kind::svg);
+	CHECK(media::sniff("\xEF\xBB\xBF" + root) == media::image_kind::svg);
+	CHECK(media::sniff(" \r\n\t" + root) == media::image_kind::svg);
+	CHECK(media::sniff("\xEF\xBB\xBF\n<?xml version=\"1.0\"?>\n" + root) == media::image_kind::svg);
+	CHECK(media::sniff("<!-- Generator: an editor -->" + root) == media::image_kind::svg);
+
+	// "<svg" past the first four kilobytes is not looked for.
+	const auto long_comment = "<!--" + std::string(media::sniff_prefix_bytes, 'x') + "-->";
+	CHECK_FALSE(media::sniff(long_comment + root).has_value());
+	const auto short_comment = "<!--" + std::string(media::sniff_prefix_bytes - 20, 'x') + "-->";
+	CHECK(media::sniff(short_comment + root) == media::image_kind::svg);
+
+	// HTML, and things that are only text, are not SVG however much SVG
+	// they contain.
+	CHECK_FALSE(media::sniff("<!DOCTYPE html><html><body>" + root + "</body></html>").has_value());
+	CHECK_FALSE(media::sniff("<html>" + root + "</html>").has_value());
+	CHECK_FALSE(media::sniff("hello " + root).has_value());
+	CHECK_FALSE(media::sniff("<?xml version=\"1.0\"?><html/>").has_value());
+	CHECK_FALSE(media::sniff("\xEF\xBB\xBF   ").has_value());
+	// A BOM is skipped once, and only a UTF-8 one.
+	CHECK_FALSE(media::sniff("\xFF\xFE" + root).has_value());
+
+	CHECK(media::extension_for(media::image_kind::svg) == ".svg");
+	CHECK(media::filename_for("sponsor.acme.logo", media::image_kind::svg) == "sponsor-acme-logo.svg");
 }
 
 TEST_CASE("the first-bytes read is long enough for every sniff rule", "[upload_guard]")

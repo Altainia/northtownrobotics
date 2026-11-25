@@ -51,11 +51,21 @@ namespace admin
 		replace,
 		refuse,
 	};
-	std::string accept_upload(const render_context& ctx,
-	                          const std::string&    asset_key,
-	                          const std::string&    alt_text,
-	                          const std::string&    file_bytes,
-	                          existing_key          on_existing = existing_key::replace);
+	//
+	// `notes_out`, when given, receives strip_result::notes on success: what
+	// the SVG cleaner removed that a person would see is missing. Every
+	// success announcement shows them, through notes_sentence.
+	std::string accept_upload(const render_context&     ctx,
+	                          const std::string&        asset_key,
+	                          const std::string&        alt_text,
+	                          const std::string&        file_bytes,
+	                          existing_key              on_existing = existing_key::replace,
+	                          std::vector<std::string>* notes_out   = nullptr);
+
+	// "" for no notes, else "Removed from the SVG: an embedded picture; a
+	// font." — the sentence every announcement after an upload or an adoption
+	// appends, so nothing the cleaner removed goes unsaid.
+	std::string notes_sentence(const std::vector<std::string>& notes);
 
 	// Deletes the asset `key` from the image list, with the gallery entries
 	// that use it, and then deletes the file it named. Returns an error
@@ -88,7 +98,7 @@ namespace admin
 	std::string delete_unlisted_file(const render_context& ctx, const std::string& relative_path);
 
 	// Enters an unlisted file into the image list as `key`. The file's bytes
-	// go through accept_upload's rules (alt text required, JPEG/PNG by their
+	// go through accept_upload's rules (alt text required, JPEG, PNG, WebP or SVG by their
 	// bytes, 8 MB, metadata stripped) and are rewritten stripped, by rename,
 	// before the entry is saved. A file in img/ keeps its name; one in
 	// pending/ is entered naming pending/ and then finished into img/ by
@@ -96,11 +106,14 @@ namespace admin
 	// and is refused when its img/ name is already taken. A key already in
 	// the image list is refused, naming it. The same refusals as
 	// delete_unlisted_file apply first.
-	std::string adopt_unlisted_file(const render_context& ctx,
-	                                const std::string&    relative_path,
-	                                const std::string&    key,
-	                                const std::string&    alt_text,
-	                                const std::string&    credit);
+	//
+	// `notes_out` is accept_upload's: the strip's notes, on success.
+	std::string adopt_unlisted_file(const render_context&     ctx,
+	                                const std::string&        relative_path,
+	                                const std::string&        key,
+	                                const std::string&        alt_text,
+	                                const std::string&        credit,
+	                                std::vector<std::string>* notes_out = nullptr);
 
 	// Whether the file at `relative_path` could be adopted, asked when the
 	// review popup opens, so a file that can only be deleted says so before
@@ -111,8 +124,8 @@ namespace admin
 		// Why not, as a whole sentence; empty when it might be adopted.
 		std::string refusal;
 		// The file is there and unlisted, but breaks the upload rules (too
-		// large, not a JPEG or PNG by its bytes, or a temporary an upload or
-		// adoption writes): it can only be deleted.
+		// large, not a JPEG, PNG, WebP or SVG by its bytes, or a temporary an
+		// upload or adoption writes): it can only be deleted.
 		bool only_delete{false};
 		// Someone else resolved it: the file is gone, or an entry names it
 		// now. Nothing is left to do but close.

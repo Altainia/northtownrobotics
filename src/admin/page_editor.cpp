@@ -513,7 +513,8 @@ namespace admin
 					{
 						add_choose_image_button(block, *m_picker, m_ctx, fields.asset_key,
 						                        "Image for section " + std::to_string(section.ordinal) + " of " +
-						                          m_title_text->text().toUTF8());
+						                          m_title_text->text().toUTF8(),
+						                        [this](const std::string& message) { announce(message); });
 					}
 				}
 

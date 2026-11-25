@@ -60,8 +60,8 @@ for a missing key (`admin::repoint_references`, `src/admin/media_repoint.cpp`).
 **`media/` is not in this repository and must not be committed.** It holds student
 photographs, staff contacts, and alumni entries. Nothing renders images until you run
 `./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a
-running site, upload through `/admin/media` (JPEG/PNG, 8 MB, alt text required, every camera
-detail stripped) and edit staff/alumni through `/admin/media/people`. An asset with empty alt
+running site, upload through `/admin/media` (JPEG, PNG, WebP or SVG, 8 MB and an SVG 1 MB, alt
+text required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni through `/admin/media/people`. An asset with empty alt
 text is refused at startup — that is the accessibility gate, not a warning. `media/backups/`
 exists once the CMS has saved at least once: it holds a timestamped copy of the manifest from
 before each write, and a takedown (deleting a person) purges the whole directory, not only the
@@ -91,8 +91,9 @@ production, never be file-served directly the way `/asset/img/*` is, or the memb
 never runs; see `docs/known-issues.md`. `unlisted` is `/unlisted/<img|pending>/<file>`, the admin-only
 preview of an image file no image-list entry names (`src/media/unlisted_resource.cpp`), gated on
 `administer_site`, re-checked against a fresh read of the manifest on every request, and served
-only when its bytes sniff as a JPEG or PNG — and, like `attachment`, it must reach the app over
-the reverse proxy and never be file-served.
+only when its bytes sniff as a JPEG, PNG, WebP or SVG (an SVG uncleaned, inert under the media
+CSP) — and, like `attachment`, it must reach the app over the reverse proxy and never be
+file-served.
 
 **`media/pending/` holds uploads whose manifest entry is being written, outside git like the
 rest of `media/`.** Created on first upload, served by nothing. An upload writes there, saves its
@@ -151,11 +152,11 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twelve headers (and one stylesheet partial, last) hold rules that used to exist, or would
+Thirteen headers (and one stylesheet partial, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
-had already drifted*; the four after them were written once, for sub-project 9, so that no
-second copy gets written — `resolve_within` aside, whose two older copies in `media_resource` and
-`attachment_resource` predate it. Adding another copy of any of these is the specific mistake
+had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
+for sub-project 10, so that no second copy gets written — `resolve_within` aside, whose two older
+copies in `media_resource` and `attachment_resource` predate it. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
@@ -270,9 +271,22 @@ or deletes an unnamed file uses this, not a fourth copy. (A file an entry names 
 `store_file`'s lexical rule, because `validate_manifest` already holds.)
 
 **`src/admin/upload_form.hpp` — the image upload form.** `/admin/media`'s "Add an image" and the
-picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG/PNG, 8 MB, alt text
-required, camera details stripped) through `add_upload_rules` / `add_upload_form` /
-`submit_upload`. Two upload forms are two places for those rules to drift apart in.
+picker's Add tab are the same fields, copy and `accept_upload` rules (JPEG, PNG, WebP or SVG,
+8 MB, alt text required, camera details stripped) through `add_upload_rules` / `add_upload_form` /
+`submit_upload`. Two upload forms are two places for those rules to drift apart in. What an SVG
+lost to the cleaner reaches every success announcement through `notes_out` and
+`admin::notes_sentence` ("Removed from the SVG: an embedded picture.") — an upload or adoption
+that announces without it is the silent loss the cleaner's notes exist to prevent.
+
+**`src/media/svg_clean.hpp` — `media::clean_svg`, the SVG allow-list rebuild.** Reached only
+through `media::strip_metadata`, which `media::sniff` dispatches; never called around them.
+libxml2 (**2.9's API only** — the Docker runtime is Ubuntu 24.04's 2.9) with `XML_PARSE_NONET`
+and no `NOENT`/`DTDLOAD`/`DTDATTR`/`HUGE`/`NOBLANKS`; any DOCTYPE refused on the raw bytes before
+parsing; errors captured per call, never printed. Refuses over 1 MB (`max_svg_bytes`), 20,000
+elements, depth 64, a non-SVG root, script anywhere, any `on*` attribute, and output with nothing
+drawable. Its CSS tokeniser is the only place CSS is read — `u\72l(` and `url/**/(` are
+`url(` — and a second one is the copy that drifts. **It is not the security boundary**: the media
+CSP is, and the cleaner is never a reason to weaken it.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

@@ -14,6 +14,10 @@ find_package(PkgConfig REQUIRED)
 # src/auth. Password hashing is Wt::Auth::BCryptHashFunction, not this.
 find_package(OpenSSL REQUIRED)
 pkg_check_modules(CMARK REQUIRED IMPORTED_TARGET libcmark)
+# The SVG cleaner (src/media/svg_clean.cpp) parses uploads with libxml2. Only
+# the API present in 2.9 is used: Ubuntu 24.04, the Docker runtime, ships 2.9,
+# while a development machine may have a much newer one.
+find_package(LibXml2 REQUIRED)
 find_program(SASS_EXECUTABLE sass REQUIRED)
 
 # Cache-busting query parameter for static assets. Derived from the CONTENT of
@@ -62,7 +66,7 @@ add_executable(northtown ${SOURCES})
 target_include_directories(northtown PRIVATE src)
 
 target_link_libraries(northtown PRIVATE
-  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto
+  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2
 )
 
 # Same reasoning, and here the consequence is worse: a new partial would not

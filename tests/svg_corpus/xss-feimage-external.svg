@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><filter id="f"><feImage xlink:href="http://evil.example/track.png"/></filter><rect width="10" height="10" filter="url(#f)"/></svg>

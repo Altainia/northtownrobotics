@@ -4,7 +4,7 @@ FROM ubuntu:24.04 AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential g++-14 cmake pkg-config git \
-      libboost-all-dev libssl-dev libsqlite3-dev libcmark-dev \
+      libboost-all-dev libssl-dev libsqlite3-dev libcmark-dev libxml2-dev \
       ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -58,9 +58,11 @@ FROM ubuntu:24.04
 # gosu drops privilege in the entrypoint. su/sudo are the wrong tools here:
 # both fork, so the app would not be pid 1 and would stop receiving the
 # signals docker sends it. gosu execs, keeping the app as pid 1.
+# libxml2 is the SVG cleaner's parser (src/media/svg_clean.cpp): 2.9 on 24.04,
+# which is why that file uses nothing newer than 2.9's API.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libboost-thread1.83.0 libboost-program-options1.83.0 libboost-filesystem1.83.0 \
-      libssl3t64 libsqlite3-0 libcmark0.30.2 ca-certificates gosu \
+      libssl3t64 libsqlite3-0 libcmark0.30.2 libxml2 ca-certificates gosu \
     && rm -rf /var/lib/apt/lists/*
 
 # The fallback identity, used ONLY when the approot is owned by root — a

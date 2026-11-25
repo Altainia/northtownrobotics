@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 27.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 viewBox="0 0 120 60" style="enable-background:new 0 0 120 60;" xml:space="preserve"
+	 xmlns:x="http://ns.adobe.com/Extensibility/1.0/" xmlns:i="http://ns.adobe.com/AdobeIllustrator/10.0/"
+	 xmlns:graph="http://ns.adobe.com/Graphs/1.0/">
+<style type="text/css">
+	.st0{fill:#0B3D91;}
+	.st1{fill:none;stroke:#F2A900;stroke-width:2;stroke-miterlimit:10;}
+	.st2{font-family:'Montserrat-Bold';}
+	.st3{font-size:12px;}
+</style>
+<switch>
+	<foreignObject requiredExtensions="http://ns.adobe.com/AdobeIllustrator/10.0/" x="0" y="0" width="1" height="1">
+		<i:pgfRef  xlink:href="#adobe_illustrator_pgf">
+		</i:pgfRef>
+	</foreignObject>
+	<g i:extraneous="self">
+		<g>
+			<path class="st0" d="M10,50L30,10l20,40H10z"/>
+			<circle class="st1" cx="85" cy="30" r="20"/>
+			<polygon class="st0" points="70,45 85,15 100,45 "/>
+			<text transform="matrix(1 0 0 1 60 56)" class="st0 st2 st3">NORTHTOWN</text>
+		</g>
+	</g>
+</switch>
+<i:pgf  id="adobe_illustrator_pgf">
+	<![CDATA[
+	eJzsvWuTHMd1IPq9I/o/5H0qEUVA1qmhTG1h1eIGl3Fu1VAU5Ewu6+K0B
+	]]>
+</i:pgf>
+</svg>

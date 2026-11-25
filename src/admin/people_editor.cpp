@@ -512,7 +512,8 @@ namespace admin
 				auto asset_field = add_form_field(row, "alumni-asset-" + index_text, "Asset key for " + row_label,
 				                                  std::make_unique<Wt::WLineEdit>(), false);
 				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
-				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label);
+				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
+				                        [this](const std::string& message) { announce(message); });
 
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");

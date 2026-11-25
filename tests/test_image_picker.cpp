@@ -1,5 +1,6 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WLineEdit.h>
+#include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "admin/image_picker.hpp"
 #include "admin/admin_shell.hpp"
@@ -611,4 +613,118 @@ TEST_CASE("a key chosen in the robot editor's picker is what Save stores", "[pic
 	const auto stored = fixture.content.find_robot_by_id(robot.id);
 	REQUIRE(stored.has_value());
 	CHECK(stored->hero_asset_key == "robot.tim.hero");
+}
+
+namespace
+{
+	const std::string svg_with_picture = "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"#x\"/>"
+	                                     "<rect width=\"2\" height=\"2\"/></svg>";
+
+	// The live region's text: add_live_region gives it only its class.
+	std::string live_text(Wt::WWidget& widget)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(&widget);
+		   text != nullptr && text->styleClass().toUTF8().find("form-success") != std::string::npos)
+		{
+			return text->text().toUTF8();
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(&widget); container != nullptr)
+		{
+			for(auto* const child: container->children())
+			{
+				if(auto found = live_text(*child); !found.empty())
+				{
+					return found;
+				}
+			}
+		}
+		return {};
+	}
+} // namespace
+
+TEST_CASE("an upload whose SVG lost something tells the caller, before chosen", "[picker][svg]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto                     ctx = fixture.context();
+	bare_picker              host;
+	std::vector<std::string> heard;
+	const auto               open = [&](const std::string& key)
+	{
+		admin::open_image_picker(
+		  *host.dialog, ctx,
+		  {.title       = "Pick",
+		   .prefill_key = key,
+		   .initial_tab = admin::picker_tab::add,
+		   .removed     = [&heard](const std::string& removed) { heard.push_back("removed: " + removed); }},
+		  [&heard](const std::string& chosen) { heard.push_back("chosen: " + chosen); });
+		type_into(host.root, "picker-upload-alt", "A logo");
+	};
+
+	open("sponsor.new");
+	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(svg_with_picture);
+	CHECK(heard == std::vector<std::string>{"removed: Removed from the SVG: an embedded picture.", "chosen: sponsor.new"});
+
+	// Nothing removed, nothing said: a PNG never has notes.
+	heard.clear();
+	open("photo.new");
+	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
+	CHECK(heard == std::vector<std::string>{"chosen: photo.new"});
+}
+
+TEST_CASE("the robot editor announces what an SVG uploaded from its picker lost", "[picker][svg]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	robot_entry robot;
+	robot.name = "Unnamed Robot";
+	robot.slug = "unnamed-robot-2025";
+	robot.year = 2025;
+	robot.id   = fixture.content.add_robot(robot);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(editor != nullptr);
+
+	click(*editor, "robot-hero-asset-key-choose");
+	click(*editor, "picker-tab-add");
+	type_into(*editor, "picker-upload-key", "robot.drawing");
+	type_into(*editor, "picker-upload-alt", "A drawing of the robot");
+	find_by_id<admin::image_picker>(*editor, "image-picker")->receive_upload(svg_with_picture);
+
+	CHECK(find_by_id<Wt::WLineEdit>(*editor, "robot-hero-asset-key")->valueText().toUTF8() == "robot.drawing");
+	CHECK(live_text(*editor) == "Uploaded the image. Removed from the SVG: an embedded picture.");
+}
+
+TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker][svg]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	section_entry section;
+	section.page_id   = fixture.add_page("wants-a-logo", true);
+	section.ordinal   = 1;
+	section.type      = "hero";
+	section.asset_key = "team.logo";
+	fixture.content.add_section(section);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	click(*screen, "dashboard-missing-add-1");
+	type_into(*screen, "picker-upload-alt", "The team logo");
+	find_by_id<admin::image_picker>(*screen, "image-picker")->receive_upload(svg_with_picture);
+
+	CHECK(live_text(*screen) ==
+	      "Uploaded the image for \"team.logo\". Every place that refers to it shows it now. Removed from the SVG: an "
+	      "embedded picture.");
 }

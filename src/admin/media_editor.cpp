@@ -219,8 +219,8 @@ namespace admin
 			}
 			if(!media::sniff(head).has_value())
 			{
-				return "That file is not a JPEG or a PNG. The name it was given does not decide this — the contents "
-				       "do.";
+				return "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — the "
+				       "contents do.";
 			}
 			return {};
 		}
@@ -460,7 +460,8 @@ namespace admin
 
 		void media_editor_screen::handle_uploaded(const upload_form& form)
 		{
-			const auto error = submit_upload(m_ctx, form, received_bytes(*form.file));
+			std::vector<std::string> notes;
+			const auto error = submit_upload(m_ctx, form, received_bytes(*form.file), existing_key::replace, &notes);
 			if(!error.empty())
 			{
 				report(error);
@@ -476,7 +477,8 @@ namespace admin
 			m_document         = loaded.document;
 			m_load_errors      = loaded.errors;
 
-			announce("Uploaded the image for " + key + ".");
+			const auto removed = notes_sentence(notes);
+			announce("Uploaded the image for " + key + "." + (removed.empty() ? "" : " " + removed));
 			build();
 		}
 
@@ -814,14 +816,21 @@ namespace admin
 		return std::make_unique<media_editor_screen>(ctx);
 	}
 
-	std::string accept_upload(const render_context& ctx, const std::string& asset_key, const std::string& alt_text,
-	                          const std::string& file_bytes, existing_key on_existing)
+	// accept_upload, with the strip's notes handed back through `notes`
+	// whatever the outcome; accept_upload passes them on only on success.
+	static std::string store_upload(const render_context&     ctx,
+	                                const std::string&        asset_key,
+	                                const std::string&        alt_text,
+	                                const std::string&        file_bytes,
+	                                existing_key              on_existing,
+	                                std::vector<std::string>& notes)
 	{
 		auto checked = check_upload(asset_key, alt_text, file_bytes);
 		if(!checked.error.empty())
 		{
 			return checked.error;
 		}
+		notes = checked.stripped.notes;
 		const auto& key         = checked.key;
 		const auto& description = checked.alt_text;
 		const auto& stripped    = checked.stripped;
@@ -1084,6 +1093,31 @@ namespace admin
 		return unfinished;
 	}
 
+	std::string accept_upload(const render_context&     ctx,
+	                          const std::string&        asset_key,
+	                          const std::string&        alt_text,
+	                          const std::string&        file_bytes,
+	                          existing_key              on_existing,
+	                          std::vector<std::string>* notes_out)
+	{
+		std::vector<std::string> notes;
+		auto                     error = store_upload(ctx, asset_key, alt_text, file_bytes, on_existing, notes);
+		if(error.empty() && notes_out != nullptr)
+		{
+			*notes_out = std::move(notes);
+		}
+		return error;
+	}
+
+	std::string notes_sentence(const std::vector<std::string>& notes)
+	{
+		if(notes.empty())
+		{
+			return {};
+		}
+		return "Removed from the SVG: " + text::join(notes, "; ") + ".";
+	}
+
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key)
 	{
 		return delete_asset_entry(ctx, key).error;
@@ -1248,11 +1282,14 @@ namespace admin
 		return {.refusal = std::move(refusal), .only_delete = only_delete, .gone = false};
 	}
 
-	std::string adopt_unlisted_file(const render_context& ctx,
-	                                const std::string&    relative_path,
-	                                const std::string&    key,
-	                                const std::string&    alt_text,
-	                                const std::string&    credit)
+	// adopt_unlisted_file, with the strip's notes handed back through
+	// `notes` whatever the outcome, as store_upload does.
+	static std::string adopt_file(const render_context&     ctx,
+	                              const std::string&        relative_path,
+	                              const std::string&        key,
+	                              const std::string&        alt_text,
+	                              const std::string&        credit,
+	                              std::vector<std::string>& notes)
 	{
 		const auto target = locate_unlisted(ctx, relative_path);
 		if(!target.error.empty())
@@ -1283,6 +1320,7 @@ namespace admin
 		{
 			return checked.error;
 		}
+		notes = checked.stripped.notes;
 		if(key_is_listed(target.loaded.document, checked.key))
 		{
 			return key_taken_message(checked.key);
@@ -1392,6 +1430,22 @@ namespace admin
 			return std::string{rescan_incomplete_message};
 		}
 		return {};
+	}
+
+	std::string adopt_unlisted_file(const render_context&     ctx,
+	                                const std::string&        relative_path,
+	                                const std::string&        key,
+	                                const std::string&        alt_text,
+	                                const std::string&        credit,
+	                                std::vector<std::string>* notes_out)
+	{
+		std::vector<std::string> notes;
+		auto                     error = adopt_file(ctx, relative_path, key, alt_text, credit, notes);
+		if(error.empty() && notes_out != nullptr)
+		{
+			*notes_out = std::move(notes);
+		}
+		return error;
 	}
 
 	std::string remove_unused_image(const render_context& ctx, const std::string& key)

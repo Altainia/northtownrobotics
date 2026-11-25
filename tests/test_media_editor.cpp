@@ -17,6 +17,7 @@
 #include "media/media_store.hpp"
 #include "media/upload_guard.hpp"
 #include "png_fixtures.hpp"
+#include "webp_fixtures.hpp"
 
 namespace
 {
@@ -1384,15 +1385,17 @@ TEST_CASE("adopting under an existing key is refused, naming it", "[media_editor
 	CHECK(bytes_of(fixture.media_root / "img" / "stray.png") == png_with_exif());
 }
 
-TEST_CASE("adopting an SVG or a file over 8 MB is refused with the rule it broke", "[media_editor][review]")
+TEST_CASE("adopting a file of no image type, or one over 8 MB, is refused with the rule it broke",
+          "[media_editor][review]")
 {
 	editor_fixture fixture{"review-adopt-rules"};
 	auto           ctx = fixture.context();
 
-	write_bytes_to(fixture.media_root / "img" / "drawing.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
-	const auto svg = admin::adopt_unlisted_file(ctx, "img/drawing.svg", "drawing", "A drawing", "");
-	CHECK(svg.find("not a JPEG or a PNG") != std::string::npos);
-	CHECK(admin::check_adoption(ctx, "img/drawing.svg").refusal.find("not a JPEG or a PNG") != std::string::npos);
+	write_bytes_to(fixture.media_root / "img" / "drawing.gif", "GIF89a not one of the four");
+	const auto gif = admin::adopt_unlisted_file(ctx, "img/drawing.gif", "drawing", "A drawing", "");
+	CHECK(gif == "That file is not a JPEG, PNG, WebP or SVG. The name it was given does not decide this — the "
+	             "contents do.");
+	CHECK(admin::check_adoption(ctx, "img/drawing.gif").refusal == gif);
 
 	std::string big = valid_png();
 	big.resize(media::max_upload_bytes + 1, '\0');
@@ -1408,6 +1411,105 @@ TEST_CASE("adopting an SVG or a file over 8 MB is refused with the rule it broke
 	// Nothing was listed, and nothing was deleted.
 	CHECK(fixture.manifest.load().document.assets.empty());
 	CHECK(unlisted_paths(fixture).size() == 3);
+}
+
+TEST_CASE("uploading an SVG with an embedded image reports the note", "[media_editor][upload][svg]")
+{
+	editor_fixture fixture{"upload-svg-note"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	auto ctx = fixture.context();
+
+	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"#x\" width=\"1\" height=\"1\"/>"
+	                        "<rect width=\"2\" height=\"2\"/><image/></svg>";
+	std::vector<std::string> notes;
+	REQUIRE(admin::accept_upload(ctx, "sponsor.acme.logo", "The Acme logo", svg, admin::existing_key::replace, &notes)
+	          .empty());
+	CHECK(notes == std::vector<std::string>{"an embedded picture"});
+	CHECK(admin::notes_sentence(notes) == "Removed from the SVG: an embedded picture.");
+
+	const auto  document = fixture.manifest.load().document;
+	const auto* entry    = find_asset(document, "sponsor.acme.logo");
+	REQUIRE(entry != nullptr);
+	CHECK(entry->path == "img/sponsor-acme-logo.svg");
+	const auto stored = bytes_of(fixture.media_root / entry->path);
+	CHECK(stored.find("<image") == std::string::npos);
+	CHECK(stored.find("<rect") != std::string::npos);
+
+	// A refusal hands back no notes, even when the cleaner had some.
+	std::vector<std::string> refused_notes{"left alone"};
+	CHECK_FALSE(admin::accept_upload(ctx, "other.logo", "", svg, admin::existing_key::replace, &refused_notes).empty());
+	CHECK(refused_notes == std::vector<std::string>{"left alone"});
+}
+
+TEST_CASE("notes_sentence joins the notes, and says nothing for none", "[media_editor][svg]")
+{
+	CHECK(admin::notes_sentence({}).empty());
+	CHECK(admin::notes_sentence({"an embedded picture", "a font"}) == "Removed from the SVG: an embedded picture; a font.");
+}
+
+TEST_CASE("adopting an unlisted SVG with script is refused with the script sentence", "[media_editor][review][svg]")
+{
+	editor_fixture fixture{"review-adopt-svg-script"};
+	auto           ctx = fixture.context();
+
+	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script>"
+	                        "<rect width=\"1\" height=\"1\"/></svg>";
+	write_bytes_to(fixture.media_root / "img" / "logo.svg", svg);
+	// It is an SVG by its bytes, so the popup offers adoption; the cleaner is
+	// what refuses it.
+	CHECK(admin::check_adoption(ctx, "img/logo.svg").refusal.empty());
+	std::vector<std::string> notes;
+	CHECK(admin::adopt_unlisted_file(ctx, "img/logo.svg", "logo", "The logo", "", &notes) ==
+	      "This SVG contains script, which the site does not accept.");
+	CHECK(notes.empty());
+	// Nothing listed, and the file is as it was.
+	CHECK(fixture.manifest.load().document.assets.empty());
+	CHECK(bytes_of(fixture.media_root / "img" / "logo.svg") == svg);
+}
+
+TEST_CASE("adopting an unlisted SVG cleans it and hands back the notes, wherever <svg> starts in its first 4 KB",
+          "[media_editor][review][svg]")
+{
+	editor_fixture fixture{"review-adopt-svg"};
+	auto           ctx = fixture.context();
+
+	// "<svg" three thousand bytes in, behind an editor's comment: the
+	// first-bytes read that decides whether this can be adopted must read
+	// media::sniff_prefix_bytes, not a handful.
+	const auto svg = "<!--" + std::string(3000, 'x') +
+	                 "--><svg xmlns=\"http://www.w3.org/2000/svg\"><metadata>/home/coach/logo.svg</metadata>"
+	                 "<a href=\"https://example.org/\"><rect width=\"1\" height=\"1\"/></a></svg>";
+	write_bytes_to(fixture.media_root / "img" / "logo.svg", svg);
+	CHECK(admin::check_adoption(ctx, "img/logo.svg").refusal.empty());
+
+	std::vector<std::string> notes;
+	REQUIRE(admin::adopt_unlisted_file(ctx, "img/logo.svg", "logo", "The logo", "", &notes).empty());
+	CHECK(notes == std::vector<std::string>{"a link"});
+	const auto cleaned = bytes_of(fixture.media_root / "img" / "logo.svg");
+	CHECK(cleaned.find("/home/coach") == std::string::npos);
+	CHECK(cleaned.find("xxxx") == std::string::npos);
+	CHECK(cleaned.find("<rect") != std::string::npos);
+	CHECK(find_asset(fixture.manifest.load().document, "logo") != nullptr);
+}
+
+TEST_CASE("adopting an unlisted WebP strips its EXIF", "[media_editor][review][webp]")
+{
+	editor_fixture fixture{"review-adopt-webp"};
+	auto           ctx = fixture.context();
+
+	const auto webp = webp_file({{"VP8X", std::string{"\x08\0\0\0\0\0\0\0\0\0", 10}},
+	                             {"VP8 ", "lossy picture data"},
+	                             {"EXIF", "GPSLatitude 41.8781"}});
+	write_bytes_to(fixture.media_root / "img" / "field.webp", webp);
+	std::vector<std::string> notes{"stale"};
+	REQUIRE(admin::adopt_unlisted_file(ctx, "img/field.webp", "field.photo", "The field", "", &notes).empty());
+	CHECK(notes.empty());
+
+	const auto stripped = bytes_of(fixture.media_root / "img" / "field.webp");
+	CHECK(media::sniff(stripped) == media::image_kind::webp);
+	CHECK(stripped.find("EXIF") == std::string::npos);
+	CHECK(stripped.find("GPSLatitude") == std::string::npos);
+	CHECK(stripped.find("lossy picture data") != std::string::npos);
 }
 
 TEST_CASE("removing an unused image deletes entry and file", "[media_editor][review]")
@@ -1510,15 +1612,15 @@ TEST_CASE("an adoption's leftover temporary can only be deleted", "[media_editor
 TEST_CASE("check_adoption tells a file that breaks the rules from one that is gone", "[media_editor][review]")
 {
 	editor_fixture fixture{"review-adoption-check"};
-	write_bytes_to(fixture.media_root / "img" / "drawing.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+	write_bytes_to(fixture.media_root / "img" / "drawing.gif", "GIF89a not one of the four");
 	write_bytes_to(fixture.media_root / "img" / "fine.png", valid_png());
 	fixture.write_media_file("img/logo.png");
 	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
 	auto ctx = fixture.context();
 
-	const auto svg = admin::check_adoption(ctx, "img/drawing.svg");
-	CHECK(svg.only_delete);
-	CHECK_FALSE(svg.gone);
+	const auto gif = admin::check_adoption(ctx, "img/drawing.gif");
+	CHECK(gif.only_delete);
+	CHECK_FALSE(gif.gone);
 
 	const auto missing = admin::check_adoption(ctx, "img/never-there.png");
 	CHECK_FALSE(missing.only_delete);

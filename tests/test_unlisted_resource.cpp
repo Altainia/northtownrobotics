@@ -156,6 +156,26 @@ TEST_CASE("an unlisted WebP is served as image/webp with the media CSP", "[unlis
 	CHECK(header("X-Content-Type-Options") == "nosniff");
 }
 
+TEST_CASE("an unlisted SVG is served as it is, as image/svg+xml, with the media CSP", "[unlisted_resource]")
+{
+	const sandbox sb{"svg"};
+	sb.list({});
+	// "<svg" well past the first few bytes, behind an editor's comment: a
+	// first-bytes read shorter than media::sniff_prefix_bytes would miss it.
+	const auto svg = "<!--" + std::string(3000, 'x') + "--><svg xmlns=\"http://www.w3.org/2000/svg\">"
+	                 "<script>alert(1)</script><rect width=\"1\" height=\"1\"/></svg>";
+	sb.write("img/hand-placed.svg", svg);
+
+	auto served = unlisted_resource::resolve(sb.root, "img/hand-placed.svg");
+	REQUIRE(served.has_value());
+	CHECK(served->mime == "image/svg+xml");
+	// Uncleaned: a hand-placed file is previewed as placed, under the CSP
+	// that makes every served SVG inert — script included.
+	CHECK(body_of(*served) == svg);
+	CHECK(header("Content-Security-Policy") == "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+	CHECK(header("X-Content-Type-Options") == "nosniff");
+}
+
 TEST_CASE("a listed image is refused", "[unlisted_resource]")
 {
 	const sandbox sb{"listed"};
@@ -250,12 +270,14 @@ TEST_CASE("a path escaping img/ and pending/ is refused", "[unlisted_resource]")
 	CHECK(unlisted_resource::resolve(sb.root, "img/stray.png").has_value());
 }
 
-TEST_CASE("a missing file, or one that is not a JPEG or PNG, is refused", "[unlisted_resource]")
+TEST_CASE("a missing file, or one that is no image sniff knows, is refused", "[unlisted_resource]")
 {
 	const sandbox sb{"not-image"};
 	sb.list({});
 	sb.write("img/.DS_Store", std::string{"\0\0\0\1Bud1", 8});
-	sb.write("img/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
+	// HTML with an SVG inside it, under an SVG's name: not an SVG by its bytes.
+	sb.write("img/logo.svg", "<!DOCTYPE html><html><svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script>"
+	                         "</svg></html>");
 	sb.write("img/fake.png", "<html>not a png</html>");
 	sb.write("img/empty.png", "");
 

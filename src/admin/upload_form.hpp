@@ -7,6 +7,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "admin/media_editor.hpp"
 #include "widgets/form_field.hpp"
@@ -59,8 +60,11 @@ namespace admin
 	//
 	// `on_existing` is accept_upload's: /admin/media replaces an image whose
 	// key is already listed, and the picker (existing_key::refuse) does not.
+	// So is `notes_out`: what the SVG cleaner removed, for the caller's
+	// announcement (notes_sentence).
 	std::string submit_upload(const render_context&             ctx,
 	                          const upload_form&                form,
 	                          const std::optional<std::string>& bytes,
-	                          existing_key                      on_existing = existing_key::replace);
+	                          existing_key                      on_existing = existing_key::replace,
+	                          std::vector<std::string>*         notes_out   = nullptr);
 } // namespace admin

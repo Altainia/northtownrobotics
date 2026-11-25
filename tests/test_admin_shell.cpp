@@ -980,6 +980,34 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 	CHECK(section_html(*screen, "dashboard-unused").find("found.photo") != std::string::npos);
 }
 
+TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][svg]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	{
+		std::ofstream out{fixture.media_root / "img" / "drawing.svg", std::ios::binary};
+		out << "<svg xmlns=\"http://www.w3.org/2000/svg\"><a href=\"https://example.org/\"><rect width=\"1\" "
+		       "height=\"1\"/></a></svg>";
+	}
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+
+	click(*screen, "dashboard-unlisted-review-1");
+	click(*screen, "review-adopt");
+	type_into(*screen, "review-adopt-key", "drawing");
+	type_into(*screen, "review-adopt-alt", "A drawing somebody left");
+	click(*screen, "review-adopt-continue");
+	click(*screen, "review-confirm");
+
+	CHECK(text_of(*screen, "review-summary").empty());
+	CHECK(render(*screen).find("Added img/drawing.svg to the image list as \"drawing\". Removed from the SVG: a "
+	                           "link.") != std::string::npos);
+}
+
 TEST_CASE("a refusal stays in the review popup", "[review]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -994,7 +1022,7 @@ TEST_CASE("a refusal stays in the review popup", "[review]")
 	click(*screen, "dashboard-unlisted-review-1");
 	// The bytes are no image, so it can only be deleted, and the popup says why.
 	CHECK(find_by_id<Wt::WWidget>(*screen, "review-adopt") == nullptr);
-	CHECK(text_of(*screen, "review-only-delete").find("not a JPEG or a PNG") != std::string::npos);
+	CHECK(text_of(*screen, "review-only-delete").find("not a JPEG, PNG, WebP or SVG") != std::string::npos);
 
 	// Someone else deletes it first.
 	std::filesystem::remove(fixture.media_root / "img" / "stray.png");

@@ -58,6 +58,8 @@ namespace
 			return "image/png";
 		case media::image_kind::webp:
 			return "image/webp";
+		case media::image_kind::svg:
+			return "image/svg+xml";
 		case media::image_kind::jpeg:
 			break;
 		}

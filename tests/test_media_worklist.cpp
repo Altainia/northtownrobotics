@@ -229,7 +229,7 @@ TEST_CASE("a pending file named by an entry is not unlisted; one no entry names 
 	CHECK(unlisted[0].modified == std::filesystem::last_write_time(media.root / "img/stray.png"));
 }
 
-TEST_CASE("an unlisted file says whether its bytes are a JPEG or PNG, whatever its name says", "[worklist]")
+TEST_CASE("an unlisted file says whether its bytes are an image sniff knows, whatever its name says", "[worklist]")
 {
 	const temp_media_dir media;
 	media.write("img/real.png", std::string{"\x89PNG\r\n\x1a\n", 8} + "rest");
@@ -237,6 +237,10 @@ TEST_CASE("an unlisted file says whether its bytes are a JPEG or PNG, whatever i
 	media.write("img/fake.png", "<html>not a png</html>");
 	media.write("img/.DS_Store", std::string{"\0\0\0\1Bud1", 8});
 	media.write("img/logo.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+	media.write("img/photo.webp", std::string{"RIFF\x04\0\0\0WEBP", 12});
+	// "<svg" three thousand bytes in, behind an editor's comment: only a
+	// first-bytes read of media::sniff_prefix_bytes sees it.
+	media.write("img/commented.svg", "<!--" + std::string(3000, 'x') + "--><svg xmlns=\"http://www.w3.org/2000/svg\"/>");
 
 	std::vector<std::string> images;
 	std::vector<std::string> others;
@@ -244,8 +248,9 @@ TEST_CASE("an unlisted file says whether its bytes are a JPEG or PNG, whatever i
 	{
 		(file.is_image ? images : others).push_back(file.relative_path);
 	}
-	CHECK(images == std::vector<std::string>{"img/real.png", "pending/real.jpg"});
-	CHECK(others == std::vector<std::string>{"img/.DS_Store", "img/fake.png", "img/logo.svg"});
+	CHECK(images == std::vector<std::string>{"img/commented.svg", "img/logo.svg", "img/photo.webp", "img/real.png",
+	                                         "pending/real.jpg"});
+	CHECK(others == std::vector<std::string>{"img/.DS_Store", "img/fake.png"});
 }
 
 TEST_CASE("unlisted files are sorted by path whatever order the directory lists them in", "[worklist]")

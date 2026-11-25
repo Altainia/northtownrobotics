@@ -284,3 +284,23 @@ TEST_CASE("a WebP attachment is not treated as an image", "[attachment]")
 	CHECK(named_txt->kind == "txt");
 	CHECK(named_txt->bytes == webp);
 }
+
+TEST_CASE("an SVG attachment is not treated as an image", "[attachment]")
+{
+	// The same rule as WebP's: sniff() recognises SVG for the media library,
+	// and an attachment is judged by its name instead. An SVG is never
+	// cleaned here — .svg is not on the allow-list, and under a name that is,
+	// it is stored byte for byte as that kind, never as an image.
+	const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><metadata>m</metadata>"
+	                        "<rect width=\"1\" height=\"1\"/></svg>";
+	REQUIRE(media::sniff(svg) == media::image_kind::svg);
+
+	const auto named_svg = tasks::accept_attachment("diagram.svg", svg);
+	REQUIRE_FALSE(named_svg.has_value());
+	CHECK(named_svg.error() == tasks::attachment_error::disallowed_type);
+
+	const auto named_txt = tasks::accept_attachment("notes.txt", svg);
+	REQUIRE(named_txt.has_value());
+	CHECK(named_txt->kind == "txt");
+	CHECK(named_txt->bytes == svg);
+}

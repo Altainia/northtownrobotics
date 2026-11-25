@@ -13,18 +13,19 @@ namespace media
 		jpeg,
 		png,
 		webp,
+		svg,
 	};
 
 	// Type by magic bytes, NEVER by extension. A .png that is not a PNG is
 	// refused: an extension is attacker-chosen, and a browser told a file is an
 	// image when it is markup is the whole of stored XSS.
 	//
-	// JPEG, PNG and WebP are uploadable. SVG remains servable — the existing
-	// store holds logos — but not uploadable through the browser, because
-	// stripping metadata from SVG means parsing untrusted XML, and an XML
-	// sanitiser against a script vector is a well-known way to be almost right.
-	// SVG that is already in the store is made inert by the CSP on every media
-	// response instead.
+	// JPEG, PNG, WebP and SVG are uploadable. An SVG is rebuilt from an
+	// allow-list by clean_svg (media/svg_clean.hpp), but that cleaner is a
+	// second layer, not the boundary: an XML sanitiser against a script vector
+	// is a well-known way to be almost right, so every served SVG — cleaned,
+	// or placed in the store by hand — is made inert by the CSP on every media
+	// response, and that header stays.
 	std::optional<image_kind> sniff(std::string_view bytes);
 
 	// How many leading bytes a caller reads from a file before handing them to
@@ -62,8 +63,9 @@ namespace media
 		std::string bytes;
 		// Non-empty means refused. Names the rule, so a coach can act on it.
 		std::string error;
-		// Plain sentences about something removed that a person might notice.
-		// Always empty for JPEG, PNG and WebP, whose removals are metadata
+		// Plain phrases naming something removed that a person might notice
+		// ("an embedded picture"), each once. Only clean_svg fills it; it is
+		// always empty for JPEG, PNG and WebP, whose removals are metadata
 		// nobody sees.
 		std::vector<std::string> notes;
 	};

@@ -2104,6 +2104,38 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test('an SVG uploaded through /admin/media says what the cleaner removed', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      const key = 'e2e-svg-upload';
+      await gotoSettled(page, '/admin/media');
+      // The file chooser is steered toward all four formats; the bytes, not
+      // this, decide what is accepted.
+      await expect(page.locator('input[type="file"]')).toHaveAttribute(
+        'accept',
+        /image\/webp,image\/svg\+xml/,
+      );
+      await page.locator('#upload-key').fill(key);
+      await page.locator('#upload-alt').fill('A drawing with a picture embedded in it');
+      await page.locator('input[type="file"]').setInputFiles({
+        name: 'drawing.svg',
+        mimeType: 'image/svg+xml',
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
+            '<image href="#nowhere" width="4" height="4"/><rect width="10" height="10" fill="#0b3d91"/></svg>',
+        ),
+      });
+      await clickSettled(page, '#upload-submit');
+      await expect(page.locator('.form-success')).toContainText(
+        `Uploaded the image for ${key}. Removed from the SVG: an embedded picture.`,
+        { timeout: 20_000 },
+      );
+      await expect(page.locator(`#asset-save-${key}`)).toBeVisible();
+    } finally {
+      await coach.close();
+    }
+  });
+
   test('an image uploaded through /admin/media renders on a public page', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
 
