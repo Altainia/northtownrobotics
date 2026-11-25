@@ -30,6 +30,10 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-24-media-worklists-design.md` — sub-project 9, the dashboard's
   image worklists, the review popups and the image picker, and why deleting and adopting are not
   in the admin history while re-pointing content is
+- `docs/superpowers/specs/2026-11-25-popups-picker-formats-design.md` — sub-project 10, closing a
+  popup (outside click, and a confirmation before discarding what was typed), the picker from both
+  directions, WebP and SVG uploads, and why SVG is rebuilt by our own allow-list over libxml2
+  rather than DOMPurify on the server or rasterised
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -54,18 +58,25 @@ Sub-project 9 (media worklists and the image picker) is complete: uploads staged
 popups (`src/admin/media_review.cpp`), the admin-only `/unlisted/` preview, the image picker
 beside every image-key field (`src/admin/image_picker.cpp`), and "use an existing image instead"
 for a missing key (`admin::repoint_references`, `src/admin/media_repoint.cpp`).
+Sub-project 10 (popups, the two-way picker, and WebP/SVG uploads) is complete: the dialog's
+"Discard what you've entered?" confirmation for a dirty popup however it is closed, WebP uploads
+(`media::strip_webp`) and SVG uploads rebuilt by our own allow-list (`src/media/svg_clean.cpp`),
+the missing-key chooser (`src/admin/key_chooser.hpp`) on every "add an unlisted file", unlisted
+files offered on the picker's Choose tab, and adding a photo to a gallery section's album from
+the page editor.
 
 ## Project-specific hazards
 
-**`media/` is not in this repository and must not be committed.** It holds student
-photographs, staff contacts, and alumni entries. Nothing renders images until you run
-`./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a
-running site, upload through `/admin/media` (JPEG, PNG, WebP or SVG, 8 MB and an SVG 1 MB, alt
-text required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni through `/admin/media/people`. An asset with empty alt
-text is refused at startup — that is the accessibility gate, not a warning. `media/backups/`
-exists once the CMS has saved at least once: it holds a timestamped copy of the manifest from
-before each write, and a takedown (deleting a person) purges the whole directory, not only the
-backups that mention them — see `docs/known-issues.md` for the tradeoff.
+**`media/` is not in this repository and must not be committed.** It holds student photographs,
+staff contacts, and alumni entries. Nothing renders images until you run
+`./scripts/provision-media.sh media` and write `media/manifest.json` by hand — or, on a running
+site, upload through `/admin/media` (JPEG, PNG, WebP or SVG, 8 MB and an SVG 1 MB, alt text
+required, every camera detail stripped, an SVG rebuilt by `media::clean_svg`) and edit staff/alumni
+through `/admin/media/people`. An asset with empty alt text is refused at startup — that is the
+accessibility gate, not a warning. `media/backups/` exists once the CMS has saved at least once: it
+holds a timestamped copy of the manifest from before each write, and a takedown (deleting a person)
+purges the whole directory, not only the backups that mention them — see `docs/known-issues.md` for
+the tradeoff.
 
 **Person-identifying text is tier 2, never tier 1.** Names, email addresses and photo
 captions live in the gitignored manifest. `content/*.json` carries editorial copy only. The
@@ -76,24 +87,23 @@ app:
 
     --docroot "build/resources;/css,/js,/fonts,/wt-resources"
 
-**Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and
-fails loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there
-when mounting a resource or adding a static prefix. It currently holds thirteen entries: `asset`,
-`claim`, `verify`, `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `css`, `js`,
-`fonts` and `wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a stateless
-resource before page lookup. `claim` and `verify` are reserved for the same reason `robots` is:
-`/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks` and
-`attachment` are reserved the same way `admin` is: each is dispatched
-before page lookup, and a signed-out or unprivileged visitor gets the site's ordinary 404,
-never a sign-in prompt or a 403. `attachment` is `/attachment/<id>.<kind>`, task attachment
-downloads, gated on `use_task_board` — and must reach the app over a reverse proxy in
-production, never be file-served directly the way `/asset/img/*` is, or the membership check
-never runs; see `docs/known-issues.md`. `unlisted` is `/unlisted/<img|pending>/<file>`, the admin-only
-preview of an image file no image-list entry names (`src/media/unlisted_resource.cpp`), gated on
-`administer_site`, re-checked against a fresh read of the manifest on every request, and served
-only when its bytes sniff as a JPEG, PNG, WebP or SVG (an SVG uncleaned, inert under the media
-CSP) — and, like `attachment`, it must reach the app over the reverse proxy and never be
-file-served.
+**Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and fails
+loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there when mounting a
+resource or adding a static prefix. It currently holds thirteen entries: `asset`, `claim`, `verify`,
+`robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `css`, `js`, `fonts` and
+`wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a
+stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
+`robots` is: `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks`
+and `attachment` are reserved the same way `admin` is: each is dispatched before page lookup, and a
+signed-out or unprivileged visitor gets the site's ordinary 404, never a sign-in prompt or a 403.
+`attachment` is `/attachment/<id>.<kind>`, task attachment downloads, gated on `use_task_board` —
+and must reach the app over a reverse proxy in production, never be file-served directly the way
+`/asset/img/*` is, or the membership check never runs; see `docs/known-issues.md`. `unlisted` is
+`/unlisted/<img|pending>/<file>`, the admin-only preview of an image file no image-list entry names
+(`src/media/unlisted_resource.cpp`), gated on `administer_site`, re-checked against a fresh read of
+the manifest on every request, and served only when its bytes sniff as a JPEG, PNG, WebP or SVG (an
+SVG uncleaned, inert under the media CSP) — and, like `attachment`, it must reach the app over the
+reverse proxy and never be file-served.
 
 **`media/pending/` holds uploads whose manifest entry is being written, outside git like the
 rest of `media/`.** Created on first upload, served by nothing. An upload writes there, saves its
@@ -155,8 +165,9 @@ it against something that did not.
 Fourteen headers (and one stylesheet partial, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
-and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy gets written — `resolve_within` aside, whose two older
-copies in `media_resource` and `attachment_resource` predate it. Adding another copy of any of these is the specific mistake
+and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
+gets written — `resolve_within` aside, whose two older copies in `media_resource` and
+`attachment_resource` predate it. Adding another copy of any of these is the specific mistake
 they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
@@ -179,34 +190,34 @@ though the action had worked and not worked. Twelve screens carried byte-identic
 exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_view` and
 `user_admin_widget` hold one directly.
 
-**`src/widgets/icons.hpp` — every icon, and every control that is only an icon.**
-`ui::icon` is the catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, `x`, pinned to
-`lucide-static@0.460.0` and copied verbatim); `icon_svg` is its markup, `add_icon` a decorative
-icon beside text, `add_icon_button` / `set_icon_button` an icon button (and its later icon,
-label or count swap), `add_icon_link` an icon link whose tooltip may differ from its name.
-**Icon-only controls are built only through these helpers** — a hand-rolled one is the copy that
-drifts. **XHTML, never UnsafeXHTML**: `tests/test_icons.cpp` renders every drawing through Wt's
-filter and checks each path, rect and circle attribute survives, which is what makes the safe
-format sufficient. **No `title` attribute**: it never shows on keyboard focus and cannot be
-dismissed, so the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS
-(`_icons.scss`) shows on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on
-Escape without moving focus. A label or count passed in is text and is HTML-encoded there; a
-`WPushButton` is not a container, so `set_plain_text` has nothing to attach to.
+**`src/widgets/icons.hpp` — every icon, and every control that is only an icon.** `ui::icon` is the
+catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, `x`, pinned to
+`lucide-static@0.460.0` and copied verbatim); `icon_svg` is its markup, `add_icon` a decorative icon
+beside text, `add_icon_button` / `set_icon_button` an icon button (and its later icon, label or
+count swap), `add_icon_link` an icon link whose tooltip may differ from its name. **Icon-only
+controls are built only through these helpers** — a hand-rolled one is the copy that drifts.
+**XHTML, never UnsafeXHTML**: `tests/test_icons.cpp` renders every drawing through Wt's filter and
+checks each path, rect and circle attribute survives, which is what makes the safe format
+sufficient. **No `title` attribute**: it never shows on keyboard focus and cannot be dismissed, so
+the name is a `.visually-hidden` span, the tooltip an `aria-hidden` span that CSS (`_icons.scss`)
+shows on `:hover`/`:focus-visible`, and `resources/js/tooltip.js` dismisses it on Escape without
+moving focus. A label or count passed in is text and is HTML-encoded there; a `WPushButton` is not a
+container, so `set_plain_text` has nothing to attach to.
 
 **`src/links.hpp` and `src/widgets/external_links.hpp` — links to other sites.**
 `links::is_external(url, site_url)` is the one rule: `http`/`https` (any case) or `//host`, and a
-host other than `NORTHTOWN_SITE_URL`'s. `mailto:`, `tel:`, fragments, relative paths, the site's
-own host written absolutely, and anything malformed are not external. The host is the one a
-browser navigates to — after the last `@` of any userinfo, with extra slashes after the scheme
-repaired — so `https://northtownrobotics.com:pw@evil.org/` and `https:///evil.org` are
-external. Pure, no Wt. The rendering half: `ui::render_markdown(markdown, site_url)` is `content::markdown_to_html` plus marking, and
-`ui::mark_external(anchor, text, site_url)` does the same for a `WAnchor`. A marked link gets
-`target="_blank"`, `rel="noopener noreferrer"`, the `.external-link` class, and the
+host other than `NORTHTOWN_SITE_URL`'s. `mailto:`, `tel:`, fragments, relative paths, the site's own
+host written absolutely, and anything malformed are not external. The host is the one a browser
+navigates to — after the last `@` of any userinfo, with extra slashes after the scheme repaired — so
+`https://northtownrobotics.com:pw@evil.org/` and `https:///evil.org` are external. Pure, no Wt. The
+rendering half: `ui::render_markdown(markdown, site_url)` is `content::markdown_to_html` plus
+marking, and `ui::mark_external(anchor, text, site_url)` does the same for a `WAnchor`. A marked
+link gets `target="_blank"`, `rel="noopener noreferrer"`, the `.external-link` class, and the
 `external-link` icon with a hidden " (opens in a new tab)" and the tooltip "Opens in a new tab",
 built by the icon helpers. **Render a link a visitor might follow off the site through one of
 these**, never a bare `markdown_to_html` or a hand-set `target`. Note that `WLink::operator==`
-ignores the target, so `setLink()` with the same URL and a new target does nothing;
-`mark_external` clears the link first for that reason.
+ignores the target, so `setLink()` with the same URL and a new target does nothing; `mark_external`
+clears the link first for that reason.
 
 **`src/text.hpp` — strings, no Wt, no project headers.** `trim` (view in, view out; a
 temporary gets an owning copy, a literal gets a view), `trim_copy`, `is_blank`, `to_lower`,
@@ -292,8 +303,9 @@ and no `NOENT`/`DTDLOAD`/`DTDATTR`/`HUGE`/`NOBLANKS`; any DOCTYPE refused on the
 parsing; errors captured per call, never printed. Refuses over 1 MB (`max_svg_bytes`), 20,000
 elements, depth 64, style rules (`@media`/`@supports`/`@keyframes`) nested past 16, a non-SVG
 root, script anywhere, any `on*` attribute, and output with nothing drawable. Verified against
-2.9.14 in an ubuntu:24.04 container: identical results to 2.15 on the corpus and refusal inputs. Its CSS tokeniser is the only place CSS is read — `u\72l(` and `url/**/(` are
-`url(` — and a second one is the copy that drifts. **It is not the security boundary**: the media
+2.9.14 in an ubuntu:24.04 container: identical results to 2.15 on the corpus and refusal inputs.
+Its CSS tokeniser is the only place CSS is read — `u\72l(` and `url/**/(` are `url(` — and a
+second one is the copy that drifts. **It is not the security boundary**: the media
 CSP is, and the cleaner is never a reason to weaken it.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
