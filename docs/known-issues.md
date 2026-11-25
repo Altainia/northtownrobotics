@@ -3274,6 +3274,28 @@ editable. The row leaves the list only when nothing still refers to the key.
 - **Uploading from the Add tab is not reviewed**: it adds an image under the key typed and
   changes no content, so there is nothing to confirm.
 
+### Adding a photo to an album from the page editor
+
+A section **saved** as a gallery shows its album's photos under the Album field (a fresh manifest
+read for whatever the field names now) and **Add image to this album**, which opens the picker and
+ends on a step with the picture, a **Caption** and **Add to album**
+(`admin::add_gallery_entry`, `src/admin/page_editor.cpp`).
+
+- **An album add takes effect immediately, outside the page's Save.** Add to album writes the
+  gallery entry to the manifest there and then, as every gallery-entry edit on `/admin/media`
+  does; the public gallery shows it at once and the success announcement says the page's Save is
+  not needed. Discarding the page's other unsaved edits does not undo it — `/admin/media` does. An
+  album name typed but not yet saved on the page is still the album written to; if the page is
+  then never saved, the album exists in the image list and no section shows it.
+- **An abandoned flow after an upload or adopt leaves an unused listed image.** The image is in
+  the image list as soon as the upload or adopt succeeds, before the caption step (whose copy
+  says so: "<key> is now in the image list. Add it to <album>?"). Closing the popup there leaves
+  that image listed and used by nothing; the dashboard's Unused list shows it, and removes it.
+- **Only for gallery sections already saved as galleries.** A section switched to gallery in the
+  type dropdown gets the album controls after the page is saved.
+- **Not recorded in the admin history**, like every gallery-entry edit; the manifest backups are
+  the record. The year is the server's current local calendar year, editable on `/admin/media`.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

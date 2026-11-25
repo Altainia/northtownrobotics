@@ -178,6 +178,16 @@ async function openRobotPicker(page: Page) {
 
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
 
+// A gallery section's album controls (page_editor.cpp), on the seeded Media
+// page: the one gallery section whose album global-setup.ts gave a photo
+// ("2025"). Nothing here presses Add to album, so no gallery entry is written.
+async function openAlbumSection(page: Page) {
+  await gotoSettled(page, '/admin/pages/media');
+  const section = page.locator('section.section-block').filter({ has: page.locator('img.worklist-thumb') }).first();
+  await expect(section).toBeVisible();
+  return section;
+}
+
 const states: PageState[] = [
   {
     // The external-link tooltip (widgets/external_links.hpp). Like the eye's, it
@@ -727,6 +737,45 @@ const states: PageState[] = [
       '#picker-adopt-back',
     ],
     cleanup: (scheme) => removeReviewFile('picker-adopt', scheme),
+  },
+  {
+    // Under a saved gallery section's Album field: the album's photos as a
+    // list of thumbnails with their alt text, Add image to this album and the
+    // link to Media. Rendered only for a section saved as a gallery.
+    name: 'gallery photo list',
+    session: 'coach',
+    reach: async (page) => {
+      await openAlbumSection(page);
+    },
+    present: [
+      '[id$="-album-photos"] ul.worklist-list > li.worklist-row img.worklist-thumb[alt]',
+      '[id$="-album-add"][aria-haspopup="dialog"]',
+      'a[id$="-album-edit-link"][href$="/admin/media"]',
+    ],
+  },
+  {
+    // The picker's finish step for an album, after Use: the picture, Caption
+    // and Add to album. Never confirmed, so the album is unchanged.
+    name: 'add-to-album step',
+    session: 'coach',
+    reach: async (page) => {
+      const section = await openAlbumSection(page);
+      await clickSettled(page, section.locator('[id$="-album-add"]'));
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, dialog.locator('.picker-tile', { hasText: 'fixture.svg' }));
+      await clickSettled(page, dialog.getByRole('button', { name: 'Use fixture.svg' }));
+      await expect(page.locator('#album-step-add')).toBeVisible();
+    },
+    present: [
+      PICKER_DIALOG,
+      '#picker-review',
+      '#album-step-picture[alt]',
+      'label[for="album-caption"]',
+      '#album-caption',
+      '#album-step-back',
+      '#album-step-add',
+    ],
   },
   {
     // A missing row's Add image (dashboard_view.cpp): the picker with no

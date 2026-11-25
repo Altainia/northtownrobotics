@@ -521,10 +521,11 @@ namespace admin
 		}
 		m_review->show();
 		auto* const host = m_review->addNew<Wt::WContainerWidget>();
-		m_finish_step(picker_review{.host    = host,
-		                            .back    = [this, how] { close_review(how); },
-		                            .confirm = [this, key] { finish(key); },
-		                            .report  = [this](const std::string& message) { m_status.report(message); }},
+		m_finish_step(picker_review{.host       = host,
+		                            .back       = [this, how] { close_review(how); },
+		                            .confirm    = [this, key] { finish(key); },
+		                            .report     = [this](const std::string& message) { m_status.report(message); },
+		                            .key_is_new = how != route::use},
 		              key);
 	}
 

@@ -2375,6 +2375,105 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  // ── A gallery section's album (spec §4) ──────────────────────────────
+  //
+  // Add image to this album writes a gallery entry the moment Add to album is
+  // pressed: the public gallery shows it with no page Save.
+  test('add a photo to a gallery section\'s album from the page editor; a second add is refused', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    const slug = 'e2e-album-add';
+    const album = 'E2E album add';
+    const caption = 'An e2e caption for the album';
+    // An image the seeded home page already uses, so adding it here and
+    // removing it again never moves the dashboard's Unused count, which
+    // another test in this file reads while this one runs.
+    const key = 'logo.site';
+    let added = false;
+    try {
+      await createPage(page, { slug, title: 'E2E Album Add', published: true });
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      await openPageEditor(page, slug, 'E2E Album Add');
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+
+      // Saved as a gallery naming the album: the controls are built from the
+      // saved type, so they appear only after this Save.
+      await expect(page.locator(`#${prefix}-album-add`)).toHaveCount(0);
+      await saveForm(
+        page,
+        [
+          [`#${prefix}-type`, { option: 'Gallery' }],
+          [`#${prefix}-asset-key`, album],
+        ],
+        '#save-page',
+      );
+      await openPageEditor(page, slug, 'E2E Album Add');
+      const photos = page.locator(`#${prefix}-album-photos`);
+      await expect(photos).toHaveText('No photos in this album yet.');
+      await expect(page.locator(`#${prefix}-album-edit-link`)).toHaveAttribute('href', /\/admin\/media$/);
+
+      const addToAlbum = async () => {
+        await clickSettled(page, `#${prefix}-album-add`);
+        const dialog = page.locator('dialog#picker-dialog[open]');
+        await expect(dialog).toBeVisible();
+        await expect(page.getByRole('dialog', { name: `Add an image to ${album}` })).toBeVisible();
+        await page.locator('#picker-search').fill(key);
+        await waitForDomQuiet(page);
+        const tile = dialog.locator('.picker-tile').filter({
+          has: page.locator('.picker-tile-key', { hasText: /^logo\.site$/ }),
+        });
+        await clickSettled(page, tile);
+        await clickSettled(page, dialog.getByRole('button', { name: `Use ${key}` }));
+        await expect(page.locator('#album-step-picture')).toBeVisible();
+        await expect(page.locator('#album-caption')).toBeVisible();
+        return dialog;
+      };
+
+      const dialog = await addToAlbum();
+      await page.locator('#album-caption').fill(caption);
+      await clickSettled(page, '#album-step-add');
+      await expect(dialog).toHaveCount(0);
+      added = true;
+      await expect(page.locator('#page-editor-live')).toHaveText(
+        `Added ${key} to ${album}. It's on the site now; the page's Save isn't needed for this.`,
+      );
+      await expect(photos.locator('img[alt]')).toHaveCount(1);
+      await expect(photos).toContainText(key);
+      await expect(photos).toContainText(caption);
+
+      // The public gallery, with no page Save since the add.
+      const anonymous = await browser.newContext();
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, `/${slug}`);
+      await expect(visitor.locator('.section-gallery figcaption', { hasText: caption })).toBeVisible();
+      await anonymous.close();
+
+      // The same image again: refused inside the popup, which stays open.
+      const again = await addToAlbum();
+      await clickSettled(page, '#album-step-add');
+      await expect(page.locator('#picker-summary')).toHaveText('That image is already in this album.');
+      await expect(again).toBeVisible();
+    } finally {
+      // Leave nothing behind, through the app: the gallery entry, then the page.
+      try {
+        if (added) {
+          await gotoSettled(page, '/admin/media');
+          await clickSettled(page, '#item-delete-logo-site--e2e-album-add');
+          await expect(page.locator('#item-delete-logo-site--e2e-album-add')).toHaveCount(0);
+        }
+        await openPageEditor(page, slug, 'E2E Album Add');
+        await clickSettled(page, '#delete-page');
+        await page.waitForURL(/\/admin\/pages(\?|$)/);
+        await waitForDomQuiet(page);
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
   test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {

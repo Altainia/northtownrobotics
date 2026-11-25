@@ -71,6 +71,9 @@ namespace admin
 		std::function<void()> confirm;
 		// A refusal, said in the popup's own status region.
 		std::function<void(const std::string& message)> report;
+		// For a finish step: true when an upload or an adopt has just put
+		// the key in the image list, false after Use (nothing was written).
+		bool key_is_new{false};
 	};
 
 	struct picker_options

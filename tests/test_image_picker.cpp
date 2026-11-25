@@ -1,4 +1,6 @@
+#include <Wt/WAnchor.h>
 #include <Wt/WComboBox.h>
+#include <Wt/WImage.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WStringStream.h>
@@ -6,6 +8,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <chrono>
+#include <tuple>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -1175,6 +1179,7 @@ TEST_CASE("finish_step runs in place of closing, after Use, an upload and an ado
 		click(host.root, "picker-use");
 		CHECK(recorder.keys == std::vector<std::string>{"robot.tim.hero"});
 		step_shown();
+		CHECK_FALSE(recorder.step.key_is_new);
 		CHECK(queued_js(*host.dialog).find("ntrDialog.clean(") == std::string::npos);
 
 		// Confirm closes, and chosen() fires then.
@@ -1191,6 +1196,7 @@ TEST_CASE("finish_step runs in place of closing, after Use, an upload and an ado
 		find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
 		CHECK(recorder.keys == std::vector<std::string>{"new.photo"});
 		step_shown();
+		CHECK(recorder.step.key_is_new);
 		CHECK(queued_js(*host.dialog).find("ntrDialog.clean('picker-dialog')") != std::string::npos);
 	}
 
@@ -1202,6 +1208,7 @@ TEST_CASE("finish_step runs in place of closing, after Use, an upload and an ado
 		click(host.root, "picker-adopt-submit");
 		CHECK(recorder.keys == std::vector<std::string>{"loose-photo"});
 		step_shown();
+		CHECK(recorder.step.key_is_new);
 		CHECK(queued_js(*host.dialog).find("ntrDialog.clean('picker-dialog')") != std::string::npos);
 		CHECK(listed(fixture, "loose-photo", "img/loose-photo.png"));
 
@@ -1422,4 +1429,312 @@ TEST_CASE("adopting under another missing key says that key is resolved, and its
 	const auto missing = render(*find_by_id<Wt::WWidget>(*screen, "dashboard-missing"));
 	CHECK(missing.find("team.logo") == std::string::npos);
 	CHECK(missing.find("team.photo") != std::string::npos);
+}
+
+// ── A gallery section's album, from the page editor (spec §4) ─────────────
+
+namespace
+{
+	// two_images, plus the album "2025": sponsor.atlas at ordinal 2,
+	// robot.tim.hero at ordinal 1, and robot.tim.hero again in "2024".
+	media::manifest_document album_2025(editor_fixture& fixture)
+	{
+		auto document = two_images(fixture);
+		for(const auto& [key, album, ordinal]: {std::tuple{"sponsor.atlas", "2025", 2},
+		                                        {"robot.tim.hero", "2025", 1},
+		                                        {"robot.tim.hero", "2024", 1}})
+		{
+			media_item_entry item;
+			item.asset_key = key;
+			item.album     = album;
+			item.caption   = std::string{"Caption for "} + key;
+			item.year      = 2025;
+			item.ordinal   = ordinal;
+			document.media_items.push_back(item);
+		}
+		return document;
+	}
+
+	struct album_editor
+	{
+		long long                    section_id{0};
+		std::string                  prefix;
+		std::unique_ptr<Wt::WWidget> editor;
+	};
+
+	// A page with one section of `type` whose asset_key is `album`, in its editor.
+	album_editor open_album_editor(editor_fixture& fixture, const render_context& ctx, const std::string& type,
+	                               const std::string& album)
+	{
+		section_entry section;
+		section.page_id   = fixture.add_page("album-page", true);
+		section.ordinal   = 1;
+		section.type      = type;
+		section.asset_key = album;
+		album_editor out;
+		out.section_id = fixture.content.add_section(section);
+		out.prefix     = "section-" + std::to_string(out.section_id);
+		out.editor     = admin::make_page_editor("album-page", ctx);
+		REQUIRE(out.editor != nullptr);
+		return out;
+	}
+
+	// The rendered album list, failing (not crashing) when there is none.
+	std::string album_list_html(Wt::WWidget& root, const std::string& prefix)
+	{
+		auto* const list = find_by_id<Wt::WWidget>(root, prefix + "-album-photos");
+		REQUIRE(list != nullptr);
+		return render(*list);
+	}
+
+	int this_year()
+	{
+		const auto local = std::chrono::current_zone()->to_local(std::chrono::system_clock::now());
+		return static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local)}.year());
+	}
+
+	const media_item_entry* item_in(editor_fixture& fixture, const std::string& key, const std::string& album,
+	                                media::manifest_document& holder)
+	{
+		holder = fixture.manifest.load().document;
+		for(const auto& item: holder.media_items)
+		{
+			if(item.asset_key == key && item.album == album)
+			{
+				return &item;
+			}
+		}
+		return nullptr;
+	}
+} // namespace
+
+TEST_CASE("a saved gallery section shows its album's photos in ordinal order, with alt text", "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx = fixture.context();
+	const auto ed  = open_album_editor(fixture, ctx, "gallery", "2025");
+
+	auto* const list = find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-photos");
+	REQUIRE(list != nullptr);
+	const auto html  = render(*list);
+	const auto first = html.find("alt=\"Tim lifting a cone\"");
+	const auto second = html.find("alt=\"The Atlas Tube logo\"");
+	REQUIRE(first != std::string::npos);
+	REQUIRE(second != std::string::npos);
+	CHECK(first < second);
+	CHECK(html.find("Caption for sponsor.atlas") != std::string::npos);
+	// Only this album: robot.tim.hero once, not its 2024 entry as well.
+	CHECK(html.find("alt=\"Tim lifting a cone\"", first + 1) == std::string::npos);
+
+	auto* const link = find_by_id<Wt::WAnchor>(*ed.editor, ed.prefix + "-album-edit-link");
+	REQUIRE(link != nullptr);
+	CHECK(link->text().toUTF8() == "Edit captions and order");
+	CHECK(link->link().internalPath() == "/admin/media");
+	CHECK(find_by_id<Wt::WPushButton>(*ed.editor, ed.prefix + "-album-add") != nullptr);
+
+	SECTION("the list follows the album field's value")
+	{
+		type_into(*ed.editor, ed.prefix + "-asset-key", " 2024 ");
+		find_by_id<Wt::WFormWidget>(*ed.editor, ed.prefix + "-asset-key")->changed().emit();
+		const auto now = album_list_html(*ed.editor, ed.prefix);
+		CHECK(now.find("alt=\"Tim lifting a cone\"") != std::string::npos);
+		CHECK(now.find("alt=\"The Atlas Tube logo\"") == std::string::npos);
+	}
+}
+
+TEST_CASE("an empty album says so", "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx = fixture.context();
+	const auto ed  = open_album_editor(fixture, ctx, "gallery", "Robot reveal");
+
+	const auto html = album_list_html(*ed.editor, ed.prefix);
+	CHECK(html.find("No photos in this album yet.") != std::string::npos);
+	CHECK(html.find("<img") == std::string::npos);
+}
+
+TEST_CASE("only a section saved as a gallery has album controls", "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx = fixture.context();
+	const auto ed  = open_album_editor(fixture, ctx, "hero", "");
+
+	const auto none = [&]
+	{
+		CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-photos") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-add") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-edit-link") == nullptr);
+	};
+
+	SECTION("a non-gallery section has none") { none(); }
+
+	SECTION("a section whose type was changed but not saved has none")
+	{
+		auto* const type = find_by_id<Wt::WComboBox>(*ed.editor, ed.prefix + "-type");
+		REQUIRE(type != nullptr);
+		int gallery = -1;
+		for(int i = 0; i < type->count(); ++i)
+		{
+			if(type->itemText(i).toUTF8() == "Gallery")
+			{
+				gallery = i;
+			}
+		}
+		REQUIRE(gallery >= 0);
+		type->setCurrentIndex(gallery);
+		type->changed().emit();
+		none();
+	}
+}
+
+TEST_CASE("a session that may not edit content gets the photo list but no Add image", "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::mentor);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx = fixture.context();
+	const auto ed  = open_album_editor(fixture, ctx, "gallery", "2025");
+	CHECK(album_list_html(*ed.editor, ed.prefix).find("alt=\"Tim lifting a cone\"") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*ed.editor, ed.prefix + "-album-add") == nullptr);
+}
+
+TEST_CASE("Add image to this album with a blank album field reports 'Name the album first' and opens no picker",
+          "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx = fixture.context();
+	const auto ed  = open_album_editor(fixture, ctx, "gallery", "2025");
+
+	type_into(*ed.editor, ed.prefix + "-asset-key", "   ");
+	click(*ed.editor, ed.prefix + "-album-add");
+	CHECK(text_of(*ed.editor, "page-editor-summary") == "Name the album first");
+	auto* const dialog = find_by_id<ui::modal_dialog>(*ed.editor, "picker-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK_FALSE(dialog->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*ed.editor, "image-picker") == nullptr);
+}
+
+TEST_CASE("the album's finish step: the picture, Caption and Add to album", "[picker][album]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	const auto     user = fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+	auto       ctx = fixture.context();
+	const auto ed  = open_album_editor(fixture, ctx, "gallery", "Robot reveal");
+	auto&      root = *ed.editor;
+	click(root, ed.prefix + "-album-add");
+	auto* const dialog = find_by_id<ui::modal_dialog>(root, "picker-dialog");
+	REQUIRE(dialog->is_open());
+
+	const auto step_has_controls = [&]
+	{
+		CHECK(shown(root, "picker-review"));
+		CHECK(find_by_id<Wt::WImage>(root, "album-step-picture") != nullptr);
+		CHECK(find_by_id<Wt::WLineEdit>(root, "album-caption") != nullptr);
+		CHECK(render(root).find("for=\"album-caption\"") != std::string::npos);
+		auto* const add = find_by_id<Wt::WPushButton>(root, "album-step-add");
+		REQUIRE(add != nullptr);
+		CHECK(add->text().toUTF8() == "Add to album");
+	};
+
+	SECTION("after Use, no lead line; Add to album writes, closes, re-renders and announces")
+	{
+		press(root, tile_for(root, "sponsor.atlas"));
+		click(root, "picker-use");
+		step_has_controls();
+		CHECK(find_by_id<Wt::WImage>(root, "album-step-picture")->alternateText().toUTF8() == "The Atlas Tube logo");
+		CHECK(text_of(root, "album-step-lead").empty());
+
+		type_into(root, "album-caption", "Logo at the reveal");
+		click(root, "album-step-add");
+
+		CHECK_FALSE(dialog->is_open());
+		media::manifest_document holder;
+		const auto*              added = item_in(fixture, "sponsor.atlas", "Robot reveal", holder);
+		REQUIRE(added != nullptr);
+		CHECK(added->caption == "Logo at the reveal");
+		CHECK(added->ordinal == 1);
+		CHECK(added->year == this_year());
+		CHECK(album_list_html(root, ed.prefix).find("alt=\"The Atlas Tube logo\"") !=
+		      std::string::npos);
+		CHECK(text_of(root, "page-editor-live") ==
+		      "Added sponsor.atlas to Robot reveal. It's on the site now; the page's Save isn't needed for this.");
+		// The page itself was not saved: the section still names the album as stored.
+		CHECK(fixture.content.load_sections(fixture.content.find_page("album-page")->id).front().asset_key ==
+		      "Robot reveal");
+	}
+
+	SECTION("a duplicate is refused inside the popup")
+	{
+		REQUIRE(admin::add_gallery_entry(ctx, "sponsor.atlas", "Robot reveal", "", 2025).empty());
+		const auto before = fixture.manifest.load().on_disk_text;
+		press(root, tile_for(root, "sponsor.atlas"));
+		click(root, "picker-use");
+		click(root, "album-step-add");
+		CHECK(dialog->is_open());
+		CHECK(text_of(root, "picker-summary") == "That image is already in this album.");
+		CHECK(fixture.manifest.load().on_disk_text == before);
+	}
+
+	SECTION("a session demoted since the popup opened is refused")
+	{
+		press(root, tile_for(root, "sponsor.atlas"));
+		click(root, "picker-use");
+		fixture.demote(user, auth::role::mentor);
+		const auto before = fixture.manifest.load().on_disk_text;
+		click(root, "album-step-add");
+		CHECK(dialog->is_open());
+		CHECK(text_of(root, "picker-summary").starts_with("Nothing was added: you are no longer permitted"));
+		CHECK(fixture.manifest.load().on_disk_text == before);
+	}
+
+	SECTION("after an upload, the lead line names the new key and the album")
+	{
+		click(root, "picker-tab-add");
+		type_into(root, "picker-upload-key", "reveal.photo");
+		type_into(root, "picker-upload-alt", "The robot under a sheet");
+		find_by_id<admin::image_picker>(root, "image-picker")->receive_upload(valid_png());
+		step_has_controls();
+		CHECK(text_of(root, "album-step-lead") == "reveal.photo is now in the image list. Add it to Robot reveal?");
+		click(root, "album-step-add");
+		CHECK_FALSE(dialog->is_open());
+		media::manifest_document holder;
+		CHECK(item_in(fixture, "reveal.photo", "Robot reveal", holder) != nullptr);
+	}
+
+	SECTION("after an adopt, the lead line names the adopted key")
+	{
+		press(root, unlisted_tile_for(root, "img/loose-photo.png"));
+		type_into(root, "picker-adopt-alt", "A loose photo");
+		click(root, "picker-adopt-submit");
+		step_has_controls();
+		CHECK(text_of(root, "album-step-lead") == "loose-photo is now in the image list. Add it to Robot reveal?");
+	}
 }

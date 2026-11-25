@@ -140,3 +140,26 @@
   margin: 0 0 v.$space-sm;
   overflow-wrap: anywhere;
 }
+
+// The page editor's album flow (page_editor.cpp). Under a gallery section's
+// Album field: the album's photos, in the dashboard worklists' rows and 44px
+// thumbnails (_worklist.scss), with Add image to this album beside the link to
+// Media.
+.album-photos {
+  margin: 0 0 v.$space-md;
+}
+
+.album-photos h5 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+// The finish step's picture: shown whole, and short enough that Caption and
+// Add to album stay in view beneath it on a phone.
+.album-step-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 12rem;
+  object-fit: contain;
+  margin: v.$space-sm 0 v.$space-md;
+}

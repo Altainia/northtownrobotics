@@ -146,4 +146,20 @@ namespace admin
 	// cannot be read, a link leads outside img/ — answers true: the row stays.
 	bool is_still_unlisted(const render_context& ctx, const std::string& relative_path);
 	bool is_still_unused(const render_context& ctx, const std::string& key);
+
+	// ── The page editor's Add to album (admin/page_editor.cpp) ──────────────
+	//
+	// Appends a gallery entry {key, album (trimmed), caption, year, ordinal =
+	// one more than the highest in that album, or 1} through manifest_writer,
+	// on a fresh load. Returns an error message, empty on success. Refused:
+	// a blank album ("Name the album first"), a key not in the image list, a
+	// (key, album) already present ("That image is already in this album." —
+	// the pair validate_manifest and /admin/media identify an entry by), and
+	// an unreadable or changed manifest, worded as every other write here.
+	//
+	// `year` is the caller's: the page editor passes the current calendar
+	// year in server local time, a test passes its own. Not recorded in the
+	// admin history, as for every other gallery-entry edit.
+	std::string add_gallery_entry(const render_context& ctx, const std::string& key, const std::string& album,
+	                              const std::string& caption, int year);
 } // namespace admin
