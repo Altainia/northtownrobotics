@@ -206,13 +206,6 @@
   font-weight: 600;
 }
 
-// The contact submission's message body. A <pre>, so a person's line
-// breaks survive — but this is the only attacker-controlled long-form text
-// in the admin CMS, so it must wrap rather than force the whole page to
-// scroll sideways. pre-wrap alone only breaks at existing whitespace;
-// overflow-wrap/word-break also break a single "word" with no spaces at
-// all (a long URL, a wall of repeated characters) that is still wider than
-// the line — the case a hostile submitter controls directly.
 // "New" on a row this viewer has not opened: weight as well as the word, never
 // colour alone.
 .inbox-new {
@@ -224,6 +217,13 @@
   margin-bottom: v.$space-md;
 }
 
+// The contact submission's message body. A <pre>, so a person's line
+// breaks survive — but this is the only attacker-controlled long-form text
+// in the admin CMS, so it must wrap rather than force the whole page to
+// scroll sideways. pre-wrap alone only breaks at existing whitespace;
+// overflow-wrap/word-break also break a single "word" with no spaces at
+// all (a long URL, a wall of repeated characters) that is still wider than
+// the line — the case a hostile submitter controls directly.
 .inbox-body {
   padding: v.$space-md;
   background: v.role(surface);
