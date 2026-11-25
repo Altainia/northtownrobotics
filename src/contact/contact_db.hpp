@@ -35,7 +35,35 @@ public:
 	// False when no row has that id — the caller decides whether that is worth
 	// a message. Neither throws: both are reachable from a URL a visitor typed.
 	bool set_handled(long long id, bool handled);
+	// Takes the submission's read marks with it, in the same transaction.
 	bool remove_submission(long long id);
+
+	// ── Read marks ──────────────────────────────────────────────────────────
+	// Per person, not a shared flag: one coach glancing at a message must not
+	// hide it from every other coach's bell. "Handled" is the shared state
+	// that says someone dealt with it, and it wins over both: a handled
+	// message is never new to anyone, read or not.
+
+	// Idempotent. One INSERT OR IGNORE against the (user_id, submission_id)
+	// unique index, which is atomic on its own, so two sessions racing to
+	// mark the same message leave one row without an immediate transaction.
+	void mark_read(long long submission_id, long long user_id);
+
+	// Unhandled, with no read mark of this user's. Counted in SQL.
+	std::size_t new_count_for(long long user_id);
+
+	// The same set as new_count_for, newest first (the inbox's order).
+	std::vector<contact_submission_entry> new_for(long long user_id);
+
+	bool is_read_by(long long submission_id, long long user_id);
+
+	// A removed account's read marks, deleted on the session handed in --
+	// auth::user_db's own, inside remove_user's transaction, holding the
+	// write lock. Installed through user_db::add_removal_hook; see its
+	// comment for why the session must be that one and not a contact_db's.
+	// Raw SQL so src/auth needs nothing of src/contact, and the caller's
+	// session need not map contact_read.
+	static void purge_reads_of(long long user_id, Wt::Dbo::Session& session);
 
 private:
 	Wt::Dbo::Session m_dbo;

@@ -773,7 +773,7 @@ namespace tasks
 	// `session` directly — NOT through a task_db of its own. It takes a
 	// session, not a task_db, because the caller (currently only
 	// auth::user_db::remove_user, via the hook installed through
-	// set_assignment_purge_hook) already holds that session's connection's
+	// add_removal_hook) already holds that session's connection's
 	// write lock, taken before this runs. A second connection to the same
 	// database file could not acquire that lock without deadlocking — see
 	// task_db::purge_assignments_for_user's comment for the full mechanism.

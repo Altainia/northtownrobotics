@@ -1309,9 +1309,9 @@ namespace auth
 		return admin_error::none;
 	}
 
-	void user_db::set_assignment_purge_hook(std::function<void(long long, Wt::Dbo::Session&)> hook)
+	void user_db::add_removal_hook(std::function<void(long long, Wt::Dbo::Session&)> hook)
 	{
-		m_purge_hook = std::move(hook);
+		m_removal_hooks.push_back(std::move(hook));
 	}
 
 	admin_error user_db::remove_user(long long user_id, long long actor_id)
@@ -1376,10 +1376,10 @@ namespace auth
 		// it. m_dbo, not a session of the hook's own choosing: this
 		// connection already holds the write lock this transaction opened
 		// with, and that is the whole reason the hook is handed a session
-		// instead of just an id — see set_assignment_purge_hook's comment.
-		if(m_purge_hook)
+		// instead of just an id — see add_removal_hook's comment.
+		for(const auto& hook: m_removal_hooks)
 		{
-			m_purge_hook(user_id, m_dbo);
+			hook(user_id, m_dbo);
 		}
 
 		user.remove();

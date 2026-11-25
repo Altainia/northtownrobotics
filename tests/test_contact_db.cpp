@@ -1,8 +1,102 @@
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
 #include <Wt/WDateTime.h>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
+
+#include <filesystem>
+#include <memory>
+#include <string>
+
 #include "contact/contact_db.hpp"
+#include "db/migrator.hpp"
+
+namespace
+{
+	// A real file, unique to this process, removed on construction and on
+	// destruction. The migration test needs one: it builds a database, closes
+	// it, and opens it again with the code under test, which :memory: (private
+	// to one connection) cannot do.
+	class temp_db
+	{
+	public:
+		explicit temp_db(const std::string& stem)
+		: m_path{std::filesystem::temp_directory_path() /
+		         (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
+		{
+			std::filesystem::remove(m_path);
+		}
+		~temp_db() { std::filesystem::remove(m_path); }
+
+		temp_db(const temp_db&)            = delete;
+		temp_db& operator=(const temp_db&) = delete;
+
+		std::string path() const { return m_path.string(); }
+
+	private:
+		std::filesystem::path m_path;
+	};
+
+	contact_submission_entry message(const std::string& subject, int day)
+	{
+		contact_submission_entry e;
+		e.name        = "Someone";
+		e.email       = "s@example.com";
+		e.subject     = subject;
+		e.body        = "text";
+		e.received_at = Wt::WDateTime{Wt::WDate{2026, 5, day}, Wt::WTime{9, 0}};
+		return e;
+	}
+
+	// A raw count against whatever connection `path` names, so a test can see
+	// rows the class has no accessor for.
+	int count_of(const std::string& path, const std::string& sql)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		const auto           n = s.query<int>(sql).resultValue();
+		t.commit();
+		return n;
+	}
+
+	// The contact domain exactly as main left it before read marks: one
+	// table, contact_submission, created by an empty migration list and so
+	// stamped at the baseline. This is every deployed northtown.db.
+	void build_version_1_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<contact_submission_record>("contact_submission");
+		db::migrator::run(s, "contact", {});
+
+		Wt::Dbo::Transaction t{s};
+		for(const auto* subject: {"First", "Second"})
+		{
+			auto r         = std::make_unique<contact_submission_record>();
+			r->name        = "Existing";
+			r->email       = "e@example.com";
+			r->subject     = subject;
+			r->body        = "kept";
+			r->received_at = Wt::WDateTime{Wt::WDate{2026, 1, 1}, Wt::WTime{9, 0}};
+			s.add(std::move(r));
+		}
+		t.commit();
+	}
+
+	int contact_version(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		const auto           v = db::migrator::current_version(s, "contact");
+		t.commit();
+		return v;
+	}
+} // namespace
 
 TEST_CASE("a submission round-trips")
 {
@@ -136,4 +230,144 @@ TEST_CASE("deleting a submission removes it entirely", "[contact_db]")
 	// A second delete is not an error worth throwing over, but it must report
 	// that it did nothing.
 	CHECK_FALSE(store.remove_submission(id));
+}
+
+TEST_CASE("mark_read is idempotent", "[contact_db][read]")
+{
+	temp_db    file{"contact-read-idempotent"};
+	contact_db store{file.path()};
+	const auto id = store.record(message("Question", 1));
+
+	CHECK_FALSE(store.is_read_by(id, 1));
+	store.mark_read(id, 1);
+	store.mark_read(id, 1);
+	CHECK(store.is_read_by(id, 1));
+	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
+}
+
+TEST_CASE("new_for excludes handled messages, read or not", "[contact_db][read]")
+{
+	// Review focus 1: a message handled by someone who never read it must
+	// drop out of everyone's count, including the handler's own.
+	contact_db store{":memory:"};
+	const auto a = store.record(message("A", 1));
+	const auto b = store.record(message("B", 2));
+	REQUIRE(store.set_handled(b, true));
+
+	CHECK(store.new_count_for(1) == 1);
+	REQUIRE(store.new_for(1).size() == 1);
+	CHECK(store.new_for(1)[0].id == a);
+
+	REQUIRE(store.set_handled(a, true));
+	CHECK(store.new_count_for(1) == 0);
+	CHECK(store.new_for(1).empty());
+}
+
+TEST_CASE("read marks are per user", "[contact_db][read]")
+{
+	contact_db store{":memory:"};
+	const auto a = store.record(message("A", 1));
+
+	store.mark_read(a, 1);
+	CHECK(store.new_count_for(1) == 0);
+	CHECK(store.new_count_for(2) == 1);
+	CHECK(store.is_read_by(a, 1));
+	CHECK_FALSE(store.is_read_by(a, 2));
+}
+
+TEST_CASE("new_for is newest first", "[contact_db][read]")
+{
+	contact_db store{":memory:"};
+	const auto older  = store.record(message("Older", 1));
+	const auto newest = store.record(message("Newest", 20));
+	const auto middle = store.record(message("Middle", 10));
+
+	const auto list = store.new_for(7);
+	REQUIRE(list.size() == 3);
+	CHECK(list[0].id == newest);
+	CHECK(list[1].id == middle);
+	CHECK(list[2].id == older);
+}
+
+TEST_CASE("deleting a submission deletes its read marks", "[contact_db][read]")
+{
+	temp_db    file{"contact-read-delete"};
+	contact_db store{file.path()};
+	const auto id   = store.record(message("Takedown", 1));
+	const auto kept = store.record(message("Kept", 2));
+	store.mark_read(id, 1);
+	store.mark_read(id, 2);
+	store.mark_read(kept, 1);
+
+	REQUIRE(store.remove_submission(id));
+	CHECK(count_of(file.path(),
+	               "select count(*) from contact_read where submission_id = " + std::to_string(id)) == 0);
+	// Only that submission's marks: another message's stay.
+	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
+}
+
+TEST_CASE("purge_reads_of removes one user's marks and nobody else's", "[contact_db][read]")
+{
+	temp_db    file{"contact-read-purge"};
+	contact_db store{file.path()};
+	const auto id = store.record(message("A", 1));
+	store.mark_read(id, 1);
+	store.mark_read(id, 2);
+
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		Wt::Dbo::Transaction t{s};
+		contact_db::purge_reads_of(1, s);
+		t.commit();
+	}
+	CHECK_FALSE(store.is_read_by(id, 1));
+	CHECK(store.is_read_by(id, 2));
+}
+
+TEST_CASE("the contact domain migrates 1 -> 2 in place", "[contact_db][migration]")
+{
+	// Review focus 2: an existing database, contact at version 1 with real
+	// submissions in it -- every deployed northtown.db.
+	temp_db file{"contact-migrate-1-2"};
+	build_version_1_database(file.path());
+	REQUIRE(contact_version(file.path()) == 1);
+	REQUIRE(count_of(file.path(),
+	                 "select count(*) from sqlite_master where type = 'table' and name = 'contact_read'") == 0);
+
+	{
+		contact_db store{file.path()};
+		CHECK(store.submission_count() == 2);
+		const auto all = store.list_submissions(false);
+		REQUIRE(all.size() == 2);
+		// The new table works on the upgraded database, unique index included.
+		store.mark_read(all[0].id, 1);
+		store.mark_read(all[0].id, 1);
+		CHECK(store.new_count_for(1) == 1);
+	}
+	CHECK(contact_version(file.path()) == 2);
+	CHECK(count_of(file.path(),
+	               "select count(*) from sqlite_master where type = 'table' and name = 'contact_read'") == 1);
+	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
+
+	// A second open does nothing and throws nothing.
+	{
+		contact_db store{file.path()};
+		CHECK(store.submission_count() == 2);
+	}
+	CHECK(contact_version(file.path()) == 2);
+	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
+}
+
+TEST_CASE("a fresh contact database is created at version 2 with contact_read", "[contact_db][migration]")
+{
+	temp_db file{"contact-fresh-v2"};
+	{
+		contact_db store{file.path()};
+	}
+	CHECK(contact_version(file.path()) == 2);
+	CHECK(count_of(file.path(),
+	               "select count(*) from sqlite_master where type = 'table' and name = 'contact_read'") == 1);
+	CHECK(count_of(file.path(), "select count(*) from sqlite_master where type = 'index' "
+	                            "and name = 'idx_contact_read_user_submission'") == 1);
 }

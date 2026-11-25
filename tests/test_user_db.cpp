@@ -19,6 +19,7 @@
 
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
+#include "contact/contact_db.hpp"
 
 TEST_CASE("a fresh database has no users")
 {
@@ -2052,4 +2053,50 @@ TEST_CASE("a refresh replaces authority and nothing else")
 	CHECK(session.display_name == "Sentinel Display Name");
 	CHECK(session.user_id == coach_id);
 	CHECK(session.user_role == auth::role::mentor);
+}
+
+TEST_CASE("removing a user runs every removal hook in its transaction")
+{
+	// Review focus 3: a user removed while their contact read marks exist.
+	// The marks go, and remove_user still succeeds inside its single
+	// transaction -- the purge runs on the session it is handed, the one
+	// connection already holding the write lock.
+	temp_db_file file{unique_temp_db_path("ntr-test-user-db-removal-hooks")};
+	contact_db   contact{file.path().string()};
+	auth::user_db db{file.path().string()};
+
+	const auto admin  = db.create_user("admin", "Admin", auth::role::admin, 0);
+	const auto leaver = db.create_user("leaver", "Leaver", auth::role::coach, 0);
+	const auto stayer = db.create_user("stayer", "Stayer", auth::role::coach, 0);
+	REQUIRE(admin.has_value());
+	REQUIRE(leaver.has_value());
+	REQUIRE(stayer.has_value());
+
+	contact_submission_entry entry;
+	entry.name        = "A. Parent";
+	entry.email       = "p@example.com";
+	entry.body        = "Hello";
+	entry.received_at = Wt::WDateTime::currentDateTime();
+	const auto message = contact.record(entry);
+	contact.mark_read(message, leaver->user_id);
+	contact.mark_read(message, stayer->user_id);
+
+	std::vector<std::string> order;
+	bool                     saw_open_transaction = false;
+	db.add_removal_hook([&](long long user_id, Wt::Dbo::Session&) {
+		CHECK(user_id == leaver->user_id);
+		saw_open_transaction = db.in_transaction();
+		order.push_back("first");
+	});
+	db.add_removal_hook([&](long long user_id, Wt::Dbo::Session& session) {
+		order.push_back("second");
+		contact_db::purge_reads_of(user_id, session);
+	});
+
+	REQUIRE(db.remove_user(leaver->user_id, admin->user_id) == auth::admin_error::none);
+	CHECK(order == std::vector<std::string>{"first", "second"});
+	CHECK(saw_open_transaction);
+	CHECK_FALSE(contact.is_read_by(message, leaver->user_id));
+	CHECK(contact.is_read_by(message, stayer->user_id));
+	CHECK_FALSE(db.find_user("leaver").has_value());
 }

@@ -130,15 +130,17 @@ result back to `content/`. **Do not delete `northtown.db` to re-seed**: the same
 holds the team's entire task board — every task, its full edit history, the settings
 change log, every comment and its edit history, every watch row, notification preference and
 digest time, every read mark, every attachment row, and every blocker link — alongside every
-contact submission, every account's email address and verification state, and the mail outbox.
+contact submission, every contact read mark, every account's email address and verification
+state, and the mail outbox.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Two domains carry real migrations, and the `tasks` one is at version 4.** A fresh database
+**Three domains carry real migrations, and the `tasks` one is at version 4.** A fresh database
 gets every table from `createTables()`; an existing one is upgraded in place by
 `db::migrator::run`, which is the only path that matters for a database you must not delete.
 `tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)
 and version 4 (`task_blocker`); `auth` has one (version 2, the account email columns and the
-verification-token table). **Every `tasks` migration must be idempotent** — version 2 generates
+verification-token table); `contact` has one (version 2, `contact_read`, the inbox's per-person
+read marks, guarded on `sqlite_master` the way tasks version 4 is). **Every `tasks` migration must be idempotent** — version 2 generates
 its SQL from today's `persist()` definitions, so it already emits columns that later migrations
 add, and version 3 needs a `pragma_table_info` guard because of it. Version 4 creates a table
 rather than adding a column, so it cannot collide with what version 2's generated SQL already

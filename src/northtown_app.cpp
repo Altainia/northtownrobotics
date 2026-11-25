@@ -124,8 +124,16 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// refuses that promotion immediately rather than waiting out the busy
 	// timeout. See tasks::purge_assignments_on's comment for the full
 	// mechanism; this deadlock was found and fixed in the tasks work itself.
-	m_users->set_assignment_purge_hook(
+	//
+	// The contact inbox's read marks go the same way and for the same
+	// reason: a second hook, on the same session, in the same transaction.
+	// Added here, per instance, rather than once in main.cpp: m_users is this
+	// session's own user_db (constructed above), so each hook list holds
+	// exactly these two and nothing accumulates across sessions.
+	m_users->add_removal_hook(
 	  [](long long user_id, Wt::Dbo::Session& session) { tasks::purge_assignments_on(session, user_id); });
+	m_users->add_removal_hook(
+	  [](long long user_id, Wt::Dbo::Session& session) { contact_db::purge_reads_of(user_id, session); });
 
 	// Restore before anything renders. Progressive bootstrap means the first
 	// response is plain server-side HTML, so a session restored after the shell

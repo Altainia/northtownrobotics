@@ -142,7 +142,7 @@ TEST_CASE("removing an account purges its assignments through the hook")
 	// handed — auth::user_db's own m_dbo, reached through remove_user —
 	// not through `db` (a second connection). `db` above exists only to
 	// create the task and, once removal is over, to read the result back.
-	users.set_assignment_purge_hook([](long long user_id, Wt::Dbo::Session& session) {
+	users.add_removal_hook([](long long user_id, Wt::Dbo::Session& session) {
 		tasks::purge_assignments_on(session, user_id);
 	});
 

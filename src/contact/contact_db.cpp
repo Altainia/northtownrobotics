@@ -3,16 +3,104 @@
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 
+#include <iostream>
 #include <memory>
 
+#include "db/collect.hpp"
 #include "db/migrator.hpp"
 #include "db/open.hpp"
 
+namespace
+{
+	// Version 2's table, generated rather than written, exactly as tasks'
+	// blocker_creation_sql() is: a fresh database gets contact_read from
+	// createTables() and an upgraded one from this, and both come from the
+	// same generator, so they cannot disagree. The in-memory connection only
+	// tells Dbo the dialect; it never touches the real file.
+	std::string read_mark_creation_sql()
+	{
+		Wt::Dbo::Session scratch;
+		scratch.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(":memory:"));
+		scratch.mapClass<contact_read_record>("contact_read");
+		return scratch.tableCreationSql();
+	}
+
+	// The contact domain's first real migration. Every deployed northtown.db
+	// is stamped "contact" = 1 and holds only contact_submission, so
+	// migrator::run skips createTables() for it and applies this.
+	std::vector<db::migrator::migration> contact_migrations()
+	{
+		return {db::migrator::migration{
+		  2, "Inbox: per-person read marks (contact_read)", [](Wt::Dbo::Session& session) {
+			  // Guarded on sqlite_master, as tasks version 4 is: a new table,
+			  // so the only collision is this migration meeting a table it
+			  // already made, which SQLite answers with an error rather than
+			  // a no-op.
+			  const auto already =
+			    session
+			      .query<int>("select count(*) from sqlite_master where type = 'table' "
+			                  "and name = 'contact_read'")
+			      .resultValue();
+			  if(already == 0)
+			  {
+				  session.execute(read_mark_creation_sql());
+			  }
+		  }}};
+	}
+
+	contact_submission_entry to_entry(const Wt::Dbo::ptr<contact_submission_record>& row)
+	{
+		contact_submission_entry entry;
+		entry.id          = row.id();
+		entry.name        = row->name;
+		entry.email       = row->email;
+		entry.subject     = row->subject;
+		entry.body        = row->body;
+		entry.received_at = row->received_at;
+		entry.source_ip   = row->source_ip;
+		entry.handled     = row->handled;
+		return entry;
+	}
+
+	// "New to this person": unhandled, and no read mark of theirs. Handled
+	// wins over read — a message someone dealt with is new to nobody,
+	// including whoever handled it without opening it.
+	constexpr const char* new_for_condition =
+	  "handled = ? and not exists (select 1 from contact_read r "
+	  "where r.submission_id = contact_submission.id and r.user_id = ?)";
+} // namespace
+
 contact_db::contact_db(const std::string& db_path)
 {
-	db::open_domain(m_dbo, db_path, "contact", [](Wt::Dbo::Session& session) {
-		session.mapClass<contact_submission_record>("contact_submission");
-	});
+	db::open_domain(
+	  m_dbo, db_path, "contact",
+	  [](Wt::Dbo::Session& session) {
+		  session.mapClass<contact_submission_record>("contact_submission");
+		  session.mapClass<contact_read_record>("contact_read");
+	  },
+	  contact_migrations());
+
+	// Outside the migration, as tasks' indexes are: a fresh database and an
+	// upgraded one both gain it the same way. It is what makes mark_read's
+	// INSERT OR IGNORE idempotent, so it is not optional; but it is guarded
+	// rather than left to throw because contact_db is constructed once per
+	// session, and an exception here would fail every visitor. The only way
+	// it can fail is duplicate rows already present, which the log says how
+	// to clear.
+	try
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		m_dbo.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_contact_read_user_submission ON contact_read "
+		              "(user_id, submission_id)");
+		t.commit();
+	}
+	catch(const Wt::Dbo::Exception& e)
+	{
+		std::cerr << "contact: could not create the contact_read uniqueness index -- this database "
+		             "likely already holds duplicate (user_id, submission_id) rows; delete the "
+		             "duplicates, then restart so the index can be created. Original error: "
+		          << e.what() << "\n";
+	}
 }
 
 long long contact_db::record(const contact_submission_entry& entry)
@@ -44,16 +132,7 @@ std::optional<contact_submission_entry> contact_db::find(long long id)
 		return std::nullopt;
 	}
 
-	contact_submission_entry entry;
-	entry.id          = r.id();
-	entry.name        = r->name;
-	entry.email       = r->email;
-	entry.subject     = r->subject;
-	entry.body        = r->body;
-	entry.received_at = r->received_at;
-	entry.source_ip   = r->source_ip;
-	entry.handled     = r->handled;
-	return entry;
+	return to_entry(r);
 }
 
 std::size_t contact_db::submission_count()
@@ -77,21 +156,7 @@ std::vector<contact_submission_entry> contact_db::list_submissions(bool unhandle
 	// reshuffles between two loads of the same page.
 	query.orderBy("received_at desc, id desc");
 
-	std::vector<contact_submission_entry> out;
-	for(const auto& row: query.resultList())
-	{
-		contact_submission_entry entry;
-		entry.id          = row.id();
-		entry.name        = row->name;
-		entry.email       = row->email;
-		entry.subject     = row->subject;
-		entry.body        = row->body;
-		entry.received_at = row->received_at;
-		entry.source_ip   = row->source_ip;
-		entry.handled     = row->handled;
-		out.push_back(std::move(entry));
-	}
-	return out;
+	return db::collect(query.resultList(), to_entry);
 }
 
 std::size_t contact_db::unhandled_count()
@@ -124,7 +189,63 @@ bool contact_db::remove_submission(long long id)
 		return false;
 	}
 	// A hard delete. This is the same takedown logic applied to the same kind
-	// of request as every other person-identifying record on the site.
+	// of request as every other person-identifying record on the site. Its
+	// read marks go in the same transaction, so a takedown leaves no row that
+	// names the message, and a crash cannot strand marks pointing at nothing.
+	m_dbo.execute("delete from contact_read where submission_id = ?").bind(id);
 	row.remove();
 	return true;
+}
+
+void contact_db::mark_read(long long submission_id, long long user_id)
+{
+	Wt::Dbo::Transaction transaction{m_dbo};
+	m_dbo
+	  .execute("insert or ignore into contact_read (version, user_id, submission_id, read_at) "
+	           "values (0, ?, ?, ?)")
+	  .bind(user_id)
+	  .bind(submission_id)
+	  .bind(Wt::WDateTime::currentDateTime());
+	transaction.commit();
+}
+
+std::size_t contact_db::new_count_for(long long user_id)
+{
+	Wt::Dbo::Transaction transaction{m_dbo};
+	const auto           n = m_dbo
+	                 .query<long long>(std::string{"select count(*) from contact_submission where "} +
+	                                   new_for_condition)
+	                 .bind(false)
+	                 .bind(user_id)
+	                 .resultValue();
+	transaction.commit();
+	return static_cast<std::size_t>(n);
+}
+
+std::vector<contact_submission_entry> contact_db::new_for(long long user_id)
+{
+	Wt::Dbo::Transaction transaction{m_dbo};
+	auto                 query = m_dbo.find<contact_submission_record>()
+	                .where(new_for_condition)
+	                .bind(false)
+	                .bind(user_id)
+	                .orderBy("received_at desc, id desc");
+	return db::collect(query.resultList(), to_entry);
+}
+
+bool contact_db::is_read_by(long long submission_id, long long user_id)
+{
+	Wt::Dbo::Transaction transaction{m_dbo};
+	const auto           n = m_dbo
+	                 .query<int>("select count(*) from contact_read where submission_id = ? and user_id = ?")
+	                 .bind(submission_id)
+	                 .bind(user_id)
+	                 .resultValue();
+	transaction.commit();
+	return n > 0;
+}
+
+void contact_db::purge_reads_of(long long user_id, Wt::Dbo::Session& session)
+{
+	session.execute("delete from contact_read where user_id = ?").bind(user_id);
 }

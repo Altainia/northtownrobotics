@@ -429,18 +429,24 @@ namespace auth
 		// in one transaction. auth_event rows survive and reference ids only.
 		admin_error remove_user(long long user_id, long long actor_id);
 
-		// Called with a user id AND this user_db's own session, inside
-		// remove_user's transaction, before the user row goes. Installed by
-		// the application at startup so that src/auth never depends on
-		// src/tasks — auth is the lower layer, and a cycle would make either
-		// module untestable on its own. src/auth still knows only
+		// Each hook is called, in the order added, with a user id AND this
+		// user_db's own session, inside remove_user's transaction, before the
+		// user row goes. A list rather than one slot because two domains
+		// keep per-person rows: the task board's assignments
+		// (tasks::purge_assignments_on) and the contact inbox's read marks
+		// (contact_db::purge_reads_of). Installed by the application, once
+		// per user_db (northtown_app holds one per session), so that
+		// src/auth never depends on src/tasks or src/contact — auth is the
+		// lower layer, and a cycle would make either module untestable on
+		// its own. src/auth still knows only
 		// Wt::Dbo::Session, which it already depends on, so passing it here
 		// adds no new dependency.
 		//
-		// It runs inside the removal's transaction deliberately: an
+		// They run inside the removal's transaction deliberately: an
 		// assignment that outlived its account would point at nobody, and a
 		// purge that ran after a failed removal would strip a live account's
-		// work. Either both happen or neither does.
+		// work. Either all of it happens or none does — a hook that throws
+		// rolls the whole removal back.
 		//
 		// The session, not just the id: remove_user has already taken this
 		// connection's write lock (BEGIN IMMEDIATE) by the time this fires,
@@ -452,7 +458,7 @@ namespace auth
 		// deadlock, not a delay, and remove_user would throw instead of
 		// returning admin_error. Running the purge on the session handed
 		// here keeps it on the ONE connection that already holds the lock.
-		void set_assignment_purge_hook(std::function<void(long long user_id, Wt::Dbo::Session& session)> hook);
+		void add_removal_hook(std::function<void(long long user_id, Wt::Dbo::Session& session)> hook);
 
 		// Whether a backend transaction is currently open on this
 		// connection.
@@ -581,7 +587,7 @@ namespace auth
 		// their own transaction, without changing locking behaviour for
 		// every other (read-only) transaction on this connection.
 		db::immediate_sqlite3* m_conn{nullptr};
-		std::function<void(long long, Wt::Dbo::Session&)> m_purge_hook;
+		std::vector<std::function<void(long long, Wt::Dbo::Session&)>> m_removal_hooks;
 	};
 
 	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.

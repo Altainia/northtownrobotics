@@ -476,8 +476,11 @@ catch_discover_tests(test_password_rules)
 # OpenSSL::Crypto supplies RAND_bytes and EVP_sha256 for token handling.
 # Threads::Threads is needed for the concurrent-demotion regression test,
 # which races two real connections against each other with std::thread.
+# contact_db.cpp is for the removal-hook test: the contact read-mark purge is
+# the second hook production installs.
 add_executable(test_user_db test_user_db.cpp
   ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_user_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_user_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads)
