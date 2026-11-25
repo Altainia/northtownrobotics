@@ -7,6 +7,8 @@
 #include <Wt/WText.h>
 
 #include <atomic>
+#include <utility>
+#include <vector>
 
 #include "admin/admin_shell.hpp"
 #include "admin/revocation.hpp"
@@ -21,6 +23,7 @@
 #include "tasks/notification_badge.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
+#include "widgets/contact_notice.hpp"
 #include "widgets/nav_model.hpp"
 
 namespace
@@ -391,7 +394,26 @@ void northtown_app::populate_member_area()
 	// signed-out visitor or a parent account (which holds no capabilities).
 	if(tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities))
 	{
-		m_notification_badge          = area->addNew<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users);
+		// The contact group's source: this member's new contact messages,
+		// only while the session still belongs to them and still holds
+		// administer_site — asked again on every refresh, as the task half's
+		// authorisation is (sub-project 11, spec §3).
+		const auto owner_id = m_session.user_id;
+		auto       contacts = [this, owner_id] {
+			std::vector<contact_notice> out;
+			if(!m_session.logged_in || m_session.user_id != owner_id ||
+			   !auth::can(m_session.capabilities, auth::capability::administer_site))
+			{
+				return out;
+			}
+			for(const auto& entry: m_contact->new_for(owner_id))
+			{
+				out.push_back(contact_notice{.id = entry.id, .subject = entry.subject, .received_at = entry.received_at});
+			}
+			return out;
+		};
+		m_notification_badge =
+		  area->addNew<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users, std::move(contacts));
 		m_notification_badge_owner_id = m_session.user_id;
 	}
 

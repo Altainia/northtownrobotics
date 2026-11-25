@@ -638,7 +638,11 @@
   z-index: 20;
   top: 100%;
   right: 0;
-  min-width: 16rem;
+  // A fixed width, never the content's: a long contact subject (or task
+  // title) must not widen the panel. Capped by the viewport so it still fits
+  // a 320px screen with the page gutters.
+  width: 20rem;
+  max-width: calc(100vw - 2rem);
   margin-top: v.$space-xs;
   padding: v.$space-sm v.$space-md;
   background: v.role(raised);
@@ -665,6 +669,53 @@
 
 .notification-panel a {
   color: v.role(link);
+}
+
+// The contact group (sub-project 11): first in the panel, a label, up to five
+// rows, then "Open the inbox".
+.notification-contact-group {
+  margin-bottom: v.$space-sm;
+  padding-bottom: v.$space-sm;
+  border-bottom: 1px solid v.role(divider);
+}
+
+.notification-contact-group:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.notification-group-heading {
+  font-weight: 700;
+}
+
+// One line per message, however long the subject. The subject is the flex
+// child that shrinks (min-width: 0, or it would refuse to go below its text's
+// width) and ends in an ellipsis; the time keeps its own width and is never
+// pushed out. The whole subject stays in the DOM for a screen reader.
+.notification-contact-row {
+  display: flex;
+  align-items: baseline;
+  gap: v.$space-sm;
+}
+
+.notification-contact-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notification-contact-time {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 0.875rem;
+}
+
+.notification-open-inbox {
+  display: inline-block;
+  margin-top: v.$space-xs;
 }
 
 // ── The notifications screen (notifications_view.cpp) ──────────────────────

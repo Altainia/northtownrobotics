@@ -217,3 +217,40 @@ TEST_CASE("an account removed between the render and the press is signed out of 
 	CHECK(fixture.signed_out);
 	CHECK_FALSE(fixture.session.logged_in);
 }
+
+TEST_CASE("marking handled, unhandled and deleting each ask the bell to refresh, after the write", "[inbox]")
+{
+	// The bell counts unhandled messages; a press on this screen changes
+	// that for every reader, the presser included, and handle_path's own
+	// refresh ran before the press.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"inbox-actions-refresh"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto id = add_submission(fixture.contact_store, "Someone", "text", false);
+
+	bool handled_when_asked         = false;
+	fixture.on_notification_refresh = [&] {
+		const auto row     = fixture.contact_store.find(id);
+		handled_when_asked = row.has_value() && row->handled;
+	};
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_inbox_detail(id, ctx);
+	REQUIRE(widget != nullptr);
+	const auto after_open = fixture.notification_refreshes;
+
+	click(*widget, "inbox-mark-handled");
+	CHECK(fixture.notification_refreshes == after_open + 1);
+	CHECK(handled_when_asked);
+
+	click(*widget, "inbox-mark-handled"); // now "Mark as unhandled"
+	CHECK(fixture.notification_refreshes == after_open + 2);
+	CHECK_FALSE(handled_when_asked);
+
+	fixture.on_notification_refresh = {};
+	click(*widget, "inbox-delete");
+	REQUIRE_FALSE(fixture.contact_store.find(id).has_value());
+	CHECK(fixture.notification_refreshes == after_open + 3);
+}

@@ -40,13 +40,16 @@ export const E2E_SENDER_DOMAIN = '@example.invalid';
 // deletes it in a finally, instead of reusing whatever another test left.
 export async function submitContactMessage(
   page: Page,
-  fields: { name: string; email: string; body: string },
+  fields: { name: string; email: string; body: string; subject?: string },
 ) {
   expect(fields.email.endsWith(E2E_SENDER_DOMAIN), `an e2e sender must be at ${E2E_SENDER_DOMAIN}`).toBe(true);
   await expect(async () => {
     await page.goto('/contact');
     await page.fill('#contact-name', fields.name);
     await page.fill('#contact-email', fields.email);
+    if (fields.subject !== undefined) {
+      await page.fill('#contact-subject', fields.subject);
+    }
     await page.fill('#contact-body', fields.body);
     await page.waitForTimeout(3500);
     await page.locator('.button-primary').click();

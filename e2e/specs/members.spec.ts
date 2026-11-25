@@ -521,7 +521,7 @@ test.describe('member accounts', () => {
     await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
     await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
     await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
-      /^Notifications, (\d+ unread|no unread notifications)$/,
+      /^Notifications(, no unread notifications|: (\d+ unread|\d+ new contact messages?|\d+ unread, \d+ new contact messages?))$/,
     );
 
     await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));

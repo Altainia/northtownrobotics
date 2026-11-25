@@ -1316,6 +1316,35 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('New row', scheme)),
   },
   {
+    // The bell's panel with its Contact messages group: the group, its rows
+    // (a one-line, ellipsised subject beside a <time>) and "Open the inbox"
+    // exist only while this reader has an unread, unhandled message, and
+    // only once the bell is pressed.
+    name: 'bell panel with a contact group',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const name = inboxFixtureName('bell group', scheme);
+      await submitContactMessage(page, {
+        name,
+        email: 'a11y-bell-group@example.invalid',
+        subject: `A11y bell group ${scheme} ` + 'with a subject long enough to be cut short '.repeat(3),
+        body: 'Unopened, so it is in this coach\'s bell.',
+      });
+      await gotoSettled(page, '/');
+      await clickSettled(page, '#notification-toggle');
+      await expect(page.locator('#notification-panel')).toBeVisible();
+    },
+    present: [
+      '#notification-toggle[aria-expanded="true"]',
+      '#notification-panel .notification-contact-group[role="group"][aria-labelledby="notification-contact-heading"]',
+      '#notification-contact-heading',
+      '#notification-panel .notification-contact-row a.notification-contact-subject',
+      '#notification-panel .notification-contact-row time.notification-contact-time',
+      '#notification-open-inbox',
+    ],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('bell group', scheme)),
+  },
+  {
     // /admin/inbox/all, with a handled message on it: the Handled status and
     // the "Show only unhandled messages" link exist only in this view.
     name: 'the inbox showing handled messages',

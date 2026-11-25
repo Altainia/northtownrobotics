@@ -168,6 +168,11 @@ namespace admin
 			// pressed by an account that has since been REMOVED must end the
 			// session rather than merely refuse the press — see revocation.hpp.
 			std::function<void()>    m_on_signed_out;
+			// The header bell's refresh, copied by value for the same reason:
+			// a mark or a delete changes what the bell counts, for this
+			// viewer as for everyone, and handle_path's own refresh ran
+			// before the press.
+			std::function<void()>    m_refresh_notifications;
 			auth::session_data&      m_session;
 			contact_submission_entry m_entry;
 
@@ -179,6 +184,7 @@ namespace admin
 		  m_store{ctx.contact_store},
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},
+		  m_refresh_notifications{ctx.refresh_notifications},
 		  m_session{ctx.session},
 		  m_entry{std::move(entry)}
 		{
@@ -190,9 +196,9 @@ namespace admin
 			if(m_session.logged_in)
 			{
 				m_store.mark_read(m_entry.id, m_session.user_id);
-				if(ctx.refresh_notifications)
+				if(m_refresh_notifications)
 				{
-					ctx.refresh_notifications();
+					m_refresh_notifications();
 				}
 			}
 
@@ -277,8 +283,13 @@ namespace admin
 			}
 			m_entry.handled = handled;
 			announce(handled ? "Marked as handled." : "Marked as unhandled.");
-			// The tab's count follows the press, not only the next navigation.
+			// The tab's count follows the press, not only the next navigation,
+			// and so does the bell.
 			set_inbox_unhandled(m_store.unhandled_count());
+			if(m_refresh_notifications)
+			{
+				m_refresh_notifications();
+			}
 			build();
 		}
 
@@ -310,8 +321,12 @@ namespace admin
 			add_paragraph(m_host, "This message has been deleted permanently.")->setId("inbox-deleted");
 			auto* const back = m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, inbox_path()});
 			set_plain_text(back, "Back to the inbox");
-			// The tab's count no longer includes it.
+			// The tab's count no longer includes it, nor does the bell.
 			set_inbox_unhandled(m_store.unhandled_count());
+			if(m_refresh_notifications)
+			{
+				m_refresh_notifications();
+			}
 		}
 	} // namespace
 

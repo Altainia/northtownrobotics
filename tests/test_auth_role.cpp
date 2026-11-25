@@ -120,3 +120,20 @@ TEST_CASE("coach and admin remain capability-identical after sub-project 4")
 	// that should be deleted deliberately rather than discovered failing.
 	CHECK(auth::capabilities_for(auth::role::coach) == auth::capabilities_for(auth::role::admin));
 }
+
+TEST_CASE("every role with administer_site also has use_task_board")
+{
+	// The bell carries the contact group, and the bell is built only for a
+	// session holding use_task_board. So an inbox reader (administer_site)
+	// without the board would read the inbox and never be told of a new
+	// message. No such role exists; a future one fails here first.
+	for(const auto r: auth::all_roles)
+	{
+		const auto caps = auth::capabilities_for(r);
+		if(auth::can(caps, auth::capability::administer_site))
+		{
+			INFO("role " << auth::to_string(r));
+			CHECK(auth::can(caps, auth::capability::use_task_board));
+		}
+	}
+}

@@ -4,11 +4,15 @@
 #include <Wt/WSignal.h>
 #include <Wt/WPushButton.h>
 
+#include <cstddef>
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/contact_notice.hpp"
 
 namespace tasks
 {
@@ -23,8 +27,16 @@ namespace tasks
 	// below), at construction, at sign-in and at sign-out alike.
 	//
 	// The toggle is a bell icon button (ui::add_icon_button): the sentence
-	// "Notifications, 3 unread" is its visually-hidden accessible name and its
-	// tooltip, and the count is an aria-hidden numeral beside the bell.
+	// "Notifications: 3 unread, 1 new contact message" is its visually-hidden
+	// accessible name and its tooltip, and the count (task unread plus contact
+	// new) is an aria-hidden numeral beside the bell.
+	//
+	// The contact group. contact_source returns the viewer's new contact
+	// messages, newest first, or nothing when the session may not read the
+	// inbox; it is asked again on every refresh, so a lost administer_site
+	// drops the group at the next navigation. Injected rather than taken as a
+	// contact_db so src/tasks never depends on src/contact. An empty function
+	// means no contact group, ever.
 	//
 	// A <button> disclosure control, same shape as board_view.cpp's move
 	// menu: aria-expanded tracks an initially-hidden panel, and Escape closes
@@ -49,7 +61,12 @@ namespace tasks
 	class notification_badge: public Wt::WContainerWidget
 	{
 	public:
-		notification_badge(task_db& db, long long viewer_id, auth::user_db& users);
+		using contact_source = std::function<std::vector<contact_notice>()>;
+
+		notification_badge(task_db&      db,
+		                   long long     viewer_id,
+		                   auth::user_db& users,
+		                   contact_source contacts = {});
 		~notification_badge() override;
 
 		// True while the document-level outside-click listener is installed
@@ -108,6 +125,7 @@ namespace tasks
 		task_db&       m_db;
 		long long      m_viewer_id{0};
 		auth::user_db& m_users;
+		contact_source m_contacts;
 
 		Wt::WPushButton*      m_toggle{nullptr};
 		Wt::WContainerWidget* m_panel{nullptr};
@@ -130,12 +148,20 @@ namespace tasks
 		// so the total and the preview can never disagree AND the board is
 		// scanned only once per refresh instead of twice. Called from the
 		// constructor and again from refresh().
-		void apply_unread(const std::vector<notification_entry>& entries);
+		// The contact half is applied alongside, from one contact_source call.
+		void apply_unread(const std::vector<notification_entry>& entries,
+		                  const std::vector<contact_notice>&      contacts);
 
-		// Renders the panel's rows from the first five of an already-capped
-		// list. Clears and repopulates the panel's children exactly the way
+		// Asks both sources once and applies the result.
+		void reload();
+
+		// Renders the panel's rows: the contact group first (up to five,
+		// then "Open the inbox"), then the first five task rows. Clears and
+		// repopulates the panel's children exactly the way
 		// notifications_view.cpp's own rebuild() does.
-		void build_panel(const std::vector<notification_entry>& entries);
+		void build_panel(const std::vector<notification_entry>& entries,
+		                 const std::vector<contact_notice>&      contacts);
+		void build_contact_group(const std::vector<contact_notice>& contacts);
 
 		// Hides the panel and sets aria-expanded="false", without touching
 		// focus. The shared half of close_panel() (Escape: also moves focus)
@@ -158,4 +184,10 @@ namespace tasks
 	// still the one that decides whether to CALL it and to construct the
 	// widget; this only names the condition.
 	bool session_wants_notification_badge(bool signed_in, auth::capability_set capabilities);
+
+	// The bell's accessible name, and its tooltip: "Notifications: 3 unread,
+	// 1 new contact message". A half that is zero is left out; both zero is
+	// "Notifications, no unread notifications". Public so a test can pin
+	// every combination without building a widget for each.
+	std::string notification_badge_name(std::size_t task_unread, std::size_t contact_new);
 } // namespace tasks
