@@ -788,6 +788,12 @@ namespace admin
 				// Unused list shows. Saying so is what makes that no surprise.
 				add_paragraph(host, key + " is now in the image list. Add it to " + album + "?")
 				  ->setId("album-step-lead");
+				// Here, not only in the announcement after Add to album: a
+				// Close from this step would otherwise never say it.
+				if(!step.removed.empty())
+				{
+					add_paragraph(host, step.removed)->setId("album-step-removed");
+				}
 			}
 
 			const auto loaded = m_ctx.manifest.load();

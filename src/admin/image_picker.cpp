@@ -525,7 +525,8 @@ namespace admin
 		                            .back       = [this, how] { close_review(how); },
 		                            .confirm    = [this, key] { finish(key); },
 		                            .report     = [this](const std::string& message) { m_status.report(message); },
-		                            .key_is_new = how != route::use},
+		                            .key_is_new = how != route::use,
+		                            .removed    = m_finished_removed},
 		              key);
 	}
 
@@ -660,6 +661,12 @@ namespace admin
 	void image_picker::complete(const std::string& key, route how, bool inside_step)
 	{
 		m_finished_adopted = how == route::adopt;
+		if(how == route::use)
+		{
+			// Nothing was written, so nothing was removed: notes left by an
+			// upload or adopt before a Back belong to that image, not this one.
+			m_finished_removed.clear();
+		}
 		if(m_finish_step)
 		{
 			open_finish_step(key, how, inside_step);

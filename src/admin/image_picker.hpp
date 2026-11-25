@@ -74,6 +74,11 @@ namespace admin
 		// For a finish step: true when an upload or an adopt has just put
 		// the key in the image list, false after Use (nothing was written).
 		bool key_is_new{false};
+		// For a finish step after an upload or an adopt: notes_sentence's
+		// "Removed from the SVG: …." when its cleaner removed something a
+		// person would see is missing, else empty — and always empty after
+		// Use. Shown in the step, so a Close from there has already said it.
+		std::string removed;
 	};
 
 	struct picker_options
@@ -258,7 +263,9 @@ namespace admin
 		// Whether that key came from an adopt, which on_adopted, when set,
 		// is told of instead of chosen().
 		bool                       m_finished_adopted{false};
-		// notes_sentence of the upload that finished, "" for a Use.
+		// notes_sentence of the upload or adopt that finished, "" for a Use:
+		// complete() clears it on a Use, so a Back from an upload's finish
+		// step and a Use of another image does not carry the upload's notes.
 		std::string                                     m_finished_removed;
 		std::function<void(const std::string& removed)> m_removed;
 

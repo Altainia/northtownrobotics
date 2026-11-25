@@ -1738,3 +1738,69 @@ TEST_CASE("the album's finish step: the picture, Caption and Add to album", "[pi
 		CHECK(text_of(root, "album-step-lead") == "loose-photo is now in the image list. Add it to Robot reveal?");
 	}
 }
+
+TEST_CASE("an SVG upload's notes do not follow a different image chosen after Back", "[picker][album][svg]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	auto       ctx  = fixture.context();
+	const auto ed   = open_album_editor(fixture, ctx, "gallery", "Robot reveal");
+	auto&      root = *ed.editor;
+	click(root, ed.prefix + "-album-add");
+
+	// An SVG that loses its embedded picture, uploaded; then Back at the
+	// caption step, and a different, existing image added instead.
+	click(root, "picker-tab-add");
+	type_into(root, "picker-upload-key", "reveal.drawing");
+	type_into(root, "picker-upload-alt", "A drawing of the robot");
+	find_by_id<admin::image_picker>(root, "image-picker")->receive_upload(svg_with_picture);
+	REQUIRE(shown(root, "album-step-lead"));
+	click(root, "album-step-back");
+	press(root, tile_for(root, "sponsor.atlas"));
+	click(root, "picker-use");
+	// Use wrote nothing, so nothing was removed from anything.
+	CHECK(text_of(root, "album-step-removed").empty());
+	click(root, "album-step-add");
+
+	CHECK(text_of(root, "page-editor-live") ==
+	      "Added sponsor.atlas to Robot reveal. It's on the site now; the page's Save isn't needed for this.");
+}
+
+TEST_CASE("the album's finish step says what an uploaded or adopted SVG lost, before any close",
+          "[picker][album][svg]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(album_2025(fixture)).ok);
+	plant(fixture, "img/drawing.svg", svg_with_picture);
+	auto       ctx  = fixture.context();
+	const auto ed   = open_album_editor(fixture, ctx, "gallery", "Robot reveal");
+	auto&      root = *ed.editor;
+	click(root, ed.prefix + "-album-add");
+	auto* const dialog = find_by_id<ui::modal_dialog>(root, "picker-dialog");
+
+	SECTION("an upload")
+	{
+		click(root, "picker-tab-add");
+		type_into(root, "picker-upload-key", "reveal.drawing");
+		type_into(root, "picker-upload-alt", "A drawing of the robot");
+		find_by_id<admin::image_picker>(root, "image-picker")->receive_upload(svg_with_picture);
+	}
+	SECTION("an adopt")
+	{
+		press(root, unlisted_tile_for(root, "img/drawing.svg"));
+		type_into(root, "picker-adopt-alt", "A drawing of the robot");
+		click(root, "picker-adopt-submit");
+	}
+	REQUIRE(dialog->is_open());
+	REQUIRE(shown(root, "album-step-lead"));
+	// In the step itself, so a Close from here has already shown it.
+	CHECK(text_of(root, "album-step-removed") == "Removed from the SVG: an embedded picture.");
+}
