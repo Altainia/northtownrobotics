@@ -1,5 +1,7 @@
+#include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WLineEdit.h>
+#include <Wt/WStringStream.h>
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -8,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -727,4 +730,563 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 	CHECK(live_text(*screen) ==
 	      "Uploaded the image for \"team.logo\". Every place that refers to it shows it now. Removed from the SVG: an "
 	      "embedded picture.");
+}
+
+// ── Unlisted files in the Choose tab ────────────────────────────────────
+
+namespace
+{
+	// A file no image-list entry names, holding `bytes`.
+	void plant(editor_fixture& fixture, const std::string& relative, const std::string& bytes)
+	{
+		const auto full = fixture.media_root / relative;
+		std::filesystem::create_directories(full.parent_path());
+		std::ofstream out{full, std::ios::binary};
+		out << bytes;
+	}
+
+	// The unlisted tile for `relative`, by its text, for tile_for's reason.
+	std::string unlisted_tile_for(Wt::WWidget& root, const std::string& relative)
+	{
+		for(int i = 0; i < 20; ++i)
+		{
+			const auto  id   = "picker-unlisted-" + std::to_string(i);
+			auto* const tile = find_by_id<Wt::WWidget>(root, id);
+			if(tile == nullptr)
+			{
+				break;
+			}
+			if(render(*tile).find(">" + relative + "<") != std::string::npos)
+			{
+				return id;
+			}
+		}
+		FAIL("no unlisted tile for " << relative);
+		return {};
+	}
+
+	Wt::WComboBox* adopt_select(Wt::WWidget& root)
+	{
+		auto* const select = find_by_id<Wt::WComboBox>(root, "picker-adopt-key-select");
+		REQUIRE(select != nullptr);
+		return select;
+	}
+
+	std::string other_key(Wt::WWidget& root)
+	{
+		auto* const other = find_by_id<Wt::WLineEdit>(root, "picker-adopt-key-other");
+		REQUIRE(other != nullptr);
+		return other->valueText().toUTF8();
+	}
+
+	bool shown(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const widget = find_by_id<Wt::WWidget>(root, id);
+		REQUIRE(widget != nullptr);
+		return !widget->isHidden();
+	}
+
+	// The robot editor on a robot whose hero names `hero`, with the picker open.
+	struct robot_picker
+	{
+		long long                            robot_id{0};
+		std::unique_ptr<Wt::WWidget>          editor;
+	};
+
+	robot_picker open_robot_picker(editor_fixture& fixture, const render_context& ctx, const std::string& hero)
+	{
+		robot_entry robot;
+		robot.name           = "Unnamed Robot";
+		robot.slug           = "unnamed-robot-2025";
+		robot.year           = 2025;
+		robot.hero_asset_key = hero;
+		robot.id             = fixture.content.add_robot(robot);
+		robot_picker out{.robot_id = robot.id, .editor = admin::make_robot_editor(robot.id, ctx)};
+		REQUIRE(out.editor != nullptr);
+		click(*out.editor, "robot-hero-asset-key-choose");
+		return out;
+	}
+
+	bool listed(editor_fixture& fixture, const std::string& key, const std::string& path)
+	{
+		const auto loaded = fixture.manifest.load();
+		return std::ranges::any_of(loaded.document.assets,
+		                           [&](const asset_entry& a) { return a.key == key && a.path == path; });
+	}
+} // namespace
+
+TEST_CASE("the Choose tab lists unlisted image files under 'Files not in the image list yet'", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+	plant(fixture, "img/notes.txt", "not an image at all");
+	plant(fixture, "pending/half.png", valid_png());
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+	CHECK(text_of(host.root, "picker-unlisted-heading") == "Files not in the image list yet");
+	// The copy says where an adopted, never-used file ends up.
+	CHECK(text_of(host.root, "picker-unlisted-help").find("Unused images list") != std::string::npos);
+
+	// img/ and pending/ both; only what sniffs as an image.
+	const auto loose = render(*find_by_id<Wt::WWidget>(host.root, unlisted_tile_for(host.root, "img/loose-photo.png")));
+	CHECK(loose.find("aria-pressed=\"false\"") != std::string::npos);
+	CHECK(loose.find("src=\"/unlisted/img/loose-photo.png\"") != std::string::npos);
+	CHECK(loose.find("alt=\"\"") != std::string::npos);
+	unlisted_tile_for(host.root, "pending/half.png");
+	CHECK(render(*find_by_id<Wt::WWidget>(host.root, "picker-unlisted")).find("notes.txt") == std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-unlisted-2") == nullptr);
+	// Inside the Choose panel, below the image list's grid.
+	auto* const group = find_by_id<Wt::WWidget>(host.root, "picker-unlisted");
+	CHECK(group->parent() == find_by_id<Wt::WWidget>(host.root, "picker-panel-choose"));
+}
+
+TEST_CASE("the unlisted group is not built for a session that may not edit content", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::mentor);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-unlisted") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-unlisted-0") == nullptr);
+}
+
+TEST_CASE("an empty image list still offers its unlisted files", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+	CHECK_FALSE(text_of(host.root, "picker-empty").empty());
+	unlisted_tile_for(host.root, "img/loose-photo.png");
+}
+
+TEST_CASE("picking an unlisted file shows the adopt form, prefilled with the field's key when that key has no image",
+          "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	auto       ctx    = fixture.context();
+	const auto opened = open_robot_picker(fixture, ctx, "robot.waiting");
+	auto&      editor = *opened.editor;
+
+	press(editor, unlisted_tile_for(editor, "img/loose-photo.png"));
+	// The panel gives way to the form, as it does to a review step.
+	CHECK(shown(editor, "picker-adopt"));
+	CHECK_FALSE(shown(editor, "picker-panel-choose"));
+	CHECK_FALSE(shown(editor, "picker-panel-add"));
+	CHECK(render(*find_by_id<Wt::WWidget>(editor, "picker-adopt")).find("src=\"/unlisted/img/loose-photo.png\"") !=
+	      std::string::npos);
+
+	// robot.waiting is a missing key — this robot refers to it — so it is
+	// that key's own option, not "Another key…".
+	CHECK(adopt_select(editor)->currentText().toUTF8().starts_with("robot.waiting — "));
+	CHECK(find_by_id<Wt::WLineEdit>(editor, "picker-adopt-alt") != nullptr);
+	CHECK(find_by_id<Wt::WLineEdit>(editor, "picker-adopt-credit") != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(editor, "picker-adopt-submit")->text().toUTF8() == "Add and use");
+	CHECK(find_by_id<Wt::WPushButton>(editor, "picker-adopt-back")->text().toUTF8() == "Back");
+}
+
+TEST_CASE("a prefill naming a listed key starts on Another key… with the filename's slug", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/Loose Photo.png", valid_png());
+
+	auto       ctx    = fixture.context();
+	const auto opened = open_robot_picker(fixture, ctx, "robot.tim.hero");
+	auto&      editor = *opened.editor;
+
+	press(editor, unlisted_tile_for(editor, "img/Loose Photo.png"));
+	// Never the taken key.
+	CHECK(adopt_select(editor)->currentText().toUTF8() == "Another key…");
+	CHECK(other_key(editor) == "loose-photo");
+}
+
+TEST_CASE("Add and use adopts and fires chosen(key)", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	SECTION("from the robot editor, the field holds the key")
+	{
+		auto       ctx    = fixture.context();
+		const auto opened = open_robot_picker(fixture, ctx, "robot.waiting");
+		auto&      editor = *opened.editor;
+		press(editor, unlisted_tile_for(editor, "img/loose-photo.png"));
+		type_into(editor, "picker-adopt-alt", "Tim on the field");
+		type_into(editor, "picker-adopt-credit", "A parent");
+		click(editor, "picker-adopt-submit");
+
+		CHECK_FALSE(find_by_id<ui::modal_dialog>(editor, "picker-dialog")->is_open());
+		CHECK(find_by_id<Wt::WLineEdit>(editor, "robot-hero-asset-key")->valueText().toUTF8() == "robot.waiting");
+		CHECK(listed(fixture, "robot.waiting", "img/loose-photo.png"));
+		// Only the field: the robot is saved by its own Save.
+		CHECK(fixture.content.find_robot_by_id(opened.robot_id)->hero_asset_key == "robot.waiting");
+		const auto loaded = fixture.manifest.load();
+		const auto entry  = std::ranges::find_if(loaded.document.assets,
+		                                         [](const asset_entry& a) { return a.key == "robot.waiting"; });
+		REQUIRE(entry != loaded.document.assets.end());
+		CHECK(entry->alt_text == "Tim on the field");
+		CHECK(entry->credit == "A parent");
+	}
+
+	SECTION("from a bare picker, the filename's key")
+	{
+		auto        ctx = fixture.context();
+		bare_picker host;
+		std::string chosen;
+		admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"},
+		                         [&chosen](const std::string& key) { chosen = key; });
+		press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
+		type_into(host.root, "picker-adopt-alt", "A loose photo");
+		click(host.root, "picker-adopt-submit");
+
+		CHECK(chosen == "loose-photo");
+		CHECK_FALSE(host.dialog->is_open());
+		CHECK(listed(fixture, "loose-photo", "img/loose-photo.png"));
+	}
+}
+
+TEST_CASE("with on_adopted set, Add and use calls it and not chosen", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	auto                     ctx = fixture.context();
+	bare_picker              host;
+	std::vector<std::string> heard;
+	admin::open_image_picker(*host.dialog, ctx,
+	                         {.title      = "Pick",
+	                          .on_adopted = [&heard](const std::string& key) { heard.push_back("adopted: " + key); }},
+	                         [&heard](const std::string& key) { heard.push_back("chosen: " + key); });
+	press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
+	type_into(host.root, "picker-adopt-alt", "A loose photo");
+	click(host.root, "picker-adopt-submit");
+	CHECK(heard == std::vector<std::string>{"adopted: loose-photo"});
+	CHECK_FALSE(host.dialog->is_open());
+
+	// Use is still chosen().
+	heard.clear();
+	admin::open_image_picker(*host.dialog, ctx,
+	                         {.title      = "Pick",
+	                          .on_adopted = [&heard](const std::string& key) { heard.push_back("adopted: " + key); }},
+	                         [&heard](const std::string& key) { heard.push_back("chosen: " + key); });
+	press(host.root, tile_for(host.root, "robot.tim.hero"));
+	click(host.root, "picker-use");
+	CHECK(heard == std::vector<std::string>{"chosen: robot.tim.hero"});
+}
+
+TEST_CASE("a refused adopt (taken key, empty alt text) stays open with the refusal in the picker's status",
+          "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	const auto     user = fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	bool        fired = false;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [&fired](const std::string&) { fired = true; });
+	press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
+
+	SECTION("empty alt text")
+	{
+		click(host.root, "picker-adopt-submit");
+		CHECK(text_of(host.root, "picker-summary") ==
+		      "Every image needs alt text — a sentence describing what is in it, for anyone who cannot see it.");
+		CHECK(text_of(host.root, "picker-adopt-alt-error") == "Give the image alt text.");
+	}
+
+	SECTION("a taken key")
+	{
+		type_into(host.root, "picker-adopt-key-other", "robot.tim.hero");
+		type_into(host.root, "picker-adopt-alt", "Someone else entirely");
+		click(host.root, "picker-adopt-submit");
+		CHECK(text_of(host.root, "picker-summary") ==
+		      "The image list already has an image called \"robot.tim.hero\". Choose a different key, or remove "
+		      "that image first.");
+	}
+
+	SECTION("a session demoted since the popup opened")
+	{
+		fixture.demote(user, auth::role::mentor);
+		type_into(host.root, "picker-adopt-alt", "A loose photo");
+		click(host.root, "picker-adopt-submit");
+		CHECK(text_of(host.root, "picker-summary").starts_with("Nothing was added: you are no longer permitted"));
+	}
+
+	CHECK(host.dialog->is_open());
+	CHECK(shown(host.root, "picker-adopt"));
+	CHECK_FALSE(fired);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+}
+
+TEST_CASE("Back returns to the Choose tab", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick", .initial_tab = admin::picker_tab::add},
+	                         [](const std::string&) {});
+	click(host.root, "picker-tab-choose");
+	const auto tile = unlisted_tile_for(host.root, "img/loose-photo.png");
+	press(host.root, tile);
+	REQUIRE(shown(host.root, "picker-adopt"));
+	// The tablist, which holds the tabs.
+	REQUIRE(find_by_id<Wt::WWidget>(host.root, "picker-tab-choose")->parent()->isHidden());
+
+	click(host.root, "picker-adopt-back");
+	CHECK_FALSE(shown(host.root, "picker-adopt"));
+	CHECK_FALSE(find_by_id<Wt::WWidget>(host.root, "picker-tab-choose")->parent()->isHidden());
+	CHECK(shown(host.root, "picker-panel-choose"));
+	CHECK_FALSE(shown(host.root, "picker-panel-add"));
+	CHECK(render(*find_by_id<Wt::WWidget>(host.root, "picker-tab-choose")).find("aria-selected=\"true\"") !=
+	      std::string::npos);
+	CHECK(host.dialog->is_open());
+	// Nothing was adopted.
+	CHECK_FALSE(listed(fixture, "loose-photo", "img/loose-photo.png"));
+}
+
+// ── finish_step (the album flow's hook, Task 7) ─────────────────────────
+
+namespace
+{
+	// What the dialog has queued for the browser: a widget never rendered
+	// sends its doJavaScript() with its first render. open() queues no
+	// clean call of its own, so one in here came from mark_clean().
+	std::string queued_js(ui::modal_dialog& dialog)
+	{
+		std::stringstream html;
+		Wt::WStringStream js;
+		dialog.htmlText(html, js);
+		return js.str();
+	}
+
+	// A finish step that records the key and offers one Confirm button.
+	struct step_recorder
+	{
+		std::vector<std::string> keys;
+		admin::picker_review     step;
+
+		std::function<void(const admin::picker_review&, const std::string&)> hook()
+		{
+			return [this](const admin::picker_review& s, const std::string& key)
+			{
+				keys.push_back(key);
+				step = s;
+				auto* const button = s.host->addNew<Wt::WPushButton>("Finish");
+				button->setId("test-finish");
+				button->clicked().connect(s.confirm);
+			};
+		}
+	};
+} // namespace
+
+TEST_CASE("finish_step runs in place of closing, after Use, an upload and an adopt", "[picker][finish-step]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+
+	auto          ctx = fixture.context();
+	bare_picker   host;
+	step_recorder recorder;
+	std::string   chosen;
+	const auto    open = [&](admin::picker_tab tab)
+	{
+		chosen.clear();
+		recorder.keys.clear();
+		admin::open_image_picker(*host.dialog, ctx,
+		                         {.title = "Pick", .initial_tab = tab, .finish_step = recorder.hook()},
+		                         [&chosen](const std::string& key) { chosen = key; });
+	};
+	const auto step_shown = [&]
+	{
+		CHECK(host.dialog->is_open());
+		CHECK(chosen.empty());
+		CHECK(shown(host.root, "picker-review"));
+		CHECK_FALSE(shown(host.root, "picker-panel-choose"));
+		CHECK_FALSE(shown(host.root, "picker-panel-add"));
+		CHECK_FALSE(shown(host.root, "picker-adopt"));
+	};
+
+	SECTION("Use: the step, and no mark_clean — nothing was written")
+	{
+		open(admin::picker_tab::choose);
+		press(host.root, tile_for(host.root, "robot.tim.hero"));
+		click(host.root, "picker-use");
+		CHECK(recorder.keys == std::vector<std::string>{"robot.tim.hero"});
+		step_shown();
+		CHECK(queued_js(*host.dialog).find("ntrDialog.clean(") == std::string::npos);
+
+		// Confirm closes, and chosen() fires then.
+		click(host.root, "test-finish");
+		CHECK_FALSE(host.dialog->is_open());
+		CHECK(chosen == "robot.tim.hero");
+	}
+
+	SECTION("an upload: mark_clean, then the step")
+	{
+		open(admin::picker_tab::add);
+		type_into(host.root, "picker-upload-key", "new.photo");
+		type_into(host.root, "picker-upload-alt", "A new photo");
+		find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
+		CHECK(recorder.keys == std::vector<std::string>{"new.photo"});
+		step_shown();
+		CHECK(queued_js(*host.dialog).find("ntrDialog.clean('picker-dialog')") != std::string::npos);
+	}
+
+	SECTION("an adopt: mark_clean, then the step; Back shows the file adopted")
+	{
+		open(admin::picker_tab::choose);
+		press(host.root, unlisted_tile_for(host.root, "img/loose-photo.png"));
+		type_into(host.root, "picker-adopt-alt", "A loose photo");
+		click(host.root, "picker-adopt-submit");
+		CHECK(recorder.keys == std::vector<std::string>{"loose-photo"});
+		step_shown();
+		CHECK(queued_js(*host.dialog).find("ntrDialog.clean('picker-dialog')") != std::string::npos);
+		CHECK(listed(fixture, "loose-photo", "img/loose-photo.png"));
+
+		// Back: the Choose tab, drawn again — the file is an image now.
+		recorder.step.back();
+		CHECK_FALSE(shown(host.root, "picker-review"));
+		CHECK(shown(host.root, "picker-panel-choose"));
+		CHECK(find_by_id<Wt::WWidget>(host.root, "picker-unlisted") == nullptr);
+		tile_for(host.root, "loose-photo");
+	}
+}
+
+TEST_CASE("with review and finish_step both set, Use reviews first", "[picker][finish-step]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	auto          ctx = fixture.context();
+	bare_picker   host;
+	step_recorder recorder;
+	std::string   chosen;
+	admin::open_image_picker(
+	  *host.dialog, ctx,
+	  {.title  = "Pick",
+	   .review = [](const admin::picker_review& step, const std::string&)
+	   {
+		   auto* const button = step.host->addNew<Wt::WPushButton>("Confirm");
+		   button->setId("test-review-confirm");
+		   button->clicked().connect(step.confirm);
+	   },
+	   .finish_step = recorder.hook()},
+	  [&chosen](const std::string& key) { chosen = key; });
+
+	press(host.root, tile_for(host.root, "sponsor.atlas"));
+	click(host.root, "picker-use");
+	CHECK(recorder.keys.empty());
+	click(host.root, "test-review-confirm");
+	CHECK(recorder.keys == std::vector<std::string>{"sponsor.atlas"});
+	CHECK(host.dialog->is_open());
+	// The review's step is hidden, the finish step shown.
+	CHECK(find_by_id<Wt::WWidget>(host.root, "test-review-confirm")->parent()->isHidden());
+	CHECK_FALSE(find_by_id<Wt::WWidget>(host.root, "test-finish")->parent()->isHidden());
+	click(host.root, "test-finish");
+	CHECK(chosen == "sponsor.atlas");
+}
+
+TEST_CASE("adopting from a missing key's picker resolves the row with no re-point review", "[picker][unlisted]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	plant(fixture, "img/loose-photo.png", valid_png());
+	section_entry section;
+	section.page_id   = fixture.add_page("wants-a-photo", true);
+	section.ordinal   = 1;
+	section.type      = "hero";
+	section.asset_key = "team.photo";
+	fixture.content.add_section(section);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-unresolved") == "1");
+	REQUIRE(render(*find_by_id<Wt::WWidget>(*screen, "dashboard-unlisted")).find("img/loose-photo.png") !=
+	        std::string::npos);
+
+	click(*screen, "dashboard-missing-add-1");
+	click(*screen, "picker-tab-choose");
+	press(*screen, unlisted_tile_for(*screen, "img/loose-photo.png"));
+	// The missing key, selected: this file is what it is waiting for.
+	CHECK(adopt_select(*screen)->currentText().toUTF8().starts_with("team.photo — "));
+	type_into(*screen, "picker-adopt-alt", "The team");
+	click(*screen, "picker-adopt-submit");
+
+	// No summary: adopting under the key is the resolution.
+	CHECK_FALSE(find_by_id<ui::modal_dialog>(*screen, "review-dialog")->is_open());
+	CHECK(listed(fixture, "team.photo", "img/loose-photo.png"));
+	CHECK(text_of(*screen, "count-unresolved") == "0");
+	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". Every place that refers to it "
+	                           "shows it now.") != std::string::npos);
+	// And the file has left the unlisted list.
+	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-unlisted-empty") != nullptr);
 }

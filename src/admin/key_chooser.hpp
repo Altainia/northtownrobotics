@@ -56,4 +56,12 @@ namespace admin
 		form_field               m_select;
 		form_field               m_other;
 	};
+
+	// The two refusals both adopt forms (the dashboard's review and the
+	// picker's) give before adopting, against their own fields: clears the
+	// chooser's and `alt`'s errors, then flags an empty key on the chooser
+	// and empty alt text on `alt`. Returns the sentence the form's status
+	// says, "" when both are given. adopt_unlisted_file applies the same
+	// rules again itself.
+	std::string check_adopt_fields(const key_chooser& chooser, const form_field& alt);
 } // namespace admin

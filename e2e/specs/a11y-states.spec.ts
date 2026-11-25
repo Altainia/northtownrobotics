@@ -680,6 +680,55 @@ const states: PageState[] = [
     ],
   },
   {
+    // The Choose tab's second group, "Files not in the image list yet"
+    // (admin/image_picker.cpp): built only when an unlisted file sniffs as an
+    // image, so a real PNG is planted for this scheme's run and removed again.
+    name: 'a robot editor with the image picker showing its unlisted group',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('picker-group', scheme);
+      await openRobotPicker(page);
+      await expect(
+        page.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('picker-group', scheme) }),
+      ).toBeVisible();
+    },
+    present: [
+      PICKER_DIALOG,
+      '#picker-unlisted[role="group"][aria-labelledby="picker-unlisted-heading"]',
+      '#picker-unlisted-heading',
+      '#picker-unlisted-help',
+      '#picker-unlisted .picker-tile[aria-pressed="false"] img.picker-thumb[alt=""]',
+    ],
+    cleanup: (scheme) => removeReviewFile('picker-group', scheme),
+  },
+  {
+    // Picking an unlisted file: the adopt form in place of the panels. Never
+    // submitted, so nothing is adopted and the planted file is removed again.
+    name: 'a robot editor with the image picker showing the adopt form',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('picker-adopt', scheme);
+      await openRobotPicker(page);
+      await clickSettled(
+        page,
+        page.locator('#picker-unlisted .picker-tile', { hasText: reviewFile('picker-adopt', scheme) }),
+      );
+      await expect(page.locator('#picker-adopt')).toBeVisible();
+    },
+    present: [
+      PICKER_DIALOG,
+      '#picker-adopt-heading',
+      '#picker-adopt img.review-picture[alt=""]',
+      'label[for="picker-adopt-key-select"]',
+      'label[for="picker-adopt-alt"]',
+      '#picker-adopt-alt[aria-describedby="picker-adopt-alt-error"]',
+      'label[for="picker-adopt-credit"]',
+      '#picker-adopt-submit',
+      '#picker-adopt-back',
+    ],
+    cleanup: (scheme) => removeReviewFile('picker-adopt', scheme),
+  },
+  {
     // A missing row's Add image (dashboard_view.cpp): the picker with no
     // tabs at all, opened on Add with the missing key already in its field.
     // global-setup.ts's unpublished alumni photo is that row; it is never

@@ -19,10 +19,11 @@ namespace admin
 	// and the admin-only preview in the media layer asks it too.
 	//
 	// Pure computations over values a caller has already read, so the rules
-	// are testable without a widget — all but repoint_references, the one
-	// function here that writes, and the only one that needs a
-	// render_context (it is defined in media_repoint.cpp, so the targets that
-	// link this file for the URL builder need not link the editors). Keys,
+	// are testable without a widget — all but current_missing_images, which
+	// reads the manifest and the content database a render_context holds,
+	// and repoint_references, the one function here that writes (it is
+	// defined in media_repoint.cpp, so the targets that link this file for
+	// the URL builder need not link the editors). Keys,
 	// labels and alt text are tier 2 the moment a manifest-held kind is
 	// involved (an alumni photo's key can name a person): nothing here logs.
 
@@ -74,6 +75,12 @@ namespace admin
 	// Sorted by key; each row's uses in `refs` order.
 	std::vector<missing_image> find_missing_images(const std::vector<image_reference>& refs,
 	                                               const media::manifest_document&     doc);
+
+	// find_missing_images over a fresh read of the manifest and the content
+	// it refers to: the keys a key_chooser offers. Empty when the manifest
+	// will not parse — "Another key…" still works then, and the adopt
+	// itself says what is wrong.
+	std::vector<missing_image> current_missing_images(const render_context& ctx);
 
 	// Where a missing key is used, in one line: the uses' labels, joined with
 	// "; " ("Page: FRC, section 2; Robot: Tim (2025)"). The dashboard's rows

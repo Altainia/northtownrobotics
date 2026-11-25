@@ -6,10 +6,12 @@
 #include <Wt/WText.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "admin/key_chooser.hpp"
 #include "admin/upload_form.hpp"
 #include "media/asset.hpp"
 #include "widgets/form_field.hpp"
@@ -39,6 +41,15 @@ namespace admin
 	// caller decides what that means. A successful upload on the Add tab
 	// HAS written the image list — that is what an upload is — and then
 	// fires chosen() with the new key exactly as Use would.
+	//
+	// Below the grid, for a session that may edit content, a second group,
+	// "Files not in the image list yet": every file media::find_unlisted_files
+	// finds under img/ and pending/ that sniffs as an image, its thumbnail
+	// from the admin-only preview. Picking one swaps the panels for a short
+	// form — the picture, the key chooser (key_chooser.hpp), alt text and
+	// credit, the questions the dashboard's adopt form asks — whose Add and
+	// use adopts it through adopt_unlisted_file and then chooses it, exactly
+	// as an upload does (or calls on_adopted instead, when set).
 	enum class picker_tab
 	{
 		choose,
@@ -65,7 +76,12 @@ namespace admin
 	struct picker_options
 	{
 		std::string title;       // "Hero image for Unnamed Robot (2025)"
-		std::string prefill_key; // Add tab's key field
+		// The key the caller's field names now: the Add tab's key field and
+		// the adopt form's key, each only when the image list has no image
+		// under it (a listed key would only be refused). Otherwise the Add
+		// tab's field starts empty and the adopt form suggests a key from
+		// the file's name.
+		std::string prefill_key;
 		picker_tab  initial_tab{picker_tab::choose};
 		bool        show_choose_tab{true};
 		// When set, Use <key> opens this step instead of choosing straight
@@ -78,6 +94,14 @@ namespace admin
 		// notes_sentence's "Removed from the SVG: …." The picker closes on a
 		// successful upload, so whoever opened it is who says so.
 		std::function<void(const std::string& removed)> removed{};
+		// When set, a successful adopt calls this instead of chosen(key) (the dashboard's re-point
+		// picker: adopting under the missing key IS the resolution, so no review). Called inside
+		// the close, like chosen().
+		std::function<void(const std::string& key)> on_adopted{};
+		// When set, runs after ANY route produces a key (Use, upload, adopt), in place of closing,
+		// drawn in the picker_review host — for the album flow (Task 7). `review` still runs first
+		// for Use when both are set. After an upload or adopt the dialog is mark_clean()ed first.
+		std::function<void(const picker_review& step, const std::string& key)> finish_step{};
 	};
 
 	// Opens the picker in `dialog`. `chosen(key)` fires on Use <key> or after
@@ -91,7 +115,8 @@ namespace admin
 
 	// Adds a "Choose image…" button to `parent`, after the child of `parent`
 	// that holds `field.control` (pass the container the field was added
-	// to), that opens the picker titled `title` and, on chosen(), only sets
+	// to), that opens the picker titled `title`, prefilled with the field's
+	// current key (picker_options::prefill_key), and, on chosen(), only sets
 	// the field's value — marked changed as a typed edit would be — and
 	// returns focus to it. Nothing is saved: the editor's own Save does that.
 	//
@@ -136,16 +161,46 @@ namespace admin
 			std::string           alt_text;
 		};
 
+		// A file in the unlisted group.
+		struct unlisted_tile
+		{
+			Wt::WContainerWidget* button{nullptr};
+			std::string           relative_path; // "img/<file>" or "pending/<file>"
+		};
+
+		// How a key was produced: Use writes nothing, an upload or an adopt
+		// has written the image list by the time it is known.
+		enum class route
+		{
+			use,
+			upload,
+			adopt
+		};
+
 		void build_tabs(const picker_options& options);
+		void build_tablist(const picker_options& options, const std::string& add_key);
 		void build_choose(Wt::WContainerWidget* panel);
+		void build_unlisted(Wt::WContainerWidget* panel, const media::manifest_document& doc);
 		void build_add(Wt::WContainerWidget* panel, const std::string& prefill_key);
 		void select_tab(picker_tab tab, bool clear_status);
 		void filter();
 		void pick(std::size_t index);
 		void use();
 		void open_review(const std::string& key);
-		void close_review();
-		// Closes, and has chosen(key) fire inside that close.
+		// Back from the review step or the finish step.
+		void close_review(route how);
+		// The tabs and panels give way to `host` (the review host or the
+		// adopt form); restore_tabs() brings them back on `tab`.
+		void hide_tabs();
+		void restore_tabs(picker_tab tab);
+		void open_adopt(std::size_t index);
+		void close_adopt();
+		void submit_adopt();
+		// A key is known: finish_step, when set, or finish().
+		void complete(const std::string& key, route how);
+		void open_finish_step(const std::string& key, route how);
+		// Closes, and has chosen(key) — or on_adopted(key) — fire inside
+		// that close.
 		void finish(const std::string& key);
 
 		ui::modal_dialog& m_dialog;
@@ -160,6 +215,12 @@ namespace admin
 		// The caller's review step (picker_options::review), if any, and
 		// where it is drawn.
 		std::function<void(const picker_review&, const std::string&)> m_review_step;
+		// picker_options::finish_step, and on_adopted.
+		std::function<void(const picker_review&, const std::string&)> m_finish_step;
+		std::function<void(const std::string& key)>                     m_on_adopted;
+		// Where the review and finish steps are drawn: each step in a child
+		// of its own, so a step replaced from inside its own button's click
+		// is hidden there rather than deleted under that click.
 		Wt::WContainerWidget* m_review{nullptr};
 
 		Wt::WContainerWidget* m_tab_list{nullptr};
@@ -174,8 +235,23 @@ namespace admin
 		Wt::WPushButton*      m_use{nullptr};
 		std::vector<tile>     m_tiles;
 		std::optional<std::size_t> m_picked;
+
+		// The unlisted group, and the adopt form drawn in m_adopt.
+		std::string                    m_prefill_key;
+		std::vector<unlisted_tile>     m_unlisted;
+		std::optional<std::size_t>     m_adopting;
+		Wt::WContainerWidget*          m_adopt{nullptr};
+		std::unique_ptr<key_chooser>   m_chooser;
+		form_field                     m_adopt_alt;
+		form_field                     m_adopt_credit;
+		// Whether an upload or adopt has changed the image list since the
+		// Choose tab was built, so a Back from the finish step rebuilds it.
+		bool                           m_list_changed{false};
 		// Set by finish(): what chosen() is given when the close it starts runs.
 		std::optional<std::string> m_finished_key;
+		// Whether that key came from an adopt, which on_adopted, when set,
+		// is told of instead of chosen().
+		bool                       m_finished_adopted{false};
 		// notes_sentence of the upload that finished, "" for a Use.
 		std::string                                     m_finished_removed;
 		std::function<void(const std::string& removed)> m_removed;

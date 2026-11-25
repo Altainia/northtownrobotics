@@ -8,6 +8,9 @@
 #include <utility>
 
 #include "admin/editor_widgets.hpp"
+#include "admin/media_editor.hpp"
+#include "admin/media_worklist.hpp"
+#include "admin/revocation.hpp"
 #include "media/media_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
@@ -54,6 +57,41 @@ namespace admin
 		{
 			return text::to_lower(haystack).find(folded_needle) != std::string::npos;
 		}
+
+		bool key_is_listed(const media::manifest_document& doc, const std::string& key)
+		{
+			return std::ranges::any_of(doc.assets, [&key](const asset_entry& a) { return a.key == key; });
+		}
+
+		// The key a caller's prefill names, when the image list has no image
+		// under it: the one key worth offering for a new image, because a
+		// listed one is refused. "" when it is listed, blank, or the image
+		// list cannot be read.
+		std::string free_key(const render_context& ctx, const std::string& prefill)
+		{
+			const auto trimmed = text::trim_copy(prefill);
+			if(trimmed.empty())
+			{
+				return {};
+			}
+			const auto loaded = ctx.manifest.load();
+			if(loaded.parse_failed || key_is_listed(loaded.document, trimmed))
+			{
+				return {};
+			}
+			return trimmed;
+		}
+
+		Wt::WPushButton* add_step_button(Wt::WContainerWidget* parent, const char* id, const std::string& label,
+		                                 bool primary)
+		{
+			auto* const button = parent->addNew<Wt::WPushButton>();
+			button->setId(id);
+			button->setStyleClass(primary ? "button button-primary" : "button");
+			button->setAttributeValue("type", "button");
+			ui::set_plain_text(button, label);
+			return button;
+		}
 	} // namespace
 
 	image_picker::image_picker(ui::modal_dialog&                           dialog,
@@ -61,6 +99,7 @@ namespace admin
 	                           const picker_options&                       options,
 	                           std::function<void(const std::string& key)> chosen):
 	  m_dialog{dialog}, m_ctx{ctx}, m_chosen{std::move(chosen)}, m_review_step{options.review},
+	  m_finish_step{options.finish_step}, m_on_adopted{options.on_adopted}, m_prefill_key{options.prefill_key},
 	  m_removed{options.removed}
 	{
 		setId("image-picker");
@@ -77,12 +116,20 @@ namespace admin
 		m_dialog.on_next_close(
 		  [this]
 		  {
-			  if(m_finished_key.has_value() && m_chosen)
+			  if(!m_finished_key.has_value())
 			  {
-				  if(!m_finished_removed.empty() && m_removed)
-				  {
-					  m_removed(m_finished_removed);
-				  }
+				  return;
+			  }
+			  if(!m_finished_removed.empty() && m_removed)
+			  {
+				  m_removed(m_finished_removed);
+			  }
+			  if(m_finished_adopted && m_on_adopted)
+			  {
+				  m_on_adopted(*m_finished_key);
+			  }
+			  else if(m_chosen)
+			  {
 				  m_chosen(*m_finished_key);
 			  }
 		  });
@@ -90,14 +137,31 @@ namespace admin
 
 	void image_picker::build_tabs(const picker_options& options)
 	{
+		// The Add tab's key: a listed key would only be refused there.
+		const auto add_key = free_key(m_ctx, options.prefill_key);
 		if(!options.show_choose_tab)
 		{
 			// One way in, so no tabs: a tablist of one tab is a control
 			// that does nothing.
-			build_add(add_panel(this, add_panel_id, nullptr, false), options.prefill_key);
-			return;
+			m_add_panel = add_panel(this, add_panel_id, nullptr, false);
+			build_add(m_add_panel, add_key);
+		}
+		else
+		{
+			build_tablist(options, add_key);
 		}
 
+		if(m_review_step || m_finish_step)
+		{
+			m_review = addNew<Wt::WContainerWidget>();
+			m_review->setId("picker-review");
+			m_review->setStyleClass("picker-review");
+			m_review->hide();
+		}
+	}
+
+	void image_picker::build_tablist(const picker_options& options, const std::string& add_key)
+	{
 		auto* const list = addNew<Wt::WContainerWidget>();
 		m_tab_list       = list;
 		list->setStyleClass("picker-tabs");
@@ -111,16 +175,14 @@ namespace admin
 		m_choose_panel = add_panel(this, choose_panel_id, choose_tab_id, true);
 		m_add_panel    = add_panel(this, add_panel_id, add_tab_id, true);
 		build_choose(m_choose_panel);
-		build_add(m_add_panel, options.prefill_key);
+		build_add(m_add_panel, add_key);
 		select_tab(options.initial_tab, false);
 
-		if(m_review_step)
-		{
-			m_review = addNew<Wt::WContainerWidget>();
-			m_review->setId("picker-review");
-			m_review->setStyleClass("picker-review");
-			m_review->hide();
-		}
+		// The adopt form, in place of the tabs and panels while it is open.
+		m_adopt = addNew<Wt::WContainerWidget>();
+		m_adopt->setId("picker-adopt");
+		m_adopt->setStyleClass("picker-adopt");
+		m_adopt->hide();
 	}
 
 	void image_picker::select_tab(picker_tab tab, bool clear_status)
@@ -147,6 +209,17 @@ namespace admin
 
 	void image_picker::build_choose(Wt::WContainerWidget* const panel)
 	{
+		// Built again after an upload or adopt (close_review), so nothing
+		// may point into the panel's previous contents.
+		m_tiles.clear();
+		m_picked.reset();
+		m_unlisted.clear();
+		m_adopting.reset();
+		m_search  = nullptr;
+		m_matches = nullptr;
+		m_use_row = nullptr;
+		m_use     = nullptr;
+
 		const auto loaded = m_ctx.manifest.load();
 		if(loaded.parse_failed)
 		{
@@ -163,6 +236,7 @@ namespace admin
 			ui::add_paragraph(panel, "The image list is empty, so there is nothing to choose yet. Add one on the "
 			                         "\"Add a new image\" tab.")
 			  ->setId("picker-empty");
+			build_unlisted(panel, loaded.document);
 			return;
 		}
 		// By key, so a coach who knows roughly what it is called can find it
@@ -238,6 +312,76 @@ namespace admin
 		m_use->setAttributeValue("type", "button");
 		m_use->clicked().connect(this, [this] { use(); });
 		m_use_row->hide();
+
+		build_unlisted(panel, loaded.document);
+	}
+
+	void image_picker::build_unlisted(Wt::WContainerWidget* const panel, const media::manifest_document& doc)
+	{
+		// The gate every content edit has. Every route to a picker already
+		// needs administer_site, so this hides nothing from anyone who could
+		// otherwise reach it; the adopt re-checks the actor itself.
+		if(!may_edit_content(m_ctx.session))
+		{
+			return;
+		}
+		std::vector<media::unlisted_file> files;
+		for(auto& file: media::find_unlisted_files(doc, m_ctx.media_dir))
+		{
+			// Only what sniffs as an image: the preview sends nothing else,
+			// and nothing else could be adopted.
+			if(file.is_image)
+			{
+				files.push_back(std::move(file));
+			}
+		}
+		if(files.empty())
+		{
+			return;
+		}
+
+		auto* const group = panel->addNew<Wt::WContainerWidget>();
+		group->setId("picker-unlisted");
+		group->setStyleClass("picker-unlisted");
+		group->setAttributeValue("role", "group");
+		group->setAttributeValue("aria-labelledby", "picker-unlisted-heading");
+		ui::add_heading(group, "h3", "Files not in the image list yet", "picker-unlisted-heading")
+		  ->setId("picker-unlisted-heading");
+		ui::add_paragraph(group,
+		                  "On the server, but not in the image list, so nothing can show them yet. Picking one adds "
+		                  "it to the image list and then chooses it. If what you are editing is then never saved, "
+		                  "the image stays in the image list unused, and the dashboard shows it on its Unused "
+		                  "images list.")
+		  ->setId("picker-unlisted-help");
+
+		auto* const grid = group->addNew<Wt::WContainerWidget>();
+		grid->setHtmlTagName("ul");
+		grid->setStyleClass("picker-grid");
+		grid->setAttributeValue("aria-label", "Files not in the image list yet");
+
+		for(std::size_t i = 0; i < files.size(); ++i)
+		{
+			const auto& file = files[i];
+			auto* const item = grid->addNew<Wt::WContainerWidget>();
+			item->setHtmlTagName("li");
+
+			auto* const button = item->addNew<Wt::WContainerWidget>();
+			button->setHtmlTagName("button");
+			button->setId("picker-unlisted-" + std::to_string(i));
+			button->setStyleClass("picker-tile");
+			button->setAttributeValue("type", "button");
+			button->setAttributeValue("aria-pressed", "false");
+			// Empty alt: the file has no alt text yet, and its name is the
+			// tile's text right beneath, so a screen reader hears it once.
+			auto* const picture =
+			  button->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, unlisted_preview_url(file.relative_path)}, "");
+			picture->setStyleClass("picker-thumb");
+			picture->setAttributeValue("loading", "lazy");
+			ui::add_text(button, file.relative_path, "picker-tile-key");
+
+			button->clicked().connect(this, [this, i] { open_adopt(i); });
+			m_unlisted.push_back(unlisted_tile{button, file.relative_path});
+		}
 	}
 
 	void image_picker::build_add(Wt::WContainerWidget* const panel, const std::string& prefill_key)
@@ -305,36 +449,212 @@ namespace admin
 			open_review(m_tiles[*m_picked].key);
 			return;
 		}
-		finish(m_tiles[*m_picked].key);
+		complete(m_tiles[*m_picked].key, route::use);
+	}
+
+	void image_picker::hide_tabs()
+	{
+		m_status.clear();
+		for(auto* const part: {static_cast<Wt::WWidget*>(m_tab_list), static_cast<Wt::WWidget*>(m_choose_panel),
+		                       static_cast<Wt::WWidget*>(m_add_panel), static_cast<Wt::WWidget*>(m_adopt)})
+		{
+			if(part != nullptr)
+			{
+				part->hide();
+			}
+		}
+	}
+
+	void image_picker::restore_tabs(picker_tab tab)
+	{
+		m_status.clear();
+		if(m_tab_list == nullptr)
+		{
+			m_add_panel->show();
+			return;
+		}
+		m_tab_list->show();
+		select_tab(tab, true);
 	}
 
 	void image_picker::open_review(const std::string& key)
 	{
-		m_status.clear();
-		m_tab_list->hide();
-		m_choose_panel->hide();
-		m_add_panel->hide();
+		hide_tabs();
+		// Cleared here, from the Use button outside it, never from inside a
+		// step: a step's own buttons may be what is running.
 		m_review->clear();
 		m_review->show();
+		auto* const host = m_review->addNew<Wt::WContainerWidget>();
 		// The step's handlers are this widget's: the step lives inside it,
 		// and goes with it when the next open clears the dialog.
-		m_review_step(picker_review{.host    = m_review,
-		                            .back    = [this] { close_review(); },
+		m_review_step(picker_review{.host    = host,
+		                            .back    = [this] { close_review(route::use); },
+		                            .confirm = [this, key] { complete(key, route::use); },
+		                            .report  = [this](const std::string& message) { m_status.report(message); }},
+		              key);
+	}
+
+	void image_picker::open_finish_step(const std::string& key, route how)
+	{
+		hide_tabs();
+		if(how != route::use)
+		{
+			// What was typed has been used: the image is in the list now,
+			// so closing from here loses nothing and need not ask.
+			m_dialog.mark_clean();
+		}
+		// A step of its own, beside any review step this one follows, which
+		// is hidden rather than deleted: its Confirm is what is running.
+		for(auto* const child: m_review->children())
+		{
+			child->hide();
+		}
+		m_review->show();
+		auto* const host = m_review->addNew<Wt::WContainerWidget>();
+		m_finish_step(picker_review{.host    = host,
+		                            .back    = [this, how] { close_review(how); },
 		                            .confirm = [this, key] { finish(key); },
 		                            .report  = [this](const std::string& message) { m_status.report(message); }},
 		              key);
 	}
 
-	void image_picker::close_review()
+	void image_picker::close_review(route how)
 	{
-		m_status.clear();
 		// Hidden, not cleared: this runs inside the step's own Back button's
 		// click, and the step is redrawn from scratch on the next Use.
 		m_review->hide();
-		m_tab_list->show();
-		select_tab(picker_tab::choose, true);
-		// Where the person was: the button that opened the step.
-		m_use->setFocus();
+		if(m_list_changed && m_choose_panel != nullptr)
+		{
+			// An upload or adopt went in since the grid was drawn: the new
+			// image belongs in it, and an adopted file is no longer unlisted.
+			m_choose_panel->clear();
+			build_choose(m_choose_panel);
+			m_list_changed = false;
+		}
+		const auto tab = how == route::upload ? picker_tab::add : picker_tab::choose;
+		restore_tabs(tab);
+		// Where the person was: the button that opened the step, when it is
+		// still there, else the tab they come back to.
+		if(how == route::use && m_use != nullptr && m_picked.has_value())
+		{
+			m_use->setFocus();
+		}
+		else if(m_tab_list != nullptr)
+		{
+			(tab == picker_tab::add ? m_add_tab : m_choose_tab)->setFocus();
+		}
+	}
+
+	void image_picker::open_adopt(std::size_t index)
+	{
+		if(m_adopting.has_value())
+		{
+			m_unlisted[*m_adopting].button->setAttributeValue("aria-pressed", "false");
+		}
+		m_adopting = index;
+		const auto& file = m_unlisted[index];
+		file.button->setAttributeValue("aria-pressed", "true");
+
+		hide_tabs();
+		// Cleared from the tile's click, outside the form.
+		m_chooser.reset();
+		m_adopt->clear();
+		m_adopt->show();
+
+		ui::add_heading(m_adopt, "h3", "Add " + file.relative_path + " to the image list", "picker-adopt-heading")
+		  ->setId("picker-adopt-heading");
+		// Empty alt: the heading above names the file.
+		auto* const picture =
+		  m_adopt->addNew<Wt::WImage>(Wt::WLink{Wt::LinkType::Url, unlisted_preview_url(file.relative_path)}, "");
+		picture->setStyleClass("review-picture");
+
+		auto* const form = m_adopt->addNew<Wt::WContainerWidget>();
+		form->setStyleClass("admin-form");
+		ui::add_paragraph(form, "Its camera details (location, date, camera serial number) are removed and the file "
+		                        "is rewritten without them, exactly as an upload's are. Then it is chosen here.");
+
+		// The field's own key when that key has no image yet — this file
+		// may be what it is waiting for. Otherwise a key from the file's
+		// name, as "Another key…": never a key that is taken.
+		auto prefill = free_key(m_ctx, m_prefill_key);
+		if(prefill.empty())
+		{
+			const auto slash = file.relative_path.rfind('/');
+			const auto name  = file.relative_path.substr(slash == std::string::npos ? 0 : slash + 1);
+			prefill          = text::slugify(std::filesystem::path{name}.stem().string());
+		}
+		m_chooser      = std::make_unique<key_chooser>(form, "picker-adopt", current_missing_images(m_ctx), prefill);
+		m_adopt_alt    = add_form_field(form, "picker-adopt-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), true);
+		m_adopt_credit =
+		  add_form_field(form, "picker-adopt-credit", "Credit", std::make_unique<Wt::WLineEdit>(), false);
+
+		auto* const row    = form->addNew<Wt::WContainerWidget>();
+		row->setStyleClass("review-actions");
+		auto* const submit = add_step_button(row, "picker-adopt-submit", "Add and use", true);
+		auto* const back   = add_step_button(row, "picker-adopt-back", "Back", false);
+		submit->clicked().connect(this, [this] { submit_adopt(); });
+		back->clicked().connect(this, [this] { close_adopt(); });
+		m_chooser->focus_target()->setFocus();
+	}
+
+	void image_picker::close_adopt()
+	{
+		// Hidden, not cleared: this is the form's own Back button's click.
+		m_adopt->hide();
+		restore_tabs(picker_tab::choose);
+		// The tile the form was for, still pressed.
+		if(m_adopting.has_value())
+		{
+			m_unlisted[*m_adopting].button->setFocus();
+		}
+	}
+
+	void image_picker::submit_adopt()
+	{
+		if(!m_adopting.has_value() || m_chooser == nullptr)
+		{
+			return;
+		}
+		if(const auto refusal = check_adopt_fields(*m_chooser, m_adopt_alt); !refusal.empty())
+		{
+			m_status.report(refusal);
+			return;
+		}
+		// The actor as the database has it now, not as the popup found it:
+		// a session demoted or removed since is refused, not half served.
+		if(const auto refusal = content_delete_refusal(m_ctx.users, m_ctx.session, m_ctx.on_signed_out, "added");
+		   !refusal.empty())
+		{
+			m_status.report(refusal);
+			return;
+		}
+		const auto key = m_chooser->key();
+		std::vector<std::string> notes;
+		const auto error =
+		  adopt_unlisted_file(m_ctx, m_unlisted[*m_adopting].relative_path, key,
+		                      trim(m_adopt_alt.control->valueText().toUTF8()),
+		                      trim(m_adopt_credit.control->valueText().toUTF8()), &notes);
+		if(!error.empty())
+		{
+			// A taken key, a file that has gone, a manifest conflict: said
+			// here, and the form stays as it was typed.
+			m_status.report(error);
+			return;
+		}
+		m_list_changed     = true;
+		m_finished_removed = notes_sentence(notes);
+		complete(key, route::adopt);
+	}
+
+	void image_picker::complete(const std::string& key, route how)
+	{
+		m_finished_adopted = how == route::adopt;
+		if(m_finish_step)
+		{
+			open_finish_step(key, how);
+			return;
+		}
+		finish(key);
 	}
 
 	void image_picker::receive_upload(const std::optional<std::string>& bytes)
@@ -348,8 +668,9 @@ namespace admin
 			m_status.report(error);
 			return;
 		}
+		m_list_changed     = true;
 		m_finished_removed = notes_sentence(notes);
-		finish(trim(m_upload.key.control->valueText().toUTF8()));
+		complete(trim(m_upload.key.control->valueText().toUTF8()), route::upload);
 	}
 
 	void image_picker::finish(const std::string& key)
@@ -405,8 +726,9 @@ namespace admin
 			    [&dialog, ctx, control, title, announce]
 			    {
 				    open_image_picker(dialog, ctx,
-				                      {.title   = title,
-				                       .removed = [announce](const std::string& removed)
+				                      {.title       = title,
+				                       .prefill_key = control->valueText().toUTF8(),
+				                       .removed     = [announce](const std::string& removed)
 				                       {
 					                       if(announce)
 					                       {

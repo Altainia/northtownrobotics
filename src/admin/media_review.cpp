@@ -308,15 +308,8 @@ namespace admin
 				                  "is rewritten without them, exactly as an upload's are.");
 				// Every key something refers to that the image list lacks, so
 				// the file can be added under the one a page is waiting for.
-				// An unreadable image list offers none: "Another key…" still
-				// works, and adopt_unlisted_file says what is wrong.
-				std::vector<missing_image> missing;
-				if(const auto loaded = m_ctx.manifest.load(); !loaded.parse_failed)
-				{
-					missing = find_missing_images(collect_image_references(m_ctx.content, loaded.document),
-					                              loaded.document);
-				}
-				m_chooser = std::make_unique<key_chooser>(form, "review-adopt", missing, m_key);
+				m_chooser =
+				  std::make_unique<key_chooser>(form, "review-adopt", current_missing_images(m_ctx), m_key);
 				m_alt_field =
 				  add_form_field(form, "review-adopt-alt", "Alt text", std::make_unique<Wt::WLineEdit>(), true);
 				m_credit_field =
@@ -342,23 +335,11 @@ namespace admin
 				m_key      = m_chooser->key();
 				m_alt_text = trim(m_alt_field.control->valueText().toUTF8());
 				m_credit   = trim(m_credit_field.control->valueText().toUTF8());
-				m_chooser->clear_errors();
-				clear_field_error(m_alt_field);
-				if(m_key.empty() || m_alt_text.empty())
+				// The same two refusals adopt_unlisted_file would give,
+				// given here against their fields before a confirmation.
+				if(const auto refusal = check_adopt_fields(*m_chooser, m_alt_field); !refusal.empty())
 				{
-					// The same two refusals adopt_unlisted_file would give,
-					// given here against their fields before a confirmation.
-					if(m_key.empty())
-					{
-						set_field_error(m_chooser->focus_field(), "Choose a key.");
-					}
-					if(m_alt_text.empty())
-					{
-						set_field_error(m_alt_field, "Give the image alt text.");
-					}
-					m_status.report(m_key.empty() ? "Choose a key, or pick Another key… and type one."
-					                              : "Every image needs alt text — a sentence describing what is in "
-					                                "it, for anyone who cannot see it.");
+					m_status.report(refusal);
 					return;
 				}
 				m_status.clear();

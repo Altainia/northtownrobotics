@@ -125,3 +125,18 @@
 .picker-open-slot {
   margin: calc(-1 * #{v.$space-sm}) 0 v.$space-md;
 }
+
+// "Files not in the image list yet": below the image list's grid and its Use
+// row, set off by a rule, its tiles the same .picker-tile markup.
+.picker-unlisted {
+  margin-top: v.$space-lg;
+  padding-top: v.$space-md;
+  border-top: 1px solid v.role(divider);
+}
+
+.picker-unlisted-heading,
+.picker-adopt-heading {
+  font-size: 1.125rem;
+  margin: 0 0 v.$space-sm;
+  overflow-wrap: anywhere;
+}

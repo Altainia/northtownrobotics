@@ -2022,6 +2022,158 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  // ── Unlisted files in the picker ───────────────────────────────────────
+  //
+  // The Choose tab's second group (admin/image_picker.cpp): a file no entry
+  // names, adopted and chosen in one step. Each test plants its own file and
+  // works on a robot or page it made itself.
+
+  test("adopting an unlisted file from the robot editor's picker fills the hero field, and Save shows it", async ({
+    browser,
+  }) => {
+    const file = 'img/e2e-picker-adopt.png';
+    const key = 'e2e-picker-adopted';
+    const slug = 'e2e-picker-adopt-robot';
+    const alt = 'An e2e robot adopted from the unlisted files';
+    plantUnlisted([file]);
+    const { context: coach, page } = await coachBrowser(browser);
+    let robotPath = '';
+    let adopted = false;
+    try {
+      await gotoSettled(page, '/admin/robots');
+      await clickSettled(page, '#new-robot');
+      await page.waitForURL(/\/admin\/robots\/\d+/);
+      robotPath = new URL(page.url()).pathname;
+      await gotoSettled(page, robotPath);
+      await saveForm(
+        page,
+        [
+          ['#robot-name', 'E2E Picker Adopt'],
+          ['#robot-slug', slug],
+        ],
+        '#save-robot',
+      );
+
+      await clickSettled(page, '#robot-hero-asset-key-choose');
+      const dialog = page.locator('dialog#picker-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#picker-unlisted-heading')).toHaveText('Files not in the image list yet');
+      const tile = dialog.locator('#picker-unlisted .picker-tile', { hasText: file });
+      await clickSettled(page, tile);
+      await expect(page.locator('#picker-adopt')).toBeVisible();
+      await expect(page.locator('#picker-panel-choose')).toBeHidden();
+      // The hero field is empty, so the key comes from the file's name.
+      await expect(page.locator('#picker-adopt-key-other')).toHaveValue('e2e-picker-adopt');
+      await page.locator('#picker-adopt-key-other').fill(key);
+      await page.locator('#picker-adopt-alt').fill(alt);
+      await clickSettled(page, '#picker-adopt-submit');
+      await expect(dialog).toHaveCount(0);
+      adopted = true;
+
+      const hero = page.locator('#robot-hero-asset-key');
+      await expect(hero).toHaveValue(key);
+      await expect(hero).toBeFocused();
+      await saveForm(page, [['#robot-hero-asset-key', key]], '#save-robot');
+
+      await gotoSettled(page, `/robots/${slug}`);
+      const picture = page.locator(`main img[alt="${alt}"]`);
+      await expect(picture).toBeVisible();
+      await expect(picture).toHaveAttribute('src', new RegExp(`${file}$`));
+      expect((await page.request.get('/asset/' + file)).status()).toBe(200);
+    } finally {
+      // Leave nothing behind, through the app: the robot goes, which leaves
+      // the image unused, and then the image goes.
+      try {
+        if (robotPath) {
+          await gotoSettled(page, robotPath);
+          await clickSettled(page, '#delete-robot');
+          await page.waitForURL(/\/admin\/robots(\?|$)/);
+          await waitForDomQuiet(page);
+        }
+        if (adopted) {
+          await gotoSettled(page, '/admin');
+          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
+          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
+          await clickSettled(page, '#review-remove');
+          await clickSettled(page, '#review-confirm');
+          await expect(unused).toHaveCount(0);
+        } else {
+          removePlanted([file]);
+        }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
+  test("adopting from a missing key's picker resolves the row with no re-point review", async ({ browser }) => {
+    const file = 'img/e2e-picker-missing-adopt.png';
+    const key = 'e2e-picker-missing-adopt';
+    const slug = 'e2e-picker-missing-adopt-page';
+    plantUnlisted([file]);
+    const { context: coach, page } = await coachBrowser(browser);
+    let pageMade = false;
+    let adopted = false;
+    try {
+      await createPage(page, { slug, title: 'E2E Picker Missing Adopt', published: false });
+      pageMade = true;
+      await clickSettled(page, '#add-section');
+      const ordinal = page.locator('input[id^="section-"][id$="-ordinal"]');
+      await expect(ordinal).toHaveCount(1);
+      await openPageEditor(page, slug, 'E2E Picker Missing Adopt');
+      await expect(ordinal).toHaveCount(1);
+      const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
+      await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
+
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: key });
+      await expect(row).toHaveCount(1);
+      const unlistedRow = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
+      await expect(unlistedRow).toHaveCount(1);
+
+      await clickSettled(page, row.getByRole('button', { name: `Add image for ${key}` }));
+      const dialog = page.locator('dialog#review-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await clickSettled(page, '#picker-tab-choose');
+      await clickSettled(page, dialog.locator('#picker-unlisted .picker-tile', { hasText: file }));
+      // The missing key is selected: this file is what it is waiting for.
+      const select = page.locator('#picker-adopt-key-select');
+      await expect(select.locator('option:checked')).toContainText(key);
+      await expect(page.locator('#picker-adopt-key-other')).toBeHidden();
+      await page.locator('#picker-adopt-alt').fill('An e2e image adopted for a missing key from the picker');
+      await clickSettled(page, '#picker-adopt-submit');
+      // No re-point summary: adopting under the key is the resolution.
+      await expect(dialog).toHaveCount(0);
+      adopted = true;
+
+      await expect(row).toHaveCount(0);
+      await expect(unlistedRow).toHaveCount(0);
+      await expect(page.locator('.form-success')).toContainText(`Added the file to the image list as "${key}"`);
+      expect((await page.request.get('/asset/' + file)).status()).toBe(200);
+    } finally {
+      try {
+        if (pageMade) {
+          await openPageEditor(page, slug, 'E2E Picker Missing Adopt');
+          await clickSettled(page, '#delete-page');
+          await page.waitForURL(/\/admin\/pages(\?|$)/);
+          await waitForDomQuiet(page);
+        }
+        if (adopted) {
+          await gotoSettled(page, '/admin');
+          const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
+          await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
+          await clickSettled(page, '#review-remove');
+          await clickSettled(page, '#review-confirm');
+          await expect(unused).toHaveCount(0);
+        } else {
+          removePlanted([file]);
+        }
+      } finally {
+        await coach.close();
+      }
+    }
+  });
+
   // Task 1's deferred check: an Escape pressed while a select's list is open
   // is the select's, and neither closes the popup nor shows the discard strip.
   test('Escape inside the key select does not close the popup', async ({ browser }) => {

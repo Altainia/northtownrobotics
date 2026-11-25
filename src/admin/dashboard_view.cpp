@@ -197,7 +197,8 @@ namespace admin
 			// key is listed now, or that nothing refers to any more, leaves;
 			// one still missing has its uses redrawn; an unused row whose
 			// image is used now leaves; and an image nothing uses yet gains
-			// a row. Focus is the caller's: resolve_row the row acted on first.
+			// a row; an unlisted row whose file is listed now leaves. Focus is the
+			// caller's: resolve_row the row acted on first.
 			void sync_after_adoption();
 			void set_count(const worklist_state& state);
 			void add_export_section();
@@ -767,7 +768,23 @@ namespace admin
 				                                   .report = step.report},
 				                     key, chosen, repointed);
 			                   },
-			                   .removed = [removed](const std::string& sentence) { *removed = sentence; }},
+			                   .removed    = [removed](const std::string& sentence) { *removed = sentence; },
+			                   // Adopting an unlisted file under the missing key IS the
+			                   // resolution: no re-point summary, just the adopt.
+			                   .on_adopted = [this, &row, key, removed](const std::string& adopted)
+			                   {
+				                   if(adopted == key)
+				                   {
+					                   resolve_row(m_missing, row);
+				                   }
+				                   sync_after_adoption();
+				                   announce((adopted == key
+				                               ? "Added the file to the image list as \"" + key +
+				                                   "\". Every place that refers to it shows it now."
+				                               : "Added the file to the image list as \"" + adopted +
+				                                   "\". Nothing refers to it yet, so \"" + key + "\" is still missing.") +
+				                            (removed->empty() ? "" : " " + *removed));
+			                   }},
 			                  [this, &row, key, repointed, confirmed, removed](const std::string& uploaded)
 			                  {
 				                  if(*confirmed)
@@ -1087,6 +1104,21 @@ namespace admin
 				}
 			}
 			set_count(m_unused);
+
+			// A file adopted from elsewhere — the picker's unlisted group —
+			// is no longer unlisted.
+			const auto unlisted = media::find_unlisted_files(loaded.document, m_media_dir);
+			for(auto it = m_unlisted.rows.begin(); it != m_unlisted.rows.end();)
+			{
+				const auto& path = it->file.relative_path;
+				const auto  next = std::next(it);
+				const auto is_it = [&path](const media::unlisted_file& f) { return f.relative_path == path; };
+				if(std::ranges::none_of(unlisted, is_it))
+				{
+					remove_row(m_unlisted, it);
+				}
+				it = next;
+			}
 		}
 
 		void dashboard_screen::set_count(const worklist_state& state)

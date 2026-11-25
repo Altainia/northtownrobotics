@@ -11,6 +11,7 @@
 #include "admin/admin_routes.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
+#include "widgets/render_context.hpp"
 
 namespace admin
 {
@@ -166,6 +167,16 @@ namespace admin
 
 		std::ranges::stable_sort(missing, {}, &missing_image::key);
 		return missing;
+	}
+
+	std::vector<missing_image> current_missing_images(const render_context& ctx)
+	{
+		const auto loaded = ctx.manifest.load();
+		if(loaded.parse_failed)
+		{
+			return {};
+		}
+		return find_missing_images(collect_image_references(ctx.content, loaded.document), loaded.document);
 	}
 
 	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,
