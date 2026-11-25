@@ -39,7 +39,10 @@
   border-radius: 4px;
 }
 
+// A column of two boxes: the label, and the hidden ::after below it.
 .admin-nav a {
+  display: inline-flex;
+  flex-direction: column;
   color: v.role(link-surface);
   text-decoration: none;
   padding: v.$space-xs 0;
@@ -53,6 +56,26 @@
 .admin-nav .is-active {
   border-bottom-color: v.role(brand);
   font-weight: 700;
+}
+
+// A bold, invisible, zero-height copy of the label (data-label is set to the
+// link text server-side), so every tab is always as wide as its bold self and
+// bolding one on hover moves nothing beside it. visibility: hidden keeps the
+// copy out of the accessibility tree, so the name is not read twice.
+.admin-nav a::after {
+  content: attr(data-label);
+  font-weight: 700;
+  display: block;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+}
+
+// The Inbox stands apart from the site-maintenance tabs, at the far end of
+// the bar. Spacing only, so no new colour; still the same list, so keyboard
+// order is unchanged.
+.admin-nav .admin-nav-inbox {
+  margin-inline-start: auto;
 }
 
 .admin-body {
@@ -190,6 +213,17 @@
 // overflow-wrap/word-break also break a single "word" with no spaces at
 // all (a long URL, a wall of repeated characters) that is still wider than
 // the line — the case a hostile submitter controls directly.
+// "New" on a row this viewer has not opened: weight as well as the word, never
+// colour alone.
+.inbox-new {
+  font-weight: 700;
+}
+
+.inbox-view-toggle {
+  display: inline-block;
+  margin-bottom: v.$space-md;
+}
+
 .inbox-body {
   padding: v.$space-md;
   background: v.role(surface);

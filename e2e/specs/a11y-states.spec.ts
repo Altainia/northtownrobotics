@@ -12,6 +12,7 @@ import {
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
+import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
@@ -1294,7 +1295,66 @@ const states: PageState[] = [
     },
     present: ['.theme-switch', '[data-theme-choice="light"][aria-current="true"]'],
   },
+  {
+    // The Inbox list with a row this coach has not opened: the "New" tag
+    // (admin/inbox_view.cpp) exists only on a message the viewer has not
+    // read, so the route sweep's scan — of whatever the inbox happened to
+    // hold — may never have seen one.
+    name: 'the inbox with a New row',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const name = inboxFixtureName('New row', scheme);
+      await submitContactMessage(page, {
+        name,
+        email: 'a11y-new-row@example.invalid',
+        body: 'Unopened, so it carries the New tag.',
+      });
+      await gotoSettled(page, '/admin/inbox');
+      await expect(inboxRow(page, name).locator('.inbox-new')).toHaveText('New');
+    },
+    present: ['table.admin-table .inbox-new', '#inbox-view-toggle', '.admin-nav-inbox a'],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('New row', scheme)),
+  },
+  {
+    // /admin/inbox/all, with a handled message on it: the Handled status and
+    // the "Show only unhandled messages" link exist only in this view.
+    name: 'the inbox showing handled messages',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const name = inboxFixtureName('handled', scheme);
+      await submitContactMessage(page, {
+        name,
+        email: 'a11y-handled@example.invalid',
+        body: 'Marked handled, so it shows only in the full list.',
+      });
+      await gotoSettled(page, '/admin/inbox');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, '#inbox-mark-handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Handled');
+      await gotoSettled(page, '/admin/inbox/all');
+      await expect(inboxRow(page, name).locator('td').nth(3)).toHaveText('Handled');
+      await expect(page.locator('#inbox-view-toggle')).toHaveText('Show only unhandled messages');
+    },
+    present: ['table.admin-table', '#inbox-view-toggle'],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('handled', scheme)),
+  },
+  // The EMPTY inbox is not here: "no unhandled messages" is global state that
+  // the other workers change at any moment. It is scanned by the
+  // serial-after-all project (e2e/serial-after-all/), which runs alone after
+  // every other spec.
 ];
+
+// Per scheme, because each state runs once per scheme against one server.
+function inboxFixtureName(what: string, scheme: Scheme): string {
+  return `E2E A11y Inbox ${what} ${scheme}`;
+}
+
+function inboxRow(page: Page, name: string) {
+  return page
+    .locator('table.admin-table tbody tr')
+    .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
+    .first();
+}
 
 async function chooseTheme(page: Page, choice: 'dark' | 'light') {
   await gotoSettled(page, '/');

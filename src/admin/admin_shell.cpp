@@ -5,7 +5,9 @@
 #include <Wt/WText.h>
 
 #include <charconv>
+#include <exception>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -55,6 +57,25 @@ namespace admin
 			}
 			return value;
 		}
+
+		std::string inbox_label(std::size_t unhandled)
+		{
+			// The count in words, so the tab's accessible name says what the
+			// number counts — a bare "Inbox (2)" says nothing on its own.
+			return unhandled == 0 ? std::string{"Inbox"}
+			                      : "Inbox (" + std::to_string(unhandled) + " unhandled)";
+		}
+
+		// The link's text, and the same string as data-label: _admin.scss
+		// and _tasks.scss reserve the bold width of the label with a hidden
+		// ::after copying it, so a tab bolding on hover cannot push its
+		// neighbours along. The two must never disagree, so they are only
+		// ever set together.
+		void set_tab_label(Wt::WAnchor* link, const std::string& label)
+		{
+			ui::set_plain_text(link, label);
+			link->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
+		}
 	} // namespace
 
 	admin_shell::admin_shell(screen active, const std::string& title)
@@ -100,7 +121,17 @@ namespace admin
 			// Format before text, for the reason above. The labels are
 			// compile-time constants today, but the ordering is the habit
 			// that has to hold everywhere or it holds nowhere.
-			ui::set_plain_text(link, std::string{info.label});
+			set_tab_label(link, std::string{info.label});
+
+			if(info.id == screen::inbox)
+			{
+				// Answering people, not maintaining the site: the one tab
+				// set apart at the far end of the bar. Same list, so the
+				// keyboard order and what a screen reader lists are
+				// unchanged — the separation is visual only.
+				li->setStyleClass("admin-nav-inbox");
+				m_inbox_link = link;
+			}
 
 			if(info.id == active)
 			{
@@ -123,7 +154,9 @@ namespace admin
 		m_body->setStyleClass("admin-body");
 	}
 
-	std::unique_ptr<Wt::WWidget> render_admin_screen(const std::string& path, const render_context& ctx)
+	// Every /admin path to its screen. File-local: render_admin_screen below
+	// is the one entry point, and it adds what every screen shares.
+	static std::unique_ptr<Wt::WWidget> dispatch_admin_screen(const std::string& path, const render_context& ctx)
 	{
 		// The editor paths are matched first, because find_screen() matches
 		// exactly: /admin/pages/frc claims no screen of its own, and the list
@@ -161,6 +194,15 @@ namespace admin
 		{
 			const auto id = parse_id(std::string_view{path}.substr(std::string_view{"/admin/events/"}.size()));
 			return id.has_value() ? make_event_editor(*id, ctx) : nullptr;
+		}
+
+		// Before the id parse: "all" is not a number, so it can never be a
+		// submission's id, and matching it exactly keeps /admin/inbox/all/x a
+		// 404. Wt's internal paths carry no query string, which is why the
+		// full list is a path of its own rather than ?all.
+		if(path == "/admin/inbox/all")
+		{
+			return make_inbox_list(ctx, true);
 		}
 
 		if(path.starts_with("/admin/inbox/"))
@@ -236,5 +278,37 @@ namespace admin
 				// looks like a working screen.
 				return nullptr;
 		}
+	}
+
+	void admin_shell::set_inbox_unhandled(std::size_t unhandled)
+	{
+		if(m_inbox_link != nullptr)
+		{
+			set_tab_label(m_inbox_link, inbox_label(unhandled));
+		}
+	}
+
+	std::unique_ptr<Wt::WWidget> render_admin_screen(const std::string& path, const render_context& ctx)
+	{
+		auto screen = dispatch_admin_screen(path, ctx);
+		// Every admin screen is an admin_shell; the cast is the honest way to
+		// say so without making every make_* factory return the concrete type.
+		if(auto* const shell = dynamic_cast<admin_shell*>(screen.get()); shell != nullptr)
+		{
+			// A count that cannot be read leaves the plain "Inbox" rather
+			// than throwing: the dashboard's own read guard exists so that a
+			// broken database still renders /admin, where a coach goes to
+			// find out what is wrong, and a 500 from the tab label would
+			// undo it. The inbox itself, opened, says what it can.
+			try
+			{
+				shell->set_inbox_unhandled(ctx.contact_store.unhandled_count());
+			}
+			catch(const std::exception&)
+			{
+				shell->set_inbox_unhandled(0);
+			}
+		}
+		return screen;
 	}
 } // namespace admin

@@ -112,4 +112,14 @@ struct render_context
 	// confirming an address, and so from ever gaining self-service reset.
 	// Same 5/hour cap; it is the sharing that was wrong, not the number.
 	contact::rate_limiter&  reset_limiter;
+
+	// Asks the header's notification badge to recompute now. The badge
+	// refreshes once per request, in handle_path, BEFORE the screen is
+	// dispatched — so a screen that changes what the badge counts while it
+	// renders (the inbox detail marks its message read) would otherwise
+	// leave the opener's bell counting the message they are reading until
+	// their next navigation. Empty-callable safe: a screen checks it before
+	// calling, and a context with no badge (a test, a signed-out visitor)
+	// passes a no-op.
+	std::function<void()>   refresh_notifications;
 };

@@ -231,3 +231,42 @@ TEST_CASE("a sweep does not forget an address that is still inside its window")
 	}
 	CHECK_FALSE(limiter.allow("198.51.100.2", t0 + hour + 10));
 }
+
+// ── NORTHTOWN_CONTACT_MAX_PER_HOUR ───────────────────────────────────────────
+//
+// Exists so the e2e suite (one IP, one shared server) can file more than five
+// messages an hour. Unset is production: exactly the old cap, and silent.
+
+TEST_CASE("an unset contact rate limit is the default 5, with nothing logged", "[contact_limit]")
+{
+	const auto resolved = contact::resolve_max_per_hour(nullptr);
+	CHECK(resolved.max_per_hour == 5);
+	CHECK(resolved.max_per_hour == contact::limits{}.max_per_ip_per_hour);
+	CHECK_FALSE(resolved.message.has_value());
+}
+
+TEST_CASE("a positive contact rate limit overrides the default, and says so", "[contact_limit]")
+{
+	const auto resolved = contact::resolve_max_per_hour("1000");
+	CHECK(resolved.max_per_hour == 1000);
+	REQUIRE(resolved.message.has_value());
+	CHECK(*resolved.message == "contact rate limit overridden to 1000 per hour");
+
+	// The default spelled out is not an override.
+	const auto same = contact::resolve_max_per_hour("5");
+	CHECK(same.max_per_hour == 5);
+	CHECK_FALSE(same.message.has_value());
+}
+
+TEST_CASE("an invalid contact rate limit falls back to 5 and warns, never unlimited", "[contact_limit]")
+{
+	for(const char* bad: {"", " ", "abc", "0", "-3", "12x", "1.5", " 7", "99999999999999999999"})
+	{
+		INFO("value: '" << bad << "'");
+		const auto resolved = contact::resolve_max_per_hour(bad);
+		CHECK(resolved.max_per_hour == 5);
+		REQUIRE(resolved.message.has_value());
+		CHECK(resolved.message->starts_with("warning:"));
+		CHECK(resolved.message->find("NORTHTOWN_CONTACT_MAX_PER_HOUR") != std::string::npos);
+	}
+}

@@ -66,7 +66,9 @@ test.describe('contact form', () => {
 
   test('a valid submission is confirmed through a live region', async ({ page }) => {
     await page.fill('#contact-name', 'A. Parent');
-    await page.fill('#contact-email', 'parent@example.com');
+    // At the e2e sender domain (contact-fixtures.ts), which is how the
+    // serial-after-all project's cleanup recognises this message as the suite's.
+    await page.fill('#contact-email', 'parent@example.invalid');
     await page.fill('#contact-body', 'How does my student join?');
 
     await page.waitForTimeout(3500);

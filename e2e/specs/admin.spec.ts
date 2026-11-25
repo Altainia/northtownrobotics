@@ -24,6 +24,8 @@ import {
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
+import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
+import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { MISSING_ALUMNI_PHOTO, UNLISTED_NOT_IMAGE, UNLISTED_PHOTO } from '../global-setup';
 
 // NOTE ON STRUCTURE. This file is four independent groups, and only the first
@@ -199,72 +201,6 @@ async function adminLinkTargets(page: Page): Promise<string[]> {
       .map((a) => a.pathname)
       .filter((pathname) => pathname === '/admin' || pathname.startsWith('/admin/')),
   );
-}
-
-// Submits the public contact form and waits for the confirmation, so a test
-// that needs a submission in the inbox does not repeat contact.spec.ts's own
-// six-line round trip at every call site. Waits past the honeypot timer
-// itself — contact::validate's too_fast check fires on ANY submission this
-// close to load, coach or stranger, scripted or not.
-//
-// Deliberately a plain page.goto(), NOT gotoSettled — measured, not guessed.
-// gotoSettled's networkidle wait left the email field specifically empty at
-// submit time (contact::validate's missing_required flagging JUST
-// contact-email, every time, reproduced in total isolation with no other
-// test running and no CPU contention). Bisected by removing gotoSettled's
-// three waits one at a time: waiting for Wt's fallback form to disappear
-// was harmless on its own; adding the networkidle wait on top of it broke
-// this specific field deterministically. Plain page.goto is exactly
-// contact.spec.ts's own already-reliable pattern for this page, so this
-// helper follows that instead of the CMS-navigation helper, which was
-// written for /admin's Ajax-heavy screens and does not fit this one.
-//
-// Still wrapped in a retry — for the DIFFERENT, genuinely-documented hazard
-// at contact.spec.ts:67, where a valid submission can fail to confirm under
-// CPU load. Following claim-flow.ts's own hard-won lesson, each attempt
-// reloads /contact from scratch rather than retyping into whatever the
-// previous attempt left on screen.
-//
-// THIS CAN DOUBLE-FILE, and that is tolerated rather than prevented. A
-// rejected submission never reaches store.record() (see
-// contact_form_section.cpp), so a retry after a genuine REJECTION cannot
-// double-apply anything — but that is not the case this retry exists for.
-// store.record() and the rate limiter's allow() both run synchronously in
-// the same server-side click handler, BEFORE the confirmation text is set —
-// so when the contact.spec.ts:67 flake fires, the submission has already
-// been filed and has already spent a rate-limit slot by the time the
-// client-side assertion below times out. The retry then submits again: a
-// second row, for one logical submission. Every caller of this helper
-// tolerates that (see the .first() on the row lookups in the tests below)
-// rather than this helper reading the inbox back to check for an
-// already-filed duplicate before retrying — the suite is not the place to
-// build that conflict detection, and a duplicate row is harmless to what
-// these tests actually assert.
-//
-// The shared budget this spends against: contact::rate_limiter
-// (northtown_app.cpp's shared_limiter()) allows 5 validated attempts per IP
-// per HOUR, for the whole suite, not per file or per test — and only
-// validated attempts count, so a genuine rejection (too_fast, missing
-// fields, an implausible email) costs nothing. A common full-suite run
-// already spends 4 of the 5 (contact.spec.ts and routes.spec.ts each spend
-// one of their own; "the inbox renders a submission..." and "the inbox
-// escapes a hostile submission..." below spend the other two, with the
-// no-JS test and the accessibility group's beforeAll reusing an existing
-// row rather than filing their own — see those call sites). One double-file
-// spends the spare slot; a second, anywhere, pushes some other valid
-// submission into rate_limited, which surfaces as a test failure that looks
-// like a site bug. Adding another valid-submission spec anywhere in the
-// suite should account for this budget before assuming it has headroom.
-async function submitContactMessage(page: Page, fields: { name: string; email: string; body: string }) {
-  await expect(async () => {
-    await page.goto('/contact');
-    await page.fill('#contact-name', fields.name);
-    await page.fill('#contact-email', fields.email);
-    await page.fill('#contact-body', fields.body);
-    await page.waitForTimeout(3500);
-    await page.locator('.button-primary').click();
-    await expect(page.locator('.form-success')).toContainText('received', { timeout: 8_000 });
-  }).toPass({ timeout: 75_000, intervals: [1_000, 2_000, 4_000, 8_000] });
 }
 
 // A 1x1 transparent PNG carrying nothing but IHDR, IDAT and IEND — the same
@@ -1106,6 +1042,24 @@ test.describe('the editing cycle', () => {
     await coach.close();
   });
 
+  test('hovering any admin tab leaves every other tab\'s bounding box unchanged', async ({ browser }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin/pages');
+      await expectTabsKeepTheirBoxesOnHover(page, '.admin-nav');
+      // The Inbox tab stands apart, at the far end of the bar.
+      const inbox = await page.locator('.admin-nav-inbox').boundingBox();
+      const history = await page.locator('.admin-nav li', { hasText: 'History' }).boundingBox();
+      const media = await page.locator('.admin-nav li', { hasText: 'Media' }).boundingBox();
+      expect(inbox && history && media).toBeTruthy();
+      const ordinaryGap = media!.x - (history!.x + history!.width);
+      const inboxGap = inbox!.x - (media!.x + media!.width);
+      expect(inboxGap).toBeGreaterThan(ordinaryGap * 2);
+    } finally {
+      await coach.close();
+    }
+  });
+
   // ── Inbox, media and people (Part B) ─────────────────────────────────────
 
   test('the inbox renders a submission and marks it handled, confirmed from a fresh load', async ({
@@ -1123,42 +1077,104 @@ test.describe('the editing cycle', () => {
     await visitorContext.close();
 
     const { context: coach, page } = await coachBrowser(browser);
-    await gotoSettled(page, '/admin/inbox');
-    // .first(): submitContactMessage can file this message twice — see its
-    // own comment for why the retry it wraps is not exclusive with a
-    // submission that already succeeded — so a locator on this exact name
-    // has to tolerate a duplicate row rather than throw a strict-mode
-    // violation on one.
-    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
-    await expect(page.locator('#inbox-status')).toHaveText('Needs a reply');
+    try {
+      await gotoSettled(page, '/admin/inbox');
+      // .first(): submitContactMessage can file this message twice — see its
+      // own comment — so a locator on this exact name has to tolerate a
+      // duplicate row rather than throw a strict-mode violation on one.
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
+      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
 
-    await clickSettled(page, '#inbox-mark-handled');
-    // The button's own label flipping is the rebuild landing, not the proof
-    // this test exists to make — see the fresh reload below for that.
-    await expect(page.locator('#inbox-mark-handled')).toHaveText('Mark as needing a reply');
+      await clickSettled(page, '#inbox-mark-handled');
+      // The button's own label flipping is the rebuild landing, not the proof
+      // this test exists to make — see the fresh reload below for that.
+      await expect(page.locator('#inbox-mark-handled')).toHaveText('Mark as unhandled');
 
-    // Read back from a FRESH load, never the screen this click just
-    // rebuilt — the identical discipline saveForm's own comment explains
-    // for the page editor: a rebuilt form still on screen is not proof the
-    // server actually stored anything, only that the client thinks it did.
-    await gotoSettled(page, '/admin/inbox');
-    // .first(): same duplicate-tolerance reason as above. If this message
-    // WAS filed twice, only the row this test itself just opened and marked
-    // handled is guaranteed to say so — a second, unopened duplicate would
-    // still say "Needs a reply" and .filter() alone does not pick between
-    // them, so this asserts on whichever one comes first rather than
-    // requiring there to be exactly one.
-    const row = page
-      .locator('tr')
-      .filter({
-        has: page.getByRole('link', { name: `Read the message from ${name}` }),
-      })
+      // Read back from a FRESH load, never the screen this click just
+      // rebuilt — the identical discipline saveForm's own comment explains
+      // for the page editor: a rebuilt form still on screen is not proof the
+      // server actually stored anything, only that the client thinks it did.
+      // /admin/inbox/all: the default view lists unhandled messages only, so a
+      // handled one is read back from the full list.
+      await gotoSettled(page, '/admin/inbox/all');
+      // .first(): if this message WAS filed twice, only the row this test
+      // opened and marked handled is guaranteed to say so.
+      const row = page
+        .locator('tr')
+        .filter({
+          has: page.getByRole('link', { name: `Read the message from ${name}` }),
+        })
+        .first();
+      // Received, From, Subject, Status, Action — see inbox_view.cpp's
+      // add_table call for the column order this indexes into.
+      await expect(row.locator('td').nth(3)).toHaveText('Handled');
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
+  });
+
+  test('the Inbox tab counts unhandled messages, and the handled view round-trips', async ({ browser }) => {
+    const name = 'E2E Inbox Round Trip';
+
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await submitContactMessage(visitor, {
+      name,
+      email: 'inbox-round-trip@example.invalid',
+      body: 'For the tab count and the all/unhandled round trip.',
+    });
+    await visitorContext.close();
+
+    const { context: coach, page } = await coachBrowser(browser);
+    const tab = page.locator('.admin-nav-inbox a');
+    const rowFor = page
+      .locator('table.admin-table tbody tr')
+      .filter({ has: page.getByRole('link', { name: `Read the message from ${name}`, exact: true }) })
       .first();
-    // Received, From, Subject, Status, Action — see inbox_view.cpp's
-    // add_table call for the column order this indexes into.
-    await expect(row.locator('td').nth(3)).toHaveText('Handled');
+    try {
+      await gotoSettled(page, '/admin/inbox');
+      // The label and the rows come from the same request, so they agree even
+      // while other workers file and delete messages of their own; an absolute
+      // number would not.
+      const rows = await page.locator('table.admin-table tbody tr').count();
+      expect(rows).toBeGreaterThan(0);
+      await expect(tab).toHaveText(`Inbox (${rows} unhandled)`);
+      await expect(tab).toHaveAttribute('data-label', `Inbox (${rows} unhandled)`);
+      // On every admin screen, not only the inbox's own.
+      await gotoSettled(page, '/admin/pages');
+      await expect(tab).toHaveText(/^Inbox \(\d+ unhandled\)$/);
 
-    await coach.close();
+      // Unopened by this coach, so it is New.
+      await gotoSettled(page, '/admin/inbox');
+      await expect(rowFor.locator('.inbox-new')).toHaveText('New');
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
+      // Opened, so it is no longer New for this coach — still listed.
+      await gotoSettled(page, '/admin/inbox');
+      await expect(rowFor).toBeVisible();
+      await expect(rowFor.locator('.inbox-new')).toHaveCount(0);
+
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
+      await clickSettled(page, '#inbox-mark-handled');
+      await expect(page.locator('#inbox-status')).toHaveText('Handled');
+
+      // Handled: gone from the default view...
+      await gotoSettled(page, '/admin/inbox');
+      await expect(page.getByRole('link', { name: `Read the message from ${name}`, exact: true })).toHaveCount(0);
+      // ...and back through "Show handled messages too".
+      await clickSettled(page, page.getByRole('link', { name: 'Show handled messages too' }));
+      await expect(page).toHaveURL(/\/admin\/inbox\/all$/);
+      await expect(rowFor.locator('td').nth(3)).toHaveText('Handled');
+      // Still the Inbox tab, marked current.
+      await expect(tab).toHaveAttribute('aria-current', 'page');
+      await clickSettled(page, page.getByRole('link', { name: 'Show only unhandled messages' }));
+      await expect(page).toHaveURL(/\/admin\/inbox$/);
+      await expect(page.getByRole('link', { name: 'Show handled messages too' })).toBeVisible();
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
   });
 
   test('the inbox escapes a hostile submission rather than executing it', async ({ browser }) => {
@@ -1171,22 +1187,24 @@ test.describe('the editing cycle', () => {
     await visitorContext.close();
 
     const { context: coach, page } = await coachBrowser(browser);
-    await gotoSettled(page, '/admin/inbox');
-    // .first(): see submitContactMessage's own comment — a slow-to-confirm
-    // submission can be filed twice, and this row lookup has to tolerate
-    // that rather than throw a strict-mode violation on two matching links.
-    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
+    try {
+      await gotoSettled(page, '/admin/inbox');
+      // .first(): see submitContactMessage's own comment — a slow-to-confirm
+      // submission can be filed twice.
+      await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}` }).first());
 
-    // Rendered as literal text, never executed: inbox_view.cpp routes every
-    // field of a submission through set_plain_text, which is
-    // Wt::TextFormat::Plain — this is the assertion that fails if that ever
-    // regresses to XHTML. Visible verbatim AND inert, both asserted, because
-    // either alone would pass on the wrong fix (escaped-but-hidden, or
-    // visible-but-somehow-still-executed).
-    await expect(page.locator('#inbox-body')).toHaveText(hostileBody);
-    expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
-
-    await coach.close();
+      // Rendered as literal text, never executed: inbox_view.cpp routes every
+      // field of a submission through set_plain_text, which is
+      // Wt::TextFormat::Plain — this is the assertion that fails if that ever
+      // regresses to XHTML. Visible verbatim AND inert, both asserted, because
+      // either alone would pass on the wrong fix (escaped-but-hidden, or
+      // visible-but-somehow-still-executed).
+      await expect(page.locator('#inbox-body')).toHaveText(hostileBody);
+      expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined();
+    } finally {
+      await deleteContactMessages(page, name);
+      await coach.close();
+    }
   });
 
   // The dashboard's image problems are three real lists (one <li> per row,
@@ -2536,15 +2554,15 @@ test.describe('the editing cycle', () => {
   test('without JavaScript Choose image… and Add image are sentences', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
     try {
-      await gotoSettled(page, '/admin/media/people');
-      await expect(page.locator('#alumni-asset-0-choose')).toHaveCount(0);
-      await expect(page.locator('.picker-open-slot .script-needed').first()).toContainText(
-        'Choosing an image needs JavaScript',
-      );
-      await gotoSettled(page, '/admin');
-      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
-      await expect(row.getByRole('button')).toHaveCount(0);
-      await expect(row.locator('.script-needed')).toContainText('needs JavaScript');
+        await gotoSettled(page, '/admin/media/people');
+        await expect(page.locator('#alumni-asset-0-choose')).toHaveCount(0);
+        await expect(page.locator('.picker-open-slot .script-needed').first()).toContainText(
+          'Choosing an image needs JavaScript',
+        );
+        await gotoSettled(page, '/admin');
+        const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
+        await expect(row.getByRole('button')).toHaveCount(0);
+        await expect(row.locator('.script-needed')).toContainText('needs JavaScript');
     } finally {
       await context.close();
     }
@@ -2688,40 +2706,26 @@ test.describe('the editing cycle', () => {
   test("the core editing flow works with JavaScript disabled, and the media screen's no-JS upload notice is visible", async ({
     browser,
   }) => {
+    // Its own message, filed by a scripted visitor and deleted in the
+    // finally by a scripted coach: the no-JS session is the thing under test,
+    // not the fixture's plumbing.
+    const name = 'E2E NoJS Inbox';
+    const visitorContext = await browser.newContext();
+    await submitContactMessage(await visitorContext.newPage(), {
+      name,
+      email: 'nojs-inbox@example.invalid',
+      body: 'Marked handled without JavaScript.',
+    });
+    await visitorContext.close();
+
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
-
-    // Reuses whatever row the "handled"/"hostile" tests above already left
-    // in the inbox rather than always filing its own — see the
-    // accessibility group's beforeAll for why: contact::rate_limiter is one
-    // shared, process-wide 5-per-hour bucket for the WHOLE suite, and this
-    // file alone already spends most of it (contact.spec.ts and
-    // routes.spec.ts each spend one more of their own). Falling back to a
-    // fresh submission only when the inbox is genuinely empty — this test
-    // run standalone via --grep, say — keeps it working in isolation without
-    // spending a budget slot redundantly on every full run.
+    try {
     await gotoSettled(page, '/admin/inbox');
-    let openLink = page.getByRole('link', { name: /^Read the message from / }).first();
-    if ((await openLink.count()) === 0) {
-      await submitContactMessage(page, {
-        name: 'E2E NoJS Inbox',
-        email: 'nojs-inbox@example.invalid',
-        body: 'Filed without JavaScript, same as the contact.spec.ts pattern this follows.',
-      });
-      await gotoSettled(page, '/admin/inbox');
-      openLink = page.getByRole('link', { name: /^Read the message from / }).first();
-    }
-    await clickSettled(page, openLink);
+    await clickSettled(page, page.getByRole('link', { name: `Read the message from ${name}`, exact: true }).first());
 
-    // Whichever message this is and whatever an earlier test already left
-    // its status as, the no-JS control still has to flip it — so the
-    // assertion is a state TRANSITION rather than an assumed starting
-    // point. inbox_view.cpp gives #inbox-mark-handled the same id either
-    // way; only its label and the resulting status word depend on which
-    // state the row was already in.
-    const before = ((await page.locator('#inbox-status').textContent()) ?? '').trim();
-    const after = before === 'Handled' ? 'Needs a reply' : 'Handled';
+    await expect(page.locator('#inbox-status')).toHaveText('Unhandled');
     await clickSettled(page, '#inbox-mark-handled');
-    await expect(page.locator('#inbox-status')).toHaveText(after);
+    await expect(page.locator('#inbox-status')).toHaveText('Handled');
 
     // The people editor: a plain form post, same as every other admin
     // control's no-JS path. Fixture Coach's row (index 0, see the takedown
@@ -2738,8 +2742,15 @@ test.describe('the editing cycle', () => {
     // the axe sweep from the start: the finding this task exists to close.
     await gotoSettled(page, '/admin/media');
     await expect(page.locator('#upload-nojs')).toBeVisible();
-
-    await context.close();
+    } finally {
+      await context.close();
+      const cleaner = await coachBrowser(browser);
+      try {
+        await deleteContactMessages(cleaner.page, name);
+      } finally {
+        await cleaner.context.close();
+      }
+    }
   });
 
   // Review Focus 3, both directions. The upload control needs scripting; a
@@ -2834,6 +2845,17 @@ test.describe('the editing cycle', () => {
 test.describe('accessibility across the admin surface', () => {
   test.describe.configure({ mode: 'default', retries: 0 });
 
+  const A11Y_INBOX_FIXTURE = 'E2E A11y Inbox Fixture';
+
+  test.afterAll(async ({ browser }) => {
+    const { context, page } = await coachBrowser(browser);
+    try {
+      await deleteContactMessages(page, A11Y_INBOX_FIXTURE);
+    } finally {
+      await context.close();
+    }
+  });
+
   // Setup, not an assertion — so this one may retry internally, through the
   // same saveForm the editing tests use. The scans below do not.
   test.beforeAll(async ({ browser }) => {
@@ -2854,35 +2876,16 @@ test.describe('accessibility across the admin surface', () => {
     // content/events.json ships EMPTY, so nothing else would put a row on
     // /admin/events.
     await createEvent(page, 'E2E A11y Fixture Event');
-    // /admin/inbox needs at least one row. contact::rate_limiter (5 per IP
-    // per hour, northtown_app.cpp's shared_limiter()) is ONE process-wide
-    // bucket for the WHOLE suite, not per file or per test: contact.spec.ts
-    // and routes.spec.ts each spend a slot of their own on a valid
-    // submission, and "the editing cycle" group below files three more (the
-    // handled/hostile/no-JS inbox tests) — six real submissions against a
-    // budget of five, which is a deterministic rejection on whichever one
-    // runs last, not a flake, and no amount of retrying fixes a budget that
-    // will not reset inside one test run. Measured, not guessed: this is
-    // exactly what a three-run full-suite pass surfaced before this check
-    // was added.
-    //
-    // So this checks first and only submits its own message if the screen
-    // is still empty. That keeps the group's independence for the case it
-    // actually protects — this describe block run on its own (e.g. via
-    // --grep), where nothing upstream has populated the inbox — without
-    // spending a budget slot redundantly on every full run, where "the
-    // editing cycle" group's tests already run first in this file's
-    // single-worker execution order and have already put rows here by the
-    // time this hook runs.
-    await gotoSettled(page, '/admin/inbox');
-    const inboxPopulated = (await page.locator('table.admin-table tbody tr').count()) > 0;
-    if (!inboxPopulated) {
-      await submitContactMessage(page, {
-        name: 'E2E A11y Inbox Fixture',
-        email: 'a11y-inbox@example.invalid',
-        body: 'A fixture message so /admin/inbox is scanned populated, not empty.',
-      });
-    }
+    // /admin/inbox needs at least one row, so this group files its own and
+    // the afterAll below deletes it. It used to reuse whatever rows the
+    // editing cycle left, because the contact form's 5-per-hour cap was one
+    // bucket for the whole suite; playwright.config.ts now lifts that cap for
+    // the suite's server, and every test's message is deleted after it.
+    await submitContactMessage(page, {
+      name: A11Y_INBOX_FIXTURE,
+      email: 'a11y-inbox@example.invalid',
+      body: 'A fixture message so /admin/inbox is scanned populated, not empty.',
+    });
 
     // /admin/media/tasks, populated by this hook and by nothing else.
     //

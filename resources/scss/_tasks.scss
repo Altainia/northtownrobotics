@@ -37,6 +37,8 @@
 }
 
 .tasks-nav a {
+  display: inline-flex;
+  flex-direction: column;
   color: v.role(link-surface);
   text-decoration: none;
   padding: v.$space-xs 0;
@@ -50,6 +52,17 @@
 .tasks-nav a.is-active {
   border-bottom-color: v.role(brand);
   font-weight: 700;
+}
+
+// The same reserved bold width as _admin.scss's .admin-nav a::after, for the
+// same reason: a tab bolding on hover must not push its neighbours along.
+.tasks-nav a::after {
+  content: attr(data-label);
+  font-weight: 700;
+  display: block;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
 }
 
 .tasks-body {

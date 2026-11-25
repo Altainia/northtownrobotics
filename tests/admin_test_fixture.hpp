@@ -230,7 +230,14 @@ namespace
 			                      .mail = mail_service,
 			                      .site_url = "https://northtownrobotics.com",
 			                      .email_limiter = email_limiter,
-			                      .reset_limiter = reset_limiter};
+			                      .reset_limiter = reset_limiter,
+			                      .refresh_notifications = [this] {
+				                      ++notification_refreshes;
+				                      if(on_notification_refresh)
+				                      {
+					                      on_notification_refresh();
+				                      }
+			                      }};
 		}
 
 		// An image file on disk, so validate_manifest accepts an asset naming
@@ -317,6 +324,12 @@ namespace
 		// account and a demoted one must not share.
 		bool signed_out{false};
 		int  keeper_serial{0};
+		// Counted by the refresh_notifications callback context() hands
+		// out, and an optional hook run inside it, so a test can check not
+		// only that a screen asked for a badge refresh but what was already
+		// true at the moment it asked.
+		int                   notification_refreshes{0};
+		std::function<void()> on_notification_refresh;
 
 	private:
 		// Distinguishes two fixtures built in one process. Without it, a test

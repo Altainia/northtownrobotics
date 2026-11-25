@@ -6,6 +6,8 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <atomic>
+
 #include "admin/admin_shell.hpp"
 #include "admin/revocation.hpp"
 #include "auth/capability.hpp"
@@ -25,9 +27,16 @@ namespace
 {
 	// Shared across sessions: a per-session limiter would reset every time an
 	// attacker opened a new connection.
+	// Set once by main.cpp, before the server runs (set_contact_max_per_hour).
+	std::atomic<int>& contact_max_per_hour()
+	{
+		static std::atomic<int> value{contact::limits{}.max_per_ip_per_hour};
+		return value;
+	}
+
 	contact::rate_limiter& shared_limiter()
 	{
-		static contact::rate_limiter limiter{contact::limits{}.max_per_ip_per_hour};
+		static contact::rate_limiter limiter{contact_max_per_hour().load()};
 		return limiter;
 	}
 
@@ -389,6 +398,11 @@ void northtown_app::populate_member_area()
 	m_shell->show_member_area(area->count() > 0);
 }
 
+void northtown_app::set_contact_max_per_hour(int max_per_hour)
+{
+	contact_max_per_hour().store(max_per_hour);
+}
+
 render_context northtown_app::make_render_context()
 {
 	return render_context{
@@ -430,7 +444,22 @@ render_context northtown_app::make_render_context()
 	                      .mail = m_mail,
 	                      .site_url = m_site_url,
 	                      .email_limiter = shared_email_limiter(),
-	                      .reset_limiter = shared_reset_limiter()};
+	                      .reset_limiter = shared_reset_limiter(),
+	                      // The badge's own per-request refresh ran in handle_path
+	                      // before this screen was dispatched; a screen that has
+	                      // since changed what the badge counts (the inbox detail,
+	                      // marking its message read) asks for one more. A member
+	                      // with no badge has nothing to refresh. The same verdict
+	                      // handle_path hands set_authorized, re-asked here: a bare
+	                      // refresh() would repopulate a badge that verdict blanked.
+	                      .refresh_notifications = [this] {
+		                      if(m_notification_badge &&
+		                         tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
+		                         m_session.user_id == m_notification_badge_owner_id)
+		                      {
+			                      m_notification_badge->refresh();
+		                      }
+	                      }};
 }
 
 void northtown_app::show_not_found()

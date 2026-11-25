@@ -1288,3 +1288,245 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	CHECK(std::filesystem::exists(fixture.media_root / "img" / "unused.png"));
 	CHECK(fixture.manifest.load().on_disk_text == before);
 }
+
+// ── The Inbox tab (sub-project 11, §2) ───────────────────────────────────────
+
+namespace
+{
+	long long add_inbox_message(contact_db& store, const std::string& name, bool handled)
+	{
+		contact_submission_entry entry;
+		entry.name        = name;
+		entry.email       = "sender@example.com";
+		entry.subject     = "Subject for " + name;
+		entry.body        = "Body for " + name;
+		entry.received_at = Wt::WDateTime{Wt::WDate{2026, 5, 1}, Wt::WTime{12, 0}};
+		entry.source_ip   = "203.0.113.7";
+		const auto id     = store.record(entry);
+		if(handled)
+		{
+			REQUIRE(store.set_handled(id, true));
+		}
+		return id;
+	}
+
+	// The <tr> holding `needle`, or empty. Scopes an assertion to one row,
+	// so a "New" tag on a neighbouring row cannot satisfy it.
+	std::string row_containing(const std::string& html, const std::string& needle)
+	{
+		const auto at = html.find(needle);
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto start = html.rfind("<tr", at);
+		const auto end   = html.find("</tr>", at);
+		if(start == std::string::npos || end == std::string::npos)
+		{
+			return {};
+		}
+		return html.substr(start, end - start);
+	}
+
+	std::size_t occurrences(const std::string& haystack, const std::string& needle)
+	{
+		std::size_t count = 0;
+		for(auto at = haystack.find(needle); at != std::string::npos; at = haystack.find(needle, at + needle.size()))
+		{
+			++count;
+		}
+		return count;
+	}
+} // namespace
+
+TEST_CASE("the Inbox tab label counts unhandled messages", "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-tab-label"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto first  = add_inbox_message(fixture.contact_store, "First", false);
+	const auto second = add_inbox_message(fixture.contact_store, "Second", false);
+	add_inbox_message(fixture.contact_store, "Already done", true);
+
+	{
+		auto       ctx    = fixture.context();
+		const auto screen = admin::render_admin_screen("/admin/pages", ctx);
+		REQUIRE(screen != nullptr);
+		const auto html = render(*screen);
+		// On every admin screen, not only the inbox's own: the tab is the
+		// same nav everywhere.
+		CHECK(html.find(">Inbox (2 unhandled)<") != std::string::npos);
+		// The hover fix's reserved width is the link's own text.
+		CHECK(html.find("data-label=\"Inbox (2 unhandled)\"") != std::string::npos);
+		CHECK(html.find("data-label=\"Pages\"") != std::string::npos);
+	}
+
+	REQUIRE(fixture.contact_store.set_handled(first, true));
+	REQUIRE(fixture.contact_store.set_handled(second, true));
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen("/admin/pages", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(html.find(">Inbox<") != std::string::npos);
+	CHECK(html.find("unhandled)") == std::string::npos);
+	CHECK(html.find("data-label=\"Inbox\"") != std::string::npos);
+}
+
+TEST_CASE("the Inbox list shows only unhandled messages by default, with a New tag on ones the viewer hasn't read",
+          "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-default-view"};
+	const auto     viewer = fixture.sign_in_as(auth::role::admin);
+	add_inbox_message(fixture.contact_store, "Unread Sender", false);
+	const auto read_id = add_inbox_message(fixture.contact_store, "Read Sender", false);
+	add_inbox_message(fixture.contact_store, "Handled Sender", true);
+	fixture.contact_store.mark_read(read_id, viewer);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen("/admin/inbox", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+
+	CHECK(html.find("Unread Sender") != std::string::npos);
+	CHECK(html.find("Read Sender") != std::string::npos);
+	CHECK(html.find("Handled Sender") == std::string::npos);
+
+	// Exactly one New, and on the unread row.
+	CHECK(occurrences(html, ">New<") == 1);
+	CHECK(row_containing(html, "Subject for Unread Sender").find(">New<") != std::string::npos);
+	CHECK(row_containing(html, "Subject for Read Sender").find(">New<") == std::string::npos);
+	CHECK(row_containing(html, "Subject for Unread Sender").find(">Unhandled<") != std::string::npos);
+
+	CHECK(html.find("Show handled messages too") != std::string::npos);
+	CHECK(html.find("Show only unhandled messages") == std::string::npos);
+}
+
+TEST_CASE("/admin/inbox/all lists handled ones too, and links back", "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-all-view"};
+	fixture.sign_in_as(auth::role::admin);
+	add_inbox_message(fixture.contact_store, "Waiting Sender", false);
+	add_inbox_message(fixture.contact_store, "Handled Sender", true);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen("/admin/inbox/all", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+
+	CHECK(html.find("Waiting Sender") != std::string::npos);
+	CHECK(row_containing(html, "Subject for Handled Sender").find(">Handled<") != std::string::npos);
+	CHECK(row_containing(html, "Subject for Waiting Sender").find(">Unhandled<") != std::string::npos);
+	// A handled message is new to nobody, read or not — nobody here has
+	// opened either of them.
+	CHECK(row_containing(html, "Subject for Waiting Sender").find(">New<") != std::string::npos);
+	CHECK(row_containing(html, "Subject for Handled Sender").find(">New<") == std::string::npos);
+	CHECK(html.find("Show only unhandled messages") != std::string::npos);
+	CHECK(html.find("Show handled messages too") == std::string::npos);
+	// Still the Inbox tab, marked current.
+	CHECK(html.find("aria-current=\"page\"") != std::string::npos);
+
+	// Exactly "all": nothing under it, and it never reaches the id parse.
+	CHECK(admin::render_admin_screen("/admin/inbox/all/", ctx) == nullptr);
+	CHECK(admin::render_admin_screen("/admin/inbox/allx", ctx) == nullptr);
+}
+
+TEST_CASE("the empty list says There are no unhandled messages.", "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-empty-view"};
+	fixture.sign_in_as(auth::role::admin);
+	add_inbox_message(fixture.contact_store, "Handled Sender", true);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen("/admin/inbox", ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+
+	CHECK(html.find("There are no unhandled messages.") != std::string::npos);
+	CHECK(html.find("Show handled messages too") != std::string::npos);
+	CHECK(html.find("Handled Sender") == std::string::npos);
+	CHECK(html.find("<table") == std::string::npos);
+}
+
+TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as handled / Mark as unhandled", "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-detail-wording"};
+	fixture.sign_in_as(auth::role::admin);
+	const auto id = add_inbox_message(fixture.contact_store, "Someone", false);
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen("/admin/inbox/" + std::to_string(id), ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(text_of(*screen, "inbox-status") == "Unhandled");
+	auto* button = find_by_id<Wt::WPushButton>(*screen, "inbox-mark-handled");
+	REQUIRE(button != nullptr);
+	CHECK(button->text().toUTF8() == "Mark as handled");
+	CHECK(render(*screen).find(">Inbox (1 unhandled)<") != std::string::npos);
+
+	click(*screen, "inbox-mark-handled");
+	CHECK(fixture.contact_store.find(id).value().handled);
+	CHECK(text_of(*screen, "inbox-status") == "Handled");
+	button = find_by_id<Wt::WPushButton>(*screen, "inbox-mark-handled");
+	REQUIRE(button != nullptr);
+	CHECK(button->text().toUTF8() == "Mark as unhandled");
+	CHECK(render(*screen).find("Marked as handled.") != std::string::npos);
+	// The tab follows the press, not only the next navigation.
+	CHECK(render(*screen).find(">Inbox<") != std::string::npos);
+
+	click(*screen, "inbox-mark-handled");
+	CHECK_FALSE(fixture.contact_store.find(id).value().handled);
+	CHECK(text_of(*screen, "inbox-status") == "Unhandled");
+	CHECK(render(*screen).find("Marked as unhandled.") != std::string::npos);
+	CHECK(render(*screen).find(">Inbox (1 unhandled)<") != std::string::npos);
+	CHECK(render(*screen).find("Needs a reply") == std::string::npos);
+}
+
+TEST_CASE("opening a message marks it read for the viewer and calls refresh_notifications once", "[inbox]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture{"inbox-read-on-open"};
+	const auto     viewer = fixture.sign_in_as(auth::role::admin);
+	const auto     other  = fixture.users.create_user("other-coach", "Other Coach", auth::role::coach, 0);
+	REQUIRE(other.has_value());
+	const auto id = add_inbox_message(fixture.contact_store, "Someone", false);
+	REQUIRE(fixture.contact_store.new_count_for(viewer) == 1);
+
+	// What the badge would see if it refreshed at the moment it was asked to.
+	bool read_when_asked = false;
+	fixture.on_notification_refresh = [&] { read_when_asked = fixture.contact_store.is_read_by(id, viewer); };
+
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen("/admin/inbox/" + std::to_string(id), ctx);
+	REQUIRE(screen != nullptr);
+
+	CHECK(fixture.contact_store.is_read_by(id, viewer));
+	CHECK(fixture.contact_store.new_count_for(viewer) == 0);
+	// Only for the viewer.
+	CHECK_FALSE(fixture.contact_store.is_read_by(id, other->user_id));
+	CHECK(fixture.contact_store.new_count_for(other->user_id) == 1);
+
+	CHECK(fixture.notification_refreshes == 1);
+	CHECK(read_when_asked);
+
+	// The list does neither.
+	const auto list = admin::render_admin_screen("/admin/inbox", ctx);
+	REQUIRE(list != nullptr);
+	CHECK(fixture.notification_refreshes == 1);
+}

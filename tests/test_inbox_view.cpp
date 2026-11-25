@@ -78,7 +78,7 @@ TEST_CASE("the inbox renders a submission's text as plain text", "[inbox]")
 	CHECK(message_html.find("<b>bold</b>") == std::string::npos);
 }
 
-TEST_CASE("the inbox list shows every submission and marks which are handled", "[inbox]")
+TEST_CASE("the inbox's full list shows every submission and marks which are handled", "[inbox]")
 {
 	Wt::Test::WTestEnvironment environment;
 	Wt::WApplication           app{environment};
@@ -89,7 +89,9 @@ TEST_CASE("the inbox list shows every submission and marks which are handled", "
 	add_submission(fixture.contact_store, "Handled Person", "already answered", true);
 
 	auto ctx    = fixture.context();
-	auto widget = admin::make_inbox_list(ctx);
+	// The full list, /admin/inbox/all: the default view leaves handled
+	// messages out (see test_admin_shell.cpp's inbox cases).
+	auto widget = admin::make_inbox_list(ctx, true);
 	REQUIRE(widget != nullptr);
 	const auto html = render(*widget);
 

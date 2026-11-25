@@ -12,6 +12,7 @@
 
 #include "admin/content_export.hpp"
 #include "auth/user_db.hpp"
+#include "contact/contact_guard.hpp"
 #include "content/seed_loader.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_service.hpp"
@@ -518,6 +519,18 @@ int main(int argc, char** argv)
 			std::cerr << *resolved_site_url.warning << "\n";
 		}
 		std::string site_url = resolved_site_url.value;
+
+		// The contact form's per-IP cap. An override exists for the e2e suite
+		// (one IP, one shared server) and must not be set in production; the
+		// one line says so on the terminal of any deploy that sets it. The
+		// rule itself is contact::resolve_max_per_hour, pinned by
+		// tests/test_contact_guard.cpp.
+		const auto contact_limit = contact::resolve_max_per_hour(std::getenv("NORTHTOWN_CONTACT_MAX_PER_HOUR"));
+		if(contact_limit.message.has_value())
+		{
+			std::cerr << *contact_limit.message << "\n";
+		}
+		northtown_app::set_contact_max_per_hour(contact_limit.max_per_hour);
 
 		// Constructed here, before the entry point is registered, so the entry
 		// point lambda can capture it by reference the same way it already

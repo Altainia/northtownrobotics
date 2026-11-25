@@ -87,6 +87,13 @@ links to production. **It is the one name in this list that is read from the env
 (`std::getenv` in `main.cpp`, not the two-source lookup below); the `NORTHTOWN_SMTP_*`,
 `NORTHTOWN_CONTACT_*` and `NORTHTOWN_DIGEST_TZ` settings are the ones with a file fallback.
 
+`NORTHTOWN_CONTACT_MAX_PER_HOUR` is the exception to that pattern, and is not in the list above
+on purpose: it exists **for the e2e suite only and must not be set in production**. It
+overrides the contact form's per-IP hourly cap (default 5), which the suite needs because all
+of its requests come from 127.0.0.1 to one shared server. It is read from the environment
+only. A value that is not a positive whole number warns and falls back to 5, never to
+unlimited, and any override is logged at startup.
+
 Those may equally be set in `wt_config.xml`, as `<property name="NORTHTOWN_SMTP_HOST">`
 and so on — the template ships them commented out. The container seeds that file into the data
 volume rather than baking it into the image, so an edit survives a restart and needs no rebuild.

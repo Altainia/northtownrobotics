@@ -14,6 +14,7 @@ import {
 } from '../playwright.config';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet, type FormEntry } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
+import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 
 // NOTE ON STRUCTURE, following admin.spec.ts's own header comment: this file
 // is four independent groups, and only the second is serial. A single serial
@@ -669,6 +670,11 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('.user-row', { hasText: purgeUsername })).toHaveCount(0);
 
     await page.close();
+  });
+
+  test('hovering any task board tab leaves every other tab\'s bounding box unchanged', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    await expectTabsKeepTheirBoxesOnHover(page, '.tasks-nav');
   });
 
   test('the populated board has no accessibility violations', async ({ page }) => {

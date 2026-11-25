@@ -119,7 +119,9 @@ test('the contact form submits without JavaScript', async ({ browser }) => {
   // The controls must be real form fields the browser can post, not
   // JS-populated widgets.
   await page.fill('#contact-name', 'A. Parent');
-  await page.fill('#contact-email', 'parent@example.org');
+  // At the e2e sender domain (contact-fixtures.ts), which is how the
+  // serial-after-all project's cleanup recognises this message as the suite's.
+  await page.fill('#contact-email', 'parent@example.invalid');
   await page.fill('#contact-body', 'Sent with JavaScript disabled.');
 
   // Past the minimum submit time, so the timing gate is not what answers.

@@ -162,6 +162,16 @@ export default defineConfig({
     actionTimeout: 10_000,
   },
   globalSetup: './global-setup.ts',
+  // Two projects, both in the default `npm test` run. `main` is every spec in
+  // ./specs, in parallel as before. `serial-after-all` holds states that are
+  // global to the shared server (the empty Inbox), which no spec can reach
+  // while other workers are filing messages; it depends on `main`, so it runs
+  // only after every main test has finished, alone. Playwright skips it if a
+  // main test failed — a dependency failing is what that skip means.
+  projects: [
+    { name: 'main', testDir: './specs' },
+    { name: 'serial-after-all', testDir: './serial-after-all', dependencies: ['main'] },
+  ],
   reporter: [['list'], ['html', { open: 'never' }]],
   webServer: {
     command: [
@@ -221,8 +231,16 @@ export default defineConfig({
     // sending thread never has anything to drain. `.invalid` is the reserved
     // TLD from RFC 6761: it cannot resolve, by specification, so a host named
     // under it can never accidentally become a real connection attempt.
+    //
+    // NORTHTOWN_CONTACT_MAX_PER_HOUR lifts the contact form's per-IP cap
+    // (5 in production). Every request here comes from 127.0.0.1, so without
+    // it the WHOLE suite shared five valid submissions an hour, and each spec
+    // that filed a message had to reuse someone else's instead. Tests that
+    // file a message delete it in a finally; the cap is lifted so they can
+    // each file their own. Test-only: see README.
     env: {
       NORTHTOWN_SMTP_HOST: 'smtp.example.invalid',
+      NORTHTOWN_CONTACT_MAX_PER_HOUR: '1000',
     },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,

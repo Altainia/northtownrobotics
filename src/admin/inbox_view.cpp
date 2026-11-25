@@ -24,20 +24,48 @@ namespace admin
 			return std::string{paths::admin_path} + "/inbox/" + std::to_string(id);
 		}
 
+		std::string inbox_path()
+		{
+			return std::string{paths::admin_path} + "/inbox";
+		}
+
+		// The full list. A path, not ?all: Wt's internal paths carry no query
+		// string. "all" is not a number, so it cannot collide with an id.
+		std::string all_path()
+		{
+			return inbox_path() + "/all";
+		}
+
+		// One word for the shared flag, everywhere it is shown. "Handled"
+		// means dealt with — by a reply, or by deciding none is needed — and
+		// it is the same for everyone who reads the inbox.
+		std::string status_word(bool handled)
+		{
+			return handled ? "Handled" : "Unhandled";
+		}
+
 		class inbox_list_screen: public admin_shell
 		{
 		public:
-			explicit inbox_list_screen(const render_context& ctx);
+			inbox_list_screen(const render_context& ctx, bool show_handled);
 
 		private:
 			void build();
 
 			contact_db&           m_store;
+			// Whose "New" tags these are. Read marks are per person, and only
+			// ever drive the viewer's own markers — no screen says who else
+			// has read a message.
+			long long             m_viewer_id{0};
+			bool                  m_show_handled{false};
 			Wt::WContainerWidget* m_rows_host{nullptr};
 		};
 
-		inbox_list_screen::inbox_list_screen(const render_context& ctx):
-		  admin_shell{screen::inbox, "Contact submissions"}, m_store{ctx.contact_store}
+		inbox_list_screen::inbox_list_screen(const render_context& ctx, bool show_handled):
+		  admin_shell{screen::inbox, "Contact submissions"},
+		  m_store{ctx.contact_store},
+		  m_viewer_id{ctx.session.user_id},
+		  m_show_handled{show_handled}
 		{
 			m_rows_host = body()->addNew<Wt::WContainerWidget>();
 			build();
@@ -47,16 +75,30 @@ namespace admin
 		{
 			m_rows_host->clear();
 
-			const auto submissions = m_store.list_submissions(false);
+			// Every unhandled message, read or not, for everyone: a read mark
+			// never takes a message off this list, so no state can make an
+			// unhandled message invisible to every reader at once.
+			const auto submissions = m_store.list_submissions(!m_show_handled);
 
 			add_paragraph(m_rows_host,
-			              "Messages sent through the contact form, newest first. Open one to read it, mark it "
-			              "handled once someone has replied, or delete it — deleting is permanent, and it is what "
-			              "to do when someone asks for their message to be removed.");
+			              "Messages sent through the contact form, newest first. Open one to read it, then mark it "
+			              "handled once it has been dealt with — by a reply, or by deciding none is needed. Handled "
+			              "is shared: it is the same for everyone who reads the inbox. Deleting is permanent, and it "
+			              "is what to do when someone asks for their message to be removed.");
+
+			// The way between the two views, above the list so it is reached
+			// before fifteen rows of links rather than after them.
+			auto* const toggle_view = m_rows_host->addNew<Wt::WAnchor>(
+			  Wt::WLink{Wt::LinkType::InternalPath, m_show_handled ? inbox_path() : all_path()});
+			toggle_view->setId("inbox-view-toggle");
+			toggle_view->setStyleClass("inbox-view-toggle");
+			set_plain_text(toggle_view, m_show_handled ? "Show only unhandled messages" : "Show handled messages too");
 
 			if(submissions.empty())
 			{
-				add_paragraph(m_rows_host, "Nobody has sent a message through the contact form yet.")
+				add_paragraph(m_rows_host,
+				              m_show_handled ? "Nobody has sent a message through the contact form yet."
+				                             : "There are no unhandled messages.")
 				  ->setId("inbox-empty");
 				return;
 			}
@@ -80,11 +122,23 @@ namespace admin
 				// add_cell routes through set_plain_text; nothing here may
 				// bypass it.
 				add_cell(row, submission.name);
-				add_cell(row, submission.subject);
+
+				auto* const subject = ui::add_data_cell(row);
+				// Only an unhandled message is ever new: once someone has dealt
+				// with it, it is new to nobody, read or not.
+				if(!submission.handled && !m_store.is_read_by(submission.id, m_viewer_id))
+				{
+					// A word, not a dot: "New" is what a screen reader reads
+					// before the subject, and what a sighted coach sees.
+					ui::add_text(subject, "New", "inbox-new");
+					ui::add_text(subject, " ");
+				}
+				ui::add_text(subject, submission.subject);
+
 				// A word, not a colour. Colour alone must never be what carries
-				// the meaning, and "Handled"/"Needs a reply" is also what a
-				// screen reader announces.
-				add_cell(row, submission.handled ? "Handled" : "Needs a reply");
+				// the meaning, and "Handled"/"Unhandled" is also what a screen
+				// reader announces.
+				add_cell(row, status_word(submission.handled));
 
 				auto* const action = row->addNew<Wt::WContainerWidget>();
 				action->setHtmlTagName("td");
@@ -128,6 +182,20 @@ namespace admin
 		  m_session{ctx.session},
 		  m_entry{std::move(entry)}
 		{
+			// Read on open, for the viewer only, BEFORE anything renders. The
+			// header's badge already refreshed for this request before this
+			// screen was dispatched, so it is asked to refresh again now —
+			// otherwise the opener's own bell goes on counting the message
+			// they are reading until their next navigation.
+			if(m_session.logged_in)
+			{
+				m_store.mark_read(m_entry.id, m_session.user_id);
+				if(ctx.refresh_notifications)
+				{
+					ctx.refresh_notifications();
+				}
+			}
+
 			attach_status("inbox-summary");
 			m_host    = body()->addNew<Wt::WContainerWidget>();
 			build();
@@ -137,9 +205,8 @@ namespace admin
 		{
 			m_host->clear();
 
-			auto* const back =
-			  m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/inbox"});
-			set_plain_text(back, "Back to all submissions");
+			auto* const back = m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, inbox_path()});
+			set_plain_text(back, "Back to the inbox");
 
 			add_heading(m_host, "h2", m_entry.subject);
 
@@ -154,7 +221,7 @@ namespace admin
 			add_fact("From", m_entry.name, "inbox-name");
 			add_fact("Email", m_entry.email, "inbox-email");
 			add_fact("Received", m_entry.received_at.toString("yyyy-MM-dd HH:mm").toUTF8(), "inbox-received");
-			add_fact("Status", m_entry.handled ? "Handled" : "Needs a reply", "inbox-status");
+			add_fact("Status", status_word(m_entry.handled), "inbox-status");
 			// Recorded by the contact form's rate limiter and shown because it
 			// is the only thing that distinguishes a flood from fifteen people
 			// writing in on the same day.
@@ -177,7 +244,7 @@ namespace admin
 			actions->setStyleClass("admin-actions");
 
 			auto* const toggle =
-			  actions->addNew<Wt::WPushButton>(m_entry.handled ? "Mark as needing a reply" : "Mark as handled");
+			  actions->addNew<Wt::WPushButton>(m_entry.handled ? "Mark as unhandled" : "Mark as handled");
 			toggle->setId("inbox-mark-handled");
 			toggle->setStyleClass("button button-primary");
 			const bool next = !m_entry.handled;
@@ -209,7 +276,9 @@ namespace admin
 				return;
 			}
 			m_entry.handled = handled;
-			announce(handled ? "Marked as handled." : "Marked as needing a reply.");
+			announce(handled ? "Marked as handled." : "Marked as unhandled.");
+			// The tab's count follows the press, not only the next navigation.
+			set_inbox_unhandled(m_store.unhandled_count());
 			build();
 		}
 
@@ -239,15 +308,16 @@ namespace admin
 			// Nothing left to act on, so the screen says so and offers the way
 			// back rather than leaving an empty frame that looks broken.
 			add_paragraph(m_host, "This message has been deleted permanently.")->setId("inbox-deleted");
-			auto* const back =
-			  m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/inbox"});
-			set_plain_text(back, "Back to all submissions");
+			auto* const back = m_host->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, inbox_path()});
+			set_plain_text(back, "Back to the inbox");
+			// The tab's count no longer includes it.
+			set_inbox_unhandled(m_store.unhandled_count());
 		}
 	} // namespace
 
-	std::unique_ptr<Wt::WWidget> make_inbox_list(const render_context& ctx)
+	std::unique_ptr<Wt::WWidget> make_inbox_list(const render_context& ctx, bool show_handled)
 	{
-		return std::make_unique<inbox_list_screen>(ctx);
+		return std::make_unique<inbox_list_screen>(ctx, show_handled);
 	}
 
 	std::unique_ptr<Wt::WWidget> make_inbox_detail(long long id, const render_context& ctx)

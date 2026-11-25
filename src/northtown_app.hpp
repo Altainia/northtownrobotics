@@ -99,6 +99,14 @@ private:
 	// thresholds (see render_context.hpp for why). Shared across sessions
 	// for the same reason the contact limiter is.
 	static contact::rate_limiter&       shared_login_ip_limiter();
+public:
+	// The contact form's per-IP hourly cap, resolved once by main.cpp from
+	// NORTHTOWN_CONTACT_MAX_PER_HOUR (contact::resolve_max_per_hour) and set
+	// before the server starts. The shared limiter is built on first use, so
+	// a call after any session has opened changes nothing.
+	static void                         set_contact_max_per_hour(int max_per_hour);
+
+private:
 	static contact::rate_limiter&       shared_login_username_limiter();
 	// The email panel's own budget — see render_context.hpp's own comment on
 	// email_limiter for why it is not one of the two sign-in limiters above.

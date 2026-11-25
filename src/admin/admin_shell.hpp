@@ -1,7 +1,9 @@
 #pragma once
 
+#include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -30,6 +32,18 @@ namespace admin
 			return m_body;
 		}
 
+		// The Inbox tab's label: "Inbox (N unhandled)", or "Inbox" with
+		// none. render_admin_screen sets it on every screen it builds —
+		// the tab is the same nav everywhere, so its count must agree
+		// everywhere — and the inbox detail sets it again after a mark, so
+		// the tab follows the press rather than the next navigation.
+		//
+		// A setter rather than a constructor argument because the shell
+		// itself holds no store: fifteen screens construct it, and none of
+		// them but the inbox's has any reason to know the contact domain
+		// exists.
+		void set_inbox_unhandled(std::size_t unhandled);
+
 	protected:
 		// The screen's error summary and live region, created as the first
 		// children of body() — the order every screen already used when each
@@ -52,6 +66,7 @@ namespace admin
 
 	private:
 		Wt::WContainerWidget* m_body{nullptr};
+		Wt::WAnchor*          m_inbox_link{nullptr};
 		status_region         m_status;
 	};
 

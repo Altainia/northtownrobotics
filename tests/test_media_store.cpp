@@ -103,7 +103,8 @@ namespace
 		                      .mail                   = fixture.mail_service,
 		                      .site_url               = "https://northtownrobotics.com",
 		                      .email_limiter          = fixture.email_limiter,
-		                      .reset_limiter          = fixture.reset_limiter};
+		                      .reset_limiter          = fixture.reset_limiter,
+		                      .refresh_notifications  = [] {}};
 	}
 
 	asset_entry pending_asset(const std::string& key, const std::string& file)

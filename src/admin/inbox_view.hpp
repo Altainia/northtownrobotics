@@ -20,7 +20,10 @@ namespace admin
 	// actual <script> tag.
 	//
 	// Submissions never touch content::markdown_to_html.
-	std::unique_ptr<Wt::WWidget> make_inbox_list(const render_context& ctx);
+	//
+	// show_handled is /admin/inbox/all: every submission, handled or not. The
+	// default, /admin/inbox, is the unhandled ones only.
+	std::unique_ptr<Wt::WWidget> make_inbox_list(const render_context& ctx, bool show_handled = false);
 
 	// nullptr when no submission has that id, which routing turns into the
 	// site's 404.

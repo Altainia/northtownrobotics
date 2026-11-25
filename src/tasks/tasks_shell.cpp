@@ -60,6 +60,10 @@ namespace tasks
 
 			auto* const link =
 			  item->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, std::string{info.path}), label);
+			// The same string as the link's text: _tasks.scss reserves the
+			// bold width with a hidden ::after copying it, so a tab bolding
+			// on hover does not push its neighbours along.
+			link->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
 			if(info.id == active)
 			{
 				link->setStyleClass("is-active");

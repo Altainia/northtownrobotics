@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -49,6 +50,26 @@ namespace contact
 	// control that fired teaches a spammer how to avoid it. Genuine user errors
 	// say what to fix.
 	std::string_view message_for(reject_reason reason);
+
+	// The contact form's per-IP hourly cap, from NORTHTOWN_CONTACT_MAX_PER_HOUR
+	// (pass std::getenv's result; null is unset).
+	//
+	// EXISTS FOR THE E2E SUITE and must not be set in production: every e2e
+	// request comes from 127.0.0.1 to one shared server, so the default
+	// would give the whole suite five valid submissions an hour.
+	//
+	// Unset gives limits{}.max_per_ip_per_hour, silently. A positive integer
+	// (digits only) replaces it, with a message saying so. Anything else
+	// (empty, non-numeric, zero, negative, out of range) falls back to the
+	// default with a warning. Never "unlimited": a typo must not switch off
+	// the only volume cap on the site's one unauthenticated form.
+	struct resolved_rate_limit
+	{
+		int                        max_per_hour;
+		// One line for the operator's terminal, or nothing.
+		std::optional<std::string> message;
+	};
+	resolved_rate_limit resolve_max_per_hour(const char* configured);
 
 	// Per-IP sliding window over the last hour. In-memory and per-process, which
 	// is sufficient for this single-process deployment; a shared store becomes

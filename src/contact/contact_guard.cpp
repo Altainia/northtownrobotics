@@ -1,6 +1,10 @@
 #include "contact_guard.hpp"
 
+#include <charconv>
 #include <iterator>
+#include <string>
+#include <string_view>
+#include <system_error>
 
 namespace
 {
@@ -28,6 +32,36 @@ namespace
 
 namespace contact
 {
+	resolved_rate_limit resolve_max_per_hour(const char* configured)
+	{
+		const int fallback = limits{}.max_per_ip_per_hour;
+		if(configured == nullptr)
+		{
+			return {fallback, std::nullopt};
+		}
+
+		const std::string_view text{configured};
+		int                    value = 0;
+		const auto             end   = text.data() + text.size();
+		// Digits only: from_chars accepts a leading '-', which the check
+		// below rejects anyway, but not '+' or whitespace — both of which a
+		// value is refused for rather than repaired.
+		const auto parsed = text.empty() ? std::from_chars_result{text.data(), std::errc::invalid_argument}
+		                                 : std::from_chars(text.data(), end, value);
+		if(parsed.ec != std::errc{} || parsed.ptr != end || value <= 0)
+		{
+			return {fallback,
+			        "warning: NORTHTOWN_CONTACT_MAX_PER_HOUR='" + std::string{text}
+			          + "' is not a positive whole number; using the default of " + std::to_string(fallback)
+			          + " per hour"};
+		}
+		if(value == fallback)
+		{
+			return {fallback, std::nullopt};
+		}
+		return {value, "contact rate limit overridden to " + std::to_string(value) + " per hour"};
+	}
+
 	reject_reason validate(const submission_input& in, const limits& lim)
 	{
 		if(!in.honeypot.empty())
