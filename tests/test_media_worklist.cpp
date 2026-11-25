@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -642,4 +644,72 @@ TEST_CASE("re-pointing to the missing key itself or to a key not in the image li
 	CHECK_FALSE(outcome.error.empty());
 	CHECK(outcome.changed.empty());
 	CHECK(fixture.revisions.history_for(admin::entity_kind::robot, robot_id).empty());
+}
+
+// F8: a section that became a gallery section meanwhile holds an album name in
+// asset_key, not an image key, so a re-point must skip it even though the
+// text still matches.
+TEST_CASE("a section changed to a gallery meanwhile is skipped, not re-pointed", "[worklist]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+	seed_with_chosen(fixture);
+
+	const auto page_id = fixture.add_page("frc", true);
+	const auto section = add_section_using(fixture, page_id, 1, "gone.key");
+	const auto row     = missing_row(fixture, "gone.key");
+	REQUIRE(row.uses.size() == 1);
+
+	for(auto entry: fixture.content.load_sections(page_id))
+	{
+		entry.type = "gallery";
+		REQUIRE(fixture.content.update_section(entry));
+	}
+
+	const auto ctx     = fixture.context();
+	const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+	CHECK(outcome.error.empty());
+	CHECK(outcome.changed.empty());
+	REQUIRE(outcome.skipped.size() == 1);
+	CHECK(outcome.skipped[0].owner_id == section);
+	CHECK(section_key(fixture, page_id, section) == "gone.key");
+	CHECK(fixture.revisions.history_for(admin::entity_kind::page, page_id).empty());
+}
+
+// F7: what the catch says depends on what had happened when it threw.
+TEST_CASE("a re-point that throws says what was and was not changed", "[worklist]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+	seed_with_chosen(fixture);
+	const auto robot_id = add_robot_using(fixture, "Unnamed Robot", "gone.key");
+	const auto row      = missing_row(fixture, "gone.key");
+	const auto ctx      = fixture.context();
+
+	// A second connection to the same file, as an operator's sqlite3 shell
+	// would be, installing a trigger that makes one write fail.
+	Wt::Dbo::backend::Sqlite3 raw{fixture.db_path.string()};
+
+	SECTION("the history entry fails after the change was committed")
+	{
+		raw.executeSql("create trigger refuse_history before insert on content_revision "
+		               "begin select raise(abort, 'refused'); end");
+		const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+		CHECK(fixture.content.find_robot_by_id(robot_id)->hero_asset_key == "chosen.key");
+		CHECK(outcome.changed.size() == 1);
+		CHECK(outcome.error.find("refused a change") == std::string::npos);
+		CHECK(outcome.error.find("history") != std::string::npos);
+		CHECK(outcome.error.find("was made") != std::string::npos);
+	}
+
+	SECTION("the first write fails, so nothing changed")
+	{
+		raw.executeSql("create trigger refuse_robot before update on robot "
+		               "begin select raise(abort, 'refused'); end");
+		const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+		CHECK(fixture.content.find_robot_by_id(robot_id)->hero_asset_key == "gone.key");
+		CHECK(outcome.changed.empty());
+		CHECK(outcome.error.find("part of the way through") == std::string::npos);
+		CHECK(outcome.error.find("Nothing was changed") != std::string::npos);
+	}
 }

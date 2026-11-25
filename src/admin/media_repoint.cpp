@@ -10,6 +10,7 @@
 #include "admin/page_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
+#include "content/section_types.hpp"
 #include "widgets/render_context.hpp"
 
 // repoint_references (media_worklist.hpp). Its own file so the targets that
@@ -94,7 +95,11 @@ namespace admin
 			{
 				const auto found = std::ranges::find_if(before.sections,
 				                                        [&ref](const section_entry& s) { return s.id == ref.owner_id; });
-				if(found == before.sections.end() || found->asset_key != from)
+				// The type as well as the key: a section changed to a gallery
+				// meanwhile holds an album name there, which may still read
+				// the same, and is not this image reference any more.
+				if(found == before.sections.end() || found->asset_key != from ||
+				   !content::section_asset_key_is_image(found->type))
 				{
 					skipped.push_back(ref);
 					continue;
@@ -213,6 +218,10 @@ namespace admin
 		std::vector<image_reference>                      unplaced;
 
 		const auto& from = missing.key;
+		// Set around each revisions.record call, which runs only AFTER its
+		// change has committed: a throw from there means the change was made
+		// and only its history entry may be missing.
+		bool recording = false;
 		try
 		{
 			// A section reference names the section; the page that holds it,
@@ -266,8 +275,10 @@ namespace admin
 				{
 					const page_snapshot after{ctx.content.find_page_by_id(page_id).value_or(before->page),
 					                          ctx.content.load_sections(page_id)};
+					recording = true;
 					ctx.revisions.record(entity_kind::page, page_id, to_json(*before), actor_user_id,
 					                     describe_page_change(*before, after));
+					recording = false;
 				}
 			}
 
@@ -283,8 +294,10 @@ namespace admin
 				out.changed.push_back(ref);
 				auto after           = *before;
 				after.hero_asset_key = chosen_key;
+				recording = true;
 				ctx.revisions.record(entity_kind::robot, ref.owner_id, to_json(*before), actor_user_id,
 				                     describe_robot_change(*before, after));
+				recording = false;
 			}
 
 			for(const auto& ref: sponsors)
@@ -299,8 +312,10 @@ namespace admin
 				out.changed.push_back(ref);
 				auto after           = *before;
 				after.logo_asset_key = chosen_key;
+				recording = true;
 				ctx.revisions.record(entity_kind::sponsor, ref.owner_id, to_json(*before), actor_user_id,
 				                     describe_sponsor_change(*before, after));
+				recording = false;
 			}
 		}
 		catch(const std::exception&)
@@ -308,8 +323,20 @@ namespace admin
 			// What had changed stays changed and is listed; what had not is
 			// in neither list. The exception's own text is not repeated: a
 			// database message can quote the values it was writing.
-			out.error = "The content database refused a change part of the way through, so the rest were not "
-			            "made.";
+			if(recording)
+			{
+				out.error = "Every change listed as made was made, but the history entry for the last of them could "
+				            "not be recorded, so it may be missing from the history. The rest were not made.";
+			}
+			else if(out.changed.empty())
+			{
+				out.error = "Nothing was changed: the content database refused the change.";
+			}
+			else
+			{
+				out.error = "The content database refused a change part of the way through, so the rest were not "
+				            "made.";
+			}
 			return out;
 		}
 
