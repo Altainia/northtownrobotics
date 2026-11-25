@@ -6,6 +6,7 @@
 
 #include <charconv>
 #include <exception>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -304,8 +305,11 @@ namespace admin
 			{
 				shell->set_inbox_unhandled(ctx.contact_store.unhandled_count());
 			}
-			catch(const std::exception&)
+			catch(const std::exception& e)
 			{
+				// One line, so a tab that quietly lost its count is not a
+				// mystery on the server's terminal.
+				std::cerr << "admin: the unhandled contact count could not be read: " << e.what() << "\n";
 				shell->set_inbox_unhandled(0);
 			}
 		}
