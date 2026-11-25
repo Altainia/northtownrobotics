@@ -172,7 +172,9 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   const child = server;
   server = undefined;
-  if (child !== undefined && child.exitCode === null && child.signalCode === null) {
+  // A spawn that failed has no pid and will never emit 'exit', so waiting
+  // for one would hang the teardown until its timeout.
+  if (child !== undefined && child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
     // Gone before its directory is: removing the tree under a live server
     // can leave it writing a database into a directory that no longer exists.
     const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
