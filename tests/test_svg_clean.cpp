@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -470,6 +471,87 @@ TEST_CASE("CSS url() references that leave the document, @import and @font-face 
 		CHECK_FALSE(contains(out, "evil"));
 		CHECK(contains(out, "stroke=\"red\""));
 	}
+}
+
+TEST_CASE("a string a newline ends does not hide the CSS after it", "[svg_clean][css]")
+{
+	// CSS's bad-string rule: an unescaped newline ends a string, and a
+	// browser reads what follows as CSS again — so the url() after it is a
+	// declaration Chromium applies, not text inside a string.
+	SECTION("in a style attribute")
+	{
+		const auto out =
+		  accepted(svg("<rect id=\"r\" style=\"fill:red;x:'a&#10;;fill:url(http://evil.example/a);'\"/>")).bytes;
+		CHECK_FALSE(contains(out, "evil.example"));
+		CHECK(contains(out, "fill:red"));
+	}
+
+	SECTION("in a style element")
+	{
+		const auto out = accepted(svg("<style>rect{x:'a\n;fill:url(http://evil.example/b);'}</style>")).bytes;
+		CHECK_FALSE(contains(out, "evil.example"));
+	}
+
+	SECTION("inside url()'s own quotes")
+	{
+		const auto out =
+		  accepted(svg("<style>rect{fill:url('#g\n;fill:url(http://evil.example/c);x:'y')}</style>")).bytes;
+		CHECK_FALSE(contains(out, "evil.example"));
+	}
+
+	SECTION("an escaped newline continues the string")
+	{
+		const auto out = accepted(svg("<style>.a::after{content:'a\\\nurl(http://x)'}.b{fill:red}</style>")).bytes;
+		CHECK(contains(out, "content:'a\\\nurl(http://x)'"));
+		CHECK(contains(out, ".b{fill:red}"));
+	}
+}
+
+TEST_CASE("style rules nested past 16 deep are refused and a megabyte of them is quick", "[svg_clean][css][limits]")
+{
+	const std::string sentence = "That SVG nests its style rules more than 16 deep, which is more than the site accepts.";
+	const auto        nested   = [](int levels)
+	{
+		std::string open;
+		std::string close;
+		for(int i = 0; i < levels; ++i)
+		{
+			open += "@media a{";
+			close += "}";
+		}
+		return open + ".x{fill:red}" + close;
+	};
+	CHECK(accepted(svg("<style>" + nested(16) + "</style>")).bytes.find(".x{fill:red}") != std::string::npos);
+	CHECK(refusal_of(svg("<style>" + nested(17) + "</style>")) == sentence);
+
+	const auto timed = [](const std::string& input)
+	{
+		const auto start  = std::chrono::steady_clock::now();
+		auto       result = media::clean_svg(input);
+		const auto took   = std::chrono::steady_clock::now() - start;
+		CHECK(took < std::chrono::seconds{2});
+		return result;
+	};
+	const auto filled = [](const std::string& unit)
+	{
+		std::string out;
+		while(out.size() + unit.size() < 900 * 1024)
+		{
+			out += unit;
+		}
+		return out;
+	};
+
+	// Unclosed, as an attacker would send it: one level past the limit is
+	// where it stops, whatever follows.
+	CHECK(timed(svg("<style>" + filled("@media a{") + "</style>")).error == sentence);
+	CHECK(timed(svg("<style>" + filled("@supports (x){") + "</style>")).error == sentence);
+	// Rule blocks that are not grouping at-rules are not recursed into.
+	CHECK(timed(svg("<style>" + filled("a{") + "</style>")).error.empty());
+	// Every url( a fragment, none of them closed: each is scanned once.
+	CHECK(timed(svg("<style>.a{fill:" + filled("url(#") + "}</style>")).error.empty());
+	CHECK(timed(svg("<rect style=\"fill:" + filled("url(#") + "\"/>")).error.empty());
+	CHECK(timed(svg("<style>.a{fill:" + filled("url('#a'") + "}</style>")).error.empty());
 }
 
 TEST_CASE("the XSS corpus comes out refused or inert", "[svg_clean][corpus]")

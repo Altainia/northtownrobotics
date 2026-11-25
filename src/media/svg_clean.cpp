@@ -28,6 +28,10 @@ namespace media
 
 		constexpr std::size_t max_elements = 20'000;
 		constexpr std::size_t max_depth    = 64;
+		// How deep @media, @supports and @keyframes blocks may nest inside a
+		// style sheet. A logo needs one or two; the limit is what keeps the
+		// recursion over them, and the rescan of each level's block, bounded.
+		constexpr std::size_t max_css_depth = 16;
 
 		constexpr std::string_view too_large_sentence = "That SVG is larger than 1 MB, which is the limit for an SVG.";
 		constexpr std::string_view too_many_sentence =
@@ -36,6 +40,8 @@ namespace media
 		  "That SVG nests its elements more than 64 deep, which is more than the site accepts.";
 		constexpr std::string_view doctype_sentence =
 		  "That SVG has a DOCTYPE, which the site does not accept. Export it again as plain SVG.";
+		constexpr std::string_view css_too_deep_sentence =
+		  "That SVG nests its style rules more than 16 deep, which is more than the site accepts.";
 		constexpr std::string_view not_svg_sentence =
 		  "That file is not an SVG: its outermost element is not <svg> in the SVG namespace.";
 		constexpr std::string_view script_sentence  = "This SVG contains script, which the site does not accept.";
@@ -105,9 +111,16 @@ namespace media
 			return lower >= 'a' ? static_cast<unsigned long>(lower - 'a' + 10) : static_cast<unsigned long>(lower - '0');
 		}
 
-		// `at` is on a quote. The index just past the closing one, or the end
-		// of the text for an unterminated string. Escapes are skipped, so an
-		// escaped quote does not end it.
+		bool is_css_newline(char c)
+		{
+			return c == '\n' || c == '\r' || c == '\f';
+		}
+
+		// `at` is on a quote. The index just past the closing one; for an
+		// unterminated string, the index of the unescaped newline that ends it
+		// (CSS's bad-string rule: a browser stops the string there and reads
+		// what follows the newline as CSS again), or the end of the text.
+		// Escapes are skipped, so an escaped quote or newline does not end it.
 		std::size_t skip_string(std::string_view css, std::size_t at)
 		{
 			const char quote = css[at];
@@ -120,6 +133,10 @@ namespace media
 				else if(css[i] == quote)
 				{
 					return i + 1;
+				}
+				else if(is_css_newline(css[i]))
+				{
+					return i;
 				}
 			}
 			return css.size();
@@ -224,7 +241,10 @@ namespace media
 
 		// The target of a url( or src( whose "(" is at `open`: a string's
 		// contents, or the unquoted text up to ")", escapes decoded, trimmed.
-		std::string reference_target(std::string_view css, std::size_t open)
+		// `end` is set to where scanning resumes: past the string (or at the
+		// newline that ends a bad one), or past the ")". Resuming there, not
+		// at the function name, is what keeps "url(#url(#url(#…" linear.
+		std::string reference_target(std::string_view css, std::size_t open, std::size_t& end)
 		{
 			std::size_t i = open + 1;
 			while(i < css.size() && is_css_space(css[i]))
@@ -235,7 +255,7 @@ namespace media
 			if(i < css.size() && (css[i] == '"' || css[i] == '\''))
 			{
 				const char quote = css[i];
-				for(++i; i < css.size() && css[i] != quote; )
+				for(++i; i < css.size() && css[i] != quote && !is_css_newline(css[i]);)
 				{
 					if(css[i] == '\\')
 					{
@@ -246,6 +266,7 @@ namespace media
 						target.push_back(css[i++]);
 					}
 				}
+				end = i < css.size() && css[i] == quote ? i + 1 : i;
 				return target;
 			}
 			while(i < css.size() && css[i] != ')')
@@ -259,6 +280,7 @@ namespace media
 					target.push_back(css[i++]);
 				}
 			}
+			end = i < css.size() ? i + 1 : i;
 			return text::trim_copy(target);
 		}
 
@@ -302,10 +324,13 @@ namespace media
 				{
 					if(name == "url" || name == "src")
 					{
-						if(!reference_target(css, open).starts_with('#'))
+						std::size_t after = open + 1;
+						if(!reference_target(css, open, after).starts_with('#'))
 						{
 							return true;
 						}
+						i = after;
+						continue;
 					}
 					else if(name.ends_with("image-set") || name == "image" || name == "cross-fade" ||
 					        name == "element" || name == "expression")
@@ -433,11 +458,20 @@ namespace media
 		// caller, as "a font"); @media, @supports and @keyframes keep their
 		// blocks, cleaned the same way; every other at-rule is removed,
 		// because none of them draws anything.
-		std::string clean_rules(std::string_view css, bool& removed_font)
+		//
+		// `depth` is how many grouping blocks enclose `css`; past
+		// max_css_depth this sets `too_deep` and stops, and the caller refuses
+		// the file.
+		std::string clean_rules(std::string_view css, bool& removed_font, std::size_t depth, bool& too_deep)
 		{
 			std::string out;
+			if(depth > max_css_depth)
+			{
+				too_deep = true;
+				return out;
+			}
 			std::size_t i = 0;
-			while(i < css.size())
+			while(i < css.size() && !too_deep)
 			{
 				if(is_css_space(css[i]))
 				{
@@ -467,7 +501,12 @@ namespace media
 				}
 				const auto close = matching_brace(css, stop);
 				const auto block = css.substr(stop + 1, close - stop - 1);
-				i                = close == css.size() ? close : close + 1;
+				// A block the text ends inside is closed by the end, as a
+				// browser closes it. No "}" is added for it: a string that
+				// ran to the end could hold the one added, and each cleaning
+				// would then add another.
+				const std::string_view closing = close == css.size() ? "" : "}";
+				i                              = close == css.size() ? close : close + 1;
 				if(reference_leaves_document(prelude))
 				{
 					continue;
@@ -483,15 +522,15 @@ namespace media
 					{
 						out.append(prelude);
 						out.push_back('{');
-						out.append(clean_rules(block, removed_font));
-						out.push_back('}');
+						out.append(clean_rules(block, removed_font, depth + 1, too_deep));
+						out.append(closing);
 					}
 					continue;
 				}
 				out.append(prelude);
 				out.push_back('{');
 				out.append(clean_declarations(block, removed_font));
-				out.push_back('}');
+				out.append(closing);
 			}
 			return out;
 		}
@@ -723,6 +762,8 @@ namespace media
 
 			bool drawable() const { return m_drawable; }
 
+			bool css_too_deep() const { return m_css_too_deep; }
+
 			std::vector<std::string> take_notes() { return std::move(m_notes); }
 
 		private:
@@ -774,7 +815,7 @@ namespace media
 						}
 					}
 					bool       removed_font = false;
-					const auto cleaned      = clean_rules(without_comments(css), removed_font);
+					const auto cleaned      = clean_rules(without_comments(css), removed_font, 0, m_css_too_deep);
 					if(removed_font)
 					{
 						note(font_note);
@@ -895,6 +936,7 @@ namespace media
 			xmlNs*                   m_svg{nullptr};
 			xmlNs*                   m_xlink{nullptr};
 			bool                     m_drawable{false};
+			bool                     m_css_too_deep{false};
 			std::vector<std::string> m_notes;
 		};
 
@@ -1042,6 +1084,10 @@ namespace media
 		const doc_ptr out{xmlNewDoc(xml("1.0"))};
 		rebuild       built{out.get()};
 		built.root(source_root);
+		if(built.css_too_deep())
+		{
+			return refuse(css_too_deep_sentence);
+		}
 		if(!built.drawable())
 		{
 			return refuse(nothing_sentence);

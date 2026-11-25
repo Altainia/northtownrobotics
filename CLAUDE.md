@@ -283,8 +283,9 @@ through `media::strip_metadata`, which `media::sniff` dispatches; never called a
 libxml2 (**2.9's API only** — the Docker runtime is Ubuntu 24.04's 2.9) with `XML_PARSE_NONET`
 and no `NOENT`/`DTDLOAD`/`DTDATTR`/`HUGE`/`NOBLANKS`; any DOCTYPE refused on the raw bytes before
 parsing; errors captured per call, never printed. Refuses over 1 MB (`max_svg_bytes`), 20,000
-elements, depth 64, a non-SVG root, script anywhere, any `on*` attribute, and output with nothing
-drawable. Its CSS tokeniser is the only place CSS is read — `u\72l(` and `url/**/(` are
+elements, depth 64, style rules (`@media`/`@supports`/`@keyframes`) nested past 16, a non-SVG
+root, script anywhere, any `on*` attribute, and output with nothing drawable. Verified against
+2.9.14 in an ubuntu:24.04 container: identical results to 2.15 on the corpus and refusal inputs. Its CSS tokeniser is the only place CSS is read — `u\72l(` and `url/**/(` are
 `url(` — and a second one is the copy that drifts. **It is not the security boundary**: the media
 CSP is, and the cleaner is never a reason to weaken it.
 

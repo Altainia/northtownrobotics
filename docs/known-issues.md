@@ -586,6 +586,12 @@ is what makes a served SVG inert, cleaned or not. What else to know:
   (`<view>`, `<cursor>`, `<mpath>` and the like) — nothing a logo draws. The list is the spec's
   plus DOMPurify's `svgFilters`, `<filter>`, `<switch>` and `<textPath>`; widening it is an edit to
   `is_kept_element`, with a test.
+- **Style rules are refused past 16 nested grouping blocks** (`@media`, `@supports`,
+  `@keyframes`). The CSS cleaner recurses into those blocks, and without the limit a megabyte of
+  `@media a{` overflowed the stack and took the whole site down with one upload. Each level's
+  block is rescanned once, so the bound also keeps the scan linear. A CSS string that an unescaped
+  newline ends is ended there, as a browser ends it (the bad-string rule), so a `url()` after
+  the newline is seen and removed.
 - **Any DOCTYPE is refused, checked on the raw bytes before the parser runs**, so no entity
   declaration ever reaches libxml2. The text `<!DOCTYPE` inside a comment refuses the file too.
 - **libxml2 2.9's API only.** Ubuntu 24.04, the Docker runtime, ships 2.9; a development machine may
