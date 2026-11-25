@@ -245,7 +245,7 @@ TEST_CASE("mark_read is idempotent", "[contact_db][read]")
 	CHECK(count_of(file.path(), "select count(*) from contact_read") == 1);
 }
 
-TEST_CASE("new_for excludes handled messages, read or not", "[contact_db][read]")
+TEST_CASE("newest_new_for excludes handled messages, read or not", "[contact_db][read]")
 {
 	// Review focus 1: a message handled by someone who never read it must
 	// drop out of everyone's count, including the handler's own.
@@ -255,12 +255,12 @@ TEST_CASE("new_for excludes handled messages, read or not", "[contact_db][read]"
 	REQUIRE(store.set_handled(b, true));
 
 	CHECK(store.new_count_for(1) == 1);
-	REQUIRE(store.new_for(1).size() == 1);
-	CHECK(store.new_for(1)[0].id == a);
+	REQUIRE(store.newest_new_for(1, 5).size() == 1);
+	CHECK(store.newest_new_for(1, 5)[0].id == a);
 
 	REQUIRE(store.set_handled(a, true));
 	CHECK(store.new_count_for(1) == 0);
-	CHECK(store.new_for(1).empty());
+	CHECK(store.newest_new_for(1, 5).empty());
 }
 
 TEST_CASE("read marks are per user", "[contact_db][read]")
@@ -275,18 +275,45 @@ TEST_CASE("read marks are per user", "[contact_db][read]")
 	CHECK_FALSE(store.is_read_by(a, 2));
 }
 
-TEST_CASE("new_for is newest first", "[contact_db][read]")
+TEST_CASE("newest_new_for is newest first, with each row's subject and arrival time", "[contact_db][read]")
 {
 	contact_db store{":memory:"};
 	const auto older  = store.record(message("Older", 1));
 	const auto newest = store.record(message("Newest", 20));
 	const auto middle = store.record(message("Middle", 10));
 
-	const auto list = store.new_for(7);
+	const auto list = store.newest_new_for(7, 5);
 	REQUIRE(list.size() == 3);
 	CHECK(list[0].id == newest);
 	CHECK(list[1].id == middle);
 	CHECK(list[2].id == older);
+	CHECK(list[0].subject == "Newest");
+	CHECK(list[0].received_at == Wt::WDateTime{Wt::WDate{2026, 5, 20}, Wt::WTime{9, 0}});
+}
+
+// The bell asks on every page: it takes the newest few, never every new
+// message, and never a body (contact_notice has no field for one). The count
+// beside it stays the uncapped new_count_for.
+TEST_CASE("newest_new_for returns at most the limit, the newest ones, unread and unhandled only",
+          "[contact_db][read]")
+{
+	contact_db             store{":memory:"};
+	std::vector<long long> ids;
+	for(int day = 1; day <= 8; ++day)
+	{
+		ids.push_back(store.record(message("Day " + std::to_string(day), day)));
+	}
+	// The newest is handled and the next is read: both drop out before the
+	// limit is applied, not after.
+	REQUIRE(store.set_handled(ids[7], true));
+	store.mark_read(ids[6], 3);
+
+	CHECK(store.new_count_for(3) == 6);
+	const auto list = store.newest_new_for(3, 5);
+	REQUIRE(list.size() == 5);
+	CHECK(list[0].id == ids[5]);
+	CHECK(list[4].id == ids[1]);
+	CHECK(store.newest_new_for(3, 2).size() == 2);
 }
 
 TEST_CASE("deleting a submission deletes its read marks", "[contact_db][read]")

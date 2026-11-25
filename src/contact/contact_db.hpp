@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "contact.hpp"
+#include "widgets/contact_notice.hpp"
 
 // Submissions are stored here and read by the admin inbox
 // (src/admin/inbox_view.cpp). No outbound email: a form that silently fails to
@@ -52,8 +53,11 @@ public:
 	// Unhandled, with no read mark of this user's. Counted in SQL.
 	std::size_t new_count_for(long long user_id);
 
-	// The same set as new_count_for, newest first (the inbox's order).
-	std::vector<contact_submission_entry> new_for(long long user_id);
+	// The newest `limit` of the same set as new_count_for, newest first (the
+	// inbox's order). Id, subject and arrival time only, limited in SQL: the
+	// bell asks on every page an administrator opens, and must not load every
+	// new message's body to show five subjects.
+	std::vector<contact_notice> newest_new_for(long long user_id, std::size_t limit);
 
 	bool is_read_by(long long submission_id, long long user_id);
 

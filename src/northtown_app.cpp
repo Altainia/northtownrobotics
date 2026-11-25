@@ -400,17 +400,15 @@ void northtown_app::populate_member_area()
 		// authorisation is (sub-project 11, spec §3).
 		const auto owner_id = m_session.user_id;
 		auto       contacts = [this, owner_id] {
-			std::vector<contact_notice> out;
 			if(!m_session.logged_in || m_session.user_id != owner_id ||
 			   !auth::can(m_session.capabilities, auth::capability::administer_site))
 			{
-				return out;
+				return contact_notices{};
 			}
-			for(const auto& entry: m_contact->new_for(owner_id))
-			{
-				out.push_back(contact_notice{.id = entry.id, .subject = entry.subject, .received_at = entry.received_at});
-			}
-			return out;
+			// The uncapped count, and only the five rows the panel shows:
+			// two small queries on every page, never every new message.
+			return contact_notices{.total  = m_contact->new_count_for(owner_id),
+			                       .newest = m_contact->newest_new_for(owner_id, 5)};
 		};
 		m_notification_badge =
 		  area->addNew<tasks::notification_badge>(*m_tasks, m_session.user_id, *m_users, std::move(contacts));

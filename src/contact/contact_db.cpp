@@ -5,6 +5,7 @@
 
 #include <iostream>
 #include <memory>
+#include <tuple>
 
 #include "db/collect.hpp"
 #include "db/migrator.hpp"
@@ -222,15 +223,19 @@ std::size_t contact_db::new_count_for(long long user_id)
 	return static_cast<std::size_t>(n);
 }
 
-std::vector<contact_submission_entry> contact_db::new_for(long long user_id)
+std::vector<contact_notice> contact_db::newest_new_for(long long user_id, std::size_t limit)
 {
+	using row = std::tuple<long long, std::string, Wt::WDateTime>;
 	Wt::Dbo::Transaction transaction{m_dbo};
-	auto                 query = m_dbo.find<contact_submission_record>()
+	auto                 query = m_dbo.query<row>("select id, subject, received_at from contact_submission")
 	                .where(new_for_condition)
 	                .bind(false)
 	                .bind(user_id)
-	                .orderBy("received_at desc, id desc");
-	return db::collect(query.resultList(), to_entry);
+	                .orderBy("received_at desc, id desc")
+	                .limit(static_cast<int>(limit));
+	return db::collect(query.resultList(), [](const row& r) {
+		return contact_notice{.id = std::get<0>(r), .subject = std::get<1>(r), .received_at = std::get<2>(r)};
+	});
 }
 
 bool contact_db::is_read_by(long long submission_id, long long user_id)

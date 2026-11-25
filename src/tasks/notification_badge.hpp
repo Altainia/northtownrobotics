@@ -31,9 +31,9 @@ namespace tasks
 	// accessible name and its tooltip, and the count (task unread plus contact
 	// new) is an aria-hidden numeral beside the bell.
 	//
-	// The contact group. contact_source returns the viewer's new contact
-	// messages, newest first, or nothing when the session may not read the
-	// inbox; it is asked again on every refresh, so a lost administer_site
+	// The contact group. contact_source returns the viewer's uncapped count
+	// of new contact messages and the newest few of them, or nothing when the
+	// session may not read the inbox; it is asked again on every refresh, so a lost administer_site
 	// drops the group at the next navigation. Injected rather than taken as a
 	// contact_db so src/tasks never depends on src/contact. An empty function
 	// means no contact group, ever.
@@ -61,7 +61,7 @@ namespace tasks
 	class notification_badge: public Wt::WContainerWidget
 	{
 	public:
-		using contact_source = std::function<std::vector<contact_notice>()>;
+		using contact_source = std::function<contact_notices()>;
 
 		notification_badge(task_db&      db,
 		                   long long     viewer_id,
@@ -149,8 +149,7 @@ namespace tasks
 		// scanned only once per refresh instead of twice. Called from the
 		// constructor and again from refresh().
 		// The contact half is applied alongside, from one contact_source call.
-		void apply_unread(const std::vector<notification_entry>& entries,
-		                  const std::vector<contact_notice>&      contacts);
+		void apply_unread(const std::vector<notification_entry>& entries, const contact_notices& contacts);
 
 		// Asks both sources once and applies the result.
 		void reload();
@@ -159,8 +158,7 @@ namespace tasks
 		// then "Open the inbox"), then the first five task rows. Clears and
 		// repopulates the panel's children exactly the way
 		// notifications_view.cpp's own rebuild() does.
-		void build_panel(const std::vector<notification_entry>& entries,
-		                 const std::vector<contact_notice>&      contacts);
+		void build_panel(const std::vector<notification_entry>& entries, const contact_notices& contacts);
 		void build_contact_group(const std::vector<contact_notice>& contacts);
 
 		// Hides the panel and sets aria-expanded="false", without touching

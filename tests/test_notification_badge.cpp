@@ -551,14 +551,17 @@ namespace
 		}
 	}
 
-	// Newest first, the order contact_db::new_for returns.
-	std::vector<contact_notice> notices(int how_many)
+	// Newest first, the order contact_db::newest_new_for returns. Every
+	// notice is in `newest`, uncapped, so the badge's own cap is exercised;
+	// the real source passes at most five.
+	contact_notices notices(int how_many)
 	{
-		std::vector<contact_notice> out;
+		contact_notices out;
+		out.total = static_cast<std::size_t>(how_many);
 		const auto                  base = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{9, 0}};
 		for(int i = how_many; i >= 1; --i)
 		{
-			out.push_back(contact_notice{
+			out.newest.push_back(contact_notice{
 			  .id = 100 + i, .subject = "Contact subject " + std::to_string(i), .received_at = base.addSecs(i * 60)});
 		}
 		return out;
@@ -609,6 +612,39 @@ TEST_CASE("the visible count is task unread plus contact new", "[badge][contact]
 	      std::string::npos);
 }
 
+// The source hands over the uncapped total and only the newest five rows:
+// the number beside the bell, and its name, are the total, not the rows.
+TEST_CASE("the bell's contact count is the source's total, not its row count", "[badge][contact]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-contact-total"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comment_unread(db, actor->user_id, 99, 1);
+
+	tasks::notification_badge badge{db, 99, users, [] {
+		                                auto list  = notices(5);
+		                                list.total = 40;
+		                                return list;
+	                                }};
+
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 40 new contact messages");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">41</span>)") !=
+	      std::string::npos);
+	toggle->clicked().emit(Wt::WMouseEvent{});
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
+	// Five contact rows, Open the inbox, the one task row.
+	CHECK(anchors.size() == 7);
+}
+
 TEST_CASE("the panel shows a Contact messages group first, up to five rows, then Open the inbox",
           "[badge][contact]")
 {
@@ -624,10 +660,10 @@ TEST_CASE("the panel shows a Contact messages group first, up to five rows, then
 	comment_unread(db, actor->user_id, 99, 1);
 
 	auto source = [] {
-		auto list       = notices(6);
-		list[1].subject = ""; // the second newest has no subject
-		list[0].subject = "<b>Sponsorship</b> question";
-		list[3].subject = std::string(300, 'w'); // the long-subject case: kept whole
+		auto list              = notices(6);
+		list.newest[1].subject = ""; // the second newest has no subject
+		list.newest[0].subject = "<b>Sponsorship</b> question";
+		list.newest[3].subject = std::string(300, 'w'); // the long-subject case: kept whole
 		return list;
 	};
 	tasks::notification_badge badge{db, 99, users, source};
@@ -700,7 +736,7 @@ TEST_CASE("no contact group when the source returns nothing", "[badge][contact]"
 	{
 		bool permitted = true;
 		tasks::notification_badge badge{db, 99, users, [&permitted] {
-			                                return permitted ? notices(2) : std::vector<contact_notice>{};
+			                                return permitted ? notices(2) : contact_notices{};
 		                                }};
 		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 		REQUIRE(toggle != nullptr);

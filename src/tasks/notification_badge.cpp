@@ -194,7 +194,7 @@ namespace tasks
 	{
 		// The contact source is asked every time, never cached: it is the
 		// one that re-checks whether this session may still read the inbox.
-		apply_unread(m_db.unread_for(m_viewer_id, 0), m_contacts ? m_contacts() : std::vector<contact_notice>{});
+		apply_unread(m_db.unread_for(m_viewer_id, 0), m_contacts ? m_contacts() : contact_notices{});
 	}
 
 	void notification_badge::set_authorized(bool authorized)
@@ -219,7 +219,7 @@ namespace tasks
 	}
 
 	void notification_badge::apply_unread(const std::vector<notification_entry>& entries,
-	                                      const std::vector<contact_notice>&      contacts)
+	                                      const contact_notices&                  contacts)
 	{
 		// entries.size(), not a separate unread_count() call: unread_for(0)
 		// IS the uncapped total, so counting the vector this loop already
@@ -233,12 +233,13 @@ namespace tasks
 		// bell would read as something to look at when there is nothing.
 		//
 		// The numeral is the two halves added: one thing to look at, and the
-		// spoken name says which is which.
+		// spoken name says which is which. The contact half is the source's
+		// uncapped total, never the number of rows it handed over.
 		const auto unread = entries.size();
-		const auto total  = unread + contacts.size();
+		const auto total  = unread + contacts.total;
 		ui::set_icon_button(m_toggle,
 		                    ui::icon::bell,
-		                    notification_badge_name(unread, contacts.size()),
+		                    notification_badge_name(unread, contacts.total),
 		                    total == 0 ? std::string{} : std::to_string(total));
 
 		m_panel->clear();
@@ -302,11 +303,11 @@ namespace tasks
 	}
 
 	void notification_badge::build_panel(const std::vector<notification_entry>& all_entries,
-	                                     const std::vector<contact_notice>&      contacts)
+	                                     const contact_notices&                  contacts)
 	{
-		if(!contacts.empty())
+		if(!contacts.newest.empty())
 		{
-			build_contact_group(contacts);
+			build_contact_group(contacts.newest);
 		}
 
 		// Newest first, capped at five here (rather than in the query): the
@@ -321,7 +322,7 @@ namespace tasks
 		{
 			// Only when BOTH halves are empty: a panel holding contact rows
 			// and no task rows is not "no unread notifications".
-			if(!contacts.empty())
+			if(!contacts.newest.empty())
 			{
 				return;
 			}
