@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 
+#include "admin/media_editor.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/render_context.hpp"
 
@@ -55,7 +56,11 @@ namespace admin
 	// field itself, then hands the rest to accept_upload. Returns the message
 	// to report, empty on success. The key is not trimmed here: accept_upload
 	// trims it and the caller's announcement should use admin::trim too.
+	//
+	// `on_existing` is accept_upload's: /admin/media replaces an image whose
+	// key is already listed, and the picker (existing_key::refuse) does not.
 	std::string submit_upload(const render_context&             ctx,
 	                          const upload_form&                form,
-	                          const std::optional<std::string>& bytes);
+	                          const std::optional<std::string>& bytes,
+	                          existing_key                      on_existing = existing_key::replace);
 } // namespace admin

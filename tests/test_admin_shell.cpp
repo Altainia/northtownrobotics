@@ -1007,6 +1007,36 @@ TEST_CASE("a refusal stays in the review popup", "[review]")
 	CHECK(text_of(*screen, "count-orphans") == "0");
 }
 
+// F6: a file already gone when its popup opens is not one that "can only be
+// deleted"; the popup says it is gone, offers nothing, and the row leaves on
+// close.
+TEST_CASE("a review opened on a file that is already gone says so, and only so", "[review]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.write_media_file("img/stray.png");
+	auto       ctx    = fixture.context();
+	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	REQUIRE(screen != nullptr);
+	REQUIRE(text_of(*screen, "count-orphans") == "1");
+
+	std::filesystem::remove(fixture.media_root / "img" / "stray.png");
+	click(*screen, "dashboard-unlisted-review-1");
+
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-only-delete") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-delete") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-adopt") == nullptr);
+	const auto summary = text_of(*screen, "review-summary");
+	CHECK(summary.find("no longer there") != std::string::npos);
+	CHECK(summary.find("can only be deleted") == std::string::npos);
+	CHECK(summary.find("Close this") != std::string::npos);
+
+	click(*screen, "review-dialog-close");
+	CHECK(text_of(*screen, "count-orphans") == "0");
+}
+
 TEST_CASE("without JavaScript a Review button is a sentence naming the file", "[review]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -1080,10 +1110,15 @@ TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes",
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-orphans") == "1");
 
+	// Every action would be refused, so the popup opens onto the refusal
+	// with none offered — not a "can only be deleted" above a Delete that
+	// is refused too.
 	click(*screen, "dashboard-unlisted-review-1");
-	click(*screen, "review-delete");
-	click(*screen, "review-confirm");
-	CHECK_FALSE(text_of(*screen, "review-summary").empty());
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-delete") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "review-only-delete") == nullptr);
+	const auto summary = text_of(*screen, "review-summary");
+	CHECK(summary.find("leads outside") != std::string::npos);
+	CHECK(summary.find("Close this") == std::string::npos);
 	click(*screen, "review-dialog-close");
 	CHECK(text_of(*screen, "count-orphans") == "1");
 	CHECK(section_html(*screen, "dashboard-unlisted").find("img/link.png") != std::string::npos);

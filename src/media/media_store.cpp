@@ -235,32 +235,66 @@ namespace media
 		return candidate;
 	}
 
+	namespace
+	{
+		// "img/<rest>" for "pending/<rest>": where an unfinished upload's
+		// file is published (step 3), and so a name that entry owns too.
+		std::optional<std::string> published_name_of(const std::string& path)
+		{
+			if(!is_pending_path(path))
+			{
+				return std::nullopt;
+			}
+			return std::string{img_prefix} + path.substr(pending_prefix.size());
+		}
+
+		// The one comparison behind entry_naming and path_named_by_other_entry:
+		// by spelling, as an unfinished upload's published copy, and as the
+		// canonical file each resolves to. `except_key` (when set) is skipped.
+		std::optional<std::string> entry_naming_except(const manifest_document&     doc,
+		                                               const std::filesystem::path& media_dir,
+		                                               const std::string&           relative,
+		                                               const std::string*           except_key)
+		{
+			std::error_code ec;
+			const auto      canonical_root = std::filesystem::weakly_canonical(media_dir, ec);
+			std::error_code candidate_error;
+			const auto      candidate = std::filesystem::weakly_canonical(canonical_root / relative, candidate_error);
+			const auto      same_file = [&](const std::string& named_relative)
+			{
+				if(ec || candidate_error)
+				{
+					return false;
+				}
+				std::error_code entry_error;
+				const auto      named = std::filesystem::weakly_canonical(canonical_root / named_relative, entry_error);
+				return !entry_error && named == candidate;
+			};
+			for(const auto& asset: doc.assets)
+			{
+				if(except_key != nullptr && asset.key == *except_key)
+				{
+					continue;
+				}
+				if(asset.path == relative || same_file(asset.path))
+				{
+					return asset.key;
+				}
+				if(const auto published = published_name_of(asset.path);
+				   published.has_value() && (*published == relative || same_file(*published)))
+				{
+					return asset.key;
+				}
+			}
+			return std::nullopt;
+		}
+	} // namespace
+
 	std::optional<std::string> entry_naming(const manifest_document&     doc,
 	                                        const std::filesystem::path& media_dir,
 	                                        const std::string&           relative)
 	{
-		std::error_code ec;
-		const auto      canonical_root = std::filesystem::weakly_canonical(media_dir, ec);
-		std::error_code candidate_error;
-		const auto      candidate = std::filesystem::weakly_canonical(canonical_root / relative, candidate_error);
-		for(const auto& asset: doc.assets)
-		{
-			if(asset.path == relative)
-			{
-				return asset.key;
-			}
-			if(ec || candidate_error)
-			{
-				continue;
-			}
-			std::error_code entry_error;
-			const auto      named = std::filesystem::weakly_canonical(canonical_root / asset.path, entry_error);
-			if(!entry_error && named == candidate)
-			{
-				return asset.key;
-			}
-		}
-		return std::nullopt;
+		return entry_naming_except(doc, media_dir, relative, nullptr);
 	}
 
 	std::vector<std::string> finish_pending_uploads(manifest_writer& writer, const std::filesystem::path& media_dir)
@@ -274,11 +308,12 @@ namespace media
 		{
 			// The document is whole, so whether any upload is pending is
 			// known. None pending is nothing to finish and nothing to say.
-			const auto pending = std::ranges::count_if(loaded.document.assets, [](const asset_entry& a)
-			                                           { return is_pending_path(a.path); });
-			return pending == 0 ? std::vector<std::string>{}
-			                    : std::vector<std::string>(static_cast<std::size_t>(pending),
-			                                               unfinished_blocked_message(loaded));
+			// Said ONCE however many are pending: it is one obstacle, and the
+			// dashboard joins these into one status message.
+			const bool pending = std::ranges::any_of(loaded.document.assets, [](const asset_entry& a)
+			                                         { return is_pending_path(a.path); });
+			return pending ? std::vector<std::string>{unfinished_blocked_message(loaded)}
+			               : std::vector<std::string>{};
 		}
 
 		std::vector<std::string> errors;
@@ -288,7 +323,10 @@ namespace media
 			{
 				continue;
 			}
-			if(auto error = finish_pending_upload(writer, media_dir, asset.key); !error.empty())
+			// Key-free messages, so two uploads failing for one reason give
+			// the same sentence; it is said once.
+			if(auto error = finish_pending_upload(writer, media_dir, asset.key);
+			   !error.empty() && std::ranges::find(errors, error) == errors.end())
 			{
 				errors.push_back(std::move(error));
 			}
@@ -296,12 +334,13 @@ namespace media
 		return errors;
 	}
 
-	bool path_named_by_other_entry(const manifest_document& doc,
-	                               const std::string&       relative_path,
-	                               const std::string&       except_key)
+	bool path_named_by_other_entry(const manifest_document&     doc,
+	                               const std::filesystem::path& media_dir,
+	                               const std::string&           relative_path,
+	                               const std::string&           except_key)
 	{
-		return std::ranges::any_of(doc.assets, [&](const asset_entry& a)
-		                           { return a.key != except_key && a.path == relative_path; });
+		return entry_naming_except(doc, media_dir, relative_path, except_key.empty() ? nullptr : &except_key)
+		  .has_value();
 	}
 
 	std::vector<unlisted_file> find_unlisted_files(const manifest_document&     doc,
@@ -311,6 +350,13 @@ namespace media
 		for(const auto& asset: doc.assets)
 		{
 			named.insert(asset.path);
+			// An unfinished upload interrupted between steps 3 and 4 has its
+			// published copy in img/ already. That copy is the entry's, not
+			// an unlisted file, and is never offered for Delete.
+			if(auto published = published_name_of(asset.path); published.has_value())
+			{
+				named.insert(std::move(*published));
+			}
 		}
 
 		std::vector<unlisted_file> unlisted;

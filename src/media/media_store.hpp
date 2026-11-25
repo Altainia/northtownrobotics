@@ -72,31 +72,40 @@ namespace media
 	// spelling and as the canonical file each resolves to — so neither a
 	// symlink to a listed image, nor an entry spelling its path oddly, makes
 	// a listed file look unlisted. Every entry counts, valid or not, an
-	// unfinished pending/ upload included. nullopt when none does.
+	// unfinished pending/ upload included — and an entry naming
+	// pending/<file> also names img/<file>, its published copy, which exists
+	// between steps 3 and 4. nullopt when none does.
 	std::optional<std::string> entry_naming(const manifest_document&     doc,
 	                                        const std::filesystem::path& media_dir,
 	                                        const std::string&           relative);
 
 	// finish_pending_upload for every entry whose path names pending/. Returns
-	// one message per upload that could not be finished (plus one if the
-	// manifest could not be read at all); empty when everything is finished.
+	// one message per distinct reason an upload could not be finished — the
+	// messages are key-free, so several uploads blocked by one obstacle give
+	// one sentence, not one each — or one if the manifest could not be read
+	// at all; empty when everything is finished.
 	std::vector<std::string> finish_pending_uploads(manifest_writer& writer, const std::filesystem::path& media_dir);
 
-	// True when an asset other than `except_key` names `relative_path`. A file
-	// still named by a remaining entry is never deleted: the entry would then
-	// name nothing, which is a manifest error, which disables every takedown.
-	bool path_named_by_other_entry(const manifest_document& doc,
-	                               const std::string&       relative_path,
-	                               const std::string&       except_key);
+	// True when an asset other than `except_key` names `relative_path`, by
+	// entry_naming's comparison (spelling, an unfinished upload's published
+	// copy, or the same canonical file — so an entry naming a symlink to the
+	// file counts). A file still named by a remaining entry is never deleted:
+	// the entry would then name nothing, which is a manifest error, which
+	// disables every takedown. An empty `except_key` excepts nothing.
+	bool path_named_by_other_entry(const manifest_document&     doc,
+	                               const std::filesystem::path& media_dir,
+	                               const std::string&           relative_path,
+	                               const std::string&           except_key);
 	// A file under img/ or pending/ that no image-list entry names.
 	//
 	// One under img/ is PUBLIC: Caddy and media_resource serve img/ from disk
 	// without consulting the manifest, so it is reachable by anyone who knows
 	// its address until it is deleted or added to the list. One under
 	// pending/ is served by nothing; it is what a failed or crashed upload
-	// leaves (a stray staged file, or a `.uploading`/`.publishing`
-	// temporary). A pending/ file an entry DOES name is an unfinished upload,
-	// not an unlisted file, and is never offered for deletion.
+	// or adoption leaves (a stray staged file, or a `.uploading`,
+	// `.publishing` or `.adopting` temporary). A pending/ file an entry DOES
+	// name is an unfinished upload, not an unlisted file, and is never
+	// offered for deletion — nor is its published img/ copy.
 	struct unlisted_file
 	{
 		// Relative to the media directory, with forward slashes: the form an
@@ -113,7 +122,9 @@ namespace media
 	};
 
 	// Every regular file under <media_dir>/img/ and <media_dir>/pending/
-	// (recursively) whose relative path no entry in `doc.assets` names,
+	// (recursively) whose relative path no entry in `doc.assets` names —
+	// counting img/<file> as named by an entry naming pending/<file>, its
+	// unfinished upload's published copy —
 	// sorted by path. Missing directories are not an error. Never throws: a
 	// traversal that fails partway returns what it found, because the
 	// dashboard that calls this would otherwise blank every other count over

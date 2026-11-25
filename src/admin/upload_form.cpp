@@ -176,7 +176,8 @@ namespace admin
 
 	std::string submit_upload(const render_context&             ctx,
 	                          const upload_form&                form,
-	                          const std::optional<std::string>& bytes)
+	                          const std::optional<std::string>& bytes,
+	                          existing_key                      on_existing)
 	{
 		clear_field_error(form.alt);
 
@@ -203,6 +204,6 @@ namespace admin
 			return "The image was not uploaded: it needs alt text.";
 		}
 
-		return accept_upload(ctx, key, alt, *bytes);
+		return accept_upload(ctx, key, alt, *bytes, on_existing);
 	}
 } // namespace admin

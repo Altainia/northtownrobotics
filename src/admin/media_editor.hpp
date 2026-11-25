@@ -35,10 +35,27 @@ namespace admin
 	// it. The five steps are in media/media_store.hpp. A failure before the
 	// entry is saved removes the staged file; one after leaves an unfinished
 	// upload, which is still a valid manifest and is finished at startup.
+	//
+	// A key already in the image list is a re-upload (existing_key::replace,
+	// /admin/media's own form): the entry keeps its credit and takes the new
+	// file. When the new file's name differs from the old one's (a JPEG
+	// re-uploaded as a PNG, or an image adopted under its original name), the
+	// old file is deleted once the new entry is finished — unless another
+	// entry still names it — so it is never left in img/, unlisted and public.
+	//
+	// existing_key::refuse is the image picker's: its Add tab adds an image,
+	// and a key another robot or sponsor already uses is refused rather than
+	// silently replacing that image everywhere it appears.
+	enum class existing_key
+	{
+		replace,
+		refuse,
+	};
 	std::string accept_upload(const render_context& ctx,
 	                          const std::string&    asset_key,
 	                          const std::string&    alt_text,
-	                          const std::string&    file_bytes);
+	                          const std::string&    file_bytes,
+	                          existing_key          on_existing = existing_key::replace);
 
 	// Deletes the asset `key` from the image list, with the gallery entries
 	// that use it, and then deletes the file it named. Returns an error
@@ -85,12 +102,23 @@ namespace admin
 	                                const std::string&    alt_text,
 	                                const std::string&    credit);
 
-	// Why the file at `relative_path` could never be adopted — too large, not
-	// a JPEG or PNG by its bytes, or a temporary an upload in progress is
-	// writing — or "" when it might be. The review popup asks this when it
-	// opens, so a file that can only be deleted says so before anyone fills
-	// in a form; adopt_unlisted_file applies the same rules again itself.
-	std::string adoption_refusal(const render_context& ctx, const std::string& relative_path);
+	// Whether the file at `relative_path` could be adopted, asked when the
+	// review popup opens, so a file that can only be deleted says so before
+	// anyone fills in a form; adopt_unlisted_file applies the same rules again
+	// itself. Three answers, because they call for three different popups:
+	struct adoption_check
+	{
+		// Why not, as a whole sentence; empty when it might be adopted.
+		std::string refusal;
+		// The file is there and unlisted, but breaks the upload rules (too
+		// large, not a JPEG or PNG by its bytes, or a temporary an upload or
+		// adoption writes): it can only be deleted.
+		bool only_delete{false};
+		// Someone else resolved it: the file is gone, or an entry names it
+		// now. Nothing is left to do but close.
+		bool gone{false};
+	};
+	adoption_check check_adoption(const render_context& ctx, const std::string& relative_path);
 
 	// Removes an image nothing uses: delete_asset_and_file, after checking
 	// against the content and manifest as they are NOW that the entry still

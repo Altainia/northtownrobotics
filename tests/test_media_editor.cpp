@@ -1389,17 +1389,17 @@ TEST_CASE("adopting an SVG or a file over 8 MB is refused with the rule it broke
 	write_bytes_to(fixture.media_root / "img" / "drawing.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
 	const auto svg = admin::adopt_unlisted_file(ctx, "img/drawing.svg", "drawing", "A drawing", "");
 	CHECK(svg.find("not a JPEG or a PNG") != std::string::npos);
-	CHECK(admin::adoption_refusal(ctx, "img/drawing.svg").find("not a JPEG or a PNG") != std::string::npos);
+	CHECK(admin::check_adoption(ctx, "img/drawing.svg").refusal.find("not a JPEG or a PNG") != std::string::npos);
 
 	std::string big = valid_png();
 	big.resize(media::max_upload_bytes + 1, '\0');
 	write_bytes_to(fixture.media_root / "img" / "huge.png", big);
 	const auto huge = admin::adopt_unlisted_file(ctx, "img/huge.png", "huge", "A huge image", "");
 	CHECK(huge.find("larger than 8 MB") != std::string::npos);
-	CHECK(admin::adoption_refusal(ctx, "img/huge.png").find("larger than 8 MB") != std::string::npos);
+	CHECK(admin::check_adoption(ctx, "img/huge.png").refusal.find("larger than 8 MB") != std::string::npos);
 
 	write_bytes_to(fixture.media_root / "img" / "fine.png", valid_png());
-	CHECK(admin::adoption_refusal(ctx, "img/fine.png").empty());
+	CHECK(admin::check_adoption(ctx, "img/fine.png").refusal.empty());
 	CHECK(admin::adopt_unlisted_file(ctx, "img/fine.png", "fine", "", "").find("alt text") != std::string::npos);
 
 	// Nothing was listed, and nothing was deleted.
@@ -1484,4 +1484,50 @@ TEST_CASE("adopting a file with a short name in img/ works", "[media_editor][rev
 	const auto* entry = find_asset(fixture.manifest.load().document, "short.name");
 	REQUIRE(entry != nullptr);
 	CHECK(entry->path == "img/ab");
+}
+
+// F5: a crashed adoption's temporary is no image to list: adopted, it would
+// publish as img/<file>.adopting.
+TEST_CASE("an adoption's leftover temporary can only be deleted", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-adopting-temporary"};
+	write_bytes_to(fixture.media_root / "pending" / "stray.png.adopting", valid_png());
+	auto ctx = fixture.context();
+
+	const auto check = admin::check_adoption(ctx, "pending/stray.png.adopting");
+	CHECK(check.only_delete);
+	CHECK_FALSE(check.gone);
+	CHECK(check.refusal.find("temporary file") != std::string::npos);
+	CHECK_FALSE(admin::adopt_unlisted_file(ctx, "pending/stray.png.adopting", "stray", "A stray", "").empty());
+	CHECK(fixture.manifest.load().document.assets.empty());
+}
+
+// F6: "can only be deleted" is for a file that is there and breaks the upload
+// rules — never for one that is gone or listed now.
+TEST_CASE("check_adoption tells a file that breaks the rules from one that is gone", "[media_editor][review]")
+{
+	editor_fixture fixture{"review-adoption-check"};
+	write_bytes_to(fixture.media_root / "img" / "drawing.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+	write_bytes_to(fixture.media_root / "img" / "fine.png", valid_png());
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(with_one_asset()).ok);
+	auto ctx = fixture.context();
+
+	const auto svg = admin::check_adoption(ctx, "img/drawing.svg");
+	CHECK(svg.only_delete);
+	CHECK_FALSE(svg.gone);
+
+	const auto missing = admin::check_adoption(ctx, "img/never-there.png");
+	CHECK_FALSE(missing.only_delete);
+	CHECK(missing.gone);
+	CHECK(missing.refusal.find("no longer there") != std::string::npos);
+
+	const auto listed = admin::check_adoption(ctx, "img/logo.png");
+	CHECK_FALSE(listed.only_delete);
+	CHECK(listed.gone);
+
+	const auto fine = admin::check_adoption(ctx, "img/fine.png");
+	CHECK(fine.refusal.empty());
+	CHECK_FALSE(fine.only_delete);
+	CHECK_FALSE(fine.gone);
 }

@@ -331,7 +331,9 @@ namespace admin
 
 	void image_picker::receive_upload(const std::optional<std::string>& bytes)
 	{
-		const auto error = submit_upload(m_ctx, m_upload, bytes);
+		// Add adds: a key already in the image list is refused, never
+		// replaced, because that image may be another robot's or sponsor's.
+		const auto error = submit_upload(m_ctx, m_upload, bytes, existing_key::refuse);
 		if(!error.empty())
 		{
 			m_status.report(error);

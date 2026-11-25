@@ -93,6 +93,43 @@ namespace admin
 			file_fate   file{file_fate::none};
 		};
 
+		// The file `relative_path` named, deleted now that `doc` (as just
+		// saved) no longer needs it — unless an entry other than `except_key`
+		// still names it (media::path_named_by_other_entry, canonically), in
+		// which case it is kept. Called only AFTER the manifest write, so a
+		// failure leaves a file nothing names, never an entry naming nothing.
+		//
+		// An unfinished upload interrupted after step 3 also has its
+		// published copy in img/, which is served. It belonged to that entry
+		// alone (a re-upload's previous image, or the upload's own copy), so
+		// it goes too — unless, again, another entry names it.
+		file_fate remove_unnamed_file(const render_context&           ctx,
+		                              const media::manifest_document& doc,
+		                              const std::string&              relative_path,
+		                              const std::string&              except_key)
+		{
+			if(media::path_named_by_other_entry(doc, ctx.media_dir, relative_path, except_key))
+			{
+				return file_fate::shared;
+			}
+
+			const auto      file = media::store_file(ctx.media_dir, relative_path);
+			std::error_code ec;
+			if(file.has_value())
+			{
+				std::filesystem::remove(*file, ec);
+			}
+			if(file.has_value() && !ec && media::is_pending_path(relative_path))
+			{
+				const auto published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
+				if(!media::path_named_by_other_entry(doc, ctx.media_dir, published_relative, except_key))
+				{
+					std::filesystem::remove(ctx.media_dir / published_relative, ec);
+				}
+			}
+			return !file.has_value() || ec ? file_fate::failed : file_fate::deleted;
+		}
+
 		// delete_asset_and_file, with what the screen's confirmation needs to
 		// say. Counted against the FRESHLY reloaded document rather than
 		// whatever a screen was showing when it rendered — someone else may
@@ -150,43 +187,14 @@ namespace admin
 			// an entry naming nothing, which fails validation and disables
 			// every takedown. For the same reason a file a remaining entry
 			// still names is kept.
-			if(media::path_named_by_other_entry(loaded.document, *named_path, key))
+			outcome.file = remove_unnamed_file(ctx, loaded.document, *named_path, key);
+			if(outcome.file == file_fate::failed)
 			{
-				outcome.file = file_fate::shared;
-				return outcome;
-			}
-
-			const auto file = media::store_file(ctx.media_dir, *named_path);
-			std::error_code ec;
-			if(file.has_value())
-			{
-				std::filesystem::remove(*file, ec);
-			}
-
-			// An unfinished upload interrupted after step 3 also has its
-			// published copy in img/, which is served. It belonged to this key
-			// alone (a re-upload's previous image, or this upload's own copy),
-			// so it goes too — unless, again, another entry names it.
-			if(file.has_value() && !ec && media::is_pending_path(*named_path))
-			{
-				const auto published_relative =
-				  "img/" + named_path->substr(media::pending_dirname.size() + 1);
-				if(!media::path_named_by_other_entry(loaded.document, published_relative, key))
-				{
-					std::filesystem::remove(ctx.media_dir / published_relative, ec);
-				}
-			}
-
-			if(!file.has_value() || ec)
-			{
-				outcome.file = file_fate::failed;
 				const auto failure = std::string{"The image was removed from the image list, but its file could "
 				                                 "not be deleted. It is listed on the dashboard as an image file "
 				                                 "that is not in the image list, and can be deleted from there."};
 				outcome.error = outcome.error.empty() ? failure : outcome.error + " " + failure;
-				return outcome;
 			}
-			outcome.file = file_fate::deleted;
 			return outcome;
 		}
 
@@ -790,7 +798,7 @@ namespace admin
 	}
 
 	std::string accept_upload(const render_context& ctx, const std::string& asset_key, const std::string& alt_text,
-	                          const std::string& file_bytes)
+	                          const std::string& file_bytes, existing_key on_existing)
 	{
 		auto checked = check_upload(asset_key, alt_text, file_bytes);
 		if(!checked.error.empty())
@@ -826,6 +834,14 @@ namespace admin
 			}
 			return {};
 		};
+		// The picker's Add tab adds; it never replaces (existing_key above).
+		const auto key_refused = [&](const media::manifest_document& document)
+		{
+			return on_existing == existing_key::refuse &&
+			       std::ranges::any_of(document.assets, [&key](const asset_entry& a) { return a.key == key; });
+		};
+		constexpr std::string_view key_refused_message =
+		  "That key is already an image — choose it on the Choose tab, or use a different key.";
 
 		{
 			// A collision check against a FRESH load, before anything is
@@ -846,6 +862,10 @@ namespace admin
 			{
 				return refusal;
 			}
+			if(key_refused(collision_check.document))
+			{
+				return std::string{key_refused_message};
+			}
 		}
 
 		const auto staged = ctx.media_dir / staged_relative;
@@ -856,7 +876,7 @@ namespace admin
 		const auto discard_staged = [&]
 		{
 			const auto now = ctx.manifest.load();
-			if(!now.errors.empty() || media::path_named_by_other_entry(now.document, staged_relative, std::string{}))
+			if(!now.errors.empty() || media::path_named_by_other_entry(now.document, ctx.media_dir, staged_relative, std::string{}))
 			{
 				return;
 			}
@@ -946,6 +966,11 @@ namespace admin
 			discard_staged();
 			return refusal;
 		}
+		if(key_refused(loaded.document))
+		{
+			discard_staged();
+			return std::string{key_refused_message};
+		}
 
 		// Replace an existing entry with the same key rather than adding a
 		// second: two assets with one key is a state validate_manifest
@@ -957,13 +982,21 @@ namespace admin
 		entry.key      = key;
 		entry.path     = staged_relative;
 		entry.alt_text = description;
+		// The file a re-upload replaces. When its name is the new one's, the
+		// publish step renames over it; when it is not, it is deleted below,
+		// once the new entry is finished.
+		std::optional<std::string> replaced_path;
 		if(existing != assets.end())
 		{
 			// Credit is not part of this form; a re-upload through this
 			// screen must not silently blank out a photographer's credit
 			// that was set through the asset row below.
 			entry.credit = existing->credit;
-			*existing    = entry;
+			if(existing->path != published_relative && existing->path != staged_relative)
+			{
+				replaced_path = existing->path;
+			}
+			*existing = entry;
 		}
 		else
 		{
@@ -987,26 +1020,51 @@ namespace admin
 		// STEPS 3 to 5: publish to img/, flip the entry, remove the staged
 		// copy — the same routine startup runs on an upload this one never
 		// got to finish.
-		if(auto unfinished = media::finish_pending_upload(ctx.manifest, ctx.media_dir, key); !unfinished.empty())
+		//
+		// No separate rescan_incomplete check for step 2's save: the flip in
+		// step 4 rescans again, and finish_pending_upload returns "" only
+		// when that later rescan completed, so the site matches now.
+		const auto unfinished = media::finish_pending_upload(ctx.manifest, ctx.media_dir, key);
+		const auto now        = ctx.manifest.load();
+		if(!unfinished.empty())
 		{
 			// Past the flip (step 5 or the rescan failed), the message stands
 			// on its own. Before it, this is not a refusal either: the entry
 			// exists and names the staged file, which is a valid manifest, and
-			// the upload is finished at the next start.
-			const auto now = ctx.manifest.load();
-			const auto it  = std::ranges::find_if(now.document.assets, [&key](const asset_entry& e) { return e.key == key; });
-			if(now.errors.empty() && it != now.document.assets.end() && !media::is_pending_path(it->path))
+			// the upload is finished at the next start. The replaced file is
+			// kept until then, because the new one is not on the site yet.
+			const auto it = std::ranges::find_if(now.document.assets, [&key](const asset_entry& e) { return e.key == key; });
+			if(!now.errors.empty() || it == now.document.assets.end() || media::is_pending_path(it->path))
 			{
-				return unfinished;
+				return "The image was added to the image list, but is not on the site yet. " + unfinished +
+				       " It will be finished when the site next starts.";
 			}
-			return "The image was added to the image list, but is not on the site yet. " + unfinished +
-			       " It will be finished when the site next starts.";
 		}
 
-		// No separate rescan_incomplete check for step 2's save: the flip in
-		// step 4 rescans again, and finish_pending_upload returns "" only
-		// when that later rescan completed, so the site matches now.
-		return {};
+		if(replaced_path.has_value())
+		{
+			// The previous file, under its old name: only now that the new
+			// entry is finished, and only if no entry names it any more —
+			// delete's order and delete's rule. Left behind, it would sit in
+			// img/ unlisted and public at its old address.
+			std::string replaced_error;
+			if(!now.errors.empty())
+			{
+				replaced_error = "The new image is on the site, but its previous file was kept under its old name, "
+				                 "because the image list could not be read to check that nothing else uses it.";
+			}
+			else if(remove_unnamed_file(ctx, now.document, *replaced_path, std::string{}) == file_fate::failed)
+			{
+				replaced_error = "The new image is on the site, but its previous file, under its old name, could not "
+				                 "be deleted. It is listed on the dashboard as an image file that is not in the image "
+				                 "list, and can be deleted from there.";
+			}
+			if(!replaced_error.empty())
+			{
+				return unfinished.empty() ? replaced_error : unfinished + " " + replaced_error;
+			}
+		}
+		return unfinished;
 	}
 
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key)
@@ -1086,15 +1144,18 @@ namespace admin
 		}
 
 		// A temporary an upload writes and renames (media_store.hpp's steps
-		// 1 and 3): one that is still there is either in flight or left by a
-		// crash. Either way it is no image of anyone's choosing to list.
+		// 1 and 3), or one adopt_unlisted_file rewrites a file through: one
+		// that is still there is either in flight or left by a crash. Either
+		// way it is no image of anyone's choosing to list — adopted, it would
+		// publish as img/<file>.adopting.
 		bool is_upload_temporary(const std::string& relative_path)
 		{
 			return media::is_pending_path(relative_path) &&
-			       (relative_path.ends_with(".uploading") || relative_path.ends_with(".publishing"));
+			       (relative_path.ends_with(".uploading") || relative_path.ends_with(".publishing") ||
+			        relative_path.ends_with(".adopting"));
 		}
 
-		// adoption_refusal's rules, for a file locate_unlisted has accepted.
+		// check_adoption's rules, for a file locate_unlisted has accepted.
 		std::string content_refusal_of(const std::string& relative_path, const std::filesystem::path& file)
 		{
 			if(is_upload_temporary(relative_path))
@@ -1157,14 +1218,16 @@ namespace admin
 		return {};
 	}
 
-	std::string adoption_refusal(const render_context& ctx, const std::string& relative_path)
+	adoption_check check_adoption(const render_context& ctx, const std::string& relative_path)
 	{
 		const auto target = locate_unlisted(ctx, relative_path);
 		if(!target.error.empty())
 		{
-			return target.error;
+			return {.refusal = target.error, .only_delete = false, .gone = target.gone};
 		}
-		return content_refusal_of(relative_path, target.file);
+		auto refusal = content_refusal_of(relative_path, target.file);
+		const bool only_delete = !refusal.empty();
+		return {.refusal = std::move(refusal), .only_delete = only_delete, .gone = false};
 	}
 
 	std::string adopt_unlisted_file(const render_context& ctx,

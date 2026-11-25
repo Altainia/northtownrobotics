@@ -561,6 +561,25 @@ const states: PageState[] = [
     cleanup: (scheme) => removeReviewFile('refusal', scheme),
   },
   {
+    // The review popup opened on a file deleted after the dashboard drew its
+    // row: it opens onto the refusal with no actions at all, which is a
+    // state no click inside the popup reaches.
+    name: '/admin with the review popup opened on a file that is already gone',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      plantReviewFile('gone', scheme);
+      const file = reviewFile('gone', scheme);
+      await gotoSettled(page, '/admin');
+      const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
+      await expect(row).toBeVisible();
+      removeReviewFile('gone', scheme);
+      await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
+      await expect(page.locator('#review-summary')).toContainText('no longer there');
+    },
+    present: [REVIEW_DIALOG, '#review-summary', '#review-dialog-close'],
+    cleanup: (scheme) => removeReviewFile('gone', scheme),
+  },
+  {
     // The unused-image popup and its Remove confirmation, on fixture.svg,
     // which nothing uses. Never confirmed: the scan is of the question.
     name: '/admin with the unused-image review asking to confirm a removal',

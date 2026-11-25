@@ -159,6 +159,18 @@ namespace admin
 				m_status.report(message);
 			}
 
+			// A refusal known before anything was pressed: the popup opens
+			// onto it with no actions, because every action would be refused
+			// the same way. Closing re-reads, as after any refusal.
+			void refuse_at_open(const std::string& message)
+			{
+				m_refused = true;
+				m_actions->clear();
+				m_status.report(still_belongs()
+				                  ? message
+				                  : message + " Close this to return to the dashboard; it will leave the list.");
+			}
+
 			template<class Fn>
 			auto handler(Fn fn)
 			{
@@ -190,7 +202,7 @@ namespace admin
 			                review_done done):
 			  review{dialog, ctx, std::move(done)}, m_file{std::move(file)}
 			{
-				m_adopt_refusal = adoption_refusal(m_ctx, m_file.relative_path);
+				m_adoption = check_adoption(m_ctx, m_file.relative_path);
 			}
 
 		private:
@@ -218,23 +230,38 @@ namespace admin
 				                      "the image list.");
 			}
 
-			void show_choices() override { show_choices_focusing(nullptr); }
+			void show_choices() override
+			{
+				// Gone or listed since the dashboard drew the row, or a file
+				// this screen cannot act on at all (the image list will not
+				// parse, a link leading outside img/): every action would be
+				// refused, so none is offered, and the refusal is not dressed
+				// up as "can only be deleted".
+				if(!m_adoption.refusal.empty() && !m_adoption.only_delete)
+				{
+					refuse_at_open(m_adoption.refusal);
+					return;
+				}
+				show_choices_focusing(nullptr);
+			}
 
 			void show_choices_focusing(const char* focus_id)
 			{
 				m_actions->clear();
-				if(!m_adopt_refusal.empty())
+				// Only a file that is here, unlisted, and breaks the upload
+				// rules "can only be deleted".
+				if(m_adoption.only_delete)
 				{
 					ui::add_paragraph(m_actions,
 					                  "This file cannot be added to the image list, so it can only be deleted. " +
-					                    m_adopt_refusal)
+					                    m_adoption.refusal)
 					  ->setId("review-only-delete");
 				}
 				auto* const row    = add_button_row(m_actions);
 				auto* const remove = add_button(row, "review-delete", "Delete file");
 				remove->clicked().connect(handler([](unlisted_review& r) { r.show_delete_confirmation(); }));
 				Wt::WPushButton* adopt = nullptr;
-				if(m_adopt_refusal.empty())
+				if(m_adoption.refusal.empty())
 				{
 					adopt = add_button(row, "review-adopt", "Add to image list", true);
 					adopt->clicked().connect(handler([](unlisted_review& r) { r.show_adopt_form(); }));
@@ -359,7 +386,7 @@ namespace admin
 			}
 
 			media::unlisted_file m_file;
-			std::string          m_adopt_refusal;
+			adoption_check       m_adoption;
 			form_field           m_key_field;
 			form_field           m_alt_field;
 			form_field           m_credit_field;

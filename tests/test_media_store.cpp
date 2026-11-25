@@ -278,11 +278,11 @@ TEST_CASE("path_named_by_other_entry ignores only the excepted key", "[media_sto
 	b.key         = "b";
 	document.assets = {a, b};
 
-	CHECK(media::path_named_by_other_entry(document, "img/shared.png", "a"));
-	CHECK_FALSE(media::path_named_by_other_entry(document, "img/other.png", "a"));
+	CHECK(media::path_named_by_other_entry(document, "/srv/media", "img/shared.png", "a"));
+	CHECK_FALSE(media::path_named_by_other_entry(document, "/srv/media", "img/other.png", "a"));
 
 	document.assets.pop_back();
-	CHECK_FALSE(media::path_named_by_other_entry(document, "img/shared.png", "a"));
+	CHECK_FALSE(media::path_named_by_other_entry(document, "/srv/media", "img/shared.png", "a"));
 }
 
 TEST_CASE("an upload the manifest refuses leaves nothing in pending/", "[media_store]")
@@ -492,4 +492,243 @@ TEST_CASE("entry_naming finds the entry for a path by its spelling or by the fil
 	CHECK(media::entry_naming(doc, root, "img/alias.png") == std::optional<std::string>{"the.key"});
 	CHECK_FALSE(media::entry_naming(doc, root, "img/other.png").has_value());
 	CHECK_FALSE(media::entry_naming(media::manifest_document{}, root, "img/listed.png").has_value());
+}
+
+// ── The final review's lifecycle findings ────────────────────────────────
+
+namespace
+{
+	// The smallest JPEG strip_jpeg accepts: quantisation, frame, Huffman,
+	// one scan.
+	std::string valid_jpeg()
+	{
+		std::string bytes{"\xFF\xD8", 2};
+		const auto  segment = [&bytes](unsigned char marker, const std::string& payload)
+		{
+			bytes.push_back('\xFF');
+			bytes.push_back(static_cast<char>(marker));
+			const auto length = payload.size() + 2;
+			bytes.push_back(static_cast<char>((length >> 8) & 0xFF));
+			bytes.push_back(static_cast<char>(length & 0xFF));
+			bytes += payload;
+		};
+		segment(0xDB, std::string(64, '\x10'));
+		segment(0xC0, std::string(15, '\x08'));
+		segment(0xC4, std::string(20, '\x00'));
+		segment(0xDA, std::string(4, '\x01'));
+		bytes += "entropy coded scan data";
+		bytes += std::string{"\xFF\xD9", 2};
+		return bytes;
+	}
+
+	asset_entry listed_asset(const std::string& key, const std::string& path)
+	{
+		asset_entry asset;
+		asset.key      = key;
+		asset.path     = path;
+		asset.alt_text = "Described";
+		return asset;
+	}
+
+	const asset_entry* asset_named(const media::manifest_document& doc, const std::string& key)
+	{
+		for(const auto& asset: doc.assets)
+		{
+			if(asset.key == key)
+			{
+				return &asset;
+			}
+		}
+		return nullptr;
+	}
+} // namespace
+
+// F1: a same-key re-upload of a different type lands at a different filename,
+// and the old one must not stay in img/, unlisted and public.
+TEST_CASE("a re-upload under a new filename deletes the old file", "[media_store][reupload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-reupload-rename"};
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	auto ctx = fixture.context();
+
+	REQUIRE(admin::accept_upload(ctx, "robot.tim.hero", "Tim on the field", valid_jpeg()).empty());
+	REQUIRE(std::filesystem::exists(fixture.media_root / "img" / "robot-tim-hero.jpg"));
+
+	CHECK(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+
+	const auto reloaded = fixture.manifest.load();
+	REQUIRE(reloaded.errors.empty());
+	const auto* entry = asset_named(reloaded.document, "robot.tim.hero");
+	REQUIRE(entry != nullptr);
+	CHECK(entry->path == "img/robot-tim-hero.png");
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "robot-tim-hero.png"));
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "robot-tim-hero.jpg"));
+	CHECK(media::find_unlisted_files(reloaded.document, fixture.media_root).empty());
+}
+
+// F1, the other way it happens: an adopted entry keeps its original name.
+TEST_CASE("a re-upload of an adopted image deletes the file it was adopted under", "[media_store][reupload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-reupload-adopted"};
+	write_bytes(fixture.media_root / "img" / "IMG_0412.png", "an adopted image");
+	media::manifest_document document;
+	document.assets.push_back(listed_asset("robot.tim.hero", "img/IMG_0412.png"));
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx = fixture.context();
+	CHECK(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / "IMG_0412.png"));
+	CHECK(asset_named(fixture.manifest.load().document, "robot.tim.hero")->path == "img/robot-tim-hero.png");
+}
+
+// F1: the old file is kept while another remaining entry names it.
+TEST_CASE("a re-upload keeps the old file when another entry still names it", "[media_store][reupload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-reupload-shared"};
+	write_bytes(fixture.media_root / "img" / "shared.png", "a shared image");
+	media::manifest_document document;
+	document.assets.push_back(listed_asset("robot.tim.hero", "img/shared.png"));
+	document.assets.push_back(listed_asset("other.key", "img/shared.png"));
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx = fixture.context();
+	CHECK(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "shared.png"));
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.errors.empty());
+	CHECK(asset_named(reloaded.document, "other.key")->path == "img/shared.png");
+}
+
+// F1: removed only AFTER the new entry is finished.
+TEST_CASE("a re-upload that cannot be finished keeps the old file", "[media_store][reupload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-reupload-unfinished"};
+	write_bytes(fixture.media_root / "img" / "IMG_0412.png", "an adopted image");
+	media::manifest_document document;
+	document.assets.push_back(listed_asset("robot.tim.hero", "img/IMG_0412.png"));
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	// Step 3 fails: the published name is a directory, so nothing can be
+	// renamed over it.
+	std::filesystem::create_directories(fixture.media_root / "img" / "robot-tim-hero.png");
+
+	auto ctx = fixture.context();
+	CHECK_FALSE(admin::accept_upload(ctx, "robot.tim.hero", "Tim, again", valid_png()).empty());
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "IMG_0412.png"));
+	CHECK(fixture.manifest.load().errors.empty());
+}
+
+// F2: the picker's Add tab never silently replaces a listed image.
+TEST_CASE("an upload that must not replace refuses an already-listed key", "[media_store][reupload]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-upload-new-only"};
+	write_bytes(fixture.media_root / "img" / "robot-tim-hero.png", "the robot's image");
+	media::manifest_document document;
+	document.assets.push_back(listed_asset("robot.tim.hero", "img/robot-tim-hero.png"));
+	REQUIRE(fixture.seed_manifest(document).ok);
+	const auto before = fixture.manifest.load().on_disk_text;
+
+	auto       ctx     = fixture.context();
+	const auto refusal = admin::accept_upload(ctx, " robot.tim.hero ", "Someone else", valid_png(),
+	                                          admin::existing_key::refuse);
+	CHECK(refusal == "That key is already an image — choose it on the Choose tab, or use a different key.");
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	CHECK(read_bytes(fixture.media_root / "img" / "robot-tim-hero.png") == "the robot's image");
+	CHECK(empty_or_absent(fixture.media_root / "pending"));
+
+	// A new key is still accepted on the same path.
+	CHECK(admin::accept_upload(ctx, "robot.new", "A new one", valid_png(), admin::existing_key::refuse).empty());
+}
+
+// F3: between steps 3 and 4 the img/ copy belongs to the unfinished upload.
+TEST_CASE("the published copy of an unfinished upload is not an unlisted file", "[media_store][unlisted]")
+{
+	editor_fixture fixture{"store-unlisted-published"};
+	write_bytes(fixture.media_root / "pending" / "x.png", "the staged image");
+	write_bytes(fixture.media_root / "img" / "x.png", "the staged image");
+	write_bytes(fixture.media_root / "img" / "stray.png", "a stray");
+
+	media::manifest_document document;
+	document.assets.push_back(pending_asset("x.site", "x.png"));
+
+	const auto unlisted = media::find_unlisted_files(document, fixture.media_root);
+	REQUIRE(unlisted.size() == 1);
+	CHECK(unlisted[0].relative_path == "img/stray.png");
+}
+
+// F4: entry B names a symlink to A's file. Deleting A must keep the file, or
+// B dangles and the manifest fails validation, which disables takedowns.
+TEST_CASE("a file another entry names through a link is never deleted", "[media_store][shared]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-shared-symlink"};
+	write_bytes(fixture.media_root / "img" / "a.png", "the image");
+	std::filesystem::create_symlink("a.png", fixture.media_root / "img" / "link.png");
+	media::manifest_document document;
+	document.assets.push_back(listed_asset("a.key", "img/a.png"));
+	document.assets.push_back(listed_asset("b.key", "img/link.png"));
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	CHECK(media::path_named_by_other_entry(document, fixture.media_root, "img/a.png", "a.key"));
+
+	auto ctx = fixture.context();
+	CHECK(admin::delete_asset_and_file(ctx, "a.key").empty());
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "a.png"));
+	const auto reloaded = fixture.manifest.load();
+	CHECK(reloaded.errors.empty());
+	REQUIRE(reloaded.document.assets.size() == 1);
+	CHECK(reloaded.document.assets[0].key == "b.key");
+}
+
+// F9: one obstacle, said once, however many uploads it blocks.
+TEST_CASE("finishing several blocked uploads says why once", "[media_store]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"store-finish-dedupe"};
+	write_bytes(fixture.media_root / "img" / "gone.png", "an image");
+	write_bytes(fixture.media_root / "pending" / "x.png", "one");
+	write_bytes(fixture.media_root / "pending" / "y.png", "two");
+
+	SECTION("blocked by an invalid entry")
+	{
+		media::manifest_document document;
+		document.assets.push_back(listed_asset("gone", "img/gone.png"));
+		document.assets.push_back(pending_asset("x.site", "x.png"));
+		document.assets.push_back(pending_asset("y.site", "y.png"));
+		REQUIRE(fixture.seed_manifest(document).ok);
+		std::filesystem::remove(fixture.media_root / "img" / "gone.png");
+
+		CHECK(media::finish_pending_uploads(fixture.manifest, fixture.media_root).size() == 1);
+	}
+
+	SECTION("each failing for the same reason")
+	{
+		media::manifest_document document;
+		document.assets.push_back(pending_asset("x.site", "x.png"));
+		document.assets.push_back(pending_asset("y.site", "y.png"));
+		REQUIRE(fixture.seed_manifest(document).ok);
+		std::filesystem::remove_all(fixture.media_root / "img");
+		write_bytes(fixture.media_root / "img", "not a directory");
+
+		CHECK(media::finish_pending_uploads(fixture.manifest, fixture.media_root).size() == 1);
+	}
 }

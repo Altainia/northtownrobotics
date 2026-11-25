@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 
@@ -548,4 +549,66 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	CHECK(still.find("gallery.gone") != std::string::npos);
 	CHECK(still.find("Robot: Other Robot") == std::string::npos);
 	CHECK(render(*screen).find("stays in the list until nothing refers to it") != std::string::npos);
+}
+
+// The picker's Add tab adds. A key another robot or sponsor already uses is
+// refused, never replaced everywhere it appears (/admin/media's own upload,
+// which does replace, is accept_upload's default and pinned in
+// test_media_editor.cpp's re-upload case).
+TEST_CASE("the picker's Add tab refuses a key that is already an image", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	const auto  before = fixture.manifest.load().on_disk_text;
+	auto        ctx    = fixture.context();
+	bare_picker host;
+	bool        fired = false;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick", .initial_tab = admin::picker_tab::add},
+	                         [&fired](const std::string&) { fired = true; });
+
+	type_into(host.root, "picker-upload-key", "robot.tim.hero");
+	type_into(host.root, "picker-upload-alt", "Someone else entirely");
+	find_by_id<admin::image_picker>(host.root, "image-picker")->receive_upload(valid_png());
+
+	CHECK(text_of(host.root, "picker-summary") ==
+	      "That key is already an image — choose it on the Choose tab, or use a different key.");
+	CHECK(host.dialog->is_open());
+	CHECK_FALSE(fired);
+	CHECK(fixture.manifest.load().on_disk_text == before);
+	std::ifstream in{fixture.media_root / "img" / "robot.png", std::ios::binary};
+	CHECK(std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}} == "a real file");
+}
+
+// R12 end to end: what the picker fills in is what the editor's own Save
+// stores.
+TEST_CASE("a key chosen in the robot editor's picker is what Save stores", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	robot_entry robot;
+	robot.name           = "Unnamed Robot";
+	robot.slug           = "unnamed-robot-2025";
+	robot.year           = 2025;
+	robot.hero_asset_key = "old.key";
+	robot.id             = fixture.content.add_robot(robot);
+
+	auto       ctx    = fixture.context();
+	const auto editor = admin::make_robot_editor(robot.id, ctx);
+	REQUIRE(editor != nullptr);
+
+	click(*editor, "robot-hero-asset-key-choose");
+	press(*editor, tile_for(*editor, "robot.tim.hero"));
+	click(*editor, "picker-use");
+	click(*editor, "save-robot");
+
+	const auto stored = fixture.content.find_robot_by_id(robot.id);
+	REQUIRE(stored.has_value());
+	CHECK(stored->hero_asset_key == "robot.tim.hero");
 }
