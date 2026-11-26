@@ -1,8 +1,8 @@
 @use 'variables' as v;
 
 // The attendance screens (src/attendance/): the range form, each day of a
-// record, and the correction forms. Layout only — every colour comes from
-// the shared components these reuse (.admin, .admin-table, .field, .button).
+// record, and the correction forms. Every colour is a role; the record's
+// calendar is in _attendance_graphs.scss.
 
 .attendance-range {
   display: flex;
@@ -21,18 +21,94 @@
   margin-bottom: 0;
 }
 
+// The record's three totals, as figures.
 .record-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: v.$space-md;
+  margin: 0 0 v.$space-lg;
   padding-left: 0;
   list-style: none;
+}
+
+.record-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: v.$space-md v.$space-md;
+  border-radius: 6px;
+  background: v.role(surface);
+  color: v.role(surface-text);
+}
+
+.record-figure-label {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.record-figure-value {
+  font-family: v.$font-heading;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+// "Show each day" and "Corrections to this record": real disclosures.
+.record-days,
+.record-log {
   margin-bottom: v.$space-lg;
+  border-top: 1px solid v.role(divider);
+}
+
+.record-days > summary,
+.record-log > summary {
+  display: list-item;
+  min-height: 44px;
+  padding: v.$space-sm 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 28px;
+  cursor: pointer;
 }
 
 .record-day {
-  margin-bottom: v.$space-lg;
+  padding: v.$space-sm 0 v.$space-md;
+  border-bottom: 1px solid v.role(divider);
 }
 
-.record-entries,
-.record-visits {
+.record-day h3 {
+  margin: 0 0 v.$space-xs;
+  font-size: 1.0625rem;
+}
+
+.record-day-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: v.$space-xs v.$space-md;
+}
+
+.record-day-visits {
+  flex: 1 1 18rem;
+  margin: 0;
+  color: v.role(text-muted);
+}
+
+.record-day-hours {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+// Unknown hours: the words say it, the colour reinforces it.
+.record-hours-unknown {
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+  font-size: 0.875rem;
+}
+
+.record-entries {
   padding-left: v.$space-lg;
 }
 
@@ -62,9 +138,12 @@
   font-weight: 600;
 }
 
-.record-add-other,
-.record-log {
+.record-add-other {
   margin-top: v.$space-lg;
+  max-width: 48rem;
+}
+
+.record-log {
   max-width: 48rem;
 }
 

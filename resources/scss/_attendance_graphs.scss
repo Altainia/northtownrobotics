@@ -1,0 +1,187 @@
+@use 'variables' as v;
+
+// The graphs the attendance screens lead with (src/attendance/): today, the
+// calendar on a student's record (year_calendar.cpp). Built on the server as
+// HTML elements in a CSS grid, so they draw without JavaScript.
+//
+// Every colour is a role (_variables.scss), and every square meets 3:1 on the
+// page by its fill or by cal-square-border: the ui-cal-* contrast pairs.
+
+$cal-cell: 15px;
+$cal-gap: 3px;
+$cal-label-row: 18px;
+
+.record-calendar {
+  margin-bottom: v.$space-lg;
+}
+
+// The box the tooltips are placed against: outside the box that scrolls, so a
+// tooltip is never clipped by it or makes it scroll. Every square is static,
+// so this frame is each tooltip's containing block.
+.cal-frame {
+  position: relative;
+  max-width: 100%;
+}
+
+// A whole school year is wider than a phone: the calendar scrolls sideways
+// inside this box, and the page never does. The padding keeps a focus ring on
+// an edge square inside the box.
+.cal-scroll {
+  overflow-x: auto;
+  padding: v.$space-xs;
+}
+
+.cal {
+  display: flex;
+  gap: 6px;
+  width: max-content;
+}
+
+.cal-weekdays,
+.cal-months {
+  color: v.role(text-muted);
+  font-size: 0.6875rem;
+  line-height: $cal-cell;
+  white-space: nowrap;
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-rows: $cal-label-row repeat(7, $cal-cell);
+  row-gap: $cal-gap;
+  padding-right: v.$space-xs;
+}
+
+.cal-body {
+  display: flex;
+  flex-direction: column;
+  gap: $cal-gap;
+}
+
+// --cal-weeks is set on the element: the number of week columns.
+.cal-months {
+  display: grid;
+  grid-template-columns: repeat(var(--cal-weeks, 53), $cal-cell);
+  column-gap: $cal-gap;
+  height: $cal-label-row;
+}
+
+// Columns are weeks, Monday at the top: the squares come oldest first, and
+// flow down each column before the next.
+.cal-grid {
+  display: grid;
+  grid-template-rows: repeat(7, $cal-cell);
+  grid-auto-flow: column;
+  grid-auto-columns: $cal-cell;
+  gap: $cal-gap;
+}
+
+.cal-square {
+  display: block;
+  box-sizing: border-box;
+  width: $cal-cell;
+  height: $cal-cell;
+  border-radius: 2px;
+  text-decoration: none;
+}
+
+.cal-outside {
+  background: transparent;
+}
+
+.cal-none {
+  background: v.role(cal-none);
+  border: 1px solid v.role(cal-square-border);
+}
+
+.cal-step-1 {
+  background: v.role(cal-step-1);
+  border: 1px solid v.role(cal-square-border);
+}
+
+.cal-step-2 {
+  background: v.role(cal-step-2);
+}
+
+.cal-step-3 {
+  background: v.role(cal-step-3);
+}
+
+.cal-step-4 {
+  background: v.role(cal-step-4);
+}
+
+// Striped: hours unknown is a different kind of day, not a shade of one.
+.cal-forgot {
+  background: repeating-linear-gradient(
+    135deg,
+    v.role(cal-forgot-ink) 0 2px,
+    v.role(cal-forgot-tint) 2px 5px
+  );
+}
+
+// In the building now: an outline in the 1–2 h shade, no fill.
+.cal-here-now {
+  background: transparent;
+  border: 2px solid v.role(cal-step-2);
+}
+
+.cal-future {
+  background: transparent;
+  border: 1px dashed v.role(cal-future-border);
+}
+
+// The tooltip of a square: under the calendar's box, from its left edge.
+// tooltip.js nudges one that would leave the viewport back inside it.
+.cal-frame .icon-tooltip {
+  left: 0;
+  transform: none;
+}
+
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs v.$space-md;
+  margin: v.$space-sm 0;
+  padding: 0;
+  list-style: none;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+}
+
+.cal-legend .cal-square {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.cal-year-name {
+  margin: v.$space-md 0 v.$space-xs;
+}
+
+.record-calendar-hint {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+@media (forced-colors: active) {
+  // Fills are discarded in forced colours: an edge keeps each square, and
+  // the legend says what each one is in words.
+  .cal-square:not(.cal-outside) {
+    border: 1px solid CanvasText;
+  }
+
+  .cal-here-now {
+    border-width: 2px;
+  }
+
+  .cal-future {
+    border-style: dashed;
+  }
+}

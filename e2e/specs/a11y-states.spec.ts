@@ -513,20 +513,85 @@ const states: PageState[] = [
   },
   {
     // A record with a forgotten sign-out and a set-aside entry, as the coach
-    // sees it: no correction controls.
-    name: 'student record with a forgotten sign-out and a voided entry',
+    // sees it (no correction controls), with "Show each day" open: the
+    // record's /days form, which the calendar's squares and the bell link to.
+    // Closed, every day in it is hidden and unscanned.
+    name: "a student's record with Show each day open",
     session: 'coach',
     reach: async (page, scheme) => {
       const planted = await asAdmin(page, (admin) =>
         plantAttendanceRecord(admin, attendanceStudent('record', scheme)),
       );
-      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
-      await expect(page.locator(`#day-${planted.forgotten}`)).toContainText('forgot to sign out');
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
+      await expect(page.locator(`#day-${planted.forgotten}`)).toContainText('never signed out');
       await expect(page.locator('.record-add')).toHaveCount(0);
     },
-    present: ['.record-day h3', '.record-visit', '.record-entry del', '.record-set-aside', '#record-totals', '#record-back'],
+    present: [
+      '#record-day-list > details[open] > summary',
+      '.record-day h3',
+      '.record-visit',
+      '.record-hours-unknown',
+      '.record-entry s',
+      '.record-set-aside',
+      '#record-totals .record-figure-value',
+      '#record-calendar .cal[role="group"][aria-label]',
+      '#record-calendar a.cal-square.cal-forgot',
+      '#record-calendar-legend',
+      '#record-back',
+    ],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('record', scheme))),
+  },
+  {
+    // The calendar with the two squares only some days have: a forgotten
+    // sign-out (striped) and an open visit today (here now, an outline), the
+    // latter keyboard-focused so its tooltip shows. The admin plants the
+    // student and adds an arrival a minute ago; the coach looks.
+    name: 'the record of a student with a forgotten sign-out and an open visit today',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const today = chicagoDay(new Date());
+      const [hour, minute] = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Chicago',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      })
+        .format(new Date(Date.now() - 60_000))
+        .split(':')
+        .map(Number);
+      // In the first minute after midnight, a minute ago was yesterday.
+      test.skip(chicagoDay(new Date(Date.now() - 60_000)) !== today, 'a minute ago was yesterday');
+      const planted = await asAdmin(page, async (admin) => {
+        const record = await plantAttendanceRecord(admin, attendanceStudent('here-now', scheme));
+        await submitForm(
+          admin,
+          [
+            ['#add-other-date', today],
+            ['#add-other-time', `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`],
+          ],
+          '#add-other',
+        );
+        await expect(admin.locator(`#day-${today}`)).toContainText('still signed in');
+        return record;
+      });
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      const here = page.locator('#record-calendar a.cal-square.cal-here-now');
+      await expect(here).toBeVisible();
+      await here.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(here).toBeFocused();
+    },
+    present: [
+      '#record-calendar a.cal-square.cal-here-now .icon-tooltip',
+      '#record-calendar a.cal-square.cal-forgot',
+      '#record-calendar .cal[role="group"][aria-label]',
+      '#record-calendar-legend .cal-here-now',
+      '#record-day-list > details > summary',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('here-now', scheme))),
   },
   {
     // The same record for a holder of edit_attendance: Add an entry on each
@@ -536,8 +601,11 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('controls', scheme));
-      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
       await expect(page.locator(`#add-${planted.forgotten}`)).toBeVisible();
+      // The corrections, collapsed under their count until opened.
+      await page.locator('#correction-log summary').click();
+      await expect(page.locator('#correction-log > details')).toHaveAttribute('open', /.*/);
     },
     present: [
       'fieldset.record-add legend',
@@ -558,7 +626,7 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('refused', scheme));
-      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
       await submitForm(
         page,
         [
@@ -586,7 +654,7 @@ const states: PageState[] = [
     session: 'admin',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('void-refused', scheme));
-      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
       await clickSettled(page, page.locator(`#day-${planted.forgotten} .record-set-aside-form button`));
       await expect(page.locator('#record-summary')).toContainText('Nothing was set aside: a reason is needed.');
       await expect(page.locator(`#day-${planted.forgotten} .record-set-aside-form .field-error`)).not.toBeEmpty();
@@ -645,7 +713,13 @@ const states: PageState[] = [
         page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Attendance' }),
       ).toHaveAttribute('aria-current', 'page');
     },
-    present: ['#record-totals', 'nav.member-area a[aria-current="page"]', 'label[for="range-from"]'],
+    present: [
+      '#record-totals',
+      'nav.member-area a[aria-current="page"]',
+      'label[for="range-from"]',
+      '#record-calendar a.cal-square',
+      '#record-day-list > details:not([open]) > summary',
+    ],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('own', scheme))),
   },

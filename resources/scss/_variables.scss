@@ -122,6 +122,39 @@ $plaque-glow-dark:   rgba(203, 185, 245, 0.22); // $dark-focus's lavender halo
 // so without an edge it read as loose words rather than a tooltip.
 $dark-tooltip-edge: $dark-border;
 
+// The student record's calendar (_attendance_graphs.scss): no visit, four
+// steps of hours, a forgotten sign-out's stripe, a future day's dashed edge,
+// and the edge every square too pale for 3:1 on its own is drawn with. The
+// steps are told apart by lightness, not hue: darker is more hours in light,
+// lighter is more hours in dark. Steps 2 to 4 are 3:1 or more on the page by
+// their fill; no visit and step 1 are not, and carry cal-square-border.
+//
+//   role               light     ratio on page   dark      ratio on page
+//   cal-none           #f0eef5   (edge)          #24222c   (edge)
+//   cal-step-1         #ded7f0   (edge)          #3b3150   (edge)
+//   cal-step-2         #957acc   3.54:1          #7f66c2   3.92:1
+//   cal-step-3         #6a4bb0   6.47:1          #ad95f0   7.14:1
+//   cal-step-4         #3d2a73   11.82:1         #e2d8ff   13.27:1
+//   cal-forgot-ink     #8a5300   6.33:1          #d99a3a   7.39:1
+//   cal-forgot-tint    #fbe8c8   (the stripe's ground)
+//                                                #3a2b12
+//   cal-future-border  #767284   4.66:1          #8e8a9b   5.36:1
+//   cal-square-border  #8e8a9b   3.36:1          #6e6a7b   3.43:1
+$cal-none:               #f0eef5;
+$cal-step-1:             $purple-pale;
+$cal-step-2:             $brand-purple;
+$cal-step-3:             #6a4bb0;
+$cal-step-4:             #3d2a73;
+$cal-future-border:      #767284;
+$cal-square-border:      #8e8a9b;
+$dark-cal-none:          #24222c;
+$dark-cal-step-1:        #3b3150;
+$dark-cal-step-2:        #7f66c2;
+$dark-cal-step-3:        #ad95f0;
+$dark-cal-step-4:        #e2d8ff;
+$dark-cal-future-border: $dark-border;
+$dark-cal-square-border: #6e6a7b;
+
 // ── Type ──────────────────────────────────────────────────────────────────
 $font-heading: 'Titillium Web', system-ui, sans-serif;
 $font-body:    'Open Sans', system-ui, sans-serif;
@@ -188,6 +221,17 @@ $pair-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand
 // (ink) is 1:1 on the ink footer.
 $pair-focus-footer:    contrast.ensure-contrast($size-large, false, $purple-pale, $ink);
 
+// The calendar's squares against the page (WCAG 1.4.11, so 3:1, and "ui" in
+// each name): a step by its fill, a pale square by its edge, a forgotten
+// sign-out by its stripe's ink, a future day by its dashed edge. The here-now
+// outline is cal-step-2, so ui-cal-step-2 holds it as well.
+$pair-ui-cal-step-2:        contrast.ensure-contrast($size-large, false, $cal-step-2, $white);
+$pair-ui-cal-step-3:        contrast.ensure-contrast($size-large, false, $cal-step-3, $white);
+$pair-ui-cal-step-4:        contrast.ensure-contrast($size-large, false, $cal-step-4, $white);
+$pair-ui-cal-forgot:        contrast.ensure-contrast($size-large, false, $warning-ink, $white);
+$pair-ui-cal-future:        contrast.ensure-contrast($size-large, false, $cal-future-border, $white);
+$pair-ui-cal-square-border: contrast.ensure-contrast($size-large, false, $cal-square-border, $white);
+
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
 $pair-dark-body-surface:  contrast.ensure-contrast($size-body, false, $dark-text, $dark-surface);
@@ -216,6 +260,12 @@ $pair-dark-focus-member:    contrast.ensure-contrast($size-large, false, $dark-f
 // controls take on-purple for their ring in both palettes (_layout.scss).
 $pair-dark-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
 $pair-dark-focus-footer:    contrast.ensure-contrast($size-large, false, $dark-footer-text, $dark-footer);
+$pair-dark-ui-cal-step-2:        contrast.ensure-contrast($size-large, false, $dark-cal-step-2, $dark-page);
+$pair-dark-ui-cal-step-3:        contrast.ensure-contrast($size-large, false, $dark-cal-step-3, $dark-page);
+$pair-dark-ui-cal-step-4:        contrast.ensure-contrast($size-large, false, $dark-cal-step-4, $dark-page);
+$pair-dark-ui-cal-forgot:        contrast.ensure-contrast($size-large, false, $dark-warning-ink, $dark-page);
+$pair-dark-ui-cal-future:        contrast.ensure-contrast($size-large, false, $dark-cal-future-border, $dark-page);
+$pair-dark-ui-cal-square-border: contrast.ensure-contrast($size-large, false, $dark-cal-square-border, $dark-page);
 
 // One colour, several pairs: returns the shared foreground, and stops the
 // build if ensure-contrast had to move it for any one of them — a role has a
@@ -275,6 +325,17 @@ $roles-light: (
   'plaque-glow':  $plaque-glow-light,  // the soft halo it fades out through
   'tooltip-edge': transparent,         // a tooltip's outline (dark only)
   'backdrop':     rgba(22, 22, 22, 0.6), // behind a modal dialog: no text is drawn on it
+  // The record's calendar (_attendance_graphs.scss). No text is drawn on
+  // any of these; each square's 3:1 against page-bg is a ui-cal-* pair.
+  'cal-none':          $cal-none,                                  // no visit (with cal-square-border)
+  'cal-step-1':        $cal-step-1,                                // under 1 h (with cal-square-border)
+  'cal-step-2':        list.nth($pair-ui-cal-step-2, 1),           // 1–2 h, and the here-now outline
+  'cal-step-3':        list.nth($pair-ui-cal-step-3, 1),           // 2–3 h
+  'cal-step-4':        list.nth($pair-ui-cal-step-4, 1),           // 3 h or more
+  'cal-forgot-ink':    list.nth($pair-ui-cal-forgot, 1),           // a forgotten sign-out's stripe
+  'cal-forgot-tint':   $bg-warning,                                // ...and its ground
+  'cal-future-border': list.nth($pair-ui-cal-future, 1),           // a future day's dashed edge
+  'cal-square-border': list.nth($pair-ui-cal-square-border, 1),    // the edge of a square too pale alone
 );
 
 // The same keys, every one: a key missing here must fail the build (below),
@@ -311,6 +372,15 @@ $roles-dark: (
   'plaque-glow':  $plaque-glow-dark,
   'tooltip-edge': $dark-tooltip-edge,
   'backdrop':     rgba(0, 0, 0, 0.7),
+  'cal-none':          $dark-cal-none,
+  'cal-step-1':        $dark-cal-step-1,
+  'cal-step-2':        list.nth($pair-dark-ui-cal-step-2, 1),
+  'cal-step-3':        list.nth($pair-dark-ui-cal-step-3, 1),
+  'cal-step-4':        list.nth($pair-dark-ui-cal-step-4, 1),
+  'cal-forgot-ink':    list.nth($pair-dark-ui-cal-forgot, 1),
+  'cal-forgot-tint':   list.nth($pair-dark-warning, 2),
+  'cal-future-border': list.nth($pair-dark-ui-cal-future, 1),
+  'cal-square-border': list.nth($pair-dark-ui-cal-square-border, 1),
 );
 
 // Key parity, both directions.
@@ -386,6 +456,12 @@ $contrast-pairs: (
   'focus-member':      $pair-focus-member,
   'focus-on-purple':   $pair-focus-on-purple,
   'focus-footer':      $pair-focus-footer,
+  'ui-cal-step-2':     $pair-ui-cal-step-2,
+  'ui-cal-step-3':     $pair-ui-cal-step-3,
+  'ui-cal-step-4':     $pair-ui-cal-step-4,
+  'ui-cal-forgot':     $pair-ui-cal-forgot,
+  'ui-cal-future':     $pair-ui-cal-future,
+  'ui-cal-square-border': $pair-ui-cal-square-border,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -411,6 +487,12 @@ $contrast-pairs: (
   'dark-focus-member': $pair-dark-focus-member,
   'dark-focus-on-purple': $pair-dark-focus-on-purple,
   'dark-focus-footer': $pair-dark-focus-footer,
+  'dark-ui-cal-step-2': $pair-dark-ui-cal-step-2,
+  'dark-ui-cal-step-3': $pair-dark-ui-cal-step-3,
+  'dark-ui-cal-step-4': $pair-dark-ui-cal-step-4,
+  'dark-ui-cal-forgot': $pair-dark-ui-cal-forgot,
+  'dark-ui-cal-future': $pair-dark-ui-cal-future,
+  'dark-ui-cal-square-border': $pair-dark-ui-cal-square-border,
 );
 
 @mixin emit-contrast-pairs {

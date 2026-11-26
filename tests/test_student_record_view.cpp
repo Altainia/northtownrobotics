@@ -144,6 +144,21 @@ namespace
 
 	bool has(Wt::WWidget& root, const std::string& id) { return find_by_id<Wt::WWidget>(root, id) != nullptr; }
 
+	// A disclosure's markup, from its <details> (ui::add_disclosure puts the
+	// id on the element around it). Empty when there is none.
+	std::string details_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const found = find_by_id<Wt::WWidget>(root, id);
+		if(found == nullptr)
+		{
+			return {};
+		}
+		const auto html  = render(*found);
+		const auto start = html.find("<details");
+		REQUIRE(start != std::string::npos);
+		return html.substr(start);
+	}
+
 	// set_team_zone_name is process-wide: unsets it for one scope and puts
 	// America/Chicago back however the scope ends, a failed REQUIRE or a
 	// throw included, so a failure here cannot leak into later cases.
@@ -168,7 +183,8 @@ TEST_CASE("a student's record shows visits, forgot to sign out with unknown hour
 
 	const auto monday = html_of(*widget, "day-2026-11-16");
 	CHECK(monday.find("Monday, November 16, 2026") != std::string::npos);
-	CHECK(monday.find("3:00 pm to 6:25 pm, 3 h 25 min") != std::string::npos);
+	CHECK(monday.find("3:00 pm to 6:25 pm") != std::string::npos);
+	CHECK(text_of(*widget, "day-hours-2026-11-16") == "3 h 25 min");
 	// Each entry says which it is and where it came from.
 	CHECK(monday.find("Sign-ins and sign-outs") != std::string::npos);
 	CHECK(monday.find("Entries") == std::string::npos);
@@ -176,14 +192,16 @@ TEST_CASE("a student's record shows visits, forgot to sign out with unknown hour
 	CHECK(monday.find("Signed out 6:25 pm, door terminal") != std::string::npos);
 
 	const auto wednesday = html_of(*widget, "day-2026-11-18");
-	CHECK(wednesday.find("forgot to sign out") != std::string::npos);
-	CHECK(wednesday.find("unknown hours") != std::string::npos);
-	// Never a guessed length, and never 0.
+	CHECK(wednesday.find("Signed in 3:00 pm, never signed out") != std::string::npos);
+	// The hours: a warning-coloured "Unknown", never a guessed length, and
+	// never 0.
+	CHECK(text_of(*widget, "day-hours-2026-11-18") == "Unknown");
+	CHECK(html_of(*widget, "day-hours-2026-11-18").find("record-hours-unknown") != std::string::npos);
 	CHECK(wednesday.find("0 min") == std::string::npos);
 
 	// The set-aside entry is still listed, struck through, with its reason.
 	const auto voided = html_of(*widget, "entry-" + std::to_string(f.set_aside));
-	CHECK(voided.find("<del") != std::string::npos);
+	CHECK(voided.find("<s ") != std::string::npos);
 	CHECK(voided.find("Set aside") != std::string::npos);
 	CHECK(voided.find("Pressed for a friend") != std::string::npos);
 	CHECK(voided.find("3:00 pm, door terminal") != std::string::npos);
@@ -198,7 +216,7 @@ TEST_CASE("a student's record shows visits, forgot to sign out with unknown hour
 
 	// Newest day first.
 	const auto html = render(*widget);
-	CHECK(html.find("day-2026-11-18") < html.find("day-2026-11-16"));
+	CHECK(html.find(R"(id="day-2026-11-18")") < html.find(R"(id="day-2026-11-16")"));
 	CHECK(render(*widget).find("Sam Student") != std::string::npos);
 	// "season" is not a word a person reads here.
 	CHECK(text_of(*widget, "attendance-range-label") ==
@@ -217,10 +235,101 @@ TEST_CASE("a record follows the reader's date order and clock", "[student_record
 
 	const auto monday = html_of(*widget, "day-2026-11-16");
 	CHECK(monday.find("Monday 16 November 2026") != std::string::npos);
-	CHECK(monday.find("15:00 to 18:25, 3 h 25 min") != std::string::npos);
+	CHECK(monday.find("15:00 to 18:25") != std::string::npos);
+	// The calendar's labels too.
+	CHECK(render(*widget).find("Monday 16 November 2026: 3 h 25 min") != std::string::npos);
 	CHECK(monday.find("Signed in 15:00, door terminal") != std::string::npos);
 	CHECK(text_of(*widget, "attendance-range-label") ==
 	      "Showing the 2026–27 school year, 1 August 2026 to 31 July 2027.");
+}
+
+TEST_CASE("a record leads with three figures and the calendar, its day list and corrections collapsed",
+          "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	f.grant(f.coach);
+	f.sign_in(f.coach, auth::role::coach);
+	auto       widget = f.open_sam();
+	const auto html   = render(*widget);
+
+	// The order the spec gives: name, All students, the range, the figures,
+	// the calendar, Show each day, Add a missing day, the corrections.
+	const auto at = [&html](const std::string& what) {
+		const auto found = html.find(what);
+		INFO(what);
+		CHECK(found != std::string::npos);
+		return found;
+	};
+	const auto name     = at("Sam Student");
+	const auto back     = at(R"(id="record-back")");
+	const auto range    = at(R"(id="attendance-range-label")");
+	const auto figures  = at(R"(id="record-totals")");
+	const auto calendar = at(R"(id="record-calendar")");
+	const auto list     = at(R"(id="record-day-list")");
+	const auto add      = at(R"(id="add-other")");
+	const auto log      = at(R"(id="correction-log")");
+	CHECK(name < back);
+	CHECK(back < range);
+	CHECK(range < figures);
+	CHECK(figures < calendar);
+	CHECK(calendar < list);
+	CHECK(list < add);
+	CHECK(add < log);
+
+	// Three figures, each its label and its value.
+	const auto totals = html_of(*widget, "record-totals");
+	for(const char* label: {"Total hours", "Days attended", "Days with unknown hours"})
+	{
+		CHECK(totals.find(label) != std::string::npos);
+	}
+	CHECK(text_of(*widget, "record-hours") == "3 h 25 min");
+
+	// The calendar links the days in the list, opening it at that day.
+	// (The test environment has no deployment path, so Wt leaves the href
+	// relative to it; the server's starts "/attendance/".)
+	CHECK(html.find("attendance/student/" + std::to_string(f.sam) + R"(/days#day-2026-11-16")") != std::string::npos);
+	CHECK(html.find("Calendar of the 2026–27 school year, August 1, 2026 to July 31, 2027: 2 days attended, 1 with "
+	                "unknown hours.") != std::string::npos);
+
+	// "Show each day (3)": a real disclosure, closed.
+	const auto days = details_of(*widget, "record-day-list");
+	CHECK(days.rfind("<details", 0) == 0);
+	CHECK(days.find("<summary") != std::string::npos);
+	CHECK(days.find("Show each day (3)") != std::string::npos);
+	CHECK(days.substr(0, days.find('>')).find("open") == std::string::npos);
+
+	// The corrections, collapsed too, with their count.
+	const auto corrections = details_of(*widget, "correction-log");
+	CHECK(corrections.rfind("<details", 0) == 0);
+	CHECK(corrections.find("Corrections to this record (1)") != std::string::npos);
+	CHECK(corrections.substr(0, corrections.find('>')).find("open") == std::string::npos);
+}
+
+TEST_CASE("the /days form of a record opens its day list", "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	auto widget = f.open("/attendance/student/" + std::to_string(f.sam) + "/days");
+	REQUIRE(widget != nullptr);
+	const auto days = details_of(*widget, "record-day-list");
+	CHECK(days.substr(0, days.find('>')).find("open") != std::string::npos);
+}
+
+TEST_CASE("a day still open today says so, and its square is here now", "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.press(f.sam, local(2026y / November / 26, 9h, 5min));
+	auto widget = f.open_sam();
+	CHECK(html_of(*widget, "day-2026-11-26").find("Signed in 9:05 am, still signed in") != std::string::npos);
+	CHECK(text_of(*widget, "day-hours-2026-11-26") == "Here now");
+	CHECK(render(*widget).find("Thursday, November 26, 2026: here now") != std::string::npos);
 }
 
 TEST_CASE("a second press within a minute is listed as pressed again, not counted", "[student_record_view]")
@@ -254,7 +363,7 @@ TEST_CASE("a student opening their own record sees it, with no correction contro
 	CHECK_FALSE(has(*widget, "add-2026-11-18"));
 	CHECK_FALSE(has(*widget, "add-other"));
 	CHECK_FALSE(has(*widget, "void-" + std::to_string(f.set_aside + 1)));
-	CHECK_FALSE(has(*widget, "correction-log"));
+	CHECK(details_of(*widget, "correction-log").empty());
 	CHECK(render(*widget).find("Your attendance") != std::string::npos);
 }
 
@@ -279,7 +388,7 @@ TEST_CASE("a coach without edit_attendance sees no correction controls", "[stude
 	CHECK(has(*widget, "day-2026-11-18"));
 	CHECK_FALSE(has(*widget, "add-2026-11-18"));
 	CHECK_FALSE(has(*widget, "add-other"));
-	CHECK_FALSE(has(*widget, "correction-log"));
+	CHECK(details_of(*widget, "correction-log").empty());
 	CHECK(render(*widget).find("Set aside</button>") == std::string::npos);
 
 	// With the grant, they appear.
@@ -288,7 +397,7 @@ TEST_CASE("a coach without edit_attendance sees no correction controls", "[stude
 	auto granted = f.open_sam();
 	CHECK(has(*granted, "add-2026-11-18"));
 	CHECK(has(*granted, "add-other"));
-	CHECK(has(*granted, "correction-log"));
+	CHECK_FALSE(details_of(*granted, "correction-log").empty());
 }
 
 TEST_CASE("a correction pressed by a coach who no longer holds edit_attendance is refused, and nothing is written",
@@ -378,7 +487,7 @@ TEST_CASE("Add an entry outside the day is refused; Set aside without a reason i
 	CHECK(f.logs() == logged + 2);
 
 	// Both are in the log, newest first, naming who and why.
-	const auto log = html_of(*widget, "correction-log");
+	const auto log = details_of(*widget, "correction-log");
 	CHECK(log.find("Cora Coach") != std::string::npos);
 	CHECK(log.find("Left with a parent") != std::string::npos);
 	CHECK(log.find("Pressed for a friend") < log.find("Left with a parent"));
@@ -583,7 +692,10 @@ TEST_CASE("a forgotten sign-out yesterday gives one Attendance notice with the e
 	CHECK(attendance::forgotten_sign_out_sentence(2026y / November / 25,
 	                                              display::date_format{.order = display::date_order::year_first}) ==
 	      "You didn't sign out on Wednesday, November 25. Ask a coach to add your departure time.");
-	CHECK(notices[0].href == "/attendance/student/" + std::to_string(f.sam) + "#day-2026-11-25");
+	// To the record with its day list open: the server never sees a
+	// #fragment, so the path is what opens it.
+	CHECK(notices[0].href == attendance::record_days_path(f.sam) + "#day-2026-11-25");
+	CHECK(notices[0].href == "/attendance/student/" + std::to_string(f.sam) + "/days#day-2026-11-25");
 
 	SECTION("viewing the day clears it")
 	{

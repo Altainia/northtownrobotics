@@ -925,12 +925,24 @@ catch_discover_tests(test_attendance_view)
 # edit_attendance at that moment (Review Focus 4).
 add_executable(test_student_record_view test_student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_student_record_view)
+
+# test_year_calendar — the calendar a student's record leads with: each
+# square's state and label, one calendar per school year, and its markup.
+add_executable(test_year_calendar test_year_calendar.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_year_calendar PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_year_calendar PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_year_calendar)
 
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
 # No database and no writing; this is the validator both startup and the CMS use.

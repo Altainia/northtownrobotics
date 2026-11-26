@@ -115,10 +115,11 @@ namespace attendance
 		return day;
 	}
 
-	season_range current_season(sys_seconds now, const time_zone* zone)
+	season_range current_season(sys_seconds now, const time_zone* zone) { return season_of(local_day(now, zone)); }
+
+	season_range season_of(year_month_day day)
 	{
-		const auto today = local_day(now, zone);
-		const auto start = today.month() >= season_start_month ? today.year() : today.year() - std::chrono::years{1};
+		const auto start = day.month() >= season_start_month ? day.year() : day.year() - std::chrono::years{1};
 		const auto end   = start + std::chrono::years{1};
 
 		season_range season;

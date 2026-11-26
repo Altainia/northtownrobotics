@@ -60,6 +60,9 @@ namespace attendance
 		std::string    name; // "2026–27", with an en dash
 	};
 
+	// The season `day` falls in.
+	season_range season_of(year_month_day day);
+
 	// The season `now` falls in, by its local day.
 	season_range current_season(sys_seconds now, const time_zone* zone);
 } // namespace attendance

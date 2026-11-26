@@ -1,6 +1,8 @@
 #include "attendance/student_record_view.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
@@ -14,10 +16,13 @@
 
 #include "admin/revocation.hpp"
 #include "attendance/attendance_db.hpp"
+#include "attendance/year_calendar.hpp"
+#include "build_version.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
 #include "text.hpp"
+#include "widgets/disclosure.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -49,7 +54,7 @@ namespace attendance
 		{
 			out.push_back(attendance_notice{.date_iso = iso_day(day),
 			                                .sentence = forgotten_sign_out_sentence(day, formats),
-			                                .href     = record_path(owner_id) + "#" + day_anchor(day)});
+			                                .href     = record_days_path(owner_id) + "#" + day_anchor(day)});
 		}
 		return out;
 	}
@@ -161,6 +166,7 @@ namespace attendance
 			  m_student{r.student_id},
 			  m_name{std::move(name)},
 			  m_range{r.range},
+			  m_days_open{r.days_open},
 			  m_now{std::move(now)}
 			{
 				m_host = body()->addNew<Wt::WContainerWidget>();
@@ -230,32 +236,87 @@ namespace attendance
 					mark_seen(days);
 				}
 
+				// The three totals, as figures.
 				auto* const totals = add_tag(m_host, "ul", "record-totals");
 				totals->setId("record-totals");
-				const auto total_line = [totals](const std::string& label, const std::string& value,
-				                                 const std::string& id) {
-					auto* const li = add_tag(totals, "li");
-					ui::add_text(li, label + ": ");
-					ui::add_text(li, value)->setId(id);
+				const auto figure = [totals](const std::string& label, const std::string& value,
+				                             const std::string& id) {
+					auto* const li = add_tag(totals, "li", "record-figure");
+					ui::add_text(li, label, "record-figure-label");
+					ui::add_text(li, value, "record-figure-value")->setId(id);
 				};
-				total_line("Total hours", total_hours_text(total.hours, total.unknown_days), "record-hours");
-				total_line("Days attended", std::to_string(total.days), "record-days");
-				total_line("Days with unknown hours", std::to_string(total.unknown_days), "record-unknown");
+				figure("Total hours", total_hours_text(total.hours, total.unknown_days), "record-hours");
+				figure("Days attended", std::to_string(total.days), "record-days");
+				figure("Days with unknown hours", std::to_string(total.unknown_days), "record-unknown");
+
+				build_calendar_section(range, days, now);
 
 				if(days.empty())
 				{
 					add_paragraph(m_host, "No attendance entries in " + range.label + ".")->setId("record-empty");
 				}
-				std::ranges::reverse(days);
-				for(const auto& day: days)
+				else
 				{
-					build_day(day, entries, added_by, reasons);
+					// "Show each day": closed unless the path asked for it
+					// (the /days form, which every link to one day uses) or
+					// a correction was just made here.
+					auto* const list = ui::add_disclosure(m_host, "record-day-list", "record-days",
+					                                      "Show each day (" + std::to_string(days.size()) + ")",
+					                                      m_days_open);
+					std::ranges::reverse(days);
+					for(const auto& day: days)
+					{
+						build_day(list, day, entries, added_by, reasons);
+					}
 				}
 
 				if(shows_controls())
 				{
 					build_add_other();
 					build_log();
+				}
+			}
+
+			// The calendar of the range (spec: "The student record"), one
+			// per school year it touches, each linked square opening the day
+			// list at that day.
+			void build_calendar_section(const resolved_range& range, const std::vector<day_record>& days,
+			                            sys_seconds now)
+			{
+				const auto years = build_calendar(range.first, range.last, days, local_day(now, m_zone), m_formats);
+				auto* const section = add_tag(m_host, "section", "record-calendar");
+				section->setId("record-calendar");
+				const auto heading = years.size() > 1 ? std::string{"Each day, by school year"}
+				                     : range.season   ? "Each day of the " + years.front().name + " school year"
+				                                      : "Each day, " + range.label;
+				ui::add_heading(section, "h3", heading)->setId("record-calendar-heading");
+				section->setAttributeValue("aria-labelledby", "record-calendar-heading");
+
+				const bool several = years.size() > 1;
+				const auto range_for = [this, &range, several](const calendar_year& year) {
+					if(!several)
+					{
+						return range.label;
+					}
+					return year.first == year.last ? short_day(year.first, m_formats)
+					                               : short_day(year.first, m_formats) + " to " +
+					                                   short_day(year.last, m_formats);
+				};
+				auto* const app      = Wt::WApplication::instance();
+				const auto  days_url = [app, path = record_days_path(m_student, range.carried)] {
+					return app->environment().ajax() ? app->bookmarkUrl(path) : app->url(path);
+				}();
+				add_calendar(section, years, range_for,
+				             [&days_url](year_month_day day) { return days_url + "#" + day_anchor(day); });
+				if(!days.empty())
+				{
+					add_paragraph(section,
+					              "Hover over or focus a square to see its day and hours; choose it to open that day "
+					              "below.",
+					              "record-calendar-hint");
+					// With JavaScript, a square opens the list where it is
+					// instead of loading the page again.
+					app->require("/js/calendar.js?v=" BUILD_VERSION);
 				}
 			}
 
@@ -281,59 +342,19 @@ namespace attendance
 				}
 			}
 
-			void build_day(const day_record&                       day,
+			void build_day(Wt::WContainerWidget*                   parent,
+			               const day_record&                       day,
 			               const std::vector<entry_view>&          all,
 			               const std::map<long long, std::string>& added_by,
 			               const std::map<long long, std::string>& reasons)
 			{
-				auto* const section = add_tag(m_host, "section", "record-day");
+				auto* const section = add_tag(parent, "section", "record-day");
 				section->setId(day_anchor(day.day));
+				// Focusable by script, so a calendar square that opens the list
+				// can move focus to the day it names.
+				section->setAttributeValue("tabindex", "-1");
 				add_heading(section, "h3", long_day(day.day, m_formats));
-
-				std::string summary;
-				if(day.visits.empty())
-				{
-					summary = "No visits: every entry on this day was set aside.";
-				}
-				else
-				{
-					if(day.counted.count() > 0 || (!day.forgot_sign_out && !day.open))
-					{
-						summary = format_hours(day.counted);
-					}
-					if(day.forgot_sign_out)
-					{
-						summary += summary.empty() ? "unknown hours" : ", and unknown hours";
-					}
-					if(day.open)
-					{
-						summary += summary.empty() ? "still signed in" : ", and still signed in";
-					}
-				}
-				add_paragraph(section, summary, "record-day-summary");
-
-				if(!day.visits.empty())
-				{
-					auto* const visits = add_tag(section, "ul", "record-visits");
-					for(const auto& v: day.visits)
-					{
-						std::string line = clock_time(v.arrived, m_zone, m_formats);
-						if(v.left.has_value())
-						{
-							line += " to " + clock_time(*v.left, m_zone, m_formats) + ", " +
-							        format_hours(*v.left - v.arrived);
-						}
-						else if(day.forgot_sign_out)
-						{
-							line = "Arrived " + line + ", forgot to sign out: unknown hours";
-						}
-						else
-						{
-							line = "Arrived " + line + ", still signed in";
-						}
-						ui::add_text(add_tag(visits, "li", "record-visit"), line);
-					}
-				}
+				build_day_summary(section, day);
 
 				// Every entry on the day, as recorded, saying what it was. Which
 				// ones count is the derivation's call (label_entries uses the
@@ -357,9 +378,12 @@ namespace attendance
 					switch(e.kind)
 					{
 					case entry_kind::set_aside:
-						// Struck through, and the words say it too: <del> is
-						// silent in most screen readers.
-						ui::add_tagged(li, "del", time + source)->setInline(true);
+						// Struck through, and the words say it too: <s> is
+						// silent in most screen readers. Not <del>: Wt cannot
+						// create that tag in an Ajax update (see
+						// widgets/disclosure.hpp), and the rest of the
+						// update after it would be lost.
+						ui::add_tagged(li, "s", time + source)->setInline(true);
 						ui::add_text(li, " Set aside: " + e.reason, "record-set-aside");
 						continue;
 					case entry_kind::pressed_again:
@@ -382,6 +406,48 @@ namespace attendance
 				{
 					build_add(section, day.day);
 				}
+			}
+
+			// The day's visits on one line, and its hours: "5:57 pm to 7:59 pm"
+			// and "2 h 2 min"; "Signed in 6:18 pm, never signed out" and a
+			// warning-coloured "Unknown" — never a guessed length.
+			void build_day_summary(Wt::WContainerWidget* section, const day_record& day)
+			{
+				const auto  iso  = iso_day(day.day);
+				auto* const line = add_tag(section, "div", "record-day-line");
+				auto* const said = add_tag(line, "p", "record-day-visits");
+				if(day.visits.empty())
+				{
+					ui::add_text(said, "No visits: every sign-in and sign-out on this day was set aside.");
+					return;
+				}
+				for(std::size_t i = 0; i < day.visits.size(); ++i)
+				{
+					const auto& v       = day.visits[i];
+					const auto  arrived = clock_time(v.arrived, m_zone, m_formats);
+					const auto  text    = v.left.has_value()  ? arrived + " to " + clock_time(*v.left, m_zone, m_formats)
+					                      : day.forgot_sign_out ? "Signed in " + arrived + ", never signed out"
+					                                            : "Signed in " + arrived + ", still signed in";
+					ui::add_text(said, i == 0 ? text : ", " + text, "record-visit");
+				}
+
+				const auto counted = std::chrono::duration_cast<std::chrono::minutes>(day.counted).count() > 0;
+				Wt::WText* hours   = nullptr;
+				if(day.forgot_sign_out)
+				{
+					hours = ui::add_text(line, counted ? format_hours(day.counted) + " + Unknown" : std::string{"Unknown"},
+					                     "record-day-hours record-hours-unknown");
+				}
+				else if(day.open)
+				{
+					hours = ui::add_text(line, counted ? format_hours(day.counted) + " so far" : std::string{"Here now"},
+					                     "record-day-hours");
+				}
+				else
+				{
+					hours = ui::add_text(line, format_hours(day.counted), "record-day-hours");
+				}
+				hours->setId("day-hours-" + iso);
 			}
 
 			void build_set_aside(Wt::WContainerWidget* li, const entry_view& e)
@@ -432,7 +498,7 @@ namespace attendance
 			void build_add_other()
 			{
 				auto* const section = add_tag(m_host, "section", "record-add-other");
-				add_heading(section, "h3", "Add an entry on another day");
+				add_heading(section, "h3", "Add a missing day");
 				add_paragraph(section,
 				              "For a day not listed above, such as one a student came in and never signed in at all.");
 				const auto fields = add_fields(section, "add-other", std::nullopt);
@@ -447,10 +513,11 @@ namespace attendance
 
 			void build_log()
 			{
-				auto* const section = add_tag(m_host, "section", "record-log");
-				section->setId("correction-log");
-				add_heading(section, "h2", "Corrections");
-				const auto log = m_store.log_for(m_student);
+				const auto  log     = m_store.log_for(m_student);
+				auto* const section = ui::add_disclosure(m_host, "correction-log", "record-log",
+				                                         "Corrections to this record (" +
+				                                           std::to_string(log.size()) + ")",
+				                                         false);
 				if(log.empty())
 				{
 					add_paragraph(section, "Nobody has corrected this record.");
@@ -557,6 +624,8 @@ namespace attendance
 				}
 
 				const auto id = m_store.add_correction(m_session.user_id, m_student, *at, reason_text);
+				// The day just changed: show it.
+				m_days_open = true;
 				build();
 				if(id == 0)
 				{
@@ -589,6 +658,7 @@ namespace attendance
 				}
 
 				const bool done = m_store.void_entry(m_session.user_id, entry.id, why);
+				m_days_open = true;
 				build();
 				if(!done)
 				{
@@ -614,6 +684,8 @@ namespace attendance
 			long long                 m_student;
 			std::string               m_name;
 			std::optional<range_text> m_range;
+			// Whether "Show each day" is drawn open.
+			bool                      m_days_open{false};
 			now_fn                    m_now;
 			const time_zone*          m_zone{nullptr};
 			Wt::WContainerWidget*     m_host{nullptr};

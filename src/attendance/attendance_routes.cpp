@@ -26,6 +26,9 @@ namespace attendance
 
 		constexpr std::string_view descending_suffix = "-desc";
 
+		// The last segment of a record's path when its day list is open.
+		constexpr std::string_view days_segment = "days";
+
 		std::vector<std::string_view> split(std::string_view rest)
 		{
 			std::vector<std::string_view> out;
@@ -124,13 +127,25 @@ namespace attendance
 
 		route       r;
 		std::size_t at = 0;
-		if(parts[0] == "me" || parts[0] == "terminals")
+		if(parts[0] == "me")
+		{
+			if(parts.size() == 1)
+			{
+				return route{.kind = screen_kind::own_record};
+			}
+			if(parts.size() == 2 && parts[1] == days_segment)
+			{
+				return route{.kind = screen_kind::own_record, .days_open = true};
+			}
+			return {};
+		}
+		if(parts[0] == "terminals")
 		{
 			if(parts.size() != 1)
 			{
 				return {};
 			}
-			return route{.kind = parts[0] == "me" ? screen_kind::own_record : screen_kind::terminals};
+			return route{.kind = screen_kind::terminals};
 		}
 		if(parts[0] == "by-day")
 		{
@@ -152,8 +167,8 @@ namespace attendance
 			r.kind = screen_kind::table;
 		}
 
-		// Then "range/<from>/<to>", then (the table only) "sort/<column>",
-		// each at most once and in that order.
+		// Then "range/<from>/<to>", then (the table only) "sort/<column>" or
+		// (a record only) "days", each at most once and in that order.
 		if(at < parts.size() && parts[at] == "range")
 		{
 			if(at + 2 >= parts.size() || parts[at + 1].empty() || parts[at + 2].empty())
@@ -176,6 +191,11 @@ namespace attendance
 			}
 			r.sort = *order;
 			at += 2;
+		}
+		if(at < parts.size() && parts[at] == days_segment && r.kind == screen_kind::record)
+		{
+			r.days_open = true;
+			++at;
 		}
 		if(at != parts.size())
 		{
@@ -204,6 +224,11 @@ namespace attendance
 	std::string record_path(long long student_id, const std::optional<range_text>& range)
 	{
 		return with_range(std::string{paths::attendance_prefix} + "student/" + std::to_string(student_id), range);
+	}
+
+	std::string record_days_path(long long student_id, const std::optional<range_text>& range)
+	{
+		return record_path(student_id, range) + "/" + std::string{days_segment};
 	}
 
 	bool may_view_team(const auth::session_data& session)
@@ -236,7 +261,9 @@ namespace attendance
 		case screen_kind::own_record:
 			if(session.logged_in && session.user_role == auth::role::student)
 			{
-				return decision{.what = kind::redirect, .redirect_to = record_path(session.user_id)};
+				return decision{.what        = kind::redirect,
+				                .redirect_to = r.days_open ? record_days_path(session.user_id)
+				                                           : record_path(session.user_id)};
 			}
 			if(may_view_team(session))
 			{

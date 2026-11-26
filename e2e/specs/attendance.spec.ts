@@ -243,7 +243,35 @@ test.describe('the attendance screens', () => {
         student.page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Attendance' }),
       ).toHaveAttribute('aria-current', 'page');
       await expect(student.page.locator(`#day-${today} .record-visit`)).toContainText(' to ');
-      await expect(student.page.locator(`#day-${today} .record-visit`)).toContainText('1 min');
+      await expect(student.page.locator(`#day-hours-${today}`)).toHaveText('1 min');
+
+      // The record leads with the three totals as figures and the calendar;
+      // the day list is collapsed under "Show each day (1)".
+      for (const label of ['Total hours', 'Days attended', 'Days with unknown hours']) {
+        await expect(student.page.locator('#record-totals .record-figure-label', { hasText: label })).toBeVisible();
+      }
+      await expect(student.page.locator('#record-days')).toHaveText('1');
+      await expect(student.page.locator('#record-calendar .cal[role="group"]')).toBeVisible();
+      const list = student.page.locator('#record-day-list > details');
+      await expect(list.locator('summary')).toHaveText('Show each day (1)');
+      await expect(list).not.toHaveAttribute('open', /.*/);
+      await expect(student.page.locator(`#day-${today}`)).toBeHidden();
+      // Following today's square opens the list at that day, with no page load.
+      await student.page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const square = student.page.locator(`#record-calendar a.cal-square[href$="#day-${today}"]`);
+      await square.click();
+      await expect(list).toHaveAttribute('open', /.*/);
+      await expect(student.page.locator(`#day-${today}`)).toBeInViewport();
+      await expect(student.page.locator(`#day-${today}`)).toBeFocused();
+      // At 390 px wide, across two school years: one calendar for each, and
+      // they scroll sideways inside their own box, never the page.
+      const viewport = student.page.viewportSize();
+      await student.page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(student.page, `/attendance/student/${studentId}/range/${daysBefore(today, 400)}/${today}`);
+      await expect(student.page.locator('#record-calendar .cal-year')).toHaveCount(2);
+      expect(await student.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      if (viewport) await student.page.setViewportSize(viewport);
+
       // No controls for the student, and another record is the ordinary 404.
       await expect(student.page.locator('.record-add')).toHaveCount(0);
       await gotoSettled(student.page, '/attendance/');
@@ -266,8 +294,8 @@ test.describe('the attendance screens', () => {
       await expect(coach.page.locator(`#day-${yesterday} .record-entries`)).toContainText(
         `Signed in 3:00 pm, added by ${COACH_NAME}`,
       );
-      await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('forgot to sign out');
-      await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('unknown hours');
+      await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('Signed in 3:00 pm, never signed out');
+      await expect(coach.page.locator(`#day-hours-${yesterday}`)).toHaveText('Unknown');
       await expect(coach.page.locator('#record-unknown')).toHaveText('1');
 
       // The student's bell says so (attendance spec §6), with a link to the
@@ -279,7 +307,7 @@ test.describe('the attendance screens', () => {
         await expect(student.page.locator('#notification-toggle')).toContainText('1 attendance notice');
         const link = panel.locator(`#notification-attendance-${yesterday}`);
         await expect(link).toHaveText(notice(yesterday));
-        await expect(link).toHaveAttribute('href', `/attendance/student/${studentId}#day-${yesterday}`);
+        await expect(link).toHaveAttribute('href', `/attendance/student/${studentId}/days#day-${yesterday}`);
         await expect(panel.locator('#notification-attendance-heading')).toHaveText('Attendance');
 
         // Day first and the 24-hour clock, saved on /members: the same notice,
@@ -307,14 +335,13 @@ test.describe('the attendance screens', () => {
       markUnscripted(plain);
       contexts.push(plain);
       const plainPage = await plain.newPage();
-      await gotoSettled(plainPage, `/attendance/student/${studentId}${range}`);
+      await gotoSettled(plainPage, `/attendance/student/${studentId}${range}/days`);
       await plainPage.locator(`#add-${yesterday}-time`).fill('18:30');
       await plainPage.locator(`#add-${yesterday}-reason`).fill('Left with a parent');
       await plainPage.locator(`#add-${yesterday}`).click();
       await expect(plainPage.locator('#record-live')).toContainText('Added an entry at 6:30 pm');
-      await expect(plainPage.locator(`#day-${yesterday} .record-visit`)).toContainText(
-        '3:00 pm to 6:30 pm, 3 h 30 min',
-      );
+      await expect(plainPage.locator(`#day-${yesterday} .record-visit`)).toHaveText('3:00 pm to 6:30 pm');
+      await expect(plainPage.locator(`#day-hours-${yesterday}`)).toHaveText('3 h 30 min');
       await expect(plainPage.locator(`#day-${yesterday} h4`)).toHaveText('Sign-ins and sign-outs');
       await expect(plainPage.locator(`#day-${yesterday} .record-entries`)).toContainText(
         `Signed out 6:30 pm, added by ${COACH_NAME}`,
@@ -349,14 +376,17 @@ test.describe('the attendance screens', () => {
           ],
           '#add-other',
         );
-        await expect(coach.page.locator(`#day-${earlier}`)).toContainText('forgot to sign out');
+        await expect(coach.page.locator(`#day-${earlier}`)).toContainText('never signed out');
 
         const panel = await openBell(student.page);
         const link = panel.locator(`#notification-attendance-${earlier}`);
         await expect(link).toHaveText(notice(earlier));
         await link.click();
-        await expect(student.page).toHaveURL(new RegExp(`/attendance/student/${studentId}#day-${earlier}$`));
-        await expect(student.page.locator(`#day-${earlier}`)).toContainText('forgot to sign out');
+        // To the record with its day list open, at that day.
+        await expect(student.page).toHaveURL(new RegExp(`/attendance/student/${studentId}/days#day-${earlier}$`));
+        await expect(student.page.locator('#record-day-list > details')).toHaveAttribute('open', /.*/);
+        await expect(student.page.locator(`#day-${earlier}`)).toBeVisible();
+        await expect(student.page.locator(`#day-${earlier}`)).toContainText('never signed out');
         await expect(student.page.locator('#notification-toggle')).not.toContainText('attendance notice');
 
         await openBell(student.page);
@@ -379,12 +409,19 @@ test.describe('the attendance screens', () => {
       await expect(plainPage.locator(`#attendance-hours-${studentId}`)).toHaveText('3 h 31 min');
       await expect(plainPage.locator(`#attendance-unknown-${studentId}`)).toHaveText('0');
 
+      // Without JavaScript a calendar square is a page load of the record's
+      // /days form, which lands on the day with the list open.
       await gotoSettled(plainPage, `/attendance/student/${studentId}${range}`);
+      await expect(plainPage.locator('#record-day-list > details')).not.toHaveAttribute('open', /.*/);
+      await plainPage.locator(`#record-calendar a.cal-square[href*="#day-${yesterday}"]`).click();
+      await expect(plainPage).toHaveURL(new RegExp(`/attendance/student/${studentId}${range}/days(\\?[^#]*)?#day-${yesterday}$`));
+      await expect(plainPage.locator('#record-day-list > details')).toHaveAttribute('open', /.*/);
+      await expect(plainPage.locator(`#day-${yesterday}`)).toBeInViewport();
       const departure = plainPage.locator(`#day-${yesterday} li[id^="entry-"]`, { hasText: '6:30 pm' });
       await departure.locator('.record-set-aside-form input').fill('Typed on the wrong day');
       await departure.locator('.record-set-aside-form button').click();
       await expect(plainPage.locator('#record-live')).toContainText('Set aside the 6:30 pm entry');
-      await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('forgot to sign out');
+      await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('never signed out');
       await expect(plainPage.locator('#correction-log')).toContainText('Typed on the wrong day');
 
       await gotoSettled(plainPage, '/members');

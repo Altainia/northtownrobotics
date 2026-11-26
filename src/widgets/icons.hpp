@@ -150,14 +150,20 @@ namespace ui
 		// WPushButton is not a container — its content can only be set as one
 		// string, so ui::set_plain_text has nothing to attach to. The XHTML
 		// filter then runs over the whole string as well.
+		// The name and tooltip spans, without a drawing.
+		inline std::string name_and_tooltip_markup(const std::string& name, const std::string& tooltip)
+		{
+			return R"(<span class="visually-hidden">)" + Wt::Utils::htmlEncode(name) + "</span>" +
+			       R"(<span class="icon-tooltip" aria-hidden="true">)" + Wt::Utils::htmlEncode(tooltip) + "</span>";
+		}
+
 		inline std::string icon_control_markup(icon               i,
 		                                       const std::string& name,
 		                                       const std::string& tooltip,
 		                                       const std::string& count)
 		{
 			std::string markup{icon_svg(i)};
-			markup += R"(<span class="visually-hidden">)" + Wt::Utils::htmlEncode(name) + "</span>";
-			markup += R"(<span class="icon-tooltip" aria-hidden="true">)" + Wt::Utils::htmlEncode(tooltip) + "</span>";
+			markup += name_and_tooltip_markup(name, tooltip);
 			if(!count.empty())
 			{
 				markup +=
@@ -223,6 +229,19 @@ namespace ui
 		auto* const anchor = parent->addNew<Wt::WAnchor>(std::move(link));
 		anchor->setStyleClass("icon-link");
 		detail::set_icon_markup(anchor, detail::icon_control_markup(i, label, tooltip, {}));
+		detail::require_tooltip_script();
+		return anchor;
+	}
+	// A link drawn as a shape rather than words or an icon — a calendar
+	// square — whose `label` is both its hidden name and its tooltip, by the
+	// same rules as an icon link: no title attribute, and the tooltip shown
+	// on hover and keyboard focus and dismissed with Escape. The shape is the
+	// caller's CSS (the "tooltip-link" class carries the tooltip rules).
+	inline Wt::WAnchor* add_tooltip_link(Wt::WContainerWidget* parent, Wt::WLink link, const std::string& label)
+	{
+		auto* const anchor = parent->addNew<Wt::WAnchor>(std::move(link));
+		anchor->setStyleClass("tooltip-link");
+		detail::set_icon_markup(anchor, detail::name_and_tooltip_markup(label, label));
 		detail::require_tooltip_script();
 		return anchor;
 	}

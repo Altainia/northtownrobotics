@@ -191,6 +191,52 @@ TEST_CASE("paths built for a range and a sort parse back to the same route", "[a
 	CHECK(attendance::record_path(7) == "/attendance/student/7");
 }
 
+TEST_CASE("a record's /days form opens its day list, and parses back from record_days_path", "[attendance_routes]")
+{
+	using attendance::screen_kind;
+	const auto days = attendance::parse_route("/attendance/student/7/days");
+	CHECK(days.kind == screen_kind::record);
+	CHECK(days.student_id == 7);
+	CHECK(days.days_open);
+	CHECK_FALSE(attendance::parse_route("/attendance/student/7").days_open);
+
+	const attendance::range_text range{"2026-09-01", "2026-09-30"};
+	CHECK(attendance::record_days_path(7) == "/attendance/student/7/days");
+	CHECK(attendance::record_days_path(7, range) == "/attendance/student/7/range/2026-09-01/2026-09-30/days");
+	const auto ranged = attendance::parse_route(attendance::record_days_path(7, range));
+	CHECK(ranged.kind == screen_kind::record);
+	CHECK(ranged.range == range);
+	CHECK(ranged.days_open);
+	// A trailing slash names the same screen.
+	CHECK(attendance::parse_route("/attendance/student/7/days/").days_open);
+
+	const auto own = attendance::parse_route("/attendance/me/days");
+	CHECK(own.kind == screen_kind::own_record);
+	CHECK(own.days_open);
+
+	for(const auto* bad: {"/attendance/student/7/days/range/a/b", "/attendance/student/7/days/days",
+	                      "/attendance/days", "/attendance/by-day/days/x", "/attendance/range/a/b/days",
+	                      "/attendance/me/days/extra", "/attendance/terminals/days"})
+	{
+		INFO(bad);
+		CHECK(attendance::parse_route(bad).kind == screen_kind::not_found);
+	}
+
+	// /attendance/me/days takes a student to their own record, open.
+	using kind     = attendance::decision::kind;
+	const auto to  = attendance::decide(own, signed_in(5, auth::role::student));
+	CHECK(to.what == kind::redirect);
+	CHECK(to.redirect_to == "/attendance/student/5/days");
+	// Who may see it is the record's own rule.
+	CHECK(attendance::decide(attendance::parse_route("/attendance/student/5/days"), signed_in(5, auth::role::student))
+	        .what == kind::render);
+	CHECK(attendance::decide(attendance::parse_route("/attendance/student/6/days"), signed_in(5, auth::role::student))
+	        .what == kind::not_found);
+	// Their member link is marked current there too.
+	CHECK(attendance::member_link_path("/attendance/student/5/days", signed_in(5, auth::role::student)) ==
+	      "/attendance/me/days");
+}
+
 TEST_CASE("a student can open their own record and gets 404 for another's", "[attendance_routes]")
 {
 	const auto student = signed_in(5, auth::role::student);

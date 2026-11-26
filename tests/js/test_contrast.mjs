@@ -55,6 +55,16 @@ const LIGHT_PAIRS = [
   'ui-border-raised',
   // The brand outline of .button-secondary and .card-move on their raised fill.
   'ui-brand-raised',
+  // The student record's calendar squares against the page: steps 2 to 4 by
+  // their fill (step 2 also the here-now outline), a forgotten sign-out by
+  // its stripe, a future day by its dashed edge, and every square too pale
+  // to stand alone by cal-square-border.
+  'ui-cal-step-2',
+  'ui-cal-step-3',
+  'ui-cal-step-4',
+  'ui-cal-forgot',
+  'ui-cal-future',
+  'ui-cal-square-border',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 

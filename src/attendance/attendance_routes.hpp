@@ -19,8 +19,10 @@
 //
 //   /attendance/[range/<from>/<to>][/sort/<column>]   the coach table
 //   /attendance/by-day[/range/<from>/<to>]            Team by day
-//   /attendance/student/<id>[/range/<from>/<to>]      one student's record
-//   /attendance/me                                    the viewer's own record
+//   /attendance/student/<id>[/range/<from>/<to>][/days] one student's record
+//   /attendance/me[/days]                             the viewer's own record
+//
+// "/days" opens the record's day list ("Show each day").
 //   /attendance/terminals                             (admin/terminals_view)
 //
 // <from> and <to> are YYYY-MM-DD, both inclusive. Anything else under
@@ -73,6 +75,9 @@ namespace attendance
 		long long                 student_id{0};
 		std::optional<range_text> range;
 		sort_order                sort;
+		// A record (or /attendance/me) with its day list open: the "/days"
+		// form, which is what a link to one day of a record uses.
+		bool days_open{false};
 	};
 
 	// What `path` names, by its shape alone. Who may see it is decide()'s.
@@ -95,6 +100,11 @@ namespace attendance
 	inline constexpr std::string_view table_id = "students-table";
 	std::string by_day_path(const std::optional<range_text>& range);
 	std::string record_path(long long student_id, const std::optional<range_text>& range = std::nullopt);
+	// The record with its "Show each day" list open,
+	// "/attendance/student/<id>[/range/<from>/<to>]/days". A link to one day
+	// is this plus "#" + day_anchor(day): the server never sees a fragment,
+	// so the path is what opens the list the day is in.
+	std::string record_days_path(long long student_id, const std::optional<range_text>& range = std::nullopt);
 	inline constexpr std::string_view own_record_path = "/attendance/me";
 
 	// The coach table and Team by day: view_attendance (coach, admin).

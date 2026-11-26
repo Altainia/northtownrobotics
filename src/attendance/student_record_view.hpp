@@ -20,17 +20,23 @@ namespace attendance
 	class attendance_db;
 
 	// /attendance/student/<id> (attendance spec §5): one person's record for
-	// a range (the current school year by default), newest day first.
+	// a range (the current school year by default).
 	//
-	// - Each day: its visits (arrival to departure, and the length), a
-	//   forgotten sign-out with "unknown hours" (never a guessed length), and
+	// - The range's totals as three figures, then a calendar of the range
+	//   (year_calendar.hpp), each square for a listed day a link into the
+	//   day list below it.
+	// - "Show each day (N)", a <details> closed unless the route is the
+	//   /days form (route::days_open) or a correction was just made. Each
+	//   day, newest first: its visits on one line ("5:57 pm to 7:59 pm",
+	//   "Signed in 6:18 pm, never signed out"), its hours (a warning-coloured
+	//   "Unknown" for a forgotten sign-out, never a guessed length), and
 	//   every entry ("Sign-ins and sign-outs", each saying which it is), a
 	//   set-aside one struck through with its reason.
-	// - Totals for the range.
 	// - For a holder of edit_attendance, and only for them: "Add an entry" on
 	//   each day and on another day, "Set aside" on each entry, and the
-	//   correction log. Each press re-reads the actor (admin::refresh_actor),
-	//   and attendance_db re-checks the grant inside the write, so a coach
+	//   correction log, collapsed as "Corrections to this record (N)". Each
+	//   press re-reads the actor (admin::refresh_actor), and attendance_db
+	//   re-checks the grant inside the write, so a coach
 	//   whose grant went while the page was open — or who never had it and
 	//   built the request by hand — is refused and nothing is written
 	//   (Review Focus 4).
@@ -53,9 +59,10 @@ namespace attendance
 	// has no Attendance group, and nor does anyone's while NORTHTOWN_TIMEZONE
 	// is unset. Asked on every page, so it is the cheap check first.
 	//
-	// Each links to the student's own record, anchored to that day. The
-	// record's own path, not /attendance/me: that redirects, and the
-	// redirect would drop the anchor.
+	// Each links to the student's own record with its day list open
+	// (record_days_path), anchored to that day. The record's own path, not
+	// /attendance/me/days: that redirects, and the redirect would drop the
+	// anchor.
 	//
 	// The sentence names the day in the reader's order (`formats`, the
 	// session's): the bell is asked again after a Dates and times save.

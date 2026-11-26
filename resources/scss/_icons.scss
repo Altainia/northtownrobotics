@@ -87,7 +87,8 @@
 
 .icon-button:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .icon-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
-.external-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip {
+.external-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
+.tooltip-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip {
   display: block;
 }
 
