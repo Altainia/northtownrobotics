@@ -10,6 +10,7 @@
 #include <string>
 
 #include "attendance/attendance_db.hpp"
+#include "attendance/attendance_routes.hpp"
 #include "form_field.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
@@ -449,8 +450,7 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		   auth::can(m_session.capabilities, auth::capability::view_attendance))
 		{
 			auto* const record = row->addNew<Wt::WAnchor>(
-			  Wt::WLink{Wt::LinkType::InternalPath,
-			            std::string{paths::attendance_prefix} + "student/" + std::to_string(user.id)});
+			  Wt::WLink{Wt::LinkType::InternalPath, attendance::record_path(user.id)});
 			record->setId("attendance-record-" + std::to_string(user.id));
 			record->setStyleClass("attendance-record-link");
 			ui::set_plain_text(record, "Attendance record");

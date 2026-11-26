@@ -36,6 +36,15 @@ namespace attendance
 		return std::to_string(h) + " h " + std::to_string(m) + " min";
 	}
 
+	std::string total_hours_text(std::chrono::seconds hours, int unknown_days)
+	{
+		if(std::chrono::duration_cast<std::chrono::minutes>(hours).count() == 0 && unknown_days > 0)
+		{
+			return "None known";
+		}
+		return format_hours(hours);
+	}
+
 	std::string clock_time(sys_seconds at, const time_zone* zone)
 	{
 		return std::format("{:%H:%M}", std::chrono::zoned_time{zone, at});

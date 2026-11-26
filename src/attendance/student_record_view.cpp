@@ -202,7 +202,7 @@ namespace attendance
 					ui::add_text(li, label + ": ");
 					ui::add_text(li, value)->setId(id);
 				};
-				total_line("Total hours", format_hours(total.hours), "record-hours");
+				total_line("Total hours", total_hours_text(total.hours, total.unknown_days), "record-hours");
 				total_line("Days attended", std::to_string(total.days), "record-days");
 				total_line("Days with unknown hours", std::to_string(total.unknown_days), "record-unknown");
 
@@ -556,7 +556,17 @@ namespace attendance
 
 	std::unique_ptr<Wt::WWidget> make_student_record_view(const render_context& ctx, const route& r, now_fn now)
 	{
-		if(ctx.attendance == nullptr || r.kind != screen_kind::record || !ctx.users.find_user_by_id(r.student_id))
+		if(ctx.attendance == nullptr || r.kind != screen_kind::record)
+		{
+			return nullptr;
+		}
+		// A student's record, or a former student's (their entries are kept
+		// when their role changes, spec §2). Anyone else has no attendance
+		// record at all, so the path is the ordinary 404 — not an empty page
+		// a coach could start correcting an adult's attendance from.
+		const auto user = ctx.users.find_user_by_id(r.student_id);
+		if(!user.has_value() ||
+		   (user->user_role != auth::role::student && !ctx.attendance->has_entries(r.student_id)))
 		{
 			return nullptr;
 		}

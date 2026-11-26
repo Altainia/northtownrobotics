@@ -34,8 +34,8 @@ namespace attendance
 	//
 	// Routing (decide) has already 404'd anyone who may not see the record.
 	// nullptr when the context carries no attendance store, the route is not
-	// a record, or the account does not exist — which routing turns into the
-	// site's 404.
+	// a record, or the account does not exist or is neither a student nor a
+	// former student with entries — which routing turns into the site's 404.
 	std::unique_ptr<Wt::WWidget> make_student_record_view(const render_context& ctx, const route& r, now_fn now = {});
 
 	// One person's days from `first` to `last` (inclusive, local days in

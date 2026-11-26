@@ -558,6 +558,8 @@ catch_discover_tests(test_user_db)
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  # The record link is attendance::record_path.
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   # The /members number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
@@ -589,6 +591,8 @@ catch_discover_tests(test_members_section)
 # what it does not fit, it does not take.
 add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  # The record link is attendance::record_path.
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   # The /members number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
@@ -783,6 +787,8 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  # The record link is attendance::record_path.
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   # The /members number field writes through attendance_db, which
   # ${NTR_ADMIN_SCREEN_SRC} already links for /attendance/terminals.
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp

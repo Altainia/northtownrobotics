@@ -28,6 +28,11 @@ namespace attendance
 	// "unknown hours" instead.
 	std::string format_hours(std::chrono::seconds length);
 
+	// A total of hours, as a table or a record's totals show it: "None
+	// known" when nothing was counted and some days' hours are unknown —
+	// never "0 min", which reads as a measured nothing.
+	std::string total_hours_text(std::chrono::seconds hours, int unknown_days);
+
 	// "15:02", on the 24-hour clock, in the team's zone.
 	std::string clock_time(sys_seconds at, const time_zone* zone);
 

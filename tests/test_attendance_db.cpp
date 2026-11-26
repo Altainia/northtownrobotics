@@ -841,3 +841,28 @@ TEST_CASE("entries_between gives every student's entries from `from` up to but n
 	CHECK(got.at(f.ria).size() == 1);
 	CHECK_FALSE(got.contains(f.mentor));
 }
+
+TEST_CASE("add_correction refuses an adult with no attendance, and allows a former student whose entries are kept")
+{
+	correction_fixture f{"ntr-test-attendance-correction-adults"};
+	const auto         path = f.file.path();
+	f.grant(f.coach);
+
+	// A mentor, an admin and the coach themselves: none is a student and none
+	// has an entry, so none has an attendance record to add to.
+	for(const auto who: {f.mentor, f.admin, f.coach})
+	{
+		INFO("account " << who);
+		CHECK(f.store.add_correction(f.coach, who, f.clock - 1h, "") == 0);
+	}
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 0);
+	CHECK(count_rows(path, "select count(*) from attendance_correction_log") == 0);
+	CHECK_FALSE(f.store.has_entries(f.mentor));
+
+	// Sam has entries, then graduates to mentor: the entries are kept, and so
+	// is the coach's ability to correct them.
+	f.store.add_entry(pressed(f.sam, f.clock - 3h, "uuid-grad"));
+	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
+	CHECK(f.store.has_entries(f.sam));
+	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 1h, "left at five") > 0);
+}

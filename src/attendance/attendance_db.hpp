@@ -351,6 +351,11 @@ namespace attendance
 		std::map<long long, std::vector<entry_view>> entries_between(std::chrono::sys_seconds from,
 		                                                            std::chrono::sys_seconds to);
 
+		// Whether the account has any entry at all, set aside or not: what
+		// makes a former student's record still a record after their role
+		// changed (their entries are kept, spec §2).
+		bool has_entries(long long user_id);
+
 		// The voids of one student's entries with occurred_at in [from, to).
 		std::vector<void_view> voids_for(long long user_id, std::chrono::sys_seconds from,
 		                                 std::chrono::sys_seconds to);
@@ -367,7 +372,9 @@ namespace attendance
 		// Adds an entry at `at` for `user_id`, as a correction (terminal 0,
 		// "correction-<id>"), and returns its id. 0 when refused: the actor
 		// does not hold edit_attendance now, no editor lookup was given, the
-		// account does not exist, `at` is after now, the reason is longer
+		// account does not exist or is neither a student nor someone with
+		// entries already (a former student; attendance is only ever about
+		// students, spec §1-2), `at` is after now, the reason is longer
 		// than max_reason_length, or the time zone is unset. The reason is
 		// optional and stored trimmed.
 		long long add_correction(long long actor, long long user_id, std::chrono::sys_seconds at, std::string reason);

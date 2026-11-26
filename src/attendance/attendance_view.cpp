@@ -212,7 +212,7 @@ namespace attendance
 					  Wt::WLink{Wt::LinkType::InternalPath, record_path(row.id, m_carried)});
 					name->setId("attendance-name-" + id);
 					ui::set_plain_text(name, row.name);
-					ui::add_cell(tr, format_hours(row.sum.hours))->setId("attendance-hours-" + id);
+					ui::add_cell(tr, total_hours_text(row.sum.hours, row.sum.unknown_days))->setId("attendance-hours-" + id);
 					ui::add_cell(tr, std::to_string(row.sum.days))->setId("attendance-days-" + id);
 					ui::add_cell(tr, std::to_string(row.sum.unknown_days))->setId("attendance-unknown-" + id);
 				}

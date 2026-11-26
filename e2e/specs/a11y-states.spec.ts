@@ -501,6 +501,34 @@ const states: PageState[] = [
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('controls', scheme)),
   },
   {
+    // A correction refused: a day's "Add an entry" with its date changed to
+    // another day is outside that day, so the field's error and the screen's
+    // alert exist only after the press. Nothing is written.
+    name: 'correction refused as outside the day',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('refused', scheme));
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await submitForm(
+        page,
+        [
+          [`#add-${planted.forgotten}-date`, planted.setAside],
+          [`#add-${planted.forgotten}-time`, '12:00'],
+        ],
+        `#add-${planted.forgotten}`,
+      );
+      await expect(page.locator('#record-summary')).toContainText('Nothing was added');
+      await expect(page.locator(`#add-${planted.forgotten}-date-error`)).not.toBeEmpty();
+    },
+    present: [
+      '#record-summary',
+      'fieldset.record-add .field-error:not(:empty)',
+      'fieldset.record-add input[aria-invalid="true"]',
+      'fieldset.record-add legend',
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('refused', scheme)),
+  },
+  {
     // The preview beside an image-key field (admin/image_picker.cpp), for a key
     // no image has. Typed and left, never saved.
     name: 'image-key preview with a missing key',

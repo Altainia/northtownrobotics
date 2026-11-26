@@ -172,6 +172,13 @@ namespace attendance
 			return to_sys(at);
 		}
 
+		bool has_entries_on(Wt::Dbo::Session& session, long long user_id)
+		{
+			return session.query<long long>("select count(*) from attendance_entry where user_id = ?")
+			         .bind(user_id)
+			         .resultValue() > 0;
+		}
+
 		// The name the terminal greets a student by: the one the roster last
 		// sent for them. From the log rather than a fresh account lookup, so
 		// the endpoint needs no user_db, and a reply never names a student
@@ -660,6 +667,12 @@ namespace attendance
 		return by_user;
 	}
 
+	bool attendance_db::has_entries(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return has_entries_on(m_dbo, user_id);
+	}
+
 	std::vector<void_view> attendance_db::voids_for(long long user_id, std::chrono::sys_seconds from,
 	                                                std::chrono::sys_seconds to)
 	{
@@ -723,7 +736,15 @@ namespace attendance
 			throw std::logic_error{"attendance_db::add_correction called inside a transaction"};
 		}
 		const auto stamp = now();
-		if(!may_correct_locked(actor) || at > stamp || !m_people || !m_people(user_id).has_value())
+		if(!may_correct_locked(actor) || at > stamp || !m_people)
+		{
+			return 0;
+		}
+		// A student, or a former student whose entries are kept: never an
+		// adult who has no attendance at all, who would otherwise appear in
+		// the coach table and be counted in Team by day.
+		const auto who = m_people(user_id);
+		if(!who.has_value() || (!who->student && !has_entries_on(m_dbo, user_id)))
 		{
 			return 0;
 		}

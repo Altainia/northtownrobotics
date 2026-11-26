@@ -401,3 +401,39 @@ TEST_CASE("a correction pressed after the coach's account was removed signs them
 	CHECK_FALSE(has(*widget, "add-2026-11-18"));
 	CHECK(f.entries() == before);
 }
+
+TEST_CASE("an adult with no attendance has no record, which routing makes a 404; a former student keeps theirs",
+          "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.grant(f.coach);
+	f.sign_in(f.coach, auth::role::coach);
+	const auto parent = f.fixture.users.create_user("pat", "Pat Parent", auth::role::parent, f.root)->user_id;
+
+	for(const auto who: {f.root, f.coach, parent})
+	{
+		INFO("account " << who);
+		CHECK(f.open("/attendance/student/" + std::to_string(who)) == nullptr);
+	}
+
+	// A student with no entries yet still has a record (it is where the first
+	// correction is added), and one who has since become a mentor keeps it.
+	CHECK(f.open("/attendance/student/" + std::to_string(f.ria)) != nullptr);
+	f.seed();
+	REQUIRE(f.fixture.users.change_role(f.sam, auth::role::mentor, f.root) == auth::admin_error::none);
+	CHECK(f.open("/attendance/student/" + std::to_string(f.sam)) != nullptr);
+}
+
+TEST_CASE("a record whose only days are forgotten sign-outs says its hours are not known, never 0 min",
+          "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.press(f.sam, local(2026y / November / 18, 15h));
+	auto widget = f.open_sam();
+	CHECK(text_of(*widget, "record-hours") == "None known");
+	CHECK(text_of(*widget, "record-unknown") == "1");
+}

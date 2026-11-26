@@ -471,3 +471,25 @@ TEST_CASE("Team by day lists students per day and the average by weekday, Monday
 	CHECK(href_of(*chosen, "attendance-tab-students") == "/attendance/range/2026-11-01/2026-11-30");
 	CHECK(href_of(*chosen, "attendance-tab-by-day") == "/attendance/by-day/range/2026-11-01/2026-11-30");
 }
+
+TEST_CASE("the coach table says None known for a student whose only days are forgotten sign-outs", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.press(f.ria, local(2026y / November / 18, 15h));
+	f.press(f.sam, local(2026y / November / 16, 15h));
+	f.press(f.sam, local(2026y / November / 16, 15h, 30min));
+	auto widget = f.open("/attendance");
+	CHECK(text_of(*widget, "attendance-hours-" + std::to_string(f.ria)) == "None known");
+	CHECK(text_of(*widget, "attendance-unknown-" + std::to_string(f.ria)) == "1");
+	// Counted hours are still hours, whatever else is unknown.
+	CHECK(text_of(*widget, "attendance-hours-" + std::to_string(f.sam)) == "30 min");
+
+	// Still in the building today: nothing counted yet, but nothing unknown
+	// either, so it is a measured 0.
+	f.press(f.mona, local(2026y / November / 26, 10h));
+	auto today = f.open("/attendance");
+	CHECK(text_of(*today, "attendance-hours-" + std::to_string(f.mona)) == "0 min");
+	CHECK(text_of(*today, "attendance-unknown-" + std::to_string(f.mona)) == "0");
+}
