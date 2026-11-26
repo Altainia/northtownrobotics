@@ -125,6 +125,32 @@ namespace auth
 				  "alter table \"auth_user\" add column \"attendance_editor\" boolean not null default 0");
 			}
 		}
+
+		// auth_user gains the Dates and times setting (attendance display
+		// spec, "The setting"). Two columns, each guarded on
+		// pragma_table_info exactly as version 3's is, and for the same
+		// reasons: a re-run, or a database stuck between one ALTER and the
+		// stamp, must not raise "duplicate column name".
+		void apply_version_4(Wt::Dbo::Session& session)
+		{
+			const auto has_column = [&session](const char* name) {
+				return session
+				         .query<int>("select count(*) from pragma_table_info('auth_user') where name = ?")
+				         .bind(std::string{name})
+				         .resultValue() != 0;
+			};
+			// Every existing account starts on the defaults: the 12-hour clock
+			// and the browser's date order.
+			if(!has_column("clock_24h"))
+			{
+				session.execute("alter table \"auth_user\" add column \"clock_24h\" integer not null default 0");
+			}
+			if(!has_column("date_order"))
+			{
+				session.execute(
+				  "alter table \"auth_user\" add column \"date_order\" text not null default 'browser'");
+			}
+		}
 	} // namespace
 
 	std::vector<db::migrator::migration> part_b_migrations()
@@ -135,6 +161,7 @@ namespace auth
 		    "auth_user gains an optional, unverified-by-default email address; "
 		    "auth gains its email-verification-token table",
 		    &apply_version_2},
-		  db::migrator::migration{3, "auth_user gains the per-person edit_attendance grant", &apply_version_3}};
+		  db::migrator::migration{3, "auth_user gains the per-person edit_attendance grant", &apply_version_3},
+		  db::migrator::migration{4, "auth_user gains date and time display preferences", &apply_version_4}};
 	}
 } // namespace auth

@@ -22,6 +22,7 @@
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
+#include "display/date_format.hpp"
 
 TEST_CASE("a fresh database has no users")
 {
@@ -642,6 +643,63 @@ TEST_CASE("a correct password signs the user in and fills the session")
 	// Capabilities are derived at load time, never stored, so a role change
 	// cannot leave a stale capability set behind in the database.
 	CHECK(auth::can(session.capabilities, auth::capability::manage_users));
+}
+
+TEST_CASE("display preferences default to browser and 12-hour, and round-trip")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
+	CHECK(session.prefs.order == display::order_setting::browser);
+	CHECK_FALSE(session.prefs.clock_24h);
+
+	REQUIRE(db.set_display_prefs(id, auth::display_prefs{.order = display::order_setting::day_first, .clock_24h = true}));
+
+	// A fresh sign-in reads them back from the account, not from the session.
+	auth::session_data out;
+	REQUIRE(db.authenticate("alice", "a-fine-passphrase", out));
+	CHECK(out.prefs.order == display::order_setting::day_first);
+	CHECK(out.prefs.clock_24h);
+
+	// And back to the defaults.
+	REQUIRE(db.set_display_prefs(id, auth::display_prefs{}));
+	auth::session_data again;
+	REQUIRE(db.load_session(id, again));
+	CHECK(again.prefs.order == display::order_setting::browser);
+	CHECK_FALSE(again.prefs.clock_24h);
+
+	// An unknown account is refused rather than created.
+	CHECK_FALSE(db.set_display_prefs(id + 1000, auth::display_prefs{}));
+}
+
+TEST_CASE("an unknown stored date order reads as the browser's")
+{
+	const auto path = std::filesystem::temp_directory_path() /
+	                  ("user-db-prefs-" + std::to_string(::getpid()) + ".sqlite3");
+	std::filesystem::remove(path);
+	long long id = 0;
+	{
+		auth::user_db db{path.string()};
+		id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	}
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+		Wt::Dbo::Transaction t{raw};
+		raw.execute("update auth_user set date_order = 'sideways', clock_24h = 7 where id = " + std::to_string(id));
+		t.commit();
+	}
+	{
+		auth::user_db      db{path.string()};
+		auth::session_data out;
+		REQUIRE(db.load_session(id, out));
+		CHECK(out.prefs.order == display::order_setting::browser);
+		// Anything but 1 is the default 12-hour clock.
+		CHECK_FALSE(out.prefs.clock_24h);
+	}
+	std::filesystem::remove(path);
 }
 
 TEST_CASE("a wrong password is refused and leaves the session untouched")

@@ -876,10 +876,86 @@ test.describe('member accounts', () => {
     await expect(page).toHaveTitle('Task board | Northtown Robotics');
   });
 
+  // The Dates and times setting: saved, held by the session at once, and still
+  // there after a reload — with and without JavaScript. Nothing on this branch
+  // prints a date in the chosen format yet; the attendance screens and the
+  // bell's forgotten sign-out notice start reading it in the next task, which
+  // is where the visible check (`Wednesday 25 November`, `17:57`) belongs.
+  test('a member saves Dates and times, and it persists, with and without JavaScript', async ({ page, browser }) => {
+    test.setTimeout(60_000);
+    const clock = page.locator('#prefs-clock');
+    const order = page.locator('#prefs-date-order');
+    const selected = (select: ReturnType<Page['locator']>) => select.locator('option:checked');
+
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', memberStudentCredentials.username],
+        ['#signin-password', memberStudentCredentials.password],
+      ],
+      '.button-primary',
+    );
+    await expect(page.locator('.display-preferences')).toBeVisible();
+    await expect(page.locator('.display-preferences h2')).toHaveText('Dates and times');
+    // The defaults.
+    await expect(selected(clock)).toHaveText('12-hour (5:57 pm)');
+    await expect(selected(order)).toHaveText('Match my browser');
+
+    await setForm(page, [
+      ['#prefs-clock', { option: '24-hour (17:57)' }],
+      ['#prefs-date-order', { option: 'Day first (19 November 2026)' }],
+    ]);
+    await clickSettled(page, '#prefs-save');
+    await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+    // The bell is still there, redrawn rather than dropped.
+    await expect(page.locator('#notification-toggle')).toBeVisible();
+
+    await reloadSettled(page);
+    await expect(selected(clock)).toHaveText('24-hour (17:57)');
+    await expect(selected(order)).toHaveText('Day first (19 November 2026)');
+
+    // Without JavaScript: put it back to the defaults through a plain form post.
+    const unscripted = await browser.newContext({ javaScriptEnabled: false });
+    markUnscripted(unscripted);
+    try {
+      const plain = await unscripted.newPage();
+      await gotoSettled(plain, '/members');
+      await submitForm(
+        plain,
+        [
+          ['#signin-username', memberStudentCredentials.username],
+          ['#signin-password', memberStudentCredentials.password],
+        ],
+        '.button-primary',
+      );
+      await expect(plain.locator('.display-preferences')).toBeVisible();
+      await expect(selected(plain.locator('#prefs-clock'))).toHaveText('24-hour (17:57)');
+      await submitForm(
+        plain,
+        [
+          ['#prefs-clock', { option: '12-hour (5:57 pm)' }],
+          ['#prefs-date-order', { option: 'Year first (2026 November 19)' }],
+        ],
+        '#prefs-save',
+      );
+      await expect(plain.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+      await expect(selected(plain.locator('#prefs-clock'))).toHaveText('12-hour (5:57 pm)');
+      await expect(selected(plain.locator('#prefs-date-order'))).toHaveText('Year first (2026 November 19)');
+    } finally {
+      await unscripted.close();
+    }
+
+    // The scripted tab's next load reads what the plain post stored.
+    await reloadSettled(page);
+    await expect(selected(clock)).toHaveText('12-hour (5:57 pm)');
+    await expect(selected(order)).toHaveText('Year first (2026 November 19)');
+  });
+
   // The task digest's time <select> was about 367px wide on its own, so signed-in
   // /members scrolled sideways on a phone. Review: measured on /members itself,
   // which the header test below deliberately is not.
-  test('signed-in /members does not scroll sideways at 320px, and the digest select fits', async ({ page }) => {
+  test('signed-in /members does not scroll sideways at 320px, and the digest and date order selects fit', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await gotoSettled(page, '/members');
     await submitForm(
@@ -897,6 +973,10 @@ test.describe('member accounts', () => {
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    // The Dates and times select carries the widest option text on the page.
+    const order = await page.locator('#prefs-date-order').boundingBox();
+    expect(order).not.toBeNull();
+    expect(order!.x + order!.width).toBeLessThanOrEqual(320);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 

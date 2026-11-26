@@ -1152,6 +1152,15 @@ namespace auth
 		// attendance grant is stored, but on the account, and is OR-ed in
 		// here rather than saved as part of any set.
 		out.capabilities = session_capabilities(*entry);
+		// The Dates and times setting, read with the rest. Unknown stored
+		// values read as the defaults: order_setting_from answers "browser"
+		// for text it does not know, and only 1 is the 24-hour clock.
+		out.prefs = display_prefs{};
+		if(const auto row = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
+		{
+			out.prefs.order     = display::order_setting_from(row->date_order);
+			out.prefs.clock_24h = row->clock_24h == 1;
+		}
 		return true;
 	}
 
@@ -1626,6 +1635,26 @@ namespace auth
 		Wt::Dbo::Transaction t{m_dbo};
 		const auto           entry = entry_from_id_locked(user_id);
 		return entry.has_value() && entry->attendance_editor;
+	}
+
+	bool user_db::set_display_prefs(long long user_id, const display_prefs& prefs)
+	{
+		// The write lock before the read, as every account write here takes it.
+		write_transaction t{*m_conn, m_dbo};
+		auto              user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return false;
+		}
+		const auto clock = prefs.clock_24h ? 1 : 0;
+		const auto order = std::string{display::to_slug(prefs.order)};
+		if(user->clock_24h != clock || user->date_order != order)
+		{
+			user.modify()->clock_24h  = clock;
+			user.modify()->date_order = order;
+		}
+		t.commit();
+		return true;
 	}
 
 	void user_db::add_removal_hook(std::function<void(long long, Wt::Dbo::Session&)> hook)

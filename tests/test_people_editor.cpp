@@ -281,7 +281,8 @@ namespace
 		                      .site_url = "https://northtownrobotics.com",
 		                      .email_limiter = fixture.email_limiter,
 		                      .reset_limiter = fixture.reset_limiter,
-		                      .refresh_notifications = [] {}};
+		                      .refresh_notifications = [] {},
+		                      .formats = fixture.formats};
 	}
 } // namespace
 

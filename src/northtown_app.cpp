@@ -113,6 +113,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_mail{mail_service},
                                                                                        m_site_url{std::move(site_url)},
                                                                                        m_source_ip{env.clientAddress()},
+                                                                                       m_accept_language{env.headerValue("Accept-Language")},
                                                                                        m_secure_connection{env.urlScheme() == "https"}
 {
 	setTitle("Northtown Robotics");
@@ -180,6 +181,9 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 		}
 	}
 
+	// Before anything renders, for the reason the restore above is.
+	recompute_formats();
+
 	// The member area is filled here, never inside site_shell: site_shell
 	// renders every page on this site, including public ones, and giving IT a
 	// session and a task_db would put a tasks query on the home page and the
@@ -226,6 +230,8 @@ void northtown_app::handle_path(const std::string& path)
 	// attempt in every other — an unparseable role_name reaches here with the
 	// row still present.
 	admin::refresh_actor(*m_users, m_session, [this] { forget_session(); });
+	// A refresh that signed the session out reset its prefs with it.
+	recompute_formats();
 
 	// The member area follows the session's identity and authority. Sign-in
 	// and sign-out rebuild it themselves (on_signed_in, forget_session); this
@@ -381,7 +387,25 @@ void northtown_app::forget_session()
 	// m_session is reset HERE, before the rebuild, so the area is rebuilt for
 	// nobody. The callers reset it again afterwards; see the header comment.
 	m_session = auth::session_data{};
+	recompute_formats();
 	populate_member_area();
+}
+
+void northtown_app::recompute_formats()
+{
+	m_formats = display::resolve(m_session.prefs.order, m_session.prefs.clock_24h, m_accept_language);
+}
+
+void northtown_app::refresh_badge()
+{
+	// The same verdict handle_path hands set_authorized, re-asked here: a
+	// bare refresh() would repopulate a badge that verdict blanked.
+	if(m_notification_badge &&
+	   tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
+	   m_session.user_id == m_notification_badge_owner_id)
+	{
+		m_notification_badge->refresh();
+	}
 }
 
 void northtown_app::populate_member_area()
@@ -496,7 +520,10 @@ render_context northtown_app::make_render_context()
 		                      // members_section has already set m_session to the new
 		                      // member (it holds it by reference) before calling this,
 		                      // so the rebuild below is for them — the bell and their
-		                      // links appear now, not after a reload.
+		                      // links appear now, not after a reload. Their Dates and
+		                      // times setting came with the session, so the format
+		                      // follows it before anything is drawn.
+		                      recompute_formats();
 		                      populate_member_area();
 	                      },
 	                      .on_signed_out = [this] { forget_session(); },
@@ -511,16 +538,21 @@ render_context northtown_app::make_render_context()
 	                      // before this screen was dispatched; a screen that has
 	                      // since changed what the badge counts (the inbox detail,
 	                      // marking its message read) asks for one more. A member
-	                      // with no badge has nothing to refresh. The same verdict
-	                      // handle_path hands set_authorized, re-asked here: a bare
-	                      // refresh() would repopulate a badge that verdict blanked.
-	                      .refresh_notifications = [this] {
-		                      if(m_notification_badge &&
-		                         tasks::session_wants_notification_badge(m_session.logged_in, m_session.capabilities) &&
-		                         m_session.user_id == m_notification_badge_owner_id)
-		                      {
-			                      m_notification_badge->refresh();
-		                      }
+	                      // with no badge has nothing to refresh.
+	                      .refresh_notifications = [this] { refresh_badge(); },
+	                      .formats = m_formats,
+	                      // The Dates and times save. members_section has already
+	                      // put the new choice in m_session.prefs. The bell is
+	                      // redrawn here; the screen is not re-dispatched, because
+	                      // the only screen a save comes from is /members, whose
+	                      // section is the one running this handler — tearing it
+	                      // down mid-click would destroy the widget whose handler
+	                      // is still running, and its own controls already show
+	                      // the new choice. A later screen reads m_formats when it
+	                      // is drawn.
+	                      .on_display_prefs_saved = [this] {
+		                      recompute_formats();
+		                      refresh_badge();
 	                      },
 	                      .attendance = m_attendance.get()};
 }

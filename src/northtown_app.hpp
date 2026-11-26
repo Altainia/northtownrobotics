@@ -67,6 +67,15 @@ private:
 	std::string                         m_site_url;
 	auth::session_data                  m_session;
 	std::string                         m_source_ip;
+	// The browser's Accept-Language, read once at session start: the order a
+	// "Match my browser" date follows (display::date_order_for).
+	std::string                         m_accept_language;
+	// How this viewer reads dates and times, handed out by reference through
+	// render_context::formats. Recomputed by recompute_formats() whenever
+	// m_session.prefs can have changed: the session restore, sign-in,
+	// sign-out, every navigation (after the authority refresh), and the
+	// /members Dates and times save.
+	display::date_format                m_formats;
 	site_shell*                         m_shell{nullptr};
 	// Non-owning: the shell's member area owns it. Kept here, not
 	// discoverable through m_shell, so handle_path can call refresh() on it
@@ -146,6 +155,16 @@ private:
 	// handle_path when the session's identity or authority has changed —
 	// signing in mid-visit is the case that used to get no bell at all.
 	void populate_member_area();
+
+	// m_formats from m_session.prefs and m_accept_language. A signed-out
+	// session's prefs are the defaults, so it gets the browser's order and
+	// the 12-hour clock.
+	void recompute_formats();
+
+	// Redraws the header's notification badge now, when this session still
+	// owns it. One body for render_context::refresh_notifications and the
+	// Dates and times save.
+	void refresh_badge();
 
 	void handle_path(const std::string& path);
 	void show_page(const page_entry& page);

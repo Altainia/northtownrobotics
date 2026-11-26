@@ -9,6 +9,7 @@
 #include <Wt/WTime.h>
 
 #include <algorithm>
+#include <array>
 #include <ranges>
 #include <chrono>
 #include <cstddef>
@@ -132,7 +133,8 @@ members_section::members_section(const section_entry&                    section
                                  tasks::task_db&                         tasks_store,
                                  mail::service&                          mail_service,
                                  std::string                             site_url,
-                                 attendance::attendance_db*              attendance):
+                                 attendance::attendance_db*              attendance,
+                                 std::function<void()>                   on_display_prefs_saved):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -146,7 +148,8 @@ members_section::members_section(const section_entry&                    section
   m_tasks_store{tasks_store},
   m_mail{mail_service},
   m_site_url{std::move(site_url)},
-  m_attendance{attendance}
+  m_attendance{attendance},
+  m_on_display_prefs_saved{std::move(on_display_prefs_saved)}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -590,6 +593,7 @@ void members_section::build_account_panel()
 	});
 
 	build_task_preferences(panel);
+	build_display_preferences(panel);
 	build_email_panel(panel);
 
 	if(auth::can(m_session.capabilities, auth::capability::manage_users))
@@ -785,6 +789,90 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 		}
 		m_tasks_store.set_prefs(m_session.user_id, next);
 		live->setText("Preferences saved.");
+	});
+}
+
+void members_section::build_display_preferences(Wt::WContainerWidget* panel)
+{
+	// Every signed-in member, parents included: the setting is about how this
+	// person reads a date, not about anything their role lets them do.
+	auto* const section = panel->addNew<Wt::WContainerWidget>();
+	section->setStyleClass("display-preferences");
+	section->setId("display-preferences");
+
+	// h2, a sibling of "Task board notifications": see that heading's comment.
+	ui::add_heading(section, "h2", "Dates and times");
+
+	m_display_status.attach(section, "prefs-summary");
+
+	const auto& prefs = m_session.prefs;
+
+	// Label first, control second, as the digest row above reads.
+	auto* const clock_row = section->addNew<Wt::WContainerWidget>();
+	clock_row->setStyleClass("display-preference-row");
+	auto* const clock_label = clock_row->addNew<Wt::WLabel>();
+	ui::set_plain_text(clock_label, "Clock");
+	clock_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
+	auto* const clock = clock_row->addWidget(std::make_unique<Wt::WComboBox>());
+	clock->setId("prefs-clock");
+	clock_label->setBuddy(clock);
+	clock->addItem("12-hour (5:57 pm)");
+	clock->addItem("24-hour (17:57)");
+	clock->setCurrentIndex(prefs.clock_24h ? 1 : 0);
+
+	// The index-to-value table, as the digest select's offered[] is:
+	// WComboBox has no per-option value of its own.
+	static constexpr std::array orders{display::order_setting::browser, display::order_setting::month_first,
+	                                   display::order_setting::day_first, display::order_setting::year_first};
+
+	auto* const order_row = section->addNew<Wt::WContainerWidget>();
+	order_row->setStyleClass("display-preference-row");
+	auto* const order_label = order_row->addNew<Wt::WLabel>();
+	ui::set_plain_text(order_label, "Date order");
+	order_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
+	auto* const order = order_row->addWidget(std::make_unique<Wt::WComboBox>());
+	order->setId("prefs-date-order");
+	order_label->setBuddy(order);
+	order->addItem("Match my browser");
+	order->addItem("Month first (November 19, 2026)");
+	order->addItem("Day first (19 November 2026)");
+	order->addItem("Year first (2026 November 19)");
+	const auto current = std::ranges::find(orders, prefs.order);
+	order->setCurrentIndex(current == orders.end() ? 0 : static_cast<int>(std::ranges::distance(orders.begin(), current)));
+
+	auto* const save = section->addNew<Wt::WPushButton>("Save");
+	save->setId("prefs-save");
+	save->setStyleClass("button display-preferences-save");
+	save->clicked().connect([this, clock, order] {
+		// An index outside the list -- a posted "-5" survives
+		// WComboBox::setFormData, as the digest select's comment says -- reads
+		// as the default rather than indexing out of range.
+		const auto clock_index = clock->currentIndex();
+		const auto order_index = order->currentIndex();
+		const auto next        = auth::display_prefs{
+		         .order     = order_index >= 0 && order_index < static_cast<int>(orders.size())
+		                        ? orders.at(static_cast<std::size_t>(order_index))
+		                        : display::order_setting::browser,
+		         .clock_24h = clock_index == 1};
+
+		if(!m_users.set_display_prefs(m_session.user_id, next))
+		{
+			m_display_status.report("Your setting could not be saved. Sign in again and retry.");
+			return;
+		}
+		// The session holds the new choice before the application is told,
+		// so the format it recomputes is this one: nothing waits for a new
+		// session.
+		m_session.prefs = next;
+		// The controls show what was stored, a nonsense index included.
+		clock->setCurrentIndex(next.clock_24h ? 1 : 0);
+		const auto stored = std::ranges::find(orders, next.order);
+		order->setCurrentIndex(static_cast<int>(std::ranges::distance(orders.begin(), stored)));
+		if(m_on_display_prefs_saved)
+		{
+			m_on_display_prefs_saved();
+		}
+		m_display_status.announce("Saved.");
 	});
 }
 
@@ -992,7 +1080,8 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
-                                                  attendance::attendance_db*              attendance)
+                                                  attendance::attendance_db*              attendance,
+                                                  std::function<void()>                   on_display_prefs_saved)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1007,5 +1096,6 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         tasks_store,
 	                                         mail_service,
 	                                         std::move(site_url),
-	                                         attendance);
+	                                         attendance,
+	                                         std::move(on_display_prefs_saved));
 }

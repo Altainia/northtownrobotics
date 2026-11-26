@@ -53,12 +53,15 @@ include(Catch)
 # The auth store. user_db.cpp is split across these three the way one class
 # is split across three files: password_rules.cpp holds the policy it
 # enforces, auth_migrations.cpp the schema it needs. Linking one alone is an
-# undefined reference. 28 targets.
+# undefined reference. 28 targets. date_format.cpp is here because the
+# account's Dates and times setting is read and written as display:: slugs; a
+# target in this group must not list it a second time.
 set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp)
+  ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
 
 # The task store. tasks::task_db is one class split across task_db.cpp and
 # task_db_collab.cpp (the Part B half), and mentions.cpp is what the latter

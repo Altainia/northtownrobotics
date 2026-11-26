@@ -21,6 +21,7 @@
 #include "auth/verification_token.hpp"
 #include "auth/user_db.hpp"
 #include "db/migrator.hpp"
+#include "display/date_format.hpp"
 
 namespace
 {
@@ -205,6 +206,59 @@ namespace
 		s.add(std::move(u));
 		t.commit();
 	}
+
+	// auth_user as it stood at version 3: the grant, and no display
+	// preferences. Mirrored by hand for the reason pre_email_user_record is.
+	struct pre_display_user_record
+	{
+		std::string   username;
+		std::string   display_name;
+		std::string   password_hash;
+		std::string   role_name;
+		Wt::WDateTime created_at;
+		std::string   email;
+		Wt::WDateTime email_verified_at;
+		bool          attendance_editor{false};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, username, "username");
+			Wt::Dbo::field(a, display_name, "display_name");
+			Wt::Dbo::field(a, password_hash, "password_hash");
+			Wt::Dbo::field(a, role_name, "role_name");
+			Wt::Dbo::field(a, created_at, "created_at");
+			Wt::Dbo::field(a, email, "email");
+			Wt::Dbo::field(a, email_verified_at, "email_verified_at");
+			Wt::Dbo::field(a, attendance_editor, "attendance_editor");
+		}
+	};
+
+	// Production before the Dates and times setting: every auth table at
+	// version 3, with one student already in it.
+	void build_version_3_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<pre_display_user_record>("auth_user");
+		s.mapClass<session_token_record>("auth_session_token");
+		s.mapClass<claim_token_record>("auth_claim_token");
+		s.mapClass<auth_event_record>("auth_event");
+		s.mapClass<verification_token_record>("auth_verification_token");
+		auto migrations = auth::part_b_migrations();
+		migrations.resize(2);
+		REQUIRE(migrations.back().version == 3);
+		db::migrator::run(s, "auth", migrations);
+
+		Wt::Dbo::Transaction t{s};
+		auto                 u = std::make_unique<pre_display_user_record>();
+		u->username            = "ada";
+		u->display_name        = "Ada";
+		u->role_name           = "student";
+		u->created_at          = Wt::WDateTime::currentDateTime();
+		s.add(std::move(u));
+		t.commit();
+	}
 } // namespace
 
 TEST_CASE("a fresh auth database is stamped at the current version")
@@ -214,7 +268,7 @@ TEST_CASE("a fresh auth database is stamped at the current version")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 3);
+		CHECK(db.schema_version() == 4);
 	}
 
 	std::filesystem::remove(path);
@@ -237,7 +291,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 	{
 		// Opening it runs the migration.
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 3);
+		CHECK(db.schema_version() == 4);
 
 		// And the rows that were there before still work.
 		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, 0);
@@ -288,13 +342,13 @@ TEST_CASE("an upgraded auth database has the same columns as a fresh one")
 
 	{
 		auth::user_db fresh{fresh_path.string()};
-		CHECK(fresh.schema_version() == 3);
+		CHECK(fresh.schema_version() == 4);
 	}
 
 	build_baseline_database(upgraded_path.string());
 	{
 		auth::user_db upgraded{upgraded_path.string()};
-		CHECK(upgraded.schema_version() == 3);
+		CHECK(upgraded.schema_version() == 4);
 	}
 
 	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
@@ -321,7 +375,7 @@ TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
 
 	{
 		auth::user_db db{path.string()};
-		REQUIRE(db.schema_version() == 3);
+		REQUIRE(db.schema_version() == 4);
 	}
 
 	Wt::Dbo::Session session;
@@ -365,7 +419,7 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 3);
+		CHECK(db.schema_version() == 4);
 
 		const auto coach = db.find_user("rivera");
 		REQUIRE(coach.has_value());
@@ -392,7 +446,59 @@ TEST_CASE("the auth migration adds the grant on an existing database")
 	// Reopening runs nothing twice.
 	{
 		auth::user_db again{path.string()};
-		CHECK(again.schema_version() == 3);
+		CHECK(again.schema_version() == 4);
+	}
+
+	std::filesystem::remove(path);
+	std::filesystem::remove(fresh_path);
+}
+
+TEST_CASE("migration 4 adds the display preference columns to a version-3 database")
+{
+	const auto path = temp_path("auth-display-upgrade");
+	std::filesystem::remove(path);
+
+	build_version_3_database(path.string());
+	REQUIRE(column_names_of(path.string(), "auth_user").count("date_order") == 0);
+	REQUIRE(column_names_of(path.string(), "auth_user").count("clock_24h") == 0);
+
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 4);
+
+		// The existing row reads the defaults.
+		const auto ada = db.find_user("ada");
+		REQUIRE(ada.has_value());
+		auth::session_data out;
+		REQUIRE(db.load_session(ada->id, out));
+		CHECK(out.prefs.order == display::order_setting::browser);
+		CHECK_FALSE(out.prefs.clock_24h);
+
+		// And the columns work.
+		REQUIRE(db.set_display_prefs(ada->id, auth::display_prefs{.order = display::order_setting::year_first,
+		                                                           .clock_24h = true}));
+		auth::session_data after;
+		REQUIRE(db.load_session(ada->id, after));
+		CHECK(after.prefs.order == display::order_setting::year_first);
+		CHECK(after.prefs.clock_24h);
+	}
+
+	const auto columns = column_names_of(path.string(), "auth_user");
+	CHECK(columns.contains("date_order"));
+	CHECK(columns.contains("clock_24h"));
+
+	// The shape a fresh database gets from createTables().
+	const auto fresh_path = temp_path("auth-display-fresh");
+	std::filesystem::remove(fresh_path);
+	{
+		auth::user_db fresh{fresh_path.string()};
+	}
+	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(path.string(), "auth_user"));
+
+	// Reopening runs nothing twice.
+	{
+		auth::user_db again{path.string()};
+		CHECK(again.schema_version() == 4);
 	}
 
 	std::filesystem::remove(path);

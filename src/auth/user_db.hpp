@@ -511,6 +511,12 @@ namespace auth
 		// account, and for a stored grant on a role that may not hold one.
 		bool is_attendance_editor(long long user_id);
 
+		// The account's Dates and times setting. Written whole, under the
+		// write lock taken before the read. False for an unknown account. The
+		// caller updates its own session_data::prefs: this does not reach
+		// into any session.
+		bool set_display_prefs(long long user_id, const display_prefs& prefs);
+
 		// Whether a backend transaction is currently open on this
 		// connection.
 		bool in_transaction() const;

@@ -13,6 +13,7 @@
 #include "content/page.hpp"
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/status_region.hpp"
 
 namespace attendance
 {
@@ -47,7 +48,8 @@ public:
 	                tasks::task_db&                           tasks_store,
 	                mail::service&                            mail_service,
 	                std::string                               site_url,
-	                attendance::attendance_db*                attendance = nullptr);
+	                attendance::attendance_db*                attendance = nullptr,
+	                std::function<void()>                     on_display_prefs_saved = {});
 
 private:
 	// Tears down and rebuilds the body, so signing in or out swaps the whole
@@ -69,6 +71,10 @@ private:
 	// and sends the confirmation link through m_mail — never through
 	// render_context, per this class's own header comment.
 	void build_email_panel(Wt::WContainerWidget* panel);
+	// "Dates and times": the clock and the date order, for every signed-in
+	// member. Saving updates m_session.prefs at once and tells the
+	// application through m_on_display_prefs_saved.
+	void build_display_preferences(Wt::WContainerWidget* panel);
 
 	std::string                             m_heading;
 	auth::user_db&                          m_users;
@@ -116,6 +122,11 @@ private:
 	// THIS instance's own failed attempt, or mail being unconfigured at all,
 	// downgrades the message to "ask a coach".
 	bool                                     m_email_notification_failed{false};
+	// Called after a Dates and times save, once m_session.prefs holds the new
+	// choice: the application recomputes its date_format from it and redraws
+	// the bell. Empty in most tests.
+	std::function<void()>                   m_on_display_prefs_saved;
+	status_region                           m_display_status;
 	Wt::WContainerWidget*                   m_body{nullptr};
 };
 
@@ -132,4 +143,5 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
-                                                  attendance::attendance_db*              attendance = nullptr);
+                                                  attendance::attendance_db*              attendance = nullptr,
+                                                  std::function<void()>                   on_display_prefs_saved = {});

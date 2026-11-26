@@ -18,6 +18,7 @@
 #include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -25,6 +26,7 @@
 
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_queue.hpp"
 #include "mail/mail_service.hpp"
@@ -339,12 +341,13 @@ namespace
 			REQUIRE(db.authenticate("alice", "a-fine-passphrase", session));
 		}
 
-		std::unique_ptr<Wt::WWidget> render()
+		std::unique_ptr<Wt::WWidget> render(std::function<void()> on_display_prefs_saved = {})
 		{
 			return make_members_section(members_gate_section(), db, session, ip_limiter,
 			                            username_limiter, email_limiter, reset_limiter,
 			                            "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store,
-			                            mail_service, "https://northtownrobotics.com");
+			                            mail_service, "https://northtownrobotics.com", nullptr,
+			                            std::move(on_display_prefs_saved));
 		}
 	};
 } // namespace
@@ -3469,4 +3472,158 @@ TEST_CASE("a failure while sending looks exactly like every other outcome")
 	      "If that account has a confirmed email address, a link is on its way. "
 	      "It works once and expires in 7 days.");
 	CHECK(elapsed >= std::chrono::milliseconds{200});
+}
+
+// ── Dates and times ────────────────────────────────────────────────────────
+
+namespace
+{
+	std::vector<std::string> option_texts_of(Wt::WComboBox* box)
+	{
+		std::vector<std::string> out;
+		for(int i = 0; i < box->count(); ++i)
+		{
+			out.push_back(box->itemText(i).toUTF8());
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("a signed-in member sees the Dates and times section with the two choices")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	const auto widget = f.render();
+	REQUIRE(find_by_style_class(widget.get(), "display-preferences") != nullptr);
+
+	auto* const clock = combo_box(widget.get(), "prefs-clock");
+	auto* const order = combo_box(widget.get(), "prefs-date-order");
+	CHECK(option_texts_of(clock) == std::vector<std::string>{"12-hour (5:57 pm)", "24-hour (17:57)"});
+	CHECK(option_texts_of(order) ==
+	      std::vector<std::string>{"Match my browser", "Month first (November 19, 2026)",
+	                               "Day first (19 November 2026)", "Year first (2026 November 19)"});
+	// The defaults.
+	CHECK(clock->currentIndex() == 0);
+	CHECK(order->currentIndex() == 0);
+
+	const auto html = render(*widget);
+	CHECK(html.find("Dates and times") != std::string::npos);
+	CHECK(html.find("for=\"prefs-clock\"") != std::string::npos);
+	CHECK(html.find("for=\"prefs-date-order\"") != std::string::npos);
+}
+
+TEST_CASE("the Dates and times section shows the member's saved choice")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+	REQUIRE(f.db.set_display_prefs(f.user_id, auth::display_prefs{.order     = display::order_setting::year_first,
+	                                                                .clock_24h = true}));
+	REQUIRE(f.db.load_session(f.user_id, f.session));
+
+	const auto widget = f.render();
+	CHECK(combo_box(widget.get(), "prefs-clock")->currentIndex() == 1);
+	CHECK(combo_box(widget.get(), "prefs-date-order")->currentIndex() == 3);
+}
+
+TEST_CASE("a parent account sees the Dates and times section too")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "pat", auth::role::parent, "a-fine-passphrase");
+
+	auth::session_data session;
+	REQUIRE(db.authenticate("pat", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
+	  "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	CHECK(find_by_id(widget.get(), "prefs-clock") != nullptr);
+	CHECK(find_by_id(widget.get(), "prefs-date-order") != nullptr);
+}
+
+TEST_CASE("a signed-out visitor sees no Dates and times section")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
+	  "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+
+	CHECK(find_by_style_class(widget.get(), "display-preferences") == nullptr);
+	CHECK(find_by_id(widget.get(), "prefs-clock") == nullptr);
+	CHECK(find_by_id(widget.get(), "prefs-date-order") == nullptr);
+}
+
+TEST_CASE("saving Dates and times stores it, updates the session at once, and says so")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	int        saved_calls = 0;
+	const auto widget      = f.render([&] {
+		// The session already holds the new choice when the app is told.
+		CHECK(f.session.prefs.order == display::order_setting::day_first);
+		CHECK(f.session.prefs.clock_24h);
+		++saved_calls;
+	});
+
+	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(1);
+	combo_box(widget.get(), "prefs-date-order")->setCurrentIndex(2);
+	click(widget.get(), "prefs-save");
+
+	CHECK(saved_calls == 1);
+	CHECK(f.session.prefs.order == display::order_setting::day_first);
+	CHECK(f.session.prefs.clock_24h);
+
+	auth::session_data fresh;
+	REQUIRE(f.db.load_session(f.user_id, fresh));
+	CHECK(fresh.prefs.order == display::order_setting::day_first);
+	CHECK(fresh.prefs.clock_24h);
+
+	CHECK(render(*widget).find("Saved.") != std::string::npos);
+}
+
+TEST_CASE("a nonsense posted index saves the defaults, not a crash")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+	REQUIRE(f.db.set_display_prefs(f.user_id, auth::display_prefs{.order     = display::order_setting::day_first,
+	                                                                .clock_24h = true}));
+	REQUIRE(f.db.load_session(f.user_id, f.session));
+
+	const auto widget = f.render();
+	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(-5);
+	combo_box(widget.get(), "prefs-date-order")->setCurrentIndex(-5);
+	click(widget.get(), "prefs-save");
+
+	auth::session_data fresh;
+	REQUIRE(f.db.load_session(f.user_id, fresh));
+	CHECK(fresh.prefs.order == display::order_setting::browser);
+	CHECK_FALSE(fresh.prefs.clock_24h);
 }

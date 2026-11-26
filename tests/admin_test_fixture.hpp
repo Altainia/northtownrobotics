@@ -237,7 +237,8 @@ namespace
 				                      {
 					                      on_notification_refresh();
 				                      }
-			                      }};
+			                      },
+			                      .formats = formats};
 		}
 
 		// An image file on disk, so validate_manifest accepts an asset naming
@@ -329,6 +330,9 @@ namespace
 		// only that a screen asked for a badge refresh but what was already
 		// true at the moment it asked.
 		int                   notification_refreshes{0};
+		// What render_context::formats refers to: the signed-out default
+		// (month first, 12-hour) unless a test changes it.
+		display::date_format  formats{};
 		std::function<void()> on_notification_refresh;
 
 	private:

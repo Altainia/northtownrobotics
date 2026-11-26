@@ -805,6 +805,33 @@ const states: PageState[] = [
     ],
   },
   {
+    // The Dates and times section with its "Saved." showing: the status
+    // region is empty until a save, so a scan of the plain signed-in page
+    // never sees it. It saves the defaults, which leaves the coach's setting
+    // as every other state expects it.
+    name: '/members, the Dates and times section after a save',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.display-preferences')).toBeVisible();
+      await setForm(page, [
+        ['#prefs-clock', { option: '12-hour (5:57 pm)' }],
+        ['#prefs-date-order', { option: 'Match my browser' }],
+      ]);
+      await clickSettled(page, '#prefs-save');
+      await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+    },
+    present: [
+      '.display-preferences h2',
+      '#prefs-clock',
+      'label[for="prefs-clock"]',
+      '#prefs-date-order',
+      'label[for="prefs-date-order"]',
+      '#prefs-save',
+      '.display-preferences [role="status"]',
+    ],
+  },
+  {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by
     // configuration: the claim link and its QR exist only after somebody
     // presses "New claim link". Every scan of the accounts panel ran with

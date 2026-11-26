@@ -9,6 +9,7 @@
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "contact/contact_guard.hpp"
+#include "display/date_format.hpp"
 #include "content/content_db.hpp"
 #include "mail/mail_service.hpp"
 #include "media/manifest_writer.hpp"
@@ -129,6 +130,18 @@ struct render_context
 	// calling, and a context with no badge (a test, a signed-out visitor)
 	// passes a no-op.
 	std::function<void()>   refresh_notifications;
+
+	// How this viewer reads dates and times: the member's Dates and times
+	// setting over the browser's Accept-Language, or for a signed-out
+	// visitor the browser's order and the 12-hour clock. Owned by
+	// northtown_app, which recomputes it on sign-in, sign-out and a save, so
+	// a widget that keeps this reference sees the current choice.
+	const display::date_format& formats;
+
+	// Called by the /members Dates and times save once session.prefs holds
+	// the new choice: the application recomputes `formats` and redraws the
+	// bell. Empty-callable safe, like refresh_notifications.
+	std::function<void()>   on_display_prefs_saved;
 
 	// The attendance store, for the number field on /members. A pointer, and
 	// last, so the contexts tests build field by field need not name it: null

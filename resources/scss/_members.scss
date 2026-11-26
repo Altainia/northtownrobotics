@@ -164,3 +164,30 @@
 .task-preferences-save {
   margin-top: v.$space-sm;
 }
+
+// Dates and times (members_section.cpp's build_display_preferences), for every
+// signed-in member. Laid out like the task preferences above it, except that a
+// row wraps: "Month first (November 19, 2026)" is wider than a 320px viewport
+// once its label sits beside it, so on a phone the select drops below the label.
+.display-preferences {
+  margin-top: v.$space-lg;
+  padding-top: v.$space-md;
+  border-top: 2px solid v.role(divider);
+}
+
+.display-preference-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  padding: v.$space-xs 0;
+
+  select {
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+.display-preferences-save {
+  margin-top: v.$space-sm;
+}

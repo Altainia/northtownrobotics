@@ -48,6 +48,15 @@ struct user_record
 	// migration.
 	bool          attendance_editor{false};
 
+	// The Dates and times setting (attendance display spec, "The setting"),
+	// added by the auth domain's version-4 migration. clock_24h is an integer,
+	// 1 for the 24-hour clock and anything else the 12-hour default;
+	// date_order is display::to_slug's text ("browser", "month", "day",
+	// "year"), legible to whoever reads the database by hand, and anything
+	// unknown reads as "browser".
+	int           clock_24h{0};
+	std::string   date_order{"browser"};
+
 	template<class Action>
 	void persist(Action& a)
 	{
@@ -59,5 +68,7 @@ struct user_record
 		Wt::Dbo::field(a, email, "email");
 		Wt::Dbo::field(a, email_verified_at, "email_verified_at");
 		Wt::Dbo::field(a, attendance_editor, "attendance_editor");
+		Wt::Dbo::field(a, clock_24h, "clock_24h");
+		Wt::Dbo::field(a, date_order, "date_order");
 	}
 };
