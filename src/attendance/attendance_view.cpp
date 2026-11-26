@@ -171,7 +171,13 @@ namespace attendance
 				m_rows = std::move(rows);
 				sort_rows();
 
-				auto* const table = ui::add_table(body(), "Attendance by student, " + range.label, &m_header);
+				// Wider than a phone with a long name, and a <table>'s own
+				// overflow-x does nothing: it scrolls inside this box. Its
+				// sort buttons and name links are focusable, so a keyboard
+				// scrolls it by moving through them.
+				auto* const scroll = body()->addNew<Wt::WContainerWidget>();
+				scroll->setStyleClass("attendance-table-scroll");
+				auto* const table = ui::add_table(scroll, "Attendance by student, " + range.label, &m_header);
 				table->parent()->setId(std::string{table_id});
 				m_tbody = table;
 				build_header();

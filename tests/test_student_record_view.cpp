@@ -159,6 +159,19 @@ TEST_CASE("a record leads with three figures and the calendar, its day list and 
 	CHECK(corrections.rfind("<details", 0) == 0);
 	CHECK(corrections.find("Corrections to this record (1)") != std::string::npos);
 	CHECK(corrections.substr(0, corrections.find('>')).find("open") == std::string::npos);
+
+	// Its table is five columns, wider than a 390 px phone whatever the
+	// names: it scrolls sideways inside its own box, which a keyboard can
+	// reach and a screen reader names, so the page never does. (A <table>'s
+	// own overflow-x does nothing.)
+	const auto scroll_at = corrections.find(R"(class="record-log-scroll")");
+	REQUIRE(scroll_at != std::string::npos);
+	const auto scroll_tag = corrections.substr(corrections.rfind('<', scroll_at),
+	                                           corrections.find('>', scroll_at) - corrections.rfind('<', scroll_at));
+	CHECK(scroll_tag.find(R"(tabindex="0")") != std::string::npos);
+	CHECK(scroll_tag.find(R"(role="region")") != std::string::npos);
+	CHECK(scroll_tag.find(R"(aria-label="Corrections to this record, scrolls sideways")") != std::string::npos);
+	CHECK(corrections.find("<table", scroll_at) != std::string::npos);
 }
 
 TEST_CASE("the /days form of a record opens its day list", "[student_record_view]")

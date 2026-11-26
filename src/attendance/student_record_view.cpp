@@ -531,7 +531,15 @@ namespace attendance
 					add_paragraph(section, "Nobody has corrected this record.");
 					return;
 				}
-				auto* const rows = add_table(section, "Corrections to " + m_name + "'s record, newest first",
+				// Five columns are wider than a phone whatever the names, and
+				// a <table>'s own overflow-x does nothing: the table scrolls
+				// inside this box, which a keyboard can reach (it holds
+				// nothing focusable) and a screen reader names.
+				auto* const scroll = add_tag(section, "div", "record-log-scroll");
+				scroll->setAttributeValue("tabindex", "0");
+				scroll->setAttributeValue("role", "region");
+				scroll->setAttributeValue("aria-label", "Corrections to this record, scrolls sideways");
+				auto* const rows = add_table(scroll, "Corrections to " + m_name + "'s record, newest first",
 				                             {"When", "By", "What", "Day", "Reason"});
 				for(const auto& entry: log)
 				{

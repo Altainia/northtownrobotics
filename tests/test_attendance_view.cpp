@@ -463,6 +463,13 @@ TEST_CASE("the coach table lists each student with entries in range: total hours
 	CHECK(position(html, "Mona Mentor") < position(html, ">ria<"));
 	CHECK(position(html, ">ria<") < position(html, "Sam Student"));
 	CHECK(html.find("<caption") != std::string::npos);
+
+	// Wider than a 390 px phone with a long name: the table scrolls inside
+	// its own box (a <table>'s own overflow-x does nothing), never the page.
+	// Its sort buttons and name links are what a keyboard reaches it by.
+	const auto scroll = html.find(R"(class="attendance-table-scroll")");
+	REQUIRE(scroll != std::string::npos);
+	CHECK(scroll < html.find("<table"));
 }
 
 TEST_CASE("the coach table sorts by each column through links", "[attendance_view]")
