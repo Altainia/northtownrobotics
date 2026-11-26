@@ -42,6 +42,10 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-25-attendance-design.md` — sub-project 13, attendance: the door
   terminal's numbers and entries, visits derived rather than stored, logged corrections, and the
   forgotten sign-out notice in a student's bell
+- `docs/superpowers/specs/2026-11-26-attendance-display-design.md` — sub-project 13's display
+  follow-up: one date formatter and the "Dates and times" setting, the record's calendar and Team
+  by day's chart, the correction popup, and why a day without JavaScript has its own page with a
+  Confirm step and why `<details>` and `<del>` are never built in an Ajax update
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -192,10 +196,10 @@ holds the team's entire task board — every task, its full edit history, the se
 change log, every comment and its edit history, every watch row, notification preference and
 digest time, every read mark, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
-state, every member's Dates and times setting, the mail outbox, and attendance: every student's attendance number and who held each
-number when (the history every terminal entry is credited through), every entry the terminal
-sent and every correction to them, which forgotten sign-out notices each student has seen, and
-the roster change log the door terminal syncs from.
+state, every member's Dates and times setting, the mail outbox, and attendance: every student's
+attendance number and who held each number when (the history every terminal entry is credited
+through), every entry the terminal sent and every correction to them, which forgotten sign-out
+notices each student has seen, and the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
 **Five domains carry real migrations, and the `tasks` one is at version 4.** The fifth is
@@ -210,12 +214,13 @@ tables), version 3 (`task_user_prefs.digest_at_minutes`) and version 4 (`task_bl
 three (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
 `pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
-Dates and times setting, each guarded on `pragma_table_info`); `contact` has one (version 2, `contact_read`, the inbox's per-person read
-marks, guarded on `sqlite_master` the way tasks version 4 is); `media` has one (version 2,
-`staff.asset_key`, a coach's photo, guarded on `pragma_table_info` the way tasks version 3 is — its
-rows are upserted and pruned on each scan, never rebuilt). **Every `tasks` migration must be
-idempotent** — version 2 generates its SQL from today's `persist()` definitions, so it already emits
-columns that later migrations add, and version 3 needs a `pragma_table_info` guard because of it.
+Dates and times setting, each guarded on `pragma_table_info`); `contact` has one (version 2,
+`contact_read`, the inbox's per-person read marks, guarded on `sqlite_master` the way tasks version
+4 is); `media` has one (version 2, `staff.asset_key`, a coach's photo, guarded on
+`pragma_table_info` the way tasks version 3 is — its rows are upserted and pruned on each scan,
+never rebuilt). **Every `tasks` migration must be idempotent** — version 2 generates its SQL from
+today's `persist()` definitions, so it already emits columns that later migrations add, and
+version 3 needs a `pragma_table_info` guard because of it.
 Version 4 creates a table rather than adding a column, so it cannot collide with what version 2's
 generated SQL already produced, and its guard is on `sqlite_master`
 (`select count(*) from sqlite_master where type='table' and name='task_blocker'`) rather than
@@ -246,8 +251,8 @@ gets written — `resolve_within` aside, whose two older copies in `media_resour
 `attachment_resource` predate it. The fifteenth, `form_checkbox` (sub-project 12), replaced a bug
 every copy shared. The sixteenth and seventeenth, `date_format` and `disclosure` (the attendance
 display follow-up), were written once for the attendance screens so that the tasks, admin, mail
-and schedule dates do not grow their own. Adding another copy of any of these is the specific mistake they exist to
-prevent.
+and schedule dates do not grow their own. Adding another copy of any of these is the specific
+mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -400,9 +405,11 @@ defers to Wt unchanged. `docs/known-issues.md` has what it does not cover.
 (`{order, clock_24h}`), which `northtown_app` builds per session from the member's saved choice
 (`auth::display_prefs`) or the browser's `Accept-Language` (`date_order_for`, our own partial table:
 no header is month first, an unrecognised one day first) and hands to widgets as
-`render_context::formats`. `weekday_name` is for a table of weekdays. **Never `std::format("{:%A}")`
-or a hand-written month name in a screen**: that is the copy that ignores the member's setting.
-Attendance only so far; month and weekday names stay English.
+`render_context::formats`. `weekday_name` is for a table of weekdays, and `month_name` /
+`short_month_name` for a month on its own (the chart's and the calendar's month labels). **Never
+`std::format` a `%A`, `%B` or `%b`, or a hand-written weekday or month name, in a screen**: a
+weekday or month in a sentence is the copy that ignores the member's setting, and a name on its own
+belongs here too. Attendance only so far; month and weekday names stay English.
 
 **`src/widgets/disclosure.hpp` — a collapsible section.** `ui::add_disclosure` builds a
 `<details>` from template markup, because Wt 4.15 cannot create one in an Ajax update (see the

@@ -8,6 +8,7 @@
 #include <array>
 #include <format>
 
+#include "display/date_format.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -19,7 +20,7 @@ namespace attendance
 
 		// Full month names under the bars: a month holds several bars, and
 		// one cut short by the next is clipped, never overlapped.
-		std::string month_name(year_month_day day) { return std::format("{:%B}", sys_days{day}); }
+		std::string month_name(year_month_day day) { return display::month_name(day.month()); }
 
 		std::string students(int n) { return std::to_string(n) + (n == 1 ? " student" : " students"); }
 

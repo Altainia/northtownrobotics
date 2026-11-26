@@ -31,10 +31,6 @@ namespace display
 			return tag.substr(0, tag.find('-'));
 		}
 
-		std::string month_name(std::chrono::year_month_day d)
-		{
-			return std::format("{:%B}", std::chrono::sys_days{d});
-		}
 
 		std::string weekday_name(std::chrono::year_month_day d)
 		{
@@ -106,15 +102,25 @@ namespace display
 		return std::format("{:%A}", day);
 	}
 
+	std::string month_name(std::chrono::month m)
+	{
+		return std::format("{:%B}", m);
+	}
+
+	std::string short_month_name(std::chrono::month m)
+	{
+		return std::format("{:%b}", m);
+	}
+
 	std::string plain_date(std::chrono::year_month_day d, const date_format& f)
 	{
 		switch(f.order)
 		{
-		case date_order::day_first: return day_number(d) + " " + month_name(d) + " " + year_number(d);
-		case date_order::year_first: return year_number(d) + " " + month_name(d) + " " + day_number(d);
+		case date_order::day_first: return day_number(d) + " " + month_name(d.month()) + " " + year_number(d);
+		case date_order::year_first: return year_number(d) + " " + month_name(d.month()) + " " + day_number(d);
 		case date_order::month_first: break;
 		}
-		return month_name(d) + " " + day_number(d) + ", " + year_number(d);
+		return month_name(d.month()) + " " + day_number(d) + ", " + year_number(d);
 	}
 
 	std::string date_range(std::chrono::year_month_day first, std::chrono::year_month_day last, const date_format& f)
@@ -127,12 +133,12 @@ namespace display
 		switch(f.order)
 		{
 		case date_order::day_first:
-			return day_number(first) + " " + month_name(first) + " to " + plain_date(last, f);
+			return day_number(first) + " " + month_name(first.month()) + " to " + plain_date(last, f);
 		case date_order::year_first:
-			return plain_date(first, f) + " to " + month_name(last) + " " + day_number(last);
+			return plain_date(first, f) + " to " + month_name(last.month()) + " " + day_number(last);
 		case date_order::month_first: break;
 		}
-		return month_name(first) + " " + day_number(first) + " to " + plain_date(last, f);
+		return month_name(first.month()) + " " + day_number(first) + " to " + plain_date(last, f);
 	}
 
 	std::string long_date(std::chrono::year_month_day d, const date_format& f)
@@ -144,8 +150,8 @@ namespace display
 	std::string bell_date(std::chrono::year_month_day d, const date_format& f)
 	{
 		if(f.order == date_order::day_first)
-			return weekday_name(d) + " " + day_number(d) + " " + month_name(d);
-		return weekday_name(d) + ", " + month_name(d) + " " + day_number(d);
+			return weekday_name(d) + " " + day_number(d) + " " + month_name(d.month());
+		return weekday_name(d) + ", " + month_name(d.month()) + " " + day_number(d);
 	}
 
 	std::string clock(std::chrono::seconds since_midnight, const date_format& f)

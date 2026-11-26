@@ -32,6 +32,10 @@ namespace display
 
 	// "Monday": a weekday on its own (a table of weekdays), in English.
 	std::string weekday_name(std::chrono::weekday day);
+	// "November" / "Nov": a month on its own (a chart's or calendar's month
+	// labels), in English. No order to it, so no format.
+	std::string month_name(std::chrono::month m);
+	std::string short_month_name(std::chrono::month m);
 
 	// Thursday, November 19, 2026 / Thursday 19 November 2026 / Thursday, 2026 November 19
 	std::string long_date(std::chrono::year_month_day day, const date_format& f);

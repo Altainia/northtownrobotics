@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "attendance/attendance_frame.hpp"
+#include "display/date_format.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -18,13 +19,6 @@ namespace attendance
 	{
 		using std::chrono::days;
 		using std::chrono::sys_days;
-
-		// The month names above the columns: short, so one fits above two
-		// weeks. In English, as every month name on the site is.
-		constexpr std::array<const char*, 12> short_months{"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-		                                                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-
-		std::string short_month(std::chrono::month m) { return short_months.at(static_cast<unsigned>(m) - 1); }
 
 		square step_for(std::chrono::seconds counted)
 		{
@@ -182,7 +176,7 @@ namespace attendance
 				// the range is in that month.
 				if(first_month.has_value() && first_month != labelled)
 				{
-					year.month_starts.emplace_back(year.weeks.size(), short_month(*first_month));
+					year.month_starts.emplace_back(year.weeks.size(), display::short_month_name(*first_month));
 					labelled = first_month;
 				}
 				year.weeks.push_back(squares);

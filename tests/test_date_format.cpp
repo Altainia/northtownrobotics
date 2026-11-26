@@ -105,6 +105,15 @@ TEST_CASE("weekday_name names a weekday in English, whatever the order")
 	CHECK(display::weekday_name(std::chrono::Sunday) == "Sunday");
 }
 
+TEST_CASE("month_name and short_month_name name a month in English, whatever the order")
+{
+	CHECK(display::month_name(std::chrono::January) == "January");
+	CHECK(display::month_name(std::chrono::November) == "November");
+	CHECK(display::short_month_name(std::chrono::January) == "Jan");
+	CHECK(display::short_month_name(std::chrono::September) == "Sep");
+	CHECK(display::short_month_name(std::chrono::December) == "Dec");
+}
+
 TEST_CASE("date_range says the year once when both days share it")
 {
 	const auto first = std::chrono::year{2026} / 8 / 3;
