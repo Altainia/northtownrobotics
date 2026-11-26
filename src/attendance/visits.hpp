@@ -1,0 +1,80 @@
+#pragma once
+
+#include <chrono>
+#include <optional>
+#include <vector>
+
+#include "attendance/team_clock.hpp"
+
+// Deriving visits from raw entries (attendance spec §3). Nothing here is
+// stored: a day is built again every time it is shown, so a late entry or a
+// correction simply changes what the next build sees.
+namespace attendance
+{
+	// The double-press window (global constraints). A terminal entry this
+	// close to the same student's previous counting terminal entry, or
+	// closer, is ignored.
+	inline constexpr std::chrono::seconds double_press_window{60};
+
+	// One entry, as derivation needs it.
+	struct entry_view
+	{
+		long long   id{0};
+		sys_seconds at{};
+		// From the terminal (true) or added as a correction (false).
+		bool terminal{true};
+		// Set aside: it never counts.
+		bool voided{false};
+	};
+
+	struct visit
+	{
+		sys_seconds arrived{};
+		// nullopt for the unpaired last arrival of an open or forgotten day.
+		std::optional<sys_seconds> left;
+	};
+
+	struct day_record
+	{
+		year_month_day     day{};
+		std::vector<visit> visits;
+		// An unpaired last arrival on a day that has ended: the length of
+		// that visit is unknown, and it adds no hours.
+		bool forgot_sign_out{false};
+		// An unpaired last arrival on a day that has not ended yet: still in
+		// the building. Adds no hours either, until the departure arrives.
+		bool open{false};
+		// The sum of the paired visits' lengths, in real elapsed time.
+		std::chrono::seconds counted{0};
+	};
+
+	// One student's day. `entries` may be in any order and may include
+	// entries from other days (they are left out). Voided entries are left
+	// out, then double presses are dropped, then the rest pair up: first with
+	// second, third with fourth. A voided or correction entry is never the
+	// "previous" entry the double-press rule measures from.
+	day_record derive_day(year_month_day day, std::vector<entry_view> entries, sys_seconds now, const time_zone* zone);
+
+	// Whether derive_day kept the entry `id` (it was not voided, not a double
+	// press, and on that day): what a terminal reply needs to tell "arrived"
+	// or "left" from "duplicate".
+	struct counted_entry
+	{
+		long long id{0};
+		// True when it begins a visit; false when it ends one.
+		bool arrival{true};
+	};
+	std::vector<counted_entry> counting_entries(year_month_day day, std::vector<entry_view> entries, const time_zone* zone);
+
+	struct totals
+	{
+		std::chrono::seconds hours{0};
+		// Days with at least one entry that counts, a forgotten sign-out
+		// included.
+		int days{0};
+		// Days with a forgotten sign-out: "unknown hours".
+		int unknown_days{0};
+	};
+
+	totals sum(const std::vector<day_record>& days);
+} // namespace attendance

@@ -76,7 +76,7 @@ changes. That is a supported way to run, not a degraded one.
     NORTHTOWN_SMTP_ENCRYPTION   starttls (default), tls, or none
     NORTHTOWN_CONTACT_NOTIFY_TO the team address contact digests go to
     NORTHTOWN_CONTACT_DIGEST_AT 07:30 (default), 24-hour local time
-    NORTHTOWN_DIGEST_TZ         America/Chicago (default)
+    NORTHTOWN_DIGEST_TZ         NORTHTOWN_TIMEZONE, else America/Chicago (default)
     NORTHTOWN_SITE_URL          the site's own https:// origin, no trailing slash
 
 `NORTHTOWN_SITE_URL` is how the site names itself in anything that has to work away from
@@ -120,6 +120,20 @@ a submission's text or address: the inbox stays the single place those live.
 picks for themselves — see [Accounts](#accounts). `NORTHTOWN_DIGEST_TZ` is the zone
 both digests are scheduled and printed in; `NORTHTOWN_CONTACT_DIGEST_AT` governs
 only the contact one.
+
+### The team's time zone
+
+    NORTHTOWN_TIMEZONE          an IANA name, e.g. America/Chicago (no default)
+
+Attendance counts days in the team's own time zone, so a 7 p.m. departure lands on that
+evening and not the next morning. It is **required for attendance and has no default**: unset,
+or set to a name the zone database does not know, the site starts and serves everything else,
+logs one line naming the setting, and every attendance screen and the door terminal's endpoint
+refuse until it is fixed. They never fall back to UTC. It is read from the environment and then
+`wt_config.xml`, like the mail settings. The task and contact digests use it too when
+`NORTHTOWN_DIGEST_TZ` is unset, so a site that sets only this gets one zone everywhere. The
+Docker image installs `tzdata` for it; a host build needs the zone database in
+`/usr/share/zoneinfo` (Ubuntu's `tzdata` package).
 
 ## Prerequisites
 

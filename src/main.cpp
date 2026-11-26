@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "admin/content_export.hpp"
+#include "attendance/team_clock.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/seed_loader.hpp"
@@ -551,18 +552,32 @@ int main(int argc, char** argv)
 		// readConfigurationProperty is safe to hand a credential: the only
 		// property Wt ever writes to a log is `appRoot`, on a name collision
 		// (Configuration.C's LOG_WARN), and these names never collide with it.
-		mail::service mail_service{
-		    mail::config_from(mail::prefer_environment(
-		        [](const char* name) {
-			        const char* value = std::getenv(name);
-			        return value == nullptr ? std::string{} : std::string{value};
-		        },
-		        [&server](const char* name) {
-			        std::string value;
-			        return server.readConfigurationProperty(name, value) ? value : std::string{};
-		        })),
-		    db_path,
-		    site_url};
+		const auto read_setting = mail::prefer_environment(
+		    [](const char* name) {
+			    const char* value = std::getenv(name);
+			    return value == nullptr ? std::string{} : std::string{value};
+		    },
+		    [&server](const char* name) {
+			    std::string value;
+			    return server.readConfigurationProperty(name, value) ? value : std::string{};
+		    });
+		mail::service mail_service{mail::config_from(read_setting), db_path, site_url};
+
+		// The team's time zone (attendance spec §3), from the same two
+		// sources. Unset or unknown is allowed to start — the rest of the site
+		// does not need it — but every attendance screen and the terminal
+		// endpoint refuse until it names a zone, and never fall back to UTC.
+		{
+			const auto zone_name = read_setting(std::string{attendance::timezone_setting}.c_str());
+			attendance::set_team_zone_name(zone_name);
+			if(!attendance::team_zone().has_value())
+			{
+				std::cerr << "attendance: " << attendance::timezone_setting
+				          << (zone_name.empty() ? std::string{" is not set"}
+				                                : " names no time zone this server knows (\"" + zone_name + "\")")
+				          << "; attendance is unavailable until it is an IANA name such as America/Chicago\n";
+			}
+		}
 
 		// The digest source: who is owed a task digest each tick, and what it
 		// should say. The composition itself lives in tasks::digest_recipients

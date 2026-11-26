@@ -69,6 +69,16 @@ TEST_CASE("digest times default, and are read when supplied")
 	CHECK(supplied.digest_timezone == "America/Denver");
 }
 
+TEST_CASE("the digest zone: NORTHTOWN_DIGEST_TZ wins, then NORTHTOWN_TIMEZONE, then America/Chicago")
+{
+	CHECK(mail::config_from(env_from({{"NORTHTOWN_DIGEST_TZ", "America/Denver"},
+	                                  {"NORTHTOWN_TIMEZONE", "America/New_York"}}))
+	        .digest_timezone == "America/Denver");
+	CHECK(mail::config_from(env_from({{"NORTHTOWN_TIMEZONE", "America/New_York"}})).digest_timezone ==
+	      "America/New_York");
+	CHECK(mail::config_from(env_from({})).digest_timezone == "America/Chicago");
+}
+
 TEST_CASE("a time of day parses to minutes from midnight")
 {
 	CHECK(mail::minutes_from_midnight("00:00") == 0);

@@ -36,7 +36,7 @@ namespace mail
 		std::string digest_default_at{"07:30"};
 
 		// One zone for the whole site — see the spec on why this is not
-		// per-member.
+		// per-member. NORTHTOWN_DIGEST_TZ, then NORTHTOWN_TIMEZONE, then this.
 		std::string digest_timezone{"America/Chicago"};
 
 		// The host is the single load-bearing setting: without somewhere to

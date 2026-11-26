@@ -461,6 +461,23 @@ target_include_directories(test_attendance_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attendance_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_attendance_db)
 
+# test_team_clock — the team's zone (no UTC fallback), local days and their
+# bounds across a DST change, and the season.
+add_executable(test_team_clock test_team_clock.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp)
+target_include_directories(test_team_clock PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_team_clock PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_team_clock)
+
+# test_visits — deriving a day from entries: pairing, open versus forgotten,
+# double presses, voids, corrections, and real elapsed time across DST.
+add_executable(test_visits test_visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp)
+target_include_directories(test_visits PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_visits PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_visits)
+
 # test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
 # toggle. form_field.cpp alone, because the helper depends on nothing else.
 add_executable(test_form_field test_form_field.cpp

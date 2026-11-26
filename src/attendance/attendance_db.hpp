@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "attendance/visits.hpp"
 #include "auth/role.hpp"
 #include "db/immediate_sqlite3.hpp"
 
@@ -70,6 +71,34 @@ namespace attendance
 		std::vector<roster_change> changes;
 	};
 
+	enum class entry_source
+	{
+		terminal,
+		correction,
+	};
+	std::string_view to_string(entry_source source);
+
+	// An entry to record. A terminal entry carries the terminal's id and its
+	// own id for the entry (a UUID); a correction carries neither.
+	struct new_entry
+	{
+		long long                  user_id{0};
+		std::chrono::sys_seconds   occurred_at{};
+		std::chrono::sys_seconds   received_at{};
+		std::optional<long long>   terminal_id;
+		std::optional<std::string> client_entry_id;
+		entry_source               source{entry_source::terminal};
+	};
+
+	struct added_entry
+	{
+		long long id{0};
+		// The terminal already sent this (terminal_id, client_entry_id): it
+		// was recorded once, `id` is that first entry, and nothing was
+		// written now (spec §2).
+		bool duplicate{false};
+	};
+
 	class attendance_db
 	{
 	public:
@@ -82,7 +111,8 @@ namespace attendance
 
 		void set_people(person_lookup people);
 		// For tests: what "now" is for assign_number and remove_number. The
-		// static hooks below always use the system clock.
+		// static hooks below are handed their time by whoever installs them;
+		// see install_hooks.
 		void set_clock(clock_fn clock);
 
 		// An error sentence, or nullopt when the account now holds `number`.
@@ -108,32 +138,52 @@ namespace attendance
 		// with the seq of the upsert it comes from.
 		roster_page roster_after(long long seq);
 
+		// Records one entry, exactly as given, and returns its id. A terminal
+		// entry whose (terminal_id, client_entry_id) is already recorded is a
+		// resend: nothing is written, and the result says `duplicate`. A
+		// correction is given a client_entry_id of its own ("correction-<id>")
+		// when it has none, so the unique index never sees two alike.
+		// Throws std::invalid_argument for a terminal entry missing either
+		// id, and std::logic_error inside an open transaction.
+		added_entry add_entry(const new_entry& entry);
+
+		// One student's entries with occurred_at in [from, to), oldest first,
+		// voided ones included and marked.
+		std::vector<entry_view> entries_for(long long user_id, std::chrono::sys_seconds from,
+		                                    std::chrono::sys_seconds to);
+
 		int schema_version();
 
 		// ── Hooks, run on auth::user_db's session inside its transaction ─────
 		// Raw SQL, because that session has never mapped these tables; and on
 		// that session, because it already holds the write lock (see
-		// user_db::add_removal_hook).
+		// user_db::add_removal_hook). Each takes the time it stamps on what
+		// it writes, so a hook and assign_number never write from two
+		// different clocks.
 
 		// The removal hook. Deletes the account's number, history, entries,
 		// voids of those entries, correction-log rows about the account,
 		// notice marks and the roster rows that carry its name, then writes a
 		// roster remove when it held a number. Rows the account touched as an
 		// actor on someone else's record stay; they name it by id only.
-		static void purge_user(long long user_id, Wt::Dbo::Session& session);
+		static void purge_user(long long user_id, Wt::Dbo::Session& session, std::chrono::sys_seconds at);
 
 		// The role-change hook: leaving the student role removes the number.
 		// Entries stay (spec §2), so past seasons still count.
-		static void on_role_change(long long user_id, auth::role from, auth::role to, Wt::Dbo::Session& session);
+		static void on_role_change(long long user_id, auth::role from, auth::role to, Wt::Dbo::Session& session,
+		                           std::chrono::sys_seconds at);
 
 		// For whatever renames an account, when something does: nothing can
 		// today (spec §2). Writes a roster upsert under the new name when the
 		// account holds a number, so the terminal does not greet a stale one.
 		// `name` is the terminal name (see person::name).
-		static void on_rename(long long user_id, const std::string& name, Wt::Dbo::Session& session);
+		static void on_rename(long long user_id, const std::string& name, Wt::Dbo::Session& session,
+		                      std::chrono::sys_seconds at);
 
-		// Adds purge_user and on_role_change to a user_db's hook lists.
-		static void install_hooks(auth::user_db& users);
+		// Adds purge_user and on_role_change to a user_db's hook lists, each
+		// stamping the time `clock` gives (the system clock when empty).
+		// Hand it the clock given to set_clock, if any.
+		static void install_hooks(auth::user_db& users, clock_fn clock = {});
 
 	private:
 		std::chrono::sys_seconds now() const;

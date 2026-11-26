@@ -14,6 +14,7 @@
 
 #include "attendance/records.hpp"
 #include "auth/user_db.hpp"
+#include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
 #include "db/open.hpp"
 #include "text.hpp"
@@ -339,7 +340,98 @@ namespace attendance
 		return page;
 	}
 
-	void attendance_db::purge_user(long long user_id, Wt::Dbo::Session& session)
+	std::string_view to_string(entry_source source)
+	{
+		return source == entry_source::correction ? "correction" : "terminal";
+	}
+
+	added_entry attendance_db::add_entry(const new_entry& entry)
+	{
+		const bool from_terminal = entry.source == entry_source::terminal;
+		if(from_terminal && (!entry.terminal_id.has_value() || !entry.client_entry_id.has_value()))
+		{
+			throw std::invalid_argument{"attendance_db::add_entry: a terminal entry needs its terminal and entry ids"};
+		}
+
+		// Under the write lock, so "is it already here" and the insert see
+		// the same table: a resend racing its original finds one or the
+		// other, never neither. That is also why a duplicate is a lookup and
+		// not a caught constraint violation.
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::add_entry called inside a transaction"};
+		}
+
+		const auto terminal_id = entry.terminal_id.value_or(0);
+		if(entry.client_entry_id.has_value())
+		{
+			const auto existing = m_dbo
+			                        .query<long long>("select id from attendance_entry "
+			                                          "where terminal_id = ? and client_entry_id = ?")
+			                        .bind(terminal_id)
+			                        .bind(*entry.client_entry_id)
+			                        .resultList();
+			for(const auto id: existing)
+			{
+				return added_entry{.id = id, .duplicate = true};
+			}
+		}
+
+		// A correction with no id of its own takes a placeholder for the
+		// length of this transaction, then "correction-<its row id>", which
+		// nothing else can hold: the unique index forbids two rows alike,
+		// and every correction shares terminal_id 0.
+		constexpr std::string_view placeholder = "correction-pending";
+		m_dbo
+		  .execute("insert into attendance_entry (version, user_id, occurred_at, received_at, terminal_id, "
+		           "client_entry_id, source) values (0, ?, ?, ?, ?, ?, ?)")
+		  .bind(entry.user_id)
+		  .bind(to_wt(entry.occurred_at))
+		  .bind(to_wt(entry.received_at))
+		  .bind(terminal_id)
+		  .bind(entry.client_entry_id.value_or(std::string{placeholder}))
+		  .bind(std::string{to_string(entry.source)});
+		const auto id = m_dbo.query<long long>("select last_insert_rowid()").resultValue();
+		if(!entry.client_entry_id.has_value())
+		{
+			m_dbo.execute("update attendance_entry set client_entry_id = ? where id = ?")
+			  .bind("correction-" + std::to_string(id))
+			  .bind(id);
+		}
+
+		guard->commit();
+		return added_entry{.id = id, .duplicate = false};
+	}
+
+	std::vector<entry_view> attendance_db::entries_for(long long user_id, std::chrono::sys_seconds from,
+	                                                   std::chrono::sys_seconds to)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		// occurred_at is stored as ISO 8601 text, which sorts and compares
+		// as time does.
+		using row       = std::tuple<long long, Wt::WDateTime, std::string, long long>;
+		const auto rows = m_dbo
+		                    .query<row>("select e.id, e.occurred_at, e.source, "
+		                                "(select count(*) from attendance_void v where v.entry_id = e.id) "
+		                                "from attendance_entry e "
+		                                "where e.user_id = ? and e.occurred_at >= ? and e.occurred_at < ? "
+		                                "order by e.occurred_at, e.id")
+		                    .bind(user_id)
+		                    .bind(to_wt(from))
+		                    .bind(to_wt(to))
+		                    .resultList();
+
+		return db::collect(rows, [](const row& r) {
+			const auto& [id, occurred_at, source, voids] = r;
+			return entry_view{.id       = id,
+			                  .at       = std::chrono::time_point_cast<std::chrono::seconds>(occurred_at.toTimePoint()),
+			                  .terminal = source != to_string(entry_source::correction),
+			                  .voided   = voids > 0};
+		});
+	}
+
+	void attendance_db::purge_user(long long user_id, Wt::Dbo::Session& session, std::chrono::sys_seconds at)
 	{
 		const auto held = number_of_on(session, user_id);
 
@@ -359,29 +451,40 @@ namespace attendance
 
 		if(held.has_value())
 		{
-			write_remove(session, *held, to_wt(system_now()));
+			write_remove(session, *held, to_wt(at));
 		}
 	}
 
-	void attendance_db::on_role_change(long long user_id, auth::role from, auth::role to, Wt::Dbo::Session& session)
+	void attendance_db::on_role_change(long long user_id, auth::role from, auth::role to, Wt::Dbo::Session& session,
+	                                   std::chrono::sys_seconds at)
 	{
 		if(from == auth::role::student && to != auth::role::student)
 		{
-			unassign_on(session, user_id, to_wt(system_now()));
+			unassign_on(session, user_id, to_wt(at));
 		}
 	}
 
-	void attendance_db::on_rename(long long user_id, const std::string& name, Wt::Dbo::Session& session)
+	void attendance_db::on_rename(long long user_id, const std::string& name, Wt::Dbo::Session& session,
+	                              std::chrono::sys_seconds at)
 	{
 		if(const auto held = number_of_on(session, user_id); held.has_value())
 		{
-			write_roster(session, roster_kind::upsert, *held, name, user_id, to_wt(system_now()));
+			write_roster(session, roster_kind::upsert, *held, name, user_id, to_wt(at));
 		}
 	}
 
-	void attendance_db::install_hooks(auth::user_db& users)
+	void attendance_db::install_hooks(auth::user_db& users, clock_fn clock)
 	{
-		users.add_removal_hook(&attendance_db::purge_user);
-		users.add_role_change_hook(&attendance_db::on_role_change);
+		// Copied into each hook: user_db may outlive whatever installed them.
+		if(!clock)
+		{
+			clock = system_now;
+		}
+		users.add_removal_hook(
+		  [clock](long long user_id, Wt::Dbo::Session& session) { purge_user(user_id, session, clock()); });
+		users.add_role_change_hook(
+		  [clock](long long user_id, auth::role from, auth::role to, Wt::Dbo::Session& session) {
+			  on_role_change(user_id, from, to, session, clock());
+		  });
 	}
 } // namespace attendance

@@ -95,7 +95,7 @@ namespace
 	{
 		explicit fixture(const std::string& stem): file{stem}
 		{
-			attendance::attendance_db::install_hooks(users);
+			attendance::attendance_db::install_hooks(users, [this] { return clock; });
 			store.set_clock([this] { return clock; });
 			admin   = users.create_user("root", "Root", auth::role::admin, 0)->user_id;
 			sam     = users.create_user("sam", "Sam Student", auth::role::student, 0)->user_id;
@@ -375,7 +375,9 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 
 	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
 	add_attendance_rows(path, f.sam);
-	const auto before = f.store.roster_after(0).through;
+	const auto before   = f.store.roster_after(0).through;
+	const auto assigned = f.clock;
+	f.clock += 1h;
 
 	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
 
@@ -385,7 +387,7 @@ TEST_CASE("a role change away from student removes the number but keeps entries"
 	CHECK(page.changes[0].kind == roster_kind::remove);
 	CHECK(page.changes[0].number == "1234");
 	// The history is closed, not deleted: entries from before still credit Sam.
-	CHECK(f.store.holder_at("1234", f.clock) == f.sam);
+	CHECK(f.store.holder_at("1234", assigned) == f.sam);
 	CHECK(count_rows(path, "select count(*) from attendance_number_history where held_until is null") == 0);
 	// The entries, voids, log and marks stay.
 	const auto sam = std::to_string(f.sam);
@@ -416,8 +418,8 @@ TEST_CASE("a rename of a numbered student writes a roster upsert under the new n
 		Wt::Dbo::Session raw;
 		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.file.path()));
 		Wt::Dbo::Transaction t{raw};
-		attendance::attendance_db::on_rename(f.sam, "Samantha", raw);
-		attendance::attendance_db::on_rename(f.ria, "Ria", raw); // no number: nothing
+		attendance::attendance_db::on_rename(f.sam, "Samantha", raw, f.clock);
+		attendance::attendance_db::on_rename(f.ria, "Ria", raw, f.clock); // no number: nothing
 		t.commit();
 	}
 
@@ -426,6 +428,9 @@ TEST_CASE("a rename of a numbered student writes a roster upsert under the new n
 	CHECK(page.changes[0].kind == roster_kind::upsert);
 	CHECK(page.changes[0].number == "1234");
 	CHECK(page.changes[0].name == "Samantha");
+	// Stamped with the time it was handed.
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_roster_change where name = 'Samantha' and "
+	                                "at = '2025-11-21T18:00:00.000'") == 1);
 	const auto full = f.store.roster_after(0);
 	REQUIRE(full.changes.size() == 1);
 	CHECK(full.changes[0].name == "Samantha");
@@ -497,4 +502,130 @@ TEST_CASE("a removal hook that writes a roster row and then throws leaves no ros
 	CHECK(count_rows(path, "select count(*) from attendance_entry where user_id = " + sam) == 1);
 	CHECK(count_rows(path, "select count(*) from attendance_void") == 1);
 	CHECK(count_rows(path, "select count(*) from auth_user where id = " + sam) == 1);
+}
+
+TEST_CASE("a role-change hook closes the number's history at the time it is handed, not the system clock's")
+{
+	// The fixture's clock is in 2025. A history row closed from the system
+	// clock would still be open at the supplied time.
+	fixture f{"ntr-test-attendance-hook-clock"};
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	const auto assigned = f.clock;
+	f.clock += 48h;
+	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
+
+	CHECK(f.store.holder_at("1234", assigned) == f.sam);
+	CHECK(f.store.holder_at("1234", f.clock - 1s) == f.sam);
+	CHECK_FALSE(f.store.holder_at("1234", f.clock).has_value());
+}
+
+TEST_CASE("a removal hook stamps its roster remove with the time it is handed")
+{
+	fixture f{"ntr-test-attendance-purge-clock"};
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	f.clock += 72h;
+	REQUIRE(f.users.remove_user(f.sam, f.admin) == auth::admin_error::none);
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_roster_change where kind = 'remove' and "
+	                                "at = '2025-11-24T18:00:00.000'") == 1);
+}
+
+namespace
+{
+	attendance::new_entry pressed(long long user_id, std::chrono::sys_seconds at, const std::string& uuid,
+	                              long long terminal_id = 1)
+	{
+		return attendance::new_entry{.user_id         = user_id,
+		                             .occurred_at     = at,
+		                             .received_at     = at + 2s,
+		                             .terminal_id     = terminal_id,
+		                             .client_entry_id = uuid,
+		                             .source          = attendance::entry_source::terminal};
+	}
+
+	attendance::new_entry added(long long user_id, std::chrono::sys_seconds at)
+	{
+		return attendance::new_entry{.user_id     = user_id,
+		                             .occurred_at = at,
+		                             .received_at = at + 1h,
+		                             .source      = attendance::entry_source::correction};
+	}
+} // namespace
+
+TEST_CASE("add_entry records an entry and returns its id; a resend is a duplicate and writes nothing")
+{
+	fixture    f{"ntr-test-attendance-add-entry"};
+	const auto path = f.file.path();
+
+	const auto first = f.store.add_entry(pressed(f.sam, f.clock, "uuid-a"));
+	CHECK_FALSE(first.duplicate);
+	CHECK(first.id > 0);
+	const auto second = f.store.add_entry(pressed(f.sam, f.clock + 1h, "uuid-b"));
+	CHECK_FALSE(second.duplicate);
+	CHECK(second.id != first.id);
+
+	// The same terminal and uuid again: the first entry, unchanged.
+	const auto again = f.store.add_entry(pressed(f.sam, f.clock + 5h, "uuid-a"));
+	CHECK(again.duplicate);
+	CHECK(again.id == first.id);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 2);
+
+	// The same uuid from another terminal is another entry.
+	CHECK_FALSE(f.store.add_entry(pressed(f.sam, f.clock + 2h, "uuid-a", 2)).duplicate);
+
+	// Corrections carry no terminal and no uuid, and two never collide.
+	const auto c1 = f.store.add_entry(added(f.sam, f.clock + 3h));
+	const auto c2 = f.store.add_entry(added(f.sam, f.clock + 4h));
+	CHECK_FALSE(c1.duplicate);
+	CHECK_FALSE(c2.duplicate);
+	CHECK(c1.id != c2.id);
+	CHECK(count_rows(path, "select count(*) from attendance_entry where source = 'correction' and terminal_id = 0") ==
+	      2);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 5);
+
+	// What was stored is what was given.
+	CHECK(count_rows(path, "select count(*) from attendance_entry where client_entry_id = 'uuid-b' and "
+	                       "occurred_at = '2025-11-21T19:00:00.000' and received_at = '2025-11-21T19:00:02.000' and "
+	                       "source = 'terminal' and terminal_id = 1 and user_id = " +
+	                         std::to_string(f.sam)) == 1);
+
+	// A terminal entry without its ids is a caller's mistake, not a row.
+	auto no_uuid            = pressed(f.sam, f.clock, "x");
+	no_uuid.client_entry_id = std::nullopt;
+	CHECK_THROWS_AS(f.store.add_entry(no_uuid), std::invalid_argument);
+	auto no_terminal        = pressed(f.sam, f.clock, "x");
+	no_terminal.terminal_id = std::nullopt;
+	CHECK_THROWS_AS(f.store.add_entry(no_terminal), std::invalid_argument);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 5);
+}
+
+TEST_CASE("entries_for gives one student's entries from `from` up to but not including `to`, oldest first, with voids marked")
+{
+	fixture    f{"ntr-test-attendance-entries-for"};
+	const auto t0 = f.clock;
+
+	const auto late  = f.store.add_entry(pressed(f.sam, t0 + 2h, "u2")).id;
+	const auto early = f.store.add_entry(pressed(f.sam, t0, "u1")).id;
+	const auto fix   = f.store.add_entry(added(f.sam, t0 + 1h)).id;
+	f.store.add_entry(pressed(f.sam, t0 + 3h, "u3"));       // at `to`: out
+	f.store.add_entry(pressed(f.sam, t0 - 1s, "u0"));       // before `from`: out
+	f.store.add_entry(pressed(f.ria, t0 + 1h, "ria-1"));    // someone else
+	execute(f.file.path(),
+	        "insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
+	        "values (0, ?, 1, '2025-11-22T10:00:00.000', 'double tap')",
+	        late);
+
+	const auto got = f.store.entries_for(f.sam, t0, t0 + 3h);
+	REQUIRE(got.size() == 3);
+	CHECK(got[0].id == early);
+	CHECK(got[0].at == t0);
+	CHECK(got[0].terminal);
+	CHECK_FALSE(got[0].voided);
+	CHECK(got[1].id == fix);
+	CHECK(got[1].at == t0 + 1h);
+	CHECK_FALSE(got[1].terminal);
+	CHECK_FALSE(got[1].voided);
+	CHECK(got[2].id == late);
+	CHECK(got[2].voided);
+
+	CHECK(f.store.entries_for(f.mentor, t0 - 24h, t0 + 24h).empty());
 }
