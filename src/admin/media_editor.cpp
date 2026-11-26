@@ -92,7 +92,9 @@ namespace admin
 		{
 			asset_deletion outcome;
 
-			auto loaded = ctx.manifest.load();
+			// From the load to the save: see manifest_writer::hold_writes.
+			const auto held   = ctx.manifest.hold_writes();
+			auto       loaded = ctx.manifest.load();
 			if(!loaded.errors.empty())
 			{
 				outcome.error = hand_repair_message(loaded.errors);
@@ -699,7 +701,9 @@ namespace admin
 		template<class Mutate, class Confirm>
 		void media_editor_screen::apply(Mutate mutate, Confirm confirm)
 		{
-			auto loaded = m_manifest.load();
+			// From the load to the save: see manifest_writer::hold_writes.
+			const auto held   = m_manifest.hold_writes();
+			auto       loaded = m_manifest.load();
 			if(!loaded.errors.empty())
 			{
 				// The same failure save() can hit below (unreadable_on_disk),
@@ -910,8 +914,10 @@ namespace admin
 		// — media_editor_screen::apply() follows the same reload-immediately-
 		// before-mutating shape for the same reason. Building a document from
 		// only what this function itself knows about would silently delete
-		// every person on the site.
-		auto loaded = ctx.manifest.load();
+		// every person on the site. Held from here to the save, and through
+		// the finish below: see manifest_writer::hold_writes.
+		const auto held   = ctx.manifest.hold_writes();
+		auto       loaded = ctx.manifest.load();
 		if(!loaded.errors.empty())
 		{
 			discard_staged();
@@ -1371,8 +1377,10 @@ namespace admin
 
 		// Loaded FRESH for the save, for accept_upload's reason: the document
 		// saved must be the whole document as it is now. The key and the file
-		// are checked again against it.
-		auto loaded = ctx.manifest.load();
+		// are checked again against it. Held from here to the save: see
+		// manifest_writer::hold_writes.
+		const auto held   = ctx.manifest.hold_writes();
+		auto       loaded = ctx.manifest.load();
 		if(!loaded.errors.empty())
 		{
 			return "The image list could not be read, so the file was not added to it. Its metadata has been "
@@ -1438,6 +1446,9 @@ namespace admin
 
 	std::string remove_unused_image(const render_context& ctx, const std::string& key)
 	{
+		// Across the checks and the delete, so what was checked is what is
+		// deleted from: see manifest_writer::hold_writes.
+		const auto held   = ctx.manifest.hold_writes();
 		const auto loaded = ctx.manifest.load();
 		if(loaded.parse_failed)
 		{
@@ -1498,8 +1509,10 @@ namespace admin
 		}
 
 		// A fresh load, never what the page editor showed when it rendered:
-		// the save below is compare-and-set against exactly this text.
-		auto loaded = ctx.manifest.load();
+		// the save below is compare-and-set against exactly this text, and
+		// held to it: see manifest_writer::hold_writes.
+		const auto held   = ctx.manifest.hold_writes();
+		auto       loaded = ctx.manifest.load();
 		if(!loaded.errors.empty())
 		{
 			return hand_repair_message(loaded.errors);

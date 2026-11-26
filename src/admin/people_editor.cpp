@@ -1286,7 +1286,9 @@ namespace admin
 		template<class Mutate, class Confirm>
 		people_editor_screen::apply_outcome people_editor_screen::apply(Mutate mutate, Confirm confirm)
 		{
-			auto loaded = m_manifest.load();
+			// From the load to the save: see manifest_writer::hold_writes.
+			const auto held   = m_manifest.hold_writes();
+			auto       loaded = m_manifest.load();
 			if(!loaded.errors.empty())
 			{
 				// The same failure save() can hit below (unreadable_on_disk),

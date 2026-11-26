@@ -189,9 +189,14 @@ namespace media
 		return loaded;
 	}
 
+	std::unique_lock<std::recursive_mutex> manifest_writer::hold_writes()
+	{
+		return std::unique_lock<std::recursive_mutex>{m_write_lock};
+	}
+
 	save_result manifest_writer::save(const manifest_document& candidate, const std::string& expected_on_disk_text)
 	{
-		const std::lock_guard<std::mutex> guard{m_write_lock};
+		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
 
 		save_result result;
 
@@ -385,7 +390,7 @@ namespace media
 		// Under the same lock as save(): a purge running concurrently with a
 		// save could otherwise remove the backup that save just took, leaving
 		// the takedown's own rollback behind and nothing else.
-		const std::lock_guard<std::mutex> guard{m_write_lock};
+		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
 
 		std::error_code ec;
 		if(!std::filesystem::exists(backups_dir(), ec) || ec)
@@ -455,7 +460,7 @@ namespace media
 		// running concurrently could create a fresh backup between
 		// purge_backups() returning and this reading the directory, and the
 		// answer would be stale before the caller even acted on it.
-		const std::lock_guard<std::mutex> guard{m_write_lock};
+		const std::lock_guard<std::recursive_mutex> guard{m_write_lock};
 
 		std::error_code ec;
 		const bool      exists = std::filesystem::exists(backups_dir(), ec);

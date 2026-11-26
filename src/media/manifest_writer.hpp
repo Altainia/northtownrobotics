@@ -121,6 +121,19 @@ namespace media
 		//      than as an ordinary success.
 		save_result save(const manifest_document& candidate, const std::string& expected_on_disk_text);
 
+		// Hold this from a change's load() to its save(), so no other CMS save
+		// lands in between. Every CMS change is load-fresh, mutate, save, and
+		// save()'s step 2 compares against what that load read — so without
+		// this, a second coach's save in that window refuses the first as
+		// "changed on disk", although neither was working from a stale screen
+		// and nothing was hand-edited. That refusal is for a hand edit, which
+		// this cannot prevent and still gets. Re-entrant: save(), and
+		// purge_backups() and finish_pending_upload() after it, may run while
+		// it is held on the same thread. Every other writer waits while it is
+		// held, so hold it for the change itself and nothing more (no network,
+		// no waiting on another session).
+		[[nodiscard]] std::unique_lock<std::recursive_mutex> hold_writes();
+
 		// Every file in backups/, removed; returns how many.
 		//
 		// Called when a person is deleted — and it purges ALL of them, not only
@@ -169,7 +182,8 @@ namespace media
 		std::filesystem::path m_media_dir;
 		// mutable: backups_dir_is_empty() is logically read-only but still
 		// takes this lock, so it can be const while staying serialised
-		// against a concurrent save()/purge_backups().
-		mutable std::mutex m_write_lock;
+		// against a concurrent save()/purge_backups(). Recursive, for
+		// hold_writes(): a change holding it calls save() itself.
+		mutable std::recursive_mutex m_write_lock;
 	};
 } // namespace media

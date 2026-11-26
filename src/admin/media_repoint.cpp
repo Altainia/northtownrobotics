@@ -142,7 +142,9 @@ namespace admin
 		                    const std::string&                           to,
 		                    repoint_outcome&                             out)
 		{
-			auto loaded = ctx.manifest.load();
+			// From the load to the save: see manifest_writer::hold_writes.
+			const auto held   = ctx.manifest.hold_writes();
+			auto       loaded = ctx.manifest.load();
 			if(loaded.parse_failed)
 			{
 				out.error = "The " + what + " were not changed: the image list (media/manifest.json) could not be "

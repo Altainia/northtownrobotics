@@ -126,7 +126,10 @@ namespace media
 	{
 		for(int attempt = 0; attempt < flip_attempts; ++attempt)
 		{
-			auto loaded = writer.load();
+			// From the load to the save, so another CMS save cannot spend an
+			// attempt; a hand edit still can. See hold_writes.
+			const auto held   = writer.hold_writes();
+			auto       loaded = writer.load();
 			if(!loaded.errors.empty())
 			{
 				return unfinished_blocked_message(loaded);

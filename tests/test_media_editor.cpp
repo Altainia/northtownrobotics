@@ -1529,6 +1529,92 @@ TEST_CASE("removing an unused image deletes entry and file", "[media_editor][rev
 	CHECK(admin::remove_unused_image(ctx, "logo.site").find("no longer") != std::string::npos);
 }
 
+// Two coaches acting at the same moment, through the CMS, on different
+// entries. Each action loads the manifest fresh and saves straight away, so
+// neither is working from a stale screen and neither may be refused: a
+// "changed on disk" refusal is for a hand edit, not for another CMS write.
+// It used to be possible, because nothing stopped another save from landing
+// between an action's load() and its save(); the e2e suite hit it as a flaky
+// dashboard removal (admin.spec.ts against a11y-states.spec.ts, each removing
+// its own unused image). The other coach here is a thread that keeps saving
+// an unrelated edit through the same writer, the way a second session does.
+TEST_CASE("removing an unused image is never refused because another CMS save landed meanwhile",
+          "[media_editor][review]")
+{
+	editor_fixture fixture{"review-remove-concurrent"};
+	constexpr int  images = 60;
+	auto           document = with_one_asset();
+	for(int i = 0; i < images; ++i)
+	{
+		const auto file = "img/unused-" + std::to_string(i) + ".png";
+		fixture.write_media_file(file);
+		document.assets.push_back(
+		  asset_entry{.key = "unused." + std::to_string(i), .path = file, .alt_text = "An unused image"});
+	}
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(document).ok);
+	auto ctx = fixture.context();
+
+	std::atomic<bool> stop{false};
+	std::atomic<int>  other_saves{0};
+	std::atomic<int>  other_refusals{0};
+	std::thread       other_coach{[&]
+	{
+		bool toggle = false;
+		while(!stop.load())
+		{
+			{
+				// As every CMS change does (media_editor_screen::apply and the
+				// rest), so this coach is not refused either.
+				const auto held   = fixture.manifest.hold_writes();
+				auto       loaded = fixture.manifest.load();
+				for(auto& asset: loaded.document.assets)
+				{
+					if(asset.key == "logo.site")
+					{
+						asset.credit = toggle ? "One photographer" : "Another photographer";
+					}
+				}
+				toggle = !toggle;
+				if(fixture.manifest.save(loaded.document, loaded.on_disk_text).ok)
+				{
+					++other_saves;
+				}
+				else
+				{
+					++other_refusals;
+				}
+			}
+			// A breath between changes, as a person's clicks have: a thread
+			// that re-takes the lock the instant it lets go can starve the
+			// remover's wait for it outright.
+			std::this_thread::sleep_for(std::chrono::microseconds{200});
+		}
+	}};
+
+	std::vector<std::string> refusals;
+	for(int i = 0; i < images; ++i)
+	{
+		if(auto error = admin::remove_unused_image(ctx, "unused." + std::to_string(i)); !error.empty())
+		{
+			refusals.push_back(std::move(error));
+		}
+	}
+	stop.store(true);
+	other_coach.join();
+
+	// The other coach really was writing meanwhile, or this proves nothing.
+	CHECK(other_saves.load() > 0);
+	CHECK(other_refusals.load() == 0);
+	CHECK(refusals.empty());
+	if(!refusals.empty())
+	{
+		UNSCOPED_INFO(refusals.size() << " refused, the first: " << refusals.front());
+	}
+	const auto after = fixture.manifest.load().document;
+	CHECK(after.assets.size() == 1);
+}
+
 TEST_CASE("removing an image that became used meanwhile is refused and removes nothing", "[media_editor][review]")
 {
 	editor_fixture fixture{"review-remove-used"};
