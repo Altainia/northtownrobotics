@@ -1,0 +1,154 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WApplication.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <string>
+
+#include "admin/terminals_view.hpp"
+#include "admin_test_fixture.hpp"
+#include "attendance/attendance_db.hpp"
+#include "attendance/team_clock.hpp"
+#include "auth/role.hpp"
+
+// /attendance/terminals (admin/terminals_view.cpp): register a terminal and
+// see its key once, revoke one behind a confirmation, and every press
+// refused once the viewer is no longer an admin.
+namespace
+{
+	struct terminals_fixture
+	{
+		editor_fixture            fixture{"terminals-view"};
+		attendance::attendance_db store{fixture.db_path.string()};
+		long long                 root_id{0};
+		long long                 viewer_id{0};
+
+		terminals_fixture()
+		{
+			attendance::set_team_zone_name("America/Chicago");
+			root_id   = fixture.users.create_user("root", "Root", auth::role::admin, 0)->user_id;
+			viewer_id = fixture.users.create_user("avery", "Avery Admin", auth::role::admin, root_id)->user_id;
+			fixture.session.logged_in    = true;
+			fixture.session.user_id      = viewer_id;
+			fixture.session.display_name = "Avery Admin";
+			fixture.session.user_role    = auth::role::admin;
+			fixture.session.capabilities = auth::capabilities_for(auth::role::admin);
+		}
+
+		std::unique_ptr<Wt::WWidget> open()
+		{
+			auto ctx       = fixture.context();
+			ctx.attendance = &store;
+			auto widget    = admin::make_terminals_view(ctx);
+			REQUIRE(widget != nullptr);
+			return widget;
+		}
+	};
+} // namespace
+
+TEST_CASE("an admin registers a terminal, and its key is shown once and works", "[terminals_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	terminals_fixture          f;
+	auto                       widget = f.open();
+
+	CHECK(render(*widget).find("No terminal has been registered yet.") != std::string::npos);
+	type_into(*widget, "terminal-name", "  Front door ");
+	click(*widget, "terminal-register");
+
+	const auto key = text_of(*widget, "terminal-key");
+	REQUIRE(key.size() == 43);
+	const auto terminal = f.store.terminal_for_key(key);
+	REQUIRE(terminal.has_value());
+	CHECK(terminal->name == "Front door");
+	CHECK(render(*widget).find("Registered Front door.") != std::string::npos);
+
+	// The next press that redraws the screen does not draw the key again,
+	// and neither does opening the screen afresh.
+	click(*widget, "terminal-revoke-" + std::to_string(terminal->id));
+	CHECK(text_of(*widget, "terminal-key").empty());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "terminal-key-panel") == nullptr);
+	CHECK(render(*f.open()).find(key) == std::string::npos);
+}
+
+TEST_CASE("a terminal with no name is refused and nothing is registered", "[terminals_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	terminals_fixture          f;
+	auto                       widget = f.open();
+
+	type_into(*widget, "terminal-name", "   ");
+	click(*widget, "terminal-register");
+	CHECK(text_of(*widget, "terminal-name-error").find("Give the terminal a name") != std::string::npos);
+	CHECK(f.store.terminals().empty());
+}
+
+TEST_CASE("revoke asks first, then stops the key", "[terminals_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	terminals_fixture          f;
+	const auto                 registered = f.store.register_terminal("Front door");
+	auto                       widget     = f.open();
+
+	click(*widget, "terminal-revoke-" + std::to_string(registered.id));
+	// Asked, not done.
+	CHECK(f.store.terminal_for_key(registered.plaintext_key).has_value());
+	REQUIRE(find_by_id<Wt::WPushButton>(*widget, "terminal-revoke-confirm") != nullptr);
+
+	// Cancel leaves it working.
+	click(*widget, "terminal-revoke-cancel");
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "terminal-revoke-confirm") == nullptr);
+	CHECK(f.store.terminal_for_key(registered.plaintext_key).has_value());
+
+	click(*widget, "terminal-revoke-" + std::to_string(registered.id));
+	click(*widget, "terminal-revoke-confirm");
+	CHECK_FALSE(f.store.terminal_for_key(registered.plaintext_key).has_value());
+	CHECK(render(*widget).find("Revoked Front door. Its key no longer works.") != std::string::npos);
+	// A revoked terminal has no Revoke button.
+	CHECK(find_by_id<Wt::WPushButton>(*widget, "terminal-revoke-" + std::to_string(registered.id)) == nullptr);
+}
+
+TEST_CASE("an admin demoted while the screen is open is refused at the press", "[terminals_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	terminals_fixture          f;
+	const auto                 registered = f.store.register_terminal("Front door");
+	auto                       widget     = f.open();
+
+	// Revoke pressed while still an admin; then another admin demotes them
+	// to coach before they confirm.
+	click(*widget, "terminal-revoke-" + std::to_string(registered.id));
+	REQUIRE(f.fixture.users.change_role(f.viewer_id, auth::role::coach, f.root_id) == auth::admin_error::none);
+	click(*widget, "terminal-revoke-confirm");
+	CHECK(f.store.terminal_for_key(registered.plaintext_key).has_value());
+	CHECK(render(*widget).find("you are no longer permitted to manage attendance terminals") != std::string::npos);
+
+	// Nor can they register one.
+	type_into(*widget, "terminal-name", "Back door");
+	click(*widget, "terminal-register");
+	CHECK(f.store.terminals().size() == 1);
+}
+
+TEST_CASE("refused entries are listed with a sentence for each reason", "[terminals_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	terminals_fixture          f;
+	const auto                 registered = f.store.register_terminal("Front door");
+	const auto                 now        = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
+	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000001", "5555", now, now,
+	               *attendance::team_zone());
+	f.store.record(registered.id, "3f2b8c4e-1d7a-4b5e-9c3f-000000000002", "5555", attendance::sys_seconds{std::chrono::seconds{7}}, now,
+	               *attendance::team_zone());
+
+	const auto html = render(*f.open());
+	CHECK(html.find("Refused entries, newest first") != std::string::npos);
+	CHECK(html.find("Nobody held this number at that time.") != std::string::npos);
+	CHECK(html.find("Typed before the terminal was registered") != std::string::npos);
+	CHECK(html.find("Thu 1 Jan 1970") == std::string::npos); // shown in Chicago: 31 Dec 1969
+	CHECK(html.find("Wed 31 Dec 1969, 18:00") != std::string::npos);
+}

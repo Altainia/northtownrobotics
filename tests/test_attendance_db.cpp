@@ -449,7 +449,8 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	{
 		auth::user_db             users{file.path()};
 		attendance::attendance_db store{file.path(), attendance::people_from(users)};
-		CHECK(store.schema_version() == db::migrator::baseline_version);
+		// Baseline 1, then migration 2 (the refusals' client id) on top.
+		CHECK(store.schema_version() == 2);
 		sam = users.find_user("sam")->id;
 		REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
 	}
@@ -464,12 +465,12 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 
 	auth::user_db             users{file.path()};
 	attendance::attendance_db again{file.path(), attendance::people_from(users)};
-	CHECK(again.schema_version() == db::migrator::baseline_version);
+	CHECK(again.schema_version() == 2);
 	CHECK(again.number_of(sam) == "1234");
 	CHECK(again.roster_after(0).changes.size() == 1);
 	// The uniqueness indexes are there, and creating them again was harmless.
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and name like "
-	                              "'idx_attendance_%'") == 3);
+	                              "'idx_attendance_%'") == 5);
 }
 
 TEST_CASE("a removal hook that writes a roster row and then throws leaves no roster row and no other rows behind")
@@ -595,6 +596,13 @@ TEST_CASE("add_entry records an entry and returns its id; a resend is a duplicat
 	auto no_terminal        = pressed(f.sam, f.clock, "x");
 	no_terminal.terminal_id = std::nullopt;
 	CHECK_THROWS_AS(f.store.add_entry(no_terminal), std::invalid_argument);
+	// Terminal 0 is where corrections are filed, and no terminal is below it.
+	CHECK_THROWS_AS(f.store.add_entry(pressed(f.sam, f.clock, "zero", 0)), std::invalid_argument);
+	CHECK_THROWS_AS(f.store.add_entry(pressed(f.sam, f.clock, "negative", -1)), std::invalid_argument);
+	// And a correction never names a terminal.
+	auto from_a_terminal        = added(f.sam, f.clock);
+	from_a_terminal.terminal_id = 1;
+	CHECK_THROWS_AS(f.store.add_entry(from_a_terminal), std::invalid_argument);
 	CHECK(count_rows(path, "select count(*) from attendance_entry") == 5);
 }
 

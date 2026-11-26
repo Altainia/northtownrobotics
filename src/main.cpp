@@ -12,6 +12,7 @@
 
 #include "admin/content_export.hpp"
 #include "attendance/team_clock.hpp"
+#include "attendance/terminal_resource.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_guard.hpp"
 #include "content/seed_loader.hpp"
@@ -477,6 +478,13 @@ int main(int argc, char** argv)
 		auto unlisted_serving = std::make_shared<unlisted_resource>(media_dir, db_path);
 		server.addResource(unlisted_serving, std::string{paths::unlisted_prefix});
 
+		// The door terminal's endpoint (attendance spec §4), POST only. Like
+		// attachment_serving it opens its own store per request; it
+		// authenticates by the terminal's key, never a session cookie, and
+		// must reach the app through Caddy, never be file-served.
+		auto terminal_serving = std::make_shared<terminal_resource>(db_path);
+		server.addResource(terminal_serving, std::string{paths::attendance_terminal_path});
+
 		// The no-JavaScript theme switch. Stateless: it needs neither the
 		// database nor a session, only the request.
 		auto theme_serving = std::make_shared<theme_resource>();
@@ -575,7 +583,18 @@ int main(int argc, char** argv)
 				std::cerr << "attendance: " << attendance::timezone_setting
 				          << (zone_name.empty() ? std::string{" is not set"}
 				                                : " names no time zone this server knows (\"" + zone_name + "\")")
-				          << "; attendance is unavailable until it is an IANA name such as America/Chicago\n";
+				          << "; attendance is unavailable until it is an IANA name such as America/Chicago"
+				          // The digest's zone is NORTHTOWN_DIGEST_TZ, then this
+				          // setting, then America/Chicago (mail::config_from):
+				          // with the first unset, this one decides it too.
+				          << (!read_setting("NORTHTOWN_DIGEST_TZ").empty()
+				                ? std::string{}
+				                : zone_name.empty()
+				                  ? std::string{"; NORTHTOWN_DIGEST_TZ is not set either, so the task and contact "
+				                                "digests use America/Chicago"}
+				                  : std::string{"; NORTHTOWN_DIGEST_TZ is not set, so the task and contact digests "
+				                                "use this unknown zone too, which prints their times in UTC"})
+				          << "\n";
 			}
 		}
 

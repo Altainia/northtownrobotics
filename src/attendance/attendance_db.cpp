@@ -5,7 +5,11 @@
 #include <Wt/Dbo/WtSqlTraits.h>
 #include <Wt/WDateTime.h>
 
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -105,6 +109,166 @@ namespace attendance
 			return true;
 		}
 
+		std::optional<long long> holder_at_on(Wt::Dbo::Session& session, const std::string& number,
+		                                      std::chrono::sys_seconds at)
+		{
+			using row       = std::tuple<long long, Wt::WDateTime, Wt::WDateTime>;
+			const auto rows = session
+			                    .query<row>("select user_id, held_from, held_until from attendance_number_history "
+			                                "where number = ?")
+			                    .bind(number)
+			                    .resultList();
+
+			// Rows for one number never overlap: every write closes the open row
+			// before it opens another, under the write lock.
+			const auto when = std::chrono::system_clock::time_point{at};
+			for(const auto& [user_id, from, until]: rows)
+			{
+				if(from.toTimePoint() <= when && (until.isNull() || when < until.toTimePoint()))
+				{
+					return user_id;
+				}
+			}
+			return std::nullopt;
+		}
+
+		std::vector<entry_view> entries_for_on(Wt::Dbo::Session& session, long long user_id,
+		                                       std::chrono::sys_seconds from, std::chrono::sys_seconds to)
+		{
+			// occurred_at is stored as ISO 8601 text, which sorts and compares
+			// as time does.
+			using row       = std::tuple<long long, Wt::WDateTime, std::string, long long>;
+			const auto rows = session
+			                    .query<row>("select e.id, e.occurred_at, e.source, "
+			                                "(select count(*) from attendance_void v where v.entry_id = e.id) "
+			                                "from attendance_entry e "
+			                                "where e.user_id = ? and e.occurred_at >= ? and e.occurred_at < ? "
+			                                "order by e.occurred_at, e.id")
+			                    .bind(user_id)
+			                    .bind(to_wt(from))
+			                    .bind(to_wt(to))
+			                    .resultList();
+
+			return db::collect(rows, [](const row& r) {
+				const auto& [id, occurred_at, source, voids] = r;
+				return entry_view{.id       = id,
+				                  .at       = std::chrono::time_point_cast<std::chrono::seconds>(occurred_at.toTimePoint()),
+				                  .terminal = source != to_string(entry_source::correction),
+				                  .voided   = voids > 0};
+			});
+		}
+
+		std::chrono::sys_seconds to_sys(const Wt::WDateTime& at)
+		{
+			return std::chrono::time_point_cast<std::chrono::seconds>(at.toTimePoint());
+		}
+
+		std::optional<std::chrono::sys_seconds> to_optional_sys(const Wt::WDateTime& at)
+		{
+			if(at.isNull())
+			{
+				return std::nullopt;
+			}
+			return to_sys(at);
+		}
+
+		// The name the terminal greets a student by: the one the roster last
+		// sent for them. From the log rather than a fresh account lookup, so
+		// the endpoint needs no user_db, and a reply never names a student
+		// differently from the list the terminal already holds. Empty for an
+		// account the log no longer names (removed since).
+		std::string roster_name_on(Wt::Dbo::Session& session, long long user_id)
+		{
+			const auto rows = session
+			                    .query<std::string>("select name from attendance_roster_change "
+			                                        "where kind = 'upsert' and user_id = ? order by id desc limit 1")
+			                    .bind(user_id)
+			                    .resultList();
+			for(const auto& name: rows)
+			{
+				return name;
+			}
+			return {};
+		}
+
+		long long changed_rows(Wt::Dbo::Session& session)
+		{
+			return session.query<long long>("select changes()").resultValue();
+		}
+
+		std::string to_hex(const unsigned char* data, std::size_t size)
+		{
+			constexpr std::string_view digits = "0123456789abcdef";
+			std::string                out;
+			out.reserve(size * 2);
+			for(std::size_t i = 0; i < size; ++i)
+			{
+				out += digits[data[i] >> 4];
+				out += digits[data[i] & 0x0f];
+			}
+			return out;
+		}
+
+		// Throws rather than returning "" on failure: an empty digest would
+		// match every key hashed the same failed way, which is an
+		// authentication bypass (see auth::user_db's own sha256_hex).
+		std::string key_hash(const std::string& key)
+		{
+			std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
+			unsigned int                               length = 0;
+			if(EVP_Digest(key.data(), key.size(), hash.data(), &length, EVP_sha256(), nullptr) != 1)
+			{
+				throw std::runtime_error{"attendance: EVP_Digest failed; refusing to trust an unhashed key"};
+			}
+			return to_hex(hash.data(), length);
+		}
+
+		// 32 bytes from the CSPRNG, base64url without padding (RFC 4648 §5):
+		// 43 characters a person can paste into a file, with nothing in them
+		// a shell or an HTTP header would treat specially.
+		std::string random_key()
+		{
+			std::array<unsigned char, 32> bytes{};
+			if(RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1)
+			{
+				throw std::runtime_error{"attendance: RAND_bytes failed; refusing to mint a predictable key"};
+			}
+			std::array<unsigned char, 4 * ((32 + 2) / 3) + 1> encoded{};
+			const int length = EVP_EncodeBlock(encoded.data(), bytes.data(), static_cast<int>(bytes.size()));
+			std::string key{reinterpret_cast<const char*>(encoded.data()), static_cast<std::size_t>(length)};
+			while(!key.empty() && key.back() == '=')
+			{
+				key.pop_back();
+			}
+			std::ranges::replace(key, '+', '-');
+			std::ranges::replace(key, '/', '_');
+			return key;
+		}
+
+		// Refusals keep what was typed for an admin to read, not an unbounded
+		// string a broken terminal sent.
+		constexpr std::size_t max_stored_refused_number = 32;
+
+		// The attendance domain's migrations. Version 2: the refusals table
+		// learns the terminal's id for each refused entry, so a resend is
+		// stored once. Guarded on pragma_table_info: a new column, and on a
+		// fresh database createTables() has already made it.
+		std::vector<db::migrator::migration> attendance_migrations()
+		{
+			return {db::migrator::migration{
+			  2, "Refusals: attendance_refused.client_entry_id", [](Wt::Dbo::Session& session) {
+				  const auto already = session
+				                         .query<int>("select count(*) from pragma_table_info('attendance_refused') "
+				                                     "where name = 'client_entry_id'")
+				                         .resultValue();
+				  if(already == 0)
+				  {
+					  session.execute("alter table \"attendance_refused\" add column \"client_entry_id\" text not "
+					                  "null default ''");
+				  }
+			  }}};
+		}
+
 		// A unique index that cannot be built leaves its guarantee unmet but
 		// the site running: attendance_db is constructed once per session, and
 		// throwing here would fail every visitor. Duplicates already present
@@ -167,10 +331,10 @@ namespace attendance
 		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
 		m_conn    = conn.get();
 
-		// Baseline version 1, no migrations yet: every table comes from
-		// createTables() on a fresh database. The next change to any of these
-		// tables is a migration — a new table guarded on sqlite_master, a new
-		// column on pragma_table_info (see CLAUDE.md).
+		// Baseline version 1: every table comes from createTables() on a
+		// fresh database. Every later change is a migration — a new table
+		// guarded on sqlite_master, a new column on pragma_table_info (see
+		// CLAUDE.md) — and attendance_migrations() holds them.
 		db::open_domain(m_dbo, std::move(conn), "attendance", [](Wt::Dbo::Session& session) {
 			session.mapClass<number_record>("attendance_number");
 			session.mapClass<number_history_record>("attendance_number_history");
@@ -181,7 +345,7 @@ namespace attendance
 			session.mapClass<terminal_record>("attendance_terminal");
 			session.mapClass<roster_change_record>("attendance_roster_change");
 			session.mapClass<refused_record>("attendance_refused");
-		});
+		}, attendance_migrations());
 
 		// One number per account and one account per number. assign_number
 		// checks both under the write lock; these are what hold regardless.
@@ -189,6 +353,12 @@ namespace attendance
 		ensure_unique_index(m_dbo, "idx_attendance_number_number", "attendance_number (number)");
 		// A resent entry is recorded once (spec §2).
 		ensure_unique_index(m_dbo, "idx_attendance_entry_client", "attendance_entry (terminal_id, client_entry_id)");
+		// A resent refusal is stored once. Partial: a refusal whose id could
+		// not be read has none to be unique on.
+		ensure_unique_index(m_dbo, "idx_attendance_refused_client",
+		                    "attendance_refused (terminal_id, client_entry_id) where client_entry_id <> ''");
+		// One terminal per key, and the lookup terminal_for_key makes.
+		ensure_unique_index(m_dbo, "idx_attendance_terminal_key", "attendance_terminal (key_hash)");
 	}
 
 	void attendance_db::set_people(person_lookup people) { m_people = std::move(people); }
@@ -267,24 +437,7 @@ namespace attendance
 	std::optional<long long> attendance_db::holder_at(const std::string& number, std::chrono::sys_seconds at)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		using row       = std::tuple<long long, Wt::WDateTime, Wt::WDateTime>;
-		const auto rows = m_dbo
-		                    .query<row>("select user_id, held_from, held_until from attendance_number_history "
-		                                "where number = ?")
-		                    .bind(number)
-		                    .resultList();
-
-		// Rows for one number never overlap: every write closes the open row
-		// before it opens another, under the write lock.
-		const auto when = std::chrono::system_clock::time_point{at};
-		for(const auto& [user_id, from, until]: rows)
-		{
-			if(from.toTimePoint() <= when && (until.isNull() || when < until.toTimePoint()))
-			{
-				return user_id;
-			}
-		}
-		return std::nullopt;
+		return holder_at_on(m_dbo, number, at);
 	}
 
 	std::optional<std::string> attendance_db::number_of(long long user_id)
@@ -347,12 +500,6 @@ namespace attendance
 
 	added_entry attendance_db::add_entry(const new_entry& entry)
 	{
-		const bool from_terminal = entry.source == entry_source::terminal;
-		if(from_terminal && (!entry.terminal_id.has_value() || !entry.client_entry_id.has_value()))
-		{
-			throw std::invalid_argument{"attendance_db::add_entry: a terminal entry needs its terminal and entry ids"};
-		}
-
 		// Under the write lock, so "is it already here" and the insert see
 		// the same table: a resend racing its original finds one or the
 		// other, never neither. That is also why a duplicate is a lookup and
@@ -361,6 +508,29 @@ namespace attendance
 		if(!guard)
 		{
 			throw std::logic_error{"attendance_db::add_entry called inside a transaction"};
+		}
+		const auto added = add_entry_locked(entry);
+		guard->commit();
+		return added;
+	}
+
+	added_entry attendance_db::add_entry_locked(const new_entry& entry)
+	{
+		const bool from_terminal = entry.source == entry_source::terminal;
+		if(from_terminal && (!entry.terminal_id.has_value() || !entry.client_entry_id.has_value()))
+		{
+			throw std::invalid_argument{"attendance_db::add_entry: a terminal entry needs its terminal and entry ids"};
+		}
+		// Terminal 0 is where corrections are filed, so a terminal entry
+		// there would be one a correction's id could collide with; and a
+		// correction naming a terminal would be indistinguishable from one.
+		if(from_terminal && *entry.terminal_id <= 0)
+		{
+			throw std::invalid_argument{"attendance_db::add_entry: a terminal entry needs a terminal id above 0"};
+		}
+		if(!from_terminal && entry.terminal_id.has_value())
+		{
+			throw std::invalid_argument{"attendance_db::add_entry: a correction names no terminal"};
 		}
 
 		const auto terminal_id = entry.terminal_id.value_or(0);
@@ -399,8 +569,6 @@ namespace attendance
 			  .bind("correction-" + std::to_string(id))
 			  .bind(id);
 		}
-
-		guard->commit();
 		return added_entry{.id = id, .duplicate = false};
 	}
 
@@ -408,27 +576,338 @@ namespace attendance
 	                                                   std::chrono::sys_seconds to)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-		// occurred_at is stored as ISO 8601 text, which sorts and compares
-		// as time does.
-		using row       = std::tuple<long long, Wt::WDateTime, std::string, long long>;
-		const auto rows = m_dbo
-		                    .query<row>("select e.id, e.occurred_at, e.source, "
-		                                "(select count(*) from attendance_void v where v.entry_id = e.id) "
-		                                "from attendance_entry e "
-		                                "where e.user_id = ? and e.occurred_at >= ? and e.occurred_at < ? "
-		                                "order by e.occurred_at, e.id")
-		                    .bind(user_id)
-		                    .bind(to_wt(from))
-		                    .bind(to_wt(to))
-		                    .resultList();
+		return entries_for_on(m_dbo, user_id, from, to);
+	}
 
+	// ── Terminals ────────────────────────────────────────────────────────
+
+	std::string_view to_string(entry_status status)
+	{
+		switch(status)
+		{
+		case entry_status::arrived:
+			return "arrived";
+		case entry_status::left:
+			return "left";
+		case entry_status::duplicate:
+			return "duplicate";
+		case entry_status::refused:
+			return "refused";
+		}
+		return "refused";
+	}
+
+	std::string_view to_string(refusal_reason reason)
+	{
+		switch(reason)
+		{
+		case refusal_reason::unknown_number:
+			return "unknown_number";
+		case refusal_reason::before_terminal_registered:
+			return "before_terminal_registered";
+		case refusal_reason::in_future:
+			return "in_future";
+		case refusal_reason::malformed:
+			return "malformed";
+		}
+		return "malformed";
+	}
+
+	std::optional<refusal_reason> refusal_reason_named(std::string_view name)
+	{
+		for(const auto reason: {refusal_reason::unknown_number, refusal_reason::before_terminal_registered,
+		                        refusal_reason::in_future, refusal_reason::malformed})
+		{
+			if(to_string(reason) == name)
+			{
+				return reason;
+			}
+		}
+		return std::nullopt;
+	}
+
+	registered_terminal attendance_db::register_terminal(const std::string& name)
+	{
+		const auto trimmed = text::trim_copy(name);
+		if(trimmed.empty())
+		{
+			throw std::invalid_argument{"attendance_db::register_terminal: a terminal needs a name"};
+		}
+
+		auto key   = random_key();
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::register_terminal called inside a transaction"};
+		}
+		m_dbo
+		  .execute("insert into attendance_terminal (version, name, key_hash, registered_at, revoked_at, "
+		           "last_seen_at) values (0, ?, ?, ?, null, null)")
+		  .bind(trimmed)
+		  .bind(key_hash(key))
+		  .bind(to_wt(now()));
+		const auto id = m_dbo.query<long long>("select last_insert_rowid()").resultValue();
+		// The table's id is "integer primary key autoincrement" (Wt::Dbo's
+		// surrogate key), which starts at 1 and never reuses an id. Checked
+		// anyway: an entry filed under terminal 0 would be a correction.
+		if(id <= 0)
+		{
+			throw std::logic_error{"attendance_db::register_terminal: the new terminal got id 0"};
+		}
+		guard->commit();
+		return registered_terminal{.id = id, .plaintext_key = std::move(key)};
+	}
+
+	bool attendance_db::revoke_terminal(long long id)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::revoke_terminal called inside a transaction"};
+		}
+		m_dbo.execute("update attendance_terminal set revoked_at = ? where id = ? and revoked_at is null")
+		  .bind(to_wt(now()))
+		  .bind(id);
+		const bool revoked = changed_rows(m_dbo) > 0;
+		guard->commit();
+		return revoked;
+	}
+
+	namespace
+	{
+		using terminal_row = std::tuple<long long, std::string, Wt::WDateTime, Wt::WDateTime, Wt::WDateTime>;
+		constexpr std::string_view terminal_columns = "select id, name, registered_at, revoked_at, last_seen_at "
+		                                              "from attendance_terminal ";
+
+		terminal_entry to_terminal(const terminal_row& r)
+		{
+			const auto& [id, name, registered_at, revoked_at, last_seen_at] = r;
+			return terminal_entry{.id            = id,
+			                      .name          = name,
+			                      .registered_at = to_sys(registered_at),
+			                      .revoked_at    = to_optional_sys(revoked_at),
+			                      .last_seen_at  = to_optional_sys(last_seen_at)};
+		}
+	} // namespace
+
+	std::optional<terminal_entry> attendance_db::terminal_for_key(const std::string& key)
+	{
+		if(key.empty())
+		{
+			return std::nullopt;
+		}
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto rows = m_dbo.query<terminal_row>(std::string{terminal_columns} +
+		                                            "where key_hash = ? and revoked_at is null")
+		                    .bind(key_hash(key))
+		                    .resultList();
+		for(const auto& row: rows)
+		{
+			return to_terminal(row);
+		}
+		return std::nullopt;
+	}
+
+	std::vector<terminal_entry> attendance_db::terminals()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto rows = m_dbo.query<terminal_row>(std::string{terminal_columns} + "order by id").resultList();
+		return db::collect(rows, to_terminal);
+	}
+
+	void attendance_db::mark_seen(long long terminal_id, sys_seconds at)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		m_dbo.execute("update attendance_terminal set last_seen_at = ? where id = ?").bind(to_wt(at)).bind(terminal_id);
+		t.commit();
+	}
+
+	std::optional<record_result> attendance_db::answer_resend(long long terminal_id, const std::string& client_entry_id)
+	{
+		const auto recorded = m_dbo
+		                        .query<long long>("select user_id from attendance_entry "
+		                                          "where terminal_id = ? and client_entry_id = ?")
+		                        .bind(terminal_id)
+		                        .bind(client_entry_id)
+		                        .resultList();
+		for(const auto user_id: recorded)
+		{
+			return record_result{.status = entry_status::duplicate, .name = roster_name_on(m_dbo, user_id)};
+		}
+
+		const auto refused = m_dbo
+		                       .query<std::string>("select reason from attendance_refused "
+		                                           "where terminal_id = ? and client_entry_id = ?")
+		                       .bind(terminal_id)
+		                       .bind(client_entry_id)
+		                       .resultList();
+		for(const auto& reason: refused)
+		{
+			return record_result{.status = entry_status::refused,
+			                     .reason = refusal_reason_named(reason).value_or(refusal_reason::malformed)};
+		}
+		return std::nullopt;
+	}
+
+	record_result attendance_db::store_refusal(long long terminal_id, const std::string& client_entry_id,
+	                                           const std::string& number, std::optional<sys_seconds> occurred_at,
+	                                           refusal_reason reason, sys_seconds received_at)
+	{
+		m_dbo
+		  .execute("insert into attendance_refused (version, number, occurred_at, terminal_id, reason, received_at, "
+		           "client_entry_id) values (0, ?, ?, ?, ?, ?, ?)")
+		  .bind(number.substr(0, max_stored_refused_number))
+		  .bind(occurred_at.has_value() ? to_wt(*occurred_at) : Wt::WDateTime{})
+		  .bind(terminal_id)
+		  .bind(std::string{to_string(reason)})
+		  .bind(to_wt(received_at))
+		  .bind(client_entry_id);
+		return record_result{.status = entry_status::refused, .reason = reason};
+	}
+
+	record_result attendance_db::record(long long terminal_id, const std::string& client_entry_id,
+	                                    const std::string& number, sys_seconds occurred_at, sys_seconds received_at,
+	                                    const time_zone* zone)
+	{
+		if(client_entry_id.empty())
+		{
+			throw std::invalid_argument{"attendance_db::record: an entry needs the terminal's id for it"};
+		}
+
+		// One lock across everything below: the resend check, the holder
+		// lookup, the insert and the day it joins. A reassignment committed
+		// by /members either happened before this (and holder_at sees its
+		// history) or waits for it — never between "who held it" and the
+		// insert that credits them.
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::record called inside a transaction"};
+		}
+
+		const auto registered = m_dbo
+		                          .query<Wt::WDateTime>("select registered_at from attendance_terminal where id = ?")
+		                          .bind(terminal_id)
+		                          .resultList();
+		if(registered.empty())
+		{
+			throw std::invalid_argument{"attendance_db::record: no such terminal"};
+		}
+		const auto registered_at = to_sys(registered.front());
+
+		if(auto again = answer_resend(terminal_id, client_entry_id); again.has_value())
+		{
+			return *again;
+		}
+
+		std::optional<refusal_reason> refusal;
+		std::optional<long long>      holder;
+		if(!valid_number(number))
+		{
+			refusal = refusal_reason::malformed;
+		}
+		else if(occurred_at < registered_at)
+		{
+			// A clock reset to 1970, typically: a time this terminal cannot
+			// have typed anything at.
+			refusal = refusal_reason::before_terminal_registered;
+		}
+		else if(occurred_at > received_at + future_tolerance)
+		{
+			refusal = refusal_reason::in_future;
+		}
+		else
+		{
+			// Whoever held it when it was typed, not whoever holds it now.
+			holder = holder_at_on(m_dbo, number, occurred_at);
+			if(!holder.has_value())
+			{
+				refusal = refusal_reason::unknown_number;
+			}
+		}
+
+		if(refusal.has_value())
+		{
+			auto refused = store_refusal(terminal_id, client_entry_id, number, occurred_at, *refusal, received_at);
+			guard->commit();
+			return refused;
+		}
+
+		const auto added = add_entry_locked(new_entry{.user_id         = *holder,
+		                                              .occurred_at     = occurred_at,
+		                                              .received_at     = received_at,
+		                                              .terminal_id     = terminal_id,
+		                                              .client_entry_id = client_entry_id,
+		                                              .source          = entry_source::terminal});
+
+		// The student's day as it now stands, this entry in it. Derived, not
+		// stored (spec §3): what the terminal is told is what the record
+		// screens will show, until a later entry or a correction changes it.
+		const auto day          = local_day(occurred_at, zone);
+		const auto [start, end] = day_bounds(day, zone);
+		const auto counted      = counting_entries(day, entries_for_on(m_dbo, *holder, start, end), zone);
+		const auto found        = std::ranges::find(counted, added.id, &counted_entry::id);
+
+		record_result result{.name = roster_name_on(m_dbo, *holder)};
+		if(found == counted.end())
+		{
+			// A double press: recorded, never counted.
+			result.status = entry_status::duplicate;
+		}
+		else
+		{
+			result.status = found->arrival ? entry_status::arrived : entry_status::left;
+		}
+		guard->commit();
+		return result;
+	}
+
+	record_result attendance_db::refuse_malformed(long long terminal_id, const std::string& client_entry_id,
+	                                              const std::string& number, std::optional<sys_seconds> occurred_at,
+	                                              sys_seconds received_at)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::refuse_malformed called inside a transaction"};
+		}
+		if(!client_entry_id.empty())
+		{
+			if(auto again = answer_resend(terminal_id, client_entry_id); again.has_value())
+			{
+				return *again;
+			}
+		}
+		auto refused =
+		  store_refusal(terminal_id, client_entry_id, number, occurred_at, refusal_reason::malformed, received_at);
+		guard->commit();
+		return refused;
+	}
+
+	std::vector<refused_entry> attendance_db::refused_entries(std::size_t limit)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		using row       = std::tuple<long long, std::string, Wt::WDateTime, long long, std::string, Wt::WDateTime>;
+		const auto rows = m_dbo
+		                    .query<row>("select id, number, occurred_at, terminal_id, reason, received_at "
+		                                "from attendance_refused order by received_at desc, id desc limit ?")
+		                    .bind(static_cast<long long>(limit))
+		                    .resultList();
 		return db::collect(rows, [](const row& r) {
-			const auto& [id, occurred_at, source, voids] = r;
-			return entry_view{.id       = id,
-			                  .at       = std::chrono::time_point_cast<std::chrono::seconds>(occurred_at.toTimePoint()),
-			                  .terminal = source != to_string(entry_source::correction),
-			                  .voided   = voids > 0};
+			const auto& [id, number, occurred_at, terminal_id, reason, received_at] = r;
+			return refused_entry{.id          = id,
+			                     .number      = number,
+			                     .occurred_at = to_optional_sys(occurred_at),
+			                     .terminal_id = terminal_id,
+			                     .reason      = refusal_reason_named(reason).value_or(refusal_reason::malformed),
+			                     .received_at = to_sys(received_at)};
 		});
+	}
+
+	long long attendance_db::refused_count()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return m_dbo.query<long long>("select count(*) from attendance_refused").resultValue();
 	}
 
 	void attendance_db::purge_user(long long user_id, Wt::Dbo::Session& session, std::chrono::sys_seconds at)

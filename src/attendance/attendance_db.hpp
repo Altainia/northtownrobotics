@@ -99,6 +99,76 @@ namespace attendance
 		bool duplicate{false};
 	};
 
+	// ── Terminals (attendance spec §2, §4) ───────────────────────────────
+
+	// A registered door terminal. Its key is never here: only its hash is
+	// stored, and the plaintext exists once, in registered_terminal.
+	struct terminal_entry
+	{
+		long long                  id{0};
+		std::string                name;
+		sys_seconds                registered_at{};
+		std::optional<sys_seconds> revoked_at;
+		// Never, until the terminal's first authenticated request.
+		std::optional<sys_seconds> last_seen_at;
+	};
+
+	// What register_terminal hands back, exactly once. The key is 32 random
+	// bytes, base64url-encoded without padding: 43 characters.
+	struct registered_terminal
+	{
+		long long   id{0};
+		std::string plaintext_key;
+	};
+
+	// The four answers an entry can get (global constraints), spelled as the
+	// terminal reads them.
+	enum class entry_status
+	{
+		arrived,
+		left,
+		duplicate,
+		refused,
+	};
+	std::string_view to_string(entry_status status);
+
+	enum class refusal_reason
+	{
+		unknown_number,
+		before_terminal_registered,
+		in_future,
+		malformed,
+	};
+	std::string_view to_string(refusal_reason reason);
+	std::optional<refusal_reason> refusal_reason_named(std::string_view name);
+
+	// How far ahead of the server's clock an entry may be (global
+	// constraints). Further is a terminal whose clock is wrong.
+	inline constexpr std::chrono::minutes future_tolerance{5};
+
+	struct record_result
+	{
+		entry_status status{entry_status::refused};
+		// The name the terminal greets the student by (the one the roster
+		// last sent for them), for arrived, left and duplicate; empty for a
+		// refusal.
+		std::string name;
+		// Set exactly when status is refused.
+		std::optional<refusal_reason> reason;
+	};
+
+	// An entry the site would not record, as the terminals screen lists it.
+	struct refused_entry
+	{
+		long long                  id{0};
+		// As typed, or as much of it as was readable; empty when none was.
+		std::string                number;
+		std::optional<sys_seconds> occurred_at;
+		long long                  terminal_id{0};
+		refusal_reason             reason{refusal_reason::malformed};
+		sys_seconds                received_at{};
+	};
+
 	class attendance_db
 	{
 	public:
@@ -144,8 +214,73 @@ namespace attendance
 		// correction is given a client_entry_id of its own ("correction-<id>")
 		// when it has none, so the unique index never sees two alike.
 		// Throws std::invalid_argument for a terminal entry missing either
-		// id, and std::logic_error inside an open transaction.
+		// id or naming terminal 0 or below (where corrections are filed), and
+		// for a correction that names a terminal; std::logic_error inside an
+		// open transaction.
 		added_entry add_entry(const new_entry& entry);
+
+		// ── Terminals ────────────────────────────────────────────────────
+
+		// Registers a terminal under `name` (trimmed; std::invalid_argument
+		// when blank) and returns its id and its key. Only the key's SHA-256
+		// is stored, so this is the one time anyone sees it. Ids start at 1
+		// and are never 0: terminal 0 is where corrections are filed.
+		registered_terminal register_terminal(const std::string& name);
+
+		// Stops the terminal's key working, at once. True when it was live
+		// until now; false for an unknown or already revoked terminal. The
+		// row stays, so its entries and refusals still name it.
+		bool revoke_terminal(long long id);
+
+		// The live terminal a key belongs to: nullopt for an empty, unknown
+		// or revoked key. Looked up by the key's hash on an index, so the key
+		// itself is never compared, stored or logged.
+		std::optional<terminal_entry> terminal_for_key(const std::string& key);
+
+		// Every terminal, revoked ones included, in the order registered.
+		std::vector<terminal_entry> terminals();
+
+		// Stamps the terminal's last_seen_at: every authenticated request,
+		// an empty roster poll included.
+		void mark_seen(long long terminal_id, sys_seconds at);
+
+		// Records one well-formed terminal entry (spec §4), in one immediate
+		// transaction: the resend check, the holder lookup and the insert see
+		// the same database, so a reassignment cannot land between "who held
+		// it" and "credit them".
+		//
+		// - (terminal, client id) already recorded: duplicate, nothing written.
+		// - (terminal, client id) already refused: the same refusal again,
+		//   nothing written — a resend after a lost reply is stored once.
+		// - occurred_at before the terminal was registered:
+		//   before_terminal_registered.
+		// - occurred_at more than future_tolerance after received_at:
+		//   in_future.
+		// - a number that is not 1–8 digits: malformed.
+		// - nobody held the number at occurred_at: unknown_number.
+		// - otherwise the entry is credited to whoever held the number AT
+		//   occurred_at (not whoever holds it now), and the student's day in
+		//   `zone` is derived again: arrived when the entry starts a visit,
+		//   left when it ends one, duplicate when it is a double press.
+		//
+		// A refusal is stored in attendance_refused. std::invalid_argument
+		// for an unknown terminal or an empty client id (the endpoint never
+		// sends either), std::logic_error inside an open transaction.
+		record_result record(long long terminal_id, const std::string& client_entry_id, const std::string& number,
+		                     sys_seconds occurred_at, sys_seconds received_at, const time_zone* zone);
+
+		// Stores an entry the endpoint could not read (a missing or bad id,
+		// number or time) as a malformed refusal and returns it. With a
+		// client id, a resend is answered like record() answers one: an
+		// entry already recorded under that id is a duplicate, and one
+		// already refused is not stored twice.
+		record_result refuse_malformed(long long terminal_id, const std::string& client_entry_id,
+		                               const std::string& number, std::optional<sys_seconds> occurred_at,
+		                               sys_seconds received_at);
+
+		// The most recent refusals, newest first, at most `limit` of them.
+		std::vector<refused_entry> refused_entries(std::size_t limit);
+		long long                  refused_count();
 
 		// One student's entries with occurred_at in [from, to), oldest first,
 		// voided ones included and marked.
@@ -187,6 +322,16 @@ namespace attendance
 
 	private:
 		std::chrono::sys_seconds now() const;
+
+		// add_entry's body, on m_dbo inside a transaction the caller already
+		// holds (record() holds one across the holder lookup too).
+		added_entry add_entry_locked(const new_entry& entry);
+		// The resend and stored-refusal checks record() and
+		// refuse_malformed() share, under the caller's lock.
+		std::optional<record_result> answer_resend(long long terminal_id, const std::string& client_entry_id);
+		record_result store_refusal(long long terminal_id, const std::string& client_entry_id,
+		                            const std::string& number, std::optional<sys_seconds> occurred_at,
+		                            refusal_reason reason, sys_seconds received_at);
 
 		Wt::Dbo::Session       m_dbo;
 		db::immediate_sqlite3* m_conn{nullptr};

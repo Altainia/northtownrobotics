@@ -77,4 +77,9 @@ namespace admin
 	// place that decides what /admin/<anything> means. Callers must already
 	// have checked the capability: this function does not.
 	std::unique_ptr<Wt::WWidget> render_admin_screen(const std::string& path, const render_context& ctx);
+
+	// /attendance/terminals, in the same frame and with the same Inbox count
+	// as every /admin screen. Callers must already have checked the viewer is
+	// an admin by role; nullptr with no attendance store.
+	std::unique_ptr<Wt::WWidget> render_terminals_screen(const render_context& ctx);
 } // namespace admin

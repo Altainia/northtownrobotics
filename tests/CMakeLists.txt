@@ -113,8 +113,9 @@ set(NTR_QR_SRC
 # Everything /admin routes into, plus the stores an admin::render_context
 # holds. This is one closed set, not a convenience bundle: admin_shell.cpp
 # dispatches into the dashboard, the inbox, the media screen, the people
-# screen, /admin/media/tasks, the four content editors and the history view,
-# so linking any one of them means linking all of them. The tail is what
+# screen, /admin/media/tasks, the four content editors, the history view and
+# /attendance/terminals (with the attendance store it reads), so linking any
+# one of them means linking all of them. The tail is what
 # those screens call in turn — attachment_review.cpp reaches
 # attachment_orphans.cpp, which asks attachment_resource.cpp what names the
 # store can hold; media_editor.cpp reaches upload_guard.cpp,
@@ -146,6 +147,10 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/revision_db.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
   ${NTR_IMAGE_GUARD_SRC}
@@ -455,11 +460,27 @@ catch_discover_tests(test_contact_db)
 # anything run from inside a real remove_user / change_role.
 add_executable(test_attendance_db test_attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_attendance_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attendance_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_attendance_db)
+
+# test_terminal_resource — the door terminal's endpoint through answer_terminal:
+# keys, statuses, refusals, idempotent resends, the batch limit, the roster page,
+# and a reassigned number crediting the earlier holder.
+add_executable(test_terminal_resource test_terminal_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/terminal_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_terminal_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_terminal_resource PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_terminal_resource)
 
 # test_team_clock — the team's zone (no UTC fallback), local days and their
 # bounds across a DST change, and the season.
@@ -539,6 +560,8 @@ add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   # The /members number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
@@ -568,6 +591,8 @@ add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
   # The /members number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
@@ -758,8 +783,8 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
-  # The /members number field writes through attendance_db.
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  # The /members number field writes through attendance_db, which
+  # ${NTR_ADMIN_SCREEN_SRC} already links for /attendance/terminals.
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
   ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
@@ -863,6 +888,15 @@ add_executable(test_attachment_review test_attachment_review.cpp
 target_include_directories(test_attachment_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_attachment_review)
+
+# test_terminals_view — /attendance/terminals: register (the key shown once),
+# revoke behind a confirmation, refusals listed, and every press refused once
+# the viewer is no longer an admin.
+add_executable(test_terminals_view test_terminals_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_terminals_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_terminals_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_terminals_view)
 
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
 # No database and no writing; this is the validator both startup and the CMS use.

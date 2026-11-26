@@ -234,3 +234,24 @@
   overflow-wrap: break-word;
   word-break: break-word;
 }
+
+// /attendance/terminals: the key shown once after Register terminal. The
+// inbox body's surface pair, so no new colour combination; monospace, so a
+// person copying it by eye can tell l from 1 and O from 0; and it wraps,
+// because 43 unbroken characters are wider than a phone.
+.terminal-key {
+  display: block;
+  margin-bottom: v.$space-lg;
+  padding: v.$space-md;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-radius: 4px;
+  font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.terminal-register {
+  margin-bottom: v.$space-lg;
+}

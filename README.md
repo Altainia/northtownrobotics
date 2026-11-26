@@ -135,6 +135,14 @@ refuse until it is fixed. They never fall back to UTC. It is read from the envir
 Docker image installs `tzdata` for it; a host build needs the zone database in
 `/usr/share/zoneinfo` (Ubuntu's `tzdata` package).
 
+### The door terminal
+
+The attendance terminal (a Raspberry Pi with a numpad, a separate project) talks to
+`POST /attendance/terminal` with a key an administrator registers on `/attendance/terminals`
+(linked from the admin Overview, admins only). `docs/attendance-terminal-protocol.md` is the
+whole contract, written for the terminal's builders. In production `/attendance/*` must reach
+the app through Caddy's `reverse_proxy`, never a `file_server` block, or the key check never runs.
+
 ## Prerequisites
 
 - Wt 4.15.0 (WPasswordEdit::setTextVisible, the password show/hide toggle, is new in 4.15)

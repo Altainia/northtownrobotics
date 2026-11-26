@@ -183,7 +183,7 @@ TEST_CASE("entries given out of order are sorted")
 	CHECK(record.visits[1].left == at(17h));
 }
 
-TEST_CASE("entries from another the_day are left out")
+TEST_CASE("entries from another day are left out")
 {
 	const auto record = attendance::derive_day(
 	  the_day, {terminal(1, at(-1h)), terminal(2, at(15h)), terminal(3, at(16h)), terminal(4, at(24h + 1h))}, after_midnight(), chicago());
@@ -203,7 +203,7 @@ TEST_CASE("a visit across the spring-forward DST change is measured in real elap
 	REQUIRE(record.visits.size() == 1);
 	CHECK(record.counted == 1h);
 
-	// The last minute of that 23-hour the_day is still in it; the night's
+	// The last minute of that 23-hour day is still in it; the night's
 	// 23:30 CDT departure pairs with an arrival that morning.
 	const auto late = attendance::derive_day(
 	  spring, {terminal(1, sys_days{spring} + 6h + 30min), terminal(2, sys_days{spring} + 24h + 4h + 30min)}, sys_days{spring} + 24h * 2, chicago());

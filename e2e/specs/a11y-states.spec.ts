@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 
@@ -209,6 +210,29 @@ async function openAlbumSection(page: Page) {
   return section;
 }
 
+// /attendance/terminals fixtures. Named per state and per scheme, since every
+// state runs once in each scheme against one server, and revoked in undo():
+// there is no deleting a terminal, so each run leaves revoked rows behind.
+function terminalFixtureName(what: string, scheme: Scheme): string {
+  return `A11y terminal ${what} ${scheme}`;
+}
+
+async function registerTerminal(page: Page, name: string): Promise<string> {
+  await gotoSettled(page, '/attendance/terminals');
+  await submitForm(page, [['#terminal-name', name]], '#terminal-register');
+  await expect(page.locator('#terminals-live')).toContainText(`Registered ${name}.`);
+  return ((await page.locator('#terminal-key').textContent()) ?? '').trim();
+}
+
+async function revokeTerminal(page: Page, name: string) {
+  await gotoSettled(page, '/attendance/terminals');
+  const revoke = page.getByRole('button', { name: `Revoke ${name}`, exact: true });
+  if ((await revoke.count()) === 0) return;
+  await clickSettled(page, revoke);
+  await clickSettled(page, page.getByRole('button', { name: `Revoke ${name} now`, exact: true }));
+  await expect(page.locator('#terminals-live')).toContainText(`Revoked ${name}.`);
+}
+
 const states: PageState[] = [
   {
     // The attendance number field on a student's row (attendance spec §1-2),
@@ -242,6 +266,76 @@ const states: PageState[] = [
       `.user-row button.attendance-editor[aria-label="Allow attendance editing for ${a11yCoachCredentials.username}"]`,
       '.user-row .user-row-attendance',
     ],
+  },
+  {
+    // /attendance/terminals right after Register terminal: the one-time key
+    // panel (admin/terminals_view.cpp) exists only on that response, and the
+    // terminal's row with its Revoke button only once one is registered.
+    name: 'terminals screen with a freshly shown key',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      await registerTerminal(page, terminalFixtureName('key', scheme));
+    },
+    present: [
+      '#terminal-key-panel h2',
+      'code#terminal-key',
+      'label[for="terminal-name"]',
+      '#terminals-table caption',
+      '#terminals-table button.terminal-revoke',
+    ],
+    undo: async (page, scheme) => revokeTerminal(page, terminalFixtureName('key', scheme)),
+  },
+  {
+    // The refused-entries table exists only once a terminal has sent
+    // something the site would not record: here, a clock reset to 1970 and
+    // one an hour fast, posted with the fixture terminal's own key.
+    name: 'terminals screen with refused entries',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const name = terminalFixtureName('refusals', scheme);
+      const key = await registerTerminal(page, name);
+      const response = await page.request.post('/attendance/terminal', {
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        data: JSON.stringify({
+          roster_after: 0,
+          entries: [
+            { id: randomUUID(), number: '1234', at: '1970-01-01T00:00:07Z' },
+            { id: randomUUID(), number: '1234', at: new Date(Date.now() + 3_600_000).toISOString() },
+          ],
+        }),
+      });
+      expect(response.status()).toBe(200);
+      await gotoSettled(page, '/attendance/terminals');
+      await expect(page.locator('#refusals-table .refusal-row', { hasText: name })).toHaveCount(2);
+    },
+    present: ['#refusals-table caption', '#refusals-table .refusal-row .refusal-reason', '#terminals-table'],
+    undo: async (page, scheme) => revokeTerminal(page, terminalFixtureName('refusals', scheme)),
+  },
+  {
+    // Revoke's confirmation step, drawn in the terminal's row only after
+    // Revoke is pressed.
+    name: 'terminals screen asking to confirm a revoke',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const name = terminalFixtureName('confirm', scheme);
+      await registerTerminal(page, name);
+      await clickSettled(page, page.getByRole('button', { name: `Revoke ${name}`, exact: true }));
+      await expect(page.locator('#terminal-revoke-confirm')).toBeVisible();
+    },
+    present: ['#terminal-revoke-confirm', '#terminal-revoke-cancel', '#terminals-table .delete-warning'],
+    undo: async (page, scheme) => revokeTerminal(page, terminalFixtureName('confirm', scheme)),
+  },
+  {
+    // Register terminal pressed with no name: the field's error and the
+    // screen's summary exist only after the refusal.
+    name: 'terminals screen refusing a terminal with no name',
+    session: 'admin',
+    reach: async (page) => {
+      await gotoSettled(page, '/attendance/terminals');
+      await clickSettled(page, '#terminal-register');
+      await expect(page.locator('#terminal-name-error')).not.toBeEmpty();
+    },
+    present: ['#terminals-summary', '#terminal-name[aria-describedby="terminal-name-error"]', '#terminal-name-error'],
   },
   {
     // The preview beside an image-key field (admin/image_picker.cpp), for a key

@@ -93,7 +93,7 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 13);
+	CHECK(paths::claimed_prefixes.size() == 14);
 }
 
 TEST_CASE("the attachment prefix reserves its slug")
@@ -114,6 +114,18 @@ TEST_CASE("verify is a reserved prefix, so no page can take that slug")
 	// these, and /verify/<token> is dispatched before page lookup — so a page
 	// at that slug would be unreachable in a way nobody would diagnose
 	// quickly.
-	CHECK(paths::claimed_prefixes.size() == 13);
+	CHECK(paths::claimed_prefixes.size() == 14);
 	CHECK(paths::reserved_slugs().contains("verify"));
+}
+
+TEST_CASE("attendance is a claimed prefix, so no page can take that slug")
+{
+	// /attendance/terminal is a mounted resource (the door terminal's
+	// endpoint) and the screens under /attendance are routed ahead of page
+	// lookup, so a page slugged "attendance" would be unreachable.
+	CHECK(paths::reserved_slugs().contains("attendance"));
+	CHECK(paths::attendance_prefix == "/attendance/");
+	CHECK(paths::attendance_terminal_path.starts_with(paths::attendance_prefix));
+	CHECK(paths::attendance_terminals_path.starts_with(paths::attendance_prefix));
+	CHECK(paths::attendance_terminal_path != paths::attendance_terminals_path);
 }

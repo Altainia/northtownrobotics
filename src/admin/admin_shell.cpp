@@ -22,6 +22,7 @@
 #include "admin/people_editor.hpp"
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
+#include "admin/terminals_view.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -289,9 +290,23 @@ namespace admin
 		}
 	}
 
+	// Every screen in the admin frame gets the Inbox tab's count from here.
+	static std::unique_ptr<Wt::WWidget> with_inbox_count(std::unique_ptr<Wt::WWidget> screen,
+	                                                     const render_context&        ctx);
+
 	std::unique_ptr<Wt::WWidget> render_admin_screen(const std::string& path, const render_context& ctx)
 	{
-		auto screen = dispatch_admin_screen(path, ctx);
+		return with_inbox_count(dispatch_admin_screen(path, ctx), ctx);
+	}
+
+	std::unique_ptr<Wt::WWidget> render_terminals_screen(const render_context& ctx)
+	{
+		return with_inbox_count(make_terminals_view(ctx), ctx);
+	}
+
+	static std::unique_ptr<Wt::WWidget> with_inbox_count(std::unique_ptr<Wt::WWidget> screen,
+	                                                     const render_context&        ctx)
+	{
 		// Every admin screen is an admin_shell; the cast is the honest way to
 		// say so without making every make_* factory return the concrete type.
 		if(auto* const shell = dynamic_cast<admin_shell*>(screen.get()); shell != nullptr)

@@ -54,11 +54,23 @@ namespace paths
 	// than be file-served, or its administer_site check never runs.
 	inline constexpr std::string_view unlisted_prefix = "/unlisted/";
 
+	// Attendance (attendance spec §4-5). The door terminal's endpoint is a
+	// mounted resource (attendance/terminal_resource.hpp), answered before
+	// any session exists; the screens under the same prefix are routed by
+	// northtown_app ahead of page lookup. Like /attachment/, the endpoint
+	// must reach the app through Caddy and never be file-served, or its key
+	// check never runs.
+	inline constexpr std::string_view attendance_path           = "/attendance";
+	inline constexpr std::string_view attendance_prefix         = "/attendance/";
+	inline constexpr std::string_view attendance_terminal_path  = "/attendance/terminal";
+	inline constexpr std::string_view attendance_terminals_path = "/attendance/terminals";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first nine are mounted by the application
-	// (the media resource, claim links, robot pages, the admin surface, tasks,
-	// task attachments, the theme switch, the unlisted-file preview); the last four are served straight from the docroot
+	// Two sources, one list. The first ten are mounted or routed by the
+	// application (the media resource, claim links, robot pages, the admin
+	// surface, tasks, task attachments, the theme switch, the unlisted-file
+	// preview, attendance); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -70,7 +82,7 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 13> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 14> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
 	  verify_prefix,     // "/verify/"
@@ -80,6 +92,7 @@ namespace paths
 	  attachment_prefix, // "/attachment/"
 	  theme_prefix,      // "/theme/"
 	  unlisted_prefix,   // "/unlisted/"
+	  attendance_prefix, // "/attendance/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",

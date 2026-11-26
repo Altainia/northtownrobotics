@@ -156,4 +156,5 @@ private:
 	bool try_verify_path(const std::string& path);
 	bool try_admin_path(const std::string& path);
 	bool try_tasks_path(const std::string& path);
+	bool try_attendance_path(const std::string& path);
 };

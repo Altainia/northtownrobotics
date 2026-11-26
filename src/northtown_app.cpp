@@ -278,6 +278,11 @@ void northtown_app::handle_path(const std::string& path)
 		return;
 	}
 
+	if(try_attendance_path(path))
+	{
+		return;
+	}
+
 	if(try_robot_path(path))
 	{
 		return;
@@ -642,6 +647,40 @@ bool northtown_app::try_tasks_path(const std::string& path)
 		m_shell->content()->addWidget(std::move(screen));
 		m_shell->set_active("");
 		return true;
+	}
+
+	show_not_found();
+	return true;
+}
+
+bool northtown_app::try_attendance_path(const std::string& path)
+{
+	if(path != paths::attendance_path && !path.starts_with(paths::attendance_prefix))
+	{
+		return false;
+	}
+
+	// /attendance/terminals: admin-only by ROLE (attendance spec §1), not by
+	// a capability, so a coach gets the same 404 a stranger does. Anything
+	// else under /attendance is the ordinary 404 too, for now — and never
+	// falls through, so no page slugged "attendance" can answer (the prefix
+	// is in paths::claimed_prefixes). /attendance/terminal itself never
+	// reaches here: it is a mounted resource, answered before any session.
+	if(path == paths::attendance_terminals_path && m_session.logged_in &&
+	   m_session.user_role == auth::role::admin)
+	{
+		auto ctx = make_render_context();
+		if(auto screen = admin::render_terminals_screen(ctx); screen)
+		{
+			// Load-bearing, as in try_admin_path: the refusal below runs in
+			// this same session for anyone who opens the path before signing
+			// in.
+			setTitle("Attendance terminals | Northtown Robotics");
+			setInternalPathValid(true);
+			m_shell->content()->addWidget(std::move(screen));
+			m_shell->set_active("");
+			return true;
+		}
 	}
 
 	show_not_found();

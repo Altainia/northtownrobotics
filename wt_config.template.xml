@@ -43,7 +43,7 @@
          future page might legitimately want to use. -->
     <properties>
       <property name="resourcesURL">wt-resources/</property>
-      <!-- Outbound email. The container seeds THIS FILE into the data volume
+      <!-- Outbound email, and the team's time zone. The container seeds THIS FILE into the data volume
            rather than baking it into the image, so these can be set here and
            survive a restart, with no rebuild.
 
@@ -69,6 +69,13 @@
       <property name="NORTHTOWN_CONTACT_NOTIFY_TO">team@example.org</property>
       <property name="NORTHTOWN_CONTACT_DIGEST_AT">07:30</property>
       <property name="NORTHTOWN_DIGEST_TZ">America/Chicago</property>
+
+           The team's time zone, an IANA name. Attendance needs it: with it
+           unset or unknown, the attendance screens and the door terminal's
+           endpoint refuse (the endpoint with a 503) rather than guess, and
+           there is no UTC fallback. The digests use it too when
+           NORTHTOWN_DIGEST_TZ is unset.
+      <property name="NORTHTOWN_TIMEZONE">America/Chicago</property>
       <property name="NORTHTOWN_SITE_URL">https://northtownrobotics.com</property>
       -->
     </properties>

@@ -445,6 +445,20 @@ namespace admin
 			set_plain_text(history_link, "See the full history, and revert a change");
 
 			add_export_section();
+
+			// The door terminals are an admin's alone, by role (attendance
+			// spec §1), so a coach is not offered a link that 404s.
+			if(m_ctx.session.user_role == auth::role::admin)
+			{
+				add_heading(m_body, "h2", "Attendance terminals");
+				add_paragraph(m_body,
+				              "Register the numpad by the door, revoke its key, and see the entries the site "
+				              "refused from it.");
+				auto* const terminals = m_body->addNew<Wt::WAnchor>(
+				  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::attendance_terminals_path}});
+				terminals->setId("dashboard-terminals-link");
+				set_plain_text(terminals, "Manage attendance terminals");
+			}
 		}
 
 		void dashboard_screen::add_image_worklists(const image_worklists& images)

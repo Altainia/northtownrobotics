@@ -141,6 +141,17 @@ export const a11yAdminClaimLinkFile = path.join(TEST_DIR, 'a11y-admin-claim.txt'
 // without spending another sign-in against the per-username limiter.
 export const a11yAdminStateFile = path.join(TEST_DIR, 'a11y-admin-storage-state.json');
 
+// A FIFTH bootstrap administrator, used by attendance-terminal.spec.ts alone,
+// for the reason the four above exist: a claim link works exactly once, and
+// the door terminals screen is an admin's alone by role, so no coach fixture
+// can stand in.
+const ATTENDANCE_ADMIN_USERNAME = 'e2e-attendance-admin';
+export const attendanceAdminCredentials = {
+  username: ATTENDANCE_ADMIN_USERNAME,
+  password: 'e2e-attendance-passphrase',
+};
+export const attendanceAdminClaimLinkFile = path.join(TEST_DIR, 'attendance-admin-claim.txt');
+
 // Role `coach`, provisioned through the accounts panel by that bootstrap
 // admin. The state sweep signs in as this account for every signed-in state,
 // so the claim-link/QR state is genuinely "a coach mints a link" rather than
@@ -200,6 +211,8 @@ export default defineConfig({
       // a11y-states.spec.ts's own bootstrap account and claim link file — see
       // a11yAdminCredentials above for why it is not one of the three above.
       `${BINARY} --approot ${TEST_DIR} --create-admin ${A11Y_ADMIN_USERNAME} > ${TEST_DIR}/a11y-admin-claim.txt &&`,
+      // attendance-terminal.spec.ts's own — see attendanceAdminCredentials.
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_ADMIN_USERNAME} > ${TEST_DIR}/attendance-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now
@@ -246,9 +259,16 @@ export default defineConfig({
     // that filed a message had to reuse someone else's instead. Tests that
     // file a message delete it in a finally; the cap is lifted so they can
     // each file their own. Test-only: see README.
+    //
+    // NORTHTOWN_TIMEZONE is attendance's zone (no UTC fallback): without it
+    // the door terminal's endpoint answers 503 to everything, and the
+    // terminal specs would test nothing but that refusal, which the unit
+    // tests already pin. It also becomes the digests' zone, which is the
+    // America/Chicago they had already.
     env: {
       NORTHTOWN_SMTP_HOST: 'smtp.example.invalid',
       NORTHTOWN_CONTACT_MAX_PER_HOUR: '1000',
+      NORTHTOWN_TIMEZONE: 'America/Chicago',
     },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,

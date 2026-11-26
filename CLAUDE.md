@@ -105,9 +105,9 @@ app:
 
 **Page slugs collide with paths Wt's httpd claims.** `seed_loader.cpp` reserves them and fails
 loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there when mounting a
-resource or adding a static prefix. It currently holds thirteen entries: `asset`, `claim`, `verify`,
-`robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `css`, `js`, `fonts` and
-`wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a
+resource or adding a static prefix. It currently holds fourteen entries: `asset`, `claim`, `verify`,
+`robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `css`, `js`, `fonts`
+and `wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a
 stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
 `robots` is: `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks`
 and `attachment` are reserved the same way `admin` is: each is dispatched before page lookup, and a
@@ -119,7 +119,19 @@ and must reach the app over a reverse proxy in production, never be file-served 
 (`src/media/unlisted_resource.cpp`), gated on `administer_site`, re-checked against a fresh read of
 the manifest on every request, and served only when its bytes sniff as a JPEG, PNG, WebP or SVG (an
 SVG uncleaned, inert under the media CSP) — and, like `attachment`, it must reach the app over the
-reverse proxy and never be file-served.
+reverse proxy and never be file-served. `attendance` is the third such **cutover blocker**:
+`POST /attendance/terminal` is the door terminal's endpoint (`src/attendance/terminal_resource.cpp`,
+a mounted resource answering before any session), authenticated by the terminal's key on every
+request, so `/attendance/*` must reach the app over `reverse_proxy` (the `Caddyfile`'s catch-all
+does) and must never get a `file_server` block. The screens under it (`/attendance/terminals`,
+admin-only by role, and the coach and student views) are routed by `northtown_app` ahead of page
+lookup, with the ordinary 404 for anyone else.
+
+**`docs/attendance-terminal-protocol.md` is a contract with a separate project.** It is written for
+the builders of the Raspberry Pi door terminal and must stand alone. A change to the endpoint's
+request, reply, statuses, refusal reasons, limits or HTTP codes is a change to that document in the
+same commit; `tests/test_terminal_resource.cpp` replays its worked Friday–Monday example, and
+`e2e/specs/attendance-terminal.spec.ts` drives the endpoint as the document says to.
 
 **Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`** (`src/widgets/form_checkbox.hpp`).
 Without JavaScript, Wt's own checkbox silently ignores an un-tick, so a ticked destructive or
@@ -157,11 +169,11 @@ number when (the history every terminal entry is credited through), and the rost
 the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Four domains carry real migrations, and the `tasks` one is at version 4.** A fifth will be
-`attendance` (sub-project 13, `src/attendance/`): it opens through `db::open_domain` at the
-baseline, version 1, with no migrations yet — every one of its tables comes from
-`createTables()` — so its next schema change is its first migration and takes the same guards
-(`sqlite_master` for a table, `pragma_table_info` for a column). A fresh database
+**Five domains carry real migrations, and the `tasks` one is at version 4.** The fifth is
+`attendance` (sub-project 13, `src/attendance/`): every one of its tables comes from
+`createTables()` at the baseline, and it has one migration (version 2,
+`attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
+`pragma_table_info`). A fresh database
 gets every table from `createTables()`; an existing one is upgraded in place by
 `db::migrator::run`, which is the only path that matters for a database you must not delete.
 `tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)

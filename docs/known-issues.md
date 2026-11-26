@@ -701,7 +701,8 @@ does not ship is Part B, and a few things the spec itself left open.
 **Attendance is unspecced and deferred.** The design doc names it as a coach responsibility but
 does not define a data model, a screen, or how it relates to tasks — there is nothing here to
 build against yet. It gets its own spec when the team is ready to define it, not a guess bolted
-onto this sub-project.
+onto this sub-project. *(Since specced and being built as sub-project 13; see
+[Attendance](#attendance-sub-project-13).)*
 
 **Comments, in-app notifications, task attachments, and drag-and-drop are Part B**, per the
 spec's own split. `task_comment`, `task_comment_event`, `task_read_mark` and `task_attachment`
@@ -1249,6 +1250,13 @@ checks runs in the app, so `/unlisted/*` must reach it over `reverse_proxy` and 
 CSP, `nosniff` and `Cache-Control: no-store, private`, for the reason `/attachment/*` has one.
 Not yet exercised against a real Caddy instance: `scripts/verify-deployment.sh` checks
 `/attachment/*` and should check `/unlisted/*` the same way (reaches the app; hardened headers).
+
+**`/attendance/` is a cutover blocker in the same way.** `POST /attendance/terminal` is the door
+terminal's endpoint (`src/attendance/terminal_resource.cpp`): every request is authenticated by
+the terminal's key, in the app, before anything is recorded or the roster is sent. The `Caddyfile`'s
+catch-all `handle { reverse_proxy … }` already carries it, and nothing may add a `file_server` or
+`handle_path` block for `/attendance/*`. `scripts/verify-deployment.sh` does not yet check it; it
+should, as it checks `/attachment/*` (a `POST` with no key must come back `401` from the app).
 
 **`/unlisted/<filename>` URLs reach the access logs.** Like `/asset/img/<file>` and
 `/attachment/<id>.<kind>`, the request path is the filename, and both Wt's access log and
@@ -3415,6 +3423,50 @@ Tests: `tests/test_form_checkbox.cpp` calls the override directly in a non-Ajax
 `test_people_editor` checks both photo boxes are `form_checkbox`; and `admin.spec.ts` unticks each
 photo box with JavaScript off and on, and a page's Published with it off, each on rows of its own
 (`global-setup.ts`'s `STAFF_KEEPS_PHOTO_*` and `ALUMNUS_KEEPS_PHOTO_*`).
+
+## Attendance (sub-project 13)
+
+### The door terminal's endpoint and the terminals screen
+
+The endpoint is `POST /attendance/terminal`; `docs/attendance-terminal-protocol.md` is its contract
+with the terminal's builders. What it deliberately does, and does not do:
+
+- **A resend is matched per terminal.** Idempotence is the unique index on (`terminal_id`,
+  `client_entry_id`), as spec §2 has it, and `tests/test_attendance_db.cpp` pins that the same
+  UUID from another terminal is another entry. So an entry sent under one key and resent under a
+  new one (after a rotation) is recorded **twice**. The protocol document's rotation procedure
+  drains the queue under the old key first for exactly this reason. Matching on the UUID alone
+  across terminals would close it; it was not done because the spec and Task 3's reviewed tests
+  say per terminal.
+- **Entries queued under a revoked key cannot be delivered.** A revoked key is not restorable, and
+  a newly registered terminal refuses everything typed before its own registration as
+  `before_terminal_registered`. They are listed on the terminals screen for a coach to re-enter
+  by hand (corrections, Task 5). The protocol document says to revoke a working terminal only once
+  its queue is empty.
+- **A refusal is final.** A resend of a refused entry's id gets the stored refusal back and is not
+  re-evaluated, so an `in_future` entry stays refused after its time has come. The terminal drops
+  refused entries anyway; this only matters for a hand-crafted resend.
+- **A malformed entry with no readable id is stored again on every resend**: there is nothing to
+  tell two of them apart by. Only a broken terminal sends one.
+- **`arrived` / `left` is the derivation at that moment.** A later entry for the same day (a queue
+  drained out of order, a correction) can change how the day pairs up; the reply is for the
+  terminal's log, and the record screens re-derive every time.
+- **Nothing is pruned.** Revoked terminals stay listed (their entries and refusals name them), and
+  `attendance_refused` grows without limit; the screen shows the newest 100 and says how many
+  there are.
+- **The endpoint opens its own `attendance_db` per request**, which runs the migrator's version
+  check and the `CREATE UNIQUE INDEX IF NOT EXISTS` statements each time. That is a handful of
+  cheap statements at a terminal's rate of about one request a minute; it would want a cached
+  store at a much higher rate.
+- **`handleRequest` itself is not unit-tested.** `Wt::Http::Request` cannot be constructed outside
+  Wt, so the tests drive `attendance::answer_terminal`, which is everything but copying the method,
+  the `Authorization` header and up to 256 KB of body in and the reply out. The e2e spec
+  (`attendance-terminal.spec.ts`) covers that copying against the real server.
+- **`/attendance/terminals` draws inside the admin frame with Overview marked current**, the way
+  `/admin/media/tasks` marks Media: it is reached from a link on the Overview, shown to admins
+  only, and the frame has no tab for it because coaches, who see every tab, may not open it.
+- **The e2e suite now sets `NORTHTOWN_TIMEZONE=America/Chicago`** for its server. Without it the
+  endpoint answers `503` to everything. The `503` itself is pinned by the unit tests only.
 
 ## Note for the `altinf` project
 
