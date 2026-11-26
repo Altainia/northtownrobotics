@@ -27,36 +27,38 @@ namespace tasks
 	// zero-count wording borrows notifications_view's "You have no unread
 	// notifications." rather than inventing a second phrase for the same
 	// fact.
-	std::string notification_badge_name(std::size_t task_unread, std::size_t contact_new)
+	std::string notification_badge_name(std::size_t task_unread, std::size_t contact_new, std::size_t attendance)
 	{
-		if(task_unread == 0 && contact_new == 0)
+		if(task_unread == 0 && contact_new == 0 && attendance == 0)
 		{
 			return "No unread notifications";
 		}
 		std::string name = "Notifications: ";
-		if(task_unread > 0)
-		{
-			name += std::to_string(task_unread) + " unread";
-		}
-		if(contact_new > 0)
-		{
-			if(task_unread > 0)
+		bool        first = true;
+		const auto  part  = [&name, &first](std::size_t n, const char* one, const char* many) {
+			if(n == 0)
 			{
-				name += ", ";
+				return;
 			}
-			name += std::to_string(contact_new) + (contact_new == 1 ? " new contact message" : " new contact messages");
-		}
+			name += (first ? "" : ", ") + std::to_string(n) + (n == 1 ? one : many);
+			first = false;
+		};
+		part(task_unread, " unread", " unread");
+		part(contact_new, " new contact message", " new contact messages");
+		part(attendance, " attendance notice", " attendance notices");
 		return name;
 	}
 
-	notification_badge::notification_badge(task_db&      db,
-	                                       long long     viewer_id,
-	                                       auth::user_db& users,
-	                                       contact_source contacts):
+	notification_badge::notification_badge(task_db&          db,
+	                                       long long         viewer_id,
+	                                       auth::user_db&    users,
+	                                       contact_source    contacts,
+	                                       attendance_source attendance):
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
-	  m_contacts{std::move(contacts)}
+	  m_contacts{std::move(contacts)},
+	  m_attendance{std::move(attendance)}
 	{
 		setStyleClass("notification-badge");
 
@@ -194,7 +196,9 @@ namespace tasks
 	{
 		// The contact source is asked every time, never cached: it is the
 		// one that re-checks whether this session may still read the inbox.
-		apply_unread(m_db.unread_for(m_viewer_id, 0), m_contacts ? m_contacts() : contact_notices{});
+		apply_unread(m_db.unread_for(m_viewer_id, 0),
+		             m_contacts ? m_contacts() : contact_notices{},
+		             m_attendance ? m_attendance() : std::vector<attendance_notice>{});
 	}
 
 	void notification_badge::set_authorized(bool authorized)
@@ -210,7 +214,7 @@ namespace tasks
 			// a member with nothing unread, so there is nothing new to
 			// reason about on the render side.
 			collapse();
-			apply_unread({}, {});
+			apply_unread({}, {}, {});
 			hide();
 			return;
 		}
@@ -219,7 +223,8 @@ namespace tasks
 	}
 
 	void notification_badge::apply_unread(const std::vector<notification_entry>& entries,
-	                                      const contact_notices&                  contacts)
+	                                      const contact_notices&                  contacts,
+	                                      const std::vector<attendance_notice>&   attendance)
 	{
 		// entries.size(), not a separate unread_count() call: unread_for(0)
 		// IS the uncapped total, so counting the vector this loop already
@@ -236,14 +241,14 @@ namespace tasks
 		// spoken name says which is which. The contact half is the source's
 		// uncapped total, never the number of rows it handed over.
 		const auto unread = entries.size();
-		const auto total  = unread + contacts.total;
+		const auto total  = unread + contacts.total + attendance.size();
 		ui::set_icon_button(m_toggle,
 		                    ui::icon::bell,
-		                    notification_badge_name(unread, contacts.total),
+		                    notification_badge_name(unread, contacts.total, attendance.size()),
 		                    total == 0 ? std::string{} : std::to_string(total));
 
 		m_panel->clear();
-		build_panel(entries, contacts);
+		build_panel(entries, contacts, attendance);
 	}
 
 	std::string notification_badge::resolve_name(long long actor_id) const
@@ -303,12 +308,53 @@ namespace tasks
 		ui::set_plain_text(open, "Open the inbox");
 	}
 
+	void notification_badge::build_attendance_group(const std::vector<attendance_notice>& attendance)
+	{
+		// The contact group's shape: a labelled group, not a heading (the
+		// panel sits before the page's <h1>).
+		auto* const group = m_panel->addNew<Wt::WContainerWidget>();
+		group->setStyleClass("notification-attendance-group");
+		group->setAttributeValue("role", "group");
+		group->setAttributeValue("aria-labelledby", "notification-attendance-heading");
+
+		auto* const heading = ui::add_block(group, "Attendance", "notification-group-heading");
+		heading->setId("notification-attendance-heading");
+
+		auto* const list = group->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ul");
+
+		const auto shown = std::min(panel_cap, attendance.size());
+		for(std::size_t i = 0; i < shown; ++i)
+		{
+			const auto& notice = attendance[i];
+
+			auto* const item = list->addNew<Wt::WContainerWidget>();
+			item->setHtmlTagName("li");
+			item->setStyleClass("notification-attendance-row");
+
+			// A plain URL, not an internal path: the fragment is the day's
+			// anchor on the record, which a Wt internal path cannot carry.
+			// The record marks the day seen when it is drawn.
+			auto* const link = item->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::Url, notice.href));
+			link->setId("notification-attendance-" + notice.date_iso);
+			link->setStyleClass("notification-attendance-link");
+			// The whole sentence, wrapped rather than cut short: it is the
+			// notice, and the date is in it.
+			ui::set_plain_text(link, notice.sentence);
+		}
+	}
+
 	void notification_badge::build_panel(const std::vector<notification_entry>& all_entries,
-	                                     const contact_notices&                  contacts)
+	                                     const contact_notices&                  contacts,
+	                                     const std::vector<attendance_notice>&   attendance)
 	{
 		if(!contacts.newest.empty())
 		{
 			build_contact_group(contacts.newest);
+		}
+		if(!attendance.empty())
+		{
+			build_attendance_group(attendance);
 		}
 
 		// Newest first, capped at five here (rather than in the query): the
@@ -321,9 +367,10 @@ namespace tasks
 
 		if(entries.empty())
 		{
-			// Only when BOTH halves are empty: a panel holding contact rows
-			// and no task rows is not "no unread notifications".
-			if(!contacts.newest.empty())
+			// Only when every part is empty: a panel holding contact or
+			// attendance rows and no task rows is not "no unread
+			// notifications".
+			if(!contacts.newest.empty() || !attendance.empty())
 			{
 				return;
 			}

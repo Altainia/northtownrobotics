@@ -298,6 +298,22 @@ namespace attendance
 			    }}};
 		}
 
+		// An ordinary index, for a lookup made often: nothing to violate, so
+		// nothing to report but an error that would be surprising.
+		void ensure_index(Wt::Dbo::Session& session, const std::string& name, const std::string& definition)
+		{
+			try
+			{
+				Wt::Dbo::Transaction t{session};
+				session.execute("CREATE INDEX IF NOT EXISTS " + name + " ON " + definition);
+				t.commit();
+			}
+			catch(const Wt::Dbo::Exception& e)
+			{
+				std::cerr << "attendance: could not create the index " << name << ": " << e.what() << "\n";
+			}
+		}
+
 		// A unique index that cannot be built leaves its guarantee unmet but
 		// the site running: attendance_db is constructed once per session, and
 		// throwing here would fail every visitor. Duplicates already present
@@ -416,6 +432,13 @@ namespace attendance
 		                    "attendance_refused (client_entry_id) where client_entry_id <> ''");
 		// One terminal per key, and the lookup terminal_for_key makes.
 		ensure_unique_index(m_dbo, "idx_attendance_terminal_key", "attendance_terminal (key_hash)");
+		// One seen mark per student and day (mark_notice_seen checks under
+		// the write lock; this is what holds regardless), and the lookup the
+		// bell makes on every page a student opens.
+		ensure_unique_index(m_dbo, "idx_attendance_notice_seen_day", "attendance_notice_seen (user_id, day)");
+		// The bell's other read, and every record's: one student's entries
+		// in a range of time. Not unique; created the same way.
+		ensure_index(m_dbo, "idx_attendance_entry_user_time", "attendance_entry (user_id, occurred_at)");
 	}
 
 	void attendance_db::set_people(person_lookup people) { m_people = std::move(people); }
@@ -639,6 +662,57 @@ namespace attendance
 	{
 		Wt::Dbo::Transaction t{m_dbo};
 		return entries_for_on(m_dbo, user_id, from, to);
+	}
+
+	bool attendance_db::mark_notice_seen(long long user_id, year_month_day day)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::mark_notice_seen called inside a transaction"};
+		}
+		// Checked and written under the write lock, so two tabs opening the
+		// record at once write one row.
+		m_dbo
+		  .execute("insert into attendance_notice_seen (version, user_id, day, seen_at) "
+		           "select 0, ?, ?, ? where not exists "
+		           "(select 1 from attendance_notice_seen where user_id = ? and day = ?)")
+		  .bind(user_id)
+		  .bind(iso_day(day))
+		  .bind(to_wt(now()))
+		  .bind(user_id)
+		  .bind(iso_day(day));
+		const bool wrote = changed_rows(m_dbo) > 0;
+		guard->commit();
+		return wrote;
+	}
+
+	std::vector<year_month_day> attendance_db::unseen_forgotten_days(long long user_id, sys_seconds now,
+	                                                                 const time_zone* zone)
+	{
+		const auto season = current_season(now, zone);
+		const auto from   = day_bounds(season.first, zone).first;
+		const auto to     = day_bounds(local_day(now, zone), zone).second;
+
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           seen_rows = m_dbo
+		                         .query<std::string>("select day from attendance_notice_seen "
+		                                             "where user_id = ? and day >= ?")
+		                         .bind(user_id)
+		                         .bind(iso_day(season.first))
+		                         .resultList();
+		std::vector<std::string> seen{seen_rows.begin(), seen_rows.end()};
+		const auto days = derive_days(entries_for_on(m_dbo, user_id, from, to), now, zone);
+
+		std::vector<year_month_day> out;
+		for(auto day = days.rbegin(); day != days.rend(); ++day)
+		{
+			if(day->forgot_sign_out && std::ranges::find(seen, iso_day(day->day)) == seen.end())
+			{
+				out.push_back(day->day);
+			}
+		}
+		return out;
 	}
 
 	std::map<long long, std::vector<entry_view>> attendance_db::entries_between(std::chrono::sys_seconds from,

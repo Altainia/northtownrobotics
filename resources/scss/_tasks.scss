@@ -672,14 +672,18 @@
 }
 
 // The contact group (sub-project 11): first in the panel, a label, up to five
-// rows, then "Open the inbox".
-.notification-contact-group {
+// rows, then "Open the inbox". The Attendance group (sub-project 13) follows
+// it in the same shape: a label and up to five sentences, each a link that
+// wraps rather than ending in an ellipsis, because the sentence is the notice.
+.notification-contact-group,
+.notification-attendance-group {
   margin-bottom: v.$space-sm;
   padding-bottom: v.$space-sm;
   border-bottom: 1px solid v.role(divider);
 }
 
-.notification-contact-group:last-child {
+.notification-contact-group:last-child,
+.notification-attendance-group:last-child {
   margin-bottom: 0;
   padding-bottom: 0;
   border-bottom: none;

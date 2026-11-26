@@ -37,6 +37,33 @@ function chicagoDay(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
 }
 
+// The season a YYYY-MM-DD falls in, by its first year (1 August to 31 July).
+// The bell's notices are this season's only.
+function seasonOf(day: string): number {
+  const [y, m] = day.split('-').map(Number);
+  return m >= 8 ? y : y - 1;
+}
+
+// "Wednesday 25 November", as the bell's sentence names a day.
+function weekdayDayMonth(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+    Date.UTC(y, m - 1, d),
+  );
+}
+
+function notice(day: string): string {
+  return `You didn't sign out on ${weekdayDayMonth(day)}. Ask a coach to add your departure time.`;
+}
+
+// Opens the bell on `page` (from the home page) and returns its panel.
+async function openBell(page: Page) {
+  await gotoSettled(page, '/');
+  await clickSettled(page, '#notification-toggle');
+  await expect(page.locator('#notification-panel')).toBeVisible();
+  return page.locator('#notification-panel');
+}
+
 // A YYYY-MM-DD `days` before another.
 function daysBefore(day: string, days: number): string {
   const [y, m, d] = day.split('-').map(Number);
@@ -217,6 +244,22 @@ test.describe('the attendance screens', () => {
       await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('unknown hours');
       await expect(coach.page.locator('#record-unknown')).toHaveText('1');
 
+      // The student's bell says so (attendance spec §6), with a link to the
+      // day on their own record. Not on 1 August, when yesterday is last
+      // season's and no notice is shown for it.
+      const bellChecks = seasonOf(yesterday) === seasonOf(today);
+      if (bellChecks) {
+        const panel = await openBell(student.page);
+        await expect(student.page.locator('#notification-toggle')).toContainText('1 attendance notice');
+        const link = panel.locator(`#notification-attendance-${yesterday}`);
+        await expect(link).toHaveText(notice(yesterday));
+        await expect(link).toHaveAttribute('href', `/attendance/student/${studentId}#day-${yesterday}`);
+        await expect(panel.locator('#notification-attendance-heading')).toHaveText('Attendance');
+        // A coach's bell has no Attendance group.
+        await openBell(coach.page);
+        await expect(coach.page.locator('.notification-attendance-group')).toHaveCount(0);
+      }
+
       // The departure, filled in with JavaScript OFF: the same session,
       // carried by its cookie into an unscripted context.
       const plain = await browser.newContext({
@@ -235,11 +278,47 @@ test.describe('the attendance screens', () => {
       await expect(plainPage.locator('#record-unknown')).toHaveText('0');
       await expect(plainPage.locator('#correction-log')).toContainText('Left with a parent');
 
+      // The correction resolved the day, so its notice is gone, unopened.
+      if (bellChecks) {
+        await openBell(student.page);
+        await expect(student.page.locator(`#notification-attendance-${yesterday}`)).toHaveCount(0);
+        await expect(student.page.locator('.notification-attendance-group')).toHaveCount(0);
+      }
+
       // And the hours appear in the coach table.
       await gotoSettled(coach.page, `/attendance${range}`);
       await expect(coach.page.locator(`#attendance-hours-${studentId}`)).toHaveText('3 h 31 min');
       await expect(coach.page.locator(`#attendance-days-${studentId}`)).toHaveText('2');
       await expect(coach.page.locator(`#attendance-unknown-${studentId}`)).toHaveText('0');
+
+      // Another forgotten sign-out, two days ago, and this time the student
+      // opens the notice: it takes them to that day on their record, and the
+      // bell no longer shows it.
+      const earlier = daysBefore(today, 2);
+      if (seasonOf(earlier) === seasonOf(today)) {
+        await gotoSettled(coach.page, `/attendance/student/${studentId}/range/${earlier}/${today}`);
+        await submitForm(
+          coach.page,
+          [
+            ['#add-other-date', earlier],
+            ['#add-other-time', '16:00'],
+          ],
+          '#add-other',
+        );
+        await expect(coach.page.locator(`#day-${earlier}`)).toContainText('forgot to sign out');
+
+        const panel = await openBell(student.page);
+        const link = panel.locator(`#notification-attendance-${earlier}`);
+        await expect(link).toHaveText(notice(earlier));
+        await link.click();
+        await expect(student.page).toHaveURL(new RegExp(`/attendance/student/${studentId}#day-${earlier}$`));
+        await expect(student.page.locator(`#day-${earlier}`)).toContainText('forgot to sign out');
+        await expect(student.page.locator('#notification-toggle')).not.toContainText('attendance notice');
+
+        await openBell(student.page);
+        await expect(student.page.locator(`#notification-attendance-${earlier}`)).toHaveCount(0);
+        await expect(student.page.locator('#notification-toggle')).toContainText('No unread notifications');
+      }
     } finally {
       for (const context of contexts) await context.close();
       if (key !== '') {

@@ -16,6 +16,7 @@
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/notification_badge.hpp"
+#include "widgets/attendance_notice.hpp"
 #include "widgets/contact_notice.hpp"
 #include "tasks_test_fixture.hpp"
 
@@ -767,5 +768,148 @@ TEST_CASE("no contact group when the source returns nothing", "[badge][contact]"
 		CHECK(hidden_name(*toggle) == "No unread notifications");
 		toggle->clicked().emit(Wt::WMouseEvent{});
 		CHECK(render(badge).find("Contact subject") == std::string::npos);
+	}
+}
+
+// ── The Attendance group (attendance spec §6) ───────────────────────────────
+
+namespace
+{
+	// Newest first, the order attendance::bell_notices returns.
+	std::vector<attendance_notice> forgotten(int how_many)
+	{
+		std::vector<attendance_notice> out;
+		for(int i = how_many; i >= 1; --i)
+		{
+			const auto day = "2026-11-" + std::string(i < 10 ? "0" : "") + std::to_string(i);
+			out.push_back(attendance_notice{
+			  .date_iso = day,
+			  .sentence = "You didn't sign out on day " + std::to_string(i) + ". Ask a coach to add your departure time.",
+			  .href     = "/attendance/student/7#day-" + day});
+		}
+		return out;
+	}
+} // namespace
+
+TEST_CASE("the bell's count and spoken name include attendance notices", "[badge][attendance]")
+{
+	CHECK(tasks::notification_badge_name(0, 0, 1) == "Notifications: 1 attendance notice");
+	CHECK(tasks::notification_badge_name(0, 0, 2) == "Notifications: 2 attendance notices");
+	CHECK(tasks::notification_badge_name(3, 0, 1) == "Notifications: 3 unread, 1 attendance notice");
+	CHECK(tasks::notification_badge_name(0, 1, 2) == "Notifications: 1 new contact message, 2 attendance notices");
+	CHECK(tasks::notification_badge_name(3, 2, 1) ==
+	      "Notifications: 3 unread, 2 new contact messages, 1 attendance notice");
+	CHECK(tasks::notification_badge_name(3, 2, 0) == "Notifications: 3 unread, 2 new contact messages");
+	CHECK(tasks::notification_badge_name(0, 0, 0) == "No unread notifications");
+
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-attendance-count"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	comment_unread(db, actor->user_id, 99, 1);
+
+	tasks::notification_badge badge{db, 99, users, [] { return notices(2); }, [] { return forgotten(3); }};
+	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+	REQUIRE(toggle != nullptr);
+	CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 2 new contact messages, 3 attendance notices");
+	CHECK(toggle->text().toUTF8().find(R"(<span class="notification-count" aria-hidden="true">6</span>)") !=
+	      std::string::npos);
+}
+
+TEST_CASE("the panel shows an Attendance group: each notice's sentence, linking to its day", "[badge][attendance]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"badge-attendance-panel"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	SECTION("one notice, alone")
+	{
+		tasks::notification_badge badge{db, 99, users, {}, [] {
+			                                return std::vector<attendance_notice>{attendance_notice{
+			                                  .date_iso = "2026-11-25",
+			                                  .sentence = "You didn't sign out on Wednesday 25 November. Ask a coach "
+			                                              "to add your departure time.",
+			                                  .href     = "/attendance/student/7#day-2026-11-25"}};
+		                                }};
+		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+		REQUIRE(toggle != nullptr);
+		CHECK(hidden_name(*toggle) == "Notifications: 1 attendance notice");
+		toggle->clicked().emit(Wt::WMouseEvent{});
+
+		std::vector<Wt::WAnchor*> anchors;
+		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
+		REQUIRE(anchors.size() == 1);
+		CHECK(anchors[0]->text().toUTF8() ==
+		      "You didn't sign out on Wednesday 25 November. Ask a coach to add your departure time.");
+		CHECK(anchors[0]->textFormat() == Wt::TextFormat::Plain);
+		// A plain URL with its fragment, never an internal path.
+		CHECK(anchors[0]->link().type() == Wt::LinkType::Url);
+		CHECK(anchors[0]->link().url() == "/attendance/student/7#day-2026-11-25");
+		CHECK(anchors[0]->id() == "notification-attendance-2026-11-25");
+
+		const auto html = render(badge);
+		CHECK(html.find(R"(role="group")") != std::string::npos);
+		CHECK(html.find(R"(aria-labelledby="notification-attendance-heading")") != std::string::npos);
+		const auto heading = html.find(">Attendance<");
+		REQUIRE(heading != std::string::npos);
+		CHECK(heading < html.find("You didn&#39;t sign out"));
+		// Not the empty sentence: there is something to see.
+		CHECK(html.find("You have no unread notifications.") == std::string::npos);
+	}
+
+	SECTION("after the contact group and before the task rows, at most five")
+	{
+		const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+		REQUIRE(actor.has_value());
+		comment_unread(db, actor->user_id, 99, 1);
+		tasks::notification_badge badge{db, 99, users, [] { return notices(1); }, [] { return forgotten(7); }};
+		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+		REQUIRE(toggle != nullptr);
+		CHECK(hidden_name(*toggle) == "Notifications: 1 unread, 1 new contact message, 7 attendance notices");
+		toggle->clicked().emit(Wt::WMouseEvent{});
+
+		std::vector<Wt::WAnchor*> anchors;
+		collect_anchors(find_by_id(&badge, "notification-panel"), anchors);
+		// One contact row, Open the inbox, five attendance rows, one task.
+		REQUIRE(anchors.size() == 8);
+		CHECK(anchors[1]->link().internalPath() == "/admin/inbox");
+		CHECK(anchors[2]->link().url() == "/attendance/student/7#day-2026-11-07");
+		CHECK(anchors[6]->link().url() == "/attendance/student/7#day-2026-11-03");
+		CHECK(anchors[7]->link().internalPath().toUTF8().rfind("/tasks/", 0) == 0);
+		CHECK(render(badge).find("day 2.") == std::string::npos);
+	}
+
+	SECTION("a source that stops returning anything, re-asked on refresh, and set_authorized(false)")
+	{
+		bool pending = true;
+		tasks::notification_badge badge{db, 99, users, {}, [&pending] {
+			                                return pending ? forgotten(1) : std::vector<attendance_notice>{};
+		                                }};
+		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
+		REQUIRE(toggle != nullptr);
+		CHECK(hidden_name(*toggle) == "Notifications: 1 attendance notice");
+		pending = false;
+		badge.refresh();
+		CHECK(hidden_name(*toggle) == "No unread notifications");
+		toggle->clicked().emit(Wt::WMouseEvent{});
+		const auto html = render(badge);
+		CHECK(html.find(">Attendance<") == std::string::npos);
+		CHECK(html.find("You have no unread notifications.") != std::string::npos);
+
+		pending = true;
+		badge.refresh();
+		CHECK(hidden_name(*toggle) == "Notifications: 1 attendance notice");
+		badge.set_authorized(false);
+		badge.show();
+		CHECK(hidden_name(*toggle) == "No unread notifications");
+		CHECK(render(badge).find("You didn") == std::string::npos);
 	}
 }

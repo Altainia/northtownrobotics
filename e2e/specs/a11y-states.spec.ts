@@ -75,6 +75,8 @@ const ADMIN_COMMENT = 'Looks right to me.';
 // A student account the fixture creates, so the admin-only number field has a
 // row to render on.
 const A11Y_STUDENT = 'e2e-a11y-student';
+// The password the bell state's student claims their account with.
+const A11Y_BELL_STUDENT_PASSWORD = 'northtown-a11y-bell-student';
 
 // Which signed-in session a state needs. 'signed out' is a state in its own
 // right here, not the absence of one: the reset form renders ONLY when nobody
@@ -257,6 +259,15 @@ interface PlantedRecord {
   forgotten: string;
   setAside: string;
   range: string;
+  /** The student's claim link, shown once right after the account is made. */
+  claim: string;
+}
+
+// The season a YYYY-MM-DD falls in, by its first year: it runs 1 August to
+// 31 July (attendance spec), and the bell's notices are this season's only.
+function seasonOf(day: string): number {
+  const [y, m] = day.split('-').map(Number);
+  return m >= 8 ? y : y - 1;
 }
 
 async function plantAttendanceRecord(page: Page, username: string): Promise<PlantedRecord> {
@@ -271,6 +282,7 @@ async function plantAttendanceRecord(page: Page, username: string): Promise<Plan
     '.create-user-submit',
   );
   await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
+  const claim = ((await page.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
   const linkId =
     (await page.locator('.user-row', { hasText: username }).locator('a.attendance-record-link').getAttribute('id')) ??
     '';
@@ -296,7 +308,7 @@ async function plantAttendanceRecord(page: Page, username: string): Promise<Plan
   await setForm(page, [[`#day-${setAside} .record-set-aside-form input`, 'Pressed for a friend']]);
   await clickSettled(page, `#day-${setAside} .record-set-aside-form button`);
   await expect(page.locator('#record-live')).toContainText('Set aside the 15:00 entry');
-  return { id, forgotten, setAside, range };
+  return { id, forgotten, setAside, range, claim };
 }
 
 async function deleteAttendanceStudent(page: Page, username: string) {
@@ -527,6 +539,42 @@ const states: PageState[] = [
       'fieldset.record-add legend',
     ],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('refused', scheme)),
+  },
+  {
+    // The bell's Attendance group (attendance spec §6): it exists only for a
+    // student with a forgotten sign-out they have not yet seen, and only
+    // once the bell is pressed. The admin plants the student and the day;
+    // the student claims the account in this page and opens the bell, never
+    // the record (which would mark the day seen and empty the group).
+    name: 'bell with an Attendance notice',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('bell', scheme);
+      const planted = await asAdmin(page, (admin) => plantAttendanceRecord(admin, username));
+      // On 1 or 2 August the planted day is last season's, which no notice
+      // is shown for: there is no state to reach.
+      test.skip(
+        seasonOf(planted.forgotten) !== seasonOf(chicagoDay(new Date())),
+        'the planted forgotten day falls in last season',
+      );
+      expect(planted.claim, `no claim link shown for ${username}`).toMatch(CLAIM_LINK);
+      await claimAccount(page, planted.claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+      await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
+      await gotoSettled(page, '/');
+      await clickSettled(page, '#notification-toggle');
+      await expect(page.locator('#notification-panel')).toBeVisible();
+      await expect(page.locator(`#notification-attendance-${planted.forgotten}`)).toContainText(
+        'Ask a coach to add your departure time.',
+      );
+    },
+    present: [
+      '#notification-toggle[aria-expanded="true"]',
+      '#notification-panel .notification-attendance-group[role="group"][aria-labelledby="notification-attendance-heading"]',
+      '#notification-attendance-heading',
+      '#notification-panel .notification-attendance-row a.notification-attendance-link',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('bell', scheme))),
   },
   {
     // The preview beside an image-key field (admin/image_picker.cpp), for a key

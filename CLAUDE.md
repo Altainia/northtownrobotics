@@ -39,6 +39,9 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   "At a glance" counting only what needs work
 - `docs/superpowers/specs/2026-11-25-person-photos-design.md` — sub-project 12, coach photos, and
   why a person's photo leaves with them (and the previous one with a change) by default
+- `docs/superpowers/specs/2026-11-25-attendance-design.md` — sub-project 13, attendance: the door
+  terminal's numbers and entries, visits derived rather than stored, logged corrections, and the
+  forgotten sign-out notice in a student's bell
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -46,7 +49,7 @@ inbox, tier-2 editors, and media upload) both. Sub-project 4 (team ops) is two h
 tracking, and attendance. Task tracking is merged — Part A (the board) and Part B (comments,
 watching, notifications, mentions, attachments) both, plus the archiving UI (the editor's
 Archive button and the `/tasks/archive` screen) that Part A and Part B each left as
-data-layer-only. Attendance remains unspecced and deferred; see `docs/known-issues.md`.
+data-layer-only. Attendance, the other half, became sub-project 13 (below).
 Sub-project 5 (outbound email) is complete and merged, Parts A–D: the outbox and sending
 thread, the contact digest, optional verified account email, self-service password reset, and
 the per-member task digest. **Mail is optional throughout** — with no `NORTHTOWN_SMTP_HOST`
@@ -80,6 +83,12 @@ each person row whose photo nothing else uses, so a takedown removes the photo's
 person in one save, then its file, then the backups; and "Also delete their previous photo if you
 change it", ticked, which does the same for a Save that changes or clears the photo, without a
 backup purge.
+Sub-project 13 (attendance) is complete: attendance numbers on `/members`, the door terminal's
+endpoint `POST /attendance/terminal` and the admin's `/attendance/terminals`, the coach table, Team
+by day and each student's record with logged corrections (`src/attendance/`), and a forgotten
+sign-out notice in the student's bell (`widgets/attendance_notice.hpp`, injected into
+`notification_badge` like the contact group). `docs/attendance-terminal-protocol.md` is the
+contract for the separate Pi terminal project.
 
 ## Project-specific hazards
 
@@ -168,8 +177,9 @@ change log, every comment and its edit history, every watch row, notification pr
 digest time, every read mark, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
 state, the mail outbox, and attendance: every student's attendance number and who held each
-number when (the history every terminal entry is credited through), and the roster change log
-the door terminal syncs from.
+number when (the history every terminal entry is credited through), every entry the terminal
+sent and every correction to them, which forgotten sign-out notices each student has seen, and
+the roster change log the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
 **Five domains carry real migrations, and the `tasks` one is at version 4.** The fifth is

@@ -387,6 +387,23 @@ namespace attendance
 		// One student's corrections, newest first.
 		std::vector<correction_log_entry> log_for(long long user_id);
 
+		// ── The forgotten sign-out notice (attendance spec §6) ───────────
+
+		// Records that the student has seen the notice for `day` (they opened
+		// it, or viewed that day on their record). True when this wrote the
+		// row; false when it was already there, and then nothing is written.
+		bool mark_notice_seen(long long user_id, year_month_day day);
+
+		// The student's days, newest first, that have a forgotten sign-out
+		// now and no seen row: what the bell's Attendance group shows.
+		// Derived, never stored (spec §6), so a correction that supplies the
+		// departure, or sets the arrival aside, clears its day at once.
+		// Bounded to the current season (1 August onwards) up to the end of
+		// today, because the bell asks this on every page a student opens:
+		// two indexed reads, one student's season of entries and their seen
+		// rows. A forgotten day from last season is no longer a notice.
+		std::vector<year_month_day> unseen_forgotten_days(long long user_id, sys_seconds now, const time_zone* zone);
+
 		// The editor lookup every correction asks. Until one is given, every
 		// correction is refused.
 		void set_editors(editor_lookup editors);

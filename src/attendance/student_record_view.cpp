@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <format>
 #include <functional>
 #include <map>
 #include <set>
@@ -33,6 +34,35 @@ namespace attendance
 	}
 
 	std::string day_anchor(year_month_day day) { return "day-" + iso_day(day); }
+
+	std::string forgotten_sign_out_sentence(year_month_day day)
+	{
+		const std::chrono::sys_days d{day};
+		return std::format("You didn't sign out on {:%A} {} {:%B}. Ask a coach to add your departure time.", d,
+		                   static_cast<unsigned>(day.day()), d);
+	}
+
+	std::vector<attendance_notice> bell_notices(attendance_db& store, const auth::session_data& session,
+	                                            long long owner_id, sys_seconds now)
+	{
+		if(!session.logged_in || session.user_id != owner_id || session.user_role != auth::role::student)
+		{
+			return {};
+		}
+		const auto zone = team_zone();
+		if(!zone.has_value())
+		{
+			return {};
+		}
+		std::vector<attendance_notice> out;
+		for(const auto day: store.unseen_forgotten_days(owner_id, now, *zone))
+		{
+			out.push_back(attendance_notice{.date_iso = iso_day(day),
+			                                .sentence = forgotten_sign_out_sentence(day),
+			                                .href     = record_path(owner_id) + "#" + day_anchor(day)});
+		}
+		return out;
+	}
 
 	std::optional<std::chrono::seconds> parse_clock(std::string_view text)
 	{
@@ -136,6 +166,7 @@ namespace attendance
 			  m_users{ctx.users},
 			  m_session{ctx.session},
 			  m_on_signed_out{ctx.on_signed_out},
+			  m_refresh_notifications{ctx.refresh_notifications},
 			  m_student{r.student_id},
 			  m_name{std::move(name)},
 			  m_range{r.range},
@@ -193,6 +224,10 @@ namespace attendance
 				}
 				auto days = derive_days(entries, now, m_zone);
 				const auto total = sum(days);
+				if(own_record())
+				{
+					mark_seen(days);
+				}
 
 				auto* const totals = add_tag(m_host, "ul", "record-totals");
 				totals->setId("record-totals");
@@ -220,6 +255,28 @@ namespace attendance
 				{
 					build_add_other();
 					build_log();
+				}
+			}
+
+			// The student has now seen every forgotten sign-out this page
+			// shows (spec §6): their bell's notice for each day is cleared.
+			// Opening a notice lands here, on the season, which holds every
+			// day a notice is shown for; a range that leaves a day out leaves
+			// its notice. The bell was refreshed before this screen was
+			// built, so it is asked once more when anything was marked.
+			void mark_seen(const std::vector<day_record>& days)
+			{
+				bool marked = false;
+				for(const auto& day: days)
+				{
+					if(day.forgot_sign_out && m_store.mark_notice_seen(m_student, day.day))
+					{
+						marked = true;
+					}
+				}
+				if(marked && m_refresh_notifications)
+				{
+					m_refresh_notifications();
 				}
 			}
 
@@ -545,6 +602,7 @@ namespace attendance
 			// before every press is honoured.
 			auth::session_data&       m_session;
 			std::function<void()>     m_on_signed_out;
+			std::function<void()>     m_refresh_notifications;
 			long long                 m_student;
 			std::string               m_name;
 			std::optional<range_text> m_range;

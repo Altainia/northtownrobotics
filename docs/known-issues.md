@@ -3512,6 +3512,23 @@ with the terminal's builders. What it deliberately does, and does not do:
 - **Nothing caches.** Each screen derives every day it shows from the raw entries on each render
   (spec: "must not cache across requests until profiling says it should"). The coach table for a
   season is one query and one derivation per person-day.
+- **The bell's Attendance notice is this season's only.** A student's bell asks
+  `attendance_db::unseen_forgotten_days` on every page, so it reads one student's entries from 1
+  August to today and their seen marks, and nothing older: on 1 August a forgotten sign-out on 31
+  July stops being a notice, unopened and uncorrected. It is still on the record, under last
+  season's range, and still in the coach table's unknown days.
+- **"Viewing the day" is the record drawing it.** The notice links to the student's own record
+  (`/attendance/student/<id>#day-YYYY-MM-DD`, not `/attendance/me`, whose redirect would drop the
+  anchor), and the record marks seen every forgotten sign-out it draws for its owner. So opening the
+  record from the member links clears every notice for a day in the range shown, whichever notice
+  was pressed; a range that leaves a day out leaves that day's notice. A coach viewing a record
+  marks nothing.
+- **The notice's link is a plain URL, so pressing it reloads the page.** A Wt internal path
+  carries no fragment, and the anchor is the point. The reload is a new Wt session restored from
+  the site's sign-in cookie, like the theme switch's links; it works the same with JavaScript off.
+- **A coach's correction clears the notice by changing what is derived, not by writing a seen
+  mark.** If a later correction re-opens the day (the departure set aside), the notice comes back,
+  unless the student had already seen it.
 
 ## Note for the `altinf` project
 

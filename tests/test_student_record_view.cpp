@@ -437,3 +437,128 @@ TEST_CASE("a record whose only days are forgotten sign-outs says its hours are n
 	CHECK(text_of(*widget, "record-hours") == "None known");
 	CHECK(text_of(*widget, "record-unknown") == "1");
 }
+
+// ── The forgotten sign-out notice (attendance spec §6) ─────────────────────
+
+namespace
+{
+	std::vector<std::chrono::year_month_day> unseen(record_fixture& f)
+	{
+		return f.store.unseen_forgotten_days(f.sam, f.now, chicago());
+	}
+} // namespace
+
+TEST_CASE("a student viewing their own record marks every forgotten day it shows seen, then refreshes the bell",
+          "[student_record_view][notice]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	f.press(f.sam, local(2026y / November / 10, 15h));
+	REQUIRE(unseen(f) == std::vector<year_month_day>{2026y / November / 18, 2026y / November / 10});
+
+	SECTION("the whole season: both")
+	{
+		// The rows are written before the bell is asked to refresh, so the
+		// refreshed bell no longer shows them.
+		std::vector<year_month_day> at_refresh{2026y / January / 1};
+		f.fixture.on_notification_refresh = [&] { at_refresh = unseen(f); };
+		f.sign_in(f.sam, auth::role::student);
+		auto widget = f.open_sam();
+		CHECK(unseen(f).empty());
+		CHECK(f.fixture.notification_refreshes == 1);
+		CHECK(at_refresh.empty());
+
+		// Nothing new to mark: no second refresh.
+		auto again = f.open_sam();
+		CHECK(f.fixture.notification_refreshes == 1);
+	}
+
+	SECTION("a range that leaves a day out leaves that day's notice")
+	{
+		f.sign_in(f.sam, auth::role::student);
+		auto widget = f.open("/attendance/student/" + std::to_string(f.sam) + "/range/2026-11-15/2026-11-20");
+		REQUIRE(widget != nullptr);
+		CHECK(unseen(f) == std::vector<year_month_day>{2026y / November / 10});
+	}
+
+	SECTION("a coach viewing it marks nothing")
+	{
+		auto widget = f.open_sam();
+		CHECK(unseen(f).size() == 2);
+		CHECK(f.fixture.notification_refreshes == 0);
+	}
+}
+
+TEST_CASE("a forgotten sign-out yesterday gives one Attendance notice with the exact sentence and a link to that day",
+          "[student_record_view][notice]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	// Wednesday 25 November: in at 15:00 and never out. Today, the 26th: in
+	// at 9:00 and still here, which is no notice.
+	f.press(f.sam, local(2026y / November / 25, 15h));
+	f.press(f.sam, local(2026y / November / 26, 9h));
+	f.sign_in(f.sam, auth::role::student);
+
+	const auto notices = attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now);
+	REQUIRE(notices.size() == 1);
+	CHECK(notices[0].date_iso == "2026-11-25");
+	CHECK(notices[0].sentence ==
+	      "You didn't sign out on Wednesday 25 November. Ask a coach to add your departure time.");
+	CHECK(notices[0].href == "/attendance/student/" + std::to_string(f.sam) + "#day-2026-11-25");
+
+	SECTION("viewing the day clears it")
+	{
+		auto widget = f.open_sam();
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+	}
+
+	SECTION("a correction supplying the departure clears it")
+	{
+		f.grant(f.coach);
+		REQUIRE(f.store.add_correction(f.coach, f.sam, local(2026y / November / 25, 18h), "Left with a parent") > 0);
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+	}
+}
+
+TEST_CASE("only the student whose record it is gets Attendance notices, and none without a time zone",
+          "[student_record_view][notice]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.press(f.sam, local(2026y / November / 25, 15h));
+
+	SECTION("a coach's bell, an admin's and a mentor's: none")
+	{
+		for(const auto role: {auth::role::coach, auth::role::admin, auth::role::mentor})
+		{
+			// Their own id, and the student's: neither gives a notice.
+			f.sign_in(f.coach, role);
+			CHECK(attendance::bell_notices(f.store, f.fixture.session, f.coach, f.now).empty());
+			f.fixture.session.user_id = f.sam;
+			CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		}
+	}
+
+	SECTION("a session that is no longer the bell's owner: none")
+	{
+		f.sign_in(f.ria, auth::role::student);
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		f.fixture.session.logged_in = false;
+		f.fixture.session.user_id   = f.sam;
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+	}
+
+	SECTION("no time zone configured: none, and nothing thrown")
+	{
+		f.sign_in(f.sam, auth::role::student);
+		REQUIRE(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).size() == 1);
+		attendance::set_team_zone_name("");
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		attendance::set_team_zone_name("America/Chicago");
+	}
+}

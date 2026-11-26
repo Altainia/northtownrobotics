@@ -11,6 +11,8 @@
 #include "attendance/attendance_frame.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "attendance/visits.hpp"
+#include "auth/session_data.hpp"
+#include "widgets/attendance_notice.hpp"
 #include "widgets/render_context.hpp"
 
 namespace attendance
@@ -49,6 +51,24 @@ namespace attendance
 	// The id of a day's section on the record, "day-YYYY-MM-DD": what a link
 	// to one day of the record anchors to.
 	std::string day_anchor(year_month_day day);
+
+	// The bell's Attendance group (spec §6): one notice per forgotten
+	// sign-out day this season that is still unresolved and not yet seen,
+	// newest first (attendance_db::unseen_forgotten_days). Empty — never a
+	// throw — unless the session is signed in as `owner_id`, the bell's
+	// owner, in the student role: a coach's, an admin's or a mentor's bell
+	// has no Attendance group, and nor does anyone's while NORTHTOWN_TIMEZONE
+	// is unset. Asked on every page, so it is the cheap check first.
+	//
+	// Each links to the student's own record, anchored to that day. The
+	// record's own path, not /attendance/me: that redirects, and the
+	// redirect would drop the anchor.
+	std::vector<attendance_notice> bell_notices(attendance_db& store, const auth::session_data& session,
+	                                            long long owner_id, sys_seconds now);
+
+	// "You didn't sign out on Wednesday 25 November. Ask a coach to add your
+	// departure time."
+	std::string forgotten_sign_out_sentence(year_month_day day);
 
 	// A local time typed as "HH:MM" (or "HH:MM:SS", as some browsers send
 	// it), from midnight. nullopt for anything else, 24:00 included.

@@ -12,6 +12,7 @@
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/attendance_notice.hpp"
 #include "widgets/contact_notice.hpp"
 
 namespace tasks
@@ -38,6 +39,14 @@ namespace tasks
 	// contact_db so src/tasks never depends on src/contact. An empty function
 	// means no contact group, ever.
 	//
+	// The Attendance group (attendance spec §6). attendance_source returns
+	// the viewer's forgotten sign-out notices, newest first, or nothing when
+	// the viewer is not a student (attendance::bell_notices decides). Asked
+	// again on every refresh, like the contact source; injected for the
+	// same reason, so src/tasks never depends on src/attendance. A
+	// separate group type, not a reuse of the contact group's, because the
+	// rows are different things: a sentence and a link to a day.
+	//
 	// A <button> disclosure control, same shape as board_view.cpp's move
 	// menu: aria-expanded tracks an initially-hidden panel, and Escape closes
 	// it and returns focus to the button. board_view's own version of this is
@@ -61,12 +70,14 @@ namespace tasks
 	class notification_badge: public Wt::WContainerWidget
 	{
 	public:
-		using contact_source = std::function<contact_notices()>;
+		using contact_source    = std::function<contact_notices()>;
+		using attendance_source = std::function<std::vector<attendance_notice>()>;
 
-		notification_badge(task_db&      db,
-		                   long long     viewer_id,
-		                   auth::user_db& users,
-		                   contact_source contacts = {});
+		notification_badge(task_db&          db,
+		                   long long         viewer_id,
+		                   auth::user_db&    users,
+		                   contact_source    contacts   = {},
+		                   attendance_source attendance = {});
 		~notification_badge() override;
 
 		// True while the document-level outside-click listener is installed
@@ -125,7 +136,8 @@ namespace tasks
 		task_db&       m_db;
 		long long      m_viewer_id{0};
 		auth::user_db& m_users;
-		contact_source m_contacts;
+		contact_source    m_contacts;
+		attendance_source m_attendance;
 
 		Wt::WPushButton*      m_toggle{nullptr};
 		Wt::WContainerWidget* m_panel{nullptr};
@@ -149,17 +161,21 @@ namespace tasks
 		// scanned only once per refresh instead of twice. Called from the
 		// constructor and again from refresh().
 		// The contact half is applied alongside, from one contact_source call.
-		void apply_unread(const std::vector<notification_entry>& entries, const contact_notices& contacts);
+		void apply_unread(const std::vector<notification_entry>& entries, const contact_notices& contacts,
+		                  const std::vector<attendance_notice>& attendance);
 
 		// Asks both sources once and applies the result.
 		void reload();
 
 		// Renders the panel's rows: the contact group first (up to five,
-		// then "Open the inbox"), then the first five task rows. Clears and
-		// repopulates the panel's children exactly the way
-		// notifications_view.cpp's own rebuild() does.
-		void build_panel(const std::vector<notification_entry>& entries, const contact_notices& contacts);
+		// then "Open the inbox"), then the Attendance group (up to five),
+		// then the first five task rows. Clears and repopulates the panel's
+		// children exactly the way notifications_view.cpp's own rebuild()
+		// does.
+		void build_panel(const std::vector<notification_entry>& entries, const contact_notices& contacts,
+		                 const std::vector<attendance_notice>& attendance);
 		void build_contact_group(const std::vector<contact_notice>& contacts);
+		void build_attendance_group(const std::vector<attendance_notice>& attendance);
 
 		// Hides the panel and sets aria-expanded="false", without touching
 		// focus. The shared half of close_panel() (Escape: also moves focus)
@@ -184,8 +200,9 @@ namespace tasks
 	bool session_wants_notification_badge(bool signed_in, auth::capability_set capabilities);
 
 	// The bell's accessible name, and its tooltip: "Notifications: 3 unread,
-	// 1 new contact message". A half that is zero is left out; both zero is
-	// "No unread notifications". Public so a test can pin
-	// every combination without building a widget for each.
-	std::string notification_badge_name(std::size_t task_unread, std::size_t contact_new);
+	// 1 new contact message, 1 attendance notice". A part that is zero is
+	// left out; all zero is "No unread notifications". Public so a test can
+	// pin every combination without building a widget for each.
+	std::string notification_badge_name(std::size_t task_unread, std::size_t contact_new,
+	                                    std::size_t attendance = 0);
 } // namespace tasks

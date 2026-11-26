@@ -628,6 +628,36 @@ the thread, for the uploader or for anybody else. Removal happens on one screen 
 [Reviewing and removing task attachments](#reviewing-and-removing-task-attachments). That is
 also the only place the archived-task freeze is lifted.
 
+## Attendance
+
+Students sign in and out at the door by typing their attendance number on the terminal (see
+[The door terminal](#the-door-terminal)); the site records each entry against whoever held that
+number at the time it was typed, and works out visits from the raw entries every time it shows
+them. Nothing about a visit is stored, so a late entry or a correction simply changes the next
+view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-zone)).
+
+- **Numbers** are assigned on `/members`, beside each student account, by a coach or admin
+  holding the per-person **attendance editing** grant (an admin gives it, on `/members`, to a
+  coach or admin — admins do not hold it implicitly). Digits only, one to eight of them; a number
+  already taken is refused, naming who holds it. Only student accounts get one.
+- **Coaches and admins** see the **Attendance** member link: a table of every student with
+  entries in a date range (the current season, 1 August to 31 July, by default) with total
+  hours, days attended and days with unknown hours, sortable, each name linking to that
+  student's record; and **Team by day**, how many came each day and the average by weekday.
+- **A student** sees their own record from the same link, and nobody else's. Mentors and
+  parents see none.
+- **A day with an arrival and no departure by midnight is a forgotten sign-out**: it counts as a
+  day attended, adds no hours ("unknown hours"), and is never guessed at. The student's bell
+  then shows an **Attendance** notice, "You didn't sign out on Wednesday 25 November. Ask a coach
+  to add your departure time.", linking to that day on their record; it goes once they view the
+  day there, or once a coach's correction fixes it.
+- **Corrections**, for a holder of the grant, are on each student's record: "Add an entry" on a
+  day (or on another day), and "Set aside" on any entry, with a reason. Nothing the terminal
+  sent is ever edited or deleted, and every correction is in the record's log of who, when and
+  why. Deleting an account deletes all of that person's attendance with it.
+
+`docs/known-issues.md` (under Attendance) has the behaviours worth knowing in advance.
+
 ## Test
 
 ```bash
@@ -783,8 +813,8 @@ became sub-project 5 and is now built.
 and settings), Part B (comments, watching, notifications, mentions and attachments), and the
 archiving UI both parts had left as data-layer-only. See [Using the task
 board](#using-the-task-board) and [Comments, watching, notifications and
-attachments](#comments-watching-notifications-and-attachments). Badge-in attendance is still
-unspecced and deferred.
+attachments](#comments-watching-notifications-and-attachments). Its other half, attendance,
+became sub-project 13 and is complete: see [Attendance](#attendance).
 
 **5, outbound email, is complete in four parts.** Part A is the sending layer, the outbox and
 the contact digest; Part B optional verified account email; Part C self-service password reset;
@@ -813,3 +843,5 @@ pages with no meta description, and an empty `content/events.json`.
 - [`specs/2026-08-24-outbound-email-design.md`](docs/superpowers/specs/2026-08-24-outbound-email-design.md) — sub-project 5, and the Part A–D split
 - [`specs/2026-08-25-claim-link-qr-design.md`](docs/superpowers/specs/2026-08-25-claim-link-qr-design.md) — sub-project 6, and why the encoder is ours
 - [`specs/2026-08-26-task-attachment-review-design.md`](docs/superpowers/specs/2026-08-26-task-attachment-review-design.md) — sub-project 7, and why the uploader is not the subject
+- [`specs/2026-11-25-attendance-design.md`](
+  docs/superpowers/specs/2026-11-25-attendance-design.md) — sub-project 13, attendance

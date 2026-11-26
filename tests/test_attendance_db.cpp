@@ -469,9 +469,12 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	CHECK(again.schema_version() == 3);
 	CHECK(again.number_of(sam) == "1234");
 	CHECK(again.roster_after(0).changes.size() == 1);
-	// The uniqueness indexes are there, and creating them again was harmless.
+	// The indexes are there (six unique, and one for the bell's and the
+	// record's lookups), and creating them again was harmless.
 	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and name like "
-	                              "'idx_attendance_%'") == 5);
+	                              "'idx_attendance_%'") == 7);
+	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and "
+	                              "name = 'idx_attendance_notice_seen_day' and sql like 'CREATE UNIQUE%'") == 1);
 }
 
 TEST_CASE("a removal hook that writes a roster row and then throws leaves no roster row and no other rows behind")
@@ -865,4 +868,125 @@ TEST_CASE("add_correction refuses an adult with no attendance, and allows a form
 	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
 	CHECK(f.store.has_entries(f.sam));
 	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 1h, "left at five") > 0);
+}
+
+// ── The forgotten sign-out notice (attendance spec §6) ─────────────────────
+
+namespace
+{
+	const std::chrono::time_zone* chicago() { return std::chrono::locate_zone("America/Chicago"); }
+
+	// A local wall-clock time in Chicago, as an instant.
+	std::chrono::sys_seconds chicago_at(std::chrono::year_month_day day, std::chrono::hours h,
+	                                    std::chrono::minutes m = std::chrono::minutes{0})
+	{
+		return chicago()->to_sys(std::chrono::local_days{day} + h + m);
+	}
+
+	long long press(attendance::attendance_db& store, long long who, std::chrono::sys_seconds at)
+	{
+		static int serial = 0;
+		const auto n      = std::to_string(++serial);
+		return store
+		  .add_entry(attendance::new_entry{.user_id         = who,
+		                                   .occurred_at     = at,
+		                                   .received_at     = at + 1s,
+		                                   .terminal_id     = 1,
+		                                   .client_entry_id = "00000000-0000-4000-9000-" +
+		                                                      std::string(12 - n.size(), '0') + n,
+		                                   .source = attendance::entry_source::terminal})
+		  .id;
+	}
+
+	long long correct(attendance::attendance_db& store, long long who, std::chrono::sys_seconds at)
+	{
+		return store
+		  .add_entry(attendance::new_entry{.user_id     = who,
+		                                   .occurred_at = at,
+		                                   .received_at = at + 1h,
+		                                   .source      = attendance::entry_source::correction})
+		  .id;
+	}
+
+	using day_list = std::vector<std::chrono::year_month_day>;
+} // namespace
+
+TEST_CASE("a forgotten sign-out yesterday is one unseen forgotten day; an open visit today is none")
+{
+	using namespace std::chrono;
+	fixture f{"ntr-test-attendance-notice-yesterday"};
+	// Friday 21 November 2025, noon in Chicago (the fixture's clock).
+	const auto now = f.clock;
+
+	press(f.store, f.sam, chicago_at(2025y / November / 20, 15h));
+	// Today: in, and still in the building. Open, not forgotten.
+	press(f.store, f.sam, chicago_at(2025y / November / 21, 9h));
+	// The day before yesterday: in and out. Nothing to say.
+	press(f.store, f.sam, chicago_at(2025y / November / 19, 15h));
+	press(f.store, f.sam, chicago_at(2025y / November / 19, 17h));
+	// Another student's forgotten day is not Sam's.
+	press(f.store, f.ria, chicago_at(2025y / November / 18, 15h));
+
+	CHECK(f.store.unseen_forgotten_days(f.sam, now, chicago()) == day_list{2025y / November / 20});
+	CHECK(f.store.unseen_forgotten_days(f.ria, now, chicago()) == day_list{2025y / November / 18});
+	CHECK(f.store.unseen_forgotten_days(f.mentor, now, chicago()).empty());
+}
+
+TEST_CASE("unseen forgotten days are newest first, and only this season's")
+{
+	using namespace std::chrono;
+	fixture f{"ntr-test-attendance-notice-season"};
+	const auto now = f.clock;
+
+	press(f.store, f.sam, chicago_at(2025y / November / 3, 15h));
+	press(f.store, f.sam, chicago_at(2025y / November / 17, 15h));
+	// 1 August is the season's first day; 31 July is last season's last.
+	press(f.store, f.sam, chicago_at(2025y / August / 1, 15h));
+	press(f.store, f.sam, chicago_at(2025y / July / 31, 15h));
+
+	CHECK(f.store.unseen_forgotten_days(f.sam, now, chicago()) ==
+	      day_list{2025y / November / 17, 2025y / November / 3, 2025y / August / 1});
+}
+
+TEST_CASE("marking a day seen clears it, once, for that student and that day only")
+{
+	using namespace std::chrono;
+	fixture    f{"ntr-test-attendance-notice-seen"};
+	const auto now = f.clock;
+
+	press(f.store, f.sam, chicago_at(2025y / November / 20, 15h));
+	press(f.store, f.sam, chicago_at(2025y / November / 17, 15h));
+	press(f.store, f.ria, chicago_at(2025y / November / 20, 15h));
+
+	CHECK(f.store.mark_notice_seen(f.sam, 2025y / November / 20));
+	// A second mark writes nothing.
+	CHECK_FALSE(f.store.mark_notice_seen(f.sam, 2025y / November / 20));
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_notice_seen") == 1);
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_notice_seen where user_id = " +
+	                                  std::to_string(f.sam) + " and day = '2025-11-20'") == 1);
+
+	CHECK(f.store.unseen_forgotten_days(f.sam, now, chicago()) == day_list{2025y / November / 17});
+	CHECK(f.store.unseen_forgotten_days(f.ria, now, chicago()) == day_list{2025y / November / 20});
+}
+
+TEST_CASE("a correction supplying the departure clears it, and so does setting the arrival aside")
+{
+	using namespace std::chrono;
+	fixture    f{"ntr-test-attendance-notice-corrected"};
+	const auto now = f.clock;
+
+	press(f.store, f.sam, chicago_at(2025y / November / 20, 15h));
+	const auto other = press(f.store, f.sam, chicago_at(2025y / November / 17, 15h));
+	REQUIRE(f.store.unseen_forgotten_days(f.sam, now, chicago()) ==
+	        day_list{2025y / November / 20, 2025y / November / 17});
+
+	REQUIRE(correct(f.store, f.sam, chicago_at(2025y / November / 20, 18h, 30min)) > 0);
+	CHECK(f.store.unseen_forgotten_days(f.sam, now, chicago()) == day_list{2025y / November / 17});
+
+	// Setting the arrival aside leaves no visit at all on the day.
+	execute(f.file.path(),
+	        "insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
+	        "values (0, ?, 1, '2025-11-21T10:00:00.000', 'Pressed for a friend')",
+	        other);
+	CHECK(f.store.unseen_forgotten_days(f.sam, now, chicago()).empty());
 }
