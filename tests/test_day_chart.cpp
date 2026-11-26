@@ -141,3 +141,29 @@ TEST_CASE("the chart draws a link for each bar, named and tooltipped in words, i
 	// Its own scrolling box.
 	CHECK(html.find("chart-scroll") != std::string::npos);
 }
+
+TEST_CASE("each bar's height is its count against the axis, and each month's name spans its bars", "[day_chart]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	Wt::WContainerWidget       root;
+	// Axis 12: 1, 10 and 5 of 12. October has one bar, November two.
+	const auto chart = attendance::build_day_chart(
+	  {{2026y / October / 30, 1}, {2026y / November / 2, 10}, {2026y / November / 3, 5}}, {});
+	REQUIRE(chart.axis_max == 12);
+	attendance::add_day_chart(&root, chart, [](const chart_bar& bar) { return "#" + bar.anchor; });
+	const auto html = render(root);
+
+	CHECK(html.find("height: 8.333%") != std::string::npos);
+	CHECK(html.find("height: 83.333%") != std::string::npos);
+	CHECK(html.find("height: 41.667%") != std::string::npos);
+	// In date order: October's bar, then November's two.
+	CHECK(html.find("height: 8.333%") < html.find("height: 83.333%"));
+	CHECK(html.find("height: 83.333%") < html.find("height: 41.667%"));
+
+	CHECK(html.find("grid-column: 1 / span 1") != std::string::npos);
+	CHECK(html.find("grid-column: 2 / span 2") != std::string::npos);
+	CHECK(html.find("grid-column: 1 / span 1") < html.find(">October<"));
+	CHECK(html.find(">October<") < html.find("grid-column: 2 / span 2"));
+	CHECK(html.find("grid-column: 2 / span 2") < html.find(">November<"));
+}
