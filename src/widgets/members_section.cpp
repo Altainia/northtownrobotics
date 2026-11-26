@@ -131,7 +131,8 @@ members_section::members_section(const section_entry&                    section
                                  std::function<void()>                   on_signed_out,
                                  tasks::task_db&                         tasks_store,
                                  mail::service&                          mail_service,
-                                 std::string                             site_url):
+                                 std::string                             site_url,
+                                 attendance::attendance_db*              attendance):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -144,7 +145,8 @@ members_section::members_section(const section_entry&                    section
   m_on_signed_out{std::move(on_signed_out)},
   m_tasks_store{tasks_store},
   m_mail{mail_service},
-  m_site_url{std::move(site_url)}
+  m_site_url{std::move(site_url)},
+  m_attendance{attendance}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -592,7 +594,7 @@ void members_section::build_account_panel()
 
 	if(auth::can(m_session.capabilities, auth::capability::manage_users))
 	{
-		panel->addWidget(make_user_admin_widget(m_users, m_session, m_site_url));
+		panel->addWidget(make_user_admin_widget(m_users, m_session, m_site_url, m_attendance));
 	}
 }
 
@@ -989,7 +991,8 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::function<void()>                   on_signed_out,
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
-                                                  std::string                             site_url)
+                                                  std::string                             site_url,
+                                                  attendance::attendance_db*              attendance)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1003,5 +1006,6 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         std::move(on_signed_out),
 	                                         tasks_store,
 	                                         mail_service,
-	                                         std::move(site_url));
+	                                         std::move(site_url),
+	                                         attendance);
 }

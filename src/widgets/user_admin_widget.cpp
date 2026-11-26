@@ -1,20 +1,23 @@
 #include "user_admin_widget.hpp"
 
+#include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 
 #include <format>
 #include <string>
 
+#include "attendance/attendance_db.hpp"
 #include "form_field.hpp"
 #include "paths.hpp"
 #include "qr/qr.hpp"
+#include "text.hpp"
 
 #include "widgets/ui_text.hpp"
 
 user_admin_widget::user_admin_widget(auth::user_db& users, auth::session_data& session,
-                                     const std::string& site_url):
-  m_users{users}, m_session{session}, m_site_url{site_url}
+                                     const std::string& site_url, attendance::attendance_db* attendance):
+  m_users{users}, m_session{session}, m_attendance{attendance}, m_site_url{site_url}
 {
 	setStyleClass("user-admin");
 
@@ -436,6 +439,8 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 			});
 		}
 
+		build_number_field(row, user);
+
 		// The password-reset path, and the only one there is: nobody can
 		// change a password from inside the site, so a member who forgets
 		// theirs is re-issued a claim link. README and known-issues have both
@@ -562,8 +567,87 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 	}
 }
 
-std::unique_ptr<Wt::WWidget> make_user_admin_widget(auth::user_db& users, auth::session_data& session,
-                                                    const std::string& site_url)
+void user_admin_widget::build_number_field(Wt::WContainerWidget* row, const auth::user_entry& user)
 {
-	return std::make_unique<user_admin_widget>(users, session, site_url);
+	// The attendance number the door terminal knows this student by
+	// (attendance spec §1-2). Only on student rows — only a student can hold
+	// one — and only for a viewer holding edit_attendance. A per-person
+	// grant, so the session's capability set is what says so here; the
+	// handler re-reads it before writing.
+	if(m_attendance == nullptr || user.user_role != auth::role::student ||
+	   !auth::can(m_session.capabilities, auth::capability::edit_attendance))
+	{
+		return;
+	}
+
+	const auto id      = std::to_string(user.id);
+	const auto current = m_attendance->number_of(user.id);
+
+	auto* const label = row->addNew<Wt::WLabel>("Attendance number");
+	label->setStyleClass("attendance-number-label");
+	auto* const field = row->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(current.value_or("")));
+	field->setId("attendance-number-" + id);
+	field->setStyleClass("attendance-number");
+	label->setBuddy(field);
+	// The visible label is the same on every row; the accessible name says
+	// whose number it is, like every other control in this list.
+	field->setAttributeValue("aria-label", Wt::WString::fromUTF8("Attendance number for " + user.username));
+	field->setAttributeValue("inputmode", "numeric");
+	field->setAttributeValue("autocomplete", "off");
+	// No maxlength: a pasted nine-digit number cut to eight would be saved as
+	// somebody's real number. assign_number refuses it with a sentence instead.
+
+	auto* const save = row->addNew<Wt::WPushButton>("Save number");
+	save->setId("attendance-number-save-" + id);
+	save->setStyleClass("button button-secondary attendance-number-save");
+	save->setAttributeValue("aria-label", Wt::WString::fromUTF8("Save attendance number for " + user.username));
+	// See the attendance-editor button: without JavaScript the browser
+	// refuses this post over the create form's empty required Username.
+	save->setAttributeValue("formnovalidate", "formnovalidate");
+
+	const auto target = user.id;
+	const auto name   = user.username;
+	save->clicked().connect([this, target, name, field] {
+		// Read before anything else and before build() destroys the field.
+		const auto typed = text::trim_copy(field->valueText().toUTF8());
+
+		// The grant re-read from the viewer's row, not the session's copy: a
+		// panel left open after an admin removed it must be refused, not
+		// obeyed (attendance spec, Review Focus 4).
+		if(!m_users.is_attendance_editor(m_session.user_id))
+		{
+			report("You cannot change attendance numbers.");
+			build();
+			return;
+		}
+
+		if(typed.empty())
+		{
+			// An emptied field is how a number is taken away.
+			if(m_attendance->number_of(target).has_value())
+			{
+				m_attendance->remove_number(target);
+				report("Removed the attendance number from '" + name + "'.");
+			}
+			else
+			{
+				report("'" + name + "' has no attendance number.");
+			}
+		}
+		else if(const auto refused = m_attendance->assign_number(target, typed); refused.has_value())
+		{
+			report(*refused);
+		}
+		else
+		{
+			report("'" + name + "' now has attendance number " + typed + ".");
+		}
+		build();
+	});
+}
+
+std::unique_ptr<Wt::WWidget> make_user_admin_widget(auth::user_db& users, auth::session_data& session,
+                                                    const std::string& site_url, attendance::attendance_db* attendance)
+{
+	return std::make_unique<user_admin_widget>(users, session, site_url, attendance);
 }

@@ -118,6 +118,41 @@ namespace
 		int               m_in_flight{std::uncaught_exceptions()};
 	};
 
+	// Runs a hook list, and when a hook throws, flushes what it left queued
+	// before letting the exception go on to the transaction guard.
+	//
+	// discard_on_unwind is not enough on its own for a hook's rows. A hook
+	// that add()s an object and then throws leaves a NEW object in the
+	// session's dirty set: it was never flushed, so it belongs to no
+	// transaction, the rollback does not reach it, and discardUnflushed()
+	// (which re-reads loaded objects) does not either. The next query's
+	// autoflush then inserted it — a row from a hook whose whole change was
+	// rolled back. Flushing here puts it inside the transaction that is about
+	// to roll back, and Wt::Dbo prunes a rolled-back new object.
+	//
+	// The flush is best-effort: if it fails too (the hook threw over a row
+	// the database refuses), the original exception is the one worth
+	// reporting, and the transaction still rolls back.
+	template<class Run>
+	void run_hooks(Wt::Dbo::Session& session, Run&& run)
+	{
+		try
+		{
+			run();
+		}
+		catch(...)
+		{
+			try
+			{
+				session.flush();
+			}
+			catch(...)
+			{
+			}
+			throw;
+		}
+	}
+
 	// list_users_with_capability and actor_holds_capability_locked answer
 	// from the ROLE alone. For edit_attendance, which no role holds, that
 	// answer is always "nobody" — silently wrong rather than refused. So they
@@ -1461,10 +1496,12 @@ namespace auth
 			// inserted it — "role_changed" on disk for a change that never
 			// happened. A flushed one is pruned by the rollback.
 			m_dbo.flush();
-			for(const auto& hook: m_role_change_hooks)
-			{
-				hook(user_id, *old_role, new_role, m_dbo);
-			}
+			run_hooks(m_dbo, [&] {
+				for(const auto& hook: m_role_change_hooks)
+				{
+					hook(user_id, *old_role, new_role, m_dbo);
+				}
+			});
 		}
 
 		guard->commit();
@@ -1594,10 +1631,13 @@ namespace auth
 		// connection already holds the write lock this transaction opened
 		// with, and that is the whole reason the hook is handed a session
 		// instead of just an id — see add_removal_hook's comment.
-		for(const auto& hook: m_removal_hooks)
-		{
-			hook(user_id, m_dbo);
-		}
+		// run_hooks, so a hook that adds a row and then throws leaves no row.
+		run_hooks(m_dbo, [&] {
+			for(const auto& hook: m_removal_hooks)
+			{
+				hook(user_id, m_dbo);
+			}
+		});
 
 		user.remove();
 

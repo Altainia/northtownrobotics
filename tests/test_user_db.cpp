@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include "auth/auth_event.hpp"
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
@@ -2444,6 +2445,66 @@ TEST_CASE("a removal hook that throws leaves the account in place, even after th
 	auth::session_data session;
 	CHECK(other.find_user_by_id(coach).has_value());
 	CHECK(other.verify_session_token(token, session));
+}
+
+namespace
+{
+	// What a hook that writes and then fails looks like: an object add()ed on
+	// the session it is handed, never flushed, then an exception.
+	void add_event_then_throw(Wt::Dbo::Session& session)
+	{
+		auto e         = std::make_unique<auth_event_record>();
+		e->event_type  = "written-by-a-failing-hook";
+		e->occurred_at = Wt::WDateTime::currentDateTime();
+		session.add(std::move(e));
+		throw std::runtime_error{"hook failed after writing"};
+	}
+
+	long long rows_written_by_failing_hook(const std::string& path)
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{raw};
+		return raw.query<long long>("select count(*) from auth_event where event_type = 'written-by-a-failing-hook'")
+		  .resultValue();
+	}
+} // namespace
+
+TEST_CASE("a removal hook that adds a row and then throws leaves no row behind, even after a later write")
+{
+	// Wt::Dbo keeps an unflushed new object queued through a rollback, and
+	// the next write on the session would have inserted it.
+	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-removal-hook-adds")};
+	auth::user_db db{file.path().string()};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	db.add_removal_hook([](long long, Wt::Dbo::Session& session) { add_event_then_throw(session); });
+
+	CHECK_THROWS(db.remove_user(coach, admin));
+	// An unrelated write on the same user_db: its flush is where a queued
+	// object would have gone to disk.
+	REQUIRE(db.create_user("later", "Later", auth::role::student, admin).has_value());
+
+	CHECK(rows_written_by_failing_hook(file.path().string()) == 0);
+	auth::user_db other{file.path().string()};
+	CHECK(other.find_user_by_id(coach).has_value());
+}
+
+TEST_CASE("a role-change hook that adds a row and then throws leaves no row behind, even after a later write")
+{
+	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-role-hook-adds")};
+	auth::user_db db{file.path().string()};
+	const auto    admin   = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    student = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	db.add_role_change_hook(
+	  [](long long, auth::role, auth::role, Wt::Dbo::Session& session) { add_event_then_throw(session); });
+
+	CHECK_THROWS(db.change_role(student, auth::role::mentor, admin));
+	REQUIRE(db.create_user("later", "Later", auth::role::student, admin).has_value());
+
+	CHECK(rows_written_by_failing_hook(file.path().string()) == 0);
+	auth::user_db other{file.path().string()};
+	CHECK(other.find_user_by_id(student)->user_role == auth::role::student);
 }
 
 TEST_CASE("a stored grant on a role that may not hold one is ignored")

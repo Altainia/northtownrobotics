@@ -152,10 +152,16 @@ holds the team's entire task board — every task, its full edit history, the se
 change log, every comment and its edit history, every watch row, notification preference and
 digest time, every read mark, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
-state, and the mail outbox.
+state, the mail outbox, and attendance: every student's attendance number and who held each
+number when (the history every terminal entry is credited through), and the roster change log
+the door terminal syncs from.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Four domains carry real migrations, and the `tasks` one is at version 4.** A fresh database
+**Four domains carry real migrations, and the `tasks` one is at version 4.** A fifth will be
+`attendance` (sub-project 13, `src/attendance/`): it opens through `db::open_domain` at the
+baseline, version 1, with no migrations yet — every one of its tables comes from
+`createTables()` — so its next schema change is its first migration and takes the same guards
+(`sqlite_master` for a table, `pragma_table_info` for a column). A fresh database
 gets every table from `createTables()`; an existing one is upgraded in place by
 `db::migrator::run`, which is the only path that matters for a database you must not delete.
 `tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)

@@ -1,0 +1,146 @@
+#pragma once
+
+#include <Wt/Dbo/Session.h>
+
+#include <chrono>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "auth/role.hpp"
+#include "db/immediate_sqlite3.hpp"
+
+namespace auth
+{
+	class user_db;
+}
+
+// The attendance domain (attendance spec §2): student numbers, who held each
+// number when, and the roster change log the door terminal syncs from. Later
+// work adds entries, visits and corrections on top of the same tables.
+namespace attendance
+{
+	// Digits only, 1 to 8 of them (global constraint). Kept as typed: "0012"
+	// and "12" are different numbers, because they are different key presses.
+	inline constexpr std::size_t max_number_digits = 8;
+	bool valid_number(std::string_view number);
+
+	// What assign_number needs to know about an account, from auth. Injected
+	// rather than read from user_db directly so the lookup is one function a
+	// test can replace, and so this class holds no reference to a user_db.
+	struct person
+	{
+		// The name the terminal greets with: the display name, or the
+		// username when there is none.
+		std::string name;
+		bool        student{false};
+	};
+	using person_lookup = std::function<std::optional<person>(long long user_id)>;
+
+	// The production lookup. The name goes through auth::display_name_for,
+	// and a blank display name falls back to the username (spec §2, "Names
+	// sent to the terminal").
+	person_lookup people_from(auth::user_db& users);
+
+	enum class roster_kind
+	{
+		upsert,
+		remove,
+	};
+	std::string_view to_string(roster_kind kind);
+
+	struct roster_change
+	{
+		long long   seq{0};
+		roster_kind kind{roster_kind::upsert};
+		std::string number;
+		// Empty for a remove.
+		std::string name;
+	};
+
+	// One reply's worth of the terminal's list. `full` means "replace your
+	// list with these", and every change is then an upsert. `through` is the
+	// latest seq the site has written, which the terminal names next time.
+	struct roster_page
+	{
+		bool                       full{false};
+		long long                  through{0};
+		std::vector<roster_change> changes;
+	};
+
+	class attendance_db
+	{
+	public:
+		using clock_fn = std::function<std::chrono::sys_seconds()>;
+
+		// Opens the `attendance` domain in the same file as every other
+		// domain (northtown.db in production). assign_number refuses every
+		// account until a person lookup is given, here or by set_people.
+		explicit attendance_db(const std::string& db_path, person_lookup people = {});
+
+		void set_people(person_lookup people);
+		// For tests: what "now" is for assign_number and remove_number. The
+		// static hooks below always use the system clock.
+		void set_clock(clock_fn clock);
+
+		// An error sentence, or nullopt when the account now holds `number`.
+		// Refuses an account that is not a student, a number that is not 1–8
+		// digits, and a number another account holds (naming them). Assigning
+		// the number an account already holds changes nothing and writes
+		// nothing. A change from one number to another closes the old history
+		// row and writes a roster remove for the old number before the upsert
+		// for the new one: the terminal must stop welcoming the old number.
+		std::optional<std::string> assign_number(long long user_id, const std::string& number);
+
+		// Closes the history and writes a roster remove. Does nothing for an
+		// account with no number.
+		void remove_number(long long user_id);
+
+		// Who held `number` at `at`, from the history: [from, until).
+		std::optional<long long> holder_at(const std::string& number, std::chrono::sys_seconds at);
+
+		std::optional<std::string> number_of(long long user_id);
+
+		// Every change after `seq`, oldest first. A seq of 0 or less, or one
+		// beyond the latest, gives `full`: the current list as upserts, each
+		// with the seq of the upsert it comes from.
+		roster_page roster_after(long long seq);
+
+		int schema_version();
+
+		// ── Hooks, run on auth::user_db's session inside its transaction ─────
+		// Raw SQL, because that session has never mapped these tables; and on
+		// that session, because it already holds the write lock (see
+		// user_db::add_removal_hook).
+
+		// The removal hook. Deletes the account's number, history, entries,
+		// voids of those entries, correction-log rows about the account,
+		// notice marks and the roster rows that carry its name, then writes a
+		// roster remove when it held a number. Rows the account touched as an
+		// actor on someone else's record stay; they name it by id only.
+		static void purge_user(long long user_id, Wt::Dbo::Session& session);
+
+		// The role-change hook: leaving the student role removes the number.
+		// Entries stay (spec §2), so past seasons still count.
+		static void on_role_change(long long user_id, auth::role from, auth::role to, Wt::Dbo::Session& session);
+
+		// For whatever renames an account, when something does: nothing can
+		// today (spec §2). Writes a roster upsert under the new name when the
+		// account holds a number, so the terminal does not greet a stale one.
+		// `name` is the terminal name (see person::name).
+		static void on_rename(long long user_id, const std::string& name, Wt::Dbo::Session& session);
+
+		// Adds purge_user and on_role_change to a user_db's hook lists.
+		static void install_hooks(auth::user_db& users);
+
+	private:
+		std::chrono::sys_seconds now() const;
+
+		Wt::Dbo::Session       m_dbo;
+		db::immediate_sqlite3* m_conn{nullptr};
+		person_lookup          m_people;
+		clock_fn               m_clock;
+	};
+} // namespace attendance

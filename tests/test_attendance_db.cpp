@@ -1,0 +1,500 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/WtSqlTraits.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+#include <Wt/WDateTime.h>
+
+#include <unistd.h>
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "attendance/attendance_db.hpp"
+#include "auth/user_db.hpp"
+#include "db/migrator.hpp"
+
+namespace
+{
+	using namespace std::chrono_literals;
+
+	std::filesystem::path unique_temp_db_path(const std::string& stem)
+	{
+		return std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3");
+	}
+
+	class temp_db_file
+	{
+	public:
+		explicit temp_db_file(const std::string& stem): m_path{unique_temp_db_path(stem)}
+		{
+			std::filesystem::remove(m_path);
+		}
+		~temp_db_file() { std::filesystem::remove(m_path); }
+
+		temp_db_file(const temp_db_file&)            = delete;
+		temp_db_file& operator=(const temp_db_file&) = delete;
+
+		std::string path() const { return m_path.string(); }
+
+	private:
+		std::filesystem::path m_path;
+	};
+
+	// A second connection that shares no cache with either store: what is on
+	// disk, and nothing else.
+	long long count_rows(const std::string& path, const std::string& sql)
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{raw};
+		return raw.query<long long>(sql).resultValue();
+	}
+
+	void execute(const std::string& path, const std::string& sql, long long user_id)
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{raw};
+		raw.execute(sql).bind(user_id);
+		t.commit();
+	}
+
+	// An entry, a void of it, a correction-log row and a notice mark for
+	// `user_id`, written the way later tasks will: so a purge has something of
+	// every kind to remove.
+	void add_attendance_rows(const std::string& path, long long user_id)
+	{
+		execute(path,
+		        "insert into attendance_entry (version, user_id, occurred_at, received_at, terminal_id, "
+		        "client_entry_id, source) values (0, ?, '2026-11-21T22:14:03.000', '2026-11-21T22:14:04.000', 1, "
+		        "'uuid-' || abs(random()), 'terminal')",
+		        user_id);
+		execute(path,
+		        "insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
+		        "select 0, max(id), ?, '2026-11-22T10:00:00.000', 'double tap' from attendance_entry",
+		        user_id);
+		execute(path,
+		        "insert into attendance_correction_log (version, user_id, actor_id, at, action, entry_id, day, "
+		        "reason) values (0, ?, 1, '2026-11-22T10:00:00.000', 'voided', 1, '2026-11-21', 'double tap')",
+		        user_id);
+		execute(path,
+		        "insert into attendance_notice_seen (version, user_id, day, seen_at) "
+		        "values (0, ?, '2026-11-21', '2026-11-22T10:00:00.000')",
+		        user_id);
+	}
+
+	// A user_db and an attendance_db on one file, hooks installed the way
+	// northtown_app installs them, and a clock the test moves.
+	struct fixture
+	{
+		explicit fixture(const std::string& stem): file{stem}
+		{
+			attendance::attendance_db::install_hooks(users);
+			store.set_clock([this] { return clock; });
+			admin   = users.create_user("root", "Root", auth::role::admin, 0)->user_id;
+			sam     = users.create_user("sam", "Sam Student", auth::role::student, 0)->user_id;
+			ria     = users.create_user("ria", "", auth::role::student, 0)->user_id;
+			mentor  = users.create_user("mona", "Mona Mentor", auth::role::mentor, 0)->user_id;
+		}
+
+		temp_db_file              file;
+		auth::user_db             users{file.path()};
+		attendance::attendance_db store{file.path(), attendance::people_from(users)};
+		std::chrono::sys_seconds  clock{std::chrono::sys_days{std::chrono::year{2025} / 11 / 21} + 18h};
+		long long                 admin{0};
+		long long                 sam{0};
+		long long                 ria{0};
+		long long                 mentor{0};
+	};
+} // namespace
+
+TEST_CASE("an attendance number is 1 to 8 digits")
+{
+	CHECK(attendance::valid_number("1"));
+	CHECK(attendance::valid_number("0012"));
+	CHECK(attendance::valid_number("12345678"));
+	CHECK_FALSE(attendance::valid_number(""));
+	CHECK_FALSE(attendance::valid_number("123456789"));
+	CHECK_FALSE(attendance::valid_number("12a4"));
+	CHECK_FALSE(attendance::valid_number(" 1234"));
+	CHECK_FALSE(attendance::valid_number("-1"));
+}
+
+TEST_CASE("assign_number refuses a non-student, a 9-digit number, a non-digit and a taken number (naming the holder)")
+{
+	fixture f{"ntr-test-attendance-refusals"};
+
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+
+	const auto mentor = f.store.assign_number(f.mentor, "4321");
+	REQUIRE(mentor.has_value());
+	CHECK(*mentor == "Only a student can have an attendance number.");
+	CHECK_FALSE(f.store.number_of(f.mentor).has_value());
+
+	// An account that does not exist is not a student either.
+	CHECK(f.store.assign_number(999'999, "4321").has_value());
+
+	const auto nine = f.store.assign_number(f.ria, "123456789");
+	REQUIRE(nine.has_value());
+	CHECK(*nine == "An attendance number is 1 to 8 digits, with nothing else in it.");
+	CHECK(f.store.assign_number(f.ria, "12a4") == nine);
+
+	const auto taken = f.store.assign_number(f.ria, "1234");
+	REQUIRE(taken.has_value());
+	CHECK(*taken == "That number already belongs to Sam Student.");
+
+	// None of the refusals wrote anything.
+	CHECK_FALSE(f.store.number_of(f.ria).has_value());
+	CHECK(f.store.number_of(f.sam) == "1234");
+	CHECK(f.store.roster_after(0).changes.size() == 1);
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number_history") == 1);
+}
+
+TEST_CASE("assign_number refuses everyone when no person lookup was given")
+{
+	temp_db_file              file{"ntr-test-attendance-no-lookup"};
+	attendance::attendance_db store{file.path()};
+	CHECK(store.assign_number(1, "1234") == "Only a student can have an attendance number.");
+}
+
+TEST_CASE("a blank display name gives the terminal the username")
+{
+	fixture f{"ntr-test-attendance-username"};
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "77").has_value());
+	const auto page = f.store.roster_after(0);
+	REQUIRE(page.changes.size() == 1);
+	CHECK(page.changes[0].name == "ria");
+}
+
+TEST_CASE("reassignment closes the old history row")
+{
+	fixture f{"ntr-test-attendance-reassign-history"};
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	f.clock += 24h;
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "5678").has_value());
+
+	CHECK(f.store.number_of(f.sam) == "5678");
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number") == 1);
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number_history") == 2);
+	// Exactly one row is open, and it is the new number's.
+	CHECK(count_rows(f.file.path(),
+	                 "select count(*) from attendance_number_history where held_until is null and number = '5678'") ==
+	      1);
+	CHECK(count_rows(f.file.path(),
+	                 "select count(*) from attendance_number_history where held_until is not null and number = '1234'") ==
+	      1);
+
+	// The old number is free again.
+	CHECK_FALSE(f.store.assign_number(f.ria, "1234").has_value());
+}
+
+TEST_CASE("holder_at returns who held a number at a time, across a reassignment")
+{
+	// Review Focus 1: a weekend of entries queued on the terminal arrives
+	// after the number has moved to someone else. Each must credit the
+	// student who held the number when it was typed.
+	fixture    f{"ntr-test-attendance-holder-at"};
+	const auto friday = f.clock;
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+
+	// Monday: Sam's number is taken away and given to Ria.
+	f.clock = friday + 72h;
+	f.store.remove_number(f.sam);
+	f.clock = friday + 73h;
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "1234").has_value());
+
+	CHECK_FALSE(f.store.holder_at("1234", friday - 1s).has_value());
+	CHECK(f.store.holder_at("1234", friday) == f.sam);
+	CHECK(f.store.holder_at("1234", friday + 26h) == f.sam); // Saturday
+	CHECK(f.store.holder_at("1234", friday + 72h - 1s) == f.sam);
+	// The hour between: nobody held it, so an entry then is unknown_number.
+	CHECK_FALSE(f.store.holder_at("1234", friday + 72h).has_value());
+	CHECK(f.store.holder_at("1234", friday + 73h) == f.ria);
+	CHECK(f.store.holder_at("1234", friday + 1000h) == f.ria);
+	CHECK_FALSE(f.store.holder_at("9999", friday + 26h).has_value());
+}
+
+TEST_CASE("every assignment, change and removal writes its roster changes, with strictly increasing seq")
+{
+	// A change is two: the terminal must stop welcoming the old number (a
+	// remove) as well as learn the new one (an upsert). The other two are one
+	// each, and a no-op assignment is none.
+	fixture f{"ntr-test-attendance-roster-writes"};
+	using attendance::roster_kind;
+
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	auto page = f.store.roster_after(0);
+	REQUIRE(page.changes.size() == 1);
+	const auto first = page.through;
+
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	CHECK(f.store.roster_after(first).changes.empty());
+
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "5678").has_value());
+	page = f.store.roster_after(first);
+	REQUIRE(page.changes.size() == 2);
+	CHECK(page.changes[0].kind == roster_kind::remove);
+	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].name.empty());
+	CHECK(page.changes[1].kind == roster_kind::upsert);
+	CHECK(page.changes[1].number == "5678");
+	CHECK(page.changes[1].name == "Sam Student");
+	const auto second = page.through;
+
+	f.store.remove_number(f.sam);
+	page = f.store.roster_after(second);
+	REQUIRE(page.changes.size() == 1);
+	CHECK(page.changes[0].kind == roster_kind::remove);
+	CHECK(page.changes[0].number == "5678");
+
+	// Removing a number nobody holds writes nothing.
+	f.store.remove_number(f.sam);
+	CHECK(f.store.roster_after(page.through).changes.empty());
+
+	// Seq, across all four writes.
+	const auto all = count_rows(f.file.path(), "select count(*) from attendance_roster_change");
+	CHECK(all == 4);
+	long long previous = 0;
+	for(const auto& change: f.store.roster_after(first).changes)
+	{
+		CHECK(change.seq > previous);
+		CHECK(change.seq > first);
+		previous = change.seq;
+	}
+	CHECK(previous == f.store.roster_after(first).through);
+}
+
+TEST_CASE("roster_after(0) and roster_after(latest+5) are full; roster_after(n) returns only the later changes, including removes")
+{
+	fixture f{"ntr-test-attendance-roster-after"};
+	using attendance::roster_kind;
+
+	const auto empty = f.store.roster_after(0);
+	CHECK(empty.full);
+	CHECK(empty.through == 0);
+	CHECK(empty.changes.empty());
+
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	const auto n = f.store.roster_after(0).through;
+	f.store.remove_number(f.ria);
+
+	const auto full = f.store.roster_after(0);
+	CHECK(full.full);
+	CHECK(full.through > n);
+	// The current list only: Ria's number is gone, and a full list has no
+	// removes in it.
+	REQUIRE(full.changes.size() == 1);
+	CHECK(full.changes[0].kind == roster_kind::upsert);
+	CHECK(full.changes[0].number == "1234");
+	CHECK(full.changes[0].name == "Sam Student");
+	CHECK(full.changes[0].seq > 0);
+
+	// A terminal whose database was reset, or which names a seq from some
+	// other site, recovers with the full list.
+	const auto beyond = f.store.roster_after(full.through + 5);
+	CHECK(beyond.full);
+	CHECK(beyond.through == full.through);
+	CHECK(beyond.changes.size() == 1);
+
+	const auto later = f.store.roster_after(n);
+	CHECK_FALSE(later.full);
+	CHECK(later.through == full.through);
+	REQUIRE(later.changes.size() == 1);
+	CHECK(later.changes[0].kind == roster_kind::remove);
+	CHECK(later.changes[0].number == "88");
+
+	// Up to date: nothing, and not full.
+	const auto current = f.store.roster_after(full.through);
+	CHECK_FALSE(current.full);
+	CHECK(current.changes.empty());
+	CHECK(current.through == full.through);
+}
+
+TEST_CASE("removing the account purges every attendance row and writes a roster remove")
+{
+	fixture f{"ntr-test-attendance-purge"};
+	using attendance::roster_kind;
+	const auto path = f.file.path();
+
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	add_attendance_rows(path, f.sam);
+	add_attendance_rows(path, f.ria);
+	const auto before = f.store.roster_after(0).through;
+
+	REQUIRE(f.users.remove_user(f.sam, f.admin) == auth::admin_error::none);
+
+	for(const auto* table: {"attendance_number", "attendance_number_history", "attendance_entry",
+	                        "attendance_correction_log", "attendance_notice_seen"})
+	{
+		INFO(table);
+		CHECK(count_rows(path, std::string{"select count(*) from "} + table + " where user_id = " +
+		                         std::to_string(f.sam)) == 0);
+		// Ria's are untouched.
+		CHECK(count_rows(path, std::string{"select count(*) from "} + table + " where user_id = " +
+		                         std::to_string(f.ria)) == 1);
+	}
+	// Sam's entry's void went with it; Ria's stays.
+	CHECK(count_rows(path, "select count(*) from attendance_void") == 1);
+	// No roster row carries Sam's name any more.
+	CHECK(count_rows(path, "select count(*) from attendance_roster_change where name = 'Sam Student'") == 0);
+
+	// The terminal drops the number.
+	const auto page = f.store.roster_after(before);
+	REQUIRE(page.changes.size() == 1);
+	CHECK(page.changes[0].kind == roster_kind::remove);
+	CHECK(page.changes[0].number == "1234");
+	const auto full = f.store.roster_after(0);
+	REQUIRE(full.changes.size() == 1);
+	CHECK(full.changes[0].number == "88");
+	CHECK_FALSE(f.store.holder_at("1234", f.clock).has_value());
+}
+
+TEST_CASE("removing an account with no number writes no roster change")
+{
+	fixture f{"ntr-test-attendance-purge-unnumbered"};
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	const auto before = f.store.roster_after(0).through;
+	REQUIRE(f.users.remove_user(f.sam, f.admin) == auth::admin_error::none);
+	CHECK(f.store.roster_after(before).changes.empty());
+	CHECK(f.store.roster_after(before).through == before);
+}
+
+TEST_CASE("a role change away from student removes the number but keeps entries")
+{
+	fixture f{"ntr-test-attendance-role-change"};
+	using attendance::roster_kind;
+	const auto path = f.file.path();
+
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	add_attendance_rows(path, f.sam);
+	const auto before = f.store.roster_after(0).through;
+
+	REQUIRE(f.users.change_role(f.sam, auth::role::mentor, f.admin) == auth::admin_error::none);
+
+	CHECK_FALSE(f.store.number_of(f.sam).has_value());
+	const auto page = f.store.roster_after(before);
+	REQUIRE(page.changes.size() == 1);
+	CHECK(page.changes[0].kind == roster_kind::remove);
+	CHECK(page.changes[0].number == "1234");
+	// The history is closed, not deleted: entries from before still credit Sam.
+	CHECK(f.store.holder_at("1234", f.clock) == f.sam);
+	CHECK(count_rows(path, "select count(*) from attendance_number_history where held_until is null") == 0);
+	// The entries, voids, log and marks stay.
+	const auto sam = std::to_string(f.sam);
+	CHECK(count_rows(path, "select count(*) from attendance_entry where user_id = " + sam) == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_void") == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_correction_log where user_id = " + sam) == 1);
+
+	// A mentor may not take a number back.
+	CHECK(f.store.assign_number(f.sam, "1234").has_value());
+
+	// A change between two other roles touches nothing.
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+	const auto now = f.store.roster_after(0).through;
+	REQUIRE(f.users.change_role(f.mentor, auth::role::parent, f.admin) == auth::admin_error::none);
+	CHECK(f.store.roster_after(now).changes.empty());
+}
+
+TEST_CASE("a rename of a numbered student writes a roster upsert under the new name")
+{
+	// Nothing can rename an account today (spec §2). This is the half a
+	// future rename function calls, inside its own transaction.
+	fixture f{"ntr-test-attendance-rename"};
+	using attendance::roster_kind;
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	const auto before = f.store.roster_after(0).through;
+
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(f.file.path()));
+		Wt::Dbo::Transaction t{raw};
+		attendance::attendance_db::on_rename(f.sam, "Samantha", raw);
+		attendance::attendance_db::on_rename(f.ria, "Ria", raw); // no number: nothing
+		t.commit();
+	}
+
+	const auto page = f.store.roster_after(before);
+	REQUIRE(page.changes.size() == 1);
+	CHECK(page.changes[0].kind == roster_kind::upsert);
+	CHECK(page.changes[0].number == "1234");
+	CHECK(page.changes[0].name == "Samantha");
+	const auto full = f.store.roster_after(0);
+	REQUIRE(full.changes.size() == 1);
+	CHECK(full.changes[0].name == "Samantha");
+}
+
+TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
+{
+	temp_db_file file{"ntr-test-attendance-open"};
+	{
+		// Alongside an existing domain, as in production: the auth tables are
+		// already in the file when attendance first opens.
+		auth::user_db users{file.path()};
+		users.create_user("sam", "Sam", auth::role::student, 0);
+	}
+	long long sam = 0;
+	{
+		auth::user_db             users{file.path()};
+		attendance::attendance_db store{file.path(), attendance::people_from(users)};
+		CHECK(store.schema_version() == db::migrator::baseline_version);
+		sam = users.find_user("sam")->id;
+		REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
+	}
+	for(const auto* table: {"attendance_number", "attendance_number_history", "attendance_entry", "attendance_void",
+	                        "attendance_correction_log", "attendance_notice_seen", "attendance_terminal",
+	                        "attendance_roster_change", "attendance_refused"})
+	{
+		INFO(table);
+		CHECK(count_rows(file.path(), std::string{"select count(*) from sqlite_master where type = 'table' and name = '"} +
+		                                table + "'") == 1);
+	}
+
+	auth::user_db             users{file.path()};
+	attendance::attendance_db again{file.path(), attendance::people_from(users)};
+	CHECK(again.schema_version() == db::migrator::baseline_version);
+	CHECK(again.number_of(sam) == "1234");
+	CHECK(again.roster_after(0).changes.size() == 1);
+	// The uniqueness indexes are there, and creating them again was harmless.
+	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where type = 'index' and name like "
+	                              "'idx_attendance_%'") == 3);
+}
+
+TEST_CASE("a removal hook that writes a roster row and then throws leaves no roster row and no other rows behind")
+{
+	// purge_user writes a roster remove inside remove_user's transaction. A
+	// hook after it that fails must take that remove with it — and the purge
+	// too — or the terminal drops a student who still exists.
+	fixture f{"ntr-test-attendance-failing-hook"};
+	const auto path = f.file.path();
+	REQUIRE_FALSE(f.store.assign_number(f.sam, "1234").has_value());
+	add_attendance_rows(path, f.sam);
+	const auto roster_rows = count_rows(path, "select count(*) from attendance_roster_change");
+	const auto events      = count_rows(path, "select count(*) from auth_event");
+
+	f.users.add_removal_hook([](long long, Wt::Dbo::Session&) { throw std::runtime_error{"a later hook failed"}; });
+	CHECK_THROWS(f.users.remove_user(f.sam, f.admin));
+
+	// A later, unrelated write on the same user_db and on the store, so that
+	// anything left queued on either session would have been written by now.
+	REQUIRE(f.users.create_user("later", "Later", auth::role::student, f.admin).has_value());
+	REQUIRE_FALSE(f.store.assign_number(f.ria, "88").has_value());
+
+	CHECK(count_rows(path, "select count(*) from attendance_roster_change") == roster_rows + 1); // Ria's upsert only
+	CHECK(count_rows(path, "select count(*) from attendance_roster_change where kind = 'remove'") == 0);
+	CHECK(count_rows(path, "select count(*) from auth_event where event_type = 'deleted'") == 0);
+	// "later"'s creation, and nothing from the failed removal.
+	CHECK(count_rows(path, "select count(*) from auth_event") == events + 1);
+	const auto sam = std::to_string(f.sam);
+	CHECK(count_rows(path, "select count(*) from attendance_number where user_id = " + sam) == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_entry where user_id = " + sam) == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_void") == 1);
+	CHECK(count_rows(path, "select count(*) from auth_user where id = " + sam) == 1);
+}

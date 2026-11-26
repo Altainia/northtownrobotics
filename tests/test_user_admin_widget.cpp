@@ -2,6 +2,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WEvent.h>
+#include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 #include <Wt/WWidget.h>
@@ -11,6 +12,7 @@
 #include <sstream>
 #include <string>
 
+#include "attendance/attendance_db.hpp"
 #include "auth/user_db.hpp"
 #include "qr/qr.hpp"
 #include "widgets/user_admin_widget.hpp"
@@ -548,4 +550,158 @@ TEST_CASE("every row button skips the create form's validation, so it works with
 		REQUIRE(button != nullptr);
 		CHECK(button->attributeValue("formnovalidate") == "formnovalidate");
 	}
+}
+
+namespace
+{
+	// The number field (attendance spec §1-2): a coach holding edit_attendance,
+	// one without, and two students. Both stores in memory — the field needs
+	// no hook, only the store and the person lookup that reads this user_db.
+	struct number_field_fixture
+	{
+		Wt::Test::WTestEnvironment   env;
+		Wt::WApplication             app{env};
+		auth::user_db                db{":memory:"};
+		attendance::attendance_db    store{":memory:", attendance::people_from(db)};
+		auth::session_data           session;
+		long long                    admin_id{0};
+		long long                    editor_id{0};
+		long long                    coach_id{0};
+		long long                    student_id{0};
+		long long                    other_student_id{0};
+		long long                    mentor_id{0};
+		std::unique_ptr<Wt::WWidget> widget;
+
+		number_field_fixture()
+		{
+			admin_id         = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+			editor_id        = db.create_user("eddie", "Eddie", auth::role::coach, 0)->user_id;
+			coach_id         = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+			student_id       = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+			other_student_id = db.create_user("ria", "Ria", auth::role::student, 0)->user_id;
+			mentor_id        = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+			REQUIRE(db.set_attendance_editor(admin_id, editor_id, true));
+		}
+
+		void view_as(long long id, attendance::attendance_db* attendance)
+		{
+			session = auth::session_data{};
+			REQUIRE(db.load_session(id, session));
+			widget = make_user_admin_widget(db, session, test_site_url, attendance);
+		}
+
+		Wt::WLineEdit* field_for(long long id) const
+		{
+			return find_by_id<Wt::WLineEdit>(*widget, "attendance-number-" + std::to_string(id));
+		}
+
+		void save(long long id, const std::string& number)
+		{
+			auto* const field = field_for(id);
+			REQUIRE(field != nullptr);
+			field->setText(Wt::WString::fromUTF8(number));
+			click(*widget, "attendance-number-save-" + std::to_string(id));
+		}
+
+		std::string summary() const { return text_of(*widget, "user-admin-summary"); }
+	};
+} // namespace
+
+TEST_CASE("an attendance editor sees a number field on student rows only")
+{
+	number_field_fixture f;
+	f.view_as(f.editor_id, &f.store);
+
+	REQUIRE(f.field_for(f.student_id) != nullptr);
+	REQUIRE(f.field_for(f.other_student_id) != nullptr);
+	for(const auto id: {f.admin_id, f.editor_id, f.coach_id, f.mentor_id})
+	{
+		INFO("row " << id);
+		CHECK(f.field_for(id) == nullptr);
+	}
+
+	const auto html = render(*f.widget);
+	CHECK(html.find("aria-label=\"Attendance number for sam\"") != std::string::npos);
+	CHECK(html.find("aria-label=\"Save attendance number for sam\"") != std::string::npos);
+	// A visible label, tied to the field.
+	CHECK(html.find("for=\"attendance-number-" + std::to_string(f.student_id) + "\"") != std::string::npos);
+
+	auto* const save =
+	  find_by_id<Wt::WPushButton>(*f.widget, "attendance-number-save-" + std::to_string(f.student_id));
+	REQUIRE(save != nullptr);
+	CHECK(save->attributeValue("formnovalidate") == "formnovalidate");
+}
+
+TEST_CASE("a viewer without edit_attendance sees no number field")
+{
+	number_field_fixture f;
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "1234").has_value());
+
+	SECTION("a coach without the grant")
+	{
+		f.view_as(f.coach_id, &f.store);
+	}
+	SECTION("an admin without the grant")
+	{
+		f.view_as(f.admin_id, &f.store);
+	}
+	CHECK(f.field_for(f.student_id) == nullptr);
+	const auto html = render(*f.widget);
+	CHECK(html.find("attendance-number") == std::string::npos);
+	// Nor the number itself.
+	CHECK(html.find("1234") == std::string::npos);
+}
+
+TEST_CASE("no attendance store, no number field")
+{
+	number_field_fixture f;
+	f.view_as(f.editor_id, nullptr);
+	CHECK(f.field_for(f.student_id) == nullptr);
+}
+
+TEST_CASE("an attendance editor assigns, changes and removes a number from the list")
+{
+	number_field_fixture f;
+	f.view_as(f.editor_id, &f.store);
+
+	f.save(f.student_id, "1234");
+	CHECK(f.store.number_of(f.student_id) == "1234");
+	CHECK(f.summary() == "'sam' now has attendance number 1234.");
+	// The rebuilt field shows it.
+	REQUIRE(f.field_for(f.student_id) != nullptr);
+	CHECK(f.field_for(f.student_id)->text().toUTF8() == "1234");
+
+	f.save(f.student_id, " 5678 ");
+	CHECK(f.store.number_of(f.student_id) == "5678");
+
+	f.save(f.student_id, "");
+	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
+	CHECK(f.summary() == "Removed the attendance number from 'sam'.");
+	CHECK(f.field_for(f.student_id)->text().toUTF8().empty());
+}
+
+TEST_CASE("a refused number is reported, and nothing is assigned")
+{
+	number_field_fixture f;
+	f.view_as(f.editor_id, &f.store);
+
+	f.save(f.student_id, "1234");
+	f.save(f.other_student_id, "1234");
+	CHECK(f.summary() == "That number already belongs to Sam.");
+	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
+
+	f.save(f.other_student_id, "12-34");
+	CHECK(f.summary() == "An attendance number is 1 to 8 digits, with nothing else in it.");
+	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
+}
+
+TEST_CASE("a panel left open after the grant is removed cannot change a number")
+{
+	number_field_fixture f;
+	f.view_as(f.editor_id, &f.store);
+	REQUIRE(f.db.set_attendance_editor(f.admin_id, f.editor_id, false));
+
+	f.save(f.student_id, "1234");
+	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
+	CHECK(f.summary() == "You cannot change attendance numbers.");
 }

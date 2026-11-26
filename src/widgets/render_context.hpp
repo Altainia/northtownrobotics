@@ -15,6 +15,13 @@
 #include "media/media_db.hpp"
 #include "tasks/task_db.hpp"
 
+// Forward-declared, not included: src/tasks reaches this header through
+// tasks_shell, and src/tasks never includes src/attendance.
+namespace attendance
+{
+	class attendance_db;
+}
+
 // Everything a section renderer might need, in one place.
 //
 // This exists because render_section() had six parameters and auth would have
@@ -122,4 +129,9 @@ struct render_context
 	// calling, and a context with no badge (a test, a signed-out visitor)
 	// passes a no-op.
 	std::function<void()>   refresh_notifications;
+
+	// The attendance store, for the number field on /members. A pointer, and
+	// last, so the contexts tests build field by field need not name it: null
+	// renders no number field.
+	attendance::attendance_db* attendance{nullptr};
 };

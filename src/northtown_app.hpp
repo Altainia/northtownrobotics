@@ -7,6 +7,7 @@
 #include <string>
 
 #include "admin/revision_db.hpp"
+#include "attendance/attendance_db.hpp"
 #include "auth/user_db.hpp"
 #include "contact/contact_db.hpp"
 #include "content/content_db.hpp"
@@ -42,6 +43,9 @@ private:
 	// make_render_context() can hand out a reference the same way it does
 	// for content, media, contact and revisions.
 	std::unique_ptr<tasks::task_db>     m_tasks;
+	// Numbers and the roster log; the /members number field writes here.
+	// Declared after m_users: its person lookup reads m_users.
+	std::unique_ptr<attendance::attendance_db> m_attendance;
 	// One writer for the whole process, constructed once in main() and handed
 	// in by reference — northtown_app is constructed per session, and a
 	// per-session writer would give every browser tab its own mutex, which is

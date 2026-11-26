@@ -11,6 +11,7 @@ import {
   gotoSettled,
   markUnscripted,
   reloadSettled,
+  setForm,
   submitForm,
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
@@ -357,6 +358,117 @@ test.describe('member accounts', () => {
       if ((await coachRow(admin).count()) > 0) {
         await clickSettled(admin, coachRow(admin).getByRole('button', { name: `Delete ${coach.username}` }));
         await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${coach.username}'`);
+      }
+      await adminContext.close();
+    }
+  });
+
+  // The attendance number (attendance spec §1-2): a coach holding
+  // edit_attendance sets one on a student's row — with JavaScript off, as a
+  // school laptop may have it — and the admin, who has not granted it to
+  // themselves, sees no number field at all.
+  test('an attendance editor assigns a number to a student, and someone without the grant sees no number field', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const coach = { username: 'e2e-members-number-coach', password: 'northtown-number-coach' };
+    const student = 'e2e-members-numbered';
+    const number = '40417';
+    const row = (page: Page, who: string) => page.locator('.user-row', { hasText: who });
+
+    const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
+    const admin = await adminContext.newPage();
+    try {
+      await gotoSettled(admin, '/members');
+      for (const [username, role] of [
+        [coach.username, 'Coach'],
+        [student, 'Student'],
+      ] as const) {
+        await submitForm(
+          admin,
+          [
+            ['#new-user-username', username],
+            ['#new-user-display-name', username],
+            ['#new-user-role', { option: role }],
+          ],
+          '.create-user-submit',
+        );
+        await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
+      }
+      const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
+      // The link on screen is the student's, minted last; the coach needs one.
+      await clickSettled(admin, row(admin, coach.username).getByRole('button', { name: `New claim link for ${coach.username}` }));
+      await expect(admin.locator('#user-admin-summary')).toContainText(`New claim link for '${coach.username}'`);
+      const coachClaim =
+        ((await admin.locator('.claim-link').textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
+      expect(coachClaim, 'no claim link shown for the coach').toMatch(/\/claim\/[0-9a-f]{64}/);
+      expect(coachClaim).not.toBe(claim);
+      await clickSettled(
+        admin,
+        row(admin, coach.username).getByRole('button', { name: `Allow attendance editing for ${coach.username}` }),
+      );
+      await expect(admin.locator('#user-admin-summary')).toContainText(`'${coach.username}' can now edit attendance.`);
+
+      // The admin holds no grant of their own: no number field on any row.
+      await expect(row(admin, student)).toBeVisible();
+      await expect(admin.locator('.attendance-number')).toHaveCount(0);
+
+      const coachContext = await browser.newContext();
+      try {
+        const coachPage = await coachContext.newPage();
+        await claimAccount(coachPage, coachClaim, coach.password);
+        await gotoSettled(coachPage, '/members');
+        await submitForm(
+          coachPage,
+          [
+            ['#signin-username', coach.username],
+            ['#signin-password', coach.password],
+          ],
+          '.button-primary',
+        );
+        await expect(coachPage.locator('.user-admin')).toBeVisible();
+        // On the student's row, and on no other kind of row.
+        await expect(row(coachPage, student).locator('input.attendance-number')).toHaveValue('');
+        await expect(row(coachPage, coach.username).locator('.attendance-number')).toHaveCount(0);
+
+        const unscripted = await browser.newContext({
+          javaScriptEnabled: false,
+          storageState: await coachContext.storageState(),
+        });
+        markUnscripted(unscripted);
+        try {
+          const page = await unscripted.newPage();
+          await gotoSettled(page, '/members');
+          const fieldId = await row(page, student).locator('input.attendance-number').getAttribute('id');
+          expect(fieldId).toMatch(/^attendance-number-\d+$/);
+          await setForm(page, [[`#${fieldId}`, number]]);
+          await clickSettled(
+            page,
+            row(page, student).getByRole('button', { name: `Save attendance number for ${student}` }),
+          );
+          await expect(page.locator('#user-admin-summary')).toContainText(
+            `'${student}' now has attendance number ${number}.`,
+          );
+          await expect(row(page, student).locator('input.attendance-number')).toHaveValue(number);
+        } finally {
+          await unscripted.close();
+        }
+
+        // It stuck: the coach's own scripted tab, reloaded, shows it.
+        await gotoSettled(coachPage, '/members');
+        await expect(row(coachPage, student).locator('input.attendance-number')).toHaveValue(number);
+      } finally {
+        await coachContext.close();
+      }
+    } finally {
+      // Both accounts go, whatever happened above; the student's number and
+      // roster rows go with the student (attendance_db::purge_user).
+      await gotoSettled(admin, '/members');
+      for (const username of [student, coach.username]) {
+        if ((await row(admin, username).count()) > 0) {
+          await clickSettled(admin, row(admin, username).getByRole('button', { name: `Delete ${username}` }));
+          await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${username}'`);
+        }
       }
       await adminContext.close();
     }

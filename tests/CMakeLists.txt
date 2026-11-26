@@ -450,6 +450,17 @@ target_include_directories(test_contact_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_contact_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
 catch_discover_tests(test_contact_db)
 
+# test_attendance_db — numbers, their history, the roster log, and the user_db
+# hooks that purge and unassign. Links auth because the hooks only mean
+# anything run from inside a real remove_user / change_role.
+add_executable(test_attendance_db test_attendance_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
+  ${NTR_AUTH_SRC}
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_attendance_db PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_attendance_db PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_attendance_db)
+
 # test_form_field — add_password_field: the WPasswordEdit and its Show/Hide
 # toggle. form_field.cpp alone, because the helper depends on nothing else.
 add_executable(test_form_field test_form_field.cpp
@@ -509,6 +520,8 @@ catch_discover_tests(test_user_db)
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  # The /members number field writes through attendance_db.
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_guard.cpp
@@ -536,6 +549,8 @@ catch_discover_tests(test_members_section)
 # what it does not fit, it does not take.
 add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  # The /members number field writes through attendance_db.
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
@@ -726,6 +741,8 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  # The /members number field writes through attendance_db.
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
   ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp

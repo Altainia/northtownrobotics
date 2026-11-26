@@ -71,6 +71,9 @@ const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
 const FIXTURE_TASK = 'A11y state fixture';
 const COACH_COMMENT = 'Checked the mount points.';
 const ADMIN_COMMENT = 'Looks right to me.';
+// A student account the fixture creates, so the admin-only number field has a
+// row to render on.
+const A11Y_STUDENT = 'e2e-a11y-student';
 
 // Which signed-in session a state needs. 'signed out' is a state in its own
 // right here, not the absence of one: the reset form renders ONLY when nobody
@@ -207,6 +210,23 @@ async function openAlbumSection(page: Page) {
 }
 
 const states: PageState[] = [
+  {
+    // The attendance number field on a student's row (attendance spec §1-2),
+    // drawn only for a viewer holding edit_attendance: the fixture's admin
+    // grants it to themselves and creates the student. Not saved: the field
+    // and its button are the state.
+    name: 'members list with an attendance number field',
+    session: 'admin',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.user-admin')).toBeVisible();
+    },
+    present: [
+      `.user-row input.attendance-number[aria-label="Attendance number for ${A11Y_STUDENT}"]`,
+      `.user-row button.attendance-number-save[aria-label="Save attendance number for ${A11Y_STUDENT}"]`,
+      '.user-row label.attendance-number-label',
+    ],
+  },
   {
     // The edit_attendance grant control (attendance spec §1). Admin-only, and
     // only on coach and admin rows, so the coach session every other /members
@@ -1644,6 +1664,29 @@ test.describe('a11y state fixtures', () => {
     // By its own text — see the coach's comment above for what a weaker
     // assertion here cost.
     await expect(page.getByText(ADMIN_COMMENT)).toBeVisible();
+
+    // For "members list with an attendance number field": a student row, and
+    // this admin holding edit_attendance — granted to themselves, the way an
+    // admin grants it to anyone — so the field renders. The coach the other
+    // states sign in as is left without it.
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#new-user-username', A11Y_STUDENT],
+        ['#new-user-display-name', A11Y_STUDENT],
+        ['#new-user-role', { option: 'Student' }],
+      ],
+      '.create-user-submit',
+    );
+    await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${A11Y_STUDENT}'`);
+    await clickSettled(
+      page,
+      page.getByRole('button', { name: `Allow attendance editing for ${a11yAdminCredentials.username}`, exact: true }),
+    );
+    await expect(page.locator('#user-admin-summary')).toContainText(
+      `'${a11yAdminCredentials.username}' can now edit attendance.`,
+    );
 
     // Last, for the same reason the coach's is: nothing after this signs the
     // admin in again.

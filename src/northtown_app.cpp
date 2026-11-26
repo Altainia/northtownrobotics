@@ -104,6 +104,7 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
                                                                                        m_users{std::make_unique<auth::user_db>(db_path)},
                                                                                        m_revisions{std::make_unique<admin::revision_db>(db_path)},
                                                                                        m_tasks{std::make_unique<tasks::task_db>(db_path)},
+                                                                                       m_attendance{std::make_unique<attendance::attendance_db>(db_path)},
                                                                                        m_manifest{manifest},
                                                                                        m_media_dir{std::move(media_dir)},
                                                                                        m_mail{mail_service},
@@ -146,6 +147,14 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	  [](long long user_id, Wt::Dbo::Session& session) { tasks::purge_assignments_on(session, user_id); });
 	m_users->add_removal_hook(
 	  [](long long user_id, Wt::Dbo::Session& session) { contact_db::purge_reads_of(user_id, session); });
+
+	// Attendance, the same way and for the same reasons: a removed account's
+	// attendance rows go with it, and one leaving the student role loses its
+	// number — each with a roster remove, so the door terminal stops
+	// welcoming the number (attendance spec §2). The name the roster carries
+	// comes from this session's user_db.
+	attendance::attendance_db::install_hooks(*m_users);
+	m_attendance->set_people(attendance::people_from(*m_users));
 
 	// Restore before anything renders. Progressive bootstrap means the first
 	// response is plain server-side HTML, so a session restored after the shell
@@ -479,7 +488,8 @@ render_context northtown_app::make_render_context()
 		                      {
 			                      m_notification_badge->refresh();
 		                      }
-	                      }};
+	                      },
+	                      .attendance = m_attendance.get()};
 }
 
 void northtown_app::show_not_found()

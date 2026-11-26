@@ -14,6 +14,11 @@
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
 
+namespace attendance
+{
+	class attendance_db;
+}
+
 // The /members gate. Renders the sign-in form when signed out, the account
 // panel when signed in, and delegates to the admin panel when the session
 // holds manage_users.
@@ -41,7 +46,8 @@ public:
 	                std::function<void()>                     on_signed_out,
 	                tasks::task_db&                           tasks_store,
 	                mail::service&                            mail_service,
-	                std::string                               site_url);
+	                std::string                               site_url,
+	                attendance::attendance_db*                attendance = nullptr);
 
 private:
 	// Tears down and rebuilds the body, so signing in or out swaps the whole
@@ -98,6 +104,9 @@ private:
 	// captured render_context, per this class's own header comment.
 	mail::service&                          m_mail;
 	std::string                             m_site_url;
+	// Null where attendance is not wired (most tests): the accounts panel
+	// then shows no number field at all.
+	attendance::attendance_db*              m_attendance{nullptr};
 	// True only while this widget instance's own most recent save attempt
 	// minted an address but could not hand a link to m_mail (mint_verification_token
 	// returned no value — a real failure, logged when it happens). Read
@@ -122,4 +131,5 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   std::function<void()>                   on_signed_out,
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
-                                                  std::string                             site_url);
+                                                  std::string                             site_url,
+                                                  attendance::attendance_db*              attendance = nullptr);
