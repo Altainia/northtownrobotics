@@ -237,32 +237,14 @@ namespace attendance
 		       std::chrono::seconds{*second};
 	}
 
-	bool valid_entry_id(std::string_view id)
+	namespace
 	{
-		if(id.size() != 36)
-		{
-			return false;
-		}
-		for(std::size_t i = 0; i < id.size(); ++i)
-		{
-			const char c = id[i];
-			if(i == 8 || i == 13 || i == 18 || i == 23)
-			{
-				if(c != '-')
-				{
-					return false;
-				}
-			}
-			else if(!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
+		// A bad, missing or revoked key gets a 401 and nothing else: no
+		// sentence that could tell a guesser which.
+		terminal_reply unauthorized() { return terminal_reply{.status = 401, .headers = {{"WWW-Authenticate", "Bearer"}}}; }
+	} // namespace
 
-	terminal_reply answer_terminal(const terminal_request& request, attendance_db& store, sys_seconds now,
-	                               std::optional<const time_zone*> zone)
+	std::optional<terminal_reply> refuse_before_store(const terminal_request& request)
 	{
 		if(request.method != "POST")
 		{
@@ -270,14 +252,25 @@ namespace attendance
 			reply.headers.emplace_back("Allow", "POST");
 			return reply;
 		}
+		if(!bearer_key(request.authorization).has_value())
+		{
+			return unauthorized();
+		}
+		return std::nullopt;
+	}
 
-		// A bad or revoked key gets a 401 and nothing else: no sentence that
-		// could tell a guesser which.
-		const auto key      = bearer_key(request.authorization);
-		const auto terminal = key.has_value() ? store.terminal_for_key(*key) : std::nullopt;
+	terminal_reply answer_terminal(const terminal_request& request, attendance_db& store, sys_seconds now,
+	                               std::optional<const time_zone*> zone)
+	{
+		if(auto refused = refuse_before_store(request); refused.has_value())
+		{
+			return *refused;
+		}
+
+		const auto terminal = store.terminal_for_key(*bearer_key(request.authorization));
 		if(!terminal.has_value())
 		{
-			return terminal_reply{.status = 401, .headers = {{"WWW-Authenticate", "Bearer"}}};
+			return unauthorized();
 		}
 
 		// Every authenticated request, whatever happens next: a terminal that
@@ -358,27 +351,36 @@ void terminal_resource::handleRequest(const Wt::Http::Request& request, Wt::Http
 			in.authorization = header;
 		}
 
-		// Read at most one byte past the limit: enough to know it was passed,
-		// never the whole of an oversized body.
-		if(request.contentLength() > static_cast<::int64_t>(attendance::max_body_bytes))
+		if(auto refused = attendance::refuse_before_store(in); refused.has_value())
 		{
-			in.body_too_large = true;
+			// Before any database is opened: a GET or a keyless POST from
+			// anywhere on the internet costs no session and no migrator run.
+			reply = std::move(*refused);
 		}
 		else
 		{
-			std::string body(attendance::max_body_bytes + 1, '\0');
-			request.in().read(body.data(), static_cast<std::streamsize>(body.size()));
-			body.resize(static_cast<std::size_t>(request.in().gcount()));
-			in.body_too_large = body.size() > attendance::max_body_bytes;
-			in.body           = std::move(body);
-		}
+			// Read at most one byte past the limit: enough to know it was passed,
+			// never the whole of an oversized body.
+			if(request.contentLength() > static_cast<::int64_t>(attendance::max_body_bytes))
+			{
+				in.body_too_large = true;
+			}
+			else
+			{
+				std::string body(attendance::max_body_bytes + 1, '\0');
+				request.in().read(body.data(), static_cast<std::streamsize>(body.size()));
+				body.resize(static_cast<std::size_t>(request.in().gcount()));
+				in.body_too_large = body.size() > attendance::max_body_bytes;
+				in.body           = std::move(body);
+			}
 
-		// One store per request, as attachment_resource opens its user_db:
-		// a Wt::Dbo::Session is not thread-safe, and requests arrive on the
-		// server's threads.
-		attendance::attendance_db store{m_db_path};
-		const auto                now = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
-		reply                         = attendance::answer_terminal(in, store, now, attendance::team_zone());
+			// One store per request, as attachment_resource opens its
+			// user_db: a Wt::Dbo::Session is not thread-safe, and requests
+			// arrive on the server's threads.
+			attendance::attendance_db store{m_db_path};
+			const auto now = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
+			reply          = attendance::answer_terminal(in, store, now, attendance::team_zone());
+		}
 	}
 	catch(const std::exception& e)
 	{

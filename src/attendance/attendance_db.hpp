@@ -28,6 +28,12 @@ namespace attendance
 	inline constexpr std::size_t max_number_digits = 8;
 	bool valid_number(std::string_view number);
 
+	// A terminal's id for an entry: a UUID in its 36-character text form, hex
+	// digits in either case. The only shape a terminal entry may carry, so it
+	// can never match a correction's "correction-<row id>".
+	bool valid_entry_id(std::string_view id);
+	inline constexpr std::string_view correction_id_prefix = "correction-";
+
 	// What assign_number needs to know about an account, from auth. Injected
 	// rather than read from user_db directly so the lookup is one function a
 	// test can replace, and so this class holds no reference to a user_db.
@@ -93,7 +99,7 @@ namespace attendance
 	struct added_entry
 	{
 		long long id{0};
-		// The terminal already sent this (terminal_id, client_entry_id): it
+		// A terminal already sent this client_entry_id (any terminal): it
 		// was recorded once, `id` is that first entry, and nothing was
 		// written now (spec §2).
 		bool duplicate{false};
@@ -209,13 +215,14 @@ namespace attendance
 		roster_page roster_after(long long seq);
 
 		// Records one entry, exactly as given, and returns its id. A terminal
-		// entry whose (terminal_id, client_entry_id) is already recorded is a
-		// resend: nothing is written, and the result says `duplicate`. A
+		// entry whose client_entry_id is already recorded, under any terminal,
+		// is a resend: nothing is written, and the result says `duplicate`. A
 		// correction is given a client_entry_id of its own ("correction-<id>")
 		// when it has none, so the unique index never sees two alike.
 		// Throws std::invalid_argument for a terminal entry missing either
-		// id or naming terminal 0 or below (where corrections are filed), and
-		// for a correction that names a terminal; std::logic_error inside an
+		// id, naming terminal 0 or below (where corrections are filed), or
+		// carrying a correction's id, and for a correction that names a
+		// terminal; std::logic_error inside an
 		// open transaction.
 		added_entry add_entry(const new_entry& entry);
 
@@ -249,9 +256,11 @@ namespace attendance
 		// the same database, so a reassignment cannot land between "who held
 		// it" and "credit them".
 		//
-		// - (terminal, client id) already recorded: duplicate, nothing written.
-		// - (terminal, client id) already refused: the same refusal again,
-		//   nothing written — a resend after a lost reply is stored once.
+		// - client id already recorded, under any terminal: duplicate,
+		//   nothing written (so a resend under a rotated key is safe).
+		// - client id already refused, under any terminal: the same refusal
+		//   again, nothing written — a resend after a lost reply is stored
+		//   once.
 		// - occurred_at before the terminal was registered:
 		//   before_terminal_registered.
 		// - occurred_at more than future_tolerance after received_at:
@@ -264,8 +273,8 @@ namespace attendance
 		//   left when it ends one, duplicate when it is a double press.
 		//
 		// A refusal is stored in attendance_refused. std::invalid_argument
-		// for an unknown terminal or an empty client id (the endpoint never
-		// sends either), std::logic_error inside an open transaction.
+		// for an unknown terminal or a client id that is not a UUID (the
+		// endpoint never sends either), std::logic_error inside an open transaction.
 		record_result record(long long terminal_id, const std::string& client_entry_id, const std::string& number,
 		                     sys_seconds occurred_at, sys_seconds received_at, const time_zone* zone);
 
@@ -328,7 +337,7 @@ namespace attendance
 		added_entry add_entry_locked(const new_entry& entry);
 		// The resend and stored-refusal checks record() and
 		// refuse_malformed() share, under the caller's lock.
-		std::optional<record_result> answer_resend(long long terminal_id, const std::string& client_entry_id);
+		std::optional<record_result> answer_resend(const std::string& client_entry_id);
 		record_result store_refusal(long long terminal_id, const std::string& client_entry_id,
 		                            const std::string& number, std::optional<sys_seconds> occurred_at,
 		                            refusal_reason reason, sys_seconds received_at);

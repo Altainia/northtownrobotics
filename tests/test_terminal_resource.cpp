@@ -573,28 +573,104 @@ TEST_CASE("a terminal's key is 43 base64url characters, stored only as its SHA-2
 	CHECK(store.register_terminal("After a delete").id == 3);
 }
 
-TEST_CASE("attendance migration 2 adds the refusals' client id to an existing database")
+TEST_CASE("attendance migrations 2 and 3 bring a version-1 database to id-only resend matching")
 {
 	temp_db_file file{"ntr-test-terminal-migration"};
 	{
 		attendance::attendance_db store{file.path()};
-		CHECK(store.schema_version() == 2);
+		CHECK(store.schema_version() == 3);
 	}
-	// Back to a version-1 database: the table as Task 2 made it.
-	execute(file.path(), "drop index idx_attendance_refused_client");
+	// Back to a version-1 database: the refusals table without its client
+	// id, and the per-terminal entry index Task 2 made.
+	execute(file.path(), "drop index idx_attendance_refused_client_id");
+	execute(file.path(), "drop index idx_attendance_entry_client_id");
 	execute(file.path(), "alter table attendance_refused drop column client_entry_id");
+	execute(file.path(), "create unique index idx_attendance_entry_client on attendance_entry (terminal_id, "
+	                     "client_entry_id)");
 	execute(file.path(), "update schema_version set version = 1 where domain = 'attendance'");
 	execute(file.path(), "insert into attendance_refused (version, number, occurred_at, terminal_id, reason, "
 	                     "received_at) values (0, '9', null, 1, 'unknown_number', '2026-11-20T10:00:00.000')");
 
 	attendance::attendance_db store{file.path()};
-	CHECK(store.schema_version() == 2);
+	CHECK(store.schema_version() == 3);
 	CHECK(count_rows(file.path(), "select count(*) from pragma_table_info('attendance_refused') where name = "
 	                              "'client_entry_id'") == 1);
 	CHECK(count_rows(file.path(), "select count(*) from attendance_refused where client_entry_id = ''") == 1);
-	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where name = 'idx_attendance_refused_client'") ==
-	      1);
+	CHECK(count_rows(file.path(), "select count(*) from sqlite_master where name = 'idx_attendance_entry_client'") ==
+	      0);
+	for(const auto* index: {"idx_attendance_entry_client_id", "idx_attendance_refused_client_id"})
+	{
+		INFO(index);
+		CHECK(count_rows(file.path(), std::string{"select count(*) from sqlite_master where name = '"} + index + "'") ==
+		      1);
+	}
+	// On the id alone: no terminal_id in either index.
+	for(const auto* index: {"idx_attendance_entry_client_id", "idx_attendance_refused_client_id"})
+	{
+		INFO(index);
+		CHECK(count_rows(file.path(), std::string{"select count(*) from pragma_index_info('"} + index + "')") == 1);
+		CHECK(count_rows(file.path(), std::string{"select count(*) from pragma_index_info('"} + index +
+		                                "') where name = 'client_entry_id'") == 1);
+	}
 	CHECK(store.refused_entries(10).size() == 1);
+}
+
+TEST_CASE("the same UUID resent under a second terminal is a duplicate, or its stored refusal, and writes nothing")
+{
+	fixture    f{"ntr-test-terminal-rotation"};
+	const auto path = f.file.path();
+	// The terminal's first key: one entry recorded, one refused.
+	const std::vector<entry> batch{{uuid(1), "1234", f.clock - 2h}, {uuid(2), "5555", f.clock - 2h}};
+	const auto               first = results_of(f.post(body_of(0, batch)));
+	REQUIRE(first.size() == 2);
+	CHECK(first[0].status == "arrived");
+	CHECK(first[1].reason == "unknown_number");
+
+	// The key is rotated: a new registration, the old one revoked. The reply
+	// was lost, so the same batch comes again under the new key.
+	const auto rotated = f.store.register_terminal("Front door, new key");
+	REQUIRE(f.store.revoke_terminal(f.terminal.id));
+	const auto again = results_of(f.post(body_of(0, batch), rotated.plaintext_key));
+	REQUIRE(again.size() == 2);
+	CHECK(again[0].status == "duplicate");
+	CHECK(again[0].name == "Sam Student");
+	CHECK(again[1].status == "refused");
+	CHECK(again[1].reason == "unknown_number");
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_refused") == 1);
+}
+
+TEST_CASE("a GET and a request with no usable Authorization header are answered before any store is opened")
+{
+	const auto get = attendance::refuse_before_store(attendance::terminal_request{.method = "GET"});
+	REQUIRE(get.has_value());
+	CHECK(get->status == 405);
+	CHECK(header(*get, "Allow") == "POST");
+
+	for(const auto* authorization: {"", "Basic abc", "Bearer", "Bearer    ", "Bearerabc"})
+	{
+		INFO(authorization);
+		const auto refused =
+		  attendance::refuse_before_store(attendance::terminal_request{.method = "POST", .authorization = authorization});
+		REQUIRE(refused.has_value());
+		CHECK(refused->status == 401);
+		CHECK(refused->body.empty());
+	}
+
+	// A key-shaped header needs the store to judge.
+	CHECK_FALSE(
+	  attendance::refuse_before_store(attendance::terminal_request{.method = "POST", .authorization = "Bearer abc"})
+	    .has_value());
+}
+
+TEST_CASE("record refuses a client id that is not a UUID, so it can never match a correction's")
+{
+	fixture f{"ntr-test-terminal-record-id"};
+	CHECK_THROWS_AS(f.store.record(f.terminal.id, "correction-1", "1234", f.clock - 1h, f.clock, chicago()),
+	                std::invalid_argument);
+	CHECK_THROWS_AS(f.store.record(f.terminal.id, "entry-1", "1234", f.clock - 1h, f.clock, chicago()),
+	                std::invalid_argument);
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 0);
 }
 
 TEST_CASE("bearer_key, parse_utc_time and valid_entry_id")
@@ -619,6 +695,7 @@ TEST_CASE("bearer_key, parse_utc_time and valid_entry_id")
 	}
 
 	CHECK(attendance::valid_entry_id("3f2b8c4e-1d7a-4b5e-9c3f-000000000001"));
+	CHECK_FALSE(attendance::valid_entry_id("correction-1"));
 	CHECK(attendance::valid_entry_id("3F2B8C4E-1D7A-4B5E-9C3F-00000000000A"));
 	CHECK_FALSE(attendance::valid_entry_id("3f2b8c4e1d7a4b5e9c3f000000000001"));
 	CHECK_FALSE(attendance::valid_entry_id("3f2b8c4e-1d7a-4b5e-9c3f-00000000000g"));
@@ -728,4 +805,18 @@ TEST_CASE("the protocol document's Friday-to-Monday outage answers as the docume
 	const auto rias = attendance::derive_day(friday, store.entries_for(ria, start, end), clock, chicago());
 	CHECK(rias.forgot_sign_out);
 	CHECK(store.entries_for(max, start, end).empty());
+}
+
+TEST_CASE("the protocol document's double-press example: 0 s, 50 s and 100 s are arrived, duplicate, left")
+{
+	// docs/attendance-terminal-protocol.md §8: the 60 seconds run from the
+	// previous press that COUNTED, so the 50 s press does not restart them.
+	fixture    f{"ntr-test-terminal-double-press-doc"};
+	const auto t       = f.clock - 1h;
+	const auto results = results_of(
+	  f.post(body_of(0, {{uuid(1), "1234", t}, {uuid(2), "1234", t + 50s}, {uuid(3), "1234", t + 100s}})));
+	REQUIRE(results.size() == 3);
+	CHECK(results[0].status == "arrived");
+	CHECK(results[1].status == "duplicate");
+	CHECK(results[2].status == "left");
 }

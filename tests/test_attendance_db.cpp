@@ -449,8 +449,9 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 	{
 		auth::user_db             users{file.path()};
 		attendance::attendance_db store{file.path(), attendance::people_from(users)};
-		// Baseline 1, then migration 2 (the refusals' client id) on top.
-		CHECK(store.schema_version() == 2);
+		// Baseline 1, then migrations 2 (the refusals' client id) and 3
+		// (resends matched across terminals) on top.
+		CHECK(store.schema_version() == 3);
 		sam = users.find_user("sam")->id;
 		REQUIRE_FALSE(store.assign_number(sam, "1234").has_value());
 	}
@@ -465,7 +466,7 @@ TEST_CASE("the attendance domain opens fresh, and a reopen is a no-op")
 
 	auth::user_db             users{file.path()};
 	attendance::attendance_db again{file.path(), attendance::people_from(users)};
-	CHECK(again.schema_version() == 2);
+	CHECK(again.schema_version() == 3);
 	CHECK(again.number_of(sam) == "1234");
 	CHECK(again.roster_after(0).changes.size() == 1);
 	// The uniqueness indexes are there, and creating them again was harmless.
@@ -570,8 +571,12 @@ TEST_CASE("add_entry records an entry and returns its id; a resend is a duplicat
 	CHECK(again.id == first.id);
 	CHECK(count_rows(path, "select count(*) from attendance_entry") == 2);
 
-	// The same uuid from another terminal is another entry.
-	CHECK_FALSE(f.store.add_entry(pressed(f.sam, f.clock + 2h, "uuid-a", 2)).duplicate);
+	// The same uuid under another terminal (a rotated key) is the same entry:
+	// resends are matched on the id alone.
+	const auto other_terminal = f.store.add_entry(pressed(f.sam, f.clock + 2h, "uuid-a", 2));
+	CHECK(other_terminal.duplicate);
+	CHECK(other_terminal.id == first.id);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 2);
 
 	// Corrections carry no terminal and no uuid, and two never collide.
 	const auto c1 = f.store.add_entry(added(f.sam, f.clock + 3h));
@@ -581,7 +586,7 @@ TEST_CASE("add_entry records an entry and returns its id; a resend is a duplicat
 	CHECK(c1.id != c2.id);
 	CHECK(count_rows(path, "select count(*) from attendance_entry where source = 'correction' and terminal_id = 0") ==
 	      2);
-	CHECK(count_rows(path, "select count(*) from attendance_entry") == 5);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 4);
 
 	// What was stored is what was given.
 	CHECK(count_rows(path, "select count(*) from attendance_entry where client_entry_id = 'uuid-b' and "
@@ -603,7 +608,11 @@ TEST_CASE("add_entry records an entry and returns its id; a resend is a duplicat
 	auto from_a_terminal        = added(f.sam, f.clock);
 	from_a_terminal.terminal_id = 1;
 	CHECK_THROWS_AS(f.store.add_entry(from_a_terminal), std::invalid_argument);
-	CHECK(count_rows(path, "select count(*) from attendance_entry") == 5);
+	// A terminal entry can never take a correction's id, which would make it
+	// a "resend" of that correction.
+	CHECK_THROWS_AS(f.store.add_entry(pressed(f.sam, f.clock, "correction-" + std::to_string(c1.id))),
+	                std::invalid_argument);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 4);
 }
 
 TEST_CASE("entries_for gives one student's entries from `from` up to but not including `to`, oldest first, with voids marked")

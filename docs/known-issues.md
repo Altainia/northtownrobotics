@@ -3431,13 +3431,18 @@ photo box with JavaScript off and on, and a page's Published with it off, each o
 The endpoint is `POST /attendance/terminal`; `docs/attendance-terminal-protocol.md` is its contract
 with the terminal's builders. What it deliberately does, and does not do:
 
-- **A resend is matched per terminal.** Idempotence is the unique index on (`terminal_id`,
-  `client_entry_id`), as spec §2 has it, and `tests/test_attendance_db.cpp` pins that the same
-  UUID from another terminal is another entry. So an entry sent under one key and resent under a
-  new one (after a rotation) is recorded **twice**. The protocol document's rotation procedure
-  drains the queue under the old key first for exactly this reason. Matching on the UUID alone
-  across terminals would close it; it was not done because the spec and Task 3's reviewed tests
-  say per terminal.
+- **A resend is matched on its UUID alone, across every terminal** (attendance migration 3 replaced
+  the per-terminal unique indexes with id-only ones). An entry sent under one key and resent under
+  a rotated key is a `duplicate`, and a refused one gets its stored refusal back. A correction's
+  id is `correction-<row id>`, which is not a UUID: the endpoint refuses any non-UUID id as
+  `malformed`, and `record` / `add_entry` refuse one too, so a terminal can never "resend" a
+  correction.
+- **The 256 KB body limit is checked after Wt has buffered the request.** Wt reads a body up to
+  `max-request-size` (10 MB in `wt_config.template.xml`, raised for image uploads) before
+  `handleRequest` runs, and only then does the endpoint refuse anything past 256 KB with a `400`.
+  In production, cap the body at the reverse proxy so an oversized request never reaches Wt, for
+  example in the `Caddyfile`:
+  `@terminal path /attendance/terminal` and `request_body @terminal { max_size 256KB }`.
 - **Entries queued under a revoked key cannot be delivered.** A revoked key is not restorable, and
   a newly registered terminal refuses everything typed before its own registration as
   `before_terminal_registered`. They are listed on the terminals screen for a coach to re-enter
@@ -3458,8 +3463,11 @@ with the terminal's builders. What it deliberately does, and does not do:
   check and the `CREATE UNIQUE INDEX IF NOT EXISTS` statements each time. That is a handful of
   cheap statements at a terminal's rate of about one request a minute; it would want a cached
   store at a much higher rate.
+- **A non-POST and a missing or garbled `Authorization` header are answered before any store is
+  opened** (`attendance::refuse_before_store`): junk from the internet costs no session and no
+  migrator run. A key-shaped header still opens one per request to look the key up.
 - **`handleRequest` itself is not unit-tested.** `Wt::Http::Request` cannot be constructed outside
-  Wt, so the tests drive `attendance::answer_terminal`, which is everything but copying the method,
+  Wt, so the tests drive `attendance::answer_terminal` and `refuse_before_store`, which is everything but copying the method,
   the `Authorization` header and up to 256 KB of body in and the reply out. The e2e spec
   (`attendance-terminal.spec.ts`) covers that copying against the real server.
 - **`/attendance/terminals` draws inside the admin frame with Overview marked current**, the way

@@ -49,7 +49,14 @@ namespace attendance
 		std::vector<std::pair<std::string, std::string>> headers;
 	};
 
-	// The whole exchange: authenticate, stamp last_seen_at, check the zone,
+	// What can be answered from the request alone, before any database is
+	// opened: 405 for anything but POST, and 401 for an Authorization header
+	// that is missing or is not "Bearer <something>". nullopt when the
+	// request needs the store. handleRequest asks this first, so junk from
+	// the internet never opens a session or runs the migrator.
+	std::optional<terminal_reply> refuse_before_store(const terminal_request& request);
+
+	// The whole exchange (refuse_before_store's answers included): authenticate, stamp last_seen_at, check the zone,
 	// read the body, record each entry in request order, and add the
 	// roster page. `zone` is team_zone(), passed in so a test can leave it
 	// unset.
@@ -66,8 +73,8 @@ namespace attendance
 	// entries land on the wrong day.
 	std::optional<sys_seconds> parse_utc_time(std::string_view text);
 
-	// A UUID in its 36-character text form, hex digits in either case.
-	bool valid_entry_id(std::string_view id);
+	// valid_entry_id (a UUID's text form) is attendance_db.hpp's: the store
+	// refuses any other id too.
 } // namespace attendance
 
 class terminal_resource: public Wt::WResource

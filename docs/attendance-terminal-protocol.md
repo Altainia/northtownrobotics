@@ -145,7 +145,7 @@ that got a `200` result. (Resending one is harmless, as below, but pointless.)
 |---|---|---|
 | `arrived` | Recorded. By the site's reckoning this entry starts a visit. | Remove from the queue. Log it. |
 | `left` | Recorded. This entry ends a visit. | Remove from the queue. Log it. |
-| `duplicate` | Either the site already has this entry (the same `id` was sent before: a resend after a lost reply), or it is a **double press** — the same student within 60 seconds of their previous entry, which is kept but never counted. Either way nothing is counted twice. | Remove from the queue. Nothing else. |
+| `duplicate` | Either the site already has this entry (the same `id` was sent before, under this key or any other: a resend after a lost reply), or it is a **double press** — the same student, on the same local day, within 60 seconds of their previous entry **that counted** (a press that was itself a double press does not restart the 60 seconds), which is kept but never counted. Either way nothing is counted twice. | Remove from the queue. Nothing else. |
 | `refused` | The site would not record it. The reason says why. It is kept, with its reason, on the site's terminals page for an administrator to see. | Remove from the queue. Log the reason. **Do not resend it**: a resend gets the same refusal and adds nothing. |
 
 The `arrived` / `left` the site sends is its own derivation, made with every entry it has. It can
@@ -233,11 +233,18 @@ or not.
 student's entries today**, where "today" is the calendar date in the team's time zone (the same IANA
 zone the site uses, for example `America/Chicago`), not UTC:
 
-- Ignore an entry typed within 60 seconds of the same student's previous entry: that is a double
-  press. Show the same greeting as before (for example "Got it, Sam") and queue the entry anyway;
-  the site will answer `duplicate`.
-- Otherwise count this student's entries today, this one included. An odd count is an arrival:
-  **"Welcome, Sam"**. An even count is a departure: **"Goodbye, Sam"**.
+- Ignore an entry typed within 60 seconds (60 seconds included) of the same student's previous
+  entry **that counted** — not merely their previous entry: that is a double press. A press that
+  was itself ignored does not restart the 60 seconds. So for presses at 0 s, 50 s and 100 s, the
+  one at 50 s is a double press and the one at 100 s counts (100 s after the 0 s press that
+  counted): "Welcome", "Got it", "Goodbye". Show the same greeting as before for a double press
+  (for example "Got it, Sam") and queue the entry anyway; the site will answer `duplicate`. This
+  is the site's own rule, so the terminal and the site agree. (The site also leaves out entries a
+  coach has set aside and entries a coach added, which the terminal never sees; where those make
+  the two disagree, the site's view is the one that counts, as in section 5.)
+- Otherwise count this student's entries today that counted (double presses left out), this one
+  included. An odd count is an arrival: **"Welcome, Sam"**. An even count is a departure:
+  **"Goodbye, Sam"**.
 - Start every student's count again at local midnight.
 
 **A number not in the list.** Show **"Number not recognised. Check it and type it again, or ask a
@@ -422,7 +429,8 @@ Reading it:
 - **3** and **5** are Sam's Saturday visit, 09:00 to 12:00.
 - **4** is refused, `unknown_number`: nobody held `5555` on Saturday. It appears on the site's
   terminals page.
-- **6** is `duplicate`: a double press, 20 seconds after entry 5. It is recorded and never counted.
+- **6** is `duplicate`: a double press, 20 seconds after entry 5, which counted. It is recorded
+  and never counted.
 - Ria's Friday has an arrival and no departure, and Friday's midnight has passed: a **forgotten
   sign-out**, with unknown hours, until a coach adds her departure.
 
@@ -445,11 +453,12 @@ someone who should not have it, or on whatever schedule the team likes.
 **Rotating** (the terminal is working, and you want it on a new key):
 
 1. Register a **new** terminal on the site (it can have the same name). Note the new key.
-2. On the terminal, let the queue **empty**: wait until every entry has had a `200` reply. An
-   entry sent under the old key whose reply was lost must be resent under the **old** key, because
-   the site matches resends by key as well as by id: the same entry sent under the new key would
-   be a second entry. And an entry typed before the new registration would be refused under the
-   new key as `before_terminal_registered`.
+2. On the terminal, let the queue **empty**: wait until every entry has had a `200` reply. The
+   site matches a resend by its `id` alone, under any key, so an entry the old key sent whose reply
+   was lost is safe to resend under the new key: it comes back `duplicate` (or its stored refusal)
+   and is never counted twice. But an entry **typed** before the new registration and never yet
+   answered is judged against the new terminal's registration time, and refused as
+   `before_terminal_registered`. Emptying the queue first is what avoids that.
 3. Install the new key, and send `roster_after: 0` once, to fetch the whole list.
 4. **Revoke** the old terminal on the site (press **Revoke**, then **Revoke now**). Its key stops
    working at once.
@@ -486,8 +495,8 @@ key still works.
 - [ ] The roster is applied (`full` replaces, otherwise in order; `remove` deletes) together with
       storing `through`, and `through` is sent back as `roster_after`.
 - [ ] A number not in the list is still queued and sent.
-- [ ] Welcome / Goodbye comes from today's entries in the team's time zone, ignoring presses within
-      60 seconds, and resets at local midnight.
+- [ ] Welcome / Goodbye comes from today's entries in the team's time zone, ignoring a press within
+      60 seconds of that student's previous press that counted, and resets at local midnight.
 - [ ] The clock is synchronised by NTP, survives a power cut (RTC), and entries are refused locally
       until it is set.
 - [ ] With an empty queue the terminal still checks in about once a minute.

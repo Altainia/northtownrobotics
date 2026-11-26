@@ -62,8 +62,9 @@ namespace attendance
 	};
 
 	// attendance_entry: one key press, exactly as it arrived. Never edited.
-	// Unique on (terminal_id, client_entry_id), so a resent entry is recorded
-	// once. source is "terminal" or "correction" (terminal_id 0 for the
+	// Unique on client_entry_id (attendance migration 3; it was per
+	// terminal before), so a resent entry is recorded once whichever key it
+	// comes under. source is "terminal" or "correction" (terminal_id 0 for the
 	// latter).
 	struct entry_record
 	{
@@ -203,7 +204,7 @@ namespace attendance
 	// client_entry_id is the terminal's own id for the entry, or empty when it
 	// sent none that could be read. With one, a resent refusal is stored once
 	// (attendance_db::record looks it up under the write lock, and a partial
-	// unique index on (terminal_id, client_entry_id) holds it). Added by
+	// unique index on client_entry_id holds it, across terminals). Added by
 	// attendance migration version 2, guarded on pragma_table_info.
 	struct refused_record
 	{

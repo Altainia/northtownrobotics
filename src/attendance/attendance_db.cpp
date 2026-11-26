@@ -266,7 +266,29 @@ namespace attendance
 					  session.execute("alter table \"attendance_refused\" add column \"client_entry_id\" text not "
 					                  "null default ''");
 				  }
-			  }}};
+			  }},
+			  // Version 3: a resend is matched on the entry's own id alone,
+			  // across every terminal (a UUID is unique on its own), so an
+			  // entry resent under a rotated key is still a duplicate. The two
+			  // per-terminal unique indexes go; the constructor builds their
+			  // id-only successors. Guarded on sqlite_master, as a new table
+			  // is: an index is a schema object, and a fresh database never
+			  // had the old ones.
+			  db::migrator::migration{
+			    3, "Resends matched on the client id across terminals", [](Wt::Dbo::Session& session) {
+				    for(const auto* name: {"idx_attendance_entry_client", "idx_attendance_refused_client"})
+				    {
+					    const auto present = session
+					                           .query<int>("select count(*) from sqlite_master "
+					                                       "where type = 'index' and name = ?")
+					                           .bind(std::string{name})
+					                           .resultValue();
+					    if(present > 0)
+					    {
+						    session.execute(std::string{"drop index "} + name);
+					    }
+				    }
+			    }}};
 		}
 
 		// A unique index that cannot be built leaves its guarantee unmet but
@@ -295,6 +317,30 @@ namespace attendance
 	{
 		return !number.empty() && number.size() <= max_number_digits &&
 		       std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; });
+	}
+
+	bool valid_entry_id(std::string_view id)
+	{
+		if(id.size() != 36)
+		{
+			return false;
+		}
+		for(std::size_t i = 0; i < id.size(); ++i)
+		{
+			const char c = id[i];
+			if(i == 8 || i == 13 || i == 18 || i == 23)
+			{
+				if(c != '-')
+				{
+					return false;
+				}
+			}
+			else if(!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	std::string_view to_string(roster_kind kind)
@@ -351,12 +397,16 @@ namespace attendance
 		// checks both under the write lock; these are what hold regardless.
 		ensure_unique_index(m_dbo, "idx_attendance_number_user", "attendance_number (user_id)");
 		ensure_unique_index(m_dbo, "idx_attendance_number_number", "attendance_number (number)");
-		// A resent entry is recorded once (spec §2).
-		ensure_unique_index(m_dbo, "idx_attendance_entry_client", "attendance_entry (terminal_id, client_entry_id)");
+		// A resent entry is recorded once (spec §2), whichever terminal's key
+		// it comes under: the id is a UUID, unique on its own, and a
+		// correction's is "correction-<row id>", which no terminal can send
+		// (the endpoint refuses an id that is not a UUID, and add_entry and
+		// record refuse one too).
+		ensure_unique_index(m_dbo, "idx_attendance_entry_client_id", "attendance_entry (client_entry_id)");
 		// A resent refusal is stored once. Partial: a refusal whose id could
 		// not be read has none to be unique on.
-		ensure_unique_index(m_dbo, "idx_attendance_refused_client",
-		                    "attendance_refused (terminal_id, client_entry_id) where client_entry_id <> ''");
+		ensure_unique_index(m_dbo, "idx_attendance_refused_client_id",
+		                    "attendance_refused (client_entry_id) where client_entry_id <> ''");
 		// One terminal per key, and the lookup terminal_for_key makes.
 		ensure_unique_index(m_dbo, "idx_attendance_terminal_key", "attendance_terminal (key_hash)");
 	}
@@ -532,14 +582,19 @@ namespace attendance
 		{
 			throw std::invalid_argument{"attendance_db::add_entry: a correction names no terminal"};
 		}
+		// The ids corrections are given. A terminal entry carrying one would
+		// be answered as a resend of that correction.
+		if(from_terminal && entry.client_entry_id->starts_with(correction_id_prefix))
+		{
+			throw std::invalid_argument{"attendance_db::add_entry: a terminal entry cannot take a correction's id"};
+		}
 
 		const auto terminal_id = entry.terminal_id.value_or(0);
 		if(entry.client_entry_id.has_value())
 		{
+			// By the id alone, across every terminal: see the unique index.
 			const auto existing = m_dbo
-			                        .query<long long>("select id from attendance_entry "
-			                                          "where terminal_id = ? and client_entry_id = ?")
-			                        .bind(terminal_id)
+			                        .query<long long>("select id from attendance_entry where client_entry_id = ?")
 			                        .bind(*entry.client_entry_id)
 			                        .resultList();
 			for(const auto id: existing)
@@ -566,7 +621,7 @@ namespace attendance
 		if(!entry.client_entry_id.has_value())
 		{
 			m_dbo.execute("update attendance_entry set client_entry_id = ? where id = ?")
-			  .bind("correction-" + std::to_string(id))
+			  .bind(std::string{correction_id_prefix} + std::to_string(id))
 			  .bind(id);
 		}
 		return added_entry{.id = id, .duplicate = false};
@@ -722,12 +777,12 @@ namespace attendance
 		t.commit();
 	}
 
-	std::optional<record_result> attendance_db::answer_resend(long long terminal_id, const std::string& client_entry_id)
+	std::optional<record_result> attendance_db::answer_resend(const std::string& client_entry_id)
 	{
+		// By the id alone, whichever terminal sent it first: an entry resent
+		// under a rotated key is the same entry.
 		const auto recorded = m_dbo
-		                        .query<long long>("select user_id from attendance_entry "
-		                                          "where terminal_id = ? and client_entry_id = ?")
-		                        .bind(terminal_id)
+		                        .query<long long>("select user_id from attendance_entry where client_entry_id = ?")
 		                        .bind(client_entry_id)
 		                        .resultList();
 		for(const auto user_id: recorded)
@@ -736,9 +791,7 @@ namespace attendance
 		}
 
 		const auto refused = m_dbo
-		                       .query<std::string>("select reason from attendance_refused "
-		                                           "where terminal_id = ? and client_entry_id = ?")
-		                       .bind(terminal_id)
+		                       .query<std::string>("select reason from attendance_refused where client_entry_id = ?")
 		                       .bind(client_entry_id)
 		                       .resultList();
 		for(const auto& reason: refused)
@@ -769,9 +822,9 @@ namespace attendance
 	                                    const std::string& number, sys_seconds occurred_at, sys_seconds received_at,
 	                                    const time_zone* zone)
 	{
-		if(client_entry_id.empty())
+		if(!valid_entry_id(client_entry_id))
 		{
-			throw std::invalid_argument{"attendance_db::record: an entry needs the terminal's id for it"};
+			throw std::invalid_argument{"attendance_db::record: an entry needs the terminal's UUID for it"};
 		}
 
 		// One lock across everything below: the resend check, the holder
@@ -795,7 +848,7 @@ namespace attendance
 		}
 		const auto registered_at = to_sys(registered.front());
 
-		if(auto again = answer_resend(terminal_id, client_entry_id); again.has_value())
+		if(auto again = answer_resend(client_entry_id); again.has_value())
 		{
 			return *again;
 		}
@@ -873,7 +926,7 @@ namespace attendance
 		}
 		if(!client_entry_id.empty())
 		{
-			if(auto again = answer_resend(terminal_id, client_entry_id); again.has_value())
+			if(auto again = answer_resend(client_entry_id); again.has_value())
 			{
 				return *again;
 			}

@@ -171,9 +171,10 @@ None of it is reproducible from `content/*.json`, and re-seeding discards all of
 
 **Five domains carry real migrations, and the `tasks` one is at version 4.** The fifth is
 `attendance` (sub-project 13, `src/attendance/`): every one of its tables comes from
-`createTables()` at the baseline, and it has one migration (version 2,
+`createTables()` at the baseline, and it has two migrations (version 2,
 `attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
-`pragma_table_info`). A fresh database
+`pragma_table_info`; version 3, dropping the per-terminal resend indexes so a resend is matched on
+its UUID across terminals, guarded on `sqlite_master` per index). A fresh database
 gets every table from `createTables()`; an existing one is upgraded in place by
 `db::migrator::run`, which is the only path that matters for a database you must not delete.
 `tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)
