@@ -25,6 +25,10 @@ button in the row.
    show title, type chip, due date (red and "Overdue · <date>" when past and not done; "Finished
    <date>" in Done), the blocker mark, and up to three assignees' initials ("+N" beyond). The heavy
    "Move" button becomes a small "⋯" icon button that opens the existing move choices.
+   The popup's buttons: "Create and open" (opens the new task, as creating does today) and "Create"
+   (stays on the board: the popup closes, the card appears, "Created." is announced). Without
+   JavaScript, "+ New task" is a link to `/tasks/new`, the same fields and both buttons. (Your
+   call.)
 2. **Blockers, worded and marked both ways** (the partner's addition):
    - "Blocked by N" becomes **"1 blocker" / "N blockers"** everywhere it appears (card, task page).
    - A task that is currently holding others up shows **"Holding up 1 task" / "Holding up N tasks"**,
@@ -38,24 +42,32 @@ button in the row.
      opens a popup asking for the optional reason. The always-visible reason box goes.
    - Two columns at 64 rem and wider, stacked below that (details first, collapsed under "Details"
      on a phone):
-     - Main: Description with Write / Preview tabs; then **Activity**, one feed of comments and
+     - Main: Title (a field, at the top; the heading shows the saved title), Description with
+       Write / Preview tabs; then **Activity**, one feed of comments and
        history in time order, history lines in words with people's names ("Ben Tarrow moved this to
-       In progress · Nov 19, 12:20 pm"); then the comment box, with "Attach a file" inside it.
-     - Side panel: **Status** (new: a select; changing it moves the task to the end of that column,
-       as Move does), Type, Start and End as date pickers, Assignees as removable chips plus an
+       In progress · Nov 19, 12:20 pm"), and each attachment as its own item at its upload time
+       (file name, caption, who, when); then the comment box, with "Attach a file" inside it.
+       An attachment stays its own record, not tied to a comment; the separate Attachments list
+       goes. (Your call.)
+     - Side panel: **Status** (new: a select that acts at once, exactly as Move does — the same
+       `move_task`, the same `move_cards` permission, the task goes to the end of that column; a
+       viewer without `move_cards` sees the status as text), Type, Start and End as date pickers, Assignees as removable chips plus an
        "Add a person…" field, Blocked by (each blocker with its status; a finished one struck
        through), "+ Add a blocker", Watchers.
-   - One sticky bar at the bottom: "Unsaved changes: <fields>", Discard, "Save changes". Fields
-     (title, description, status, type, dates, assignees) wait for it. Actions that already happen
-     at once stay at once and say so by being buttons, not fields: watch, archive, blockers,
-     comments, attachments.
+   - One sticky bar at the bottom: "Unsaved changes: <fields>", Discard, "Save changes". The fields
+     `update_task` saves (title, description, type, dates, assignees) wait for it. Actions that
+     already happen at once stay at once: status, watch, archive, blockers, comments, attachments.
+     When a save comes back stale, today's "What changed / Theirs / Yours" conflict panel shows
+     just above the bar, as it does above Save today. (Your call: one write per action, never a
+     save that half-succeeds.)
    - Every date and time on the task page goes through `src/display/` (the reader's order and
      clock). History names people through `auth::display_name_for`, falling back to
      `auth::removed_member_name`; ids stay what is stored.
 4. **Board settings** (mockup "Board settings"):
    - Card "What members may do": the five toggles, each with the mockup's one-line explanation,
-     and "Save permissions" in the card's footer. Copy, exactly:
-     - Move tasks between columns — "Drag or use Move on any task, not only their own."
+     and "Save permissions" in the card's footer. Copy, exactly (the "move" line corrected from the mockup, which described dragging the board
+     does not have — your call):
+     - Move tasks between columns — "Use ⋯ on any card, or Status on the task, to move it."
      - Take an unassigned task — "Add themselves to a task nobody holds yet."
      - Join an assigned task — "Add themselves alongside the people already on it."
      - Remove themselves from a task — "Step off a task they were assigned to."
@@ -68,13 +80,20 @@ button in the row.
    - "Change log (N)", collapsed, as a captioned table: When (display format), Who (name), Change
      in words ("Members may remove themselves from a task: Allowed → Not allowed").
 5. **My account** (mockup "My account"; today's `/members` for a signed-in person):
-   - A header card: initials, name, "username · Role · password set|not set · email or no email",
+   - The page's heading reads "My account" while signed in (instead of the CMS page title; signed
+     out it is the CMS title as today), so there is one `h1`. A header card under it: initials,
+     the name as its heading, "username · Role · password set|not set · email or no email",
      Sign out; for anyone holding `manage_users`, a "Manage accounts" link.
-   - Cards: "Signing in" (password, email), "Dates and times", "Task board notifications" (the
-     existing two checkboxes and the digest time). With JavaScript each card saves as it changes
-     and says "Saved."; without it each card has its own Save.
-   - The account list and Create account leave this page. The main navigation item reads
-     "My account" when signed in and "Members" when signed out (the sign-in page).
+   - Cards: "Signing in" (whether a password is set, and the existing email address controls —
+     add, verify, change, remove — as they work today; no new change-password feature: passwords
+     are still set through claim and reset links, your call), "Dates and times", "Task board
+     notifications" (the existing two checkboxes and the digest time). With JavaScript the selects
+     and checkboxes save as they change and say "Saved."; the email controls keep their own
+     buttons; without JavaScript each card has its own Save.
+   - The account list and Create account leave this page. The main navigation item for this page
+     reads "My account" when signed in, whatever its admin-edited label, and its usual label
+     signed out; it updates when someone signs in or out on the page, without a reload. (Your
+     call.)
 6. **Accounts** (mockup "Accounts"): a new admin screen, `/admin/accounts`, for `manage_users`.
    - "+ Create account" opposite the heading opens a popup (the existing create form; the claim
      link and QR it produces show in the popup).
@@ -87,6 +106,9 @@ button in the row.
      a viewer holding `edit_attendance`, as today); the attendance-editing grant (as today);
      "Attendance record" link (students); "New claim link (with QR code)"; and, set apart at the
      bottom with a sentence saying what it does, a red-outlined "Delete account…" that confirms.
+     The sentence is true to today's behavior, which does not change: "Removes the account, its
+     sign-in, its task assignments and its attendance record." (Correcting the mockup's "Attendance
+     history is kept", which was wrong: `attendance_db::purge_user` removes it. Your call.)
    - Without JavaScript, Manage is a link to `/admin/accounts/<id>` holding the same sections, and
      Create account a link to `/admin/accounts/new`.
    - Every rule the current Members rows enforce (who may change whose role, the last-admin guard,
@@ -96,12 +118,15 @@ button in the row.
      History · Inbox (N), one row that scrolls sideways on a phone. Every admin screen, including
      `/attendance/terminals`, highlights its own tab.
    - "Needs attention" tiles, each a link: Unhandled messages, Missing images, Unlisted files,
-     Needs input, Refused terminal entries (the count and a one-line explanation). A tile with
+     Unused images, Needs input, "Image list has problems" (today's unreadable / errors flags), and
+     Refused terminal entries **in the last 7 days** (derived from the refusals' times, nothing
+     stored; your call), each with its count and a one-line explanation. A tile with
      nothing to do is not shown; with none at all, "Nothing needs attention right now." (today's
      sentence).
    - Each worklist the overview used to expand inline moves to its own page, reached from its
      tile, keeping all of today's review popups and actions. "Needs input" is a new list: where
      each NEEDS-INPUT marker is (page and section, robot, …), each linking to its editor.
+   - The dashboard's Attendance terminals section moves to the Terminals tab.
    - Below: "Recent changes" (last five, names and display format, "All history") and "Export the
      site's text" (no server path in its copy).
 8. **Public pages** (mockup "Public page"):
@@ -117,6 +142,8 @@ button in the row.
    - "Our robots" becomes a compact list of links (name, year) instead of tall cards.
 
 ## Non-goals
+
+- A change-own-password feature, and any change to what deleting an account removes.
 
 - The other review findings not mocked up: pages that scroll sideways on a phone outside these
   screens (timeline, Team by day, terminals table), notifications' layout, the timeline's bars,
