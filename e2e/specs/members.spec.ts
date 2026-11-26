@@ -595,7 +595,7 @@ test.describe('member accounts', () => {
     // A brand-new student watches nothing, so this is the student's own
     // count, not whatever the admin's was.
     await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
-      'Notifications, no unread notifications',
+      'No unread notifications',
     );
     await expect(page.locator('#notification-toggle')).toHaveCount(1);
   });

@@ -1352,7 +1352,7 @@ test.describe('a student', () => {
     // The badge agrees — same underlying count, read fresh rather than
     // cached, exactly as notification_badge.cpp's own comments insist on.
     await gotoSettled(page, '/tasks');
-    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('Notifications, no unread notifications');
+    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
 
     await scanBothSchemes(page, 'a row\'s Mark read button clears the list and updates the badge');
   });

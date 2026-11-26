@@ -185,7 +185,7 @@ namespace tasks
 
 	// The bell's accessible name, and its tooltip: "Notifications: 3 unread,
 	// 1 new contact message". A half that is zero is left out; both zero is
-	// "Notifications, no unread notifications". Public so a test can pin
+	// "No unread notifications". Public so a test can pin
 	// every combination without building a widget for each.
 	std::string notification_badge_name(std::size_t task_unread, std::size_t contact_new);
 } // namespace tasks

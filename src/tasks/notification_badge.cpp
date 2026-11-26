@@ -31,7 +31,7 @@ namespace tasks
 	{
 		if(task_unread == 0 && contact_new == 0)
 		{
-			return "Notifications, no unread notifications";
+			return "No unread notifications";
 		}
 		std::string name = "Notifications: ";
 		if(task_unread > 0)

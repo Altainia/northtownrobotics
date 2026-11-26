@@ -137,7 +137,7 @@ TEST_CASE("the count span appears only when a count is given", "[icons]")
 	Wt::WApplication           app{env};
 	Wt::WContainerWidget       c;
 
-	auto* const button = ui::add_icon_button(&c, ui::icon::bell, "Notifications, no unread notifications");
+	auto* const button = ui::add_icon_button(&c, ui::icon::bell, "No unread notifications");
 	CHECK(render(c).find("notification-count") == std::string::npos);
 
 	ui::set_icon_button(button, ui::icon::bell, "Notifications: 3 unread", "3");
@@ -145,7 +145,7 @@ TEST_CASE("the count span appears only when a count is given", "[icons]")
 	INFO(with_count);
 	CHECK(with_count.find(R"(class="notification-count" aria-hidden="true">3<)") != std::string::npos);
 
-	ui::set_icon_button(button, ui::icon::bell, "Notifications, no unread notifications");
+	ui::set_icon_button(button, ui::icon::bell, "No unread notifications");
 	CHECK(render(c).find("notification-count") == std::string::npos);
 }
 

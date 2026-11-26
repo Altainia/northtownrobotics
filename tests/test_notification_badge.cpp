@@ -143,7 +143,7 @@ TEST_CASE("the toggle is a bell icon, with the count as a numeral beside it only
 	CHECK(toggle->attributeValue("type") == "button");
 	CHECK(toggle->text().toUTF8().find(bell_path_1) != std::string::npos);
 	CHECK(toggle->text().toUTF8().find(bell_path_2) != std::string::npos);
-	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "No unread notifications");
 	CHECK(toggle->text().toUTF8().find("notification-count") == std::string::npos);
 
 	// Three unread: the numeral appears, aria-hidden, because the hidden name
@@ -169,7 +169,7 @@ TEST_CASE("the toggle is a bell icon, with the count as a numeral beside it only
 	// Back to none: the numeral goes with them.
 	db.mark_all_read(99);
 	badge.refresh();
-	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "No unread notifications");
 	CHECK(toggle->text().toUTF8().find("notification-count") == std::string::npos);
 }
 
@@ -319,7 +319,7 @@ TEST_CASE("with nothing unread the button still renders and says so", "[badge]")
 	// and disappears is worse than one that says "no unread notifications."
 	auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 	REQUIRE(toggle != nullptr);
-	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "No unread notifications");
 
 	// Same lazy-load reasoning as "the panel lists at most five" above:
 	// pressing the button is what actually delivers the panel's content.
@@ -367,7 +367,7 @@ TEST_CASE("refresh() reflects notifications marked read elsewhere, and collapses
 	badge.refresh();
 
 	// The accessible name reflects the new total...
-	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "No unread notifications");
 	// ...and the panel was collapsed, not left open with stale rows: this
 	// task's deliberate choice (see notification_badge.cpp's refresh()
 	// comment) is that a route change collapses rather than silently
@@ -422,7 +422,7 @@ TEST_CASE("set_authorized(false) hides the badge and blanks its content, not jus
 	badge.set_authorized(false);
 
 	CHECK(badge.isHidden());
-	CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+	CHECK(hidden_name(*toggle) == "No unread notifications");
 	CHECK(toggle->attributeValue("aria-expanded") == "false");
 
 	// The panel's own content, not merely the toggle's text: htmlText()
@@ -587,7 +587,7 @@ TEST_CASE("the bell's name names both halves", "[badge][contact]")
 	CHECK(tasks::notification_badge_name(0, 1) == "Notifications: 1 new contact message");
 	CHECK(tasks::notification_badge_name(0, 2) == "Notifications: 2 new contact messages");
 	CHECK(tasks::notification_badge_name(1, 4) == "Notifications: 1 unread, 4 new contact messages");
-	CHECK(tasks::notification_badge_name(0, 0) == "Notifications, no unread notifications");
+	CHECK(tasks::notification_badge_name(0, 0) == "No unread notifications");
 }
 
 TEST_CASE("the visible count is task unread plus contact new", "[badge][contact]")
@@ -725,7 +725,7 @@ TEST_CASE("no contact group when the source returns nothing", "[badge][contact]"
 		tasks::notification_badge badge{db, 99, users, {}};
 		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 		REQUIRE(toggle != nullptr);
-		CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+		CHECK(hidden_name(*toggle) == "No unread notifications");
 		toggle->clicked().emit(Wt::WMouseEvent{});
 		const auto html = render(badge);
 		CHECK(html.find("Contact messages") == std::string::npos);
@@ -749,7 +749,7 @@ TEST_CASE("no contact group when the source returns nothing", "[badge][contact]"
 
 		permitted = false;
 		badge.refresh();
-		CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+		CHECK(hidden_name(*toggle) == "No unread notifications");
 		toggle->clicked().emit(Wt::WMouseEvent{});
 		const auto html = render(badge);
 		CHECK(html.find("Contact messages") == std::string::npos);
@@ -764,7 +764,7 @@ TEST_CASE("no contact group when the source returns nothing", "[badge][contact]"
 		badge.show();
 		auto* const toggle = dynamic_cast<Wt::WPushButton*>(find_by_id(&badge, "notification-toggle"));
 		REQUIRE(toggle != nullptr);
-		CHECK(hidden_name(*toggle) == "Notifications, no unread notifications");
+		CHECK(hidden_name(*toggle) == "No unread notifications");
 		toggle->clicked().emit(Wt::WMouseEvent{});
 		CHECK(render(badge).find("Contact subject") == std::string::npos);
 	}
