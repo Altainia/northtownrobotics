@@ -6,8 +6,10 @@ namespace auth
 {
 	// A capability is a thing the code checks for. Roles are what a person is;
 	// capabilities are what the code asks about. Nothing outside role.hpp maps
-	// between them, so adding a capability in sub-project 3 or 4 means editing
-	// capabilities_for() and nothing else.
+	// a role to them, so adding a role-held capability means editing
+	// capabilities_for() and nothing else. The one exception is
+	// edit_attendance, a per-person grant user_db adds to the session — see
+	// its own comment below.
 	enum class capability : std::uint32_t
 	{
 		manage_users    = 1U << 0,
@@ -27,6 +29,24 @@ namespace auth
 		// Creating, editing, deleting and archiving tasks; editing task types
 		// and the board's settings. A holder is never governed by the toggles.
 		manage_tasks    = 1U << 3,
+		// Seeing everyone's attendance: the coach table, any student's
+		// day-by-day record, the team-by-day view. Coach and admin. A
+		// student's access to their OWN record is a rule about the record's
+		// owner, not a capability, so no student role holds this.
+		view_attendance = 1U << 4,
+		// Correcting attendance (adding a missing entry, setting one aside)
+		// and assigning or changing attendance numbers.
+		//
+		// NO ROLE HOLDS THIS. capabilities_for() never returns it: it is a
+		// per-person grant stored on the account (user_db::
+		// set_attendance_editor), given by an admin to a coach or an admin,
+		// and OR-ed into the session's set on top of the role. It is kept out
+		// of capabilities_for() on purpose — create_user and change_role
+		// refuse to hand out a capability the actor's ROLE lacks, so adding
+		// it to admin's set alone would stop every coach creating or
+		// promoting an admin. See docs/superpowers/specs/
+		// 2026-11-25-attendance-design.md §1.
+		edit_attendance = 1U << 5,
 	};
 
 	using capability_set = std::uint32_t;

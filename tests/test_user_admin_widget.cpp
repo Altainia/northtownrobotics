@@ -416,3 +416,117 @@ TEST_CASE("the link text comes before the QR in the DOM")
 	REQUIRE(qr_at != std::string::npos);
 	CHECK(link_at < qr_at);
 }
+
+namespace
+{
+	// An admin, a coach, and one account of each role that may not hold the
+	// grant, with the panel built for whichever of the first two is viewing.
+	struct attendance_grant_fixture
+	{
+		Wt::Test::WTestEnvironment   env;
+		Wt::WApplication             app{env};
+		auth::user_db                db{":memory:"};
+		auth::session_data           session;
+		long long                    admin_id{0};
+		long long                    coach_id{0};
+		long long                    mentor_id{0};
+		long long                    student_id{0};
+		long long                    parent_id{0};
+		std::unique_ptr<Wt::WWidget> widget;
+
+		attendance_grant_fixture()
+		{
+			admin_id   = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+			coach_id   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+			mentor_id  = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+			student_id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+			parent_id  = db.create_user("pat", "Pat", auth::role::parent, 0)->user_id;
+		}
+
+		void view_as(long long id)
+		{
+			session = auth::session_data{};
+			REQUIRE(db.load_session(id, session));
+			widget = make_user_admin_widget(db, session, test_site_url);
+		}
+
+		Wt::WPushButton* control_for(long long id) const
+		{
+			return find_by_id<Wt::WPushButton>(*widget, "attendance-editor-" + std::to_string(id));
+		}
+	};
+} // namespace
+
+TEST_CASE("an admin sees the attendance-editor control on coach and admin rows only")
+{
+	attendance_grant_fixture f;
+	f.view_as(f.admin_id);
+
+	REQUIRE(f.control_for(f.coach_id) != nullptr);
+	REQUIRE(f.control_for(f.admin_id) != nullptr);
+	CHECK(f.control_for(f.mentor_id) == nullptr);
+	CHECK(f.control_for(f.student_id) == nullptr);
+	CHECK(f.control_for(f.parent_id) == nullptr);
+
+	// Named per row, like every other control in this list.
+	const auto html = render(*f.widget);
+	CHECK(html.find("aria-label=\"Allow attendance editing for cass\"") != std::string::npos);
+	CHECK(html.find("aria-label=\"Allow attendance editing for root\"") != std::string::npos);
+	CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(f.coach_id)) ==
+	      "Does not edit attendance");
+
+	// Without JavaScript the press is a post of the page's one form, which
+	// also holds the create form's required Username: without formnovalidate
+	// the browser refuses it and nothing happens.
+	CHECK(f.control_for(f.coach_id)->attributeValue("formnovalidate") == "formnovalidate");
+}
+
+TEST_CASE("a coach sees no attendance-editor control at all")
+{
+	attendance_grant_fixture f;
+	REQUIRE(f.db.set_attendance_editor(f.admin_id, f.coach_id, true));
+	f.view_as(f.coach_id);
+
+	for(const auto id: {f.admin_id, f.coach_id, f.mentor_id, f.student_id, f.parent_id})
+	{
+		INFO("row " << id);
+		CHECK(f.control_for(id) == nullptr);
+	}
+	CHECK(render(*f.widget).find("attendance editing") == std::string::npos);
+}
+
+TEST_CASE("an admin grants and removes the attendance-editor permission from the list")
+{
+	attendance_grant_fixture f;
+	f.view_as(f.admin_id);
+
+	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
+	CHECK(f.db.is_attendance_editor(f.coach_id));
+	CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(f.coach_id)) == "Edits attendance");
+	REQUIRE(f.control_for(f.coach_id) != nullptr);
+	CHECK(f.control_for(f.coach_id)->text().toUTF8() == "Remove attendance editing");
+	CHECK(text_of(*f.widget, "user-admin-summary").find("cass") != std::string::npos);
+
+	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
+	CHECK_FALSE(f.db.is_attendance_editor(f.coach_id));
+	CHECK(f.control_for(f.coach_id)->text().toUTF8() == "Allow attendance editing");
+
+	// An admin granting it to themselves: the panel's own session picks it up
+	// at once rather than at the next navigation.
+	click(*f.widget, "attendance-editor-" + std::to_string(f.admin_id));
+	CHECK(f.db.is_attendance_editor(f.admin_id));
+	CHECK(auth::can(f.session.capabilities, auth::capability::edit_attendance));
+}
+
+TEST_CASE("a demoted admin's stale panel cannot grant the permission")
+{
+	attendance_grant_fixture f;
+	f.view_as(f.admin_id);
+
+	// Another admin demotes this one to coach while the panel is open.
+	const auto other = f.db.create_user("other", "Other", auth::role::admin, 0)->user_id;
+	REQUIRE(f.db.change_role(f.admin_id, auth::role::coach, other) == auth::admin_error::none);
+
+	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
+	CHECK_FALSE(f.db.is_attendance_editor(f.coach_id));
+}

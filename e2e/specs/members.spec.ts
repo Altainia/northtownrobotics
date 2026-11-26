@@ -5,7 +5,7 @@ import { scanBothSchemes } from '../axe-scan';
 import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 
-import { adminCredentials, claimLinkFile } from '../playwright.config';
+import { adminCredentials, claimLinkFile, membersAdminStateFile } from '../playwright.config';
 import {
   clickSettled,
   gotoSettled,
@@ -267,6 +267,99 @@ test.describe('member accounts', () => {
     // The admin holds manage_users, so the accounts panel is present.
     await expect(page.locator('.user-admin')).toBeVisible();
     await expect(page.locator('#signin-username')).toHaveCount(0);
+
+    // For the attendance-editor test below, which needs an admin and must not
+    // spend an eleventh sign-in of this account: see membersAdminStateFile.
+    await page.context().storageState({ path: membersAdminStateFile });
+  });
+
+  // The edit_attendance grant (attendance spec §1): admin-only, on coach and
+  // admin rows only, and pressed here with JavaScript OFF, because a coach's
+  // school laptop may have it off and the control must still work.
+  test('an admin grants a coach attendance editing, and a coach sees no grant control', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const coach = { username: 'e2e-members-coach', password: 'northtown-members-coach' };
+    const coachRow = (page: Page) => page.locator('.user-row', { hasText: coach.username });
+
+    const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
+    const admin = await adminContext.newPage();
+    try {
+      await gotoSettled(admin, '/members');
+      await expect(admin.locator('.user-admin')).toBeVisible();
+      await submitForm(
+        admin,
+        [
+          ['#new-user-username', coach.username],
+          ['#new-user-display-name', coach.username],
+          ['#new-user-role', { option: 'Coach' }],
+        ],
+        '.create-user-submit',
+      );
+      await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${coach.username}'`);
+      const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
+      expect(claim, 'no claim link shown for the coach').toMatch(/\/claim\/[0-9a-f]{64}/);
+
+      // Not yet granted, and the control is on the coach's row.
+      await expect(coachRow(admin).locator('.user-row-attendance')).toHaveText('Does not edit attendance');
+      await expect(
+        coachRow(admin).getByRole('button', { name: `Allow attendance editing for ${coach.username}` }),
+      ).toBeVisible();
+
+      // Granted from a browser with scripting off: a plain form post.
+      const unscripted = await browser.newContext({ javaScriptEnabled: false, storageState: membersAdminStateFile });
+      markUnscripted(unscripted);
+      try {
+        const page = await unscripted.newPage();
+        await gotoSettled(page, '/members');
+        await expect(page.locator('.user-admin')).toBeVisible();
+        await clickSettled(
+          page,
+          coachRow(page).getByRole('button', { name: `Allow attendance editing for ${coach.username}` }),
+        );
+        await expect(page.locator('#user-admin-summary')).toContainText(`'${coach.username}' can now edit attendance.`);
+        await expect(coachRow(page).locator('.user-row-attendance')).toHaveText('Edits attendance');
+      } finally {
+        await unscripted.close();
+      }
+
+      // It stuck: a fresh load of the admin's own tab shows it too.
+      await gotoSettled(admin, '/members');
+      await expect(coachRow(admin).locator('.user-row-attendance')).toHaveText('Edits attendance');
+      await expect(
+        coachRow(admin).getByRole('button', { name: `Remove attendance editing for ${coach.username}` }),
+      ).toBeVisible();
+
+      // The coach holds manage_users and sees the accounts list, but not the
+      // grant control on any row — not even their own, granted, one.
+      const coachContext = await browser.newContext();
+      try {
+        const coachPage = await coachContext.newPage();
+        await claimAccount(coachPage, claim, coach.password);
+        await gotoSettled(coachPage, '/members');
+        await submitForm(
+          coachPage,
+          [
+            ['#signin-username', coach.username],
+            ['#signin-password', coach.password],
+          ],
+          '.button-primary',
+        );
+        await expect(coachPage.locator('.user-admin')).toBeVisible();
+        await expect(coachRow(coachPage)).toBeVisible();
+        await expect(coachPage.locator('.attendance-editor')).toHaveCount(0);
+        await expect(coachPage.locator('.user-row-attendance')).toHaveCount(0);
+      } finally {
+        await coachContext.close();
+      }
+    } finally {
+      // The account goes, whatever happened above.
+      await gotoSettled(admin, '/members');
+      if ((await coachRow(admin).count()) > 0) {
+        await clickSettled(admin, coachRow(admin).getByRole('button', { name: `Delete ${coach.username}` }));
+        await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${coach.username}'`);
+      }
+      await adminContext.close();
+    }
   });
 
   // Session fixation: a Wt session id obtained before sign-in must not carry

@@ -80,15 +80,21 @@ namespace auth
 
 	// The single mapping from what someone is to what the code lets them do.
 	//
-	// coach and admin still hold identical sets after sub-project 4. The
-	// divergence this comment used to predict is attendance administration's,
-	// and attendance is deferred unspecced — see
-	// docs/superpowers/specs/2026-08-17-team-ops-tasks-design.md. They stay
-	// distinct because they describe different jobs; the distinction remains
-	// descriptive, not enforced, and no test asserts otherwise.
+	// coach and admin hold IDENTICAL sets, and must keep doing so. The
+	// divergence this comment used to predict was attendance's, and the
+	// attendance spec (docs/superpowers/specs/2026-11-25-attendance-design.md
+	// §1) chose not to make it here: create_user and change_role cap what an
+	// actor may hand out at the actor's own role set, so a capability in
+	// admin's set and not coach's would stop coaches creating or promoting
+	// admins. edit_attendance is therefore a per-person grant
+	// (user_db::set_attendance_editor) added to the session on top of this
+	// set, never returned from it. Terminal registration, the one
+	// admin-only attendance act, is checked against role::admin directly for
+	// the same reason. tests/test_auth_role.cpp pins coach == admin.
 	//
-	// student and mentor now hold use_task_board — the first capability
-	// anything below coach has ever held. parent still holds nothing.
+	// student and mentor hold use_task_board. parent holds nothing.
+	// view_attendance is coach and admin; a student seeing their own record
+	// is a rule about the record's owner, not a capability.
 	constexpr capability_set capabilities_for(role r)
 	{
 		switch(r)
@@ -96,7 +102,8 @@ namespace auth
 		case role::coach:
 		case role::admin:
 			return to_set(capability::manage_users) | to_set(capability::administer_site) |
-			       to_set(capability::use_task_board) | to_set(capability::manage_tasks);
+			       to_set(capability::use_task_board) | to_set(capability::manage_tasks) |
+			       to_set(capability::view_attendance);
 		case role::student:
 		case role::mentor:
 			return to_set(capability::use_task_board);
@@ -104,5 +111,13 @@ namespace auth
 			return 0;
 		}
 		return 0;
+	}
+
+	// The roles edit_attendance may be granted to. Changing an account to any
+	// other role removes the grant (user_db::change_role), and a stored grant
+	// on any other role is ignored rather than honoured.
+	constexpr bool may_hold_attendance_grant(role r)
+	{
+		return r == role::coach || r == role::admin;
 	}
 } // namespace auth

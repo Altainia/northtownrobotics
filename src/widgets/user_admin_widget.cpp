@@ -379,6 +379,60 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 			});
 		}
 
+		// The edit_attendance grant (attendance spec §1). Admin-only, so the
+		// control is drawn only for a viewer whose role is admin, and only on
+		// the rows that may hold it — a control that can only fail is worse
+		// than none. The viewer's role is the session's, refreshed on every
+		// navigation; set_attendance_editor re-reads the actor's row anyway,
+		// so a stale panel is refused, not obeyed.
+		//
+		// A button, not a checkbox: one press is one act, and a plain form
+		// post carries it without JavaScript exactly as "Change role" does.
+		if(m_session.user_role == auth::role::admin && auth::may_hold_attendance_grant(user.user_role))
+		{
+			auto* const state = row->addNew<Wt::WText>();
+			state->setId("attendance-editor-state-" + std::to_string(user.id));
+			state->setStyleClass("user-row-attendance");
+			ui::set_plain_text(state, user.attendance_editor ? "Edits attendance" : "Does not edit attendance");
+
+			const std::string verb   = user.attendance_editor ? "Remove attendance editing" : "Allow attendance editing";
+			auto* const       toggle = row->addNew<Wt::WPushButton>(verb);
+			toggle->setId("attendance-editor-" + std::to_string(user.id));
+			toggle->setStyleClass("button button-secondary attendance-editor");
+			toggle->setAttributeValue("aria-label", Wt::WString::fromUTF8(verb + " for " + user.username));
+			// Without JavaScript every button on this panel is a submit of
+			// the ONE page form, which also holds the create form's required
+			// Username field — so the browser refuses the post over that empty
+			// field and the press does nothing at all. The same fix, for the
+			// same reason, as members_section's sign-in and reset buttons.
+			toggle->setAttributeValue("formnovalidate", "formnovalidate");
+
+			const auto target  = user.id;
+			const auto label   = user.username;
+			const bool granted = !user.attendance_editor;
+			toggle->clicked().connect([this, target, label, granted] {
+				if(m_users.set_attendance_editor(m_session.user_id, target, granted))
+				{
+					// An admin granting themselves gets it on this screen
+					// now, not at the next navigation.
+					if(target == m_session.user_id)
+					{
+						m_users.refresh_session(m_session);
+					}
+					report(granted ? "'" + label + "' can now edit attendance."
+					               : "'" + label + "' can no longer edit attendance.");
+				}
+				else
+				{
+					// One sentence for every refusal: the viewer is no longer
+					// an admin, or the account is gone or no longer a coach
+					// or admin. The rebuild below shows which.
+					report("You cannot change attendance editing for '" + label + "'.");
+				}
+				build();
+			});
+		}
+
 		// The password-reset path, and the only one there is: nobody can
 		// change a password from inside the site, so a member who forgets
 		// theirs is re-issued a claim link. README and known-issues have both

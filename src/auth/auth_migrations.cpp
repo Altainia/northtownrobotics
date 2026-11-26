@@ -102,6 +102,29 @@ namespace auth
 			// forbids deleting to re-seed.
 			execute_statements(session, verification_token_creation_sql());
 		}
+
+		// auth_user gains the edit_attendance grant (attendance spec §1).
+		//
+		// Guarded on pragma_table_info, as CLAUDE.md requires of a new
+		// column. Version 2 does not generate auth_user's DDL from persist(),
+		// so it cannot collide with this today; the guard is what keeps this
+		// migration safe to re-run if that ever changes, or if a database
+		// stuck between the ALTER and the stamp is reopened — a duplicate ADD
+		// COLUMN raises "duplicate column name", which db::migrator's
+		// "already exists" recovery does not catch.
+		void apply_version_3(Wt::Dbo::Session& session)
+		{
+			const auto already =
+			  session
+			    .query<int>("select count(*) from pragma_table_info('auth_user') where name = 'attendance_editor'")
+			    .resultValue();
+			if(already == 0)
+			{
+				// Every existing account starts without the grant.
+				session.execute(
+				  "alter table \"auth_user\" add column \"attendance_editor\" boolean not null default 0");
+			}
+		}
 	} // namespace
 
 	std::vector<db::migrator::migration> part_b_migrations()
@@ -111,6 +134,7 @@ namespace auth
 		    2,
 		    "auth_user gains an optional, unverified-by-default email address; "
 		    "auth gains its email-verification-token table",
-		    &apply_version_2}};
+		    &apply_version_2},
+		  db::migrator::migration{3, "auth_user gains the per-person edit_attendance grant", &apply_version_3}};
 	}
 } // namespace auth

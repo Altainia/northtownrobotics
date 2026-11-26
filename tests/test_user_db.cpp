@@ -2187,3 +2187,280 @@ TEST_CASE("removing a user runs every removal hook in its transaction")
 	CHECK(contact.is_read_by(message, stayer->user_id));
 	CHECK_FALSE(db.find_user("leaver").has_value());
 }
+
+// ── The attendance-editor grant (attendance spec §1) ─────────────────────────
+
+TEST_CASE("a coach can still create an admin")
+{
+	// Pins the role ceiling that keeps edit_attendance out of capabilities_for.
+	// create_user and change_role refuse to hand out a capability the actor's
+	// ROLE lacks; if admin's role set ever gained something coach's lacks, both
+	// of these would start refusing.
+	auth::user_db db{":memory:"};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0);
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0);
+	REQUIRE(admin.has_value());
+	REQUIRE(coach.has_value());
+
+	// Even a coach who holds the grant: it is not counted in the ceiling, so
+	// it neither helps nor hurts.
+	REQUIRE(db.set_attendance_editor(admin->user_id, coach->user_id, true));
+
+	const auto created = db.create_user("newadmin", "New Admin", auth::role::admin, coach->user_id);
+	REQUIRE(created.has_value());
+	CHECK(db.find_user("newadmin")->user_role == auth::role::admin);
+
+	const auto other = db.create_user("other", "Other", auth::role::mentor, 0);
+	REQUIRE(other.has_value());
+	CHECK(db.change_role(other->user_id, auth::role::admin, coach->user_id) == auth::admin_error::none);
+	CHECK(db.find_user("other")->user_role == auth::role::admin);
+}
+
+TEST_CASE("only an admin can grant edit_attendance, and only to a coach or admin")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin   = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    coach   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	const auto    coach2  = db.create_user("cory", "Cory", auth::role::coach, 0)->user_id;
+	const auto    mentor  = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+	const auto    student = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	const auto    parent  = db.create_user("pat", "Pat", auth::role::parent, 0)->user_id;
+
+	CHECK_FALSE(db.is_attendance_editor(coach));
+
+	// A coach may not grant it, not even to another coach or to themselves.
+	CHECK_FALSE(db.set_attendance_editor(coach, coach2, true));
+	CHECK_FALSE(db.set_attendance_editor(coach, coach, true));
+	CHECK_FALSE(db.is_attendance_editor(coach2));
+	CHECK_FALSE(db.is_attendance_editor(coach));
+
+	// Nor may anyone below coach, nor the system (no row, no role).
+	CHECK_FALSE(db.set_attendance_editor(mentor, coach, true));
+	CHECK_FALSE(db.set_attendance_editor(student, coach, true));
+	CHECK_FALSE(db.set_attendance_editor(0, coach, true));
+	CHECK_FALSE(db.is_attendance_editor(coach));
+
+	// An admin may, to a coach, and to an admin -- themselves included.
+	CHECK(db.set_attendance_editor(admin, coach, true));
+	CHECK(db.is_attendance_editor(coach));
+	CHECK(db.set_attendance_editor(admin, admin, true));
+	CHECK(db.is_attendance_editor(admin));
+
+	// Never to anyone else.
+	for(const auto target: {mentor, student, parent})
+	{
+		INFO("target id " << target);
+		CHECK_FALSE(db.set_attendance_editor(admin, target, true));
+		CHECK_FALSE(db.is_attendance_editor(target));
+	}
+
+	// An unknown target is refused.
+	CHECK_FALSE(db.set_attendance_editor(admin, 99999, true));
+
+	// And an admin removes it.
+	CHECK(db.set_attendance_editor(admin, coach, false));
+	CHECK_FALSE(db.is_attendance_editor(coach));
+
+	// A coach cannot remove it either.
+	REQUIRE(db.set_attendance_editor(admin, coach2, true));
+	CHECK_FALSE(db.set_attendance_editor(coach, coach2, false));
+	CHECK(db.is_attendance_editor(coach2));
+
+	// The list carries it for the admin screen.
+	for(const auto& entry: db.list_users(admin))
+	{
+		INFO("user " << entry.username);
+		CHECK(entry.attendance_editor == (entry.id == admin || entry.id == coach2));
+	}
+
+	// Each act is audited by id.
+	const auto events = db.events_for(coach);
+	REQUIRE(events.size() >= 2);
+	CHECK(events[events.size() - 2].event_type == "attendance_editor_granted");
+	CHECK(events.back().event_type == "attendance_editor_revoked");
+	CHECK(events.back().actor_id == admin);
+}
+
+TEST_CASE("a granted account's session carries edit_attendance; a revoked one does not")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+
+	auth::session_data before;
+	REQUIRE(db.load_session(coach, before));
+	CHECK_FALSE(auth::can(before.capabilities, auth::capability::edit_attendance));
+	CHECK(auth::can(before.capabilities, auth::capability::view_attendance));
+
+	REQUIRE(db.set_attendance_editor(admin, coach, true));
+
+	// Every path that builds a session: load_session (a restored cookie),
+	// verify_session_token, and refresh_session on an already-open tab.
+	auth::session_data loaded;
+	REQUIRE(db.load_session(coach, loaded));
+	CHECK(auth::can(loaded.capabilities, auth::capability::edit_attendance));
+	// On top of the role, not instead of it.
+	CHECK((loaded.capabilities & auth::capabilities_for(auth::role::coach)) ==
+	      auth::capabilities_for(auth::role::coach));
+
+	const auto         token = db.create_session_token(coach);
+	auth::session_data verified;
+	REQUIRE(db.verify_session_token(token, verified));
+	CHECK(auth::can(verified.capabilities, auth::capability::edit_attendance));
+
+	REQUIRE(db.refresh_session(before) == auth::refresh_result::refreshed);
+	CHECK(auth::can(before.capabilities, auth::capability::edit_attendance));
+
+	// Revoked: the open tab loses it at its next refresh.
+	REQUIRE(db.set_attendance_editor(admin, coach, false));
+	REQUIRE(db.refresh_session(before) == auth::refresh_result::refreshed);
+	CHECK_FALSE(auth::can(before.capabilities, auth::capability::edit_attendance));
+	CHECK(auth::can(before.capabilities, auth::capability::view_attendance));
+
+	auth::session_data reloaded;
+	REQUIRE(db.load_session(coach, reloaded));
+	CHECK_FALSE(auth::can(reloaded.capabilities, auth::capability::edit_attendance));
+}
+
+TEST_CASE("changing a granted coach to mentor clears the grant and runs the role-change hooks")
+{
+	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-role-hooks")};
+	auth::user_db db{file.path().string()};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	REQUIRE(db.set_attendance_editor(admin, coach, true));
+
+	struct call
+	{
+		long long  user_id;
+		auth::role from;
+		auth::role to;
+		bool       in_transaction;
+		bool       grant_visible;
+	};
+	std::vector<call>        calls;
+	std::vector<std::string> order;
+	db.add_role_change_hook([&](long long user_id, auth::role from, auth::role to, Wt::Dbo::Session& session) {
+		order.push_back("first");
+		// The hook's session is the one holding change_role's transaction:
+		// the grant's removal is already visible on it.
+		const auto still =
+		  session.query<int>("select attendance_editor from auth_user where id = ?").bind(user_id).resultValue();
+		calls.push_back(call{user_id, from, to, db.in_transaction(), still != 0});
+	});
+	db.add_role_change_hook([&](long long, auth::role, auth::role, Wt::Dbo::Session&) { order.push_back("second"); });
+
+	// coach -> admin keeps it: both may hold it.
+	REQUIRE(db.change_role(coach, auth::role::admin, admin) == auth::admin_error::none);
+	CHECK(db.is_attendance_editor(coach));
+	REQUIRE(calls.size() == 1);
+	CHECK(calls[0].from == auth::role::coach);
+	CHECK(calls[0].to == auth::role::admin);
+	CHECK(calls[0].grant_visible);
+
+	// admin -> mentor clears it, inside the same transaction the hooks run in.
+	REQUIRE(db.change_role(coach, auth::role::mentor, admin) == auth::admin_error::none);
+	CHECK_FALSE(db.is_attendance_editor(coach));
+	REQUIRE(calls.size() == 2);
+	CHECK(calls[1].user_id == coach);
+	CHECK(calls[1].from == auth::role::admin);
+	CHECK(calls[1].to == auth::role::mentor);
+	CHECK(calls[1].in_transaction);
+	CHECK_FALSE(calls[1].grant_visible);
+	CHECK(order == std::vector<std::string>{"first", "second", "first", "second"});
+
+	// And promoting back does not bring it back: it was removed, not hidden.
+	REQUIRE(db.change_role(coach, auth::role::coach, admin) == auth::admin_error::none);
+	CHECK_FALSE(db.is_attendance_editor(coach));
+
+	auth::session_data session;
+	REQUIRE(db.load_session(coach, session));
+	CHECK_FALSE(auth::can(session.capabilities, auth::capability::edit_attendance));
+}
+
+TEST_CASE("a role-change hook that throws rolls the role change and the grant removal back")
+{
+	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-role-hook-throws")};
+	auth::user_db db{file.path().string()};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	REQUIRE(db.set_attendance_editor(admin, coach, true));
+
+	db.add_role_change_hook(
+	  [](long long, auth::role, auth::role, Wt::Dbo::Session&) { throw std::runtime_error{"hook failed"}; });
+
+	CHECK_THROWS(db.change_role(coach, auth::role::mentor, admin));
+	CHECK(db.find_user_by_id(coach)->user_role == auth::role::coach);
+	CHECK(db.is_attendance_editor(coach));
+
+	// And on disk, through a connection that shares no object cache with db.
+	auth::user_db other{file.path().string()};
+	CHECK(other.find_user_by_id(coach)->user_role == auth::role::coach);
+	CHECK(other.is_attendance_editor(coach));
+}
+
+TEST_CASE("a refused role change runs no hooks")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin  = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+
+	int ran = 0;
+	db.add_role_change_hook([&](long long, auth::role, auth::role, Wt::Dbo::Session&) { ++ran; });
+
+	// The last manager may not be demoted; a mentor may not change roles.
+	CHECK(db.change_role(admin, auth::role::student, admin) == auth::admin_error::last_manager);
+	CHECK(db.change_role(admin, auth::role::student, mentor) == auth::admin_error::not_permitted);
+	CHECK(ran == 0);
+}
+
+TEST_CASE("a removal hook that throws leaves the account in place, even after the next query")
+{
+	// The rollback has to reach Wt::Dbo's object cache too: it re-queues a
+	// rolled-back edit for the next flush, so without discarding it the very
+	// next read on this user_db would have committed the removal after all.
+	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-removal-hook-throws")};
+	auth::user_db db{file.path().string()};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	// remove_user deletes these BEFORE the hooks run, and those deletions are
+	// what Wt::Dbo re-queues after the rollback.
+	const auto token = db.create_session_token(coach);
+	REQUIRE(db.session_token_count() == 1);
+	REQUIRE(db.claim_token_count() == 2);
+	db.add_removal_hook([](long long, Wt::Dbo::Session&) { throw std::runtime_error{"hook failed"}; });
+
+	CHECK_THROWS(db.remove_user(coach, admin));
+	CHECK(db.find_user_by_id(coach).has_value());
+	CHECK(db.user_count() == 2);
+	CHECK(db.session_token_count() == 1);
+	CHECK(db.claim_token_count() == 2);
+
+	auth::user_db      other{file.path().string()};
+	auth::session_data session;
+	CHECK(other.find_user_by_id(coach).has_value());
+	CHECK(other.verify_session_token(token, session));
+}
+
+TEST_CASE("a stored grant on a role that may not hold one is ignored")
+{
+	// change_role clears the grant on the way out, so only a hand-edited row
+	// (the auth database is edited by hand for anything the UI lacks) can
+	// carry one on a mentor. It must not reach a session.
+	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-stray-grant")};
+	auth::user_db db{file.path().string()};
+	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path().string()));
+		Wt::Dbo::Transaction t{raw};
+		raw.execute("update auth_user set attendance_editor = 1 where id = ?").bind(mentor);
+		t.commit();
+	}
+
+	CHECK_FALSE(db.is_attendance_editor(mentor));
+	auth::session_data session;
+	REQUIRE(db.load_session(mentor, session));
+	CHECK_FALSE(auth::can(session.capabilities, auth::capability::edit_attendance));
+}

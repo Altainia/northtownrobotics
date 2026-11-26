@@ -137,3 +137,38 @@ TEST_CASE("every role with administer_site also has use_task_board")
 		}
 	}
 }
+
+TEST_CASE("coach and admin capability sets stay identical, and both have view_attendance")
+{
+	// The attendance spec's §1 rests on this: create_user and change_role cap
+	// what an actor may hand out at the actor's ROLE set, so the day admin's
+	// set gains a bit coach's lacks, coaches can no longer create or promote
+	// admins. edit_attendance is a per-person grant for exactly that reason.
+	CHECK(auth::capabilities_for(auth::role::coach) == auth::capabilities_for(auth::role::admin));
+
+	CHECK(auth::can(auth::capabilities_for(auth::role::coach), auth::capability::view_attendance));
+	CHECK(auth::can(auth::capabilities_for(auth::role::admin), auth::capability::view_attendance));
+
+	for(const auto r: {auth::role::student, auth::role::mentor, auth::role::parent})
+	{
+		INFO("role: " << auth::role_label(r));
+		CHECK_FALSE(auth::can(auth::capabilities_for(r), auth::capability::view_attendance));
+	}
+
+	// And no role carries edit_attendance: it only ever reaches a session
+	// from the account's own grant.
+	for(const auto r: auth::all_roles)
+	{
+		INFO("role: " << auth::role_label(r));
+		CHECK_FALSE(auth::can(auth::capabilities_for(r), auth::capability::edit_attendance));
+	}
+}
+
+TEST_CASE("only coach and admin may hold the attendance-editor grant")
+{
+	CHECK(auth::may_hold_attendance_grant(auth::role::coach));
+	CHECK(auth::may_hold_attendance_grant(auth::role::admin));
+	CHECK_FALSE(auth::may_hold_attendance_grant(auth::role::mentor));
+	CHECK_FALSE(auth::may_hold_attendance_grant(auth::role::student));
+	CHECK_FALSE(auth::may_hold_attendance_grant(auth::role::parent));
+}

@@ -105,6 +105,10 @@ namespace auth
 		// read as unclaimed. The name is now narrower than the meaning; the
 		// meaning is the one to trust.
 		bool        has_password{false};
+		// Holds the edit_attendance grant. Already filtered by role: a stored
+		// grant on an account that is not a coach or admin reads false here,
+		// and so never reaches a session.
+		bool        attendance_editor{false};
 	};
 
 	// What list_users_with_capability() returns — deliberately NOT
@@ -370,7 +374,9 @@ namespace auth
 
 		// "What may this person do RIGHT NOW?" — re-reads the actor's row by
 		// `out.user_id` and overwrites `out.user_role` and `out.capabilities`
-		// with what it says.
+		// with what it says — the role's set, plus edit_attendance when the
+		// account holds that grant, so a grant removed by an admin is gone
+		// from an open tab at its next refresh.
 		//
 		// This exists because a Wt session derives its authority ONCE, when
 		// northtown_app is constructed, and never again: an account demoted
@@ -459,6 +465,46 @@ namespace auth
 		// returning admin_error. Running the purge on the session handed
 		// here keeps it on the ONE connection that already holds the lock.
 		void add_removal_hook(std::function<void(long long user_id, Wt::Dbo::Session& session)> hook);
+
+		// change_role's equivalent of add_removal_hook, with the same reasons
+		// for the list, the session and the transaction: each hook is called,
+		// in the order added, inside change_role's transaction, on this
+		// user_db's own session, after the role has been written (and after
+		// a grant the new role may not hold has been cleared). A hook that
+		// throws rolls the whole change back.
+		//
+		// Called only for a change that took effect and actually changed the
+		// role: a refusal runs nothing, and neither does choosing the role an
+		// account already has. Not called either when the OLD role does not
+		// parse — there is no `from` to report, and change_role refusing to
+		// guess one is the same rule entry_from_id_locked keeps.
+		//
+		// Attendance installs one: an account leaving the student role loses
+		// its attendance number (attendance spec §2).
+		void add_role_change_hook(
+		  std::function<void(long long user_id, role from, role to, Wt::Dbo::Session& session)> hook);
+
+		// ── The attendance-editor grant ───────────────────────────────────────
+		// edit_attendance is a per-person grant, not part of any role (see
+		// capability.hpp). True when it took effect.
+		//
+		// Refused unless the actor's ROLE is admin — checked against the role,
+		// re-read from the actor's row, not against a capability and not
+		// against the session: no capability distinguishes admin from coach,
+		// on purpose. The system (actor 0) has no row and no role, so it is
+		// refused too. Refused as well unless the target exists and its role
+		// is coach or admin (auth::may_hold_attendance_grant), for granting
+		// and removing alike — change_role already clears the grant from
+		// every other role, so there is nothing on such an account to remove.
+		//
+		// Takes the write lock first, like change_role, so a concurrent
+		// demotion of the target cannot slip between the role check and the
+		// write. Refuses inside a caller's transaction for the same reason.
+		bool set_attendance_editor(long long actor_id, long long user_id, bool granted);
+
+		// Whether this account holds the grant now. False for an unknown
+		// account, and for a stored grant on a role that may not hold one.
+		bool is_attendance_editor(long long user_id);
 
 		// Whether a backend transaction is currently open on this
 		// connection.
@@ -594,6 +640,7 @@ namespace auth
 		// every other (read-only) transaction on this connection.
 		db::immediate_sqlite3* m_conn{nullptr};
 		std::vector<std::function<void(long long, Wt::Dbo::Session&)>> m_removal_hooks;
+		std::vector<std::function<void(long long, role, role, Wt::Dbo::Session&)>> m_role_change_hooks;
 	};
 
 	// Lowercase ASCII letters, digits, and '.', '-', '_'; 1-64 characters.

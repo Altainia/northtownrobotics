@@ -8,6 +8,7 @@
 #include <openssl/rand.h>
 
 #include <array>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -78,6 +79,61 @@ namespace
 	{
 		static const std::string hash = auth::hash_password("there is no account with this username");
 		return hash;
+	}
+
+	// Declared BEFORE a function's transaction guard, so it is destroyed
+	// AFTER it: when a removal or role-change hook throws, the guard rolls
+	// the database back first, and this then throws away what the session's
+	// object cache still holds.
+	//
+	// Without it the rollback is only half of one. Wt::Dbo keeps every edit
+	// made in a failed transaction — flushed or not — queued for the next
+	// flush (MetaDbo::doTransactionDone re-marks a rolled-back save as
+	// NeedsSave), so the NEXT transaction on this session wrote it anyway: a
+	// role change, or an account removal, that threw, rolled back, and then
+	// happened on the following query.
+	class discard_on_unwind
+	{
+	public:
+		explicit discard_on_unwind(Wt::Dbo::Session& session): m_session{session} {}
+		discard_on_unwind(const discard_on_unwind&)            = delete;
+		discard_on_unwind& operator=(const discard_on_unwind&) = delete;
+		~discard_on_unwind()
+		{
+			if(std::uncaught_exceptions() > m_in_flight)
+			{
+				try
+				{
+					m_session.discardUnflushed();
+				}
+				catch(...)
+				{
+					// Already unwinding; a second exception would terminate.
+				}
+			}
+		}
+
+	private:
+		Wt::Dbo::Session& m_session;
+		int               m_in_flight{std::uncaught_exceptions()};
+	};
+
+	// What a session may do: the role's set, plus edit_attendance when the
+	// account holds that grant. The ONE place the two are combined, so
+	// sign-in, a restored cookie and refresh_session cannot disagree.
+	//
+	// Not used by actor_capabilities_locked, and that is the point: the
+	// create_user / change_role ceiling is the actor's ROLE set alone, so a
+	// granted coach may still create an admin and an ungranted admin may still
+	// create a coach (attendance spec §1).
+	auth::capability_set session_capabilities(const auth::user_entry& entry)
+	{
+		auto caps = auth::capabilities_for(entry.user_role);
+		if(entry.attendance_editor)
+		{
+			caps |= auth::to_set(auth::capability::edit_attendance);
+		}
+		return caps;
 	}
 } // namespace
 
@@ -216,6 +272,10 @@ namespace auth
 		// second sign-in method lands. Recorded in known-issues.md as a
 		// landmine; routed here so it is not one.
 		entry.has_password = has_usable_credential_locked(user_id);
+		// Filtered by role here, once, so no reader can honour a grant left on
+		// an account that may not hold one (a hand-edited row, or a demotion
+		// that raced an older build). change_role clears it on the way out.
+		entry.attendance_editor = r->attendance_editor && may_hold_attendance_grant(*parsed);
 		return entry;
 	}
 
@@ -968,8 +1028,10 @@ namespace auth
 		out.display_name = entry->display_name;
 		out.user_role    = entry->user_role;
 		// Derived, never stored: a role change takes effect on the next load
-		// rather than leaving a stale capability set in the database.
-		out.capabilities = capabilities_for(entry->user_role);
+		// rather than leaving a stale capability set in the database. The
+		// attendance grant is stored, but on the account, and is OR-ed in
+		// here rather than saved as part of any set.
+		out.capabilities = session_capabilities(*entry);
 		return true;
 	}
 
@@ -1179,10 +1241,10 @@ namespace auth
 		// These two fields and no others — see the declaration for why
 		// identity is deliberately left where load_session() put it.
 		out.user_role = entry->user_role;
-		// Derived, never stored, exactly as fill_session_locked derives it:
-		// the role is the single source, so there is no second place a stale
-		// capability set could survive this call.
-		out.capabilities = capabilities_for(entry->user_role);
+		// Derived, never stored, exactly as fill_session_locked derives it —
+		// the same function, so a revoked attendance grant leaves an open tab
+		// here and nowhere later.
+		out.capabilities = session_capabilities(*entry);
 		return refresh_result::refreshed;
 	}
 
@@ -1269,6 +1331,9 @@ namespace auth
 
 	admin_error user_db::change_role(long long user_id, role new_role, long long actor_id)
 	{
+		// Before the guard — see discard_on_unwind.
+		const discard_on_unwind discard{m_dbo};
+
 		// Requested before the transaction opens: the guard below is only
 		// meaningful if nobody else can commit a conflicting role change
 		// between our read of manager_count_locked() and our write. Taking
@@ -1347,11 +1412,83 @@ namespace auth
 			}
 		}
 
+		const auto old_role = role_from_string(user->role_name);
+
 		user.modify()->role_name = std::string{to_string(new_role)};
+		// The grant goes with any role that may not hold it, in this same
+		// transaction, so no instant exists where a mentor holds it. Removed,
+		// not hidden: promoting the account back later does not restore it.
+		if(!may_hold_attendance_grant(new_role) && user->attendance_editor)
+		{
+			user.modify()->attendance_editor = false;
+			record_event_locked(actor_id, user_id, "attendance_editor_revoked");
+		}
 		record_event_locked(actor_id, user_id, "role_changed");
+
+		// After the writes, so a hook reading the row on this session sees
+		// the new role. See add_role_change_hook for when these are skipped.
+		if(old_role.has_value() && *old_role != new_role)
+		{
+			for(const auto& hook: m_role_change_hooks)
+			{
+				hook(user_id, *old_role, new_role, m_dbo);
+			}
+		}
 
 		guard->commit();
 		return admin_error::none;
+	}
+
+	void user_db::add_role_change_hook(std::function<void(long long, role, role, Wt::Dbo::Session&)> hook)
+	{
+		m_role_change_hooks.push_back(std::move(hook));
+	}
+
+	bool user_db::set_attendance_editor(long long actor_id, long long user_id, bool granted)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return false;
+		}
+
+		// The actor's ROLE, re-read from their row. Not a capability: none
+		// tells admin from coach, by design (see capability.hpp). Actor 0 has
+		// no row and is refused here, which is deliberate — nothing in the
+		// system acts as an attendance administrator.
+		const auto actor = entry_from_id_locked(actor_id);
+		if(!actor.has_value() || actor->user_role != role::admin)
+		{
+			return false;
+		}
+
+		auto target = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!target)
+		{
+			return false;
+		}
+		const auto target_role = role_from_string(target->role_name);
+		if(!target_role.has_value() || !may_hold_attendance_grant(*target_role))
+		{
+			return false;
+		}
+
+		if(target->attendance_editor != granted)
+		{
+			target.modify()->attendance_editor = granted;
+			record_event_locked(actor_id, user_id,
+			                    granted ? "attendance_editor_granted" : "attendance_editor_revoked");
+		}
+
+		guard->commit();
+		return true;
+	}
+
+	bool user_db::is_attendance_editor(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		const auto           entry = entry_from_id_locked(user_id);
+		return entry.has_value() && entry->attendance_editor;
 	}
 
 	void user_db::add_removal_hook(std::function<void(long long, Wt::Dbo::Session&)> hook)
@@ -1369,6 +1506,9 @@ namespace auth
 		{
 			return admin_error::self_removal;
 		}
+
+		// Before the guard — see discard_on_unwind.
+		const discard_on_unwind discard{m_dbo};
 
 		// See change_role(): the last-manager guard below needs the write
 		// lock taken before its read, not after — and refuses rather than

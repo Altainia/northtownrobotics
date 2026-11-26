@@ -16,7 +16,9 @@
 
 #include "auth/auth_event.hpp"
 #include "auth/claim_token.hpp"
+#include "auth/auth_migrations.hpp"
 #include "auth/session_token.hpp"
+#include "auth/verification_token.hpp"
 #include "auth/user_db.hpp"
 #include "db/migrator.hpp"
 
@@ -149,6 +151,60 @@ namespace
 		// baseline.
 		db::migrator::run(s, "auth", {});
 	}
+
+	// auth_user as it stood at version 2: the email columns, and no
+	// attendance_editor. Mirrored by hand for the reason pre_email_user_record
+	// is.
+	struct pre_grant_user_record
+	{
+		std::string   username;
+		std::string   display_name;
+		std::string   password_hash;
+		std::string   role_name;
+		Wt::WDateTime created_at;
+		std::string   email;
+		Wt::WDateTime email_verified_at;
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, username, "username");
+			Wt::Dbo::field(a, display_name, "display_name");
+			Wt::Dbo::field(a, password_hash, "password_hash");
+			Wt::Dbo::field(a, role_name, "role_name");
+			Wt::Dbo::field(a, created_at, "created_at");
+			Wt::Dbo::field(a, email, "email");
+			Wt::Dbo::field(a, email_verified_at, "email_verified_at");
+		}
+	};
+
+	// Production before the attendance grant: every auth table at version 2,
+	// with one coach already in it.
+	void build_version_2_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<pre_grant_user_record>("auth_user");
+		s.mapClass<session_token_record>("auth_session_token");
+		s.mapClass<claim_token_record>("auth_claim_token");
+		s.mapClass<auth_event_record>("auth_event");
+		s.mapClass<verification_token_record>("auth_verification_token");
+		// Only the version-2 migration, so a brand-new file is created from
+		// these classes and stamped at 2 -- what a pre-attendance user_db did.
+		auto migrations = auth::part_b_migrations();
+		migrations.resize(1);
+		REQUIRE(migrations.front().version == 2);
+		db::migrator::run(s, "auth", migrations);
+
+		Wt::Dbo::Transaction t{s};
+		auto                 u = std::make_unique<pre_grant_user_record>();
+		u->username            = "rivera";
+		u->display_name        = "Coach Rivera";
+		u->role_name           = "coach";
+		u->created_at          = Wt::WDateTime::currentDateTime();
+		s.add(std::move(u));
+		t.commit();
+	}
 } // namespace
 
 TEST_CASE("a fresh auth database is stamped at the current version")
@@ -158,7 +214,7 @@ TEST_CASE("a fresh auth database is stamped at the current version")
 
 	{
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 2);
+		CHECK(db.schema_version() == 3);
 	}
 
 	std::filesystem::remove(path);
@@ -181,7 +237,7 @@ TEST_CASE("an auth database created before the email columns is upgraded in plac
 	{
 		// Opening it runs the migration.
 		auth::user_db db{path.string()};
-		CHECK(db.schema_version() == 2);
+		CHECK(db.schema_version() == 3);
 
 		// And the rows that were there before still work.
 		const auto created = db.create_user("rivera", "Coach Rivera", auth::role::coach, 0);
@@ -232,13 +288,13 @@ TEST_CASE("an upgraded auth database has the same columns as a fresh one")
 
 	{
 		auth::user_db fresh{fresh_path.string()};
-		CHECK(fresh.schema_version() == 2);
+		CHECK(fresh.schema_version() == 3);
 	}
 
 	build_baseline_database(upgraded_path.string());
 	{
 		auth::user_db upgraded{upgraded_path.string()};
-		CHECK(upgraded.schema_version() == 2);
+		CHECK(upgraded.schema_version() == 3);
 	}
 
 	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(upgraded_path.string(), "auth_user"));
@@ -265,7 +321,7 @@ TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
 
 	{
 		auth::user_db db{path.string()};
-		REQUIRE(db.schema_version() == 2);
+		REQUIRE(db.schema_version() == 3);
 	}
 
 	Wt::Dbo::Session session;
@@ -293,4 +349,52 @@ TEST_CASE("the verification-token table matches Wt::Dbo's own generated shape")
 
 	t.commit();
 	std::filesystem::remove(path);
+}
+
+TEST_CASE("the auth migration adds the grant on an existing database")
+{
+	// Version 3 adds auth_user.attendance_editor. A new column, so it is
+	// guarded on pragma_table_info (CLAUDE.md): a database still at version 1
+	// takes versions 2 and 3 in one run, and an existing account must come
+	// through it holding no grant.
+	const auto path = temp_path("auth-grant-upgrade");
+	std::filesystem::remove(path);
+
+	build_version_2_database(path.string());
+	REQUIRE(column_names_of(path.string(), "auth_user").count("attendance_editor") == 0);
+
+	{
+		auth::user_db db{path.string()};
+		CHECK(db.schema_version() == 3);
+
+		const auto coach = db.find_user("rivera");
+		REQUIRE(coach.has_value());
+		CHECK_FALSE(db.is_attendance_editor(coach->id));
+		CHECK_FALSE(coach->attendance_editor);
+
+		// The column works on the upgraded database.
+		const auto admin = db.create_user("root", "Root", auth::role::admin, 0);
+		REQUIRE(admin.has_value());
+		CHECK(db.set_attendance_editor(admin->user_id, coach->id, true));
+		CHECK(db.is_attendance_editor(coach->id));
+	}
+
+	CHECK(column_names_of(path.string(), "auth_user").contains("attendance_editor"));
+
+	// And it has the shape a fresh database gets from createTables().
+	const auto fresh_path = temp_path("auth-grant-fresh");
+	std::filesystem::remove(fresh_path);
+	{
+		auth::user_db fresh{fresh_path.string()};
+	}
+	CHECK(columns_of(fresh_path.string(), "auth_user") == columns_of(path.string(), "auth_user"));
+
+	// Reopening runs nothing twice.
+	{
+		auth::user_db again{path.string()};
+		CHECK(again.schema_version() == 3);
+	}
+
+	std::filesystem::remove(path);
+	std::filesystem::remove(fresh_path);
 }

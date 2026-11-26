@@ -44,6 +44,10 @@ const ADMIN_USERNAME = 'e2e-admin';
 const ADMIN_PASSWORD = 'e2e-test-passphrase';
 export const adminCredentials = { username: ADMIN_USERNAME, password: ADMIN_PASSWORD };
 export const claimLinkFile = path.join(TEST_DIR, 'admin-claim.txt');
+// members.spec.ts's admin, saved once it has signed in, for the tests after it
+// that need an admin session: that file already signs this account in ten
+// times, which is the per-username limiter's whole hourly budget.
+export const membersAdminStateFile = path.join(TEST_DIR, 'members-admin-storage-state.json');
 
 // A SECOND bootstrap administrator, used by admin.spec.ts alone.
 //
@@ -132,6 +136,10 @@ export const tasksAdminStateFile = path.join(TEST_DIR, 'tasks-admin-storage-stat
 const A11Y_ADMIN_USERNAME = 'e2e-a11y-admin';
 export const a11yAdminCredentials = { username: A11Y_ADMIN_USERNAME, password: 'e2e-a11y-passphrase' };
 export const a11yAdminClaimLinkFile = path.join(TEST_DIR, 'a11y-admin-claim.txt');
+// Written at the end of the state sweep's fixture test, so the admin-only
+// states (the attendance-editor control on /members) open a signed-in admin
+// without spending another sign-in against the per-username limiter.
+export const a11yAdminStateFile = path.join(TEST_DIR, 'a11y-admin-storage-state.json');
 
 // Role `coach`, provisioned through the accounts panel by that bootstrap
 // admin. The state sweep signs in as this account for every signed-in state,

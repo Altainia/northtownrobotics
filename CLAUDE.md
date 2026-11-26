@@ -159,8 +159,9 @@ None of it is reproducible from `content/*.json`, and re-seeding discards all of
 gets every table from `createTables()`; an existing one is upgraded in place by
 `db::migrator::run`, which is the only path that matters for a database you must not delete.
 `tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)
-and version 4 (`task_blocker`); `auth` has one (version 2, the account email columns and the
-verification-token table); `contact` has one (version 2, `contact_read`, the inbox's per-person
+and version 4 (`task_blocker`); `auth` has two (version 2, the account email columns and the
+verification-token table; version 3, `auth_user.attendance_editor`, the per-person
+`edit_attendance` grant, guarded on `pragma_table_info`); `contact` has one (version 2, `contact_read`, the inbox's per-person
 read marks, guarded on `sqlite_master` the way tasks version 4 is); `media` has one (version 2,
 `staff.asset_key`, a coach's photo, guarded on `pragma_table_info` the way tasks version 3 is —
 its rows are upserted and pruned on each scan, never rebuilt). **Every `tasks` migration

@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import {
   a11yAdminClaimLinkFile,
   a11yAdminCredentials,
+  a11yAdminStateFile,
   a11yCoachCredentials,
   a11yCoachStateFile,
   mediaDir,
@@ -74,7 +75,10 @@ const ADMIN_COMMENT = 'Looks right to me.';
 // Which signed-in session a state needs. 'signed out' is a state in its own
 // right here, not the absence of one: the reset form renders ONLY when nobody
 // is signed in, so it is unreachable from any of the sessions below.
-type Session = 'signed out' | 'coach';
+//
+// 'admin' is for the few controls only an admin is shown (the attendance-editor
+// grant on /members): a coach session would scan a page without them.
+type Session = 'signed out' | 'coach' | 'admin';
 
 // Every scan in this file runs in both colour schemes.
 type Scheme = 'light' | 'dark';
@@ -203,6 +207,22 @@ async function openAlbumSection(page: Page) {
 }
 
 const states: PageState[] = [
+  {
+    // The edit_attendance grant control (attendance spec §1). Admin-only, and
+    // only on coach and admin rows, so the coach session every other /members
+    // state uses never renders it. Not pressed: granting would change what
+    // the shared coach fixture may do for every later state.
+    name: 'members list with the attendance-editor control',
+    session: 'admin',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.user-admin')).toBeVisible();
+    },
+    present: [
+      `.user-row button.attendance-editor[aria-label="Allow attendance editing for ${a11yCoachCredentials.username}"]`,
+      '.user-row .user-row-attendance',
+    ],
+  },
   {
     // The preview beside an image-key field (admin/image_picker.cpp), for a key
     // no image has. Typed and left, never saved.
@@ -1624,6 +1644,10 @@ test.describe('a11y state fixtures', () => {
     // By its own text — see the coach's comment above for what a weaker
     // assertion here cost.
     await expect(page.getByText(ADMIN_COMMENT)).toBeVisible();
+
+    // Last, for the same reason the coach's is: nothing after this signs the
+    // admin in again.
+    await context.storageState({ path: a11yAdminStateFile });
   });
 });
 
@@ -1706,9 +1730,11 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
   //
   // This does NOT make the gate optional: it still fails, loudly, six times.
   // It only says which failure to read first.
-  if (session === 'coach' && !existsSync(a11yCoachStateFile)) {
+  if ((session === 'coach' && !existsSync(a11yCoachStateFile)) ||
+      (session === 'admin' && !existsSync(a11yAdminStateFile))) {
     throw new Error(
-      `e2e: the a11y fixture did not run — no coach storage state at ${a11yCoachStateFile}. ` +
+      `e2e: the a11y fixture did not run — no ${session} storage state at ` +
+        `${session === 'admin' ? a11yAdminStateFile : a11yCoachStateFile}. ` +
         `This is a CONSEQUENCE, not the failure: read "provisions a coach, a task, and an ` +
         `unread notification" in the beforeAll-style fixture test above, which writes this ` +
         `file as its last act. Nothing here was scanned, and nothing here is broken.`,
@@ -1718,6 +1744,7 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
   const context = await browser.newContext({
     colorScheme: scheme,
     ...(session === 'coach' ? { storageState: a11yCoachStateFile } : {}),
+    ...(session === 'admin' ? { storageState: a11yAdminStateFile } : {}),
   });
   return { context, page: await context.newPage() };
 }

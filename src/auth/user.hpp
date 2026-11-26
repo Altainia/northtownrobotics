@@ -40,6 +40,14 @@ struct user_record
 	std::string   email;
 	Wt::WDateTime email_verified_at;
 
+	// The edit_attendance grant (attendance spec §1): a per-person
+	// permission, independent of role, given and removed by an admin through
+	// user_db::set_attendance_editor. Honoured only while the role is coach or
+	// admin (auth::may_hold_attendance_grant), and cleared by change_role when
+	// the role becomes anything else. Added by the auth domain's version-3
+	// migration.
+	bool          attendance_editor{false};
+
 	template<class Action>
 	void persist(Action& a)
 	{
@@ -50,5 +58,6 @@ struct user_record
 		Wt::Dbo::field(a, created_at, "created_at");
 		Wt::Dbo::field(a, email, "email");
 		Wt::Dbo::field(a, email_verified_at, "email_verified_at");
+		Wt::Dbo::field(a, attendance_editor, "attendance_editor");
 	}
 };
