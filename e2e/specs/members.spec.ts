@@ -362,6 +362,53 @@ test.describe('member accounts', () => {
     }
   });
 
+  // The rest of a row's buttons, without JavaScript. The panel is one form
+  // holding the create form's required Username, so a row button without
+  // formnovalidate was a post the browser refused: the press did nothing. New
+  // claim link stands in for Change role and Delete, which carry the same
+  // attribute (pinned for all of them in test_user_admin_widget.cpp).
+  test('a row button on the accounts list works with JavaScript disabled', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const member = 'e2e-members-nojs-row';
+    const row = (page: Page) => page.locator('.user-row', { hasText: member });
+
+    const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
+    const admin = await adminContext.newPage();
+    try {
+      await gotoSettled(admin, '/members');
+      await submitForm(
+        admin,
+        [
+          ['#new-user-username', member],
+          ['#new-user-display-name', member],
+          ['#new-user-role', { option: 'Mentor' }],
+        ],
+        '.create-user-submit',
+      );
+      await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${member}'`);
+
+      const unscripted = await browser.newContext({ javaScriptEnabled: false, storageState: membersAdminStateFile });
+      markUnscripted(unscripted);
+      try {
+        const page = await unscripted.newPage();
+        await gotoSettled(page, '/members');
+        await expect(page.locator('.claim-link')).toHaveCount(0);
+        await clickSettled(page, row(page).getByRole('button', { name: `New claim link for ${member}` }));
+        await expect(page.locator('#user-admin-summary')).toContainText(`New claim link for '${member}'`);
+        await expect(page.locator('.claim-link')).toContainText(/\/claim\/[0-9a-f]{64}/);
+      } finally {
+        await unscripted.close();
+      }
+    } finally {
+      await gotoSettled(admin, '/members');
+      if ((await row(admin).count()) > 0) {
+        await clickSettled(admin, row(admin).getByRole('button', { name: `Delete ${member}` }));
+        await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${member}'`);
+      }
+      await adminContext.close();
+    }
+  });
+
   // Session fixation: a Wt session id obtained before sign-in must not carry
   // the member's identity after it. northtown_app's on_signed_in calls
   // changeSessionId(), and the only place the id is observable from outside
@@ -614,7 +661,7 @@ test.describe('member accounts', () => {
     await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
     await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
     await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
-      /^Notifications(, no unread notifications|: (\d+ unread|\d+ new contact messages?|\d+ unread, \d+ new contact messages?))$/,
+      /^(No unread notifications|Notifications: (\d+ unread|\d+ new contact messages?|\d+ unread, \d+ new contact messages?))$/,
     );
 
     await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));

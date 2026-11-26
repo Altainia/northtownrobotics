@@ -421,6 +421,11 @@ namespace auth
 		// own row at call time, exactly as list_users()'s comment states the
 		// property for: a session whose authority was revoked while it was
 		// open must not keep enumerating accounts. 0 is the system.
+		//
+		// Answers from the ROLE alone, so it throws std::logic_error for
+		// capability::edit_attendance — a per-person grant no role holds, for
+		// which a role-only answer would silently be "nobody". Ask
+		// is_attendance_editor(), or the session's capabilities, instead.
 		std::vector<capability_holder> list_users_with_capability(long long actor_id, capability cap);
 		std::size_t               user_count();
 		// How many accounts hold manage_users. The last-manager guard reads this.
@@ -622,7 +627,9 @@ namespace auth
 		// so a caller can only enumerate accounts holding a capability they
 		// hold themselves. 0 is the system, permitted unconditionally, for
 		// the same reason actor_is_permitted_locked treats it that way.
-		// Assumes the caller holds a transaction.
+		// Assumes the caller holds a transaction. Role-only, so it throws
+		// std::logic_error for capability::edit_attendance, exactly as
+		// list_users_with_capability does.
 		bool actor_holds_capability_locked(long long actor_id, capability cap);
 		// `actor_id`'s own capability set, or nullopt if the actor cannot be
 		// resolved (unknown, removed, or an unparseable role) -- an empty

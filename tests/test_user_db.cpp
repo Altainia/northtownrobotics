@@ -2388,15 +2388,19 @@ TEST_CASE("a role-change hook that throws rolls the role change and the grant re
 
 	db.add_role_change_hook(
 	  [](long long, auth::role, auth::role, Wt::Dbo::Session&) { throw std::runtime_error{"hook failed"}; });
+	const auto events_before = db.events_for(coach).size();
 
 	CHECK_THROWS(db.change_role(coach, auth::role::mentor, admin));
 	CHECK(db.find_user_by_id(coach)->user_role == auth::role::coach);
 	CHECK(db.is_attendance_editor(coach));
+	// No audit row for a change that did not happen.
+	CHECK(db.events_for(coach).size() == events_before);
 
 	// And on disk, through a connection that shares no object cache with db.
 	auth::user_db other{file.path().string()};
 	CHECK(other.find_user_by_id(coach)->user_role == auth::role::coach);
 	CHECK(other.is_attendance_editor(coach));
+	CHECK(other.events_for(coach).size() == events_before);
 }
 
 TEST_CASE("a refused role change runs no hooks")
@@ -2463,4 +2467,51 @@ TEST_CASE("a stored grant on a role that may not hold one is ignored")
 	auth::session_data session;
 	REQUIRE(db.load_session(mentor, session));
 	CHECK_FALSE(auth::can(session.capabilities, auth::capability::edit_attendance));
+}
+
+TEST_CASE("a stray grant does not go live when its account is promoted to coach")
+{
+	temp_db_file  file{unique_temp_db_path("ntr-test-user-db-stray-promote")};
+	auth::user_db db{file.path().string()};
+	const auto    admin  = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    mentor = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+
+	{
+		Wt::Dbo::Session raw;
+		raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path().string()));
+		Wt::Dbo::Transaction t{raw};
+		raw.execute("update auth_user set attendance_editor = 1 where id = ?").bind(mentor);
+		t.commit();
+	}
+
+	REQUIRE(db.change_role(mentor, auth::role::coach, admin) == auth::admin_error::none);
+	CHECK_FALSE(db.is_attendance_editor(mentor));
+	auth::session_data session;
+	REQUIRE(db.load_session(mentor, session));
+	CHECK_FALSE(auth::can(session.capabilities, auth::capability::edit_attendance));
+}
+
+TEST_CASE("role-only capability lookups refuse edit_attendance rather than answer nobody")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	REQUIRE(db.set_attendance_editor(admin, admin, true));
+
+	// list_users_with_capability reaches actor_holds_capability_locked first;
+	// both refuse, and the message names where to ask instead.
+	CHECK_THROWS_AS(db.list_users_with_capability(admin, auth::capability::edit_attendance), std::logic_error);
+	try
+	{
+		db.list_users_with_capability(admin, auth::capability::edit_attendance);
+	}
+	catch(const std::logic_error& e)
+	{
+		CHECK(std::string{e.what()}.find("is_attendance_editor") != std::string::npos);
+	}
+	// The system actor skips actor_holds_capability_locked's role read, and
+	// is refused all the same.
+	CHECK_THROWS_AS(db.list_users_with_capability(0, auth::capability::edit_attendance), std::logic_error);
+
+	// Every other capability is answered as before.
+	CHECK(db.list_users_with_capability(admin, auth::capability::view_attendance).size() == 1);
 }

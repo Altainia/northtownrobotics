@@ -530,3 +530,22 @@ TEST_CASE("a demoted admin's stale panel cannot grant the permission")
 	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
 	CHECK_FALSE(f.db.is_attendance_editor(f.coach_id));
 }
+
+TEST_CASE("every row button skips the create form's validation, so it works without JavaScript")
+{
+	// Without JavaScript this whole panel is one form, and it holds the create
+	// form's required Username. A row button without formnovalidate is a post
+	// the browser refuses over that empty field: the press does nothing.
+	attendance_grant_fixture f;
+	f.view_as(f.admin_id);
+
+	for(const auto& id: {"apply-role-" + std::to_string(f.coach_id), "new-claim-link-" + std::to_string(f.coach_id),
+	                     "delete-user-" + std::to_string(f.coach_id),
+	                     "attendance-editor-" + std::to_string(f.coach_id)})
+	{
+		INFO("button " << id);
+		auto* const button = find_by_id<Wt::WPushButton>(*f.widget, id);
+		REQUIRE(button != nullptr);
+		CHECK(button->attributeValue("formnovalidate") == "formnovalidate");
+	}
+}

@@ -118,6 +118,20 @@ namespace
 		int               m_in_flight{std::uncaught_exceptions()};
 	};
 
+	// list_users_with_capability and actor_holds_capability_locked answer
+	// from the ROLE alone. For edit_attendance, which no role holds, that
+	// answer is always "nobody" — silently wrong rather than refused. So they
+	// refuse it outright.
+	void refuse_per_person_capability(auth::capability cap, const char* where)
+	{
+		if(cap == auth::capability::edit_attendance)
+		{
+			throw std::logic_error{std::string{"auth: "} + where +
+			                       " answers from the role, and no role holds edit_attendance; ask "
+			                       "user_db::is_attendance_editor, or read the session's capabilities"};
+		}
+	}
+
 	// What a session may do: the role's set, plus edit_attendance when the
 	// account holds that grant. The ONE place the two are combined, so
 	// sign-in, a restored cookie and refresh_session cannot disagree.
@@ -415,6 +429,8 @@ namespace auth
 
 	std::vector<capability_holder> user_db::list_users_with_capability(long long actor_id, capability cap)
 	{
+		// Refuses edit_attendance through actor_holds_capability_locked,
+		// below — the first thing it calls, before any row is read.
 		Wt::Dbo::Transaction t{m_dbo};
 
 		std::vector<capability_holder> out;
@@ -528,6 +544,7 @@ namespace auth
 
 	bool user_db::actor_holds_capability_locked(long long actor_id, capability cap)
 	{
+		refuse_per_person_capability(cap, "actor_holds_capability_locked (and list_users_with_capability)");
 		if(actor_id == 0)
 		{
 			return true;
@@ -1418,7 +1435,14 @@ namespace auth
 		// The grant goes with any role that may not hold it, in this same
 		// transaction, so no instant exists where a mentor holds it. Removed,
 		// not hidden: promoting the account back later does not restore it.
-		if(!may_hold_attendance_grant(new_role) && user->attendance_editor)
+		// Also when the OLD role could not hold it: such a grant is stray (a
+		// hand-edited row) and is ignored while it sits there, but promoting
+		// the account to coach would otherwise make it live. Only a grant
+		// given to a coach or admin survives a role change, and only into
+		// another role that may hold it.
+		const bool keeps_grant = old_role.has_value() && may_hold_attendance_grant(*old_role) &&
+		                         may_hold_attendance_grant(new_role);
+		if(!keeps_grant && user->attendance_editor)
 		{
 			user.modify()->attendance_editor = false;
 			record_event_locked(actor_id, user_id, "attendance_editor_revoked");
@@ -1429,6 +1453,14 @@ namespace auth
 		// the new role. See add_role_change_hook for when these are skipped.
 		if(old_role.has_value() && *old_role != new_role)
 		{
+			// Flushed first, so the audit rows above belong to THIS
+			// transaction before any hook can throw. record_event_locked only
+			// add()s a new object; an unflushed new object is in no
+			// transaction, so neither the rollback nor discard_on_unwind's
+			// discardUnflushed() reaches it, and the next query's autoflush
+			// inserted it — "role_changed" on disk for a change that never
+			// happened. A flushed one is pruned by the rollback.
+			m_dbo.flush();
 			for(const auto& hook: m_role_change_hooks)
 			{
 				hook(user_id, *old_role, new_role, m_dbo);

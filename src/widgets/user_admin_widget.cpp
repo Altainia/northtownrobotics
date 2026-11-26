@@ -315,6 +315,9 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		// stays "Change role" — only the accessible name carries the row.
 		apply_role->setAttributeValue("aria-label",
 		                              Wt::WString::fromUTF8("Change role for " + user.username));
+		// See the attendance-editor button: without JavaScript the browser
+		// refuses this post over the create form's empty required Username.
+		apply_role->setAttributeValue("formnovalidate", "formnovalidate");
 		{
 			const auto target = user.id;
 			const auto label  = user.username;
@@ -453,6 +456,9 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 		// once, on the role and delete controls just above.
 		reclaim->setAttributeValue("aria-label",
 		                           Wt::WString::fromUTF8("New claim link for " + user.username));
+		// See the attendance-editor button: without JavaScript the browser
+		// refuses this post over the create form's empty required Username.
+		reclaim->setAttributeValue("formnovalidate", "formnovalidate");
 		{
 			const auto target = user.id;
 			const auto label  = user.username;
@@ -515,6 +521,9 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 			// Same reasoning as "Change role" above: distinguishes this row's
 			// button from every other row's identically-labelled "Delete".
 			remove->setAttributeValue("aria-label", Wt::WString::fromUTF8("Delete " + user.username));
+			// See the attendance-editor button: without JavaScript the browser
+			// refuses this post over the create form's empty required Username.
+			remove->setAttributeValue("formnovalidate", "formnovalidate");
 			const auto target = user.id;
 			const auto label  = user.username;
 			remove->clicked().connect([this, target, label] {
