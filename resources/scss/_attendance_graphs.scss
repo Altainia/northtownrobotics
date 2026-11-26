@@ -25,10 +25,11 @@ $cal-label-row: 18px;
 
 // A whole school year is wider than a phone: the calendar scrolls sideways
 // inside this box, and the page never does. The padding keeps a focus ring on
-// an edge square inside the box.
+// an edge square inside the box; the deeper bottom keeps the last row (Sunday)
+// clear of a scrollbar drawn over the content, as Firefox's overlay one is.
 .cal-scroll {
   overflow-x: auto;
-  padding: v.$space-xs;
+  padding: v.$space-xs v.$space-xs v.$space-md;
 }
 
 .cal {
@@ -236,7 +237,8 @@ $chart-bar-max: 2.5rem;
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
-  padding: v.$space-xs;
+  // The deeper bottom: as .cal-scroll's, clear of an overlay scrollbar.
+  padding: v.$space-xs v.$space-xs v.$space-md;
 }
 
 .chart-plot,

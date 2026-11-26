@@ -8,7 +8,7 @@
 // "dialog-closed" JSignal.
 //
 // Close requests are this file's, not the server's: Escape, the visible
-// Close button (ntrDialog.requestClose, a client-only click) and a click
+// Close button (data-dialog-action="request-close", a client-only click) and a click
 // outside the dialog. A clean dialog closes. A dirty one — typed work since
 // the last open or ntrDialog.clean — shows the server-rendered confirmation
 // strip (<id>-confirm) instead, and closes only on its Discard. A server
@@ -285,6 +285,27 @@
     event.preventDefault();
     tabs[next].focus();
     if (tabs[next].getAttribute('aria-selected') !== 'true') tabs[next].click();
+  });
+
+  // Close, Keep editing and Discard (modal_dialog.cpp marks each with
+  // data-dialog-action). Delegated from the document, so a dialog built
+  // after this script loaded — or drawn in a page's first, plain-HTML
+  // response and upgraded afterwards — needs nothing of its own. They used
+  // to be Wt client functions defined for each button, which a page load
+  // (as opposed to an update) never delivered.
+  document.addEventListener('click', function (event) {
+    var button = event.target && event.target.closest ? event.target.closest('[data-dialog-action]') : null;
+    if (!button) return;
+    var dialog = button.closest('dialog');
+    if (!dialog) return;
+    bind(dialog);
+    switch (button.getAttribute('data-dialog-action')) {
+      case 'request-close': requestClose(dialog); break;
+      case 'keep': keep(dialog); break;
+      case 'discard': discard(dialog); break;
+      default: return;
+    }
+    event.preventDefault();
   });
 
   window.ntrDialog = {

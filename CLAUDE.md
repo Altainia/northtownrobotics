@@ -165,6 +165,16 @@ subtree as innerHTML, where any tag works, so build these once on a full render 
 is built in its screen's constructor and refilled through a fresh `div`, never rebuilt), or through
 `ui::add_disclosure`'s template markup. Use `<s>` where you would use `<del>`.
 
+**No `Wt::JSlot` for client-only behaviour.** A JSlot's function is defined when its widget is
+first rendered; a page load renders plain HTML first and upgrades to Ajax after, and the
+definition never reaches the browser (`Wt.sfNNN is not a function`). Every popup's Close, Keep
+editing and Discard did nothing after a page load until they moved to `data-dialog-action`,
+answered by one document listener in `resources/js/dialog.js`. Mark the element and delegate from
+a required script. Tests reached by an Ajax link never see this: test after a `page.goto` too.
+
+**Links a person may open in a new tab use `bookmarkUrl(path)`, never `url(path)`.** `url()`
+adds this tab's `?wtd=` session id, which another tab is refused with a 403.
+
 **Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`**
 (`src/widgets/form_checkbox.hpp`). Without JavaScript, Wt's own checkbox silently ignores an
 un-tick, so a ticked destructive or Published box acts against the visitor's choice. Every scripted

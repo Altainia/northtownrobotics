@@ -30,19 +30,10 @@ namespace ui
 			return Wt::WWebWidget::jsStringLiteral(value);
 		}
 
-		// A JSlot body that calls ntrDialog.<method>(id) in the browser and
-		// nothing on the server.
-		std::string client_call(const std::string& method, const std::string& id)
-		{
-			return "function(){ntrDialog." + method + "(" + literal(id) + ");}";
-		}
 	} // namespace
 
 	modal_dialog::modal_dialog(const std::string& id, const std::string& title):
-	  m_browser_closed{this, "dialog-closed"},
-	  m_request_close{client_call("requestClose", id), this},
-	  m_keep{client_call("keep", id), this},
-	  m_discard{client_call("discard", id), this}
+	  m_browser_closed{this, "dialog-closed"}
 	{
 		setHtmlTagName("dialog");
 		setId(id);
@@ -60,7 +51,12 @@ namespace ui
 		// back through m_browser_closed as Escape's is.
 		auto* const close_button = add_icon_button(header, icon::close, "Close");
 		close_button->setId(id + "-close");
-		close_button->clicked().connect(m_request_close);
+		// Answered by dialog.js through one listener on the document, from
+		// this attribute — not by a client function Wt defines for the
+		// button: one defined during a page's first, plain-HTML render never
+		// reaches the browser, so after a page load (rather than an update)
+		// Close, Keep editing and Discard did nothing at all.
+		close_button->setAttributeValue("data-dialog-action", "request-close");
 
 		// The discard confirmation, hidden until dialog.js shows it. Its copy
 		// and markup are here so they go through the text helpers; the
@@ -77,17 +73,17 @@ namespace ui
 		auto* const actions = strip->addNew<Wt::WContainerWidget>();
 		actions->setStyleClass("modal-dialog-confirm-actions");
 		const auto add_strip_button = [actions](const std::string& button_id, const std::string& label,
-		                                        const std::string& style, Wt::JSlot& slot)
+		                                        const std::string& style, const std::string& action)
 		{
 			auto* const button = actions->addNew<Wt::WPushButton>();
 			button->setId(button_id);
 			button->setStyleClass(style);
 			button->setAttributeValue("type", "button");
 			set_plain_text(button, label);
-			button->clicked().connect(slot);
+			button->setAttributeValue("data-dialog-action", action);
 		};
-		add_strip_button(id + "-keep", "Keep editing", "button button-primary", m_keep);
-		add_strip_button(id + "-discard", "Discard", "button", m_discard);
+		add_strip_button(id + "-keep", "Keep editing", "button button-primary", "keep");
+		add_strip_button(id + "-discard", "Discard", "button", "discard");
 
 		m_content = addNew<Wt::WContainerWidget>();
 		m_content->setStyleClass("modal-dialog-body");

@@ -252,9 +252,18 @@ namespace attendance
 						continue;
 					}
 					// Decoration: the group's description and the day list
-					// say what these squares do.
-					auto* const blank = add_hidden(grid, "span", style);
+					// say what these squares do. A day in the range still
+					// names its date to a pointer hovering it, never as a tab
+					// stop (the whole square is aria-hidden, tooltip and all).
+					if(day.label.empty())
+					{
+						add_hidden(grid, "span", style)->setInline(true);
+						continue;
+					}
+					auto* const blank = add_hidden(grid, "span", style + " hover-tooltip");
 					blank->setInline(true);
+					ui::add_text(blank, day.label)->setStyleClass("icon-tooltip");
+					ui::detail::require_tooltip_script(); // so Escape dismisses it
 				}
 			}
 		}

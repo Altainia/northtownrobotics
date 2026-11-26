@@ -713,7 +713,7 @@ namespace attendance
 				// list is open, anchored to the day.
 				auto* const app  = Wt::WApplication::instance();
 				const auto  path = m_day.has_value() ? record_days_path(m_student) : record_path(m_student);
-				auto        url  = app->environment().ajax() ? app->bookmarkUrl(path) : app->url(path);
+				auto        url  = app->bookmarkUrl(path);
 				if(m_day.has_value())
 				{
 					url += "#" + day_anchor(*m_day);

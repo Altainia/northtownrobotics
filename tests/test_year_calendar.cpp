@@ -246,6 +246,14 @@ TEST_CASE("the calendar draws a link for each day in the list, and hides every o
 		++links;
 	}
 	CHECK(links == 2);
+	// A day not in the list still names its date to a pointer hovering it,
+	// as decoration: no link, no tab stop, and the tooltip aria-hidden.
+	const auto monday = html.find("Monday, November 23, 2026: no visit");
+	REQUIRE(monday != std::string::npos);
+	const auto opened = html.rfind('<', html.rfind('<', monday) - 1);
+	CHECK(html.compare(opened, 6, "<span ") == 0);
+	CHECK(html.find("hover-tooltip", opened) < monday);
+	CHECK(html.find("tabindex", opened) > monday);
 	// The legend says every state in words.
 	for(const char* words: {"No visit", "Under 1 hour", "1 to 2 hours", "2 to 3 hours", "3 hours or more",
 	                        "Forgot to sign out", "Here now", "Not yet"})

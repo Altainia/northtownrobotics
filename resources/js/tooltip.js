@@ -1,5 +1,5 @@
-// Escape dismisses an icon control's or external link's tooltip without moving
-// focus (WCAG 1.4.13).
+// Escape dismisses a tooltip (an icon control's, an external link's, a calendar square's)
+// without moving focus (WCAG 1.4.13).
 //
 // The tooltip itself is CSS (resources/scss/_icons.scss): shown on :hover and
 // :focus-visible, so it works with JavaScript disabled. This adds the one thing
@@ -12,7 +12,7 @@
 // via WApplication::require(), which loads a given URL once per session
 // however many controls ask for it.
 (function () {
-  var SELECTOR = '.icon-button, .icon-link, .external-link, .tooltip-link';
+  var SELECTOR = '.icon-button, .icon-link, .external-link, .tooltip-link, .hover-tooltip';
 
   // Every control whose tooltip is on screen right now. Asking the stylesheet
   // rather than guessing from focus matters: a mouse click focuses a button

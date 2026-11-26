@@ -742,6 +742,46 @@ test.describe('the attendance screens', () => {
       await expect(dialog).not.toHaveAttribute('open', /.*/);
       await expect(correct).toBeFocused();
 
+      // The same record loaded as a page, not reached by an update: the
+      // first response is plain HTML and the script arrives with the
+      // upgrade, which is when a client function defined at construction
+      // was lost and Close, Keep editing and Discard did nothing.
+      await gotoSettled(page, `${new URL(page.url()).pathname.replace(/\/days$/, '')}/days`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, correct);
+      await expect(dialog).toHaveAttribute('open', /.*/);
+      await clickSettled(page, '#correct-dialog-close');
+      await expect(dialog).not.toHaveAttribute('open', /.*/);
+      await clickSettled(page, correct);
+      await setForm(page, [['#correct-add-time', '19:00']]);
+      await clickSettled(page, '#correct-dialog-close');
+      await expect(page.locator('#correct-dialog-confirm')).toBeVisible();
+      await clickSettled(page, '#correct-dialog-keep');
+      await expect(page.locator('#correct-dialog-confirm')).toBeHidden();
+      await expect(dialog).toHaveAttribute('open', /.*/);
+      await clickSettled(page, '#correct-dialog-close');
+      await clickSettled(page, '#correct-dialog-discard');
+      await expect(dialog).not.toHaveAttribute('open', /.*/);
+
+      // A square opened in a new tab (a middle click) is an ordinary page
+      // load of the record: no session id from this tab in its address,
+      // which another tab is refused (403).
+      const squares = page.locator('#record-calendar a.cal-square');
+      const hrefs = await squares.evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''));
+      expect(hrefs.length).toBeGreaterThan(0);
+      expect(hrefs.filter((href) => href.includes('wtd='))).toEqual([]);
+      const tab = await page.context().newPage();
+      const opened = await tab.goto(new URL(hrefs[0], page.url()).href);
+      expect(opened?.status()).toBe(200);
+      await expect(tab.getByRole('heading', { level: 2, name: 'E2E Popup Student' })).toBeVisible();
+      await tab.close();
+
+      // A day not in the list names its date to a pointer too.
+      const blank = page.locator('#record-calendar span.hover-tooltip.cal-none').first();
+      await blank.hover();
+      await expect(blank.locator('.icon-tooltip')).toBeVisible();
+      await expect(blank.locator('.icon-tooltip')).toHaveText(/: no visit$/);
+
       expect(errors).toEqual([]);
     } finally {
       for (const context of contexts) await context.close();

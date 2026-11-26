@@ -207,13 +207,13 @@ namespace attendance
 
 			// Where a sort link goes: the table's path for that order, landing
 			// on the table (table_id) when it is followed as a page load,
-			// without JavaScript or into a new tab. Wt's own rule for an
-			// internal path's href, with the fragment after any session query.
+			// without JavaScript or into a new tab. bookmarkUrl, never url(): url()
+			// adds this tab's ?wtd= session id, which another tab is refused (403).
 			std::string sort_href(sort_order order) const
 			{
 				auto* const app  = Wt::WApplication::instance();
 				const auto  path = table_path(m_carried, order);
-				const auto  base = app->environment().ajax() ? app->bookmarkUrl(path) : app->url(path);
+				const auto  base = app->bookmarkUrl(path);
 				return base + "#" + std::string{table_id};
 			}
 
@@ -396,7 +396,7 @@ namespace attendance
 
 				auto* const app      = Wt::WApplication::instance();
 				const auto  path     = by_day_days_path(range.carried);
-				const auto  days_url = app->environment().ajax() ? app->bookmarkUrl(path) : app->url(path);
+				const auto  days_url = app->bookmarkUrl(path);
 				add_day_chart(section, chart,
 				              [&days_url](const chart_bar& bar) { return days_url + "#" + bar.anchor; });
 				ui::add_paragraph(section,

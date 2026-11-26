@@ -103,9 +103,6 @@ namespace ui
 		Wt::WContainerWidget* m_content{nullptr};
 		Wt::JSignal<int>      m_browser_closed;
 		// Client-only clicks: Close, and the confirmation's two buttons.
-		Wt::JSlot             m_request_close;
-		Wt::JSlot             m_keep;
-		Wt::JSlot             m_discard;
 		Wt::Signal<>          m_closed;
 		std::function<void()> m_on_next_close;
 		std::string           m_focus_after;

@@ -282,7 +282,7 @@ namespace attendance
 				};
 				auto* const app      = Wt::WApplication::instance();
 				const auto  days_url = [app, path = record_days_path(m_student, range.carried)] {
-					return app->environment().ajax() ? app->bookmarkUrl(path) : app->url(path);
+					return app->bookmarkUrl(path);
 				}();
 				add_calendar(section, years, range_for,
 				             [&days_url](year_month_day day) { return days_url + "#" + day_anchor(day); });
