@@ -647,18 +647,24 @@ view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-
   coach or admin — admins do not hold it implicitly). Digits only, one to eight of them; a number
   already taken is refused, naming who holds it. Only student accounts get one.
 - **Coaches and admins** see the **Attendance** member link: a table of every student with
-  entries in a date range (the current season, 1 August to 31 July, by default) with total
+  entries in a date range (the current school year, 1 August to 31 July, by default) with total
   hours, days attended and days with unknown hours, sortable, each name linking to that
   student's record; and **Team by day**, how many came each day and the average by weekday.
 - **A student** sees their own record from the same link, and nobody else's. Mentors and
   parents see none.
 - **A day with an arrival and no departure by midnight is a forgotten sign-out**: it counts as a
   day attended, adds no hours ("unknown hours"), and is never guessed at. The student's bell
-  then shows an **Attendance** notice, "You didn't sign out on Wednesday 25 November. Ask a coach
+  then shows an **Attendance** notice, "You didn't sign out on Wednesday, November 25. Ask a coach
   to add your departure time.", linking to that day on their record; it goes once they view the
   day there, or once a coach's correction fixes it.
-- **Corrections**, for a holder of the grant, are on each student's record: "Add an entry" on a
-  day (or on another day), and "Set aside" on any entry, with a reason. Nothing the terminal
+- **A student's record** leads with their totals and a calendar of the school year, one square
+  per day shaded by hours, with the day-by-day text collapsed below it; **Team by day** leads with
+  a bar chart the same way. Every date and time follows the member's **Dates and times** setting
+  on `/members` (12- or 24-hour; month, day or year first, or matching the browser).
+- **Corrections**, for a holder of the grant, are on each student's record: **Correct this day**
+  opens a popup (a page of its own without JavaScript) to add a missing sign-in or sign-out, or set
+  one aside with a reason, showing what the day becomes first; "Add a missing day" does the same
+  for a day not listed. Nothing the terminal
   sent is ever edited or deleted, and every correction is in the record's log of who, when and
   why. Deleting an account deletes all of that person's attendance with it.
 

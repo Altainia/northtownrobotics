@@ -3564,6 +3564,47 @@ with the terminal's builders. What it deliberately does, and does not do:
   mark.** If a later correction re-opens the day (the departure set aside), the notice comes back,
   unless the student had already seen it.
 
+### Dates, times, the graphs and the correction popup (the display follow-up)
+
+- **The formatter covers attendance only.** Tasks, the admin screens, the mail digests (a digest is
+  rendered with no session, so it has no member's choice to read) and the public schedule keep their
+  own date formats, so a member who picks "24-hour" and "Day first" gets them on attendance and
+  the old formats everywhere else. Converting them is a separate branch, and
+  `src/display/date_format.hpp` is what they will use. Month and weekday names stay English.
+- **The date-order table is ours, and partial.** `display::date_order_for` lists the regions this
+  team's spec named; any other language tag reads day first, which is wrong for a browser whose
+  date picker shows something else. "Match my browser" is therefore as good as that table, and the
+  member's own choice on `/members` is the way out. A header that is absent is month first.
+- **The calendar's squares and the chart's bars are below WCAG 2.5.8's 24 px target size**
+  (squares are 15 px on an 18 px pitch, bars as narrow as 6 px), as the approved mockups drew
+  them. axe's `target-size` rule is off by default, so the scans do not flag them. Every day is
+  also a row in the collapsed table below, which is the way in for anyone who cannot hit one.
+- **`resources/js/calendar.js` serves both graphs.** It catches a plain click on a calendar square
+  or a chart bar, opens the `<details>`, and scrolls to and focuses the day, with no page load and
+  no change of address; a modified click, or no JavaScript, follows the `/days#day-...` link. So a
+  reload after a click shows the list closed. A change to one graph's markup can break the other.
+- **Without JavaScript, Add is two steps**: the preview of what the day becomes, then Confirm,
+  which saves only what was previewed (and previews again if the time or reason changed). The
+  popup's preview updates as the time changes, so its Add is one step.
+- **Without JavaScript the whole day page is the correction screen**, with every entry's Set aside
+  form open at once, because a toggle there would be a page load per row.
+- **How to run `test_correct_day` under AddressSanitizer.** A use-after-free in the day page's save
+  (it rebuilt the list that owned its own callback) passed the ordinary build and was found only
+  this way; `ctest` does not run it:
+
+      cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug \
+        -DCMAKE_CXX_FLAGS="-fsanitize=address -fno-omit-frame-pointer" \
+        -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+      cmake --build build-asan -j8 --target test_correct_day
+      ASAN_OPTIONS=detect_leaks=0 build-asan/tests/test_correct_day
+
+  Any handler that rebuilds the widget that owns it has this shape: do the rebuild as the last act
+  (`correct_day::finish` copies what it needs onto the stack first).
+- **A `<dialog>`, `<details>`, `<summary>` or `<del>` cannot be created in an Ajax update** (Wt 4.15
+  emits `createElement('')` and the browser drops the rest of that update). `e2e/specs/attendance.spec.ts`
+  reaches the record by an Ajax internal-path change and saves three times with no reload, and fails
+  on a `pageerror`; that is what would catch a regression.
+
 ### Account hooks (`purge_user`, `on_role_change`)
 
 - **`run_hooks`' rescue flush can poison the session if the flush itself throws.** When a removal or

@@ -89,6 +89,15 @@ by day and each student's record with logged corrections (`src/attendance/`), an
 sign-out notice in the student's bell (`widgets/attendance_notice.hpp`, injected into
 `notification_badge` like the contact group). `docs/attendance-terminal-protocol.md` is the
 contract for the separate Pi terminal project.
+Its display follow-up (spec `2026-11-26-attendance-display-design.md`) is complete: every date and
+time the attendance screens print goes through `src/display/date_format.hpp`, in the order and
+clock a member chose under "Dates and times" on `/members` (or their browser's); the student's
+record leads with a calendar and Team by day with a chart, both built on the server
+(`year_calendar.cpp`, `day_chart.cpp`); a correction is one popup per day, or a page without
+JavaScript (`correct_day.cpp`). The text under each graph is a `<details>` that
+`/attendance/student/<id>[/range/a/b]/days` and `/attendance/by-day[/range/a/b]/days` open, and a
+day's own page is `/attendance/student/<id>/day[/<date>]`. "Season" is "school year" in anything a
+person reads; the dates (1 August to 31 July) are unchanged.
 
 ## Project-specific hazards
 
@@ -145,6 +154,13 @@ request, reply, statuses, refusal reasons, limits or HTTP codes is a change to t
 same commit; `tests/test_terminal_resource.cpp` replays its worked Friday–Monday example, and
 `e2e/specs/attendance-terminal.spec.ts` drives the endpoint as the document says to.
 
+**Wt 4.15 cannot create `<details>`, `<summary>`, `<del>` or `<dialog>` in an Ajax update.**
+`DomElement.C` emits `createElement('')` for a tag it has no name for, and the browser drops the
+rest of that update, with no error on the server. A container that is itself new writes its whole
+subtree as innerHTML, where any tag works, so build these once on a full render (`ui::modal_dialog`
+is built in its screen's constructor and refilled through a fresh `div`, never rebuilt), or through
+`ui::add_disclosure`'s template markup. Use `<s>` where you would use `<del>`.
+
 **Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`**
 (`src/widgets/form_checkbox.hpp`). Without JavaScript, Wt's own checkbox silently ignores an
 un-tick, so a ticked destructive or Published box acts against the visitor's choice. Every scripted
@@ -176,7 +192,7 @@ holds the team's entire task board — every task, its full edit history, the se
 change log, every comment and its edit history, every watch row, notification preference and
 digest time, every read mark, every attachment row, and every blocker link — alongside every
 contact submission, every contact read mark, every account's email address and verification
-state, the mail outbox, and attendance: every student's attendance number and who held each
+state, every member's Dates and times setting, the mail outbox, and attendance: every student's attendance number and who held each
 number when (the history every terminal entry is credited through), every entry the terminal
 sent and every correction to them, which forgotten sign-out notices each student has seen, and
 the roster change log the door terminal syncs from.
@@ -191,9 +207,10 @@ its UUID across terminals, guarded on `sqlite_master` per index). A fresh databa
 from `createTables()`; an existing one is upgraded in place by `db::migrator::run`, which is the
 only path that matters for a database you must not delete. `tasks` has version 2 (Part B's seven
 tables), version 3 (`task_user_prefs.digest_at_minutes`) and version 4 (`task_blocker`); `auth` has
-two (version 2, the account email columns and the verification-token table; version 3,
+three (version 2, the account email columns and the verification-token table; version 3,
 `auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
-`pragma_table_info`); `contact` has one (version 2, `contact_read`, the inbox's per-person read
+`pragma_table_info`; version 4, `auth_user.clock_24h` and `auth_user.date_order`, a member's
+Dates and times setting, each guarded on `pragma_table_info`); `contact` has one (version 2, `contact_read`, the inbox's per-person read
 marks, guarded on `sqlite_master` the way tasks version 4 is); `media` has one (version 2,
 `staff.asset_key`, a coach's photo, guarded on `pragma_table_info` the way tasks version 3 is — its
 rows are upserted and pruned on each scan, never rebuilt). **Every `tasks` migration must be
@@ -221,13 +238,15 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fifteen headers (and one stylesheet partial, last) hold rules that used to exist, or would
+Seventeen headers (and one stylesheet partial, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
 gets written — `resolve_within` aside, whose two older copies in `media_resource` and
 `attachment_resource` predate it. The fifteenth, `form_checkbox` (sub-project 12), replaced a bug
-every copy shared. Adding another copy of any of these is the specific mistake they exist to
+every copy shared. The sixteenth and seventeenth, `date_format` and `disclosure` (the attendance
+display follow-up), were written once for the attendance screens so that the tasks, admin, mail
+and schedule dates do not grow their own. Adding another copy of any of these is the specific mistake they exist to
 prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
@@ -375,6 +394,21 @@ without JavaScript a box the server built ticked **could not be unticked**: "Als
 photo" deleted the photo anyway, and an unticked Published saved published. Plain mode posts the
 whole page form on every submit, which is what makes "absent" mean "unticked"; with Ajax on it
 defers to Wt unchanged. `docs/known-issues.md` has what it does not cover.
+
+**`src/display/date_format.hpp` — every date and time a person reads.** `display::long_date`,
+`plain_date`, `date_range`, `bell_date`, `clock` and `date_time` take a `display::date_format`
+(`{order, clock_24h}`), which `northtown_app` builds per session from the member's saved choice
+(`auth::display_prefs`) or the browser's `Accept-Language` (`date_order_for`, our own partial table:
+no header is month first, an unrecognised one day first) and hands to widgets as
+`render_context::formats`. `weekday_name` is for a table of weekdays. **Never `std::format("{:%A}")`
+or a hand-written month name in a screen**: that is the copy that ignores the member's setting.
+Attendance only so far; month and weekday names stay English.
+
+**`src/widgets/disclosure.hpp` — a collapsible section.** `ui::add_disclosure` builds a
+`<details>` from template markup, because Wt 4.15 cannot create one in an Ajax update (see the
+`<details>` hazard above). Its class name is written into that markup unescaped, so it must match
+`[a-z0-9-]+` or the call throws `std::invalid_argument`. A tooltip on a link that is not an icon
+(a calendar square, a chart bar) is `ui::add_tooltip_link` in `icons.hpp`, not a `title`.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
