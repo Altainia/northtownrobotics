@@ -246,6 +246,8 @@ namespace attendance
 		m_preview     = nullptr;
 		m_warning     = nullptr;
 		m_preview_box = nullptr;
+		m_confirm     = nullptr;
+		m_pending.reset();
 		m_entries.clear();
 		if(!m_day.has_value())
 		{
@@ -435,11 +437,29 @@ namespace attendance
 
 		auto* const actions = add_tag(section, "div", "correct-add-actions");
 		add_button(actions, "correct-add", "Add", "button button-primary")->clicked().connect([this] { add_now(); });
+
+		if(m_mode == correct_day_mode::page)
+		{
+			// Add's second step, shown once Add has checked the time: what
+			// the day becomes, and Confirm, which saves it.
+			m_preview_box = add_tag(section, "div", "correct-preview");
+			m_preview_box->setId("correct-add-preview");
+			m_preview = ui::add_paragraph(m_preview_box, "", "correct-preview-line");
+			m_preview->setId("correct-add-after");
+			m_warning = ui::add_paragraph(m_preview_box, "", "correct-warning");
+			m_warning->setId("correct-add-warning");
+			m_warning->hide();
+			auto* const confirm_row = add_tag(m_preview_box, "div", "correct-add-actions");
+			m_confirm = add_button(confirm_row, "correct-add-confirm", "Confirm", "button button-primary");
+			m_confirm->setAttributeValue("aria-describedby", "correct-add-after correct-add-warning");
+			m_confirm->clicked().connect([this] { confirm_now(); });
+			m_preview_box->hide();
+		}
 	}
 
 	void correct_day::update_preview()
 	{
-		if(m_preview_box == nullptr || !m_day.has_value())
+		if(m_preview_box == nullptr || !m_day.has_value() || m_mode != correct_day_mode::popup)
 		{
 			return;
 		}
@@ -500,19 +520,25 @@ namespace attendance
 			                  : admin::access_changed_message("set aside", "correct attendance"));
 			return;
 		}
-		// Last: the host may redraw, and this widget with it.
-		const auto day = *m_day;
-		m_on_saved(day, "Set aside.");
+		finish("Set aside.");
 	}
 
-	void correct_day::add_now()
+	void correct_day::finish(const std::string& announcement)
 	{
-		const auto time_text   = text_of(m_time);
-		const auto reason_text = text_of(m_reason);
-		if(!may_correct_now("added"))
-		{
-			return;
-		}
+		// LAST, and from copies. The host may redraw, which destroys this
+		// widget — and with it m_on_saved and the closure it holds — while
+		// the call is still running. A copy on the stack outlives that, so
+		// the closure's captures are still there for whatever the host does
+		// after its redraw (the page announces); nothing here is touched
+		// once it has been called.
+		const auto day  = *m_day;
+		const auto done = m_on_saved;
+		done(day, announcement);
+	}
+
+	std::optional<sys_seconds> correct_day::validated_add(const std::string& time_text,
+	                                                     const std::string& reason_text)
+	{
 		clear_field_error(m_time);
 		clear_field_error(m_reason);
 		const auto refuse = [this](const form_field& field, const std::string& error, const std::string& sentence) {
@@ -528,7 +554,7 @@ namespace attendance
 			       "Choose a time, such as " +
 			         display::clock(std::chrono::hours{18} + std::chrono::minutes{30}, formats) + ".",
 			       "the time is not one.");
-			return;
+			return std::nullopt;
 		}
 		const auto at = resolve_local(*m_day, *time, m_ctx.zone);
 		if(!at.has_value())
@@ -537,28 +563,99 @@ namespace attendance
 			       display::clock(*time, formats) + " does not exist on " + long_day(*m_day, formats) +
 			         ": the clocks went forward past it.",
 			       "that time does not exist on that day.");
-			return;
+			return std::nullopt;
 		}
 		if(*at > now_from(m_ctx.now))
 		{
 			refuse(m_time, "Give a time that has already happened.", "that time has not happened yet.");
-			return;
+			return std::nullopt;
 		}
 		if(reason_text.size() > max_reason_length)
 		{
 			refuse(m_reason, "Keep the reason under " + std::to_string(max_reason_length) + " characters.",
 			       "the reason is too long.");
+			return std::nullopt;
+		}
+		return at;
+	}
+
+	void correct_day::add_now()
+	{
+		const auto time_text   = text_of(m_time);
+		const auto reason_text = text_of(m_reason);
+		if(!may_correct_now("added"))
+		{
 			return;
 		}
-		if(m_ctx.store.add_correction(m_ctx.session.user_id, m_ctx.student, *at, reason_text) == 0)
+		const auto at = validated_add(time_text, reason_text);
+		if(!at.has_value())
+		{
+			return;
+		}
+		if(m_mode == correct_day_mode::page)
+		{
+			// Without a live preview, Add is the first of two steps: the
+			// day as it would be, and Confirm (the anti-goal: no
+			// correction saved without the editor seeing what the day
+			// becomes).
+			show_pending(*at, time_text, reason_text);
+			return;
+		}
+		save_addition(*at, reason_text);
+	}
+
+	void correct_day::show_pending(sys_seconds at, const std::string& time_text, const std::string& reason_text)
+	{
+		m_pending = pending_add{.time = time_text, .reason = reason_text};
+		const auto now    = now_from(m_ctx.now);
+		const auto before = derive_day(*m_day, m_entries, now, m_ctx.zone);
+		auto       with   = m_entries;
+		with.push_back(entry_view{.id = 0, .at = at, .terminal = false});
+		const auto parts = preview_of(before, derive_day(*m_day, with, now, m_ctx.zone), m_ctx.formats, m_ctx.zone,
+		                              preview_kind::adding);
+		ui::set_plain_text(m_preview, parts.after);
+		ui::set_plain_text(m_warning, parts.warning);
+		m_warning->setHidden(parts.warning.empty());
+		m_preview_box->show();
+		m_status.clear();
+		m_confirm->setFocus();
+	}
+
+	void correct_day::confirm_now()
+	{
+		const auto time_text   = text_of(m_time);
+		const auto reason_text = text_of(m_reason);
+		if(!may_correct_now("added"))
+		{
+			return;
+		}
+		const auto at = validated_add(time_text, reason_text);
+		if(!at.has_value())
+		{
+			return;
+		}
+		// Confirm saves only what the preview was of: a time or reason
+		// changed since is previewed again instead.
+		if(!m_pending.has_value() || m_pending->time != time_text || m_pending->reason != reason_text)
+		{
+			show_pending(*at, time_text, reason_text);
+			m_status.report("Nothing was added yet: the time or reason changed. Check what the day becomes, then "
+			                "Confirm.");
+			return;
+		}
+		save_addition(*at, reason_text);
+	}
+
+	void correct_day::save_addition(sys_seconds at, const std::string& reason_text)
+	{
+		if(m_ctx.store.add_correction(m_ctx.session.user_id, m_ctx.student, at, reason_text) == 0)
 		{
 			m_status.report(m_ctx.users.is_attendance_editor(m_ctx.session.user_id)
 			                  ? std::string{"Nothing was added. Please try again."}
 			                  : admin::access_changed_message("added", "correct attendance"));
 			return;
 		}
-		const auto day = *m_day;
-		m_on_saved(day, "Added.");
+		finish("Added.");
 	}
 
 	// ── The day page ─────────────────────────────────────────────────────

@@ -75,7 +75,8 @@ namespace attendance
 
 	// Where the body is shown. The popup reveals one row's "Set aside" form
 	// at a time and previews an addition as its time changes; the page (no
-	// JavaScript) shows every row's form at once and has no live preview.
+	// JavaScript) shows every row's form at once, and its Add is two steps:
+	// Add shows what the day becomes with Confirm, and Confirm saves.
 	enum class correct_day_mode
 	{
 		popup,
@@ -142,6 +143,22 @@ namespace attendance
 		bool may_correct_now(const std::string& what_did_not_happen);
 		void set_aside_now(const row_form& row);
 		void add_now();
+		// The checks every addition passes, each refusal reported against
+		// its field: the instant, or nullopt.
+		std::optional<sys_seconds> validated_add(const std::string& time_text, const std::string& reason_text);
+		// The page's two steps: Add shows what the day becomes and
+		// Confirm; Confirm saves, unless the fields changed since.
+		void show_pending(sys_seconds at, const std::string& time_text, const std::string& reason_text);
+		void confirm_now();
+		void save_addition(sys_seconds at, const std::string& reason_text);
+		// Hands a save to the host, from a copy of the callback (see .cpp).
+		void finish(const std::string& announcement);
+
+		struct pending_add
+		{
+			std::string time;
+			std::string reason;
+		};
 
 		correct_day_context           m_ctx;
 		std::optional<year_month_day> m_day;
@@ -159,6 +176,9 @@ namespace attendance
 		Wt::WText*                    m_preview{nullptr};
 		Wt::WText*                    m_warning{nullptr};
 		Wt::WContainerWidget*         m_preview_box{nullptr};
+		// The page's Confirm, and what its preview was of.
+		Wt::WPushButton*              m_confirm{nullptr};
+		std::optional<pending_add>    m_pending;
 		// The day's entries when it was drawn, for the preview.
 		std::vector<entry_view>       m_entries;
 	};
@@ -166,8 +186,9 @@ namespace attendance
 	// /attendance/student/<id>/day[/<date>]: the body as a page of its own,
 	// for a browser without JavaScript. "Correct <long date>" (or "Add a
 	// missing day" with its date field and Continue), the student's name, a
-	// link back to the record at that day, and the body; after each save it
-	// shows the day as it now is and says what was done. nullptr — the
+	// link back to the record at that day, and the body. Add is two steps
+	// there (what the day becomes, then Confirm); after each save it shows
+	// the day as it now is and says what was done. nullptr — the
 	// site's 404 — when the route is not a day page, the context has no
 	// attendance store, the viewer may not correct this record, or the
 	// account has no attendance record (the record's own rule).

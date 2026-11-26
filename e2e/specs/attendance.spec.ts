@@ -129,11 +129,15 @@ async function addMissingDay(page: Page, day: string, time: string, reason?: str
 }
 
 // The day page (/attendance/student/<id>/day/<date>), as a browser without
-// JavaScript corrects on: Add saves `time`, and the page says so.
-async function addOnDayPage(page: Page, time: string, reason?: string) {
+// JavaScript corrects on. Add is two steps there: Add shows what the day
+// becomes (`after`, when given, is checked), and Confirm saves.
+async function addOnDayPage(page: Page, time: string, reason?: string, after?: string) {
   await page.locator('#correct-add-time').fill(time);
   if (reason) await page.locator('#correct-add-reason').fill(reason);
   await page.locator('#correct-add').click();
+  await expect(page.locator('#correct-add-confirm')).toBeVisible();
+  if (after) await expect(page.locator('#correct-add-after')).toHaveText(after);
+  await page.locator('#correct-add-confirm').click();
   await expect(page.locator('#correct-live')).toHaveText('Added.');
 }
 
@@ -364,7 +368,8 @@ test.describe('the attendance screens', () => {
       await plainPage.locator(`#correct-${yesterday}`).click();
       await expect(plainPage).toHaveURL(new RegExp(`/attendance/student/${studentId}/day/${yesterday}(\\?[^#]*)?$`));
       await expect(plainPage.locator('.correct-page h2')).toHaveText(/^Correct /);
-      await addOnDayPage(plainPage, '18:30', 'Left with a parent');
+      // What the day becomes is shown before anything is saved.
+      await addOnDayPage(plainPage, '18:30', 'Left with a parent', 'After saving: 3:00 pm to 6:30 pm, 3 h 30 min.');
       // The page shows the day as it now is, and links back to it.
       await expect(plainPage.locator('#correct-now')).toHaveText(`${STUDENT_NAME} · now 3:00 pm to 6:30 pm, 3 h 30 min`);
       await expect(plainPage.locator('#correct-back')).toHaveAttribute(
@@ -765,6 +770,7 @@ test.describe('the attendance screens', () => {
         await gotoSettled(coach.page, `/attendance/student/${ids[student.username]}/day/${day}`);
         for (const time of ['15:00', student.until]) {
           await submitForm(coach.page, [['#correct-add-time', time]], '#correct-add');
+          await clickSettled(coach.page, '#correct-add-confirm');
           // The day as it now is names each press's time, so the second is
           // not read off the first.
           const [h, m] = time.split(':').map(Number);

@@ -279,6 +279,8 @@ TEST_CASE("the add form has a Time field and previews what the day becomes as th
 	CHECK(html.find(">Reason (optional)<") != std::string::npos);
 	CHECK(html.find("Add a missing sign-in or sign-out") != std::string::npos);
 	CHECK_FALSE(shown(dialog, "correct-add-preview"));
+	// The popup previews as the time changes, so Add saves in one step.
+	CHECK_FALSE(has(dialog, "correct-add-confirm"));
 
 	change(*widget, "correct-add-time", "18:30");
 	CHECK(shown(dialog, "correct-add-preview"));
@@ -487,7 +489,6 @@ TEST_CASE("the day page shows every row's Set aside form, no live preview, and a
 		CHECK_FALSE(has(*page, "correct-void-cancel-" + n));
 	}
 	CHECK(has(*page, "correct-add-time"));
-	CHECK_FALSE(has(*page, "correct-add-preview"));
 	// The record's /days form, at that day. (Without cookies the test
 	// session rides in the query, before the fragment.)
 	const auto back = html_of(*page, "correct-back");
@@ -495,10 +496,30 @@ TEST_CASE("the day page shows every row's Set aside form, no live preview, and a
 	CHECK(back.find("#day-2026-11-16\"") != std::string::npos);
 	CHECK(html.find("Back to Sam Student's record") != std::string::npos);
 
-	// Add a missing sign-out, then set one aside: each save shows the day as
-	// it now is, and says what was done.
+	// Add is two steps without JavaScript: first what the day becomes, with
+	// its warning, and nothing written; then Confirm saves. Each save shows
+	// the day as it now is, and says what was done.
+	CHECK_FALSE(shown(*page, "correct-add-preview"));
 	type_into(*page, "correct-add-time", "19:00");
 	click(*page, "correct-add");
+	CHECK(f.entries() == 4);
+	CHECK(shown(*page, "correct-add-preview"));
+	CHECK(text_of(*page, "correct-add-after") ==
+	      "After saving: 3:00 pm to 6:25 pm, then signed in 7:00 pm, never signed out: 3 h 25 min and unknown hours.");
+	CHECK(text_of(*page, "correct-add-warning") == "This leaves the day with a sign-in that never signs out.");
+	CHECK(shown(*page, "correct-add-confirm"));
+
+	// A time changed after the preview is previewed again, not saved.
+	type_into(*page, "correct-add-time", "18:00");
+	click(*page, "correct-add-confirm");
+	CHECK(f.entries() == 4);
+	CHECK(text_of(*page, "correct-summary").find("Nothing was added yet") != std::string::npos);
+	CHECK(text_of(*page, "correct-add-after").find("signed in 6:00 pm") == std::string::npos);
+	CHECK(text_of(*page, "correct-add-after").find("6:00 pm") != std::string::npos);
+
+	type_into(*page, "correct-add-time", "19:00");
+	click(*page, "correct-add");
+	click(*page, "correct-add-confirm");
 	CHECK(text_of(*page, "correct-live") == "Added.");
 	CHECK(text_of(*page, "correct-now").find("then signed in 7:00 pm, never signed out") != std::string::npos);
 	CHECK(f.entries() == 5);

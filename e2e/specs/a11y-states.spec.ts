@@ -308,6 +308,8 @@ async function plantAttendanceRecord(page: Page, username: string): Promise<Plan
 async function addOnDayPage(page: Page, id: string, day: string, time: string) {
   await gotoSettled(page, `/attendance/student/${id}/day/${day}`);
   await submitForm(page, [['#correct-add-time', time]], '#correct-add');
+  // Two steps on the page: what the day becomes, then Confirm.
+  await clickSettled(page, '#correct-add-confirm');
   await expect(page.locator('#correct-live')).toHaveText('Added.');
 }
 
@@ -769,6 +771,29 @@ const states: PageState[] = [
       '#correct-add',
     ],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('day-page', scheme)),
+  },
+  {
+    // The day page's first step of Add, which a browser without JavaScript
+    // sees instead of a live preview: what the day becomes, with its
+    // warning (the set-aside day has nothing counted, so any time leaves a
+    // sign-in open), and Confirm. Nothing is saved.
+    name: "the day page's Add showing what the day becomes, before Confirm",
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('page-preview', scheme));
+      await gotoSettled(page, `/attendance/student/${planted.id}/day/${planted.setAside}`);
+      await submitForm(page, [['#correct-add-time', '16:00']], '#correct-add');
+      await expect(page.locator('#correct-add-warning')).toHaveText(
+        'This leaves the day with a sign-in that never signs out.',
+      );
+    },
+    present: [
+      '#correct-add-preview',
+      '#correct-add-after',
+      '#correct-add-warning',
+      '#correct-add-confirm[aria-describedby="correct-add-after correct-add-warning"]',
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('page-preview', scheme)),
   },
   {
     // The day page without a day: its date field and Continue.
