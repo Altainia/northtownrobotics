@@ -1434,3 +1434,137 @@ TEST_CASE("a failed photo file delete reports the incomplete takedown", "[people
 		}
 	}
 }
+
+TEST_CASE("a photo whose file another image also names is kept, and the takedown says it is not finished",
+          "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-shared-file"};
+			fixture.sign_in_as(auth::role::admin);
+			auto document = with_photos(fixture);
+			// A second image-list entry naming the very same file.
+			asset_entry twin;
+			twin.key      = "twin.key";
+			twin.path     = "img/" + row.filename;
+			twin.alt_text = "The same file under another key";
+			document.assets.push_back(twin);
+			REQUIRE(fixture.seed_manifest(document).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0") != nullptr);
+
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK(has_asset(reloaded, "twin.key"));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(count_files(fixture.manifest.backups_dir()) == 0);
+			CHECK(text_of(*widget, "people-editor-summary") ==
+			      "Removed " + row.name +
+			        ", but their photo's file is also used by the image twin.key, so it was kept. Delete or replace "
+			        "that image on /admin/media to finish the takedown.");
+			CHECK(text_of(*widget, "people-editor-live").empty());
+		}
+	}
+}
+
+TEST_CASE("the box acts only on the photo it was offered for", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-changed"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			REQUIRE(box != nullptr);
+			REQUIRE(box->isChecked());
+
+			// Another tab gives the person a different photo, which nothing
+			// else uses, after this screen offered to delete the old one.
+			auto changed = fixture.manifest.load().document;
+			fixture.write_media_file("img/new.jpg");
+			asset_entry fresh;
+			fresh.key      = "new.photo";
+			fresh.path     = "img/new.jpg";
+			fresh.alt_text = "A newer photo";
+			changed.assets.push_back(fresh);
+			if(row.prefix == "staff")
+			{
+				changed.staff[0].asset_key = "new.photo";
+			}
+			else
+			{
+				changed.alumni[0].asset_key = "new.photo";
+			}
+			REQUIRE(fixture.seed_manifest(changed).ok);
+
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK(has_asset(reloaded, "new.photo"));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / "new.jpg"));
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-live") ==
+			      "Removed " + row.name + ". Their photo changed since this page loaded, so it was kept.");
+		}
+	}
+}
+
+TEST_CASE("each row's Also delete their photo box has its own accessible name", "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-names"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_photos(fixture);
+	staff_entry second;
+	second.name      = "Second Coach";
+	second.role      = "Mentor";
+	second.ordinal   = 2;
+	second.asset_key = "second.photo";
+	document.staff.push_back(second);
+	fixture.write_media_file("img/second.jpg");
+	asset_entry second_photo;
+	second_photo.key      = "second.photo";
+	second_photo.path     = "img/second.jpg";
+	second_photo.alt_text = "A second coach";
+	document.assets.push_back(second_photo);
+	REQUIRE(fixture.seed_manifest(document).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	REQUIRE(find_by_id<Wt::WCheckBox>(*widget, "staff-delete-photo-1") != nullptr);
+	const auto html = render(*widget);
+
+	// The visible words are the same on every row; the hidden row label is
+	// what makes each name its own.
+	for(const std::string label: {"staff row 1", "staff row 2", "alumni row 1"})
+	{
+		INFO(label);
+		CHECK(html.find("Also delete their photo<span class=\"visually-hidden\"> (" + label + ")</span>") !=
+		      std::string::npos);
+	}
+}

@@ -13,6 +13,7 @@ import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
+import { openSeededRobotEditor } from '../robot-editor';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
@@ -175,30 +176,18 @@ async function openUnlistedReview(page: Page, file: string) {
 const REVIEW_DIALOG = 'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]';
 
 // The image picker (admin/image_picker.cpp), opened from a seeded robot's
-// hero-image field. Nothing here is ever saved: choosing only fills the
-// field, and none of these states presses the editor's Save.
-//
-// The LAST robot on /admin/robots, never the first: the list is newest year
-// first, and admin.spec.ts creates a robot (this year's, so listed first) and
-// deletes it again while these states run. Opening the first link raced that
-// delete: the editor vanished before its Choose image button could be pressed,
-// and the failure's worker restart re-provisioned e2e/.media under every other
-// media test in flight.
+// hero-image field (openSeededRobotEditor, which says why it is not the first
+// robot). Nothing here is ever saved: choosing only fills the field, and none
+// of these states presses the editor's Save.
 async function openRobotPicker(page: Page) {
-  await gotoSettled(page, '/admin/robots');
-  const href = await page.locator('main a[href*="/admin/robots/"]').last().getAttribute('href');
-  expect(href, 'no robot editor link on /admin/robots').toBeTruthy();
-  await gotoSettled(page, new URL(href!, page.url()).pathname);
+  await openSeededRobotEditor(page);
   await clickSettled(page, '#robot-hero-asset-key-choose');
   await expect(page.locator('dialog#picker-dialog[open]')).toBeVisible();
 }
 
-// A seeded robot's editor, without opening the picker; last, for openRobotPicker's reason.
+// A seeded robot's editor, without opening the picker.
 async function openRobotEditor(page: Page) {
-  await gotoSettled(page, '/admin/robots');
-  const href = await page.locator('main a[href*="/admin/robots/"]').last().getAttribute('href');
-  expect(href, 'no robot editor link on /admin/robots').toBeTruthy();
-  await gotoSettled(page, new URL(href!, page.url()).pathname);
+  await openSeededRobotEditor(page);
 }
 
 const PICKER_DIALOG = 'dialog#picker-dialog[open][aria-labelledby="picker-dialog-title"]';
@@ -1073,7 +1062,7 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/admin/media/people');
       const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
-      const box = row.getByLabel('Also delete their photo', { exact: true });
+      const box = row.getByLabel(/^Also delete their photo/);
       await expect(box).toBeChecked();
     },
     present: ['input[type="checkbox"][id^="staff-delete-photo-"]', 'label[for^="staff-delete-photo-"]'],

@@ -24,6 +24,7 @@ import {
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
+import { openSeededRobotEditor } from '../robot-editor';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { MISSING_ALUMNI_PHOTO, UNLISTED_NOT_IMAGE, UNLISTED_PHOTO } from '../global-setup';
@@ -1546,9 +1547,7 @@ test.describe('the editing cycle', () => {
   test('upload preview: the picker\'s Add tab shows the chosen file too', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      await gotoSettled(page, '/admin/robots');
-      const href = await page.locator('main a[href*="/admin/robots/"]').first().getAttribute('href');
-      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      await openSeededRobotEditor(page);
       await clickSettled(page, '#robot-hero-asset-key-choose');
       const dialog = page.locator('dialog#picker-dialog[open]');
       await expect(dialog).toBeVisible();
