@@ -30,6 +30,9 @@ namespace display
 
 	date_format resolve(order_setting setting, bool clock_24h, std::string_view accept_language);
 
+	// "Monday": a weekday on its own (a table of weekdays), in English.
+	std::string weekday_name(std::chrono::weekday day);
+
 	// Thursday, November 19, 2026 / Thursday 19 November 2026 / Thursday, 2026 November 19
 	std::string long_date(std::chrono::year_month_day day, const date_format& f);
 	// November 19, 2026 / 19 November 2026 / 2026 November 19

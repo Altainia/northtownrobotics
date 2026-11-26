@@ -877,10 +877,10 @@ test.describe('member accounts', () => {
   });
 
   // The Dates and times setting: saved, held by the session at once, and still
-  // there after a reload — with and without JavaScript. Nothing on this branch
-  // prints a date in the chosen format yet; the attendance screens and the
-  // bell's forgotten sign-out notice start reading it in the next task, which
-  // is where the visible check (`Wednesday 25 November`, `17:57`) belongs.
+  // there after a reload — with and without JavaScript. Nothing on /members
+  // prints a date in the chosen format; the visible check (the bell's
+  // forgotten sign-out notice read day first) is in attendance.spec.ts, whose
+  // student has a forgotten sign-out to show.
   test('a member saves Dates and times, and it persists, with and without JavaScript', async ({ page, browser }) => {
     test.setTimeout(60_000);
     const clock = page.locator('#prefs-clock');

@@ -98,3 +98,9 @@ TEST_CASE("resolve and slugs")
 	CHECK(display::to_slug(order_setting::day_first) == "day");
 	CHECK(display::to_slug(order_setting::year_first) == "year");
 }
+
+TEST_CASE("weekday_name names a weekday in English, whatever the order")
+{
+	CHECK(display::weekday_name(std::chrono::Monday) == "Monday");
+	CHECK(display::weekday_name(std::chrono::Sunday) == "Sunday");
+}

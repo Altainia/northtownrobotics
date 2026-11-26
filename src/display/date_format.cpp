@@ -101,6 +101,11 @@ namespace display
 		return f;
 	}
 
+	std::string weekday_name(std::chrono::weekday day)
+	{
+		return std::format("{:%A}", day);
+	}
+
 	std::string plain_date(std::chrono::year_month_day d, const date_format& f)
 	{
 		switch(f.order)

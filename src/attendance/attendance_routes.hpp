@@ -6,6 +6,7 @@
 
 #include "attendance/team_clock.hpp"
 #include "auth/session_data.hpp"
+#include "display/date_format.hpp"
 
 // Which attendance screen a path names, who may see it, and the date range it
 // shows (attendance spec §5). No Wt: the rules here are what a test pins
@@ -126,8 +127,10 @@ namespace attendance
 	std::string member_link_path(const std::string& path, const auth::session_data& session);
 
 	// A range resolved against the calendar. With no range, or one that is
-	// not two real dates in order, it is the current season, and `problem`
-	// says why when the path asked for something else.
+	// not two real dates in order, it is the current school year (the
+	// season_range of team_clock), and `problem` says why when the path asked
+	// for something else. `label` is in the reader's date order:
+	// "the 2026–27 school year, August 1, 2026 to July 31, 2027".
 	struct resolved_range
 	{
 		year_month_day             first{};
@@ -143,14 +146,15 @@ namespace attendance
 	// season): what a link drawn before the range is resolved may carry.
 	std::optional<range_text> usable_range(const std::optional<range_text>& range);
 
-	resolved_range resolve_range(const std::optional<range_text>& range, sys_seconds now, const time_zone* zone);
+	resolved_range resolve_range(const std::optional<range_text>& range, sys_seconds now, const time_zone* zone,
+	                             const display::date_format& formats);
 
 	// [start, end) of the range as instants: local midnight to the local
 	// midnight after its last day.
 	std::pair<sys_seconds, sys_seconds> range_bounds(const resolved_range& range, const time_zone* zone);
 
-	// "Friday 20 November 2026".
-	std::string long_day(year_month_day day);
-	// "20 November 2026".
-	std::string short_day(year_month_day day);
+	// "Friday, November 20, 2026", in the reader's order (display::long_date).
+	std::string long_day(year_month_day day, const display::date_format& formats);
+	// "November 20, 2026", in the reader's order (display::plain_date).
+	std::string short_day(year_month_day day, const display::date_format& formats);
 } // namespace attendance

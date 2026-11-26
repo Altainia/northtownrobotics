@@ -2291,6 +2291,25 @@ TEST_CASE("a refresh replaces authority and nothing else")
 	CHECK(session.user_role == auth::role::mentor);
 }
 
+TEST_CASE("a refresh picks up display preferences saved from another tab")
+{
+	// Dates and times are saved on /members in one tab; another tab open on
+	// the same account reads them at its next navigation, not after signing
+	// out and in again.
+	auth::user_db db{":memory:"};
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+
+	auth::session_data session;
+	REQUIRE(db.load_session(id, session));
+	REQUIRE(session.prefs.order == display::order_setting::browser);
+	REQUIRE_FALSE(session.prefs.clock_24h);
+
+	REQUIRE(db.set_display_prefs(id, auth::display_prefs{.order = display::order_setting::day_first, .clock_24h = true}));
+	REQUIRE(db.refresh_session(session) == auth::refresh_result::refreshed);
+	CHECK(session.prefs.order == display::order_setting::day_first);
+	CHECK(session.prefs.clock_24h);
+}
+
 TEST_CASE("removing a user runs every removal hook in its transaction")
 {
 	// Review focus 3: a user removed while their contact read marks exist.

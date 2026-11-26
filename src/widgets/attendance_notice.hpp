@@ -13,8 +13,8 @@ struct attendance_notice
 	// The local day, "YYYY-MM-DD": the suffix of the row's link id,
 	// "notification-attendance-<date_iso>".
 	std::string date_iso;
-	// "You didn't sign out on Wednesday 18 November. Ask a coach to add your
-	// departure time."
+	// "You didn't sign out on Wednesday, November 18. Ask a coach to add your
+	// departure time.", the day in the reader's order (display::bell_date).
 	std::string sentence;
 	// The student's own record, anchored to that day. A plain URL, not an
 	// internal path: the fragment is the anchor, and a Wt internal path

@@ -149,6 +149,7 @@ TEST_CASE("refused entries are listed with a sentence for each reason", "[termin
 	CHECK(html.find("Refused entries, newest first") != std::string::npos);
 	CHECK(html.find("Nobody held this number at that time.") != std::string::npos);
 	CHECK(html.find("Typed before the terminal was registered") != std::string::npos);
-	CHECK(html.find("Thu 1 Jan 1970") == std::string::npos); // shown in Chicago: 31 Dec 1969
-	CHECK(html.find("Wed 31 Dec 1969, 18:00") != std::string::npos);
+	// Shown in Chicago (31 December 1969), in the reader's order and clock.
+	CHECK(html.find("January 1, 1970") == std::string::npos);
+	CHECK(html.find("December 31, 1969, 6:00 pm") != std::string::npos);
 }

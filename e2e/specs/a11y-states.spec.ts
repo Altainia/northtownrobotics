@@ -307,7 +307,7 @@ async function plantAttendanceRecord(page: Page, username: string): Promise<Plan
   }
   await setForm(page, [[`#day-${setAside} .record-set-aside-form input`, 'Pressed for a friend']]);
   await clickSettled(page, `#day-${setAside} .record-set-aside-form button`);
-  await expect(page.locator('#record-live')).toContainText('Set aside the 15:00 entry');
+  await expect(page.locator('#record-live')).toContainText('Set aside the 3:00 pm entry');
   return { id, forgotten, setAside, range, claim };
 }
 

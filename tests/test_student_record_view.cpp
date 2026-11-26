@@ -16,6 +16,7 @@
 #include "attendance/team_clock.hpp"
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
+#include "display/date_format.hpp"
 
 // /attendance/student/<id> (attendance/student_record_view.cpp): one student's
 // days, totals, set-aside entries, and the corrections a holder of
@@ -166,10 +167,13 @@ TEST_CASE("a student's record shows visits, forgot to sign out with unknown hour
 	auto widget = f.open_sam();
 
 	const auto monday = html_of(*widget, "day-2026-11-16");
-	CHECK(monday.find("Monday 16 November 2026") != std::string::npos);
-	CHECK(monday.find("15:00") != std::string::npos);
-	CHECK(monday.find("18:25") != std::string::npos);
-	CHECK(monday.find("3 h 25 min") != std::string::npos);
+	CHECK(monday.find("Monday, November 16, 2026") != std::string::npos);
+	CHECK(monday.find("3:00 pm to 6:25 pm, 3 h 25 min") != std::string::npos);
+	// Each entry says which it is and where it came from.
+	CHECK(monday.find("Sign-ins and sign-outs") != std::string::npos);
+	CHECK(monday.find("Entries") == std::string::npos);
+	CHECK(monday.find("Signed in 3:00 pm, door terminal") != std::string::npos);
+	CHECK(monday.find("Signed out 6:25 pm, door terminal") != std::string::npos);
 
 	const auto wednesday = html_of(*widget, "day-2026-11-18");
 	CHECK(wednesday.find("forgot to sign out") != std::string::npos);
@@ -182,6 +186,7 @@ TEST_CASE("a student's record shows visits, forgot to sign out with unknown hour
 	CHECK(voided.find("<del") != std::string::npos);
 	CHECK(voided.find("Set aside") != std::string::npos);
 	CHECK(voided.find("Pressed for a friend") != std::string::npos);
+	CHECK(voided.find("3:00 pm, door terminal") != std::string::npos);
 	const auto tuesday = html_of(*widget, "day-2026-11-17");
 	CHECK(tuesday.find("No visits") != std::string::npos);
 
@@ -195,6 +200,44 @@ TEST_CASE("a student's record shows visits, forgot to sign out with unknown hour
 	const auto html = render(*widget);
 	CHECK(html.find("day-2026-11-18") < html.find("day-2026-11-16"));
 	CHECK(render(*widget).find("Sam Student") != std::string::npos);
+	// "season" is not a word a person reads here.
+	CHECK(text_of(*widget, "attendance-range-label") ==
+	      "Showing the 2026–27 school year, August 1, 2026 to July 31, 2027.");
+	CHECK(html.find("season") == std::string::npos);
+}
+
+TEST_CASE("a record follows the reader's date order and clock", "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.seed();
+	f.fixture.formats = display::date_format{.order = display::date_order::day_first, .clock_24h = true};
+	auto widget = f.open_sam();
+
+	const auto monday = html_of(*widget, "day-2026-11-16");
+	CHECK(monday.find("Monday 16 November 2026") != std::string::npos);
+	CHECK(monday.find("15:00 to 18:25, 3 h 25 min") != std::string::npos);
+	CHECK(monday.find("Signed in 15:00, door terminal") != std::string::npos);
+	CHECK(text_of(*widget, "attendance-range-label") ==
+	      "Showing the 2026–27 school year, 1 August 2026 to 31 July 2027.");
+}
+
+TEST_CASE("a second press within a minute is listed as pressed again, not counted", "[student_record_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	record_fixture             f;
+	f.press(f.sam, local(2026y / November / 16, 17h, 57min));
+	const auto again = f.press(f.sam, local(2026y / November / 16, 17h, 57min) + 20s);
+	f.press(f.sam, local(2026y / November / 16, 19h, 59min));
+	auto widget = f.open_sam();
+
+	CHECK(html_of(*widget, "entry-" + std::to_string(again)).find("Pressed again 5:57 pm (not counted)") !=
+	      std::string::npos);
+	const auto monday = html_of(*widget, "day-2026-11-16");
+	CHECK(monday.find("Signed in 5:57 pm, door terminal") != std::string::npos);
+	CHECK(monday.find("Signed out 7:59 pm, door terminal") != std::string::npos);
 }
 
 TEST_CASE("a student opening their own record sees it, with no correction controls and no log",
@@ -300,7 +343,7 @@ TEST_CASE("Add an entry outside the day is refused; Set aside without a reason i
 	type_into(*widget, "add-2026-11-18-date", "2026-11-19");
 	type_into(*widget, "add-2026-11-18-time", "18:30");
 	click(*widget, "add-2026-11-18");
-	CHECK(text_of(*widget, "record-summary").find("not on Wednesday 18 November 2026") != std::string::npos);
+	CHECK(text_of(*widget, "record-summary").find("not on Wednesday, November 18, 2026") != std::string::npos);
 	CHECK(f.logs() == logged);
 
 	// A time that is not one.
@@ -314,9 +357,10 @@ TEST_CASE("Add an entry outside the day is refused; Set aside without a reason i
 	type_into(*widget, "add-2026-11-18-time", "18:30");
 	type_into(*widget, "add-2026-11-18-reason", "Left with a parent");
 	click(*widget, "add-2026-11-18");
-	CHECK(text_of(*widget, "record-live").find("Added an entry at 18:30") != std::string::npos);
+	CHECK(text_of(*widget, "record-live").find("Added an entry at 6:30 pm") != std::string::npos);
 	CHECK(f.logs() == logged + 1);
 	const auto wednesday = html_of(*widget, "day-2026-11-18");
+	CHECK(wednesday.find("Signed out 6:30 pm, added by Cora Coach") != std::string::npos);
 	CHECK(wednesday.find("3 h 30 min") != std::string::npos);
 	CHECK(wednesday.find("forgot to sign out") == std::string::npos);
 	CHECK(text_of(*widget, "record-unknown") == "0");
@@ -330,7 +374,7 @@ TEST_CASE("Add an entry outside the day is refused; Set aside without a reason i
 
 	type_into(*widget, "void-reason-" + first, "Pressed for a friend");
 	click(*widget, "void-" + first);
-	CHECK(text_of(*widget, "record-live").find("Set aside the 15:00 entry") != std::string::npos);
+	CHECK(text_of(*widget, "record-live").find("Set aside the 3:00 pm entry") != std::string::npos);
 	CHECK(f.logs() == logged + 2);
 
 	// Both are in the log, newest first, naming who and why.
@@ -338,6 +382,20 @@ TEST_CASE("Add an entry outside the day is refused; Set aside without a reason i
 	CHECK(log.find("Cora Coach") != std::string::npos);
 	CHECK(log.find("Left with a parent") != std::string::npos);
 	CHECK(log.find("Pressed for a friend") < log.find("Left with a parent"));
+	// When: the date and the time; Day: the long form; What: the 12-hour
+	// clock. The fixture's clock stands at noon on 26 November.
+	CHECK(log.find("November 26, 2026, 12:00 pm") != std::string::npos);
+	CHECK(log.find("Wednesday, November 18, 2026") != std::string::npos);
+	CHECK(log.find("Added an entry at 6:30 pm") != std::string::npos);
+	CHECK(log.find("Set aside the 3:00 pm entry") != std::string::npos);
+
+	// The fields' labels name what they are, not a format: the browser's
+	// own picker shows the format.
+	const auto form = render(*widget);
+	CHECK(form.find(">Date<") != std::string::npos);
+	CHECK(form.find(">Time<") != std::string::npos);
+	CHECK(form.find("year-month-day)") == std::string::npos);
+	CHECK(form.find("24-hour clock") == std::string::npos);
 }
 
 TEST_CASE("Add an entry on another day: a time that does not exist is refused, an ambiguous one takes the earlier, "
@@ -468,7 +526,7 @@ TEST_CASE("a student viewing their own record marks every forgotten day it shows
 	f.press(f.sam, local(2026y / November / 10, 15h));
 	REQUIRE(unseen(f) == std::vector<year_month_day>{2026y / November / 18, 2026y / November / 10});
 
-	SECTION("the whole season: both")
+	SECTION("the whole school year: both")
 	{
 		// The rows are written before the bell is asked to refresh, so the
 		// refreshed bell no longer shows them.
@@ -513,24 +571,31 @@ TEST_CASE("a forgotten sign-out yesterday gives one Attendance notice with the e
 	f.press(f.sam, local(2026y / November / 26, 9h));
 	f.sign_in(f.sam, auth::role::student);
 
-	const auto notices = attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now);
+	const auto notices = attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, display::date_format{});
 	REQUIRE(notices.size() == 1);
 	CHECK(notices[0].date_iso == "2026-11-25");
 	CHECK(notices[0].sentence ==
-	      "You didn't sign out on Wednesday 25 November. Ask a coach to add your departure time.");
+	      "You didn't sign out on Wednesday, November 25. Ask a coach to add your departure time.");
+	// The reader's order, and year first drops its year to month first.
+	CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now,
+	                               display::date_format{.order = display::date_order::day_first})[0]
+	        .sentence == "You didn't sign out on Wednesday 25 November. Ask a coach to add your departure time.");
+	CHECK(attendance::forgotten_sign_out_sentence(2026y / November / 25,
+	                                              display::date_format{.order = display::date_order::year_first}) ==
+	      "You didn't sign out on Wednesday, November 25. Ask a coach to add your departure time.");
 	CHECK(notices[0].href == "/attendance/student/" + std::to_string(f.sam) + "#day-2026-11-25");
 
 	SECTION("viewing the day clears it")
 	{
 		auto widget = f.open_sam();
-		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).empty());
 	}
 
 	SECTION("a correction supplying the departure clears it")
 	{
 		f.grant(f.coach);
 		REQUIRE(f.store.add_correction(f.coach, f.sam, local(2026y / November / 25, 18h), "Left with a parent") > 0);
-		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).empty());
 	}
 }
 
@@ -548,26 +613,26 @@ TEST_CASE("only the student whose record it is gets Attendance notices, and none
 		{
 			// Their own id, and the student's: neither gives a notice.
 			f.sign_in(f.coach, role);
-			CHECK(attendance::bell_notices(f.store, f.fixture.session, f.coach, f.now).empty());
+			CHECK(attendance::bell_notices(f.store, f.fixture.session, f.coach, f.now, {}).empty());
 			f.fixture.session.user_id = f.sam;
-			CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+			CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).empty());
 		}
 	}
 
 	SECTION("a session that is no longer the bell's owner: none")
 	{
 		f.sign_in(f.ria, auth::role::student);
-		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).empty());
 		f.fixture.session.logged_in = false;
 		f.fixture.session.user_id   = f.sam;
-		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).empty());
 	}
 
 	SECTION("no time zone configured: none, and nothing thrown")
 	{
 		f.sign_in(f.sam, auth::role::student);
-		REQUIRE(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).size() == 1);
+		REQUIRE(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).size() == 1);
 		const zone_unset_in_scope unset;
-		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
+		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now, {}).empty());
 	}
 }

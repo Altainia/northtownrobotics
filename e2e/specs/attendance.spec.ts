@@ -40,23 +40,38 @@ function chicagoDay(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
 }
 
-// The season a YYYY-MM-DD falls in, by its first year (1 August to 31 July).
-// The bell's notices are this season's only.
+// The school year a YYYY-MM-DD falls in, by its first year (1 August to
+// 31 July). The bell's notices are this school year's only.
 function seasonOf(day: string): number {
   const [y, m] = day.split('-').map(Number);
   return m >= 8 ? y : y - 1;
 }
 
-// "Wednesday 25 November", as the bell's sentence names a day.
-function weekdayDayMonth(day: string): string {
+// "Wednesday, November 25" (month first, what a browser sending en-US gets)
+// or "Wednesday 25 November" (day first), as the bell's sentence names a day.
+function weekdayDayMonth(day: string, order: 'month' | 'day' = 'month'): string {
   const [y, m, d] = day.split('-').map(Number);
-  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
-    Date.UTC(y, m - 1, d),
-  );
+  return new Intl.DateTimeFormat(order === 'month' ? 'en-US' : 'en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(Date.UTC(y, m - 1, d));
 }
 
-function notice(day: string): string {
-  return `You didn't sign out on ${weekdayDayMonth(day)}. Ask a coach to add your departure time.`;
+function notice(day: string, order: 'month' | 'day' = 'month'): string {
+  return `You didn't sign out on ${weekdayDayMonth(day, order)}. Ask a coach to add your departure time.`;
+}
+
+// Saves the Dates and times setting on /members.
+async function saveDisplayPrefs(page: Page, clock: string, order: string) {
+  await gotoSettled(page, '/members');
+  await setForm(page, [
+    ['#prefs-clock', { option: clock }],
+    ['#prefs-date-order', { option: order }],
+  ]);
+  await clickSettled(page, '#prefs-save');
+  await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
 }
 
 // Opens the bell on `page` (from the home page) and returns its panel.
@@ -201,7 +216,7 @@ test.describe('the attendance screens', () => {
 
       const today = chicagoDay(arrivedAt);
       const yesterday = daysBefore(today, 1);
-      // Yesterday through today, whatever season today falls in.
+      // Yesterday through today, whatever school year today falls in.
       const range = `/range/${yesterday}/${today}`;
 
       // The coach table shows the hours, from the member links' Attendance.
@@ -247,14 +262,17 @@ test.describe('the attendance screens', () => {
         ],
         '#add-other',
       );
-      await expect(coach.page.locator('#record-live')).toContainText('Added an entry at 15:00');
+      await expect(coach.page.locator('#record-live')).toContainText('Added an entry at 3:00 pm');
+      await expect(coach.page.locator(`#day-${yesterday} .record-entries`)).toContainText(
+        `Signed in 3:00 pm, added by ${COACH_NAME}`,
+      );
       await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('forgot to sign out');
       await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('unknown hours');
       await expect(coach.page.locator('#record-unknown')).toHaveText('1');
 
       // The student's bell says so (attendance spec §6), with a link to the
       // day on their own record. Not on 1 August, when yesterday is last
-      // season's and no notice is shown for it.
+      // school year's and no notice is shown for it.
       const bellChecks = seasonOf(yesterday) === seasonOf(today);
       if (bellChecks) {
         const panel = await openBell(student.page);
@@ -263,6 +281,18 @@ test.describe('the attendance screens', () => {
         await expect(link).toHaveText(notice(yesterday));
         await expect(link).toHaveAttribute('href', `/attendance/student/${studentId}#day-${yesterday}`);
         await expect(panel.locator('#notification-attendance-heading')).toHaveText('Attendance');
+
+        // Day first and the 24-hour clock, saved on /members: the same notice,
+        // still unopened, names the day the other way round. Set explicitly
+        // (not left on Match my browser), and put back to month first after,
+        // so the rest of this test reads month first.
+        await saveDisplayPrefs(student.page, '24-hour (17:57)', 'Day first (19 November 2026)');
+        const dayFirst = await openBell(student.page);
+        await expect(dayFirst.locator(`#notification-attendance-${yesterday}`)).toHaveText(notice(yesterday, 'day'));
+        await saveDisplayPrefs(student.page, '12-hour (5:57 pm)', 'Month first (November 19, 2026)');
+        const monthFirst = await openBell(student.page);
+        await expect(monthFirst.locator(`#notification-attendance-${yesterday}`)).toHaveText(notice(yesterday));
+
         // A coach's bell has no Attendance group.
         await openBell(coach.page);
         await expect(coach.page.locator('.notification-attendance-group')).toHaveCount(0);
@@ -281,8 +311,14 @@ test.describe('the attendance screens', () => {
       await plainPage.locator(`#add-${yesterday}-time`).fill('18:30');
       await plainPage.locator(`#add-${yesterday}-reason`).fill('Left with a parent');
       await plainPage.locator(`#add-${yesterday}`).click();
-      await expect(plainPage.locator('#record-live')).toContainText('Added an entry at 18:30');
-      await expect(plainPage.locator(`#day-${yesterday} .record-visit`)).toContainText('15:00 to 18:30, 3 h 30 min');
+      await expect(plainPage.locator('#record-live')).toContainText('Added an entry at 6:30 pm');
+      await expect(plainPage.locator(`#day-${yesterday} .record-visit`)).toContainText(
+        '3:00 pm to 6:30 pm, 3 h 30 min',
+      );
+      await expect(plainPage.locator(`#day-${yesterday} h4`)).toHaveText('Sign-ins and sign-outs');
+      await expect(plainPage.locator(`#day-${yesterday} .record-entries`)).toContainText(
+        `Signed out 6:30 pm, added by ${COACH_NAME}`,
+      );
       await expect(plainPage.locator('#record-unknown')).toHaveText('0');
       await expect(plainPage.locator('#correction-log')).toContainText('Left with a parent');
 
@@ -336,18 +372,18 @@ test.describe('the attendance screens', () => {
       await plainPage.locator('#range-from').fill(yesterday);
       await plainPage.locator('#range-to').fill(today);
       await plainPage.locator('#range-show').click();
-      // A range, not the season: the "Show this season" link, and yesterday
+      // A range, not the school year: the "Show this school year" link, and yesterday
       // and today's hours, none of them unknown.
-      await expect(plainPage.locator('#range-season')).toBeVisible();
+      await expect(plainPage.locator('#range-season')).toHaveText('Show this school year');
       await expect(plainPage.locator('#range-from')).toHaveValue(yesterday);
       await expect(plainPage.locator(`#attendance-hours-${studentId}`)).toHaveText('3 h 31 min');
       await expect(plainPage.locator(`#attendance-unknown-${studentId}`)).toHaveText('0');
 
       await gotoSettled(plainPage, `/attendance/student/${studentId}${range}`);
-      const departure = plainPage.locator(`#day-${yesterday} li[id^="entry-"]`, { hasText: '18:30' });
+      const departure = plainPage.locator(`#day-${yesterday} li[id^="entry-"]`, { hasText: '6:30 pm' });
       await departure.locator('.record-set-aside-form input').fill('Typed on the wrong day');
       await departure.locator('.record-set-aside-form button').click();
-      await expect(plainPage.locator('#record-live')).toContainText('Set aside the 18:30 entry');
+      await expect(plainPage.locator('#record-live')).toContainText('Set aside the 6:30 pm entry');
       await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('forgot to sign out');
       await expect(plainPage.locator('#correction-log')).toContainText('Typed on the wrong day');
 

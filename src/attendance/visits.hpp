@@ -1,7 +1,9 @@
 #pragma once
 
 #include <chrono>
+#include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "attendance/team_clock.hpp"
@@ -65,6 +67,41 @@ namespace attendance
 		bool arrival{true};
 	};
 	std::vector<counted_entry> counting_entries(year_month_day day, std::vector<entry_view> entries, const time_zone* zone);
+
+	// What one entry on a day was, as the record and the correction popup
+	// name it: "Signed in", "Signed out", "Pressed again (not counted)" — a
+	// terminal press within double_press_window of the one before — or set
+	// aside.
+	enum class entry_kind
+	{
+		signed_in,
+		signed_out,
+		pressed_again,
+		set_aside,
+	};
+
+	struct labelled_entry
+	{
+		long long   id{0};
+		sys_seconds at{};
+		entry_kind  kind{entry_kind::signed_in};
+		// Added as a correction, not pressed at the door terminal.
+		bool correction{false};
+		// For a correction: who added it, from the correction log. Empty when
+		// the log has no row for it.
+		std::string added_by;
+		// For a set-aside entry: why.
+		std::string reason;
+	};
+
+	// Every entry on `day`, in time order (then by id), each labelled by the
+	// same rule derive_day counts with. Pure: the caller looks up who added
+	// each correction (`added_by`, by entry id, from the correction log) and
+	// why each set-aside entry was set aside (`set_aside_reasons`, by entry
+	// id, from the voids).
+	std::vector<labelled_entry> label_entries(year_month_day day, const std::vector<entry_view>& entries,
+	                                          const time_zone* zone, const std::map<long long, std::string>& added_by,
+	                                          const std::map<long long, std::string>& set_aside_reasons);
 
 	// Every local day the entries fall on, oldest first, each built by
 	// derive_day. A day whose entries were all set aside is included (it has

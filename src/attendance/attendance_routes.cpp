@@ -2,7 +2,6 @@
 
 #include <array>
 #include <charconv>
-#include <format>
 #include <vector>
 
 #include "auth/capability.hpp"
@@ -272,26 +271,25 @@ namespace attendance
 		return path;
 	}
 
-	std::string long_day(year_month_day day)
+	std::string long_day(year_month_day day, const display::date_format& formats)
 	{
-		const std::chrono::sys_days d{day};
-		return std::format("{:%A} {} {:%B %Y}", d, static_cast<unsigned>(day.day()), d);
+		return display::long_date(day, formats);
 	}
 
-	std::string short_day(year_month_day day)
+	std::string short_day(year_month_day day, const display::date_format& formats)
 	{
-		const std::chrono::sys_days d{day};
-		return std::format("{} {:%B %Y}", static_cast<unsigned>(day.day()), d);
+		return display::plain_date(day, formats);
 	}
 
-	resolved_range resolve_range(const std::optional<range_text>& range, sys_seconds now, const time_zone* zone)
+	resolved_range resolve_range(const std::optional<range_text>& range, sys_seconds now, const time_zone* zone,
+	                             const display::date_format& formats)
 	{
 		const auto     season = current_season(now, zone);
 		resolved_range out{.first  = season.first,
 		                   .last   = season.last,
 		                   .season = true,
-		                   .label  = "the " + season.name + " season, " + short_day(season.first) + " to " +
-		                            short_day(season.last)};
+		                   .label  = "the " + season.name + " school year, " + short_day(season.first, formats) +
+		                            " to " + short_day(season.last, formats)};
 		if(!range.has_value())
 		{
 			return out;
@@ -314,7 +312,8 @@ namespace attendance
 		out.last    = *to;
 		out.season  = false;
 		out.carried = range;
-		out.label   = *from == *to ? short_day(*from) : short_day(*from) + " to " + short_day(*to);
+		out.label   = *from == *to ? short_day(*from, formats)
+		                           : short_day(*from, formats) + " to " + short_day(*to, formats);
 		return out;
 	}
 

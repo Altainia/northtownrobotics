@@ -6,7 +6,6 @@
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 
-#include <format>
 
 #include "auth/display_name.hpp"
 #include "text.hpp"
@@ -45,9 +44,23 @@ namespace attendance
 		return format_hours(hours);
 	}
 
-	std::string clock_time(sys_seconds at, const time_zone* zone)
+	namespace
 	{
-		return std::format("{:%H:%M}", std::chrono::zoned_time{zone, at});
+		std::chrono::seconds since_local_midnight(sys_seconds at, const time_zone* zone)
+		{
+			const auto local = zone->to_local(at);
+			return local - std::chrono::floor<std::chrono::days>(local);
+		}
+	} // namespace
+
+	std::string clock_time(sys_seconds at, const time_zone* zone, const display::date_format& formats)
+	{
+		return display::clock(since_local_midnight(at, zone), formats);
+	}
+
+	std::string date_and_time(sys_seconds at, const time_zone* zone, const display::date_format& formats)
+	{
+		return display::date_time(local_day(at, zone), since_local_midnight(at, zone), formats);
 	}
 
 	std::string person_name(auth::user_db& users, long long user_id)
@@ -174,7 +187,7 @@ namespace attendance
 			auto* const season =
 			  form->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path_for(std::nullopt)});
 			season->setId("range-season");
-			ui::set_plain_text(season, "Show this season");
+			ui::set_plain_text(season, "Show this school year");
 		}
 	}
 } // namespace attendance

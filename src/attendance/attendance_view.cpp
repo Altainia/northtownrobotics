@@ -115,6 +115,7 @@ namespace attendance
 			                   "attendance"},
 			  m_store{*ctx.attendance},
 			  m_users{ctx.users},
+			  m_formats{ctx.formats},
 			  m_route{r}
 			{
 				const auto zone = team_zone();
@@ -124,8 +125,8 @@ namespace attendance
 					return;
 				}
 				const auto at    = now_from(now);
-				const auto range = resolve_range(r.range, at, *zone);
-				// When the path's range was refused, the season is what is
+				const auto range = resolve_range(r.range, at, *zone, m_formats);
+				// When the path's range was refused, the school year is what is
 				// showing, and what every link carries.
 				m_carried = range.carried;
 
@@ -249,7 +250,7 @@ namespace attendance
 				{
 					const year_month_day ymd{day};
 					auto* const          tr = ui::add_row(rows);
-					ui::add_row_header(tr, long_day(ymd));
+					ui::add_row_header(tr, long_day(ymd, m_formats));
 					ui::add_cell(tr, std::to_string(count))->setId("by-day-count-" + iso_day(ymd));
 					const auto weekday = std::chrono::weekday{day}.iso_encoding();
 					students_on[weekday] += count;
@@ -265,7 +266,7 @@ namespace attendance
 				for(unsigned iso = 1; iso <= 7; ++iso)
 				{
 					const std::chrono::weekday weekday{iso % 7};
-					const auto                 label = std::format("{:%A}", weekday);
+					const auto                 label = display::weekday_name(weekday);
 					const auto                 slug  = text::to_lower(label);
 					auto* const                tr    = ui::add_row(averages);
 					ui::add_row_header(tr, label);
@@ -277,6 +278,7 @@ namespace attendance
 
 			attendance_db&            m_store;
 			auth::user_db&            m_users;
+			display::date_format      m_formats;
 			route                     m_route;
 			std::optional<range_text> m_carried;
 		};

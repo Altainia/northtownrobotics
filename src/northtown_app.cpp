@@ -468,13 +468,17 @@ void northtown_app::populate_member_area()
 			                       .newest = m_contact->newest_new_for(owner_id, 5)};
 		};
 		// The Attendance group's source: this student's forgotten sign-outs
-		// this season, unseen and unresolved (attendance spec §6).
+		// this school year, unseen and unresolved (attendance spec §6).
 		// bell_notices re-checks, every refresh, that the session is still
 		// this member and a student, and answers nothing without a time zone.
+		// m_formats is read at each refresh, not captured, so a Dates and
+		// times save (which refreshes the badge) redraws the sentences in the
+		// new order.
 		auto attendance = [this, owner_id] {
 			return attendance::bell_notices(*m_attendance, m_session, owner_id,
 			                                std::chrono::time_point_cast<std::chrono::seconds>(
-			                                  std::chrono::system_clock::now()));
+			                                  std::chrono::system_clock::now()),
+			                                m_formats);
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
 		  *m_tasks, m_session.user_id, *m_users, std::move(contacts), std::move(attendance));

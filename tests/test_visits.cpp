@@ -271,3 +271,49 @@ TEST_CASE("derive_days builds every local day the entries touch, oldest first, a
 
 	CHECK(attendance::derive_days({}, next_day(0h), chicago()).empty());
 }
+
+// ── label_entries: what each entry on a day was (attendance display spec) ─
+
+TEST_CASE("label_entries: sign-ins and sign-outs in time order, a double press within 60 s pressed again")
+{
+	const auto got = attendance::label_entries(
+	  the_day,
+	  {terminal(2, at(17h, 57min, 30s)), terminal(1, at(17h, 57min)), terminal(3, at(19h, 59min)),
+	   // Another day's entry is left out.
+	   terminal(4, at(24h + 15h))},
+	  chicago(), {}, {});
+	REQUIRE(got.size() == 3);
+	CHECK(got[0].id == 1);
+	CHECK(got[0].at == at(17h, 57min));
+	CHECK(got[0].kind == attendance::entry_kind::signed_in);
+	CHECK_FALSE(got[0].correction);
+	CHECK(got[1].id == 2);
+	CHECK(got[1].kind == attendance::entry_kind::pressed_again);
+	CHECK(got[2].id == 3);
+	CHECK(got[2].kind == attendance::entry_kind::signed_out);
+}
+
+TEST_CASE("label_entries: a set-aside entry carries its reason, and the rest pair without it")
+{
+	const auto got = attendance::label_entries(the_day,
+	                                           {terminal(1, at(15h)), voided(2, at(16h)), terminal(3, at(18h))},
+	                                           chicago(), {}, {{2, "Pressed for a friend"}});
+	REQUIRE(got.size() == 3);
+	CHECK(got[0].kind == attendance::entry_kind::signed_in);
+	CHECK(got[1].kind == attendance::entry_kind::set_aside);
+	CHECK(got[1].reason == "Pressed for a friend");
+	CHECK(got[2].kind == attendance::entry_kind::signed_out);
+	CHECK(got[0].reason.empty());
+}
+
+TEST_CASE("label_entries: a correction says who added it")
+{
+	const auto got = attendance::label_entries(the_day, {terminal(1, at(17h, 57min)), correction(7, at(20h, 25min))},
+	                                           chicago(), {{7, "Coach Rivera"}}, {});
+	REQUIRE(got.size() == 2);
+	CHECK(got[1].id == 7);
+	CHECK(got[1].kind == attendance::entry_kind::signed_out);
+	CHECK(got[1].correction);
+	CHECK(got[1].added_by == "Coach Rivera");
+	CHECK(got[0].added_by.empty());
+}

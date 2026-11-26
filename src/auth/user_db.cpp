@@ -1134,6 +1134,24 @@ namespace auth
 		return true;
 	}
 
+	namespace
+	{
+		// The account's Dates and times setting. Unknown stored values read
+		// as the defaults: order_setting_from answers "browser" for text it
+		// does not know, and only 1 is the 24-hour clock. Inside the
+		// caller's transaction.
+		display_prefs display_prefs_locked(Wt::Dbo::Session& dbo, long long user_id)
+		{
+			display_prefs prefs;
+			if(const auto row = dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
+			{
+				prefs.order     = display::order_setting_from(row->date_order);
+				prefs.clock_24h = row->clock_24h == 1;
+			}
+			return prefs;
+		}
+	} // namespace
+
 	bool user_db::fill_session_locked(long long user_id, session_data& out)
 	{
 		const auto entry = entry_from_id_locked(user_id);
@@ -1152,15 +1170,8 @@ namespace auth
 		// attendance grant is stored, but on the account, and is OR-ed in
 		// here rather than saved as part of any set.
 		out.capabilities = session_capabilities(*entry);
-		// The Dates and times setting, read with the rest. Unknown stored
-		// values read as the defaults: order_setting_from answers "browser"
-		// for text it does not know, and only 1 is the 24-hour clock.
-		out.prefs = display_prefs{};
-		if(const auto row = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue())
-		{
-			out.prefs.order     = display::order_setting_from(row->date_order);
-			out.prefs.clock_24h = row->clock_24h == 1;
-		}
+		// The Dates and times setting, read with the rest.
+		out.prefs = display_prefs_locked(m_dbo, user_id);
 		return true;
 	}
 
@@ -1367,13 +1378,18 @@ namespace auth
 			return refresh_result::account_gone;
 		}
 
-		// These two fields and no others — see the declaration for why
-		// identity is deliberately left where load_session() put it.
+		// Authority and the display preferences, and nothing else — see the
+		// declaration for why identity is deliberately left where
+		// load_session() put it.
 		out.user_role = entry->user_role;
 		// Derived, never stored, exactly as fill_session_locked derives it —
 		// the same function, so a revoked attendance grant leaves an open tab
 		// here and nowhere later.
 		out.capabilities = session_capabilities(*entry);
+		// And the Dates and times choice, so a save in another tab reaches
+		// this one at its next navigation, the same reading
+		// fill_session_locked makes.
+		out.prefs = display_prefs_locked(m_dbo, out.user_id);
 		return refresh_result::refreshed;
 	}
 

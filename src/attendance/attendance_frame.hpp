@@ -33,8 +33,11 @@ namespace attendance
 	// never "0 min", which reads as a measured nothing.
 	std::string total_hours_text(std::chrono::seconds hours, int unknown_days);
 
-	// "15:02", on the 24-hour clock, in the team's zone.
-	std::string clock_time(sys_seconds at, const time_zone* zone);
+	// "3:02 pm" or "15:02" (the reader's clock), in the team's zone.
+	std::string clock_time(sys_seconds at, const time_zone* zone, const display::date_format& formats);
+
+	// "November 16, 2026, 9:00 pm": a date and its time, in the team's zone.
+	std::string date_and_time(sys_seconds at, const time_zone* zone, const display::date_format& formats);
 
 	// The name a screen shows for an account: the display name, the
 	// username when that is blank, and auth::removed_member_name for an
@@ -72,8 +75,8 @@ namespace attendance
 	// NORTHTOWN_TIMEZONE is unset or unknown (spec §3: never UTC).
 	void add_no_zone(Wt::WContainerWidget* parent);
 
-	// The range form: From and To (YYYY-MM-DD), Show, and a link back to the
-	// season when another range is showing. Show moves to `path_for(range)`;
+	// The range form: From and To (date pickers), Show, and "Show this
+	// school year" when another range is showing. Show moves to `path_for(range)`;
 	// a date that is not one, or a range that ends before it starts, is
 	// reported on `status` and nothing moves. `problem`, when the path's own
 	// range was refused, is said first.

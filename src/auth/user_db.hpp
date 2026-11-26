@@ -391,6 +391,9 @@ namespace auth
 		// this token still good?") and more work. This one asks only about
 		// authority, and takes no token at all.
 		//
+		// It re-reads `prefs` (the Dates and times setting) too, so a save in
+		// another tab reaches this one at its next navigation.
+		//
 		// A signed-out session is left completely alone — see
 		// refresh_result::not_signed_in. So are `username`, `display_name`
 		// and `user_id`: identity is load_session()'s business, and a second

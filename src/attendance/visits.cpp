@@ -51,6 +51,59 @@ namespace attendance
 		return out;
 	}
 
+	std::vector<labelled_entry> label_entries(year_month_day day, const std::vector<entry_view>& entries,
+	                                          const time_zone* zone, const std::map<long long, std::string>& added_by,
+	                                          const std::map<long long, std::string>& set_aside_reasons)
+	{
+		std::map<long long, bool> counted;
+		for(const auto& c: counting_entries(day, entries, zone))
+		{
+			counted.emplace(c.id, c.arrival);
+		}
+
+		const auto [start, end] = day_bounds(day, zone);
+		std::vector<entry_view> on_day;
+		for(const auto& e: entries)
+		{
+			if(e.at >= start && e.at < end)
+			{
+				on_day.push_back(e);
+			}
+		}
+		std::ranges::sort(on_day, {}, [](const entry_view& e) { return std::tuple{e.at, e.id}; });
+
+		const auto look_up = [](const std::map<long long, std::string>& from, long long id) {
+			const auto found = from.find(id);
+			return found == from.end() ? std::string{} : found->second;
+		};
+
+		std::vector<labelled_entry> out;
+		out.reserve(on_day.size());
+		for(const auto& e: on_day)
+		{
+			labelled_entry l{.id = e.id, .at = e.at, .correction = !e.terminal};
+			if(e.voided)
+			{
+				l.kind   = entry_kind::set_aside;
+				l.reason = look_up(set_aside_reasons, e.id);
+			}
+			else if(const auto found = counted.find(e.id); found != counted.end())
+			{
+				l.kind = found->second ? entry_kind::signed_in : entry_kind::signed_out;
+			}
+			else
+			{
+				l.kind = entry_kind::pressed_again;
+			}
+			if(l.correction)
+			{
+				l.added_by = look_up(added_by, e.id);
+			}
+			out.push_back(std::move(l));
+		}
+		return out;
+	}
+
 	day_record derive_day(year_month_day day, std::vector<entry_view> entries, sys_seconds now, const time_zone* zone)
 	{
 		const auto kept = counting(day, std::move(entries), zone);

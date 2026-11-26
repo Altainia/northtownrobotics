@@ -14,6 +14,7 @@
 #include "attendance/team_clock.hpp"
 #include "auth/capability.hpp"
 #include "auth/role.hpp"
+#include "display/date_format.hpp"
 
 // /attendance and /attendance/by-day (attendance/attendance_view.cpp), and the
 // routing rules every /attendance path goes through (attendance_routes.hpp).
@@ -250,34 +251,39 @@ TEST_CASE("the terminals screen is not decided here", "[attendance_routes]")
 	      attendance::decision::kind::not_found);
 }
 
-TEST_CASE("resolve_range: the season by default, a range when it is two real dates in order", "[attendance_routes]")
+TEST_CASE("resolve_range: the school year by default, a range when it is two real dates in order", "[attendance_routes]")
 {
-	const auto now = local(2026y / November / 26, 12h);
+	const auto                 now = local(2026y / November / 26, 12h);
+	const display::date_format month_first{};
+	const display::date_format day_first{.order = display::date_order::day_first};
 
-	const auto season = attendance::resolve_range(std::nullopt, now, chicago());
+	const auto season = attendance::resolve_range(std::nullopt, now, chicago(), month_first);
 	CHECK(season.season);
 	CHECK(season.first == 2026y / August / 1);
 	CHECK(season.last == 2027y / July / 31);
-	CHECK(season.label.find("2026–27") != std::string::npos);
+	CHECK(season.label == "the 2026–27 school year, August 1, 2026 to July 31, 2027");
+	CHECK(attendance::resolve_range(std::nullopt, now, chicago(), day_first).label ==
+	      "the 2026–27 school year, 1 August 2026 to 31 July 2027");
 	CHECK_FALSE(season.problem.has_value());
 	CHECK_FALSE(season.carried.has_value());
 
-	const auto chosen = attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-30"}, now, chicago());
+	const auto chosen = attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-30"}, now, chicago(), month_first);
 	CHECK_FALSE(chosen.season);
 	CHECK(chosen.first == 2026y / September / 1);
 	CHECK(chosen.last == 2026y / September / 30);
 	CHECK_FALSE(chosen.problem.has_value());
 	CHECK(chosen.carried == attendance::range_text{"2026-09-01", "2026-09-30"});
+	CHECK(chosen.label == "September 1, 2026 to September 30, 2026");
 
 	// One day is a range.
-	CHECK_FALSE(attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-01"}, now, chicago())
+	CHECK_FALSE(attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-01"}, now, chicago(), month_first)
 	              .problem.has_value());
 
 	for(const auto& bad: {attendance::range_text{"2026-09-30", "2026-09-01"},
 	                      attendance::range_text{"2026-02-30", "2026-03-01"},
 	                      attendance::range_text{"yesterday", "2026-09-01"}})
 	{
-		const auto got = attendance::resolve_range(bad, now, chicago());
+		const auto got = attendance::resolve_range(bad, now, chicago(), month_first);
 		CHECK(got.season);
 		CHECK(got.first == 2026y / August / 1);
 		CHECK(got.problem.has_value());
@@ -486,6 +492,13 @@ TEST_CASE("Team by day lists students per day and the average by weekday, Monday
 	CHECK(text_of(*widget, "weekday-days-sunday") == "0");
 	CHECK(text_of(*widget, "weekday-average-sunday") == "No days");
 
+	// Each day in the long form, month first for a browser that says
+	// nothing; and the range sentence says school year, never season.
+	CHECK(html.find("Monday, November 16, 2026") != std::string::npos);
+	CHECK(text_of(*widget, "attendance-range-label") ==
+	      "Showing the 2026–27 school year, August 1, 2026 to July 31, 2027.");
+	CHECK(html.find("season") == std::string::npos);
+
 	// Monday first, Sunday last.
 	CHECK(position(html, ">Monday<") < position(html, ">Tuesday<"));
 	CHECK(position(html, ">Saturday<") < position(html, ">Sunday<"));
@@ -495,6 +508,14 @@ TEST_CASE("Team by day lists students per day and the average by weekday, Monday
 	auto chosen = f.open("/attendance/by-day/range/2026-11-01/2026-11-30");
 	CHECK(href_of(*chosen, "attendance-tab-students") == "/attendance/range/2026-11-01/2026-11-30");
 	CHECK(href_of(*chosen, "attendance-tab-by-day") == "/attendance/by-day/range/2026-11-01/2026-11-30");
+	auto* const back = find_by_id<Wt::WAnchor>(*chosen, "range-season");
+	REQUIRE(back != nullptr);
+	CHECK(back->text() == "Show this school year");
+
+	// The reader's own order: day first.
+	f.fixture.formats = display::date_format{.order = display::date_order::day_first, .clock_24h = true};
+	auto day_first = f.open("/attendance/by-day");
+	CHECK(render(*day_first).find("Monday 16 November 2026") != std::string::npos);
 }
 
 TEST_CASE("the coach table says None known for a student whose only days are forgotten sign-outs", "[attendance_view]")

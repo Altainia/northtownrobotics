@@ -20,11 +20,12 @@ namespace attendance
 	class attendance_db;
 
 	// /attendance/student/<id> (attendance spec §5): one person's record for
-	// a range (the current season by default), newest day first.
+	// a range (the current school year by default), newest day first.
 	//
 	// - Each day: its visits (arrival to departure, and the length), a
 	//   forgotten sign-out with "unknown hours" (never a guessed length), and
-	//   every entry, a set-aside one struck through with its reason.
+	//   every entry ("Sign-ins and sign-outs", each saying which it is), a
+	//   set-aside one struck through with its reason.
 	// - Totals for the range.
 	// - For a holder of edit_attendance, and only for them: "Add an entry" on
 	//   each day and on another day, "Set aside" on each entry, and the
@@ -45,7 +46,7 @@ namespace attendance
 	std::string day_anchor(year_month_day day);
 
 	// The bell's Attendance group (spec §6): one notice per forgotten
-	// sign-out day this season that is still unresolved and not yet seen,
+	// sign-out day this school year that is still unresolved and not yet seen,
 	// newest first (attendance_db::unseen_forgotten_days). Empty — never a
 	// throw — unless the session is signed in as `owner_id`, the bell's
 	// owner, in the student role: a coach's, an admin's or a mentor's bell
@@ -55,12 +56,16 @@ namespace attendance
 	// Each links to the student's own record, anchored to that day. The
 	// record's own path, not /attendance/me: that redirects, and the
 	// redirect would drop the anchor.
+	//
+	// The sentence names the day in the reader's order (`formats`, the
+	// session's): the bell is asked again after a Dates and times save.
 	std::vector<attendance_notice> bell_notices(attendance_db& store, const auth::session_data& session,
-	                                            long long owner_id, sys_seconds now);
+	                                            long long owner_id, sys_seconds now,
+	                                            const display::date_format& formats);
 
-	// "You didn't sign out on Wednesday 25 November. Ask a coach to add your
-	// departure time."
-	std::string forgotten_sign_out_sentence(year_month_day day);
+	// "You didn't sign out on Wednesday, November 25. Ask a coach to add your
+	// departure time." (display::bell_date: no year, in the reader's order).
+	std::string forgotten_sign_out_sentence(year_month_day day, const display::date_format& formats);
 
 	// A local time typed as "HH:MM" (or "HH:MM:SS", as some browsers send
 	// it), from midnight. nullopt for anything else, 24:00 included.

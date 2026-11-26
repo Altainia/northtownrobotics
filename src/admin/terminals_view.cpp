@@ -5,7 +5,6 @@
 #include <Wt/WText.h>
 
 #include <chrono>
-#include <format>
 #include <functional>
 #include <map>
 #include <optional>
@@ -19,6 +18,7 @@
 #include "auth/role.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
@@ -44,18 +44,20 @@ namespace admin
 		// A terminal's name is a label an admin types ("Front door").
 		constexpr int max_terminal_name = 80;
 
-		// "Fri 20 Nov 2026, 12:00", in the team's zone; in UTC, and saying
-		// so, when the zone is not configured.
-		std::string when(attendance::sys_seconds at, std::optional<const attendance::time_zone*> zone)
+		// "November 20, 2026, 12:00 pm", in the team's zone and the reader's
+		// order and clock; in UTC, and saying so, when the zone is not
+		// configured.
+		std::string when(attendance::sys_seconds at, std::optional<const attendance::time_zone*> zone,
+		                 const display::date_format& formats)
 		{
 			if(zone.has_value())
 			{
-				const std::chrono::zoned_time local{*zone, at};
-				const auto                    day = attendance::local_day(at, *zone);
-				return std::format("{:%a} {} {:%b %Y, %H:%M}", local, static_cast<unsigned>(day.day()), local);
+				const auto local    = (*zone)->to_local(at);
+				const auto midnight = std::chrono::floor<std::chrono::days>(local);
+				return display::date_time(std::chrono::year_month_day{midnight}, local - midnight, formats);
 			}
-			const auto day = std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(at)};
-			return std::format("{:%a} {} {:%b %Y, %H:%M} UTC", at, static_cast<unsigned>(day.day()), at);
+			const auto midnight = std::chrono::floor<std::chrono::days>(at);
+			return display::date_time(std::chrono::year_month_day{midnight}, at - midnight, formats) + " UTC";
 		}
 
 		std::string reason_sentence(attendance::refusal_reason reason)
@@ -98,6 +100,7 @@ namespace admin
 			auth::session_data&   m_session;
 			std::function<void()> m_on_signed_out;
 			std::string           m_site_url;
+			display::date_format  m_formats;
 
 			// The key just registered, shown once and never again: build()
 			// draws it, and the next press that rebuilds clears it.
@@ -115,7 +118,8 @@ namespace admin
 		  m_users{ctx.users},
 		  m_session{ctx.session},
 		  m_on_signed_out{ctx.on_signed_out},
-		  m_site_url{ctx.site_url}
+		  m_site_url{ctx.site_url},
+		  m_formats{ctx.formats}
 		{
 			// Outside m_host, which build() clears: what just happened must
 			// survive the rebuild it caused.
@@ -212,10 +216,10 @@ namespace admin
 				auto* const row = add_row(rows);
 				row->setStyleClass("terminal-row");
 				ui::add_row_header(row, terminal.name);
-				add_cell(row, when(terminal.registered_at, zone));
-				add_cell(row, terminal.last_seen_at.has_value() ? when(*terminal.last_seen_at, zone) : "Never",
+				add_cell(row, when(terminal.registered_at, zone, m_formats));
+				add_cell(row, terminal.last_seen_at.has_value() ? when(*terminal.last_seen_at, zone, m_formats) : "Never",
 				         "terminal-last-seen");
-				add_cell(row, terminal.revoked_at.has_value() ? "Revoked " + when(*terminal.revoked_at, zone) : "Works",
+				add_cell(row, terminal.revoked_at.has_value() ? "Revoked " + when(*terminal.revoked_at, zone, m_formats) : "Works",
 				         "terminal-state");
 
 				auto* const action = add_data_cell(row);
@@ -288,11 +292,11 @@ namespace admin
 			{
 				auto* const row = add_row(rows);
 				row->setStyleClass("refusal-row");
-				add_cell(row, when(entry.received_at, zone));
+				add_cell(row, when(entry.received_at, zone, m_formats));
 				const auto name = names.find(entry.terminal_id);
 				add_cell(row, name != names.end() ? name->second : "Terminal " + std::to_string(entry.terminal_id));
 				add_cell(row, entry.number.empty() ? "(none)" : entry.number);
-				add_cell(row, entry.occurred_at.has_value() ? when(*entry.occurred_at, zone) : "(unreadable)");
+				add_cell(row, entry.occurred_at.has_value() ? when(*entry.occurred_at, zone, m_formats) : "(unreadable)");
 				add_cell(row, reason_sentence(entry.reason), "refusal-reason");
 			}
 		}

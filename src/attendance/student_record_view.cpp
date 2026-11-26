@@ -8,10 +8,8 @@
 
 #include <algorithm>
 #include <charconv>
-#include <format>
 #include <functional>
 #include <map>
-#include <set>
 #include <string>
 
 #include "admin/revocation.hpp"
@@ -27,15 +25,15 @@ namespace attendance
 {
 	std::string day_anchor(year_month_day day) { return "day-" + iso_day(day); }
 
-	std::string forgotten_sign_out_sentence(year_month_day day)
+	std::string forgotten_sign_out_sentence(year_month_day day, const display::date_format& formats)
 	{
-		const std::chrono::sys_days d{day};
-		return std::format("You didn't sign out on {:%A} {} {:%B}. Ask a coach to add your departure time.", d,
-		                   static_cast<unsigned>(day.day()), d);
+		return "You didn't sign out on " + display::bell_date(day, formats) +
+		       ". Ask a coach to add your departure time.";
 	}
 
 	std::vector<attendance_notice> bell_notices(attendance_db& store, const auth::session_data& session,
-	                                            long long owner_id, sys_seconds now)
+	                                            long long owner_id, sys_seconds now,
+	                                            const display::date_format& formats)
 	{
 		if(!session.logged_in || session.user_id != owner_id || session.user_role != auth::role::student)
 		{
@@ -50,7 +48,7 @@ namespace attendance
 		for(const auto day: store.unseen_forgotten_days(owner_id, now, *zone))
 		{
 			out.push_back(attendance_notice{.date_iso = iso_day(day),
-			                                .sentence = forgotten_sign_out_sentence(day),
+			                                .sentence = forgotten_sign_out_sentence(day, formats),
 			                                .href     = record_path(owner_id) + "#" + day_anchor(day)});
 		}
 		return out;
@@ -159,6 +157,7 @@ namespace attendance
 			  m_session{ctx.session},
 			  m_on_signed_out{ctx.on_signed_out},
 			  m_refresh_notifications{ctx.refresh_notifications},
+			  m_formats{ctx.formats},
 			  m_student{r.student_id},
 			  m_name{std::move(name)},
 			  m_range{r.range},
@@ -202,7 +201,7 @@ namespace attendance
 				m_zone = *zone;
 
 				const auto now   = now_from(m_now);
-				const auto range = resolve_range(m_range, now, m_zone);
+				const auto range = resolve_range(m_range, now, m_zone, m_formats);
 				add_range_form(m_host, range, status(), [student = m_student](const std::optional<range_text>& chosen) {
 					return record_path(student, chosen);
 				});
@@ -213,6 +212,16 @@ namespace attendance
 				for(const auto& v: m_store.voids_for(m_student, from, to))
 				{
 					reasons.emplace(v.entry_id, v.reason);
+				}
+				// Who added each correction, for its "added by" (the log's row
+				// for the entry it added).
+				std::map<long long, std::string> added_by;
+				for(const auto& logged: m_store.log_for(m_student))
+				{
+					if(logged.action == correction_action::added)
+					{
+						added_by.emplace(logged.entry_id, person_name(m_users, logged.actor_id));
+					}
 				}
 				auto days = derive_days(entries, now, m_zone);
 				const auto total = sum(days);
@@ -240,7 +249,7 @@ namespace attendance
 				std::ranges::reverse(days);
 				for(const auto& day: days)
 				{
-					build_day(day, entries, reasons);
+					build_day(day, entries, added_by, reasons);
 				}
 
 				if(shows_controls())
@@ -252,7 +261,7 @@ namespace attendance
 
 			// The student has now seen every forgotten sign-out this page
 			// shows (spec §6): their bell's notice for each day is cleared.
-			// Opening a notice lands here, on the season, which holds every
+			// Opening a notice lands here, on the school year, which holds every
 			// day a notice is shown for; a range that leaves a day out leaves
 			// its notice. The bell was refreshed before this screen was
 			// built, so it is asked once more when anything was marked.
@@ -272,13 +281,14 @@ namespace attendance
 				}
 			}
 
-			void build_day(const day_record&                     day,
-			               const std::vector<entry_view>&        all,
+			void build_day(const day_record&                       day,
+			               const std::vector<entry_view>&          all,
+			               const std::map<long long, std::string>& added_by,
 			               const std::map<long long, std::string>& reasons)
 			{
 				auto* const section = add_tag(m_host, "section", "record-day");
 				section->setId(day_anchor(day.day));
-				add_heading(section, "h3", long_day(day.day));
+				add_heading(section, "h3", long_day(day.day, m_formats));
 
 				std::string summary;
 				if(day.visits.empty())
@@ -307,10 +317,11 @@ namespace attendance
 					auto* const visits = add_tag(section, "ul", "record-visits");
 					for(const auto& v: day.visits)
 					{
-						std::string line = clock_time(v.arrived, m_zone);
+						std::string line = clock_time(v.arrived, m_zone, m_formats);
 						if(v.left.has_value())
 						{
-							line += " to " + clock_time(*v.left, m_zone) + ", " + format_hours(*v.left - v.arrived);
+							line += " to " + clock_time(*v.left, m_zone, m_formats) + ", " +
+							        format_hours(*v.left - v.arrived);
 						}
 						else if(day.forgot_sign_out)
 						{
@@ -324,45 +335,46 @@ namespace attendance
 					}
 				}
 
-				// Every entry on the day, as recorded. Which ones count is the
-				// derivation's call: a set-aside one never does, and a second
-				// press within a minute is ignored.
-				const auto [start, end] = day_bounds(day.day, m_zone);
-				std::set<long long> counted;
-				for(const auto& c: counting_entries(day.day, all, m_zone))
-				{
-					counted.insert(c.id);
-				}
-				add_heading(section, "h4", "Entries");
+				// Every entry on the day, as recorded, saying what it was. Which
+				// ones count is the derivation's call (label_entries uses the
+				// same rule): a set-aside one never does, and a second press
+				// within a minute is ignored.
+				add_heading(section, "h4", "Sign-ins and sign-outs");
 				auto* const list = add_tag(section, "ul", "record-entries");
+				std::map<long long, entry_view> by_id;
 				for(const auto& e: all)
 				{
-					if(e.at < start || e.at >= end)
-					{
-						continue;
-					}
+					by_id.emplace(e.id, e);
+				}
+				for(const auto& e: label_entries(day.day, all, m_zone, added_by, reasons))
+				{
 					auto* const li = add_tag(list, "li", "record-entry");
 					li->setId("entry-" + std::to_string(e.id));
-					const auto what =
-					  clock_time(e.at, m_zone) + (e.terminal ? ", from the door terminal" : ", added by a coach");
-					if(e.voided)
+					const auto time   = clock_time(e.at, m_zone, m_formats);
+					const auto source = !e.correction       ? std::string{", door terminal"}
+					                    : e.added_by.empty() ? std::string{", correction"}
+					                                         : ", added by " + e.added_by;
+					switch(e.kind)
 					{
+					case entry_kind::set_aside:
 						// Struck through, and the words say it too: <del> is
 						// silent in most screen readers.
-						ui::add_tagged(li, "del", what)->setInline(true);
-						const auto reason = reasons.find(e.id);
-						ui::add_text(li, " Set aside: " + (reason != reasons.end() ? reason->second : std::string{}),
-						             "record-set-aside");
+						ui::add_tagged(li, "del", time + source)->setInline(true);
+						ui::add_text(li, " Set aside: " + e.reason, "record-set-aside");
 						continue;
-					}
-					ui::add_text(li, what);
-					if(!counted.contains(e.id))
-					{
-						ui::add_text(li, ". Not counted: pressed again within a minute of the entry before.");
+					case entry_kind::pressed_again:
+						ui::add_text(li, "Pressed again " + time + " (not counted)");
+						break;
+					case entry_kind::signed_in:
+						ui::add_text(li, "Signed in " + time + source);
+						break;
+					case entry_kind::signed_out:
+						ui::add_text(li, "Signed out " + time + source);
+						break;
 					}
 					if(shows_controls())
 					{
-						build_set_aside(li, e);
+						build_set_aside(li, by_id.at(e.id));
 					}
 				}
 
@@ -375,7 +387,7 @@ namespace attendance
 			void build_set_aside(Wt::WContainerWidget* li, const entry_view& e)
 			{
 				const auto  id   = std::to_string(e.id);
-				const auto  time = clock_time(e.at, m_zone);
+				const auto  time = clock_time(e.at, m_zone, m_formats);
 				auto* const form = add_tag(li, "div", "record-set-aside-form");
 				const auto  reason =
 				  add_form_field(form, "void-reason-" + id, "Reason for setting aside the " + time + " entry",
@@ -393,9 +405,9 @@ namespace attendance
 			                    std::optional<year_month_day> day)
 			{
 				add_form f;
-				f.date = add_form_field(parent, prefix + "-date", "Date (year-month-day)",
+				f.date = add_form_field(parent, prefix + "-date", "Date",
 				                        line("date", day.has_value() ? iso_day(*day) : std::string{}), false);
-				f.time = add_form_field(parent, prefix + "-time", "Time, on the 24-hour clock (hours:minutes)",
+				f.time = add_form_field(parent, prefix + "-time", "Time",
 				                        line("time", ""), false);
 				f.reason = add_form_field(parent, prefix + "-reason", "Reason (optional)", line("", "", max_reason_field),
 				                          false);
@@ -406,7 +418,7 @@ namespace attendance
 			{
 				const auto  prefix = "add-" + iso_day(day);
 				auto* const set    = add_tag(section, "fieldset", "record-add");
-				ui::add_tagged(set, "legend", "Add an entry on " + long_day(day));
+				ui::add_tagged(set, "legend", "Add an entry on " + long_day(day, m_formats));
 				const auto fields = add_fields(set, prefix, day);
 				auto* const button = set->addNew<Wt::WPushButton>("Add an entry");
 				button->setId(prefix);
@@ -449,13 +461,12 @@ namespace attendance
 				for(const auto& entry: log)
 				{
 					auto* const tr = add_row(rows);
-					const auto  at = local_day(entry.at, m_zone);
-					add_cell(tr, short_day(at) + ", " + clock_time(entry.at, m_zone));
+					add_cell(tr, date_and_time(entry.at, m_zone, m_formats));
 					add_cell(tr, person_name(m_users, entry.actor_id));
 					add_cell(tr, entry.action == correction_action::added
-					               ? "Added an entry at " + clock_time(entry.entry_at, m_zone)
-					               : "Set aside the " + clock_time(entry.entry_at, m_zone) + " entry");
-					add_cell(tr, long_day(entry.day));
+					               ? "Added an entry at " + clock_time(entry.entry_at, m_zone, m_formats)
+					               : "Set aside the " + clock_time(entry.entry_at, m_zone, m_formats) + " entry");
+					add_cell(tr, long_day(entry.day, m_formats));
 					add_cell(tr, entry.reason.empty() ? "None given" : entry.reason);
 				}
 			}
@@ -501,14 +512,14 @@ namespace attendance
 				const auto date = parse_iso_day(date_text);
 				if(!date.has_value())
 				{
-					refuse(fields.date, "Write the date as year-month-day, such as 2026-11-20.",
+					refuse(fields.date, "Choose a date.",
 					       "the date is not one.");
 					return;
 				}
 				const auto time = parse_clock(time_text);
 				if(!time.has_value())
 				{
-					refuse(fields.time, "Write the time as hours:minutes on the 24-hour clock, such as 18:30.",
+					refuse(fields.time, "Choose a time, such as " + display::clock(std::chrono::hours{18} + std::chrono::minutes{30}, m_formats) + ".",
 					       "the time is not one.");
 					return;
 				}
@@ -516,7 +527,8 @@ namespace attendance
 				if(!at.has_value())
 				{
 					refuse(fields.time,
-					       time_text + " does not exist on " + long_day(*date) + ": the clocks went forward past it.",
+					       display::clock(*time, m_formats) + " does not exist on " + long_day(*date, m_formats) +
+					         ": the clocks went forward past it.",
 					       "that time does not exist on that day.");
 					return;
 				}
@@ -525,8 +537,9 @@ namespace attendance
 					const auto [start, end] = day_bounds(*day, m_zone);
 					if(*at < start || *at >= end)
 					{
-						refuse(fields.date, "This form adds to " + long_day(*day) + " only.",
-						       time_text + " on " + long_day(*date) + " is not on " + long_day(*day) +
+						refuse(fields.date, "This form adds to " + long_day(*day, m_formats) + " only.",
+						       display::clock(*time, m_formats) + " on " + long_day(*date, m_formats) + " is not on " +
+						         long_day(*day, m_formats) +
 						         ". To add an entry on another day, use Add an entry on another day, below.");
 						return;
 					}
@@ -552,8 +565,8 @@ namespace attendance
 					         : admin::access_changed_message("added", "correct attendance"));
 					return;
 				}
-				announce("Added an entry at " + clock_time(*at, m_zone) + " on " + long_day(local_day(*at, m_zone)) +
-				         ".");
+				announce("Added an entry at " + clock_time(*at, m_zone, m_formats) + " on " +
+				         long_day(local_day(*at, m_zone), m_formats) + ".");
 			}
 
 			void set_aside_now(const entry_view& entry, const form_field& reason)
@@ -584,8 +597,8 @@ namespace attendance
 					         : admin::access_changed_message("set aside", "correct attendance"));
 					return;
 				}
-				announce("Set aside the " + clock_time(entry.at, m_zone) + " entry on " +
-				         long_day(local_day(entry.at, m_zone)) + ".");
+				announce("Set aside the " + clock_time(entry.at, m_zone, m_formats) + " entry on " +
+				         long_day(local_day(entry.at, m_zone), m_formats) + ".");
 			}
 
 			attendance_db&            m_store;
@@ -595,6 +608,9 @@ namespace attendance
 			auth::session_data&       m_session;
 			std::function<void()>     m_on_signed_out;
 			std::function<void()>     m_refresh_notifications;
+			// A copy: the screen is rebuilt on every navigation, and a saved
+			// setting reaches the next one.
+			display::date_format      m_formats;
 			long long                 m_student;
 			std::string               m_name;
 			std::optional<range_text> m_range;
