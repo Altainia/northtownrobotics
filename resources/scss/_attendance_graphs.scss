@@ -185,3 +185,159 @@ $cal-label-row: 18px;
     border-style: dashed;
   }
 }
+
+// ── Team by day's chart (day_chart.cpp) ─────────────────────────────────────
+// A bar per day anybody came, in a grid of equal columns (--chart-bars is set
+// on the element: the number of bars), the month names in the same columns
+// below. Bars are links; their tooltips are placed against .chart-frame,
+// outside the box that scrolls, as the calendar's are.
+
+$chart-height: 240px;
+$chart-bar-gap: 3px;
+$chart-bar-min: 6px;
+$chart-bar-max: 2.5rem;
+
+.by-day-chart {
+  margin-bottom: v.$space-md;
+}
+
+.chart-frame {
+  position: relative;
+  display: flex;
+  gap: v.$space-xs;
+  max-width: 100%;
+}
+
+// The axis's numbers, top to bottom: the top, two thirds, a third, 0. Each
+// is centred on its gridline (the first and last half a line outside).
+.chart-y {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: content-box;
+  height: $chart-height;
+  // The scroll box's own padding, so 0 sits on the axis line.
+  padding: v.$space-xs 0;
+  color: v.role(text-muted);
+  font-size: 0.75rem;
+  line-height: 1;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+
+  > span {
+    margin: -0.5em 0;
+  }
+}
+
+// A long range is wider than a phone: the chart scrolls sideways inside this
+// box, and the page never does. The padding keeps a focus ring inside it.
+.chart-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  padding: v.$space-xs;
+}
+
+.chart-plot,
+.chart-months {
+  display: grid;
+  grid-template-columns: repeat(var(--chart-bars, 1), minmax($chart-bar-min, $chart-bar-max));
+  column-gap: $chart-bar-gap;
+}
+
+// Gridlines at a third and two thirds of the axis, drawn as the plot's
+// background (the plot is static, so it is not the bars' tooltips' containing
+// block); the top gridline is its top edge, and the axis line its bottom.
+.chart-plot {
+  grid-template-rows: $chart-height;
+  align-items: end;
+  height: $chart-height;
+  border-top: 1px solid v.role(chart-grid);
+  border-bottom: 1px solid v.role(chart-axis);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(#{$chart-height} / 3 - 1px),
+    v.role(chart-grid) calc(#{$chart-height} / 3 - 1px) calc(#{$chart-height} / 3)
+  );
+}
+
+.chart-bar {
+  display: block;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: v.role(chart-bar);
+  text-decoration: none;
+}
+
+.chart-bar-weekend {
+  background: v.role(chart-bar-weekend);
+}
+
+// A month's name runs under its bars; one cut short by the next month is
+// clipped rather than overlapping it.
+.chart-months {
+  padding-top: v.$space-xs;
+  color: v.role(text-muted);
+  font-size: 0.75rem;
+
+  > span {
+    overflow: hidden;
+    padding-left: v.$space-xs;
+    border-left: 1px solid v.role(chart-grid);
+    white-space: nowrap;
+  }
+}
+
+.chart-frame .icon-tooltip {
+  left: 0;
+  transform: none;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs v.$space-md;
+  margin: v.$space-sm 0;
+  padding: 0;
+  list-style: none;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+}
+
+.chart-swatch {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 2px;
+  background: v.role(chart-bar);
+}
+
+.chart-swatch-weekend {
+  background: v.role(chart-bar-weekend);
+}
+
+.by-day-chart-hint {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+@media (forced-colors: active) {
+  // Fills are discarded in forced colours: a bar keeps its edge, a weekend
+  // bar a heavier one, and the legend says which is which.
+  .chart-bar,
+  .chart-swatch {
+    border: 1px solid CanvasText;
+  }
+
+  .chart-bar-weekend,
+  .chart-swatch-weekend {
+    border-width: 3px;
+  }
+}

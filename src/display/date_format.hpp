@@ -37,6 +37,11 @@ namespace display
 	std::string long_date(std::chrono::year_month_day day, const date_format& f);
 	// November 19, 2026 / 19 November 2026 / 2026 November 19
 	std::string plain_date(std::chrono::year_month_day day, const date_format& f);
+	// Two days, the year said once when they share it: August 3 to November
+	// 25, 2026 / 3 August to 25 November 2026 / 2026 August 3 to November 25.
+	// Different years name both in full; one day is plain_date.
+	std::string date_range(std::chrono::year_month_day first, std::chrono::year_month_day last,
+	                       const date_format& f);
 	// Wednesday, November 25 / Wednesday 25 November (year first reads as month first)
 	std::string bell_date(std::chrono::year_month_day day, const date_format& f);
 	// 5:57 pm / 17:57

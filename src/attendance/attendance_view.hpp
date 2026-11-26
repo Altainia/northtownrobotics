@@ -18,7 +18,9 @@ namespace attendance
 	//   name, with total hours, days attended and days with unknown hours,
 	//   sortable by each column through plain links. Each name links to that
 	//   person's record, the range carried along.
-	// - Team by day: how many students came each day in the range, and the
+	// - Team by day: a chart of how many students came each day in the range
+	//   (day_chart.hpp), the same counts as a table collapsed under "Show the
+	//   table (N days)" (open on the /days form a bar links to), and the
 	//   average by weekday, Monday to Sunday, over the days the team met.
 	//
 	// The range defaults to the current season. With NORTHTOWN_TIMEZONE not

@@ -497,17 +497,36 @@ const states: PageState[] = [
     undo: async (page, scheme) => asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('table', scheme))),
   },
   {
-    // Team by day: its two tables exist only once someone came in the range.
-    name: 'Team by day',
+    // Team by day with the table open: the /days form a chart bar links to.
+    // The chart and the two tables exist only once someone came in the
+    // range, and the per-day table is collapsed (hidden, unscanned) unless
+    // opened. A bar is keyboard-focused so its tooltip shows.
+    name: 'Team by day with the table open',
     session: 'coach',
     reach: async (page, scheme) => {
       const planted = await asAdmin(page, (admin) =>
         plantAttendanceRecord(admin, attendanceStudent('by-day', scheme)),
       );
-      await gotoSettled(page, `/attendance/by-day${planted.range}`);
+      await gotoSettled(page, `/attendance/by-day${planted.range}/days`);
       await expect(page.locator(`#by-day-count-${planted.forgotten}`)).toBeVisible();
+      const bar = page.locator(`#by-day-chart a.chart-bar[href$="#day-${planted.forgotten}"]`);
+      await bar.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(bar).toBeFocused();
     },
-    present: ['#by-day-table caption', '#by-day-table th[scope="row"]', '#weekday-table caption', '#weekday-average-monday'],
+    present: [
+      '#by-day-chart .chart[role="group"][aria-label]',
+      '#by-day-chart a.chart-bar:focus .icon-tooltip',
+      '#by-day-chart .chart-y',
+      '#by-day-chart .chart-months span',
+      '#by-day-chart-legend .chart-swatch-weekend',
+      '#by-day-days-holder > details[open] > summary',
+      '#by-day-table caption',
+      '#by-day-table th[scope="row"]',
+      '#weekday-table caption',
+      '#weekday-average-monday',
+    ],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('by-day', scheme))),
   },

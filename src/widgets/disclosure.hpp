@@ -1,12 +1,12 @@
 #pragma once
 
-#include <Wt/Utils.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WString.h>
 #include <Wt/WTemplate.h>
 #include <Wt/WText.h>
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "widgets/ui_text.hpp"
@@ -28,24 +28,51 @@
 // Header-only, for ui_text.hpp's reason.
 namespace ui
 {
+	namespace detail
+	{
+		// A class name written into template markup must be nothing but a
+		// class name: htmlEncode leaves '"' alone (so a quote would end the
+		// attribute) and "${" would be read by WTemplate as a variable.
+		inline bool plain_class_name(const std::string& style)
+		{
+			if(style.empty())
+			{
+				return false;
+			}
+			for(const char c: style)
+			{
+				if(!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	} // namespace detail
+
 	// Adds <div id="id"><details class="style"[ open]><summary>summary
 	// </summary>…</details></div> to `parent` and returns the container its
 	// content goes in. The id is the wrapper's, not the <details>'s: Wt's
 	// XHTML filter strips an id from template markup (and UnsafeXHTML is not
 	// a door this project opens), so "#id details" is the disclosure.
-	// `style` is a code constant, never input; `summary` is plain text.
+	// `style` is a code constant, never input, and is refused
+	// (std::invalid_argument) unless it is lower-case letters, digits and
+	// hyphens; `summary` is plain text.
 	inline Wt::WContainerWidget* add_disclosure(Wt::WContainerWidget* parent,
 	                                            const std::string&    id,
 	                                            const std::string&    style,
 	                                            const std::string&    summary,
 	                                            bool                  open)
 	{
+		if(!detail::plain_class_name(style))
+		{
+			throw std::invalid_argument("ui::add_disclosure: \"" + style + "\" is not a plain class name");
+		}
 		auto* const holder = parent->addNew<Wt::WTemplate>();
 		holder->setId(id);
 		holder->setStyleClass(style + "-holder");
-		holder->setTemplateText(Wt::WString::fromUTF8(R"(<details class=")" + Wt::Utils::htmlEncode(style) + R"(")" +
-		                                              (open ? R"( open="open")" : "") + R"(><summary class=")" +
-		                                              Wt::Utils::htmlEncode(style) +
+		holder->setTemplateText(Wt::WString::fromUTF8(R"(<details class=")" + style + R"(")" +
+		                                              (open ? R"( open="open")" : "") + R"(><summary class=")" + style +
 		                                              R"(-summary">${summary}</summary>${body}</details>)"),
 		                        Wt::TextFormat::XHTML);
 		auto text = std::make_unique<Wt::WText>();

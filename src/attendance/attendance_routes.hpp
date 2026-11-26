@@ -18,11 +18,12 @@
 // request in that session is not visible to it.
 //
 //   /attendance/[range/<from>/<to>][/sort/<column>]   the coach table
-//   /attendance/by-day[/range/<from>/<to>]            Team by day
+//   /attendance/by-day[/range/<from>/<to>][/days]     Team by day
 //   /attendance/student/<id>[/range/<from>/<to>][/days] one student's record
 //   /attendance/me[/days]                             the viewer's own record
 //
-// "/days" opens the record's day list ("Show each day").
+// "/days" opens the record's day list ("Show each day"), and Team by day's
+// table ("Show the table").
 //   /attendance/terminals                             (admin/terminals_view)
 //
 // <from> and <to> are YYYY-MM-DD, both inclusive. Anything else under
@@ -75,8 +76,9 @@ namespace attendance
 		long long                 student_id{0};
 		std::optional<range_text> range;
 		sort_order                sort;
-		// A record (or /attendance/me) with its day list open: the "/days"
-		// form, which is what a link to one day of a record uses.
+		// A record (or /attendance/me) with its day list open, or Team by
+		// day with its table open: the "/days" form, which is what a link to
+		// one day of either uses.
 		bool days_open{false};
 	};
 
@@ -99,6 +101,10 @@ namespace attendance
 	// than the top of the page. Never part of an internal path.
 	inline constexpr std::string_view table_id = "students-table";
 	std::string by_day_path(const std::optional<range_text>& range);
+	// Team by day with its table open,
+	// "/attendance/by-day[/range/<from>/<to>]/days": what a bar of its chart
+	// links to, plus "#" + the bar's anchor.
+	std::string by_day_days_path(const std::optional<range_text>& range);
 	std::string record_path(long long student_id, const std::optional<range_text>& range = std::nullopt);
 	// The record with its "Show each day" list open,
 	// "/attendance/student/<id>[/range/<from>/<to>]/days". A link to one day

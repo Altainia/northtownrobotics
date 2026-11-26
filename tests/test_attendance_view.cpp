@@ -191,6 +191,31 @@ TEST_CASE("paths built for a range and a sort parse back to the same route", "[a
 	CHECK(attendance::record_path(7) == "/attendance/student/7");
 }
 
+TEST_CASE("Team by day's /days form opens its table, and parses back from by_day_days_path", "[attendance_routes]")
+{
+	using attendance::screen_kind;
+	CHECK(attendance::by_day_days_path(std::nullopt) == "/attendance/by-day/days");
+	const auto plain = attendance::parse_route("/attendance/by-day/days");
+	CHECK(plain.kind == screen_kind::by_day);
+	CHECK(plain.days_open);
+	CHECK_FALSE(attendance::parse_route("/attendance/by-day").days_open);
+
+	const attendance::range_text range{"2026-09-01", "2026-09-30"};
+	CHECK(attendance::by_day_days_path(range) == "/attendance/by-day/range/2026-09-01/2026-09-30/days");
+	const auto ranged = attendance::parse_route(attendance::by_day_days_path(range));
+	CHECK(ranged.kind == screen_kind::by_day);
+	CHECK(ranged.range == range);
+	CHECK(ranged.days_open);
+
+	// The coach table has no table to open.
+	for(const auto* bad: {"/attendance/by-day/days/range/a/b", "/attendance/by-day/days/days",
+	                      "/attendance/range/2026-09-01/2026-09-30/days", "/attendance/sort/name/days"})
+	{
+		INFO(bad);
+		CHECK(attendance::parse_route(bad).kind == screen_kind::not_found);
+	}
+}
+
 TEST_CASE("a record's /days form opens its day list, and parses back from record_days_path", "[attendance_routes]")
 {
 	using attendance::screen_kind;
@@ -646,6 +671,41 @@ TEST_CASE("Team by day lists students per day and the average by weekday, Monday
 	f.fixture.formats = display::date_format{.order = display::date_order::day_first, .clock_24h = true};
 	auto day_first = f.open("/attendance/by-day");
 	CHECK(render(*day_first).find("Monday 16 November 2026") != std::string::npos);
+}
+
+TEST_CASE("Team by day leads with a chart, its table collapsed below it and open from the /days form",
+          "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+
+	auto       widget = f.open("/attendance/by-day");
+	const auto html   = render(*widget);
+	// The chart: a bar for each of the three days anybody came, each a link
+	// to its row through the /days form.
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "by-day-chart") != nullptr);
+	CHECK(html.find("Students at each of 3 days, November 16 to November 18, 2026. Fewest 1, most 2.") !=
+	      std::string::npos);
+	CHECK(html.find(R"(attendance/by-day/days#day-2026-11-16")") != std::string::npos);
+	CHECK(html.find("Monday, November 16, 2026: 2 students") != std::string::npos);
+	CHECK(html.find("Wednesday, November 18, 2026: 1 student") != std::string::npos);
+	// Then the table, collapsed, its rows the bars' targets.
+	CHECK(html.find("Show the table (3 days)") != std::string::npos);
+	CHECK(html.find(R"(<details class="by-day-days">)") != std::string::npos);
+	REQUIRE(find_by_id<Wt::WWidget>(*widget, "day-2026-11-16") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "day-2026-11-16")->attributeValue("tabindex") == "-1");
+	CHECK(position(html, "by-day-chart") < position(html, "by-day-table"));
+
+	auto       open = f.open("/attendance/by-day/days");
+	const auto opened = render(*open);
+	CHECK(opened.find(R"(<details class="by-day-days" open="open">)") != std::string::npos);
+
+	// A range is carried into every bar's link.
+	auto ranged = f.open("/attendance/by-day/range/2026-11-01/2026-11-30");
+	CHECK(render(*ranged).find(R"(attendance/by-day/range/2026-11-01/2026-11-30/days#day-2026-11-17")") !=
+	      std::string::npos);
 }
 
 TEST_CASE("the coach table says None known for a student whose only days are forgotten sign-outs", "[attendance_view]")

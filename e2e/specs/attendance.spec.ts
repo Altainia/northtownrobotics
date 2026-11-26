@@ -362,6 +362,33 @@ test.describe('the attendance screens', () => {
       await expect(coach.page.locator(`#attendance-days-${studentId}`)).toHaveText('2');
       await expect(coach.page.locator(`#attendance-unknown-${studentId}`)).toHaveText('0');
 
+      // Team by day leads with its chart: a bar for yesterday and today, each
+      // a link to its row, and the table collapsed below it. Following a bar
+      // with JavaScript opens the table at that row, with no page load.
+      await gotoSettled(coach.page, `/attendance/by-day${range}`);
+      const chart = coach.page.locator('#by-day-chart .chart[role="group"]');
+      await expect(chart).toBeVisible();
+      await expect(chart).toHaveAttribute('aria-label', /^Students at each of 2 days, .*\. Fewest \d+, most \d+\.$/);
+      const byDayTable = coach.page.locator('#by-day-days-holder > details');
+      await expect(byDayTable.locator('summary')).toHaveText('Show the table (2 days)');
+      await expect(byDayTable).not.toHaveAttribute('open', /.*/);
+      await expect(coach.page.locator(`#day-${today}`)).toBeHidden();
+      await coach.page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const bar = coach.page.locator(`#by-day-chart a.chart-bar[href$="#day-${today}"]`);
+      await expect(bar).toHaveAttribute('href', new RegExp(`/attendance/by-day${range}/days(\\?[^#]*)?#day-${today}$`));
+      await bar.click();
+      await expect(byDayTable).toHaveAttribute('open', /.*/);
+      await expect(coach.page.locator(`#day-${today}`)).toBeInViewport();
+      await expect(coach.page.locator(`#day-${today}`)).toBeFocused();
+      // At 390 px wide over a long range the chart scrolls inside its own
+      // box; the page never scrolls sideways.
+      const coachViewport = coach.page.viewportSize();
+      await coach.page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(coach.page, `/attendance/by-day/range/${daysBefore(today, 400)}/${today}`);
+      await expect(coach.page.locator('#by-day-chart .chart-scroll')).toBeVisible();
+      expect(await coach.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      if (coachViewport) await coach.page.setViewportSize(coachViewport);
+
       // Another forgotten sign-out, two days ago, and this time the student
       // opens the notice: it takes them to that day on their record, and the
       // bell no longer shows it.
@@ -408,6 +435,15 @@ test.describe('the attendance screens', () => {
       await expect(plainPage.locator('#range-from')).toHaveValue(yesterday);
       await expect(plainPage.locator(`#attendance-hours-${studentId}`)).toHaveText('3 h 31 min');
       await expect(plainPage.locator(`#attendance-unknown-${studentId}`)).toHaveText('0');
+
+      // Without JavaScript a bar of Team by day's chart is a page load of its
+      // /days form, which lands on the row with the table open.
+      await gotoSettled(plainPage, `/attendance/by-day${range}`);
+      await expect(plainPage.locator('#by-day-days-holder > details')).not.toHaveAttribute('open', /.*/);
+      await plainPage.locator(`#by-day-chart a.chart-bar[href*="#day-${yesterday}"]`).click();
+      await expect(plainPage).toHaveURL(new RegExp(`/attendance/by-day${range}/days(\\?[^#]*)?#day-${yesterday}$`));
+      await expect(plainPage.locator('#by-day-days-holder > details')).toHaveAttribute('open', /.*/);
+      await expect(plainPage.locator(`#day-${yesterday}`)).toBeInViewport();
 
       // Without JavaScript a calendar square is a page load of the record's
       // /days form, which lands on the day with the list open.

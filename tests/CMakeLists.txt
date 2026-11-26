@@ -913,6 +913,7 @@ catch_discover_tests(test_terminals_view)
 # is linked for render_context's stores, which the fixture builds.
 add_executable(test_attendance_view test_attendance_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
@@ -932,6 +933,25 @@ add_executable(test_student_record_view test_student_record_view.cpp
 target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_student_record_view)
+
+# test_day_chart — the chart Team by day leads with: which days get a bar,
+# the axis, each bar's label and shade, its description, and its markup.
+add_executable(test_day_chart test_day_chart.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_day_chart PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_day_chart PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_day_chart)
+
+# test_disclosure — ui::add_disclosure: its details/summary markup, and the
+# class it writes into that markup refused unless it is a plain class name.
+add_executable(test_disclosure test_disclosure.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_disclosure PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_disclosure PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_disclosure)
 
 # test_year_calendar — the calendar a student's record leads with: each
 # square's state and label, one calendar per school year, and its markup.

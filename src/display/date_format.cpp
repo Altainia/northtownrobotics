@@ -117,6 +117,24 @@ namespace display
 		return month_name(d) + " " + day_number(d) + ", " + year_number(d);
 	}
 
+	std::string date_range(std::chrono::year_month_day first, std::chrono::year_month_day last, const date_format& f)
+	{
+		if(first == last)
+			return plain_date(first, f);
+		if(first.year() != last.year())
+			return plain_date(first, f) + " to " + plain_date(last, f);
+		// The year once: at the end, or (year first) at the start.
+		switch(f.order)
+		{
+		case date_order::day_first:
+			return day_number(first) + " " + month_name(first) + " to " + plain_date(last, f);
+		case date_order::year_first:
+			return plain_date(first, f) + " to " + month_name(last) + " " + day_number(last);
+		case date_order::month_first: break;
+		}
+		return month_name(first) + " " + day_number(first) + " to " + plain_date(last, f);
+	}
+
 	std::string long_date(std::chrono::year_month_day d, const date_format& f)
 	{
 		const std::string sep = f.order == date_order::day_first ? " " : ", ";

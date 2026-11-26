@@ -65,6 +65,12 @@ const LIGHT_PAIRS = [
   'ui-cal-forgot',
   'ui-cal-future',
   'ui-cal-square-border',
+  // Team by day's chart against the page: each bar shade by its fill, the
+  // gridlines, and the axis line.
+  'ui-chart-bar',
+  'ui-chart-bar-weekend',
+  'ui-chart-grid',
+  'ui-chart-axis',
 ];
 const EXPECTED_PAIRS = [...LIGHT_PAIRS, ...LIGHT_PAIRS.map((name) => `dark-${name}`)];
 

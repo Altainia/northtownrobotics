@@ -104,3 +104,21 @@ TEST_CASE("weekday_name names a weekday in English, whatever the order")
 	CHECK(display::weekday_name(std::chrono::Monday) == "Monday");
 	CHECK(display::weekday_name(std::chrono::Sunday) == "Sunday");
 }
+
+TEST_CASE("date_range says the year once when both days share it")
+{
+	const auto first = std::chrono::year{2026} / 8 / 3;
+	const auto last  = std::chrono::year{2026} / 11 / 25;
+	CHECK(display::date_range(first, last, {display::date_order::month_first}) == "August 3 to November 25, 2026");
+	CHECK(display::date_range(first, last, {display::date_order::day_first}) == "3 August to 25 November 2026");
+	CHECK(display::date_range(first, last, {display::date_order::year_first}) == "2026 August 3 to November 25");
+
+	// Two years: each day in full.
+	const auto next = std::chrono::year{2027} / 1 / 5;
+	CHECK(display::date_range(last, next, {display::date_order::month_first}) ==
+	      "November 25, 2026 to January 5, 2027");
+	CHECK(display::date_range(last, next, {display::date_order::day_first}) == "25 November 2026 to 5 January 2027");
+
+	// One day.
+	CHECK(display::date_range(last, last, {display::date_order::month_first}) == "November 25, 2026");
+}

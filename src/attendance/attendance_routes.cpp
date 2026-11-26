@@ -168,7 +168,8 @@ namespace attendance
 		}
 
 		// Then "range/<from>/<to>", then (the table only) "sort/<column>" or
-		// (a record only) "days", each at most once and in that order.
+		// (a record or Team by day) "days", each at most once and in that
+		// order.
 		if(at < parts.size() && parts[at] == "range")
 		{
 			if(at + 2 >= parts.size() || parts[at + 1].empty() || parts[at + 2].empty())
@@ -192,7 +193,8 @@ namespace attendance
 			r.sort = *order;
 			at += 2;
 		}
-		if(at < parts.size() && parts[at] == days_segment && r.kind == screen_kind::record)
+		if(at < parts.size() && parts[at] == days_segment &&
+		   (r.kind == screen_kind::record || r.kind == screen_kind::by_day))
 		{
 			r.days_open = true;
 			++at;
@@ -219,6 +221,11 @@ namespace attendance
 	std::string by_day_path(const std::optional<range_text>& range)
 	{
 		return with_range(std::string{paths::attendance_prefix} + "by-day", range);
+	}
+
+	std::string by_day_days_path(const std::optional<range_text>& range)
+	{
+		return by_day_path(range) + "/" + std::string{days_segment};
 	}
 
 	std::string record_path(long long student_id, const std::optional<range_text>& range)

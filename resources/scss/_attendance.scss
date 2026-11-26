@@ -55,13 +55,15 @@
 
 // "Show each day" and "Corrections to this record": real disclosures.
 .record-days,
-.record-log {
+.record-log,
+.by-day-days {
   margin-bottom: v.$space-lg;
   border-top: 1px solid v.role(divider);
 }
 
 .record-days > summary,
-.record-log > summary {
+.record-log > summary,
+.by-day-days > summary {
   display: list-item;
   min-height: 44px;
   padding: v.$space-sm 0;

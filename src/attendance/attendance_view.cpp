@@ -15,8 +15,11 @@
 #include <vector>
 
 #include "attendance/attendance_db.hpp"
+#include "attendance/day_chart.hpp"
 #include "attendance/visits.hpp"
+#include "build_version.hpp"
 #include "text.hpp"
+#include "widgets/disclosure.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace attendance
@@ -320,7 +323,14 @@ namespace attendance
 					return;
 				}
 
-				auto* const rows = ui::add_table(body(), "Students per day, " + range.label, {"Day", "Students"});
+				build_chart(per_day, range);
+
+				const auto days_text =
+				  std::to_string(per_day.size()) + (per_day.size() == 1 ? " day" : " days");
+				auto* const disclosure = ui::add_disclosure(body(), "by-day-days-holder", "by-day-days",
+				                                            "Show the table (" + days_text + ")", m_route.days_open);
+				auto* const rows =
+				  ui::add_table(disclosure, "Students per day, " + range.label, {"Day", "Students"});
 				rows->parent()->setId("by-day-table");
 				// Monday is ISO weekday 1, Sunday 7.
 				std::array<int, 8> students_on{};
@@ -329,6 +339,10 @@ namespace attendance
 				{
 					const year_month_day ymd{day};
 					auto* const          tr = ui::add_row(rows);
+					// A bar's target: focusable by script, so a bar that
+					// opens the table can move focus to its row.
+					tr->setId("day-" + iso_day(ymd));
+					tr->setAttributeValue("tabindex", "-1");
 					ui::add_row_header(tr, long_day(ymd, m_formats));
 					ui::add_cell(tr, std::to_string(count))->setId("by-day-count-" + iso_day(ymd));
 					const auto weekday = std::chrono::weekday{day}.iso_encoding();
@@ -353,6 +367,39 @@ namespace attendance
 					ui::add_cell(tr, days_on[iso] == 0 ? "No days" : average(students_on[iso], days_on[iso]))
 					  ->setId("weekday-average-" + slug);
 				}
+			}
+
+			// The chart above the table (spec: "Team by day"): a bar per day
+			// anybody came, each a link to its row through the /days form,
+			// which draws the table open.
+			void build_chart(const std::map<std::chrono::sys_days, int>& per_day, const resolved_range& range)
+			{
+				std::vector<std::pair<year_month_day, int>> counts;
+				for(const auto& [day, count]: per_day)
+				{
+					counts.emplace_back(year_month_day{day}, count);
+				}
+				const auto chart = build_day_chart(counts, m_formats);
+
+				auto* const section = body()->addNew<Wt::WContainerWidget>();
+				section->setHtmlTagName("section");
+				section->setStyleClass("by-day-chart");
+				section->setId("by-day-chart");
+				ui::add_heading(section, "h3", "Students each day")->setId("by-day-chart-heading");
+				section->setAttributeValue("aria-labelledby", "by-day-chart-heading");
+
+				auto* const app      = Wt::WApplication::instance();
+				const auto  path     = by_day_days_path(range.carried);
+				const auto  days_url = app->environment().ajax() ? app->bookmarkUrl(path) : app->url(path);
+				add_day_chart(section, chart,
+				              [&days_url](const chart_bar& bar) { return days_url + "#" + bar.anchor; });
+				ui::add_paragraph(section,
+				                  "Hover over or focus a bar to see its day and count; choose it to open that day in "
+				                  "the table below.",
+				                  "by-day-chart-hint");
+				// With JavaScript, a bar opens the table where it is instead of
+				// loading the page again (the record's calendar does the same).
+				app->require("/js/calendar.js?v=" BUILD_VERSION);
 			}
 
 			attendance_db&              m_store;

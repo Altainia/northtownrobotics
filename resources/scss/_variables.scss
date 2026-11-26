@@ -155,6 +155,23 @@ $dark-cal-step-4:        #e2d8ff;
 $dark-cal-future-border: $dark-border;
 $dark-cal-square-border: #6e6a7b;
 
+// Team by day's chart (_attendance_graphs.scss): a bar per day, a second,
+// stronger shade for Saturday and Sunday (darker in light, lighter in dark,
+// so the two are told apart by lightness), the gridlines at each third of the
+// axis, and the axis line. Every one is 3:1 or more on the page.
+//
+//   role               light     ratio on page   dark      ratio on page
+//   chart-bar          #957acc   3.54:1          #7f66c2   3.92:1
+//   chart-bar-weekend  #4f3a86   ~9:1            #ad95f0   7.14:1
+//   chart-grid         #8e8a9b   3.36:1          #6e6a7b   3.43:1
+//   chart-axis         the text colour, in each palette
+$chart-bar:              $brand-purple;
+$chart-bar-weekend:      #4f3a86;
+$chart-grid:             #8e8a9b;
+$dark-chart-bar:         #7f66c2;
+$dark-chart-bar-weekend: #ad95f0;
+$dark-chart-grid:        #6e6a7b;
+
 // ── Type ──────────────────────────────────────────────────────────────────
 $font-heading: 'Titillium Web', system-ui, sans-serif;
 $font-body:    'Open Sans', system-ui, sans-serif;
@@ -231,6 +248,12 @@ $pair-ui-cal-step-4:        contrast.ensure-contrast($size-large, false, $cal-st
 $pair-ui-cal-forgot:        contrast.ensure-contrast($size-large, false, $warning-ink, $white);
 $pair-ui-cal-future:        contrast.ensure-contrast($size-large, false, $cal-future-border, $white);
 $pair-ui-cal-square-border: contrast.ensure-contrast($size-large, false, $cal-square-border, $white);
+// Team by day's chart against the page (3:1, "ui"): each bar shade by its
+// fill, the gridlines, and the axis line.
+$pair-ui-chart-bar:         contrast.ensure-contrast($size-large, false, $chart-bar, $white);
+$pair-ui-chart-bar-weekend: contrast.ensure-contrast($size-large, false, $chart-bar-weekend, $white);
+$pair-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $chart-grid, $white);
+$pair-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $ink, $white);
 
 // The dark twins, one per light pair, the same job on the dark ground.
 $pair-dark-body:          contrast.ensure-contrast($size-body, false, $dark-text, $dark-page);
@@ -266,6 +289,10 @@ $pair-dark-ui-cal-step-4:        contrast.ensure-contrast($size-large, false, $d
 $pair-dark-ui-cal-forgot:        contrast.ensure-contrast($size-large, false, $dark-warning-ink, $dark-page);
 $pair-dark-ui-cal-future:        contrast.ensure-contrast($size-large, false, $dark-cal-future-border, $dark-page);
 $pair-dark-ui-cal-square-border: contrast.ensure-contrast($size-large, false, $dark-cal-square-border, $dark-page);
+$pair-dark-ui-chart-bar:         contrast.ensure-contrast($size-large, false, $dark-chart-bar, $dark-page);
+$pair-dark-ui-chart-bar-weekend: contrast.ensure-contrast($size-large, false, $dark-chart-bar-weekend, $dark-page);
+$pair-dark-ui-chart-grid:        contrast.ensure-contrast($size-large, false, $dark-chart-grid, $dark-page);
+$pair-dark-ui-chart-axis:        contrast.ensure-contrast($size-large, false, $dark-text, $dark-page);
 
 // One colour, several pairs: returns the shared foreground, and stops the
 // build if ensure-contrast had to move it for any one of them — a role has a
@@ -336,6 +363,11 @@ $roles-light: (
   'cal-forgot-tint':   $bg-warning,                                // ...and its ground
   'cal-future-border': list.nth($pair-ui-cal-future, 1),           // a future day's dashed edge
   'cal-square-border': list.nth($pair-ui-cal-square-border, 1),    // the edge of a square too pale alone
+  // Team by day's chart; each one's 3:1 against page-bg is a ui-chart-* pair.
+  'chart-bar':         list.nth($pair-ui-chart-bar, 1),            // a bar
+  'chart-bar-weekend': list.nth($pair-ui-chart-bar-weekend, 1),    // a Saturday or Sunday bar
+  'chart-grid':        list.nth($pair-ui-chart-grid, 1),           // the gridlines
+  'chart-axis':        list.nth($pair-ui-chart-axis, 1),           // the axis line
 );
 
 // The same keys, every one: a key missing here must fail the build (below),
@@ -381,6 +413,10 @@ $roles-dark: (
   'cal-forgot-tint':   list.nth($pair-dark-warning, 2),
   'cal-future-border': list.nth($pair-dark-ui-cal-future, 1),
   'cal-square-border': list.nth($pair-dark-ui-cal-square-border, 1),
+  'chart-bar':         list.nth($pair-dark-ui-chart-bar, 1),
+  'chart-bar-weekend': list.nth($pair-dark-ui-chart-bar-weekend, 1),
+  'chart-grid':        list.nth($pair-dark-ui-chart-grid, 1),
+  'chart-axis':        list.nth($pair-dark-ui-chart-axis, 1),
 );
 
 // Key parity, both directions.
@@ -462,6 +498,10 @@ $contrast-pairs: (
   'ui-cal-forgot':     $pair-ui-cal-forgot,
   'ui-cal-future':     $pair-ui-cal-future,
   'ui-cal-square-border': $pair-ui-cal-square-border,
+  'ui-chart-bar':      $pair-ui-chart-bar,
+  'ui-chart-bar-weekend': $pair-ui-chart-bar-weekend,
+  'ui-chart-grid':     $pair-ui-chart-grid,
+  'ui-chart-axis':     $pair-ui-chart-axis,
   'dark-body':         $pair-dark-body,
   'dark-body-surface': $pair-dark-body-surface,
   'dark-muted':        $pair-dark-muted,
@@ -493,6 +533,10 @@ $contrast-pairs: (
   'dark-ui-cal-forgot': $pair-dark-ui-cal-forgot,
   'dark-ui-cal-future': $pair-dark-ui-cal-future,
   'dark-ui-cal-square-border': $pair-dark-ui-cal-square-border,
+  'dark-ui-chart-bar': $pair-dark-ui-chart-bar,
+  'dark-ui-chart-bar-weekend': $pair-dark-ui-chart-bar-weekend,
+  'dark-ui-chart-grid': $pair-dark-ui-chart-grid,
+  'dark-ui-chart-axis': $pair-dark-ui-chart-axis,
 );
 
 @mixin emit-contrast-pairs {
