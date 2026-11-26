@@ -118,26 +118,9 @@
   margin-bottom: v.$space-sm;
 }
 
-.record-set-aside-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: v.$space-sm;
-  margin-top: v.$space-sm;
-}
-
-.record-set-aside-form .field {
-  margin-bottom: 0;
-}
-
-.record-add {
-  margin: v.$space-md 0;
-  padding: v.$space-md;
-  max-width: 36rem;
-}
-
-.record-add legend {
-  font-weight: 600;
+// "Correct this day": below the day's line, before its entries.
+.record-correct-slot {
+  margin: v.$space-sm 0;
 }
 
 .record-add-other {
@@ -151,4 +134,130 @@
 
 .attendance-record-link {
   margin-right: v.$space-sm;
+}
+
+// ── Correcting a day (correct_day.cpp): the popup's body, and the day page ──
+
+.correct-page {
+  max-width: 40rem;
+}
+
+.correct-back {
+  display: inline-block;
+  margin-bottom: v.$space-md;
+}
+
+.correct-now {
+  margin: 0 0 v.$space-md;
+  color: v.role(text-muted);
+}
+
+.correct-day h3 {
+  margin: 0 0 v.$space-xs;
+  font-size: 1rem;
+}
+
+.correct-entries {
+  margin: 0 0 v.$space-md;
+  padding: 0;
+  list-style: none;
+}
+
+.correct-entry {
+  padding: v.$space-sm 0;
+  border-top: 1px solid v.role(divider);
+}
+
+.correct-entry-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-xs v.$space-md;
+}
+
+.correct-entry-text {
+  flex: 1 1 16rem;
+}
+
+.correct-entry-kind {
+  font-weight: 600;
+}
+
+.correct-entry-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.correct-entry-source {
+  color: v.role(text-muted);
+}
+
+.correct-entry-reason {
+  margin: v.$space-xs 0 0;
+  color: v.role(text-muted);
+}
+
+// One row's "Set aside" form, and every preview: on surface, so they read as
+// part of the row they belong to.
+.correct-void,
+.correct-preview {
+  margin-top: v.$space-sm;
+  padding: v.$space-sm v.$space-md;
+  border-radius: 6px;
+  background: v.role(surface);
+  color: v.role(surface-text);
+}
+
+.correct-void .field {
+  margin-bottom: v.$space-sm;
+}
+
+.correct-void-actions,
+.correct-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+.correct-add-actions {
+  justify-content: flex-end;
+  margin-top: v.$space-sm;
+}
+
+.correct-preview-line {
+  margin: v.$space-xs 0 0;
+}
+
+.correct-preview .correct-preview-line {
+  margin: 0;
+}
+
+// The warning that an addition leaves a sign-in open: it never refuses, so
+// it is said, and the colour reinforces it.
+.correct-warning {
+  margin: v.$space-xs 0 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+}
+
+.correct-add {
+  padding-top: v.$space-sm;
+  border-top: 1px solid v.role(divider);
+}
+
+.correct-add-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 v.$space-md;
+}
+
+.correct-add-fields .field:last-child {
+  flex: 1 1 14rem;
+}
+
+.correct-add-fields input,
+.correct-void input {
+  max-width: 100%;
 }

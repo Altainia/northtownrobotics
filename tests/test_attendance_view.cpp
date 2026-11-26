@@ -262,6 +262,63 @@ TEST_CASE("a record's /days form opens its day list, and parses back from record
 	      "/attendance/me/days");
 }
 
+TEST_CASE("the day page parses with a date and without one, and builds back from day_page_path",
+          "[attendance_routes]")
+{
+	using attendance::screen_kind;
+	const auto day = attendance::parse_route("/attendance/student/7/day/2026-11-19");
+	CHECK(day.kind == screen_kind::correct_day);
+	CHECK(day.student_id == 7);
+	REQUIRE(day.day.has_value());
+	CHECK(*day.day == 2026y / November / 19);
+	CHECK(attendance::day_page_path(7, 2026y / November / 19) == "/attendance/student/7/day/2026-11-19");
+
+	const auto ask = attendance::parse_route("/attendance/student/7/day");
+	CHECK(ask.kind == screen_kind::correct_day);
+	CHECK(ask.student_id == 7);
+	CHECK_FALSE(ask.day.has_value());
+	CHECK(attendance::day_page_path(7, std::nullopt) == "/attendance/student/7/day");
+	// A trailing slash names the same page.
+	CHECK(attendance::parse_route("/attendance/student/7/day/").kind == screen_kind::correct_day);
+	CHECK(attendance::parse_route("/attendance/student/7/day/2026-11-19/").day.has_value());
+
+	for(const auto* bad: {"/attendance/student/7/day/2026-13-01", "/attendance/student/7/day/x",
+	                      "/attendance/student/7/day/2026-11-19/extra", "/attendance/student/7/range/a/b/day",
+	                      "/attendance/student/7/range/2026-09-01/2026-09-30/day/2026-09-02",
+	                      "/attendance/student/7/days/day", "/attendance/student/0/day", "/attendance/day",
+	                      "/attendance/me/day", "/attendance/by-day/day"})
+	{
+		INFO(bad);
+		CHECK(attendance::parse_route(bad).kind == screen_kind::not_found);
+	}
+}
+
+TEST_CASE("only a holder of edit_attendance may open the day page, and never for their own record",
+          "[attendance_routes]")
+{
+	using kind = attendance::decision::kind;
+	const auto with_grant = [](long long id, auth::role role) {
+		auto session = signed_in(id, role);
+		session.capabilities |= auth::to_set(auth::capability::edit_attendance);
+		return session;
+	};
+	for(const auto* path: {"/attendance/student/9/day/2026-11-19", "/attendance/student/9/day"})
+	{
+		INFO(path);
+		const auto r = attendance::parse_route(path);
+		CHECK(attendance::decide(r, with_grant(1, auth::role::coach)).what == kind::render);
+		CHECK(attendance::decide(r, with_grant(1, auth::role::admin)).what == kind::render);
+		// Seeing a record is not correcting one.
+		CHECK(attendance::decide(r, signed_in(1, auth::role::coach)).what == kind::not_found);
+		CHECK(attendance::decide(r, signed_in(1, auth::role::admin)).what == kind::not_found);
+		// The student, their own record; anyone else.
+		CHECK(attendance::decide(r, signed_in(9, auth::role::student)).what == kind::not_found);
+		CHECK(attendance::decide(r, with_grant(9, auth::role::coach)).what == kind::not_found);
+		CHECK(attendance::decide(r, signed_in(1, auth::role::mentor)).what == kind::not_found);
+		CHECK(attendance::decide(r, auth::session_data{}).what == kind::not_found);
+	}
+}
+
 TEST_CASE("a student can open their own record and gets 404 for another's", "[attendance_routes]")
 {
 	const auto student = signed_in(5, auth::role::student);

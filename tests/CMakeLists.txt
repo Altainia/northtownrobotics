@@ -926,6 +926,7 @@ catch_discover_tests(test_attendance_view)
 # edit_attendance at that moment (Review Focus 4).
 add_executable(test_student_record_view test_student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
@@ -933,6 +934,21 @@ add_executable(test_student_record_view test_student_record_view.cpp
 target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_student_record_view)
+
+# test_correct_day — correcting one day: the preview sentence, the record's
+# popup ("Correct this day", "Add a missing day"), and the day page a browser
+# without JavaScript corrects on; refusals said inside the popup, nothing
+# refused written.
+add_executable(test_correct_day test_correct_day.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_correct_day PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_correct_day PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_correct_day)
 
 # test_day_chart — the chart Team by day leads with: which days get a bar,
 # the axis, each bar's label and shade, its description, and its markup.

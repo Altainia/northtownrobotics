@@ -28,6 +28,8 @@ namespace attendance
 
 		// The last segment of a record's path when its day list is open.
 		constexpr std::string_view days_segment = "days";
+		// The segment that names the day page (correct_day).
+		constexpr std::string_view day_segment = "day";
 
 		std::vector<std::string_view> split(std::string_view rest)
 		{
@@ -161,6 +163,23 @@ namespace attendance
 			r.kind       = screen_kind::record;
 			r.student_id = id_from(parts[1]);
 			at           = 2;
+			// "day", then at most a real date, and nothing else: no range
+			// and no "days".
+			if(at < parts.size() && parts[at] == day_segment)
+			{
+				r.kind = screen_kind::correct_day;
+				if(parts.size() == at + 1)
+				{
+					return r;
+				}
+				const auto day = parts.size() == at + 2 ? parse_iso_day(parts[at + 1]) : std::nullopt;
+				if(!day.has_value())
+				{
+					return {};
+				}
+				r.day = day;
+				return r;
+			}
 		}
 		else
 		{
@@ -238,6 +257,16 @@ namespace attendance
 		return record_path(student_id, range) + "/" + std::string{days_segment};
 	}
 
+	std::string day_page_path(long long student_id, std::optional<year_month_day> day)
+	{
+		auto path = record_path(student_id) + "/" + std::string{day_segment};
+		if(day.has_value())
+		{
+			path += "/" + iso_day(*day);
+		}
+		return path;
+	}
+
 	bool may_view_team(const auth::session_data& session)
 	{
 		return session.logged_in && auth::can(session.capabilities, auth::capability::view_attendance);
@@ -255,6 +284,12 @@ namespace attendance
 		       student_id > 0;
 	}
 
+	bool may_correct_record(const auth::session_data& session, long long student_id)
+	{
+		return session.logged_in && session.user_id != student_id && student_id > 0 &&
+		       auth::can(session.capabilities, auth::capability::edit_attendance);
+	}
+
 	decision decide(const route& r, const auth::session_data& session)
 	{
 		using kind = decision::kind;
@@ -265,6 +300,8 @@ namespace attendance
 			return decision{.what = may_view_team(session) ? kind::render : kind::not_found};
 		case screen_kind::record:
 			return decision{.what = may_view_record(session, r.student_id) ? kind::render : kind::not_found};
+		case screen_kind::correct_day:
+			return decision{.what = may_correct_record(session, r.student_id) ? kind::render : kind::not_found};
 		case screen_kind::own_record:
 			if(session.logged_in && session.user_role == auth::role::student)
 			{

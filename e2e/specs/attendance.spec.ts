@@ -110,6 +110,33 @@ async function signIn(page: Page, who: { username: string; password: string }) {
 
 const row = (page: Page, who: string) => page.locator('.user-row', { hasText: who });
 
+const DIALOG = 'dialog#correct-dialog';
+
+// "Add a missing day" on a record, with JavaScript: the popup opens with its
+// date field, the date loads that day below it, and Add saves `time` there.
+// Waits for the popup to close, which a save does and a refusal does not.
+async function addMissingDay(page: Page, day: string, time: string, reason?: string) {
+  await clickSettled(page, '#add-missing-day');
+  await expect(page.locator(`${DIALOG}[open]`)).toBeVisible();
+  await setForm(page, [['#correct-date', day]]);
+  await expect(page.locator('#correct-add-time')).toBeVisible();
+  await submitForm(
+    page,
+    [['#correct-add-time', time], ...(reason ? ([['#correct-add-reason', reason]] as [string, string][]) : [])],
+    '#correct-add',
+  );
+  await expect(page.locator(DIALOG)).not.toHaveAttribute('open', /.*/);
+}
+
+// The day page (/attendance/student/<id>/day/<date>), as a browser without
+// JavaScript corrects on: Add saves `time`, and the page says so.
+async function addOnDayPage(page: Page, time: string, reason?: string) {
+  await page.locator('#correct-add-time').fill(time);
+  if (reason) await page.locator('#correct-add-reason').fill(reason);
+  await page.locator('#correct-add').click();
+  await expect(page.locator('#correct-live')).toHaveText('Added.');
+}
+
 // Creates an account from the admin's /members and claims it in a context of
 // its own, signed in afterwards. Returns that context's page.
 async function createAndClaim(
@@ -272,8 +299,12 @@ test.describe('the attendance screens', () => {
       expect(await student.page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       if (viewport) await student.page.setViewportSize(viewport);
 
-      // No controls for the student, and another record is the ordinary 404.
-      await expect(student.page.locator('.record-add')).toHaveCount(0);
+      // No controls for the student, and another record is the ordinary 404,
+      // as is the day page for their own.
+      await expect(student.page.locator('.record-correct')).toHaveCount(0);
+      await expect(student.page.locator('#add-missing-day')).toHaveCount(0);
+      await gotoSettled(student.page, `/attendance/student/${studentId}/day/${today}`);
+      await expect(student.page.locator('h1')).toHaveText('Page not found');
       await gotoSettled(student.page, '/attendance/');
       await expect(student.page.locator('h1')).toHaveText('Page not found');
 
@@ -281,16 +312,8 @@ test.describe('the attendance screens', () => {
       // terminal refuses entries from before it was registered), with no
       // departure.
       await gotoSettled(coach.page, `/attendance/student/${studentId}${range}`);
-      await submitForm(
-        coach.page,
-        [
-          ['#add-other-date', yesterday],
-          ['#add-other-time', '15:00'],
-          ['#add-other-reason', 'Came in through the side door'],
-        ],
-        '#add-other',
-      );
-      await expect(coach.page.locator('#record-live')).toContainText('Added an entry at 3:00 pm');
+      await addMissingDay(coach.page, yesterday, '15:00', 'Came in through the side door');
+      await expect(coach.page.locator('#record-live')).toHaveText('Added.');
       await expect(coach.page.locator(`#day-${yesterday} .record-entries`)).toContainText(
         `Signed in 3:00 pm, added by ${COACH_NAME}`,
       );
@@ -335,11 +358,20 @@ test.describe('the attendance screens', () => {
       markUnscripted(plain);
       contexts.push(plain);
       const plainPage = await plain.newPage();
+      // Without JavaScript, "Correct this day" is a link to the day's own
+      // page, which has the same sections as plain forms.
       await gotoSettled(plainPage, `/attendance/student/${studentId}${range}/days`);
-      await plainPage.locator(`#add-${yesterday}-time`).fill('18:30');
-      await plainPage.locator(`#add-${yesterday}-reason`).fill('Left with a parent');
-      await plainPage.locator(`#add-${yesterday}`).click();
-      await expect(plainPage.locator('#record-live')).toContainText('Added an entry at 6:30 pm');
+      await plainPage.locator(`#correct-${yesterday}`).click();
+      await expect(plainPage).toHaveURL(new RegExp(`/attendance/student/${studentId}/day/${yesterday}(\\?[^#]*)?$`));
+      await expect(plainPage.locator('.correct-page h2')).toHaveText(/^Correct /);
+      await addOnDayPage(plainPage, '18:30', 'Left with a parent');
+      // The page shows the day as it now is, and links back to it.
+      await expect(plainPage.locator('#correct-now')).toHaveText(`${STUDENT_NAME} · now 3:00 pm to 6:30 pm, 3 h 30 min`);
+      await expect(plainPage.locator('#correct-back')).toHaveAttribute(
+        'href',
+        new RegExp(`/attendance/student/${studentId}/days(\\?[^#]*)?#day-${yesterday}$`),
+      );
+      await gotoSettled(plainPage, `/attendance/student/${studentId}${range}/days`);
       await expect(plainPage.locator(`#day-${yesterday} .record-visit`)).toHaveText('3:00 pm to 6:30 pm');
       await expect(plainPage.locator(`#day-hours-${yesterday}`)).toHaveText('3 h 30 min');
       await expect(plainPage.locator(`#day-${yesterday} h4`)).toHaveText('Sign-ins and sign-outs');
@@ -395,14 +427,7 @@ test.describe('the attendance screens', () => {
       const earlier = daysBefore(today, 2);
       if (seasonOf(earlier) === seasonOf(today)) {
         await gotoSettled(coach.page, `/attendance/student/${studentId}/range/${earlier}/${today}`);
-        await submitForm(
-          coach.page,
-          [
-            ['#add-other-date', earlier],
-            ['#add-other-time', '16:00'],
-          ],
-          '#add-other',
-        );
+        await addMissingDay(coach.page, earlier, '16:00');
         await expect(coach.page.locator(`#day-${earlier}`)).toContainText('never signed out');
 
         const panel = await openBell(student.page);
@@ -453,10 +478,29 @@ test.describe('the attendance screens', () => {
       await expect(plainPage).toHaveURL(new RegExp(`/attendance/student/${studentId}${range}/days(\\?[^#]*)?#day-${yesterday}$`));
       await expect(plainPage.locator('#record-day-list > details')).toHaveAttribute('open', /.*/);
       await expect(plainPage.locator(`#day-${yesterday}`)).toBeInViewport();
-      const departure = plainPage.locator(`#day-${yesterday} li[id^="entry-"]`, { hasText: '6:30 pm' });
-      await departure.locator('.record-set-aside-form input').fill('Typed on the wrong day');
-      await departure.locator('.record-set-aside-form button').click();
-      await expect(plainPage.locator('#record-live')).toContainText('Set aside the 6:30 pm entry');
+      // "Add a missing day", without JavaScript: a link to the day page with
+      // no day, whose Continue loads the chosen one; a day that has entries
+      // already is that day's page.
+      await gotoSettled(plainPage, `/attendance/student/${studentId}${range}`);
+      await plainPage.locator('#add-missing-day').click();
+      await expect(plainPage).toHaveURL(new RegExp(`/attendance/student/${studentId}/day(\\?[^#]*)?$`));
+      await plainPage.locator('#correct-date').fill(yesterday);
+      await plainPage.locator('#correct-continue').click();
+      await expect(plainPage).toHaveURL(new RegExp(`/attendance/student/${studentId}/day/${yesterday}(\\?[^#]*)?$`));
+      await expect(plainPage.locator('li.correct-entry')).toHaveCount(2);
+      // Set aside, on the day page: every row's form is open, with what the
+      // day becomes.
+      const departure = plainPage
+        .locator('li.correct-entry')
+        .filter({ has: plainPage.locator('.correct-entry-time', { hasText: '6:30 pm' }) });
+      await expect(departure.locator('[id^="correct-void-after-"]')).toHaveText(
+        'After this: signed in 3:00 pm, never signed out: unknown hours.',
+      );
+      await departure.locator('.correct-void input').fill('Typed on the wrong day');
+      await departure.locator('.correct-void button').click();
+      await expect(plainPage.locator('#correct-live')).toHaveText('Set aside.');
+      await expect(plainPage.locator('#correct-now')).toContainText('never signed out');
+      await gotoSettled(plainPage, `/attendance/student/${studentId}${range}/days`);
       await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('never signed out');
       await expect(plainPage.locator('#correction-log')).toContainText('Typed on the wrong day');
 
@@ -514,6 +558,159 @@ test.describe('the attendance screens', () => {
     }
   });
 
+  test('a day is corrected in one popup, three times in a row with no reload, and focus comes back to the day', async ({
+    browser,
+    page: admin,
+  }) => {
+    test.setTimeout(180_000);
+    const claim = readFileSync(attendanceViewsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    try {
+      await claimAccount(admin, claim, attendanceViewsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    } catch (error) {
+      console.log(`e2e: attendance views admin not claimed here (${String(error).split('\n')[0]}); signing in`);
+    }
+    await signIn(admin, attendanceViewsAdminCredentials);
+
+    // Yesterday, on the record's own school year (which a 1 August would
+    // leave out).
+    const today = chicagoDay(new Date());
+    const day = daysBefore(today, 1);
+    test.skip(seasonOf(day) !== seasonOf(today), 'yesterday was last school year');
+    const popupCoach = 'e2e-att-popup-coach';
+    const popupStudent = 'e2e-att-popup-student';
+    const contexts: { close: () => Promise<void> }[] = [];
+    try {
+      const coach = await createAndClaim(browser, admin, popupCoach, 'E2E Popup Coach', 'Coach', 'northtown-fixture-ten');
+      contexts.push(coach.context);
+      await gotoSettled(admin, '/members');
+      await clickSettled(
+        admin,
+        admin.getByRole('button', { name: `Allow attendance editing for ${popupCoach}`, exact: true }),
+      );
+      await expect(admin.locator('#user-admin-summary')).toContainText(`'${popupCoach}' can now edit attendance.`);
+      await submitForm(
+        admin,
+        [
+          ['#new-user-username', popupStudent],
+          ['#new-user-display-name', 'E2E Popup Student'],
+          ['#new-user-role', { option: 'Student' }],
+        ],
+        '.create-user-submit',
+      );
+      await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${popupStudent}'`);
+
+      // Any script error (a tag Wt cannot create in an update throws, and
+      // the rest of that update is silently lost) fails the test.
+      const page = coach.page;
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(String(error)));
+
+      // To the record from /members with JavaScript: an update, not a page
+      // load, so the popup is built inside one.
+      await gotoSettled(page, '/members');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, row(page, popupStudent).locator('a.attendance-record-link'));
+      await expect(page.getByRole('heading', { level: 2, name: 'E2E Popup Student' })).toBeVisible();
+      const dialog = page.locator(DIALOG);
+      const correct = page.locator(`#correct-${day}`);
+
+      // 1. Add a missing day: the date first, then the day; the preview
+      // warns that a lone sign-in never signs out, and Add saves it anyway.
+      await clickSettled(page, '#add-missing-day');
+      await expect(dialog).toHaveAttribute('open', /.*/);
+      await expect(page.locator('#correct-dialog-title')).toHaveText('Add a missing day');
+      await setForm(page, [['#correct-date', day]]);
+      await expect(page.locator('#correct-dialog-title')).toHaveText(/^Correct \w+day, /);
+      await expect(page.locator('#correct-now')).toHaveText('E2E Popup Student · nothing recorded on this day');
+      await setForm(page, [['#correct-add-time', '15:00']]);
+      await expect(page.locator('#correct-add-after')).toHaveText(
+        'After saving: signed in 3:00 pm, never signed out: unknown hours.',
+      );
+      await expect(page.locator('#correct-add-warning')).toHaveText(
+        'This leaves the day with a sign-in that never signs out.',
+      );
+      await clickSettled(page, '#correct-add');
+      await expect(dialog).not.toHaveAttribute('open', /.*/);
+      await expect(page.locator('#record-live')).toHaveText('Added.');
+      await expect(page.locator(`#day-hours-${day}`)).toHaveText('Unknown');
+      await expect(page.locator('#record-unknown')).toHaveText('1');
+      await expect(page.locator(`#record-calendar a.cal-square.cal-forgot[href$="#day-${day}"]`)).toBeVisible();
+      await expect(correct).toBeFocused();
+
+      // 2. Again, with no reload: the missing sign-out, previewed before
+      // it is saved.
+      await clickSettled(page, correct);
+      await expect(dialog).toHaveAttribute('open', /.*/);
+      await expect(page.locator('#correct-now')).toHaveText(
+        'E2E Popup Student · now signed in 3:00 pm, never signed out: unknown hours',
+      );
+      await setForm(page, [['#correct-add-time', '18:00']]);
+      await expect(page.locator('#correct-add-after')).toHaveText('After saving: 3:00 pm to 6:00 pm, 3 h.');
+      await expect(page.locator('#correct-add-warning')).toBeHidden();
+      await clickSettled(page, '#correct-add');
+      await expect(dialog).not.toHaveAttribute('open', /.*/);
+      await expect(page.locator(`#day-hours-${day}`)).toHaveText('3 h');
+      await expect(page.locator('#record-hours')).toHaveText('3 h');
+      await expect(page.locator('#record-unknown')).toHaveText('0');
+      await expect(page.locator(`#record-calendar a.cal-square.cal-forgot[href$="#day-${day}"]`)).toHaveCount(0);
+      await expect(correct).toBeFocused();
+
+      // 3. And again: set the sign-out aside. One row open at a time, a
+      // reason required (refused inside the popup, which stays open), and
+      // what the day becomes said first.
+      await clickSettled(page, correct);
+      await expect(dialog).toHaveAttribute('open', /.*/);
+      // By each row's own time: a row's preview names the other's.
+      const rowAt = (time: string) =>
+        dialog.locator('li.correct-entry').filter({ has: page.locator('.correct-entry-time', { hasText: time }) });
+      const arrival = rowAt('3:00 pm');
+      const departure = rowAt('6:00 pm');
+      await clickSettled(page, arrival.getByRole('button', { name: 'Set aside…' }));
+      await expect(arrival.locator('.correct-void')).toBeVisible();
+      await clickSettled(page, departure.getByRole('button', { name: 'Set aside…' }));
+      await expect(arrival.locator('.correct-void')).toBeHidden();
+      await expect(departure.locator('.correct-void')).toBeVisible();
+      await expect(departure.locator('[id^="correct-void-after-"]')).toHaveText(
+        'After this: signed in 3:00 pm, never signed out: unknown hours.',
+      );
+      await clickSettled(page, departure.getByRole('button', { name: 'Set aside', exact: true }));
+      await expect(page.locator('#correct-dialog-summary')).toHaveText('Give a reason for setting this aside.');
+      await expect(dialog).toHaveAttribute('open', /.*/);
+      await submitForm(
+        page,
+        [[`#${await departure.locator('.correct-void input').getAttribute('id')}`, 'Typed on the wrong day']],
+        `#${await departure.getByRole('button', { name: 'Set aside', exact: true }).getAttribute('id')}`,
+      );
+      await expect(dialog).not.toHaveAttribute('open', /.*/);
+      await expect(page.locator('#record-live')).toHaveText('Set aside.');
+      await expect(page.locator(`#day-hours-${day}`)).toHaveText('Unknown');
+      await expect(page.locator('#record-unknown')).toHaveText('1');
+      await expect(page.locator(`#record-calendar a.cal-square.cal-forgot[href$="#day-${day}"]`)).toBeVisible();
+      await expect(page.locator('#correction-log')).toContainText('Typed on the wrong day');
+      await expect(correct).toBeFocused();
+
+      // Typed work is not thrown away by Escape without asking.
+      await clickSettled(page, correct);
+      await setForm(page, [['#correct-add-time', '19:00']]);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#correct-dialog-confirm')).toBeVisible();
+      await clickSettled(page, '#correct-dialog-discard');
+      await expect(dialog).not.toHaveAttribute('open', /.*/);
+      await expect(correct).toBeFocused();
+
+      expect(errors).toEqual([]);
+    } finally {
+      for (const context of contexts) await context.close();
+      for (const who of [popupStudent, popupCoach]) {
+        await gotoSettled(admin, '/members');
+        if ((await row(admin, who).count()) > 0) {
+          await clickSettled(admin, row(admin, who).getByRole('button', { name: `Delete ${who}`, exact: true }));
+          await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
+        }
+      }
+    }
+  });
+
   test('sorting the coach table keeps the reader\'s place, and the URL says which order it is in', async ({
     browser,
     page: admin,
@@ -565,20 +762,14 @@ test.describe('the attendance screens', () => {
         const linkId = (await row(page, student.username).locator('a.attendance-record-link').getAttribute('id')) ?? '';
         ids[student.username] = linkId.replace('attendance-record-', '');
         expect(ids[student.username]).toMatch(/^\d+$/);
-        await gotoSettled(coach.page, `/attendance/student/${ids[student.username]}/range/${day}/${day}`);
+        await gotoSettled(coach.page, `/attendance/student/${ids[student.username]}/day/${day}`);
         for (const time of ['15:00', student.until]) {
-          await submitForm(
-            coach.page,
-            [
-              ['#add-other-date', day],
-              ['#add-other-time', time],
-            ],
-            '#add-other',
-          );
-          // Each press's own message, so the second is not read off the first.
+          await submitForm(coach.page, [['#correct-add-time', time]], '#correct-add');
+          // The day as it now is names each press's time, so the second is
+          // not read off the first.
           const [h, m] = time.split(':').map(Number);
-          await expect(coach.page.locator('#record-live')).toContainText(
-            `Added an entry at ${h > 12 ? h - 12 : h}:${String(m).padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}`,
+          await expect(coach.page.locator('#correct-now')).toContainText(
+            `${h > 12 ? h - 12 : h}:${String(m).padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}`,
           );
         }
       }

@@ -16,6 +16,7 @@
 
 #include "admin/revocation.hpp"
 #include "attendance/attendance_db.hpp"
+#include "attendance/correct_day.hpp"
 #include "attendance/year_calendar.hpp"
 #include "build_version.hpp"
 #include "auth/capability.hpp"
@@ -23,7 +24,8 @@
 #include "auth/user_db.hpp"
 #include "text.hpp"
 #include "widgets/disclosure.hpp"
-#include "widgets/form_field.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace attendance
@@ -110,8 +112,6 @@ namespace attendance
 		using ui::add_row;
 		using ui::add_table;
 
-		constexpr int max_reason_field = 200;
-
 		Wt::WContainerWidget* add_tag(Wt::WContainerWidget* parent, const char* tag, const std::string& style = {})
 		{
 			auto* const box = parent->addNew<Wt::WContainerWidget>();
@@ -122,35 +122,6 @@ namespace attendance
 			}
 			return box;
 		}
-
-		std::string text_of(const form_field& field)
-		{
-			return text::trim_copy(field.control->valueText().toUTF8());
-		}
-
-		std::unique_ptr<Wt::WLineEdit> line(const std::string& type, const std::string& value, int max_length = 0)
-		{
-			auto edit = std::make_unique<Wt::WLineEdit>();
-			if(!type.empty())
-			{
-				edit->setAttributeValue("type", type);
-			}
-			edit->setText(Wt::WString::fromUTF8(value));
-			if(max_length > 0)
-			{
-				edit->setMaxLength(max_length);
-			}
-			edit->setAttributeValue("autocomplete", "off");
-			return edit;
-		}
-
-		// The fields of one "Add an entry" form.
-		struct add_form
-		{
-			form_field date;
-			form_field time;
-			form_field reason;
-		};
 
 		class record_screen: public attendance_frame
 		{
@@ -170,6 +141,15 @@ namespace attendance
 			  m_now{std::move(now)}
 			{
 				m_host = body()->addNew<Wt::WContainerWidget>();
+				// One popup for every day, built once with the screen and
+				// never again: a <dialog> is not on Wt's list of tags it can
+				// create in an Ajax update (DomElement.C), so it must not be
+				// rebuilt with the list. Only its content is refilled, and
+				// that is plain divs. See widgets/disclosure.hpp.
+				if(shows_controls())
+				{
+					m_dialog = body()->addNew<ui::modal_dialog>("correct-dialog", "Correct a day");
+				}
 				build();
 			}
 
@@ -181,15 +161,13 @@ namespace attendance
 
 			// What decides whether the controls are drawn. Never what decides
 			// whether a press is honoured: see may_correct_now.
-			bool shows_controls() const
-			{
-				return m_session.logged_in && m_session.user_id != m_student &&
-				       auth::can(m_session.capabilities, auth::capability::edit_attendance);
-			}
+			bool shows_controls() const { return may_correct_record(m_session, m_student); }
 
 			void build()
 			{
 				m_host->clear();
+				m_correct_buttons.clear();
+				m_add_missing = nullptr;
 				const auto zone = team_zone();
 				add_heading(m_host, "h2", own_record() ? "Your attendance" : m_name);
 				if(may_view_team(m_session))
@@ -270,7 +248,7 @@ namespace attendance
 					}
 				}
 
-				if(shows_controls())
+				if(shows_controls() && m_dialog != nullptr)
 				{
 					build_add_other();
 					build_log();
@@ -353,8 +331,12 @@ namespace attendance
 				// Focusable by script, so a calendar square that opens the list
 				// can move focus to the day it names.
 				section->setAttributeValue("tabindex", "-1");
-				add_heading(section, "h3", long_day(day.day, m_formats));
+				add_heading(section, "h3", long_day(day.day, m_formats))->setId(day_anchor(day.day) + "-heading");
 				build_day_summary(section, day);
+				if(shows_controls() && m_dialog != nullptr)
+				{
+					build_correct_control(section, day.day);
+				}
 
 				// Every entry on the day, as recorded, saying what it was. Which
 				// ones count is the derivation's call (label_entries uses the
@@ -362,11 +344,6 @@ namespace attendance
 				// within a minute is ignored.
 				add_heading(section, "h4", "Sign-ins and sign-outs");
 				auto* const list = add_tag(section, "ul", "record-entries");
-				std::map<long long, entry_view> by_id;
-				for(const auto& e: all)
-				{
-					by_id.emplace(e.id, e);
-				}
 				for(const auto& e: label_entries(day.day, all, m_zone, added_by, reasons))
 				{
 					auto* const li = add_tag(list, "li", "record-entry");
@@ -396,16 +373,36 @@ namespace attendance
 						ui::add_text(li, "Signed out " + time + source);
 						break;
 					}
-					if(shows_controls())
-					{
-						build_set_aside(li, by_id.at(e.id));
-					}
 				}
+			}
 
-				if(shows_controls())
-				{
-					build_add(section, day.day);
-				}
+			// "Correct this day": with JavaScript, a button opening the
+			// popup on that day; without, a link to the day's own page. Its
+			// name is the same on every day, so it is described by the
+			// day's heading.
+			void build_correct_control(Wt::WContainerWidget* section, year_month_day day)
+			{
+				const auto id = "correct-" + iso_day(day);
+				// The scripted half may run later, on the Ajax upgrade, so it
+				// records its button itself rather than through a local.
+				section->addNew<ui::scripted_slot>(
+				  [this, day, id](Wt::WContainerWidget* slot) {
+					  auto* const press = slot->addNew<Wt::WPushButton>();
+					  ui::set_plain_text(press, "Correct this day");
+					  press->setId(id);
+					  press->setStyleClass("button button-secondary record-correct");
+					  press->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
+					  press->clicked().connect([this, day] { open_correction(day); });
+					  m_correct_buttons[day] = press;
+				  },
+				  [this, day, id](Wt::WContainerWidget* slot) {
+					  auto* const link =
+					    slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, day_page_path(m_student, day)});
+					  ui::set_plain_text(link, "Correct this day");
+					  link->setId(id);
+					  link->setStyleClass("button button-secondary record-correct");
+					  link->setAttributeValue("aria-describedby", day_anchor(day) + "-heading");
+				  })->setStyleClass("record-correct-slot");
 			}
 
 			// The day's visits on one line, and its hours: "5:57 pm to 7:59 pm"
@@ -450,65 +447,76 @@ namespace attendance
 				hours->setId("day-hours-" + iso);
 			}
 
-			void build_set_aside(Wt::WContainerWidget* li, const entry_view& e)
-			{
-				const auto  id   = std::to_string(e.id);
-				const auto  time = clock_time(e.at, m_zone, m_formats);
-				auto* const form = add_tag(li, "div", "record-set-aside-form");
-				const auto  reason =
-				  add_form_field(form, "void-reason-" + id, "Reason for setting aside the " + time + " entry",
-				                 line("", "", max_reason_field), false);
-				auto* const button = form->addNew<Wt::WPushButton>("Set aside");
-				button->setId("void-" + id);
-				button->setStyleClass("button button-secondary");
-				// The page is one form without JavaScript: no other field's
-				// browser validation may stop this press.
-				button->setAttributeValue("formnovalidate", "formnovalidate");
-				button->clicked().connect([this, entry = e, reason] { set_aside_now(entry, reason); });
-			}
-
-			add_form add_fields(Wt::WContainerWidget* parent, const std::string& prefix,
-			                    std::optional<year_month_day> day)
-			{
-				add_form f;
-				f.date = add_form_field(parent, prefix + "-date", "Date",
-				                        line("date", day.has_value() ? iso_day(*day) : std::string{}), false);
-				f.time = add_form_field(parent, prefix + "-time", "Time",
-				                        line("time", ""), false);
-				f.reason = add_form_field(parent, prefix + "-reason", "Reason (optional)", line("", "", max_reason_field),
-				                          false);
-				return f;
-			}
-
-			void build_add(Wt::WContainerWidget* section, year_month_day day)
-			{
-				const auto  prefix = "add-" + iso_day(day);
-				auto* const set    = add_tag(section, "fieldset", "record-add");
-				ui::add_tagged(set, "legend", "Add an entry on " + long_day(day, m_formats));
-				const auto fields = add_fields(set, prefix, day);
-				auto* const button = set->addNew<Wt::WPushButton>("Add an entry");
-				button->setId(prefix);
-				button->setStyleClass("button button-secondary");
-				// The page is one form without JavaScript: no other field's
-				// browser validation may stop this press.
-				button->setAttributeValue("formnovalidate", "formnovalidate");
-				button->clicked().connect([this, fields, day] { add_now(fields, day); });
-			}
-
 			void build_add_other()
 			{
 				auto* const section = add_tag(m_host, "section", "record-add-other");
+				section->setId("record-add-other");
 				add_heading(section, "h3", "Add a missing day");
 				add_paragraph(section,
 				              "For a day not listed above, such as one a student came in and never signed in at all.");
-				const auto fields = add_fields(section, "add-other", std::nullopt);
-				auto* const button = section->addNew<Wt::WPushButton>("Add an entry");
-				button->setId("add-other");
-				button->setStyleClass("button button-secondary");
-				// The page is one form without JavaScript: no other field's
-				// browser validation may stop this press.
-				button->setAttributeValue("formnovalidate", "formnovalidate");
-				button->clicked().connect([this, fields] { add_now(fields, std::nullopt); });
+				section->addNew<ui::scripted_slot>(
+				  [this](Wt::WContainerWidget* slot) {
+					  auto* const press = slot->addNew<Wt::WPushButton>();
+					  ui::set_plain_text(press, "Choose the day");
+					  press->setId("add-missing-day");
+					  press->setStyleClass("button button-secondary");
+					  press->clicked().connect([this] { open_correction(std::nullopt); });
+					  m_add_missing = press;
+				  },
+				  [this](Wt::WContainerWidget* slot) {
+					  auto* const link = slot->addNew<Wt::WAnchor>(
+					    Wt::WLink{Wt::LinkType::InternalPath, day_page_path(m_student, std::nullopt)});
+					  ui::set_plain_text(link, "Choose the day");
+					  link->setId("add-missing-day");
+					  link->setStyleClass("button button-secondary");
+				  });
+			}
+
+			// The popup, refilled for this use: "Correct <long date>", or
+			// "Add a missing day" with its date field first.
+			void open_correction(std::optional<year_month_day> day)
+			{
+				m_dialog->set_title(day.has_value() ? "Correct " + long_day(*day, m_formats)
+				                                    : std::string{"Add a missing day"});
+				auto* const content = m_dialog->content();
+				content->clear();
+				// One new div, so everything below it is written as HTML.
+				auto* const holder = content->addNew<Wt::WContainerWidget>();
+				m_dialog_status.attach(holder, "correct-dialog-summary", false);
+				holder->addNew<correct_day>(
+				  correct_day_context{.store         = m_store,
+				                      .users         = m_users,
+				                      .session       = m_session,
+				                      .on_signed_out = m_on_signed_out,
+				                      .formats       = m_formats,
+				                      .zone          = m_zone,
+				                      .now           = m_now,
+				                      .student       = m_student,
+				                      .name          = m_name},
+				  day, !day.has_value(), correct_day_mode::popup, m_dialog_status,
+				  [this](year_month_day changed, const std::string& announcement) { saved(changed, announcement); },
+				  [this](year_month_day chosen) { m_dialog->set_title("Correct " + long_day(chosen, m_formats)); });
+				m_dialog->open();
+			}
+
+			// A save in the popup went through: the day, the totals and the
+			// calendar are drawn again with the list open, the popup closes,
+			// and focus goes to that day's new "Correct this day" (the one
+			// that opened it was rebuilt with the list).
+			void saved(year_month_day day, const std::string& announcement)
+			{
+				m_days_open = true;
+				build();
+				if(const auto found = m_correct_buttons.find(day); found != m_correct_buttons.end())
+				{
+					m_dialog->return_focus_to(*found->second);
+				}
+				else if(m_add_missing != nullptr)
+				{
+					m_dialog->return_focus_to(*m_add_missing);
+				}
+				m_dialog->close();
+				announce(announcement);
 			}
 
 			void build_log()
@@ -538,139 +546,6 @@ namespace attendance
 				}
 			}
 
-			// Re-reads the actor and answers whether they may correct
-			// attendance now; when not, redraws (the controls go) and says why.
-			// attendance_db asks again inside the write: this is what gives
-			// the person a sentence, that is what holds.
-			bool may_correct_now(const std::string& what_did_not_happen)
-			{
-				const auto actor = admin::refresh_actor(m_users, m_session, m_on_signed_out);
-				if(actor == admin::actor_state::present &&
-				   auth::can(m_session.capabilities, auth::capability::edit_attendance) && m_session.user_id != m_student)
-				{
-					return true;
-				}
-				build();
-				report(actor == admin::actor_state::signed_out
-				         ? admin::signed_out_message(what_did_not_happen)
-				         : admin::access_changed_message(what_did_not_happen, "correct attendance"));
-				return false;
-			}
-
-			void add_now(const add_form& fields, std::optional<year_month_day> day)
-			{
-				const auto date_text   = text_of(fields.date);
-				const auto time_text   = text_of(fields.time);
-				const auto reason_text = text_of(fields.reason);
-				if(!may_correct_now("added"))
-				{
-					return;
-				}
-				clear_field_error(fields.date);
-				clear_field_error(fields.time);
-				clear_field_error(fields.reason);
-				const auto refuse = [this](const form_field& field, const std::string& error,
-				                           const std::string& sentence) {
-					set_field_error(field, error);
-					report("Nothing was added: " + sentence);
-					field.control->setFocus();
-				};
-
-				const auto date = parse_iso_day(date_text);
-				if(!date.has_value())
-				{
-					refuse(fields.date, "Choose a date.",
-					       "the date is not one.");
-					return;
-				}
-				const auto time = parse_clock(time_text);
-				if(!time.has_value())
-				{
-					refuse(fields.time, "Choose a time, such as " + display::clock(std::chrono::hours{18} + std::chrono::minutes{30}, m_formats) + ".",
-					       "the time is not one.");
-					return;
-				}
-				const auto at = resolve_local(*date, *time, m_zone);
-				if(!at.has_value())
-				{
-					refuse(fields.time,
-					       display::clock(*time, m_formats) + " does not exist on " + long_day(*date, m_formats) +
-					         ": the clocks went forward past it.",
-					       "that time does not exist on that day.");
-					return;
-				}
-				if(day.has_value())
-				{
-					const auto [start, end] = day_bounds(*day, m_zone);
-					if(*at < start || *at >= end)
-					{
-						refuse(fields.date, "This form adds to " + long_day(*day, m_formats) + " only.",
-						       display::clock(*time, m_formats) + " on " + long_day(*date, m_formats) + " is not on " +
-						         long_day(*day, m_formats) +
-						         ". To add an entry on another day, use Add an entry on another day, below.");
-						return;
-					}
-				}
-				if(*at > now_from(m_now))
-				{
-					refuse(fields.time, "Give a time that has already happened.", "that time has not happened yet.");
-					return;
-				}
-				if(reason_text.size() > max_reason_length)
-				{
-					refuse(fields.reason, "Keep the reason under " + std::to_string(max_reason_length) + " characters.",
-					       "the reason is too long.");
-					return;
-				}
-
-				const auto id = m_store.add_correction(m_session.user_id, m_student, *at, reason_text);
-				// The day just changed: show it.
-				m_days_open = true;
-				build();
-				if(id == 0)
-				{
-					report(m_users.is_attendance_editor(m_session.user_id)
-					         ? std::string{"Nothing was added. Please try again."}
-					         : admin::access_changed_message("added", "correct attendance"));
-					return;
-				}
-				announce("Added an entry at " + clock_time(*at, m_zone, m_formats) + " on " +
-				         long_day(local_day(*at, m_zone), m_formats) + ".");
-			}
-
-			void set_aside_now(const entry_view& entry, const form_field& reason)
-			{
-				const auto why = text_of(reason);
-				if(!may_correct_now("set aside"))
-				{
-					return;
-				}
-				clear_field_error(reason);
-				if(why.empty() || why.size() > max_reason_length)
-				{
-					set_field_error(reason, why.empty() ? "Say why this entry is being set aside."
-					                                    : "Keep the reason under " +
-					                                        std::to_string(max_reason_length) + " characters.");
-					report("Nothing was set aside: " +
-					       std::string{why.empty() ? "a reason is needed." : "the reason is too long."});
-					reason.control->setFocus();
-					return;
-				}
-
-				const bool done = m_store.void_entry(m_session.user_id, entry.id, why);
-				m_days_open = true;
-				build();
-				if(!done)
-				{
-					report(m_users.is_attendance_editor(m_session.user_id)
-					         ? std::string{"Nothing was set aside: that entry was already set aside."}
-					         : admin::access_changed_message("set aside", "correct attendance"));
-					return;
-				}
-				announce("Set aside the " + clock_time(entry.at, m_zone, m_formats) + " entry on " +
-				         long_day(local_day(entry.at, m_zone), m_formats) + ".");
-			}
-
 			attendance_db&            m_store;
 			auth::user_db&            m_users;
 			// The live session, by reference: refresh_actor writes through it
@@ -689,6 +564,14 @@ namespace attendance
 			now_fn                    m_now;
 			const time_zone*          m_zone{nullptr};
 			Wt::WContainerWidget*     m_host{nullptr};
+			// The one popup (only for a holder of edit_attendance), and the
+			// status its refusals are said on.
+			ui::modal_dialog*         m_dialog{nullptr};
+			status_region             m_dialog_status;
+			// Each day's "Correct this day" as last drawn, for focus to go
+			// back to after a save; and "Add a missing day"'s.
+			std::map<year_month_day, Wt::WWidget*> m_correct_buttons;
+			Wt::WWidget*              m_add_missing{nullptr};
 		};
 	} // namespace
 

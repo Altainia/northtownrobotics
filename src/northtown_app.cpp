@@ -14,6 +14,7 @@
 #include "admin/revocation.hpp"
 #include "attendance/attendance_routes.hpp"
 #include "attendance/attendance_view.hpp"
+#include "attendance/correct_day.hpp"
 #include "attendance/student_record_view.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
@@ -766,9 +767,9 @@ bool northtown_app::try_attendance_path(const std::string& path)
 	if(verdict.what == attendance::decision::kind::render)
 	{
 		auto ctx    = make_render_context();
-		auto screen = route.kind == attendance::screen_kind::record
-		                ? attendance::make_student_record_view(ctx, route)
-		                : attendance::make_attendance_view(ctx, route);
+		auto screen = route.kind == attendance::screen_kind::record        ? attendance::make_student_record_view(ctx, route)
+		              : route.kind == attendance::screen_kind::correct_day ? attendance::make_correct_day_page(ctx, route)
+		                                                                   : attendance::make_attendance_view(ctx, route);
 		if(screen)
 		{
 			setTitle("Attendance | Northtown Robotics");

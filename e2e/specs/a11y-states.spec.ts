@@ -293,23 +293,33 @@ async function plantAttendanceRecord(page: Page, username: string): Promise<Plan
   const forgotten = daysBefore(today, 2);
   const setAside = daysBefore(today, 3);
   const range = `/range/${setAside}/${today}`;
-  await gotoSettled(page, `/attendance/student/${id}${range}`);
+  // Through each day's page (correct_day.cpp), which needs no popup.
   for (const day of [forgotten, setAside]) {
-    await submitForm(
-      page,
-      [
-        ['#add-other-date', day],
-        ['#add-other-time', '15:00'],
-      ],
-      '#add-other',
-    );
-    await expect(page.locator(`#day-${day}`)).toBeVisible();
+    await addOnDayPage(page, id, day, '15:00');
   }
-  await setForm(page, [[`#day-${setAside} .record-set-aside-form input`, 'Pressed for a friend']]);
-  await clickSettled(page, `#day-${setAside} .record-set-aside-form button`);
-  await expect(page.locator('#record-live')).toContainText('Set aside the 3:00 pm entry');
+  await setForm(page, [['.correct-void input', 'Pressed for a friend']]);
+  await clickSettled(page, '.correct-void button');
+  await expect(page.locator('#correct-live')).toHaveText('Set aside.');
   return { id, forgotten, setAside, range, claim };
 }
+
+// Adds an entry at `time` on one day of a student's record, through the day
+// page.
+async function addOnDayPage(page: Page, id: string, day: string, time: string) {
+  await gotoSettled(page, `/attendance/student/${id}/day/${day}`);
+  await submitForm(page, [['#correct-add-time', time]], '#correct-add');
+  await expect(page.locator('#correct-live')).toHaveText('Added.');
+}
+
+// Opens the record's correction popup on one day ("Correct this day").
+async function openCorrection(page: Page, planted: PlantedRecord, day: string) {
+  await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+  await clickSettled(page, `#correct-${day}`);
+  await expect(page.locator('dialog#correct-dialog[open]')).toBeVisible();
+}
+
+const CORRECT_DIALOG = 'dialog#correct-dialog[open][aria-labelledby="correct-dialog-title"]';
 
 // Types a number into a student's field on /members and presses its Save.
 async function saveNumber(page: Page, username: string, number: string) {
@@ -543,7 +553,7 @@ const states: PageState[] = [
       );
       await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
       await expect(page.locator(`#day-${planted.forgotten}`)).toContainText('never signed out');
-      await expect(page.locator('.record-add')).toHaveCount(0);
+      await expect(page.locator('.record-correct')).toHaveCount(0);
     },
     present: [
       '#record-day-list > details[open] > summary',
@@ -583,15 +593,13 @@ const states: PageState[] = [
       test.skip(chicagoDay(new Date(Date.now() - 60_000)) !== today, 'a minute ago was yesterday');
       const planted = await asAdmin(page, async (admin) => {
         const record = await plantAttendanceRecord(admin, attendanceStudent('here-now', scheme));
-        await submitForm(
+        await addOnDayPage(
           admin,
-          [
-            ['#add-other-date', today],
-            ['#add-other-time', `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`],
-          ],
-          '#add-other',
+          record.id,
+          today,
+          `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
         );
-        await expect(admin.locator(`#day-${today}`)).toContainText('still signed in');
+        await expect(admin.locator('#correct-now')).toContainText('still signed in');
         return record;
       });
       await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
@@ -613,78 +621,165 @@ const states: PageState[] = [
       asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('here-now', scheme))),
   },
   {
-    // The same record for a holder of edit_attendance: Add an entry on each
-    // day and on another day, Set aside on each entry, and the correction
-    // log, none of which a coach without the grant is shown.
+    // The same record for a holder of edit_attendance: "Correct this day" on
+    // each day, "Add a missing day", and the correction log, none of which a
+    // coach without the grant is shown.
     name: 'correction controls',
     session: 'admin',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('controls', scheme));
       await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
-      await expect(page.locator(`#add-${planted.forgotten}`)).toBeVisible();
+      await expect(page.locator(`#correct-${planted.forgotten}`)).toBeVisible();
       // The corrections, collapsed under their count until opened.
       await page.locator('#correction-log summary').click();
       await expect(page.locator('#correction-log > details')).toHaveAttribute('open', /.*/);
     },
     present: [
-      'fieldset.record-add legend',
-      'fieldset.record-add label',
-      '.record-set-aside-form label',
-      '.record-set-aside-form button',
-      '#add-other',
-      'label[for="add-other-time"]',
+      `button.record-correct[aria-describedby$="-heading"]`,
+      '#add-missing-day',
       '#correction-log caption',
     ],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('controls', scheme)),
   },
   {
-    // A correction refused: a day's "Add an entry" with its date changed to
-    // another day is outside that day, so the field's error and the screen's
-    // alert exist only after the press. Nothing is written.
-    name: 'correction refused as outside the day',
+    // "Correct this day", pressed: the popup, titled with the day, listing
+    // its sign-ins and sign-outs with "Set aside…" on each, and the add form.
+    name: 'the correction popup open on a day',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('popup', scheme));
+      await openCorrection(page, planted, planted.forgotten);
+    },
+    present: [
+      CORRECT_DIALOG,
+      '#correct-dialog-title',
+      '#correct-now',
+      '#correct-entries-heading',
+      'li.correct-entry button[aria-expanded="false"][aria-describedby]',
+      'label[for="correct-add-time"]',
+      '#correct-add-time[type="time"]',
+      '#correct-add',
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('popup', scheme)),
+  },
+  {
+    // One row's "Set aside…" open: its reason field, Set aside and Cancel,
+    // and what the day becomes without that entry. Pressed with the reason
+    // empty, so the field's error and the popup's own alert show too.
+    name: 'the correction popup with a Set aside row open and refused without a reason',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('void-row', scheme));
+      await openCorrection(page, planted, planted.forgotten);
+      await clickSettled(page, page.locator('li.correct-entry').first().getByRole('button', { name: 'Set aside…' }));
+      await expect(page.locator('.correct-void').first()).toBeVisible();
+      await clickSettled(page, page.locator('.correct-void').first().getByRole('button', { name: 'Set aside', exact: true }));
+      await expect(page.locator('#correct-dialog-summary')).toHaveText('Give a reason for setting this aside.');
+    },
+    present: [
+      CORRECT_DIALOG,
+      '#correct-dialog-summary',
+      'li.correct-entry button[aria-expanded="true"]',
+      '.correct-void label',
+      '.correct-void input[aria-invalid="true"]',
+      '.correct-void .field-error:not(:empty)',
+      '[id^="correct-void-after-"]',
+      '[id^="correct-void-cancel-"]',
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('void-row', scheme)),
+  },
+  {
+    // The add form's preview, warning that the time leaves a sign-in that
+    // never signs out: on the day whose only entry was set aside, any time
+    // does.
+    name: 'the correction popup previewing an addition, with its warning',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('preview', scheme));
+      await openCorrection(page, planted, planted.setAside);
+      await setForm(page, [['#correct-add-time', '16:00']]);
+      await expect(page.locator('#correct-add-warning')).toHaveText(
+        'This leaves the day with a sign-in that never signs out.',
+      );
+    },
+    present: [
+      CORRECT_DIALOG,
+      '#correct-add-preview[aria-live="polite"]',
+      '#correct-add-after',
+      '#correct-add-warning',
+      'li.correct-entry s',
+      '.correct-entry-reason',
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('preview', scheme)),
+  },
+  {
+    // A refused addition inside the popup: no time given. The field's error
+    // and the popup's alert exist only after the press; nothing is added.
+    name: 'the correction popup refusing an addition with no time',
     session: 'admin',
     reach: async (page, scheme) => {
       const planted = await plantAttendanceRecord(page, attendanceStudent('refused', scheme));
-      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
-      await submitForm(
-        page,
-        [
-          [`#add-${planted.forgotten}-date`, planted.setAside],
-          [`#add-${planted.forgotten}-time`, '12:00'],
-        ],
-        `#add-${planted.forgotten}`,
-      );
-      await expect(page.locator('#record-summary')).toContainText('Nothing was added');
-      await expect(page.locator(`#add-${planted.forgotten}-date-error`)).not.toBeEmpty();
+      await openCorrection(page, planted, planted.forgotten);
+      await clickSettled(page, '#correct-add');
+      await expect(page.locator('#correct-dialog-summary')).toContainText('Nothing was added');
     },
     present: [
-      '#record-summary',
-      'fieldset.record-add .field-error:not(:empty)',
-      'fieldset.record-add input[aria-invalid="true"]',
-      'fieldset.record-add legend',
+      CORRECT_DIALOG,
+      '#correct-dialog-summary',
+      '#correct-add-time[aria-invalid="true"]',
+      '#correct-add-time-error:not(:empty)',
     ],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('refused', scheme)),
   },
   {
-    // Set aside pressed with the reason left empty: the field's error, inside
-    // the entry's <li>, and the screen's alert exist only after the press.
-    // Nothing is set aside.
-    name: 'set aside refused without a reason',
+    // "Add a missing day", pressed: the same popup with its date field first.
+    name: 'the Add a missing day popup',
     session: 'admin',
     reach: async (page, scheme) => {
-      const planted = await plantAttendanceRecord(page, attendanceStudent('void-refused', scheme));
-      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}/days`);
-      await clickSettled(page, page.locator(`#day-${planted.forgotten} .record-set-aside-form button`));
-      await expect(page.locator('#record-summary')).toContainText('Nothing was set aside: a reason is needed.');
-      await expect(page.locator(`#day-${planted.forgotten} .record-set-aside-form .field-error`)).not.toBeEmpty();
+      const planted = await plantAttendanceRecord(page, attendanceStudent('missing-day', scheme));
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#add-missing-day');
+      await expect(page.locator('dialog#correct-dialog[open]')).toBeVisible();
+    },
+    present: [CORRECT_DIALOG, 'label[for="correct-date"]', '#correct-date[type="date"]'],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('missing-day', scheme)),
+  },
+  {
+    // The day page, which a browser without JavaScript corrects on (the
+    // record's "Correct this day" is a link to it there): every row's Set
+    // aside form open, with what the day becomes, a set-aside entry struck
+    // through, the add form, and the link back.
+    name: 'the day page for correcting a day without JavaScript',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('day-page', scheme));
+      // A second entry on the set-aside day, so the page has a row of each.
+      await addOnDayPage(page, planted.id, planted.setAside, '17:00');
     },
     present: [
-      '#record-summary',
-      '.record-set-aside-form input[aria-invalid="true"]',
-      '.record-set-aside-form .field-error:not(:empty)',
-      '.record-set-aside-form label',
+      '.correct-page h2',
+      '#correct-back',
+      '#correct-now',
+      '#correct-live',
+      '.correct-void label',
+      '[id^="correct-void-after-"]',
+      'li.correct-entry s',
+      'label[for="correct-add-time"]',
+      '#correct-add',
     ],
-    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('void-refused', scheme)),
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('day-page', scheme)),
+  },
+  {
+    // The day page without a day: its date field and Continue.
+    name: 'the day page asking for a day',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('ask-day', scheme));
+      await gotoSettled(page, `/attendance/student/${planted.id}/day`);
+    },
+    present: ['.correct-page h2', 'label[for="correct-date"]', '#correct-date[type="date"]', '#correct-continue'],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('ask-day', scheme)),
   },
   {
     // The range form's refusal on the coach table: a range that ends before

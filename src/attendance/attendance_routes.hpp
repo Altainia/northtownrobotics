@@ -21,6 +21,9 @@
 //   /attendance/by-day[/range/<from>/<to>][/days]     Team by day
 //   /attendance/student/<id>[/range/<from>/<to>][/days] one student's record
 //   /attendance/me[/days]                             the viewer's own record
+//   /attendance/student/<id>/day[/<YYYY-MM-DD>]       correcting one day of a
+//                                                     record, as a page of its
+//                                                     own (correct_day.hpp)
 //
 // "/days" opens the record's day list ("Show each day"), and Team by day's
 // table ("Show the table").
@@ -68,6 +71,11 @@ namespace attendance
 		record,
 		own_record,
 		terminals,
+		// /attendance/student/<id>/day[/<date>]: the page a holder of
+		// edit_attendance corrects one day on without JavaScript (with it,
+		// the record's popup does the same). Without a date, it asks for
+		// one first ("Add a missing day").
+		correct_day,
 	};
 
 	struct route
@@ -80,6 +88,9 @@ namespace attendance
 		// day with its table open: the "/days" form, which is what a link to
 		// one day of either uses.
 		bool days_open{false};
+		// correct_day only: the day, or nullopt for the form that asks for
+		// one.
+		std::optional<year_month_day> day;
 	};
 
 	// What `path` names, by its shape alone. Who may see it is decide()'s.
@@ -112,12 +123,22 @@ namespace attendance
 	// so the path is what opens the list the day is in.
 	std::string record_days_path(long long student_id, const std::optional<range_text>& range = std::nullopt);
 	inline constexpr std::string_view own_record_path = "/attendance/me";
+	// The page for correcting one day of a record without JavaScript,
+	// "/attendance/student/<id>/day/<YYYY-MM-DD>", or with no day
+	// "/attendance/student/<id>/day", which asks for the date first. No
+	// range: the page is one day, and its link back opens the record's
+	// school year at that day.
+	std::string day_page_path(long long student_id, std::optional<year_month_day> day);
 
 	// The coach table and Team by day: view_attendance (coach, admin).
 	bool may_view_team(const auth::session_data& session);
 	// One record: view_attendance, or the student whose record it is. A
 	// mentor or parent sees none, their own id included (spec §1).
 	bool may_view_record(const auth::session_data& session, long long student_id);
+	// Correcting a record: edit_attendance, on someone else's. What decides
+	// whether the correction controls are drawn and whether the day page
+	// answers; attendance_db asks again inside every write.
+	bool may_correct_record(const auth::session_data& session, long long student_id);
 
 	struct decision
 	{

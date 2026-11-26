@@ -32,14 +32,16 @@ namespace attendance
 	//   "Unknown" for a forgotten sign-out, never a guessed length), and
 	//   every entry ("Sign-ins and sign-outs", each saying which it is), a
 	//   set-aside one struck through with its reason.
-	// - For a holder of edit_attendance, and only for them: "Add an entry" on
-	//   each day and on another day, "Set aside" on each entry, and the
-	//   correction log, collapsed as "Corrections to this record (N)". Each
-	//   press re-reads the actor (admin::refresh_actor), and attendance_db
-	//   re-checks the grant inside the write, so a coach
+	// - For a holder of edit_attendance, and only for them: "Correct this
+	//   day" on each day and "Add a missing day" below the list, which open
+	//   one popup (correct_day.hpp) — or, without JavaScript, are links to
+	//   the day page — and the correction log, collapsed as "Corrections to
+	//   this record (N)". Every save re-reads the actor (admin::refresh_actor),
+	//   and attendance_db re-checks the grant inside the write, so a coach
 	//   whose grant went while the page was open — or who never had it and
 	//   built the request by hand — is refused and nothing is written
-	//   (Review Focus 4).
+	//   (Review Focus 4). A save redraws the day, the totals and the
+	//   calendar, closes the popup and returns focus to that day's button.
 	//
 	// Routing (decide) has already 404'd anyone who may not see the record.
 	// nullptr when the context carries no attendance store, the route is not
