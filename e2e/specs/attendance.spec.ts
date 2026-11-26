@@ -1,4 +1,11 @@
-import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import {
+  test,
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContextOptions,
+  type Page,
+} from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -57,6 +64,19 @@ function weekdayDayMonth(day: string, order: 'month' | 'day' = 'month'): string 
     month: 'long',
     timeZone: 'UTC',
   }).format(Date.UTC(y, m - 1, d));
+}
+
+// "Thursday, November 19, 2026" (month first) or "Thursday 19 November 2026"
+// (day first), as a record's day heading reads. Built from the English names
+// rather than an en-GB Intl format, whose punctuation varies by ICU version.
+function longDate(day: string, order: 'month' | 'day'): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const at = Date.UTC(y, m - 1, d);
+  const name = (part: 'weekday' | 'month') =>
+    new Intl.DateTimeFormat('en-US', { [part]: 'long', timeZone: 'UTC' }).format(at);
+  return order === 'month'
+    ? `${name('weekday')}, ${name('month')} ${d}, ${y}`
+    : `${name('weekday')} ${d} ${name('month')} ${y}`;
 }
 
 function notice(day: string, order: 'month' | 'day' = 'month'): string {
@@ -150,6 +170,7 @@ async function createAndClaim(
   displayName: string,
   role: 'Coach' | 'Student',
   password: string,
+  contextOptions: BrowserContextOptions = {},
 ) {
   await gotoSettled(admin, '/members');
   await submitForm(
@@ -165,7 +186,7 @@ async function createAndClaim(
   const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
   expect(claim, `no claim link shown for ${username}`).toMatch(CLAIM_LINK);
 
-  const context = await browser.newContext();
+  const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   await claimAccount(page, claim, password, { spentAfterPendingIsClaimed: true });
   await signIn(page, { username, password });
@@ -352,6 +373,24 @@ test.describe('the attendance screens', () => {
         await openBell(coach.page);
         await expect(coach.page.locator('.notification-attendance-group')).toHaveCount(0);
       }
+
+      // The record itself, not only the bell: with Day first and the 24-hour
+      // clock saved, a day heading is "Thursday 19 November 2026" and every
+      // time is "17:57", with no am or pm anywhere in the day list. Put back
+      // to month first after, as above.
+      await saveDisplayPrefs(student.page, '24-hour (17:57)', 'Day first (19 November 2026)');
+      await gotoSettled(student.page, `/attendance/student/${studentId}${range}/days`);
+      await expect(student.page.locator(`#day-${yesterday}-heading`)).toHaveText(longDate(yesterday, 'day'));
+      await expect(student.page.locator(`#day-${today}-heading`)).toHaveText(longDate(today, 'day'));
+      await expect(student.page.locator(`#day-${yesterday} .record-entries`)).toContainText(
+        `Signed in 15:00, added by ${COACH_NAME}`,
+      );
+      await expect(student.page.locator(`#day-${today} .record-visit`)).toHaveText(/^\d{2}:\d{2} to \d{2}:\d{2}$/);
+      await expect(student.page.locator('#record-day-list')).not.toContainText(/\b[ap]m\b/);
+      await saveDisplayPrefs(student.page, '12-hour (5:57 pm)', 'Month first (November 19, 2026)');
+      await gotoSettled(student.page, `/attendance/student/${studentId}${range}/days`);
+      await expect(student.page.locator(`#day-${yesterday}-heading`)).toHaveText(longDate(yesterday, 'month'));
+      await expect(student.page.locator(`#day-${yesterday} .record-entries`)).toContainText('Signed in 3:00 pm');
 
       // The departure, filled in with JavaScript OFF: the same session,
       // carried by its cookie into an unscripted context.
@@ -713,6 +752,112 @@ test.describe('the attendance screens', () => {
           await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
         }
       }
+    }
+  });
+
+  test('a student who never chose sees their browser\'s date order, and a long non-ASCII name fits 390 px for the corrector', async ({
+    browser,
+    page: admin,
+  }) => {
+    test.setTimeout(180_000);
+    const claim = readFileSync(attendanceViewsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    try {
+      await claimAccount(admin, claim, attendanceViewsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    } catch (error) {
+      console.log(`e2e: attendance views admin not claimed here (${String(error).split('\n')[0]}); signing in`);
+    }
+    await signIn(admin, attendanceViewsAdminCredentials);
+
+    const today = chicagoDay(new Date());
+    const day = daysBefore(today, 1);
+    test.skip(seasonOf(day) !== seasonOf(today), 'yesterday was last school year');
+    // A retry creates fresh accounts: the first attempt's are already taken.
+    const retry = test.info().retry;
+    const wideCoach = `e2e-att-wide-coach-${retry}`;
+    const wideStudent = `e2e-att-wide-student-${retry}`;
+    const widePassword = 'northtown-fixture-twelve';
+    const longName = 'Zoë Ñúñez-Østergaard Abernathy-Wolfeschlegelsteinhausen';
+    const contexts: { close: () => Promise<void> }[] = [];
+    try {
+      const coach = await createAndClaim(browser, admin, wideCoach, 'E2E Wide Coach', 'Coach', 'northtown-fixture-eleven');
+      contexts.push(coach.context);
+      await gotoSettled(admin, '/members');
+      await clickSettled(
+        admin,
+        admin.getByRole('button', { name: `Allow attendance editing for ${wideCoach}`, exact: true }),
+      );
+      await expect(admin.locator('#user-admin-summary')).toContainText(`'${wideCoach}' can now edit attendance.`);
+      // The student's own browser sends Accept-Language: en-GB, and they never
+      // touch Dates and times: "Match my browser" is day first for them.
+      const student = await createAndClaim(browser, admin, wideStudent, longName, 'Student', widePassword, {
+        locale: 'en-GB',
+      });
+      contexts.push(student.context);
+      await gotoSettled(admin, '/members');
+      const recordLinkId = await row(admin, wideStudent).locator('a.attendance-record-link').getAttribute('id');
+      const studentId = (recordLinkId ?? '').replace('attendance-record-', '');
+      expect(studentId).toMatch(/^\d+$/);
+
+      // The corrector, at 390 px: a forgotten sign-out added yesterday, then
+      // its departure, so the record has a day, two corrections and a log.
+      const page = coach.page;
+      await page.setViewportSize({ width: 390, height: 844 });
+      const noSideScroll = async (what: string) =>
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          `${what} scrolls sideways at 390 px`,
+        ).toBeLessThanOrEqual(390);
+      await gotoSettled(page, `/attendance/student/${studentId}`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.getByRole('heading', { level: 2, name: longName })).toBeVisible();
+      await addMissingDay(page, day, '15:00', 'Came in through the side door');
+      await gotoSettled(page, `/attendance/student/${studentId}/days`);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, `#correct-${day}`);
+      const dialog = page.locator(DIALOG);
+      await expect(dialog).toHaveAttribute('open', /.*/);
+      await expect(page.locator('#correct-now')).toContainText(longName);
+      await setForm(page, [['#correct-add-time', '17:57']]);
+      await expect(page.locator('#correct-add-after')).toHaveText('After saving: 3:00 pm to 5:57 pm, 2 h 57 min.');
+      await noSideScroll('the correction popup');
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+        'the correction popup scrolls sideways inside itself at 390 px',
+      ).toBe(true);
+      await clickSettled(page, '#correct-add');
+      await expect(dialog).not.toHaveAttribute('open', /.*/);
+      await expect(page.locator(`#day-hours-${day}`)).toHaveText('2 h 57 min');
+
+      // The record with its day list and its corrections log both open.
+      await clickSettled(page, '#correction-log summary');
+      await expect(page.locator('#correction-log table')).toBeVisible();
+      await expect(page.locator('#correction-log table')).toContainText(longName);
+      await expect(page.locator(`#day-${day}`)).toBeVisible();
+      await noSideScroll('the record, day list and corrections log open,');
+
+      // Team by day, its table open, and the coach table the name is in.
+      await gotoSettled(page, `/attendance/by-day/range/${day}/${today}/days`);
+      await expect(page.locator(`#by-day-count-${day}`)).toBeVisible();
+      await noSideScroll('Team by day');
+      await gotoSettled(page, `/attendance/range/${day}/${today}`);
+      await expect(page.locator(`#attendance-row-${studentId}`)).toContainText(longName);
+      await noSideScroll('the coach table');
+
+      // The student, en-GB and never having saved a setting: day first, and
+      // the 12-hour clock.
+      await gotoSettled(student.page, `/attendance/student/${studentId}/days`);
+      await expect(student.page.locator(`#day-${day}-heading`)).toHaveText(longDate(day, 'day'));
+      await expect(student.page.locator(`#day-${day} .record-visit`)).toHaveText('3:00 pm to 5:57 pm');
+
+      // The same student signed in from a browser sending en-US: month first.
+      const us = await browser.newContext({ locale: 'en-US' });
+      contexts.push(us);
+      const usPage = await us.newPage();
+      await signIn(usPage, { username: wideStudent, password: widePassword });
+      await gotoSettled(usPage, `/attendance/student/${studentId}/days`);
+      await expect(usPage.locator(`#day-${day}-heading`)).toHaveText(longDate(day, 'month'));
+    } finally {
+      for (const context of contexts) await context.close();
     }
   });
 
