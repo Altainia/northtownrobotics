@@ -128,10 +128,13 @@ $dark-tooltip-edge: $dark-border;
 // steps are told apart by lightness, not hue: darker is more hours in light,
 // lighter is more hours in dark. Steps 2 to 4 are 3:1 or more on the page by
 // their fill; no visit and step 1 are not, and carry cal-square-border.
+// Step 1 is a visible step from no visit (1.60:1 light, 1.61:1 dark), so a
+// short visit is never read as an absence; both edges are the same, so the
+// fill alone tells them apart.
 //
 //   role               light     ratio on page   dark      ratio on page
 //   cal-none           #f0eef5   (edge)          #24222c   (edge)
-//   cal-step-1         #ded7f0   (edge)          #3b3150   (edge)
+//   cal-step-1         #c6b8e8   (edge)          #4a3d69   (edge)
 //   cal-step-2         #957acc   3.54:1          #7f66c2   3.92:1
 //   cal-step-3         #6a4bb0   6.47:1          #ad95f0   7.14:1
 //   cal-step-4         #3d2a73   11.82:1         #e2d8ff   13.27:1
@@ -141,14 +144,14 @@ $dark-tooltip-edge: $dark-border;
 //   cal-future-border  #767284   4.66:1          #8e8a9b   5.36:1
 //   cal-square-border  #8e8a9b   3.36:1          #6e6a7b   3.43:1
 $cal-none:               #f0eef5;
-$cal-step-1:             $purple-pale;
+$cal-step-1:             #c6b8e8;
 $cal-step-2:             $brand-purple;
 $cal-step-3:             #6a4bb0;
 $cal-step-4:             #3d2a73;
 $cal-future-border:      #767284;
 $cal-square-border:      #8e8a9b;
 $dark-cal-none:          #24222c;
-$dark-cal-step-1:        #3b3150;
+$dark-cal-step-1:        #4a3d69;
 $dark-cal-step-2:        #7f66c2;
 $dark-cal-step-3:        #ad95f0;
 $dark-cal-step-4:        #e2d8ff;

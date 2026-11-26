@@ -171,6 +171,25 @@ for (const [name, pair] of declarations) {
   checked += 1;
 }
 
+// The calendar's no-visit and under-an-hour squares carry the same edge, so
+// their fills alone tell an absence from a short visit. Not a pair (neither
+// is drawn on the other), but a step a glance must see: 1.5:1 or more, in
+// every palette block the stylesheet emits (light :root, dark twice).
+{
+  const values = (role) =>
+    [...css.matchAll(new RegExp(`--color-${role}:\\s*([^;]+);`, 'g'))].map((m) => m[1].trim().toLowerCase());
+  const none = values('cal-none');
+  const step1 = values('cal-step-1');
+  assert.ok(none.length >= 2 && none.length === step1.length, 'cal-none / cal-step-1 not emitted per palette');
+  none.forEach((n, i) => {
+    const actual = ratio(n, step1[i]);
+    assert.ok(
+      actual >= 1.5,
+      `calendar: no visit ${n} and under 1 h ${step1[i]} are ${actual.toFixed(2)}:1 apart, need 1.5:1`,
+    );
+  });
+}
+
 // Guard the specific finding that motivated this gate: white on the brand
 // purple is 3.54:1 and must never be used for body text.
 assert.ok(
