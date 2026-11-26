@@ -1,0 +1,44 @@
+#pragma once
+
+// One formatter for every date and time a person reads, in the order they
+// expect. Pure: no Wt, no database.
+
+#include <chrono>
+#include <string>
+#include <string_view>
+
+namespace display
+{
+	enum class date_order { month_first, day_first, year_first };
+	enum class order_setting { browser, month_first, day_first, year_first };
+
+	// "browser" | "month" | "day" | "year"
+	std::string_view to_slug(order_setting s);
+	// Unknown text reads as browser.
+	order_setting order_setting_from(std::string_view slug);
+
+	// The order the first language of an Accept-Language header expects. An
+	// empty header is month first (the team is in the United States); a header
+	// that is present but not recognised is day first.
+	date_order date_order_for(std::string_view accept_language);
+
+	struct date_format
+	{
+		date_order order{date_order::month_first};
+		bool clock_24h{false};
+	};
+
+	date_format resolve(order_setting setting, bool clock_24h, std::string_view accept_language);
+
+	// Thursday, November 19, 2026 / Thursday 19 November 2026 / Thursday, 2026 November 19
+	std::string long_date(std::chrono::year_month_day day, const date_format& f);
+	// November 19, 2026 / 19 November 2026 / 2026 November 19
+	std::string plain_date(std::chrono::year_month_day day, const date_format& f);
+	// Wednesday, November 25 / Wednesday 25 November (year first reads as month first)
+	std::string bell_date(std::chrono::year_month_day day, const date_format& f);
+	// 5:57 pm / 17:57
+	std::string clock(std::chrono::seconds since_midnight, const date_format& f);
+	// November 16, 2026, 9:00 pm
+	std::string date_time(std::chrono::year_month_day day, std::chrono::seconds since_midnight,
+	                      const date_format& f);
+}

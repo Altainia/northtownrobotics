@@ -1711,3 +1711,10 @@ foreach(ntr_target IN LISTS ntr_test_targets)
     target_link_libraries(${ntr_target} PRIVATE ${CRYPT_LIBRARY})
   endif()
 endforeach()
+
+# test_date_format — the one formatter for dates and times, in the reader's order
+add_executable(test_date_format test_date_format.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
+target_include_directories(test_date_format PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_date_format PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_date_format)

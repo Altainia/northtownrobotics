@@ -1,0 +1,100 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <string>
+
+#include "display/date_format.hpp"
+
+using namespace std::chrono_literals;
+
+namespace
+{
+	const auto day = std::chrono::year{2026} / 11 / 19;
+}
+
+TEST_CASE("long_date follows the order")
+{
+	CHECK(display::long_date(day, {display::date_order::month_first}) == "Thursday, November 19, 2026");
+	CHECK(display::long_date(day, {display::date_order::day_first}) == "Thursday 19 November 2026");
+	CHECK(display::long_date(day, {display::date_order::year_first}) == "Thursday, 2026 November 19");
+}
+
+TEST_CASE("plain_date has no weekday")
+{
+	CHECK(display::plain_date(day, {display::date_order::month_first}) == "November 19, 2026");
+	CHECK(display::plain_date(day, {display::date_order::day_first}) == "19 November 2026");
+	CHECK(display::plain_date(day, {display::date_order::year_first}) == "2026 November 19");
+	CHECK(display::plain_date(std::chrono::year{2026} / 8 / 1, {display::date_order::day_first}) == "1 August 2026");
+}
+
+TEST_CASE("bell_date has no year")
+{
+	const auto d = std::chrono::year{2026} / 11 / 25;
+	CHECK(display::bell_date(d, {display::date_order::month_first}) == "Wednesday, November 25");
+	CHECK(display::bell_date(d, {display::date_order::day_first}) == "Wednesday 25 November");
+	CHECK(display::bell_date(d, {display::date_order::year_first}) == "Wednesday, November 25");
+}
+
+TEST_CASE("clock")
+{
+	CHECK(display::clock(17h + 57min, {}) == "5:57 pm");
+	CHECK(display::clock(17h + 57min, {.clock_24h = true}) == "17:57");
+	CHECK(display::clock(0s, {}) == "12:00 am");
+	CHECK(display::clock(12h, {}) == "12:00 pm");
+	CHECK(display::clock(9h + 5min, {.clock_24h = true}) == "09:05");
+	CHECK(display::clock(0s, {.clock_24h = true}) == "00:00");
+	CHECK(display::clock(13h, {}) == "1:00 pm");
+}
+
+TEST_CASE("date_time")
+{
+	CHECK(display::date_time(std::chrono::year{2026} / 11 / 16, 21h, {}) == "November 16, 2026, 9:00 pm");
+	CHECK(display::date_time(std::chrono::year{2026} / 11 / 16, 21h, {display::date_order::day_first, true})
+	      == "16 November 2026, 21:00");
+}
+
+TEST_CASE("date_order_for table")
+{
+	using display::date_order;
+	for(const char* tag : {"en-US", "en", "en-PH", "en-AS", "en-GU", "en-MP", "en-PR", "en-UM", "en-VI", "es-US"})
+		CHECK(display::date_order_for(tag) == date_order::month_first);
+	for(const char* tag : {"zh", "ja", "ko", "hu", "lt", "mn", "sv", "en-CA", "fr-CA", "eu", "fa", "zh-TW", "ja-JP"})
+		CHECK(display::date_order_for(tag) == date_order::year_first);
+	for(const char* tag : {"en-GB", "fr", "de", "es", "es-MX", "en-AU", "fr-FR", "pt-BR"})
+		CHECK(display::date_order_for(tag) == date_order::day_first);
+}
+
+TEST_CASE("date_order_for header parsing")
+{
+	using display::date_order;
+	CHECK(display::date_order_for("en-US,en;q=0.9") == date_order::month_first);
+	CHECK(display::date_order_for("EN-gb") == date_order::day_first);
+	CHECK(display::date_order_for("ja") == date_order::year_first);
+	CHECK(display::date_order_for("") == date_order::month_first);
+	CHECK(display::date_order_for("*") == date_order::day_first);
+	CHECK(display::date_order_for(";;garbage") == date_order::day_first);
+	CHECK(display::date_order_for("fr;q=0.8, en-US") == date_order::day_first);
+	CHECK(display::date_order_for("  en-US ; q=0.5") == date_order::month_first);
+	CHECK(display::date_order_for("fr-CA,fr;q=0.9") == date_order::year_first);
+}
+
+TEST_CASE("resolve and slugs")
+{
+	using display::date_order;
+	using display::order_setting;
+	CHECK(display::resolve(order_setting::day_first, false, "en-US").order == date_order::day_first);
+	CHECK(display::resolve(order_setting::month_first, false, "en-GB").order == date_order::month_first);
+	CHECK(display::resolve(order_setting::year_first, false, "").order == date_order::year_first);
+	CHECK(display::resolve(order_setting::browser, true, "en-GB").order == date_order::day_first);
+	CHECK(display::resolve(order_setting::browser, true, "en-GB").clock_24h);
+	CHECK_FALSE(display::resolve(order_setting::browser, false, "en-GB").clock_24h);
+
+	CHECK(display::order_setting_from("nonsense") == order_setting::browser);
+	CHECK(display::order_setting_from("") == order_setting::browser);
+	for(auto s : {order_setting::browser, order_setting::month_first, order_setting::day_first, order_setting::year_first})
+		CHECK(display::order_setting_from(display::to_slug(s)) == s);
+	CHECK(display::to_slug(order_setting::browser) == "browser");
+	CHECK(display::to_slug(order_setting::month_first) == "month");
+	CHECK(display::to_slug(order_setting::day_first) == "day");
+	CHECK(display::to_slug(order_setting::year_first) == "year");
+}
