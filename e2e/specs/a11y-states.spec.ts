@@ -11,6 +11,7 @@ import {
 } from '../playwright.config';
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
+import { STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
@@ -1053,6 +1054,21 @@ const states: PageState[] = [
       await page.keyboard.press('Shift');
     },
     present: ['.staff-email:focus-visible .icon-tooltip'],
+  },
+  {
+    // A coach's photo on their staff card (staff_section.cpp), before the
+    // name. global-setup.ts gives one fixture coach a photo for the whole
+    // run, so this state is reached by visiting and writes nothing.
+    name: 'staff section with a photo',
+    session: 'signed out',
+    reach: async (page) => {
+      await gotoSettled(page, '/frc');
+      const card = page.locator('.staff-card').filter({ has: page.getByRole('heading', { name: STAFF_WITH_PHOTO }) });
+      await expect(card.locator('img')).toHaveAttribute('alt', 'A fixture photograph of an assistant coach');
+      // Before the name, as on an alumni card.
+      await expect(card.locator('> :first-child')).toHaveJSProperty('tagName', 'IMG');
+    },
+    present: ['.staff-card img[alt]', '.staff-card h3'],
   },
   {
     // The notification badge's dropdown, open and POPULATED.

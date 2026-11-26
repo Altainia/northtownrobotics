@@ -5,6 +5,7 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include "asset_image.hpp"
 #include "widgets/icons.hpp"
 
 std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media)
@@ -30,8 +31,9 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 		return container;
 	}
 
-	// Same grid class the alumni section uses, so both card lists share one
-	// layout even though staff has no photo and alumni has no email.
+	// Same grid and card classes the alumni section uses, so both card lists
+	// share one layout, photo sizing included, even though alumni has no
+	// email.
 	auto* const grid = container->addNew<Wt::WContainerWidget>();
 	grid->setStyleClass("alumni-grid");
 
@@ -39,6 +41,13 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 	{
 		auto* const card = grid->addNew<Wt::WContainerWidget>();
 		card->setStyleClass("alumni-card staff-card");
+
+		// Before the name, as on an alumni card. A key naming nothing listed
+		// renders the accessible placeholder; no key renders nothing.
+		if(!person.asset_key.empty())
+		{
+			card->addWidget(make_asset_image(media, person.asset_key));
+		}
 
 		auto* const name = card->addNew<Wt::WText>(person.name);
 		name->setInline(false);

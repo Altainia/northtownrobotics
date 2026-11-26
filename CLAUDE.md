@@ -142,13 +142,15 @@ contact submission, every contact read mark, every account's email address and v
 state, and the mail outbox.
 None of it is reproducible from `content/*.json`, and re-seeding discards all of it at once.
 
-**Three domains carry real migrations, and the `tasks` one is at version 4.** A fresh database
+**Four domains carry real migrations, and the `tasks` one is at version 4.** A fresh database
 gets every table from `createTables()`; an existing one is upgraded in place by
 `db::migrator::run`, which is the only path that matters for a database you must not delete.
 `tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)
 and version 4 (`task_blocker`); `auth` has one (version 2, the account email columns and the
 verification-token table); `contact` has one (version 2, `contact_read`, the inbox's per-person
-read marks, guarded on `sqlite_master` the way tasks version 4 is). **Every `tasks` migration
+read marks, guarded on `sqlite_master` the way tasks version 4 is); `media` has one (version 2,
+`staff.asset_key`, a coach's photo, guarded on `pragma_table_info` the way tasks version 3 is —
+its rows are upserted and pruned on each scan, never rebuilt). **Every `tasks` migration
 must be idempotent** — version 2 generates its SQL from today's `persist()` definitions, so it
 already emits columns that later migrations add, and version 3 needs a `pragma_table_info` guard
 because of it. Version 4 creates a table rather than adding a column, so it cannot collide with

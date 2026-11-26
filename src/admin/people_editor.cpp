@@ -73,7 +73,7 @@ namespace admin
 			// alumni_identity_check() above.
 			void save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 			                form_field name_field, Wt::WFormWidget* role_control, Wt::WFormWidget* email_control,
-			                Wt::WFormWidget* ordinal_control);
+			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control);
 			void set_staff_published(std::size_t index, std::string identity_name, std::string identity_role,
 			                         bool published);
 			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role);
@@ -427,6 +427,14 @@ namespace admin
 				// still constrains input with JavaScript off.
 				ordinal_field.control->setAttributeValue("type", "number");
 
+				// The coach's photo, exactly as an alumni row's: the key, the
+				// picker beside it, and the preview that comes with it.
+				auto asset_field = add_form_field(row, "staff-asset-" + index_text, "Photo for " + row_label,
+				                                  std::make_unique<Wt::WLineEdit>(), false);
+				asset_field.control->setValueText(Wt::WString::fromUTF8(person.asset_key));
+				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
+				                        [this](const std::string& message) { announce(message); });
+
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
@@ -436,12 +444,13 @@ namespace admin
 				auto* const role_control    = role_field.control;
 				auto* const email_control   = email_field.control;
 				auto* const ordinal_control = ordinal_field.control;
+				auto* const asset_control   = asset_field.control;
 				save_button->clicked().connect(
 				  [this, index = i, identity_name, identity_role, name_field, role_control, email_control,
-				   ordinal_control]
+				   ordinal_control, asset_control]
 				  {
 					  save_staff(index, identity_name, identity_role, name_field, role_control, email_control,
-					             ordinal_control);
+					             ordinal_control, asset_control);
 				  });
 
 				// Published toggles both ways through the one button: its id
@@ -561,7 +570,8 @@ namespace admin
 
 		void people_editor_screen::save_staff(std::size_t index, std::string identity_name, std::string identity_role,
 		                                      form_field name_field, Wt::WFormWidget* role_control,
-		                                      Wt::WFormWidget* email_control, Wt::WFormWidget* ordinal_control)
+		                                      Wt::WFormWidget* email_control, Wt::WFormWidget* ordinal_control,
+		                                      Wt::WFormWidget* asset_control)
 		{
 			clear_field_error(name_field);
 
@@ -580,10 +590,11 @@ namespace admin
 			// screen rendered with, so parsing waits until the freshly
 			// reloaded row is in hand inside the mutate lambda below.
 			const auto ordinal_text = ordinal_control->valueText().toUTF8();
+			const auto asset_key    = trim(asset_control->valueText().toUTF8());
 
 			apply(
-			  [this, index, identity_name, identity_role, name, role, email,
-			   ordinal_text](media::manifest_document& document) -> bool
+			  [this, index, identity_name, identity_role, name, role, email, ordinal_text,
+			   asset_key](media::manifest_document& document) -> bool
 			  {
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
@@ -601,11 +612,12 @@ namespace admin
 				  case identity_check::ok:
 					  break;
 				  }
-				  auto& person   = document.staff[index];
-				  person.name    = name;
-				  person.role    = role;
-				  person.email   = email;
-				  person.ordinal = parse_int(ordinal_text, person.ordinal);
+				  auto& person     = document.staff[index];
+				  person.name      = name;
+				  person.role      = role;
+				  person.email     = email;
+				  person.ordinal   = parse_int(ordinal_text, person.ordinal);
+				  person.asset_key = asset_key;
 				  return true;
 			  },
 			  [] { return std::string{"Saved."}; });

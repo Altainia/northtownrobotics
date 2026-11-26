@@ -2,6 +2,7 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WImage.h>
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -215,4 +216,82 @@ TEST_CASE("staff render in ordinal order, with role and a mailto link, honouring
 	                                        "h3:Second Person",
 	                                        "div:Assistant Coach",
 	                                        "href=mailto:b@example.org"});
+}
+
+namespace
+{
+	// The first card in the staff section's grid.
+	Wt::WContainerWidget* first_card(Wt::WWidget* section)
+	{
+		auto* const container = dynamic_cast<Wt::WContainerWidget*>(section);
+		REQUIRE(container != nullptr);
+		for(int i = 0; i < container->count(); ++i)
+		{
+			auto* const grid = dynamic_cast<Wt::WContainerWidget*>(container->widget(i));
+			if(grid != nullptr && grid->hasStyleClass("alumni-grid") && grid->count() > 0)
+			{
+				return dynamic_cast<Wt::WContainerWidget*>(grid->widget(0));
+			}
+		}
+		return nullptr;
+	}
+} // namespace
+
+TEST_CASE("a staff card shows the coach's photo before the name", "[staff_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db    db{":memory:"};
+	asset_entry photo;
+	photo.key      = "staff.coach";
+	photo.path     = "img/coach.jpg";
+	photo.alt_text = "A coach in the shop";
+	photo.width    = 400;
+	photo.height   = 300;
+	db.upsert_asset(photo);
+	db.upsert_staff({.name      = "A. Coach",
+	                 .role      = "Head Coach",
+	                 .email     = "coach@example.org",
+	                 .ordinal   = 1,
+	                 .published = true,
+	                 .asset_key = "staff.coach"});
+
+	const auto  widget = make_staff_section(heading_section(), db);
+	auto* const card   = first_card(widget.get());
+	REQUIRE(card != nullptr);
+	REQUIRE(card->count() >= 2);
+
+	auto* const image = dynamic_cast<Wt::WImage*>(card->widget(0));
+	REQUIRE(image != nullptr);
+	CHECK(image->imageLink().url() == "/asset/img/coach.jpg");
+	CHECK(image->alternateText().toUTF8() == "A coach in the shop");
+
+	auto* const name = dynamic_cast<Wt::WText*>(card->widget(1));
+	REQUIRE(name != nullptr);
+	CHECK(name->htmlTagName() == "h3");
+	CHECK(name->text().toUTF8() == "A. Coach");
+}
+
+TEST_CASE("without a key, the staff card is unchanged", "[staff_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_staff({.name = "A. Coach", .role = "Head Coach", .email = "", .ordinal = 1, .published = true});
+
+	const auto  widget = make_staff_section(heading_section(), db);
+	auto* const card   = first_card(widget.get());
+	REQUIRE(card != nullptr);
+	// The name first, then the role: no image, and no placeholder either.
+	REQUIRE(card->count() == 2);
+	auto* const name = dynamic_cast<Wt::WText*>(card->widget(0));
+	REQUIRE(name != nullptr);
+	CHECK(name->text().toUTF8() == "A. Coach");
+	for(int i = 0; i < card->count(); ++i)
+	{
+		CHECK(dynamic_cast<Wt::WImage*>(card->widget(i)) == nullptr);
+		CHECK_FALSE(card->widget(i)->hasStyleClass("asset-placeholder"));
+	}
 }

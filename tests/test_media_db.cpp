@@ -1,7 +1,15 @@
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <memory>
 #include <string>
+#include <unistd.h>
 
+#include "db/migrator.hpp"
 #include "media/media_db.hpp"
 
 namespace
@@ -229,4 +237,195 @@ TEST_CASE("pruning removes one album's appearance and leaves the other")
 
 	CHECK(db.load_album("build-season").size() == 1);
 	CHECK(db.load_album("highlights").empty());
+}
+
+// ── The media domain's version 2: staff photos ───────────────────────────
+
+namespace
+{
+	// A real file, unique to this process, removed on construction and on
+	// destruction: the migration test builds a database, closes it, and opens
+	// it again with the code under test, which :memory: cannot do.
+	class temp_db
+	{
+	public:
+		explicit temp_db(const std::string& stem)
+		: m_path{std::filesystem::temp_directory_path() /
+		         (stem + "-" + std::to_string(::getpid()) + ".sqlite3")}
+		{
+			std::filesystem::remove(m_path);
+		}
+		~temp_db() { std::filesystem::remove(m_path); }
+
+		temp_db(const temp_db&)            = delete;
+		temp_db& operator=(const temp_db&) = delete;
+
+		std::string path() const { return m_path.string(); }
+
+	private:
+		std::filesystem::path m_path;
+	};
+
+	// staff_record exactly as main left it, before coaches had photos: no
+	// asset_key. The other three records are unchanged, so they map as they
+	// are.
+	struct staff_record_v1
+	{
+		std::string name;
+		std::string role;
+		std::string email;
+		int         ordinal{0};
+		bool        published{false};
+
+		template<class Action>
+		void persist(Action& a)
+		{
+			Wt::Dbo::field(a, name, "name");
+			Wt::Dbo::field(a, role, "role");
+			Wt::Dbo::field(a, email, "email");
+			Wt::Dbo::field(a, ordinal, "ordinal");
+			Wt::Dbo::field(a, published, "published");
+		}
+	};
+
+	// The media domain as every deployed northtown.db holds it: four tables
+	// created by an empty migration list, stamped at the baseline, with two
+	// coaches in it.
+	void build_version_1_database(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		s.mapClass<asset_record>("asset");
+		s.mapClass<media_item_record>("media_item");
+		s.mapClass<alumni_record>("alumni");
+		s.mapClass<staff_record_v1>("staff");
+		db::migrator::run(s, "media", {});
+
+		Wt::Dbo::Transaction t{s};
+		for(const auto* name: {"First Coach", "Second Coach"})
+		{
+			auto r       = std::make_unique<staff_record_v1>();
+			r->name      = name;
+			r->role      = "Coach";
+			r->email     = "coach@example.org";
+			r->ordinal   = 1;
+			r->published = true;
+			s.add(std::move(r));
+		}
+		t.commit();
+	}
+
+	int raw_int(const std::string& path, const std::string& sql)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		const auto           n = s.query<int>(sql).resultValue();
+		t.commit();
+		return n;
+	}
+
+	int media_version(const std::string& path)
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{s};
+		const auto           v = db::migrator::current_version(s, "media");
+		t.commit();
+		return v;
+	}
+
+	constexpr const char* asset_key_column =
+	  "select count(*) from pragma_table_info('staff') where name = 'asset_key'";
+} // namespace
+
+TEST_CASE("the media domain migrates 1 -> 2 in place", "[media_db][migration]")
+{
+	// Review focus 5: an existing database with staff rows. They are upserted
+	// and pruned on each scan, never rebuilt, so the column has to be added
+	// where they already are.
+	temp_db file{"media-migrate-1-2"};
+	build_version_1_database(file.path());
+	REQUIRE(media_version(file.path()) == 1);
+	REQUIRE(raw_int(file.path(), asset_key_column) == 0);
+
+	{
+		media_db store{file.path()};
+		const auto staff = store.load_staff(false);
+		REQUIRE(staff.size() == 2);
+		CHECK(staff[0].name == "First Coach");
+		CHECK(staff[1].name == "Second Coach");
+		CHECK(staff[0].asset_key.empty());
+		CHECK(staff[1].asset_key.empty());
+
+		// And the new column takes a value on the upgraded database.
+		auto with_photo      = staff[0];
+		with_photo.asset_key = "staff.first";
+		store.upsert_staff(with_photo);
+	}
+	CHECK(media_version(file.path()) == 2);
+	CHECK(raw_int(file.path(), asset_key_column) == 1);
+
+	// A second open does nothing and throws nothing.
+	{
+		media_db store{file.path()};
+		const auto staff = store.load_staff(false);
+		REQUIRE(staff.size() == 2);
+		CHECK(staff[0].asset_key == "staff.first");
+		CHECK(staff[1].asset_key.empty());
+	}
+	CHECK(media_version(file.path()) == 2);
+	CHECK(raw_int(file.path(), "select count(*) from staff") == 2);
+}
+
+TEST_CASE("the media version 2 migration is a no-op on a staff table that already has asset_key",
+          "[media_db][migration]")
+{
+	// A database stamped at version 1 whose staff table already carries the
+	// column: today's staff_record created by an empty migration list. The
+	// migration must find the column and leave it, not fail on a second ADD
+	// COLUMN and so fail every visitor's session.
+	temp_db file{"media-migrate-has-column"};
+	{
+		Wt::Dbo::Session s;
+		s.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(file.path()));
+		s.mapClass<asset_record>("asset");
+		s.mapClass<media_item_record>("media_item");
+		s.mapClass<alumni_record>("alumni");
+		s.mapClass<staff_record>("staff");
+		db::migrator::run(s, "media", {});
+	}
+	REQUIRE(media_version(file.path()) == 1);
+	REQUIRE(raw_int(file.path(), asset_key_column) == 1);
+
+	{
+		media_db store{file.path()};
+		CHECK(store.load_staff(false).empty());
+	}
+	CHECK(media_version(file.path()) == 2);
+	CHECK(raw_int(file.path(), asset_key_column) == 1);
+}
+
+TEST_CASE("a fresh media database is created at version 2 with staff.asset_key", "[media_db][migration]")
+{
+	temp_db file{"media-fresh-v2"};
+	{
+		media_db store{file.path()};
+	}
+	CHECK(media_version(file.path()) == 2);
+	CHECK(raw_int(file.path(), asset_key_column) == 1);
+}
+
+TEST_CASE("a staff photo key is stored and loaded", "[media_db]")
+{
+	media_db db{":memory:"};
+	auto     coach = make_staff("A. Person", "Head Coach", true);
+	coach.asset_key = "staff.person";
+	db.upsert_staff(coach);
+	REQUIRE(db.load_staff(false).size() == 1);
+	CHECK(db.load_staff(false)[0].asset_key == "staff.person");
+
+	coach.asset_key.clear();
+	db.upsert_staff(coach);
+	CHECK(db.load_staff(false)[0].asset_key.empty());
 }

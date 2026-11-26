@@ -112,6 +112,8 @@ struct staff_entry
 	std::string email;
 	int         ordinal{0};
 	bool        published{false};
+	// The coach's photo, like an alumni entry's; empty means no photo.
+	std::string asset_key;
 };
 
 struct staff_record
@@ -121,6 +123,8 @@ struct staff_record
 	std::string email;
 	int         ordinal{0};
 	bool        published{false};
+	// Added by the media domain's version 2 migration (media_db.cpp).
+	std::string asset_key;
 
 	template<class Action>
 	void persist(Action& a)
@@ -130,5 +134,6 @@ struct staff_record
 		Wt::Dbo::field(a, email, "email");
 		Wt::Dbo::field(a, ordinal, "ordinal");
 		Wt::Dbo::field(a, published, "published");
+		Wt::Dbo::field(a, asset_key, "asset_key");
 	}
 };

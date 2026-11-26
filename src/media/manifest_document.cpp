@@ -388,6 +388,7 @@ namespace media
 				e.name      = get_string(*entry, "name");
 				e.role      = get_string(*entry, "role");
 				e.email     = get_string(*entry, "email");
+				e.asset_key = get_string(*entry, "asset_key");
 				e.ordinal   = get_int(*entry, "ordinal");
 				e.published = get_bool(*entry, "published");
 				result.document.staff.push_back(std::move(e));
@@ -613,6 +614,7 @@ namespace media
 			           emit(buffer, "name", e.name, false);
 			           emit(buffer, "role", e.role, false);
 			           emit(buffer, "email", e.email, false);
+			           emit(buffer, "asset_key", e.asset_key, false);
 			           emit(buffer, "ordinal", e.ordinal, false);
 			           emit(buffer, "published", e.published, true);
 		           },

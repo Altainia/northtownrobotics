@@ -389,9 +389,11 @@ target_include_directories(test_alumni_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_alumni_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
 catch_discover_tests(test_alumni_section)
 
-# test_staff_section — tier 2 staff roster, published-only filtering, mailto links
+# test_staff_section — tier 2 staff roster, published-only filtering, mailto
+# links, and the coach's photo (asset_image.cpp, as test_alumni_section has it)
 add_executable(test_staff_section test_staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${NTR_MEDIA_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_staff_section PRIVATE ${CMAKE_SOURCE_DIR}/src)

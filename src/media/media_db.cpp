@@ -64,6 +64,26 @@ namespace
 		return e;
 	}
 
+	// The media domain's first real migration. Every deployed northtown.db is
+	// stamped "media" = 1, and its staff rows are upserted and pruned on each
+	// scan rather than rebuilt, so the column is added where they already
+	// are. Guarded on pragma_table_info, as tasks version 3 is: a new column
+	// on an existing table, and SQLite answers a second ADD COLUMN with an
+	// error rather than a no-op.
+	std::vector<db::migrator::migration> media_migrations()
+	{
+		return {db::migrator::migration{
+		  2, "Staff photos: staff.asset_key", [](Wt::Dbo::Session& session) {
+			  const auto already =
+			    session.query<int>("select count(*) from pragma_table_info('staff') where name = 'asset_key'")
+			      .resultValue();
+			  if(already == 0)
+			  {
+				  session.execute("alter table \"staff\" add column \"asset_key\" text not null default ''");
+			  }
+		  }}};
+	}
+
 	alumni_entry to_entry(const Wt::Dbo::ptr<alumni_record>& r)
 	{
 		alumni_entry e;
@@ -86,18 +106,22 @@ namespace
 		e.email     = r->email;
 		e.ordinal   = r->ordinal;
 		e.published = r->published;
+		e.asset_key = r->asset_key;
 		return e;
 	}
 } // namespace
 
 media_db::media_db(const std::string& db_path)
 {
-	db::open_domain(m_dbo, db_path, "media", [](Wt::Dbo::Session& session) {
-		session.mapClass<asset_record>("asset");
-		session.mapClass<media_item_record>("media_item");
-		session.mapClass<alumni_record>("alumni");
-		session.mapClass<staff_record>("staff");
-	});
+	db::open_domain(
+	  m_dbo, db_path, "media",
+	  [](Wt::Dbo::Session& session) {
+		  session.mapClass<asset_record>("asset");
+		  session.mapClass<media_item_record>("media_item");
+		  session.mapClass<alumni_record>("alumni");
+		  session.mapClass<staff_record>("staff");
+	  },
+	  media_migrations());
 }
 
 void media_db::upsert_asset(const asset_entry& e)
@@ -174,6 +198,7 @@ void media_db::upsert_staff(const staff_entry& e)
 	existing.modify()->email     = e.email;
 	existing.modify()->ordinal   = e.ordinal;
 	existing.modify()->published = e.published;
+	existing.modify()->asset_key = e.asset_key;
 }
 
 int media_db::prune_assets(const std::vector<std::string>& keep_keys)

@@ -323,6 +323,61 @@ TEST_CASE("an image used only by a gallery entry or an alumni photo is not unuse
 	CHECK(keys == std::vector<std::string>{"aa.nothing", "zz.nothing"});
 }
 
+TEST_CASE("a staff photo counts as a use labelled Staff photo, published or not", "[worklist]")
+{
+	content_db db{":memory:"};
+
+	media::manifest_document doc;
+	doc.assets.push_back(asset("staff.shown", "img/shown.png"));
+	doc.assets.push_back(asset("staff.draft", "img/draft.png"));
+	doc.assets.push_back(asset("zz.nothing", "img/zz.png"));
+
+	staff_entry shown;
+	shown.name      = "Shown Coach";
+	shown.asset_key = "staff.shown";
+	shown.published = true;
+	doc.staff.push_back(shown);
+
+	// A draft entry's photo is still the one it shows the moment it is
+	// published.
+	staff_entry draft;
+	draft.name      = "Draft Coach";
+	draft.asset_key = "staff.draft";
+	draft.published = false;
+	doc.staff.push_back(draft);
+
+	// And one naming nothing listed, which is missing.
+	staff_entry dangling;
+	dangling.name      = "Dangling Coach";
+	dangling.asset_key = "staff.gone";
+	doc.staff.push_back(dangling);
+
+	// No photo at all is no reference.
+	staff_entry none;
+	none.name = "No Photo Coach";
+	doc.staff.push_back(none);
+
+	const auto refs = admin::collect_image_references(db, doc);
+	REQUIRE(refs.size() == 3);
+	for(const auto& ref: refs)
+	{
+		CHECK(ref.kind == admin::reference_kind::staff_photo);
+		CHECK(ref.label == "Staff photo");
+		CHECK(ref.view_path == "/admin/media/people");
+		CHECK(ref.owner_id == 0);
+	}
+
+	const auto unused = admin::find_unused_images(refs, doc);
+	REQUIRE(unused.size() == 1);
+	CHECK(unused[0].key == "zz.nothing");
+
+	const auto missing = admin::find_missing_images(refs, doc);
+	REQUIRE(missing.size() == 1);
+	CHECK(missing[0].key == "staff.gone");
+	REQUIRE(missing[0].uses.size() == 1);
+	CHECK(missing[0].uses[0].label == "Staff photo");
+}
+
 TEST_CASE("a section on an unpublished page links to its editor; a published one to its page", "[worklist]")
 {
 	content_db db{":memory:"};
@@ -529,6 +584,53 @@ TEST_CASE("re-pointing changes every editable reference and records one revision
 
 	// And the dashboard has nothing left to say about it.
 	const auto fresh = fixture.manifest.load().document;
+	CHECK_FALSE(has_key(admin::find_missing_images(admin::collect_image_references(fixture.content, fresh), fresh),
+	                    "gone.key"));
+}
+
+TEST_CASE("re-pointing a missing key re-points a staff photo", "[worklist]")
+{
+	editor_fixture fixture;
+	const auto     actor = fixture.sign_in_as(auth::role::coach);
+
+	media::manifest_document doc;
+	staff_entry              coach;
+	coach.name      = "Fixture Coach";
+	coach.role      = "Head Coach";
+	coach.asset_key = "gone.key";
+	doc.staff.push_back(coach);
+	staff_entry bystander;
+	bystander.name      = "Other Coach";
+	bystander.role      = "Mentor";
+	bystander.asset_key = "chosen.key";
+	doc.staff.push_back(bystander);
+	alumni_entry graduate;
+	graduate.name      = "Fixture Graduate";
+	graduate.asset_key = "gone.key";
+	doc.alumni.push_back(graduate);
+	seed_with_chosen(fixture, doc);
+
+	const auto row = missing_row(fixture, "gone.key");
+	REQUIRE(row.uses.size() == 2);
+
+	const auto ctx     = fixture.context();
+	const auto outcome = admin::repoint_references(ctx, row, "chosen.key", actor);
+
+	CHECK(outcome.error.empty());
+	REQUIRE(outcome.changed.size() == 2);
+	CHECK(outcome.skipped.empty());
+	CHECK(std::ranges::count_if(outcome.changed, [](const admin::image_reference& r)
+	                            { return r.kind == admin::reference_kind::staff_photo && r.label == "Staff photo"; }) == 1);
+
+	const auto after = fixture.manifest.load();
+	REQUIRE(after.document.staff.size() == 2);
+	CHECK(after.document.staff[0].name == "Fixture Coach");
+	CHECK(after.document.staff[0].asset_key == "chosen.key");
+	CHECK(after.document.staff[1].asset_key == "chosen.key");
+	REQUIRE(after.document.alumni.size() == 1);
+	CHECK(after.document.alumni[0].asset_key == "chosen.key");
+
+	const auto fresh = after.document;
 	CHECK_FALSE(has_key(admin::find_missing_images(admin::collect_image_references(fixture.content, fresh), fresh),
 	                    "gone.key"));
 }

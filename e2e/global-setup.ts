@@ -46,6 +46,14 @@ export const MISSING_ALUMNI_PHOTO = 'fixture.alumni.missing-photo';
 export const UNLISTED_PHOTO = 'img/e2e unlisted photo \u00e9.png';
 export const UNLISTED_NOT_IMAGE = 'img/.DS_Store';
 
+// A staff entry with a photo, so the staff section is scanned with a coach's
+// photo on its card (a11y-states.spec.ts's "staff section with a photo"). Its
+// own person and its own image: Fixture Coach's row is the one admin.spec.ts
+// writes to, and Fixture Mentor is removed by its takedown test, so neither
+// can hold a photo every worker can rely on for the whole run.
+export const STAFF_WITH_PHOTO = 'Fixture Assistant';
+export const STAFF_PHOTO_KEY = 'fixture.staff-photo';
+
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
 // real media directory. Every key resolves, which is what lets the
@@ -121,6 +129,14 @@ export default function globalSetup() {
   const staff = [
     { name: 'Fixture Coach', role: 'Head coach', email: 'coach@example.invalid', ordinal: 1, published: true },
     { name: 'Fixture Mentor', role: 'Mentor', email: 'mentor@example.invalid', ordinal: 2, published: true },
+    {
+      name: STAFF_WITH_PHOTO,
+      role: 'Assistant coach',
+      email: 'assistant@example.invalid',
+      asset_key: STAFF_PHOTO_KEY,
+      ordinal: 3,
+      published: true,
+    },
   ];
   const alumni = [
     { name: 'Fixture Graduate', grad_year: 2020, team_role: 'Driver', note: 'Studying engineering.', asset_key: '', published: true },
@@ -160,6 +176,15 @@ export default function globalSetup() {
     alt: 'A fixture image used only to test that media responses carry the CSP and nosniff headers.',
     width: 4,
     height: 4,
+  });
+
+  writeFileSync(join(mediaScratch, 'img/fixture-staff-photo.png'), pixel);
+  assets.push({
+    key: STAFF_PHOTO_KEY,
+    file: 'img/fixture-staff-photo.png',
+    alt: 'A fixture photograph of an assistant coach',
+    width: 1,
+    height: 1,
   });
 
   writeFileSync(join(mediaScratch, UNLISTED_PHOTO), pixel);

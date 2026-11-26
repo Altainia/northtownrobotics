@@ -379,6 +379,35 @@ newline)";
 	CHECK_FALSE(parsed.document.staff[0].published);
 }
 
+TEST_CASE("a staff asset_key round-trips through parse and write", "[manifest]")
+{
+	media::manifest_document original;
+	staff_entry              coach;
+	coach.name      = "A Coach";
+	coach.role      = "Head coach";
+	coach.asset_key = "staff.coach";
+	original.staff.push_back(coach);
+
+	const auto text = media::serialise_manifest(original);
+	CHECK(text.find(R"("asset_key": "staff.coach")") != std::string::npos);
+	const auto parsed = media::parse_manifest(text, "staff photo");
+	REQUIRE(parsed.errors.empty());
+	REQUIRE(parsed.document.staff.size() == 1);
+	CHECK(parsed.document.staff[0].asset_key == "staff.coach");
+}
+
+TEST_CASE("a staff entry without an asset_key parses as no photo", "[manifest]")
+{
+	// Every manifest written before coaches had photos.
+	const auto parsed = media::parse_manifest(
+	  R"({"assets": [], "media_items": [], "alumni": [],
+	  "staff": [{"name": "A Coach", "role": "Head coach", "email": "", "ordinal": 1, "published": true}]})",
+	  "no staff photo");
+	REQUIRE(parsed.errors.empty());
+	REQUIRE(parsed.document.staff.size() == 1);
+	CHECK(parsed.document.staff[0].asset_key.empty());
+}
+
 TEST_CASE("serialising is byte-stable and orders keys the same way every time", "[manifest]")
 {
 	media::manifest_document document;

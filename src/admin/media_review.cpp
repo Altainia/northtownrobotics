@@ -440,8 +440,8 @@ namespace admin
 				add_fact(facts, "Alt text", m_asset.alt_text);
 				add_fact(facts, "Credit", m_asset.credit.empty() ? std::string{"None"} : m_asset.credit);
 				ui::add_paragraph(content,
-				                  "No page, robot, sponsor, gallery entry or alumni photo uses this image, but it is "
-				                  "reachable by anyone who knows its address until it is removed.");
+				                  "No page, robot, sponsor, gallery entry, staff photo or alumni photo uses this image, "
+				                  "but it is reachable by anyone who knows its address until it is removed.");
 			}
 
 			template<class Fn>

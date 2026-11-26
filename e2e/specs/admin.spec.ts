@@ -1991,6 +1991,63 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test("a coach's photo set through the picker shows on their staff card", async ({ browser }) => {
+    // Fixture Coach's row (index 0, never removed by any test). Its own
+    // image, uploaded here, so the photo is one nothing else in the suite
+    // names; the row's photo is cleared and the image removed in the finally.
+    const key = 'e2e-staff-photo';
+    const alt = 'An e2e photograph of the head coach';
+    const { context: coach, page } = await coachBrowser(browser);
+    const anonymous = await browser.newContext();
+    let saved = false;
+    try {
+      await gotoSettled(page, '/admin/media');
+      await page.locator('#upload-key').fill(key);
+      await page.locator('#upload-alt').fill(alt);
+      await page.locator('input[type="file"]').setInputFiles({
+        name: 'coach.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#upload-submit');
+      await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-0')).toHaveValue('Fixture Coach');
+      const field = page.locator('#staff-asset-0');
+      await expect(page.getByLabel('Photo for staff row 1', { exact: true })).toHaveAttribute('id', 'staff-asset-0');
+      const open = page.locator('#staff-asset-0-choose');
+      await expect(open).toHaveAccessibleName('Choose image: Photo for staff row 1');
+      await clickSettled(page, open);
+      await chooseInPicker(page, key);
+      await expect(field).toHaveValue(key);
+      await expect(page.locator('#staff-asset-0-preview img')).toHaveAttribute('alt', alt);
+      saved = true;
+      await clickSettled(page, '#staff-save-0');
+      await expect(page.locator('.form-success')).toContainText('Saved.');
+
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/frc');
+      const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name: 'Fixture Coach' }) });
+      const photo = card.locator('img');
+      await expect(photo).toHaveAttribute('alt', alt);
+      await expect(photo).toHaveAttribute('src', /\/asset\/img\//);
+      // Before the name, as on an alumni card.
+      await expect(card.locator('> :first-child')).toHaveJSProperty('tagName', 'IMG');
+    } finally {
+      try {
+        if (saved) {
+          await gotoSettled(page, '/admin/media/people');
+          await saveForm(page, [['#staff-asset-0', '']], '#staff-save-0');
+        }
+        await removeUnusedImage(page, key);
+      } finally {
+        await anonymous.close();
+        await coach.close();
+      }
+    }
+  });
+
   test('Add image on a missing key uploads under that key and removes the row', async ({ browser }) => {
     const key = 'e2e-picker-missing';
     const slug = 'e2e-picker-missing-page';

@@ -2064,6 +2064,49 @@ TEST_CASE("the sponsor and alumni image-key fields preview too", "[picker][key-p
 	CHECK(preview_html(*people, "alumni-asset-0").find("The Atlas Tube logo") != std::string::npos);
 }
 
+TEST_CASE("a staff row on /admin/media/people has a Photo field with Choose image… and a preview",
+          "[picker][key-preview]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	editor_fixture             fixture;
+	fixture.sign_in_as(auth::role::admin);
+	auto        document = two_images(fixture);
+	staff_entry coach;
+	coach.name      = "A Coach";
+	coach.role      = "Head coach";
+	coach.asset_key = "sponsor.atlas";
+	coach.published = true;
+	document.staff.push_back(coach);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	auto ctx = fixture.context();
+
+	const auto people = admin::make_people_editor(ctx);
+	REQUIRE(people != nullptr);
+
+	// The field, labelled, holding the saved key.
+	auto* const field = find_by_id<Wt::WFormWidget>(*people, "staff-asset-0");
+	REQUIRE(field != nullptr);
+	CHECK(field->valueText().toUTF8() == "sponsor.atlas");
+	const auto html = render(*people);
+	CHECK(html.find(">Photo for staff row 1<") != std::string::npos);
+	CHECK(html.find("aria-label=\"Choose image: Photo for staff row 1\"") != std::string::npos);
+	CHECK(preview_html(*people, "staff-asset-0").find("The Atlas Tube logo") != std::string::npos);
+
+	// The picker fills it; only Save writes it.
+	click(*people, "staff-asset-0-choose");
+	press(*people, tile_for(*people, "robot.tim.hero"));
+	click(*people, "picker-use");
+	CHECK(field->valueText().toUTF8() == "robot.tim.hero");
+	CHECK(fixture.manifest.load().document.staff[0].asset_key == "sponsor.atlas");
+
+	click(*people, "staff-save-0");
+	const auto saved = fixture.manifest.load().document;
+	REQUIRE(saved.staff.size() == 1);
+	CHECK(saved.staff[0].asset_key == "robot.tim.hero");
+	CHECK(saved.staff[0].name == "A Coach");
+}
+
 TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
 {
 	Wt::Test::WTestEnvironment env;

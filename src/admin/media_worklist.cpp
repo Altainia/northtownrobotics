@@ -136,6 +136,22 @@ namespace admin
 			});
 		}
 
+		// Every staff entry, published or not, by the alumni rule above.
+		for(const auto& person: doc.staff)
+		{
+			if(person.asset_key.empty())
+			{
+				continue;
+			}
+			refs.push_back({
+			  .kind      = reference_kind::staff_photo,
+			  .key       = person.asset_key,
+			  .label     = "Staff photo",
+			  .view_path = std::string{path_for(screen::media)} + "/people",
+			  .owner_id  = 0,
+			});
+		}
+
 		std::ranges::stable_sort(refs,
 		                         [](const image_reference& a, const image_reference& b) { return std::tie(a.key, a.label) < std::tie(b.key, b.label); });
 		return refs;

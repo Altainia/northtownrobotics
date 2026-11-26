@@ -125,25 +125,32 @@ namespace admin
 			return before;
 		}
 
-		// Every alumni entry still naming `from`, in one manifest save. An
-		// alumni reference carries no id (owner_id is 0: the people screen
-		// is where a person is told apart), so the shown references are
-		// matched to the entries by count.
-		void repoint_alumni(const render_context&               ctx,
-		                    const std::vector<image_reference>& refs,
-		                    const std::string&                  from,
-		                    const std::string&                  to,
-		                    repoint_outcome&                    out)
+		// Every alumni entry, or every staff entry, still naming `from`, in one
+		// manifest save. A person's photo reference carries no id (owner_id
+		// is 0: the people screen is where a person is told apart), so the
+		// shown references are matched to the entries by count. `people` is
+		// &manifest_document::alumni or ::staff; `what` is "alumni photos" or
+		// "staff photos", for the refusals.
+		template<class Entry>
+		void repoint_people(const render_context&                        ctx,
+		                    std::vector<Entry> media::manifest_document::*people,
+		                    reference_kind                               kind,
+		                    const std::string&                           label,
+		                    const std::string&                           what,
+		                    const std::vector<image_reference>&          refs,
+		                    const std::string&                           from,
+		                    const std::string&                           to,
+		                    repoint_outcome&                             out)
 		{
 			auto loaded = ctx.manifest.load();
 			if(loaded.parse_failed)
 			{
-				out.error = "The alumni photos were not changed: the image list (media/manifest.json) could not be "
+				out.error = "The " + what + " were not changed: the image list (media/manifest.json) could not be "
 				            "read.";
 				return;
 			}
 			std::size_t changed = 0;
-			for(auto& person: loaded.document.alumni)
+			for(auto& person: loaded.document.*people)
 			{
 				if(person.asset_key == from)
 				{
@@ -163,18 +170,18 @@ namespace admin
 				// Not "skipped": nobody is known to have changed them, and
 				// they still name the missing key.
 				out.error = saved.changed_on_disk
-				              ? "The alumni photos were not changed: the image list was changed by someone else "
+				              ? "The " + what + " were not changed: the image list was changed by someone else "
 				                "meanwhile. Try again."
-				              : "The alumni photos were not changed: the image list (media/manifest.json) has "
+				              : "The " + what + " were not changed: the image list (media/manifest.json) has "
 				                "errors to fix on Media first.";
 				return;
 			}
 			for(std::size_t i = 0; i < changed; ++i)
 			{
 				out.changed.push_back(i < refs.size() ? refs[i]
-				                                      : image_reference{.kind      = reference_kind::alumni,
+				                                      : image_reference{.kind      = kind,
 				                                                        .key       = from,
-				                                                        .label     = "Alumni photo",
+				                                                        .label     = label,
 				                                                        .view_path = refs.front().view_path});
 			}
 			if(refs.size() > changed)
@@ -215,6 +222,7 @@ namespace admin
 		std::vector<image_reference>                      robots;
 		std::vector<image_reference>                      sponsors;
 		std::vector<image_reference>                      alumni;
+		std::vector<image_reference>                      staff;
 		std::vector<image_reference>                      unplaced;
 
 		const auto& from = missing.key;
@@ -258,6 +266,7 @@ namespace admin
 				case reference_kind::robot: robots.push_back(ref); break;
 				case reference_kind::sponsor: sponsors.push_back(ref); break;
 				case reference_kind::alumni: alumni.push_back(ref); break;
+				case reference_kind::staff_photo: staff.push_back(ref); break;
 				case reference_kind::gallery_entry: out.not_editable.push_back(ref); break;
 				}
 			}
@@ -342,7 +351,18 @@ namespace admin
 
 		if(!alumni.empty())
 		{
-			repoint_alumni(ctx, alumni, from, chosen_key, out);
+			repoint_people(ctx, &media::manifest_document::alumni, reference_kind::alumni, "Alumni photo",
+			               "alumni photos", alumni, from, chosen_key, out);
+		}
+		// A second save rather than a share of the first: each loads the
+		// image list afresh, so this one sees the alumni save above and its
+		// changed-on-disk check holds against it. Not attempted after the
+		// alumni save failed: one error is reported, and what was not made is
+		// in neither list, as above.
+		if(!staff.empty() && out.error.empty())
+		{
+			repoint_people(ctx, &media::manifest_document::staff, reference_kind::staff_photo, "Staff photo",
+			               "staff photos", staff, from, chosen_key, out);
 		}
 		return out;
 	}

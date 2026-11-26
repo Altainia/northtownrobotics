@@ -521,8 +521,9 @@ namespace admin
 			}
 
 			add_worklist_section(m_unused, "dashboard-unused", "Unused images",
-			                     "These images are in the image list, but no page, robot, sponsor, gallery entry or "
-			                     "alumni photo uses them. They are still reachable by anyone who knows their address.",
+			                     "These images are in the image list, but no page, robot, sponsor, gallery entry, "
+			                     "staff photo or alumni photo uses them. They are still reachable by anyone who "
+			                     "knows their address.",
 			                     images.unused.empty(), "Every image in the image list is used.");
 			for(const auto& asset: images.unused)
 			{
@@ -861,7 +862,7 @@ namespace admin
 			missing_image shown{.key = missing_key, .uses = {}};
 			std::vector<image_reference> editable;
 			std::size_t                  gallery = 0;
-			bool                         alumni  = false;
+			bool                         person  = false;
 			for(const auto& ref: collect_image_references(m_content, loaded.document))
 			{
 				if(ref.key != missing_key)
@@ -874,7 +875,7 @@ namespace admin
 					++gallery;
 					continue;
 				}
-				alumni = alumni || ref.kind == reference_kind::alumni;
+				person = person || ref.kind == reference_kind::alumni || ref.kind == reference_kind::staff_photo;
 				editable.push_back(ref);
 			}
 
@@ -928,7 +929,8 @@ namespace admin
 			}
 			add_paragraph(group, std::string{"A page, robot or sponsor changed here is recorded in the history, where "
 			                                 "it can be reverted."} +
-			                       (alumni ? " An alumni photo is changed in the image list, which keeps no history."
+			                       (person ? " A staff or alumni photo is changed in the image list, which keeps no "
+			                                 "history."
 			                               : ""));
 
 			auto* const row     = add_button_row(group);

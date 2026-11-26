@@ -34,6 +34,7 @@ namespace admin
 		sponsor,
 		gallery_entry,
 		alumni,
+		staff_photo,
 	};
 
 	// One place an image key is used, and where to go to see it.
@@ -43,15 +44,15 @@ namespace admin
 		// The asset key referred to.
 		std::string key;
 		// "Robot: Unnamed Robot (2025)", "Page: FRC, section 2",
-		// "Sponsor: Alpha Inc", "Gallery: 2024", "Alumni photo". An alumni
-		// photo is not labelled with the person's name: the label is the one
-		// string a later task puts in a summary, and the people screen is
-		// where a name belongs.
+		// "Sponsor: Alpha Inc", "Gallery: 2024", "Alumni photo", "Staff
+		// photo". A person's photo is not labelled with their name: the
+		// label is the one string a later task puts in a summary, and the
+		// people screen is where a name belongs.
 		std::string label;
 		// The public path when the thing is published (a page, a robot's
 		// page, the page that lists sponsors), else its admin editor;
 		// /admin/media for a gallery entry and /admin/media/people for an
-		// alumni photo.
+		// alumni or staff photo.
 		std::string view_path;
 		// The section, robot or sponsor id; 0 for the manifest-held kinds.
 		long long owner_id{0};
@@ -60,8 +61,8 @@ namespace admin
 	// Every image reference on the site: page sections whose type shows an
 	// image (content::section_asset_key_is_image — never a gallery section,
 	// whose asset_key is an ALBUM name), robot heroes and sponsor logos from
-	// the database, and gallery entries and alumni photos from `doc`. Empty
-	// keys are skipped. Sorted by key, then by label.
+	// the database, and gallery entries and alumni and staff photos (published
+	// or not) from `doc`. Empty keys are skipped. Sorted by key, then by label.
 	std::vector<image_reference> collect_image_references(content_db& content, const media::manifest_document& doc);
 
 	// A key something refers to with no image-list entry, and every use of it.
@@ -88,7 +89,7 @@ namespace admin
 	std::string describe_uses(const std::vector<image_reference>& uses);
 
 	// Image-list entries nothing in `refs` names, sorted by key. A gallery
-	// entry or an alumni photo IS a use: an image only the gallery shows is
+	// entry or a person's photo IS a use: an image only the gallery shows is
 	// published, not forgotten.
 	std::vector<asset_entry> find_unused_images(const std::vector<image_reference>& refs,
 	                                            const media::manifest_document&     doc);
@@ -125,9 +126,10 @@ namespace admin
 	// summary its editor would write for the same change by hand ("Changed
 	// section content", "Changed hero image", "Changed logo") — never the
 	// keys, which are tier 2. Alumni photos are one manifest_writer save,
-	// with no revision (tier 2 has none); being indistinguishable to the
-	// person who confirmed them, every alumni entry still naming the missing
-	// key is changed. Gallery entries go into not_editable.
+	// and staff photos another, with no revision (tier 2 has none); being
+	// indistinguishable to the person who confirmed them, every alumni or
+	// staff entry still naming the missing key is changed. Gallery entries
+	// go into not_editable.
 	//
 	// Refused, changing nothing, when `chosen_key` is `missing.key` itself or
 	// is not in the image list as it is on disk now.
