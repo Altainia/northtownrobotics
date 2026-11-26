@@ -3356,9 +3356,53 @@ new key and the old entry's removal go in one save, then the old file is deleted
 re-check and the same "Saved, but …" reporting as a takedown. **There is no backup purge**: this
 is an edit, so `media/backups/` keeps a copy of the manifest naming the old entry (alt text,
 credit and path), as it keeps every edit's — the help text under the box says so. The file
-itself is gone, so restoring that backup brings back an entry naming nothing. Both boxes are
+itself is gone, so restoring that backup by hand gives a manifest that **fails validation**:
+`validate_manifest` refuses an entry whose file is missing ("media: asset '<key>' file not found
+on disk"), the same startup check that refuses empty alt text. Remove that entry, or put its file
+back, before restoring such a backup. Both boxes are
 offered only where Delete is (`may_edit_content`), and a ticked, key-changing Save re-reads the
 actor first, refusing with "Nothing was saved: …" for a demoted session.
+
+### Without JavaScript, Wt's own checkbox could not be unticked — FIXED
+
+Found by the final review of this sub-project, and true of **every** checkbox in the tree, not
+only the two photo boxes. A plain HTML form post leaves an unticked checkbox out entirely, and
+`WAbstractToggleButton::setFormData` (Wt 4.15, `WAbstractToggleButton.C`) changes state only when
+a value was posted. So a box the server built ticked stayed ticked whatever a no-JS visitor did:
+unticking "Also delete their photo" or "Also delete their previous photo if you change it" still
+deleted the photo, unticking a page's Published still saved it published, and the same held for
+the task board's settings toggles, the task editor's assignees and `/members`' notification
+preferences. With JavaScript on, Wt posts every box's value explicitly ("0" or "1"), so the
+scripted path was never affected, which is why every scripted test passed.
+
+**The fix is `ui::form_checkbox`** (`src/widgets/form_checkbox.hpp`), now the only checkbox
+constructed in `src/`. With Ajax off and nothing posted for the box, it hands Wt's own
+`setFormData` the "0" a scripted browser would have sent, so Wt's read-only and
+changed-on-the-server guards still apply; otherwise it defers unchanged. That is sound because
+Wt's plain mode wraps the whole page in one `form#Wt-form` and every submit button posts all of
+it, so "absent" can only mean "unticked". **Never construct a bare `Wt::WCheckBox`.**
+
+What it does *not* cover, checked against Wt's source rather than assumed:
+
+- **A plain-mode GET that names a signal** (`?wtd=…&signal=…`, which Wt renders only for an
+  anchor with a click handler and no href, `DomElement.C`) runs `propagateFormValues` with no form
+  data, so it would untick every box on the screen. No screen builds such an anchor today: every
+  `WAnchor` in `src/` has a real link, and a real link's GET carries no `signal` parameter, so
+  `WebSession::notifySignal` returns before propagating anything. Unticking is also the safe
+  direction for every box there is: keep the photo; leave a page or a task setting off; leave a
+  member unassigned or unsubscribed. Each is visible on the re-rendered screen and none deletes
+  anything, and none takes effect until a submit button posts the whole form again anyway.
+- **A disabled box** (the task editor's assignee rows for a member who can no longer be offered)
+  is skipped by `propagateFormValues` before `setFormData` is reached, exactly as before.
+- **`cache-form-data`** is off (Wt's default; `wt_config.template.xml` does not set it). With it
+  on, Wt would answer an absent value from its cache instead of posting nothing, and this would
+  never see an empty post.
+
+Tests: `tests/test_form_checkbox.cpp` calls the override directly in a non-Ajax
+`WTestEnvironment` (and shows the bare `WCheckBox` still ignoring the un-tick);
+`test_people_editor` checks both photo boxes are `form_checkbox`; and `admin.spec.ts` unticks each
+photo box with JavaScript off and on, and a page's Published with it off, each on rows of its own
+(`global-setup.ts`'s `STAFF_KEEPS_PHOTO_*` and `ALUMNUS_KEEPS_PHOTO_*`).
 
 ## Note for the `altinf` project
 

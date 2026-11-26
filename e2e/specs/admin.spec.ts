@@ -27,7 +27,15 @@ import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
-import { MISSING_ALUMNI_PHOTO, UNLISTED_NOT_IMAGE, UNLISTED_PHOTO } from '../global-setup';
+import {
+  ALUMNUS_KEEPS_PHOTO_SCRIPTED,
+  ALUMNUS_KEEPS_PHOTO_UNSCRIPTED,
+  MISSING_ALUMNI_PHOTO,
+  STAFF_KEEPS_PHOTO_SCRIPTED,
+  STAFF_KEEPS_PHOTO_UNSCRIPTED,
+  UNLISTED_NOT_IMAGE,
+  UNLISTED_PHOTO,
+} from '../global-setup';
 
 // NOTE ON STRUCTURE. This file is four independent groups, and only the first
 // is serial. That is deliberate and it is the answer to a specific failure:
@@ -275,6 +283,31 @@ async function coachBrowser(
   }
   const page = await context.newPage();
   return { context, page };
+}
+
+// Uploads a PNG through /admin/media under `key`, with a scripted session:
+// upload needs JavaScript.
+async function uploadImage(page: Page, key: string, alt: string) {
+  await gotoSettled(page, '/admin/media');
+  await page.locator('#upload-key').fill(key);
+  await page.locator('#upload-alt').fill(alt);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: `${key}.png`,
+    mimeType: 'image/png',
+    buffer: UPLOAD_FIXTURE_PNG,
+  });
+  await clickSettled(page, '#upload-submit');
+  await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+}
+
+// The row index /admin/media/people gave the person named `name` on the screen
+// now loaded. Read off the DOM, never assumed: the takedown test removes a
+// staff row in another worker, which moves every staff row after it.
+async function peopleRowIndex(page: Page, kind: 'staff' | 'alumni', name: string): Promise<number> {
+  const input = page.locator(`input[id^="${kind}-name-"][value="${name}"]`);
+  await expect(input).toHaveCount(1);
+  const id = await input.getAttribute('id');
+  return Number(id!.slice(`${kind}-name-`.length));
 }
 
 // Unlisted image files the review tests plant in the server's media tree, and
@@ -2116,6 +2149,177 @@ test.describe('the editing cycle', () => {
       } finally {
         await anonymous.close();
         await coach.close();
+      }
+    }
+  });
+
+  // ── Unticking a checkbox (src/widgets/form_checkbox.hpp) ──
+  //
+  // Without JavaScript a browser posts nothing at all for an unticked box, and
+  // Wt's own checkbox reads "nothing" as "unchanged": a box the server built
+  // ticked stayed ticked whatever the visitor did. For these two boxes that
+  // deleted a photograph the coach had chosen to keep. Each test runs once
+  // without JavaScript and once with it, on rows of its own (global-setup.ts).
+  for (const scripted of [false, true]) {
+    const mode = scripted ? 'with JavaScript on' : 'with JavaScript off';
+
+    test(`${mode}, unticking "Also delete their photo" keeps the photo when the person is removed`, async ({
+      browser,
+    }) => {
+      const name = scripted ? STAFF_KEEPS_PHOTO_SCRIPTED : STAFF_KEEPS_PHOTO_UNSCRIPTED;
+      const key = scripted ? 'e2e-keep-photo-scripted' : 'e2e-keep-photo-unscripted';
+      // The scripted coach uploads and cleans up (upload needs JavaScript);
+      // the actor is the session under test.
+      const { context: coach, page } = await coachBrowser(browser);
+      const actor = scripted ? { context: coach, page } : await coachBrowser(browser, { javaScriptEnabled: false });
+      const anonymous = await browser.newContext();
+      try {
+        await uploadImage(page, key, `An e2e photograph of a mentor who keeps it (${key})`);
+        await gotoSettled(page, '/admin/media/people');
+        const i = await peopleRowIndex(page, 'staff', name);
+        await saveForm(page, [[`#staff-asset-${i}`, key]], `#staff-save-${i}`);
+
+        const visitor = await anonymous.newPage();
+        await gotoSettled(visitor, '/frc');
+        const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name }) });
+        const src = await card.locator('img').getAttribute('src');
+        expect(src).toMatch(/\/asset\/img\//);
+        const photoUrl = new URL(src!, visitor.url()).toString();
+        expect((await anonymous.request.get(photoUrl)).status()).toBe(200);
+
+        await gotoSettled(actor.page, '/admin/media/people');
+        const j = await peopleRowIndex(actor.page, 'staff', name);
+        const box = actor.page.locator(`#staff-delete-photo-${j}`);
+        await expect(box).toBeChecked();
+        await box.uncheck();
+        await expect(box).not.toBeChecked();
+        await clickSettled(actor.page, `#staff-delete-${j}`);
+        await expect(actor.page.locator('.form-success')).toHaveText(
+          'Removed. Their details are gone from the site and from every backup.',
+        );
+
+        await gotoSettled(visitor, '/frc');
+        await expect(visitor.getByRole('heading', { name })).toHaveCount(0);
+        expect((await anonymous.request.get(photoUrl)).status()).toBe(200);
+        await gotoSettled(page, '/admin');
+        await expect(
+          page.locator('#dashboard-unused > ul > li .worklist-key', { hasText: new RegExp(`^${key}$`) }),
+        ).toHaveCount(1);
+      } finally {
+        try {
+          // A failure before the Delete leaves the row holding the photo,
+          // which keeps it off the Unused list: clear it first.
+          await gotoSettled(page, '/admin/media/people');
+          const row = page.locator(`input[id^="staff-name-"][value="${name}"]`);
+          if ((await row.count()) === 1) {
+            const i = await peopleRowIndex(page, 'staff', name);
+            if ((await page.locator(`#staff-asset-${i}`).inputValue()) === key) {
+              await saveForm(page, [[`#staff-asset-${i}`, '']], `#staff-save-${i}`);
+            }
+          }
+          await removeUnusedImage(page, key);
+        } finally {
+          await anonymous.close();
+          if (!scripted) {
+            await actor.context.close();
+          }
+          await coach.close();
+        }
+      }
+    });
+
+    test(`${mode}, unticking "Also delete their previous photo" keeps the old photo when it changes`, async ({
+      browser,
+    }) => {
+      const name = scripted ? ALUMNUS_KEEPS_PHOTO_SCRIPTED : ALUMNUS_KEEPS_PHOTO_UNSCRIPTED;
+      const suffix = scripted ? 'scripted' : 'unscripted';
+      const oldKey = `e2e-keep-old-${suffix}`;
+      const newKey = `e2e-keep-new-${suffix}`;
+      const { context: coach, page } = await coachBrowser(browser);
+      const actor = scripted ? { context: coach, page } : await coachBrowser(browser, { javaScriptEnabled: false });
+      const anonymous = await browser.newContext();
+      try {
+        for (const key of [oldKey, newKey]) {
+          await uploadImage(page, key, `An e2e photograph of a graduate (${key})`);
+        }
+        await gotoSettled(page, '/admin/media/people');
+        const i = await peopleRowIndex(page, 'alumni', name);
+        await saveForm(page, [[`#alumni-asset-${i}`, oldKey]], `#alumni-save-${i}`);
+
+        const visitor = await anonymous.newPage();
+        await gotoSettled(visitor, '/alumni');
+        const card = visitor.locator('.alumni-card').filter({ has: visitor.getByRole('heading', { name }) });
+        const src = await card.locator('img').getAttribute('src');
+        expect(src).toMatch(/\/asset\/img\//);
+        const oldUrl = new URL(src!, visitor.url()).toString();
+        expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
+
+        await gotoSettled(actor.page, '/admin/media/people');
+        const j = await peopleRowIndex(actor.page, 'alumni', name);
+        const box = actor.page.locator(`#alumni-replace-photo-${j}`);
+        await expect(box).toBeChecked();
+        await box.uncheck();
+        await expect(box).not.toBeChecked();
+        await actor.page.locator(`#alumni-asset-${j}`).fill(newKey);
+        await clickSettled(actor.page, `#alumni-save-${j}`);
+        await expect(actor.page.locator('.form-success')).toHaveText('Saved.');
+        await expect(actor.page.locator(`#alumni-asset-${j}`)).toHaveValue(newKey);
+
+        expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
+        await gotoSettled(visitor, '/alumni');
+        await expect(card.locator('img')).toHaveAttribute('alt', `An e2e photograph of a graduate (${newKey})`);
+      } finally {
+        try {
+          await gotoSettled(page, '/admin/media/people');
+          const i = await peopleRowIndex(page, 'alumni', name);
+          if ([oldKey, newKey].includes(await page.locator(`#alumni-asset-${i}`).inputValue())) {
+            // The box is ticked on a fresh screen, so clearing the field
+            // deletes the row's current photo too.
+            await saveForm(page, [[`#alumni-asset-${i}`, '']], `#alumni-save-${i}`);
+          }
+          await removeUnusedImage(page, oldKey);
+          await removeUnusedImage(page, newKey);
+        } finally {
+          await anonymous.close();
+          if (!scripted) {
+            await actor.context.close();
+          }
+          await coach.close();
+        }
+      }
+    });
+  }
+
+  test("with JavaScript off, unticking a page's Published box unpublishes it", async ({ browser }) => {
+    const slug = 'e2e-nojs-unpublish';
+    const title = 'E2E NoJS Unpublish';
+    const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    const { context: coach, page: coachPage } = await coachBrowser(browser);
+    const anonymous = await browser.newContext();
+    let pageMade = false;
+    try {
+      await createPage(page, { slug, title, published: true }, { scripted: false });
+      pageMade = true;
+      expect((await anonymous.request.get(`/${slug}`)).status()).toBe(200);
+
+      await openPageEditor(page, slug, title);
+      await expect(page.locator('#page-published')).toBeChecked();
+      // saveForm reads the box back from a freshly loaded editor, so a tick
+      // the server ignored fails here rather than passing on "Saved".
+      await saveForm(page, [['#page-published', { checked: false }]], '#save-page');
+      expect((await anonymous.request.get(`/${slug}`)).status()).toBe(404);
+    } finally {
+      try {
+        if (pageMade) {
+          await openPageEditor(coachPage, slug, title);
+          await clickSettled(coachPage, '#delete-page');
+          await coachPage.waitForURL(/\/admin\/pages(\?|$)/);
+          await waitForDomQuiet(coachPage);
+        }
+      } finally {
+        await anonymous.close();
+        await coach.close();
+        await context.close();
       }
     }
   });

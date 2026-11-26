@@ -60,6 +60,19 @@ export const STAFF_PHOTO_KEY = 'fixture.staff-photo';
 // no public page changes; nothing ever deletes or edits it.
 export const ALUMNUS_WITH_SHARED_PHOTO = 'Shared Photo Graduate';
 
+// Two staff rows and two alumni rows that exist only for the photo-checkbox
+// tests in admin.spec.ts: unticking "Also delete their photo" before a Delete,
+// and "Also delete their previous photo if you change it" before a Save, once
+// with JavaScript off and once with it on. Without JavaScript Wt's own
+// checkbox could not be unticked at all (see src/widgets/form_checkbox.hpp).
+// Each test owns its row, so nothing else in the suite names any of them; a
+// staff row is consumed by its test's Delete, and global setup writes it again
+// on the next run. Appended last, so no other test's row index moves.
+export const STAFF_KEEPS_PHOTO_UNSCRIPTED = 'Fixture Keeper Unscripted';
+export const STAFF_KEEPS_PHOTO_SCRIPTED = 'Fixture Keeper Scripted';
+export const ALUMNUS_KEEPS_PHOTO_UNSCRIPTED = 'Fixture Changer Unscripted';
+export const ALUMNUS_KEEPS_PHOTO_SCRIPTED = 'Fixture Changer Scripted';
+
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
 // real media directory. Every key resolves, which is what lets the
@@ -143,6 +156,8 @@ export default function globalSetup() {
       ordinal: 3,
       published: true,
     },
+    { name: STAFF_KEEPS_PHOTO_UNSCRIPTED, role: 'Mentor', email: 'keeper1@example.invalid', ordinal: 4, published: true },
+    { name: STAFF_KEEPS_PHOTO_SCRIPTED, role: 'Mentor', email: 'keeper2@example.invalid', ordinal: 5, published: true },
   ];
   const alumni = [
     { name: 'Fixture Graduate', grad_year: 2020, team_role: 'Driver', note: 'Studying engineering.', asset_key: '', published: true },
@@ -167,6 +182,12 @@ export default function globalSetup() {
       asset_key: galleryKey,
       published: false,
     });
+  }
+  for (const [name, grad_year] of [
+    [ALUMNUS_KEEPS_PHOTO_UNSCRIPTED, 2016],
+    [ALUMNUS_KEEPS_PHOTO_SCRIPTED, 2015],
+  ] as const) {
+    alumni.push({ name, grad_year, team_role: 'Builder', note: '', asset_key: '', published: true });
   }
   const mediaItems = galleryKey
     ? [

@@ -300,6 +300,13 @@ target_include_directories(test_modal_dialog PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_modal_dialog PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_modal_dialog)
 
+# test_form_checkbox — ui::form_checkbox: without JavaScript a box left out of
+# a form post is unticked, which Wt's own WCheckBox ignores. Header-only.
+add_executable(test_form_checkbox test_form_checkbox.cpp)
+target_include_directories(test_form_checkbox PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_form_checkbox PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_form_checkbox)
+
 # test_icons — the icon catalogue survives Wt's XHTML filter, and the three
 # helpers build named, tooltipped, title-free controls. icons.hpp is
 # header-only, so this links nothing of the project's own.

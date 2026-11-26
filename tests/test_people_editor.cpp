@@ -13,6 +13,7 @@
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
 #include "admin/media_worklist.hpp"
+#include "widgets/form_checkbox.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
 // decoration. The staff and alumni takedown re-reads the actor's row immediately
@@ -1202,6 +1203,10 @@ TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ti
 		REQUIRE(box != nullptr);
 		CHECK(box->isChecked());
 		CHECK(find_by_id<Wt::WWidget>(*widget, row.prefix + "-photo-kept-0") == nullptr);
+		// Both photo boxes are ui::form_checkbox, or without JavaScript an
+		// un-tick is ignored and the photo is deleted anyway.
+		CHECK(dynamic_cast<ui::form_checkbox*>(box) != nullptr);
+		CHECK(find_by_id<ui::form_checkbox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
 	}
 	CHECK(html.find("Also delete their photo") != std::string::npos);
 	CHECK(html.find("Their photo is also used elsewhere") == std::string::npos);

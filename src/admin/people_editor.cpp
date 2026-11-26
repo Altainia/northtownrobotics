@@ -22,6 +22,7 @@
 #include "media/media_store.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "widgets/modal_dialog.hpp"
 
 namespace admin
@@ -1027,7 +1028,7 @@ namespace admin
 			auto       replace    = add_form_field(row, replace_id,
 			                                       "Also delete their previous photo if you change it<span "
 			                                       "class=\"visually-hidden\"> (" + row_label + ")</span>",
-			                                       std::make_unique<Wt::WCheckBox>(), false);
+			                                       std::make_unique<ui::form_checkbox>(), false);
 			auto* const help =
 			  add_paragraph(row, "The previous photo stays in the image list's backups until a takedown purges them.",
 			                "field-help");
@@ -1050,7 +1051,7 @@ namespace admin
 			auto field = add_form_field(row, prefix + "-delete-photo-" + index_text,
 			                            "Also delete their photo<span class=\"visually-hidden\"> (" + row_label +
 			                              ")</span>",
-			                            std::make_unique<Wt::WCheckBox>(), false);
+			                            std::make_unique<ui::form_checkbox>(), false);
 			choice.delete_box = dynamic_cast<Wt::WCheckBox*>(field.control);
 			choice.delete_box->setChecked(true);
 			return choice;

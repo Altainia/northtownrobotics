@@ -23,6 +23,7 @@
 #include "text.hpp"
 
 #include "widgets/ui_text.hpp"
+#include "widgets/form_checkbox.hpp"
 
 namespace tasks
 {
@@ -488,7 +489,7 @@ namespace tasks
 			auto* const row = fieldset->addNew<Wt::WContainerWidget>();
 			row->setStyleClass("task-editor-assignee");
 
-			auto checkbox = std::make_unique<Wt::WCheckBox>();
+			auto checkbox = std::make_unique<ui::form_checkbox>();
 			checkbox->setObjectName("task-editor-assignee-" + std::to_string(id));
 			checkbox->setChecked(checked);
 			checkbox->setEnabled(enabled);

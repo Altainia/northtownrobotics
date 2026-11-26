@@ -121,6 +121,11 @@ the manifest on every request, and served only when its bytes sniff as a JPEG, P
 SVG uncleaned, inert under the media CSP) — and, like `attachment`, it must reach the app over the
 reverse proxy and never be file-served.
 
+**Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`** (`src/widgets/form_checkbox.hpp`).
+Without JavaScript, Wt's own checkbox silently ignores an un-tick, so a ticked destructive or
+Published box acts against the visitor's choice. Every scripted test passes either way; only a
+`javaScriptEnabled: false` test sees it.
+
 **`media/pending/` holds uploads whose manifest entry is being written, outside git like the
 rest of `media/`.** Created on first upload, served by nothing. An upload writes there, saves its
 entry naming `pending/<file>`, publishes to `img/`, flips the entry, and removes the pending copy
@@ -182,13 +187,14 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Fourteen headers (and one stylesheet partial, last) hold rules that used to exist, or would
+Fifteen headers (and one stylesheet partial, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
 gets written — `resolve_within` aside, whose two older copies in `media_resource` and
-`attachment_resource` predate it. Adding another copy of any of these is the specific mistake
-they exist to prevent.
+`attachment_resource` predate it. The fifteenth, `form_checkbox` (sub-project 12), replaced a bug
+every copy shared. Adding another copy of any of these is the specific mistake they exist to
+prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -327,6 +333,14 @@ root, script anywhere, any `on*` attribute, and output with nothing drawable. Ve
 Its CSS tokeniser is the only place CSS is read — `u\72l(` and `url/**/(` are `url(` — and a
 second one is the copy that drifts. **It is not the security boundary**: the media
 CSP is, and the cleaner is never a reason to weaken it.
+
+**`src/widgets/form_checkbox.hpp` — every checkbox.** `ui::form_checkbox` is a `WCheckBox`
+whose `setFormData` reads "nothing posted" as unticked when Ajax is off. Wt's own box changes
+state only when a value is posted, and a plain HTML form post omits an unticked box entirely, so
+without JavaScript a box the server built ticked **could not be unticked**: "Also delete their
+photo" deleted the photo anyway, and an unticked Published saved published. Plain mode posts the
+whole page form on every submit, which is what makes "absent" mean "unticked"; with Ajax on it
+defers to Wt unchanged. `docs/known-issues.md` has what it does not cover.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

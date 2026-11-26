@@ -9,6 +9,7 @@
 
 #include "tasks/permissions.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/form_checkbox.hpp"
 
 namespace tasks
 {
@@ -107,7 +108,7 @@ namespace tasks
 			auto* const row = fieldset->addNew<Wt::WContainerWidget>();
 			row->setStyleClass("tasks-settings-toggle");
 
-			auto checkbox = std::make_unique<Wt::WCheckBox>();
+			auto checkbox = std::make_unique<ui::form_checkbox>();
 			checkbox->setId(std::string{"tasks-settings-"} + std::string{spec.field_name});
 			// setObjectName, not setId: the brief's test seam
 			// (toggle_checked/set_toggle_for_test) finds this by object

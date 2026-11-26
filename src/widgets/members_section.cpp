@@ -24,6 +24,7 @@
 #include "user_admin_widget.hpp"
 
 #include "widgets/ui_text.hpp"
+#include "widgets/form_checkbox.hpp"
 
 namespace
 {
@@ -629,7 +630,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 
 	auto* const assign_row = section->addNew<Wt::WContainerWidget>();
 	assign_row->setStyleClass("task-preference-row");
-	auto* const assign_box = assign_row->addWidget(std::make_unique<Wt::WCheckBox>());
+	auto* const assign_box = assign_row->addWidget(std::make_unique<ui::form_checkbox>());
 	assign_box->setId("task-pref-watch-on-assign");
 	assign_box->setChecked(prefs.watch_on_assign);
 	auto* const assign_label = assign_row->addNew<Wt::WLabel>();
@@ -639,7 +640,7 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 
 	auto* const create_row = section->addNew<Wt::WContainerWidget>();
 	create_row->setStyleClass("task-preference-row");
-	auto* const create_box = create_row->addWidget(std::make_unique<Wt::WCheckBox>());
+	auto* const create_box = create_row->addWidget(std::make_unique<ui::form_checkbox>());
 	create_box->setId("task-pref-watch-on-create");
 	create_box->setChecked(prefs.watch_on_create);
 	auto* const create_label = create_row->addNew<Wt::WLabel>();

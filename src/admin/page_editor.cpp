@@ -30,6 +30,7 @@
 #include "content/section_types.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/form_checkbox.hpp"
 #include "media/media_store.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -368,7 +369,7 @@ namespace admin
 			m_nav_order.control->setAttributeValue("type", "number");
 			// The state is a labelled checkbox, so the control's accessible name
 			// is the word "Published" — never a colour and never a bare dot.
-			m_published = add_form_field(form, "page-published", "Published", std::make_unique<Wt::WCheckBox>(), false);
+			m_published = add_form_field(form, "page-published", "Published", std::make_unique<ui::form_checkbox>(), false);
 
 			m_slug.control->setValueText(Wt::WString::fromUTF8(page.slug));
 			m_title.control->setValueText(Wt::WString::fromUTF8(page.title));
