@@ -143,6 +143,12 @@ The attendance terminal (a Raspberry Pi with a numpad, a separate project) talks
 whole contract, written for the terminal's builders. In production `/attendance/*` must reach
 the app through Caddy's `reverse_proxy`, never a `file_server` block, or the key check never runs.
 
+`scripts/pretend-kiosk.py` (Python 3, standard library only) is a stand-in terminal for trying the
+site without the Pi: register a terminal, save its key to a file, then
+`./scripts/pretend-kiosk.py --site http://localhost:9110 --key-file <file>` and type numbers.
+It queues offline (`offline` / `online`), types entries in the past (`at "yesterday 18:05" 101`)
+and keeps its list of numbers from each reply, as the protocol says the Pi must.
+
 ## Prerequisites
 
 - Wt 4.15.0 (WPasswordEdit::setTextVisible, the password show/hide toggle, is new in 4.15)
