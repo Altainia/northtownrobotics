@@ -1,6 +1,8 @@
 #include "attendance/attendance_view.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
@@ -116,7 +118,8 @@ namespace attendance
 			  m_store{*ctx.attendance},
 			  m_users{ctx.users},
 			  m_formats{ctx.formats},
-			  m_route{r}
+			  m_route{r},
+			  m_sort{r.sort}
 			{
 				const auto zone = team_zone();
 				if(!zone.has_value())
@@ -132,8 +135,9 @@ namespace attendance
 
 				const bool by_day = r.kind == screen_kind::by_day;
 				ui::add_heading(body(), "h2", by_day ? "Team by day" : "Students");
-				add_range_form(body(), range, status(), [by_day, sort = r.sort](const std::optional<range_text>& chosen) {
-					return by_day ? by_day_path(chosen) : table_path(chosen, sort);
+				// The order now showing, which a sort in place changes.
+				m_season = add_range_form(body(), range, status(), [this, by_day](const std::optional<range_text>& chosen) {
+					return by_day ? by_day_path(chosen) : table_path(chosen, m_sort);
 				});
 
 				const auto days = days_by_person(m_store, range, at, *zone);
@@ -161,14 +165,56 @@ namespace attendance
 					  ->setId("attendance-empty");
 					return;
 				}
-				std::ranges::sort(rows, [order = m_route.sort](const student_totals& a, const student_totals& b) {
+				m_rows = std::move(rows);
+				sort_rows();
+
+				auto* const table = ui::add_table(body(), "Attendance by student, " + range.label, &m_header);
+				table->parent()->setId(std::string{table_id});
+				m_tbody = table;
+				build_header();
+				build_rows();
+			}
+
+		protected:
+			// Progressive bootstrap: even a scripted visitor's first response
+			// is plain HTML, whose sort links are page loads. On the upgrade
+			// they become controls that sort in place.
+			void enableAjax() override
+			{
+				attendance_frame::enableAjax();
+				if(m_header != nullptr)
+				{
+					build_header();
+				}
+			}
+
+		private:
+			void sort_rows()
+			{
+				std::ranges::sort(m_rows, [order = m_sort](const student_totals& a, const student_totals& b) {
 					return before(a, b, order);
 				});
+			}
 
-				Wt::WContainerWidget* header = nullptr;
-				auto* const           table  = ui::add_table(body(), "Attendance by student, " + range.label, &header);
-				table->parent()->setId("attendance-table");
+			// Where a sort link goes: the table's path for that order, landing
+			// on the table (table_id) when it is followed as a page load,
+			// without JavaScript or into a new tab. Wt's own rule for an
+			// internal path's href, with the fragment after any session query.
+			std::string sort_href(sort_order order) const
+			{
+				auto* const app  = Wt::WApplication::instance();
+				const auto  path = table_path(m_carried, order);
+				const auto  base = app->environment().ajax() ? app->bookmarkUrl(path) : app->url(path);
+				return base + "#" + std::string{table_id};
+			}
 
+			// The column headers, built again after a sort in place: each one
+			// says which way it now sorts (aria-sort, only on the column in
+			// effect) and where its next press goes.
+			void build_header()
+			{
+				m_header->clear();
+				const bool scripted = Wt::WApplication::instance()->environment().ajax();
 				const std::array<std::pair<sort_column, const char*>, 4> columns{{
 				  {sort_column::name, "Name"},
 				  {sort_column::hours, "Total hours"},
@@ -177,33 +223,44 @@ namespace attendance
 				}};
 				for(const auto& [column, label]: columns)
 				{
-					auto* const cell = header->addNew<Wt::WContainerWidget>();
+					auto* const cell = m_header->addNew<Wt::WContainerWidget>();
 					cell->setHtmlTagName("th");
 					cell->setAttributeValue("scope", "col");
-					const bool current = m_route.sort.column == column;
-					const auto next    = current ? sort_order{.column = column, .descending = !m_route.sort.descending}
-					                             : first_order(column);
+					const bool current = m_sort.column == column;
+					const auto next =
+					  current ? sort_order{.column = column, .descending = !m_sort.descending} : first_order(column);
 					if(current)
 					{
-						cell->setAttributeValue("aria-sort", m_route.sort.descending ? "descending" : "ascending");
+						cell->setAttributeValue("aria-sort", m_sort.descending ? "descending" : "ascending");
 					}
-					auto* const link =
-					  cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, table_path(m_carried, next)});
+					auto* const link = cell->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::Url, sort_href(next)});
 					link->setId(column_id(column));
 					ui::set_plain_text(link, label);
 					if(current)
 					{
 						// Decoration: aria-sort is what a screen reader hears.
 						auto* const arrow = link->addNew<Wt::WText>();
-						ui::set_plain_text(arrow, m_route.sort.descending ? " ↓" : " ↑");
+						ui::set_plain_text(arrow, m_sort.descending ? " ↓" : " ↑");
 						arrow->setAttributeValue("aria-hidden", "true");
 					}
+					if(scripted)
+					{
+						// No page load: a load (or Wt's own internal-path
+						// change, which rebuilds the screen) puts the reader
+						// back at the top of the page.
+						link->clicked().preventDefaultAction();
+						link->clicked().connect([this, next] { sort_in_place(next); });
+					}
 				}
+			}
 
-				for(const auto& row: rows)
+			void build_rows()
+			{
+				m_tbody->clear();
+				for(const auto& row: m_rows)
 				{
 					const auto  id = std::to_string(row.id);
-					auto* const tr = ui::add_row(table);
+					auto* const tr = ui::add_row(m_tbody);
 					tr->setId("attendance-row-" + id);
 					tr->setStyleClass("attendance-row");
 					auto* const name_cell = tr->addNew<Wt::WContainerWidget>();
@@ -216,6 +273,28 @@ namespace attendance
 					ui::add_cell(tr, total_hours_text(row.sum.hours, row.sum.unknown_days))->setId("attendance-hours-" + id);
 					ui::add_cell(tr, std::to_string(row.sum.days))->setId("attendance-days-" + id);
 					ui::add_cell(tr, std::to_string(row.sum.unknown_days))->setId("attendance-unknown-" + id);
+				}
+			}
+
+			// A sort with JavaScript: the same table, its rows reordered, and
+			// the URL saying so (so a reload shows the same order) without
+			// the internal-path change that would rebuild the screen.
+			void sort_in_place(sort_order order)
+			{
+				m_sort = order;
+				sort_rows();
+				build_header();
+				build_rows();
+				if(m_season != nullptr)
+				{
+					m_season->setLink(Wt::WLink{Wt::LinkType::InternalPath, table_path(std::nullopt, m_sort)});
+				}
+				Wt::WApplication::instance()->setInternalPath(table_path(m_carried, m_sort), false);
+				// The header was built again: keep the reader on the column
+				// they pressed.
+				if(auto* const pressed = findById(column_id(order.column)); pressed != nullptr)
+				{
+					pressed->setFocus(true);
 				}
 			}
 
@@ -276,11 +355,16 @@ namespace attendance
 				}
 			}
 
-			attendance_db&            m_store;
-			auth::user_db&            m_users;
-			display::date_format      m_formats;
-			route                     m_route;
-			std::optional<range_text> m_carried;
+			attendance_db&              m_store;
+			auth::user_db&              m_users;
+			display::date_format        m_formats;
+			route                       m_route;
+			sort_order                  m_sort;
+			std::optional<range_text>   m_carried;
+			std::vector<student_totals> m_rows;
+			Wt::WContainerWidget*       m_header{nullptr};
+			Wt::WContainerWidget*       m_tbody{nullptr};
+			Wt::WAnchor*                m_season{nullptr};
 		};
 	} // namespace
 

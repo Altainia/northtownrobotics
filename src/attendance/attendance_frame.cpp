@@ -126,10 +126,10 @@ namespace attendance
 		  ->setId("attendance-no-zone");
 	}
 
-	void add_range_form(Wt::WContainerWidget*                                        parent,
-	                    const resolved_range&                                        range,
-	                    status_region&                                               status,
-	                    std::function<std::string(const std::optional<range_text>&)> path_for)
+	Wt::WAnchor* add_range_form(Wt::WContainerWidget*                                        parent,
+	                            const resolved_range&                                        range,
+	                            status_region&                                               status,
+	                            std::function<std::string(const std::optional<range_text>&)> path_for)
 	{
 		if(range.problem.has_value())
 		{
@@ -188,6 +188,8 @@ namespace attendance
 			  form->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path_for(std::nullopt)});
 			season->setId("range-season");
 			ui::set_plain_text(season, "Show this school year");
+			return season;
 		}
+		return nullptr;
 	}
 } // namespace attendance

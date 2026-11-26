@@ -4,8 +4,10 @@
 #include <Wt/WWidget.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <array>
 #include <chrono>
 #include <string>
+#include <utility>
 
 #include "admin_test_fixture.hpp"
 #include "attendance/attendance_db.hpp"
@@ -120,7 +122,15 @@ namespace
 	{
 		auto* const anchor = find_by_id<Wt::WAnchor>(root, id);
 		REQUIRE(anchor != nullptr);
-		return anchor->link().internalPath().toUTF8();
+		const auto& link = anchor->link();
+		if(link.type() == Wt::LinkType::InternalPath)
+		{
+			return link.internalPath().toUTF8();
+		}
+		// The test environment has no deployment path, so Wt leaves an
+		// internal path's href relative to it; the server's is "/".
+		const auto url = link.url();
+		return url.starts_with('/') ? url : "/" + url;
 	}
 
 	// set_team_zone_name is process-wide: unsets it for one scope and puts
@@ -338,10 +348,10 @@ TEST_CASE("the coach table sorts by each column through links", "[attendance_vie
 		auto widget = f.open("/attendance");
 		// The current column links to its reverse; the others to their own
 		// first order (numbers most first).
-		CHECK(href_of(*widget, "sort-name") == "/attendance/sort/name-desc");
-		CHECK(href_of(*widget, "sort-hours") == "/attendance/sort/hours-desc");
-		CHECK(href_of(*widget, "sort-days") == "/attendance/sort/days-desc");
-		CHECK(href_of(*widget, "sort-unknown") == "/attendance/sort/unknown-desc");
+		CHECK(href_of(*widget, "sort-name") == "/attendance/sort/name-desc#students-table");
+		CHECK(href_of(*widget, "sort-hours") == "/attendance/sort/hours-desc#students-table");
+		CHECK(href_of(*widget, "sort-days") == "/attendance/sort/days-desc#students-table");
+		CHECK(href_of(*widget, "sort-unknown") == "/attendance/sort/unknown-desc#students-table");
 		CHECK(render(*widget).find("aria-sort=\"ascending\"") != std::string::npos);
 	}
 	{
@@ -349,7 +359,7 @@ TEST_CASE("the coach table sorts by each column through links", "[attendance_vie
 		const auto html   = render(*widget);
 		CHECK(position(html, "Sam Student") < position(html, ">ria<"));
 		CHECK(position(html, ">ria<") < position(html, "Mona Mentor"));
-		CHECK(href_of(*widget, "sort-hours") == "/attendance/sort/hours");
+		CHECK(href_of(*widget, "sort-hours") == "/attendance/sort/hours#students-table");
 		CHECK(html.find("aria-sort=\"descending\"") != std::string::npos);
 	}
 	{
@@ -367,10 +377,84 @@ TEST_CASE("the coach table sorts by each column through links", "[attendance_vie
 	{
 		// A chosen range is carried into every sort link and every name.
 		auto widget = f.open("/attendance/range/2026-11-01/2026-11-30/sort/name");
-		CHECK(href_of(*widget, "sort-hours") == "/attendance/range/2026-11-01/2026-11-30/sort/hours-desc");
+		CHECK(href_of(*widget, "sort-hours") == "/attendance/range/2026-11-01/2026-11-30/sort/hours-desc#students-table");
 		CHECK(href_of(*widget, "attendance-name-" + std::to_string(f.sam)) ==
 		      "/attendance/student/" + std::to_string(f.sam) + "/range/2026-11-01/2026-11-30");
 	}
+}
+
+TEST_CASE("without JavaScript a sort link lands on the table, not the top of the page", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	environment.setAjax(false);
+	Wt::WApplication app{environment};
+	view_fixture     f;
+	f.seed();
+
+	auto widget = f.open("/attendance/range/2026-11-01/2026-11-30");
+	CHECK(find_by_id<Wt::WWidget>(*widget, "students-table") != nullptr);
+	for(const auto& [id, path]: std::array<std::pair<const char*, const char*>, 2>{{
+	      {"sort-hours", "/attendance/range/2026-11-01/2026-11-30/sort/hours-desc"},
+	      {"sort-name", "/attendance/range/2026-11-01/2026-11-30/sort/name-desc"},
+	    }})
+	{
+		// The session's own query (Wt's, for a visitor without scripts)
+		// may sit between the path and the fragment.
+		const auto href = href_of(*widget, id);
+		INFO(href);
+		CHECK(href.starts_with(path));
+		CHECK(href.ends_with("#students-table"));
+	}
+}
+
+TEST_CASE("with JavaScript a sort reorders the rows in place and moves the URL without a rebuild",
+          "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+	int rebuilds = 0;
+	app.internalPathChanged().connect([&rebuilds] { ++rebuilds; });
+
+	auto        widget = f.open("/attendance/range/2026-11-01/2026-11-30");
+	auto* const table  = find_by_id<Wt::WWidget>(*widget, "students-table");
+	REQUIRE(table != nullptr);
+	auto* const hours = find_by_id<Wt::WAnchor>(*widget, "sort-hours");
+	REQUIRE(hours != nullptr);
+	hours->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(app.internalPath() == "/attendance/range/2026-11-01/2026-11-30/sort/hours-desc");
+	CHECK(rebuilds == 0);
+	// The same table, its rows reordered: most hours first.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "students-table") == table);
+	auto html = render(*widget);
+	CHECK(position(html, "Sam Student") < position(html, ">ria<"));
+	CHECK(position(html, ">ria<") < position(html, "Mona Mentor"));
+	CHECK(html.find("aria-sort=\"descending\"") != std::string::npos);
+	CHECK(html.find("aria-sort=\"ascending\"") == std::string::npos);
+	// Its links now say what the next press does, still landing on the
+	// table; "Show this school year" carries the new order.
+	CHECK(href_of(*widget, "sort-hours") ==
+	      "/attendance/range/2026-11-01/2026-11-30/sort/hours#students-table");
+	// Names A to Z is the default order, which the path leaves out.
+	CHECK(href_of(*widget, "sort-name") == "/attendance/range/2026-11-01/2026-11-30#students-table");
+	CHECK(href_of(*widget, "range-season") == "/attendance/sort/hours-desc");
+
+	// Pressed again, the column turns round.
+	auto* const again = find_by_id<Wt::WAnchor>(*widget, "sort-hours");
+	REQUIRE(again != nullptr);
+	again->clicked().emit(Wt::WMouseEvent{});
+	CHECK(app.internalPath() == "/attendance/range/2026-11-01/2026-11-30/sort/hours");
+	html = render(*widget);
+	CHECK(position(html, "Mona Mentor") < position(html, ">ria<"));
+	CHECK(position(html, ">ria<") < position(html, "Sam Student"));
+
+	// The range form's Show keeps the order now showing.
+	type_into(*widget, "range-from", "2026-09-01");
+	type_into(*widget, "range-to", "2026-09-30");
+	click(*widget, "range-show");
+	CHECK(app.internalPath() == "/attendance/range/2026-09-01/2026-09-30/sort/hours");
 }
 
 TEST_CASE("the default range is the current season", "[attendance_view]")
@@ -445,7 +529,7 @@ TEST_CASE("with no time zone configured, the screen says to set NORTHTOWN_TIMEZO
 	{
 		auto widget = f.open(path);
 		CHECK(text_of(*widget, "attendance-no-zone").find("NORTHTOWN_TIMEZONE") != std::string::npos);
-		CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-table") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, "students-table") == nullptr);
 		CHECK(find_by_id<Wt::WWidget>(*widget, "by-day-table") == nullptr);
 	}
 }
@@ -457,7 +541,7 @@ TEST_CASE("with no entries in range the table says so", "[attendance_view]")
 	view_fixture               f;
 	auto                       widget = f.open("/attendance");
 	CHECK_FALSE(text_of(*widget, "attendance-empty").empty());
-	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-table") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "students-table") == nullptr);
 }
 
 // ── Team by day ──────────────────────────────────────────────────────────

@@ -88,6 +88,11 @@ namespace attendance
 	inline constexpr std::string_view table_root = "/attendance/";
 
 	std::string table_path(const std::optional<range_text>& range, sort_order sort = {});
+	// The coach table's own id, and so the fragment its sort links carry
+	// (table_path(range, sort) + "#" + table_id): without JavaScript a sort
+	// is a page load, and the fragment lands the reader on the table rather
+	// than the top of the page. Never part of an internal path.
+	inline constexpr std::string_view table_id = "students-table";
 	std::string by_day_path(const std::optional<range_text>& range);
 	std::string record_path(long long student_id, const std::optional<range_text>& range = std::nullopt);
 	inline constexpr std::string_view own_record_path = "/attendance/me";

@@ -486,10 +486,10 @@ const states: PageState[] = [
       await expect(page.locator(`#attendance-row-${planted.id}`)).toBeVisible();
     },
     present: [
-      '#attendance-table caption',
-      '#attendance-table th[aria-sort="descending"] a#sort-hours',
-      '#attendance-table a#sort-name',
-      '#attendance-table .attendance-row th[scope="row"] a',
+      '#students-table caption',
+      '#students-table th[aria-sort="descending"] a#sort-hours',
+      '#students-table a#sort-name',
+      '#students-table .attendance-row th[scope="row"] a',
       'nav[aria-label="Attendance views"] a[aria-current="page"]',
       'label[for="range-from"]',
       '#range-season',

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { attendanceViewsAdminClaimLinkFile, attendanceViewsAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // The attendance screens (attendance spec §5), end to end: entries posted
 // through the terminal endpoint show in the coach table and on the student's
@@ -436,6 +436,173 @@ test.describe('the attendance screens', () => {
         if ((await row(page, who).count()) > 0) {
           await clickSettled(page, row(page, who).getByRole('button', { name: `Delete ${who}` }));
           await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
+        }
+      }
+    }
+  });
+
+  test('sorting the coach table keeps the reader\'s place, and the URL says which order it is in', async ({
+    browser,
+    page: admin,
+  }) => {
+    test.setTimeout(180_000);
+    let page = admin;
+    const claim = readFileSync(attendanceViewsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    try {
+      await claimAccount(page, claim, attendanceViewsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    } catch (error) {
+      console.log(`e2e: attendance views admin not claimed here (${String(error).split('\n')[0]}); signing in`);
+    }
+    await signIn(page, attendanceViewsAdminCredentials);
+
+    // Three students with one visit each, ten days ago (a day no other test
+    // plants on), of 1, 3 and 2 hours: by name A, B, C; most hours first
+    // B, C, A. Made as corrections, which take any past date, by a coach
+    // the admin grants edit_attendance (never the admin's own grant).
+    const day = daysBefore(chicagoDay(new Date()), 10);
+    const sortCoach = 'e2e-att-sorting-coach';
+    const students = [
+      { username: 'e2e-att-sort-a', name: 'E2E Sort A', until: '16:00', hours: '1 h' },
+      { username: 'e2e-att-sort-b', name: 'E2E Sort B', until: '18:00', hours: '3 h' },
+      { username: 'e2e-att-sort-c', name: 'E2E Sort C', until: '17:00', hours: '2 h' },
+    ];
+    const ids: Record<string, string> = {};
+    const contexts: { close: () => Promise<void> }[] = [];
+    try {
+      const coach = await createAndClaim(browser, page, sortCoach, 'E2E Sort Coach', 'Coach', 'northtown-fixture-nine');
+      contexts.push(coach.context);
+      await gotoSettled(page, '/members');
+      await clickSettled(
+        page,
+        page.getByRole('button', { name: `Allow attendance editing for ${sortCoach}`, exact: true }),
+      );
+      await expect(page.locator('#user-admin-summary')).toContainText(`'${sortCoach}' can now edit attendance.`);
+      for (const student of students) {
+        await gotoSettled(page, '/members');
+        await submitForm(
+          page,
+          [
+            ['#new-user-username', student.username],
+            ['#new-user-display-name', student.name],
+            ['#new-user-role', { option: 'Student' }],
+          ],
+          '.create-user-submit',
+        );
+        await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${student.username}'`);
+        const linkId = (await row(page, student.username).locator('a.attendance-record-link').getAttribute('id')) ?? '';
+        ids[student.username] = linkId.replace('attendance-record-', '');
+        expect(ids[student.username]).toMatch(/^\d+$/);
+        await gotoSettled(coach.page, `/attendance/student/${ids[student.username]}/range/${day}/${day}`);
+        for (const time of ['15:00', student.until]) {
+          await submitForm(
+            coach.page,
+            [
+              ['#add-other-date', day],
+              ['#add-other-time', time],
+            ],
+            '#add-other',
+          );
+          // Each press's own message, so the second is not read off the first.
+          const [h, m] = time.split(':').map(Number);
+          await expect(coach.page.locator('#record-live')).toContainText(
+            `Added an entry at ${h > 12 ? h - 12 : h}:${String(m).padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}`,
+          );
+        }
+      }
+      // From here on, the coach's view of the table.
+      page = coach.page;
+      const [a, b] = [ids['e2e-att-sort-a'], ids['e2e-att-sort-b']];
+      const table = `/attendance/range/${day}/${day}`;
+      const firstRow = (p: Page) => p.locator('#students-table tbody tr').first();
+
+      // A short window, so the page scrolls and the table's header can sit
+      // in the middle of it.
+      const placeHeaderMidScreen = async (p: Page) => {
+        const y = await p.evaluate(() => {
+          const header = document.querySelector('#students-table thead')!;
+          window.scrollTo(0, window.scrollY + header.getBoundingClientRect().top - window.innerHeight / 2);
+          return window.scrollY;
+        });
+        expect(y, 'the page does not scroll far enough to test keeping its place').toBeGreaterThan(50);
+        return y;
+      };
+      const scrollY = (p: Page) => p.evaluate(() => window.scrollY);
+      // The furthest the page moved from `y` at any moment since: a jump to
+      // the top put back afterwards still loses the reader's place.
+      const watchScroll = (p: Page) =>
+        p.evaluate(() => {
+          const w = window as unknown as { furthest: number; from: number };
+          w.from = window.scrollY;
+          w.furthest = 0;
+          window.addEventListener('scroll', () => {
+            w.furthest = Math.max(w.furthest, Math.abs(window.scrollY - w.from));
+          });
+        });
+      const furthest = (p: Page) => p.evaluate(() => (window as unknown as { furthest: number }).furthest);
+
+      await page.setViewportSize({ width: 1024, height: 360 });
+      await gotoSettled(page, table);
+      for (const student of students) {
+        await expect(page.locator(`#attendance-hours-${ids[student.username]}`)).toHaveText(student.hours);
+      }
+      await expect(firstRow(page)).toHaveId(`attendance-row-${a}`);
+      const before = await placeHeaderMidScreen(page);
+      await watchScroll(page);
+
+      // With JavaScript: the rows reorder where they are, the URL follows,
+      // and the page does not move.
+      await clickSettled(page, '#sort-hours');
+      await expect(firstRow(page)).toHaveId(`attendance-row-${b}`);
+      await expect(page).toHaveURL(new RegExp(`${table}/sort/hours-desc$`));
+      await expect(page.locator('#students-table th[aria-sort="descending"] #sort-hours')).toBeVisible();
+      await waitForDomQuiet(page);
+      expect(Math.abs((await scrollY(page)) - before)).toBeLessThanOrEqual(2);
+      expect(await furthest(page)).toBeLessThanOrEqual(2);
+      await expect(page.locator('#sort-hours')).toBeFocused();
+
+      // A reload of that URL is the same order.
+      await page.reload();
+      await expect(firstRow(page)).toHaveId(`attendance-row-${b}`);
+      await expect(page.locator('#students-table th[aria-sort="descending"] #sort-hours')).toBeVisible();
+
+      // From the keyboard, the same: Enter on the header turns it round.
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const again = await placeHeaderMidScreen(page);
+      await watchScroll(page);
+      await page.locator('#sort-hours').focus();
+      await page.keyboard.press('Enter');
+      await expect(firstRow(page)).toHaveId(`attendance-row-${a}`);
+      await expect(page).toHaveURL(new RegExp(`${table}/sort/hours$`));
+      await expect(page.locator('#students-table th[aria-sort="ascending"] #sort-hours')).toBeVisible();
+      await waitForDomQuiet(page);
+      expect(Math.abs((await scrollY(page)) - again)).toBeLessThanOrEqual(2);
+      expect(await furthest(page)).toBeLessThanOrEqual(2);
+      await expect(page.locator('#sort-hours')).toBeFocused();
+
+      // Without JavaScript a sort is a page load, which lands on the table.
+      const plain = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await page.context().storageState(),
+        viewport: { width: 1024, height: 360 },
+      });
+      markUnscripted(plain);
+      contexts.push(plain);
+      const plainPage = await plain.newPage();
+      await gotoSettled(plainPage, table);
+      await expect(firstRow(plainPage)).toHaveId(`attendance-row-${a}`);
+      await plainPage.locator('#sort-hours').click();
+      await expect(firstRow(plainPage)).toHaveId(`attendance-row-${b}`);
+      await expect(plainPage).toHaveURL(/\/sort\/hours-desc(\?[^#]*)?#students-table$/);
+      const top = await plainPage.evaluate(() => document.querySelector('#students-table')!.getBoundingClientRect().top);
+      expect(Math.abs(top)).toBeLessThanOrEqual(2);
+    } finally {
+      for (const context of contexts) await context.close();
+      page = admin;
+      for (const student of [...students, { username: sortCoach }]) {
+        await gotoSettled(page, '/members');
+        if ((await row(page, student.username).count()) > 0) {
+          await clickSettled(page, row(page, student.username).getByRole('button', { name: `Delete ${student.username}`, exact: true }));
+          await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${student.username}'`);
         }
       }
     }

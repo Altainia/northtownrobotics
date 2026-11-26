@@ -79,9 +79,11 @@ namespace attendance
 	// school year" when another range is showing. Show moves to `path_for(range)`;
 	// a date that is not one, or a range that ends before it starts, is
 	// reported on `status` and nothing moves. `problem`, when the path's own
-	// range was refused, is said first.
-	void add_range_form(Wt::WContainerWidget*                                   parent,
-	                    const resolved_range&                                   range,
-	                    status_region&                                          status,
-	                    std::function<std::string(const std::optional<range_text>&)> path_for);
+	// range was refused, is said first. Returns the "Show this school year"
+	// link, or nullptr when the school year is what is showing, so a screen
+	// that changes its own path in place can keep the link current.
+	Wt::WAnchor* add_range_form(Wt::WContainerWidget*                                        parent,
+	                            const resolved_range&                                        range,
+	                            status_region&                                               status,
+	                            std::function<std::string(const std::optional<range_text>&)> path_for);
 } // namespace attendance
