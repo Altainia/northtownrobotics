@@ -530,6 +530,12 @@ namespace auth
 		std::size_t verification_token_count();
 
 	private:
+		// After a correct sign-in, replaces a hash stored under the old
+		// shared salt (auth::has_shared_salt) with a fresh one, if it is
+		// still the hash that was checked. Outside any transaction; never
+		// throws, and a failure only waits for the next sign-in.
+		void rehash_shared_salt(long long user_id, const std::string& old_hash, const std::string& password);
+
 		// Assumes the caller holds a transaction.
 		std::optional<user_entry> entry_from_id_locked(long long user_id);
 		// has_usable_credential()'s body. Every in-class caller is already

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Auth/HashFunction.h>
 #include <Wt/Dbo/Exception.h>
 #include <Wt/Dbo/Session.h>
 #include <Wt/Dbo/Transaction.h>
@@ -246,6 +247,92 @@ TEST_CASE("username uniqueness is enforced at the database layer, not just by cr
 	session.add(std::move(dup));
 
 	CHECK_THROWS_AS(session.flush(), Wt::Dbo::Exception);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("two members who choose the same password get different salts and hashes")
+{
+	// Until auth::hash_password, a claim hashed under an empty salt, which Wt
+	// pads to the same value every time: identical passwords stored
+	// identical hashes. Read back through a second session, because user_db
+	// never hands a hash out.
+	const auto db_path = std::filesystem::temp_directory_path() /
+	                     ("ntr-test-user-db-salt-" + std::to_string(::getpid()) + ".sqlite3");
+	std::filesystem::remove(db_path);
+	{
+		auth::user_db db{db_path.string()};
+		for(const auto* name: {"alice", "bob"})
+		{
+			const auto created = db.create_user(name, name, auth::role::student, 0);
+			REQUIRE(created.has_value());
+			REQUIRE(db.redeem_claim(created->claim_token, "the-same-passphrase").error == auth::claim_error::none);
+		}
+		auth::session_data alice_session;
+		CHECK(db.authenticate("alice", "the-same-passphrase", alice_session));
+		auth::session_data bob_session;
+		CHECK(db.authenticate("bob", "the-same-passphrase", bob_session));
+	}
+
+	Wt::Dbo::Session session;
+	session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+	session.mapClass<user_record>("auth_user");
+	std::vector<std::string> hashes;
+	{
+		Wt::Dbo::Transaction t{session};
+		for(const auto& user: session.find<user_record>().orderBy("username").resultList())
+		{
+			hashes.push_back(user->password_hash);
+		}
+	}
+	REQUIRE(hashes.size() == 2);
+	REQUIRE(hashes[0].size() == 60);
+	REQUIRE(hashes[1].size() == 60);
+	CHECK(hashes[0].substr(7, 22) != hashes[1].substr(7, 22));
+	CHECK(hashes[0] != hashes[1]);
+	CHECK(hashes[0].substr(7, 22) != "OSD/OSD/OSD/OSD/OSD/OO");
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("signing in re-hashes a password stored under the old shared salt")
+{
+	// Every hash made before auth::hash_password shares one salt. A correct
+	// sign-in is the only time the site sees the password again, so that is
+	// when the hash is replaced; a wrong password changes nothing.
+	const auto db_path = std::filesystem::temp_directory_path() /
+	                     ("ntr-test-user-db-rehash-" + std::to_string(::getpid()) + ".sqlite3");
+	std::filesystem::remove(db_path);
+	const auto old_hash = Wt::Auth::BCryptHashFunction{12}.compute("an-older-passphrase", "");
+	REQUIRE(old_hash.substr(7, 22) == "OSD/OSD/OSD/OSD/OSD/OO");
+
+	auth::user_db db{db_path.string()};
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+
+	Wt::Dbo::Session raw;
+	raw.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+	raw.mapClass<user_record>("auth_user");
+	const auto stored = [&raw] {
+		Wt::Dbo::Transaction t{raw};
+		return raw.query<std::string>("select password_hash from auth_user where username = 'alice'").resultValue();
+	};
+	{
+		Wt::Dbo::Transaction t{raw};
+		raw.execute("update auth_user set password_hash = ? where username = 'alice'").bind(old_hash);
+	}
+
+	auth::session_data out;
+	CHECK_FALSE(db.authenticate("alice", "not-the-passphrase", out));
+	CHECK(stored() == old_hash);
+
+	CHECK(db.authenticate("alice", "an-older-passphrase", out));
+	const auto upgraded = stored();
+	CHECK(upgraded != old_hash);
+	CHECK(upgraded.substr(7, 22) != "OSD/OSD/OSD/OSD/OSD/OO");
+	CHECK(db.authenticate("alice", "an-older-passphrase", out));
+	CHECK(stored() == upgraded); // already upgraded: not re-hashed again
 
 	std::filesystem::remove(db_path);
 }

@@ -217,6 +217,18 @@ symptom from the test and leaves the defect exactly where it was.
 
 ## Operational behaviour worth knowing before you need it
 
+**Password hashes made before 2026-11-26 all share one salt, until that person next signs in.**
+The claim path called `Wt::Auth::BCryptHashFunction::compute(password, "")`, and Wt pads a
+short salt with `'A'`s, so every stored hash had the salt `OSD/OSD/OSD/OSD/OSD/OO`: two people
+with the same password had the same hash, and a copy of the database could be attacked all at
+once. New hashes go through `auth::hash_password` (`src/auth/password_hash.hpp`): 16 bytes from
+OpenSSL's `RAND_bytes`, hashed by libxcrypt's `crypt_gensalt_rn` / `crypt_rn`, which take the
+salt as bytes with a length (Wt's `compute` copies it with `strncpy`, so a zero byte would end
+it). A correct sign-in replaces an old shared-salt hash (`auth::has_shared_salt`); an account
+nobody signs in to keeps its old hash, which still works. To find those:
+`select username from auth_user where substr(password_hash, 8, 22) = 'OSD/OSD/OSD/OSD/OSD/OO'`.
+**Never call `BCryptHashFunction::compute` to store a password**; `verify` is still what checks one.
+
 **Tier-1 content seeds only once.** `content/*.json` is read only when the database has no
 pages. Editing a fixture and restarting does nothing on an existing database. The server says
 so at startup (`content: database already seeded; fixtures not re-read`).

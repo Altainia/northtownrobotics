@@ -13,6 +13,7 @@
 #include <stdexcept>
 
 #include "auth/auth_migrations.hpp"
+#include "auth/password_hash.hpp"
 #include "auth/verification_token.hpp"
 #include "auth_event.hpp"
 #include "claim_token.hpp"
@@ -75,8 +76,7 @@ namespace
 	// lever.
 	const std::string& dummy_password_hash()
 	{
-		static const std::string hash = Wt::Auth::BCryptHashFunction{12}.compute(
-		  "there is no account with this username", "");
+		static const std::string hash = auth::hash_password("there is no account with this username");
 		return hash;
 	}
 } // namespace
@@ -586,8 +586,7 @@ namespace auth
 			return claim_result{claim_error::weak_password, problem, 0};
 		}
 
-		const Wt::Auth::BCryptHashFunction bcrypt{12};
-		user.modify()->password_hash = bcrypt.compute(password, "");
+		user.modify()->password_hash = hash_password(password);
 
 		const long long user_id = row->user_id;
 		row.remove();
@@ -1030,7 +1029,53 @@ namespace auth
 			return false;
 		}
 
-		return fill_session_locked(user.id(), out);
+		if(!fill_session_locked(user.id(), out))
+		{
+			return false;
+		}
+		if(has_shared_salt(user->password_hash))
+		{
+			const auto id       = user.id();
+			const auto old_hash = user->password_hash;
+			t.commit();
+			rehash_shared_salt(id, old_hash, password);
+		}
+		return true;
+	}
+
+	void user_db::rehash_shared_salt(long long user_id, const std::string& old_hash, const std::string& password)
+	{
+		// Best effort: the sign-in has already succeeded, and a hash that
+		// could not be replaced this time is replaced on the next one. The
+		// new hash is computed before the write lock, which bcrypt would
+		// otherwise hold for a quarter of a second.
+		try
+		{
+			const auto new_hash = hash_password(password);
+			auto       guard    = db::begin_immediate(*m_conn, m_dbo);
+			if(!guard)
+			{
+				return;
+			}
+			auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+			if(!user)
+			{
+				return;
+			}
+			user.reread();
+			// Only the hash this sign-in checked: a password changed
+			// meanwhile is left alone.
+			if(user->password_hash == old_hash)
+			{
+				user.modify()->password_hash = new_hash;
+			}
+			guard->commit();
+		}
+		catch(const std::exception& e)
+		{
+			std::cerr << "auth: could not replace a shared-salt password hash for user " << user_id << ": "
+			          << e.what() << '\n';
+		}
 	}
 
 	// Deliberately duplicates authenticate()'s lookup-and-verify rather than

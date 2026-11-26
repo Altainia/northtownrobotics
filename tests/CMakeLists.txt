@@ -57,7 +57,8 @@ include(Catch)
 set(NTR_AUTH_SRC
   ${CMAKE_SOURCE_DIR}/src/auth/user_db.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/auth_migrations.cpp
-  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp)
+  ${CMAKE_SOURCE_DIR}/src/auth/password_rules.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp)
 
 # The task store. tasks::task_db is one class split across task_db.cpp and
 # task_db_collab.cpp (the Part B half), and mentions.cpp is what the latter
@@ -480,6 +481,13 @@ add_executable(test_password_rules test_password_rules.cpp
 target_include_directories(test_password_rules PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_password_rules PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_password_rules)
+
+# test_password_hash — every stored password hash gets its own random salt.
+add_executable(test_password_hash test_password_hash.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/password_hash.cpp)
+target_include_directories(test_password_hash PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_password_hash PRIVATE Catch2::Catch2WithMain Wt::Wt OpenSSL::Crypto)
+catch_discover_tests(test_password_hash)
 
 # test_user_db — accounts, credentials, tokens, and the guards on removal.
 # OpenSSL::Crypto supplies RAND_bytes and EVP_sha256 for token handling.
@@ -1593,3 +1601,14 @@ add_executable(test_key_chooser test_key_chooser.cpp
 target_include_directories(test_key_chooser PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_key_chooser PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_key_chooser)
+
+# Every test target that compiles auth::hash_password links libxcrypt. Done by
+# looking at each target's sources rather than per target, because two dozen
+# targets pull it in through NTR_AUTH_SRC and the next one will too.
+get_property(ntr_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(ntr_target IN LISTS ntr_test_targets)
+  get_target_property(ntr_sources ${ntr_target} SOURCES)
+  if(ntr_sources AND "${ntr_sources}" MATCHES "src/auth/password_hash\\.cpp")
+    target_link_libraries(${ntr_target} PRIVATE ${CRYPT_LIBRARY})
+  endif()
+endforeach()

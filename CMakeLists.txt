@@ -62,11 +62,15 @@ include_directories(${CMAKE_BINARY_DIR}/generated)
 # out until someone reruns cmake — and nothing warns you.
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
+# libxcrypt: auth::hash_password hashes through crypt_gensalt_rn / crypt_rn
+# (src/auth/password_hash.hpp says why not Wt's own bcrypt compute).
+find_library(CRYPT_LIBRARY crypt REQUIRED)
+
 add_executable(northtown ${SOURCES})
 target_include_directories(northtown PRIVATE src)
 
 target_link_libraries(northtown PRIVATE
-  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2
+  Wt::Wt Wt::HTTP wtdbo wtdbosqlite3 PkgConfig::CMARK OpenSSL::Crypto LibXml2::LibXml2 ${CRYPT_LIBRARY}
 )
 
 # Same reasoning, and here the consequence is worse: a new partial would not
