@@ -306,9 +306,10 @@ def main() -> int:
             if kiosk.offline:
                 print("Offline — say 'online' first.")
             else:
-                with kiosk.lock:
-                    for m in kiosk.drain():
-                        print(m)
+                # No kiosk.lock here: send_once takes send_lock then kiosk.lock, and holding
+                # kiosk.lock first would deadlock against the background sender.
+                for m in kiosk.drain():
+                    print(m)
         elif cmd == "queue":
             rows = kiosk.db.execute("select number, at, id from queue order by seq").fetchall()
             print(f"{len(rows)} waiting.")
