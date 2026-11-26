@@ -316,7 +316,7 @@ TEST_CASE("Add saves a missing sign-out, closes the popup and redraws the day an
 	open_day(*widget, "2026-11-18");
 	const auto logged = f.logs();
 
-	type_into(*widget, "correct-add-time", "18:30");
+	change(*widget, "correct-add-time", "18:30");
 	type_into(*widget, "correct-add-reason", "Left with a parent");
 	click(*widget, "correct-add");
 	CHECK_FALSE(dialog_in(*widget)->is_open());
@@ -334,6 +334,56 @@ TEST_CASE("Add saves a missing sign-out, closes the popup and redraws the day an
 	CHECK(text_of(*widget, "correct-now") == "Sam Student · now 3:00 pm to 6:30 pm, 3 h 30 min");
 	CHECK(field_value(*widget, "correct-add-time").empty());
 	CHECK(html_of(*widget, "correct-dialog").find("Signed out, added by Cora Coach") != std::string::npos);
+}
+
+TEST_CASE("Add whose time arrives with the click previews it instead of saving; the next Add saves",
+          "[correct_day][popup]")
+{
+	// A browser that commits a time field only on blur, or a reader who
+	// types the last digit and presses Add at once, posts the time with the
+	// click: changed() never drew a preview of it. Add must not save what
+	// the reader has not been shown (the anti-goal the day page's Confirm
+	// keeps), so it draws the preview and says so.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	popup_fixture              f;
+	auto                       widget = f.open_sam();
+	auto&                      dialog = open_day(*widget, "2026-11-18");
+	const auto                 before = f.entries();
+	const auto                 logged = f.logs();
+
+	SECTION("no preview drawn at all")
+	{
+		type_into(*widget, "correct-add-time", "18:30");
+		click(*widget, "correct-add");
+		CHECK(dialog.is_open());
+		CHECK(f.entries() == before);
+		CHECK(shown(dialog, "correct-add-preview"));
+		CHECK(text_of(dialog, "correct-add-after") == "After saving: 3:00 pm to 6:30 pm, 3 h 30 min.");
+		CHECK(text_of(dialog, "correct-dialog-summary") ==
+		      "Nothing was added yet: check what the day becomes, then Add.");
+		CHECK(field_value(dialog, "correct-add-time") == "18:30");
+	}
+
+	SECTION("a preview drawn for another time")
+	{
+		change(*widget, "correct-add-time", "18:00");
+		CHECK(text_of(dialog, "correct-add-after") == "After saving: 3:00 pm to 6:00 pm, 3 h.");
+		type_into(*widget, "correct-add-time", "18:30");
+		click(*widget, "correct-add");
+		CHECK(dialog.is_open());
+		CHECK(f.entries() == before);
+		CHECK(text_of(dialog, "correct-add-after") == "After saving: 3:00 pm to 6:30 pm, 3 h 30 min.");
+		CHECK(text_of(dialog, "correct-dialog-summary") ==
+		      "Nothing was added yet: check what the day becomes, then Add.");
+	}
+
+	// Pressed again with the preview now showing that time: it saves.
+	click(*widget, "correct-add");
+	CHECK_FALSE(dialog_in(*widget)->is_open());
+	CHECK(f.entries() == before + 1);
+	CHECK(f.logs() == logged + 1);
+	CHECK(html_of(*widget, "day-2026-11-18").find("Signed out 6:30 pm, added by Cora Coach") != std::string::npos);
 }
 
 TEST_CASE("a refused save reports inside the popup and keeps what was typed", "[correct_day][popup]")
@@ -397,7 +447,7 @@ TEST_CASE("a refused save reports inside the popup and keeps what was typed", "[
 		auto& dialog = open_day(*widget, "2026-11-18");
 		// The grant goes from the store's view, not the session's.
 		f.store.set_editors([](long long) { return false; });
-		type_into(*widget, "correct-add-time", "18:30");
+		change(*widget, "correct-add-time", "18:30");
 		click(*widget, "correct-add");
 		CHECK(dialog.is_open());
 		CHECK_FALSE(text_of(dialog, "correct-dialog-summary").empty());
@@ -454,7 +504,7 @@ TEST_CASE("Add a missing day asks for the date first; a date with entries loads 
 
 	// 1 November 2026: 01:30 happens twice; the first is 06:30 UTC.
 	change(*widget, "correct-date", "2026-11-01");
-	type_into(*widget, "correct-add-time", "01:30");
+	change(*widget, "correct-add-time", "01:30");
 	click(*widget, "correct-add");
 	CHECK_FALSE(dialog->is_open());
 	const auto added = f.store.entries_for(f.sam, sys_days{2026y / November / 1}, sys_days{2026y / November / 2});

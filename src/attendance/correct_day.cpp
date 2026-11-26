@@ -248,6 +248,7 @@ namespace attendance
 		m_preview_box = nullptr;
 		m_confirm     = nullptr;
 		m_pending.reset();
+		m_previewed_time.reset();
 		m_entries.clear();
 		if(!m_day.has_value())
 		{
@@ -463,13 +464,16 @@ namespace attendance
 		{
 			return;
 		}
-		const auto time = parse_clock(text_of(m_time));
-		const auto at   = time.has_value() ? resolve_local(*m_day, *time, m_ctx.zone) : std::nullopt;
+		const auto time_text = text_of(m_time);
+		const auto time      = parse_clock(time_text);
+		const auto at        = time.has_value() ? resolve_local(*m_day, *time, m_ctx.zone) : std::nullopt;
 		if(!at.has_value())
 		{
+			m_previewed_time.reset();
 			m_preview_box->hide();
 			return;
 		}
+		m_previewed_time = time_text;
 		const auto now    = now_from(m_ctx.now);
 		const auto before = derive_day(*m_day, m_entries, now, m_ctx.zone);
 		auto       with   = m_entries;
@@ -599,6 +603,15 @@ namespace attendance
 			// correction saved without the editor seeing what the day
 			// becomes).
 			show_pending(*at, time_text, reason_text);
+			return;
+		}
+		// The popup previews on changed(), but a time committed only on
+		// blur, or typed and clicked at once, is posted with the click:
+		// no preview of it was ever drawn. Draw it, and save nothing yet.
+		if(m_previewed_time != time_text)
+		{
+			update_preview();
+			m_status.report("Nothing was added yet: check what the day becomes, then Add.");
 			return;
 		}
 		save_addition(*at, reason_text);

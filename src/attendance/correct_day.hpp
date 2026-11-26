@@ -179,6 +179,10 @@ namespace attendance
 		// The page's Confirm, and what its preview was of.
 		Wt::WPushButton*              m_confirm{nullptr};
 		std::optional<pending_add>    m_pending;
+		// The popup's: the time text its preview was last drawn for. Add
+		// saves only that time; one posted with the click itself is
+		// previewed instead (the page's Confirm rule, in one field).
+		std::optional<std::string>    m_previewed_time;
 		// The day's entries when it was drawn, for the preview.
 		std::vector<entry_view>       m_entries;
 	};
