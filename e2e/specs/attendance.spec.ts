@@ -27,6 +27,9 @@ const STUDENT_NAME = 'E2E Attendance Student';
 const STUDENT_PASSWORD = 'northtown-fixture-eight';
 const NUMBER = '73021';
 const TERMINAL = 'E2E attendance views door';
+const PLAIN_TERMINAL = 'E2E attendance views side door';
+// The number the coach changes the student's to with JavaScript off.
+const PLAIN_NUMBER = '73022';
 
 function utc(at: Date): string {
   return at.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -219,6 +222,11 @@ test.describe('the attendance screens', () => {
       );
       await expect(student.page).toHaveURL(new RegExp(`/attendance/student/${studentId}$`));
       await expect(student.page.getByRole('heading', { level: 2, name: 'Your attendance' })).toBeVisible();
+      // Their Attendance link says it is the page they are on, though it
+      // names /attendance/me and the page is their record's own path.
+      await expect(
+        student.page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Attendance' }),
+      ).toHaveAttribute('aria-current', 'page');
       await expect(student.page.locator(`#day-${today} .record-visit`)).toContainText(' to ');
       await expect(student.page.locator(`#day-${today} .record-visit`)).toContainText('1 min');
       // No controls for the student, and another record is the ordinary 404.
@@ -319,8 +327,63 @@ test.describe('the attendance screens', () => {
         await expect(student.page.locator(`#notification-attendance-${earlier}`)).toHaveCount(0);
         await expect(student.page.locator('#notification-toggle')).toContainText('No unread notifications');
       }
+
+      // The rest of the screens' forms, with JavaScript OFF too: the range
+      // form's Show, Set aside, and a number's Save on /members (the coach's
+      // unscripted context), and Register and Revoke on the terminals screen
+      // (the admin's).
+      await gotoSettled(plainPage, '/attendance/');
+      await plainPage.locator('#range-from').fill(yesterday);
+      await plainPage.locator('#range-to').fill(today);
+      await plainPage.locator('#range-show').click();
+      // A range, not the season: the "Show this season" link, and yesterday
+      // and today's hours, none of them unknown.
+      await expect(plainPage.locator('#range-season')).toBeVisible();
+      await expect(plainPage.locator('#range-from')).toHaveValue(yesterday);
+      await expect(plainPage.locator(`#attendance-hours-${studentId}`)).toHaveText('3 h 31 min');
+      await expect(plainPage.locator(`#attendance-unknown-${studentId}`)).toHaveText('0');
+
+      await gotoSettled(plainPage, `/attendance/student/${studentId}${range}`);
+      const departure = plainPage.locator(`#day-${yesterday} li[id^="entry-"]`, { hasText: '18:30' });
+      await departure.locator('.record-set-aside-form input').fill('Typed on the wrong day');
+      await departure.locator('.record-set-aside-form button').click();
+      await expect(plainPage.locator('#record-live')).toContainText('Set aside the 18:30 entry');
+      await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('forgot to sign out');
+      await expect(plainPage.locator('#correction-log')).toContainText('Typed on the wrong day');
+
+      await gotoSettled(plainPage, '/members');
+      await plainPage.locator(`input.attendance-number[aria-label="Attendance number for ${STUDENT}"]`).fill(PLAIN_NUMBER);
+      await plainPage.getByRole('button', { name: `Save attendance number for ${STUDENT}`, exact: true }).click();
+      await expect(plainPage.locator('#user-admin-summary')).toContainText(
+        `'${STUDENT}' now has attendance number ${PLAIN_NUMBER}.`,
+      );
+
+      const plainAdmin = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await page.context().storageState(),
+      });
+      markUnscripted(plainAdmin);
+      contexts.push(plainAdmin);
+      const adminPage = await plainAdmin.newPage();
+      await gotoSettled(adminPage, '/attendance/terminals');
+      await adminPage.locator('#terminal-name').fill(PLAIN_TERMINAL);
+      await adminPage.locator('#terminal-register').click();
+      await expect(adminPage.locator('#terminals-live')).toContainText(`Registered ${PLAIN_TERMINAL}.`);
+      await expect(adminPage.locator('#terminal-key')).not.toBeEmpty();
+      await adminPage.getByRole('button', { name: `Revoke ${PLAIN_TERMINAL}`, exact: true }).click();
+      await adminPage.getByRole('button', { name: `Revoke ${PLAIN_TERMINAL} now`, exact: true }).click();
+      await expect(adminPage.locator('#terminals-live')).toContainText(`Revoked ${PLAIN_TERMINAL}.`);
     } finally {
       for (const context of contexts) await context.close();
+      // Revoked above unless the test failed between its Register and its
+      // Revoke; key is set only for the first terminal.
+      await gotoSettled(page, '/attendance/terminals');
+      const plainRevoke = page.getByRole('button', { name: `Revoke ${PLAIN_TERMINAL}`, exact: true });
+      if ((await plainRevoke.count()) > 0) {
+        await clickSettled(page, plainRevoke);
+        await clickSettled(page, page.getByRole('button', { name: `Revoke ${PLAIN_TERMINAL} now`, exact: true }));
+        await expect(page.locator('#terminals-live')).toContainText(`Revoked ${PLAIN_TERMINAL}.`);
+      }
       if (key !== '') {
         await gotoSettled(page, '/attendance/terminals');
         const revoke = page.getByRole('button', { name: `Revoke ${TERMINAL}`, exact: true });

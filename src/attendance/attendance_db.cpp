@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "attendance/records.hpp"
+#include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "db/collect.hpp"
 #include "db/immediate_transaction.hpp"
@@ -386,12 +387,8 @@ namespace attendance
 			{
 				return std::nullopt;
 			}
-			auto name = auth::display_name_for(users, user_id);
-			if(text::is_blank(name))
-			{
-				name = user->username;
-			}
-			return person{.name = std::move(name), .student = user->user_role == auth::role::student};
+			return person{.name    = auth::name_or_username(user->display_name, user->username),
+			              .student = user->user_role == auth::role::student};
 		};
 	}
 
@@ -451,6 +448,18 @@ namespace attendance
 
 	std::optional<std::string> attendance_db::assign_number(long long user_id, const std::string& number)
 	{
+		return assign_number_checked(std::nullopt, user_id, number);
+	}
+
+	std::optional<std::string> attendance_db::assign_number_as(long long actor, long long user_id,
+	                                                           const std::string& number)
+	{
+		return assign_number_checked(actor, user_id, number);
+	}
+
+	std::optional<std::string> attendance_db::assign_number_checked(std::optional<long long> actor, long long user_id,
+	                                                                const std::string& number)
+	{
 		if(!valid_number(number))
 		{
 			return "An attendance number is 1 to 8 digits, with nothing else in it.";
@@ -464,6 +473,13 @@ namespace attendance
 		if(!guard)
 		{
 			return "That could not be saved. Please try again.";
+		}
+		// The grant asked under the lock, as add_correction asks it: a grant
+		// removed after the screen was drawn either committed before this
+		// read (and it says no) or waits for this write to finish.
+		if(actor.has_value() && !may_correct_locked(*actor))
+		{
+			return std::string{numbers_refused};
 		}
 
 		const auto who = m_people ? m_people(user_id) : std::nullopt;
@@ -512,6 +528,22 @@ namespace attendance
 		}
 		unassign_on(m_dbo, user_id, to_wt(now()));
 		guard->commit();
+	}
+
+	std::optional<std::string> attendance_db::remove_number_as(long long actor, long long user_id)
+	{
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::remove_number_as called inside a transaction"};
+		}
+		if(!may_correct_locked(actor))
+		{
+			return std::string{numbers_refused};
+		}
+		unassign_on(m_dbo, user_id, to_wt(now()));
+		guard->commit();
+		return std::nullopt;
 	}
 
 	std::optional<long long> attendance_db::holder_at(const std::string& number, std::chrono::sys_seconds at)

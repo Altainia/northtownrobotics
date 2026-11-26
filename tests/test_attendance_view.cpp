@@ -121,6 +121,17 @@ namespace
 		REQUIRE(anchor != nullptr);
 		return anchor->link().internalPath().toUTF8();
 	}
+
+	// set_team_zone_name is process-wide: unsets it for one scope and puts
+	// America/Chicago back however the scope ends, a failed REQUIRE or a
+	// throw included, so a failure here cannot leak into later cases.
+	struct zone_unset_in_scope
+	{
+		zone_unset_in_scope() { attendance::set_team_zone_name(""); }
+		~zone_unset_in_scope() { attendance::set_team_zone_name("America/Chicago"); }
+		zone_unset_in_scope(const zone_unset_in_scope&)            = delete;
+		zone_unset_in_scope& operator=(const zone_unset_in_scope&) = delete;
+	};
 } // namespace
 
 // ── Routing ──────────────────────────────────────────────────────────────
@@ -216,6 +227,21 @@ TEST_CASE("/attendance/me redirects to the viewer's own record", "[attendance_ro
 	const auto coach = attendance::decide(me, signed_in(2, auth::role::coach));
 	CHECK(coach.what == attendance::decision::kind::redirect);
 	CHECK(coach.redirect_to == "/attendance/");
+}
+
+TEST_CASE("a student's own record is marked against their Attendance link's path", "[attendance_routes]")
+{
+	const auto student = signed_in(5, auth::role::student);
+	CHECK(attendance::member_link_path("/attendance/student/5", student) == "/attendance/me");
+	CHECK(attendance::member_link_path("/attendance/student/5/range/2026-08-01/2026-08-31", student) ==
+	      "/attendance/me/range/2026-08-01/2026-08-31");
+	// Another id, or a longer one that shares the prefix, is not theirs.
+	CHECK(attendance::member_link_path("/attendance/student/55", student) == "/attendance/student/55");
+	CHECK(attendance::member_link_path("/tasks/", student) == "/tasks/");
+	// A coach's link is the coach table, which a record already sits under.
+	CHECK(attendance::member_link_path("/attendance/student/5", signed_in(5, auth::role::coach)) ==
+	      "/attendance/student/5");
+	CHECK(attendance::member_link_path("/attendance/student/5", auth::session_data{}) == "/attendance/student/5");
 }
 
 TEST_CASE("the terminals screen is not decided here", "[attendance_routes]")
@@ -408,7 +434,7 @@ TEST_CASE("with no time zone configured, the screen says to set NORTHTOWN_TIMEZO
 	Wt::WApplication           app{environment};
 	view_fixture               f;
 	f.seed();
-	attendance::set_team_zone_name("");
+	const zone_unset_in_scope unset;
 	for(const auto* path: {"/attendance", "/attendance/by-day"})
 	{
 		auto widget = f.open(path);
@@ -416,7 +442,6 @@ TEST_CASE("with no time zone configured, the screen says to set NORTHTOWN_TIMEZO
 		CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-table") == nullptr);
 		CHECK(find_by_id<Wt::WWidget>(*widget, "by-day-table") == nullptr);
 	}
-	attendance::set_team_zone_name("America/Chicago");
 }
 
 TEST_CASE("with no entries in range the table says so", "[attendance_view]")

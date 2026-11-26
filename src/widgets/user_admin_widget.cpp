@@ -631,10 +631,13 @@ void user_admin_widget::build_number_field(Wt::WContainerWidget* row, const auth
 
 		// The grant re-read from the viewer's row, not the session's copy: a
 		// panel left open after an admin removed it must be refused, not
-		// obeyed (attendance spec, Review Focus 4).
-		if(!m_users.is_attendance_editor(m_session.user_id))
+		// obeyed (attendance spec, Review Focus 4). This read only picks the
+		// sentence; the store asks again inside the write's lock, which is
+		// what closes a removal landing between this check and the write.
+		const auto actor = m_session.user_id;
+		if(!m_users.is_attendance_editor(actor))
 		{
-			report("You cannot change attendance numbers.");
+			report(std::string{attendance::numbers_refused});
 			build();
 			return;
 		}
@@ -642,17 +645,20 @@ void user_admin_widget::build_number_field(Wt::WContainerWidget* row, const auth
 		if(typed.empty())
 		{
 			// An emptied field is how a number is taken away.
-			if(m_attendance->number_of(target).has_value())
-			{
-				m_attendance->remove_number(target);
-				report("Removed the attendance number from '" + name + "'.");
-			}
-			else
+			if(!m_attendance->number_of(target).has_value())
 			{
 				report("'" + name + "' has no attendance number.");
 			}
+			else if(const auto refused = m_attendance->remove_number_as(actor, target); refused.has_value())
+			{
+				report(*refused);
+			}
+			else
+			{
+				report("Removed the attendance number from '" + name + "'.");
+			}
 		}
-		else if(const auto refused = m_attendance->assign_number(target, typed); refused.has_value())
+		else if(const auto refused = m_attendance->assign_number_as(actor, target, typed); refused.has_value())
 		{
 			report(*refused);
 		}

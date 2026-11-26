@@ -95,7 +95,7 @@ Content-Type: application/json
 |---|---|---|---|
 | `roster_after` | integer, 0 or more | no | The `through` value from the last reply whose roster the terminal applied (section 7). Omitted, `null` or `0` asks for the whole list. |
 | `entries` | array | **yes** | The entries being sent, oldest first, at most 500. May be empty (`[]`): the terminal still checks in to fetch roster changes. |
-| `entries[].id` | string | yes | The terminal's own id for this entry: a UUID in its 36-character text form, `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, hex digits. Generate it (a random version 4 UUID) **once**, when the key is pressed, store it with the entry, and send **exactly the same string** every time the entry is sent. Use lowercase. |
+| `entries[].id` | string | yes | The terminal's own id for this entry: a UUID in its 36-character text form, `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, hex digits. Generate it (a random version 4 UUID) **once**, when the key is pressed, store it with the entry, and send **exactly the same string** every time the entry is sent. Use lowercase. (The site compares ids ignoring letter case, so a resend whose hex digits changed case is still the same entry, but the reply echoes the id exactly as this request sent it.) |
 | `entries[].number` | string | yes | The number exactly as typed: 1 to 8 digits, nothing else. A string, not a JSON number: `"0088"` and `"88"` are different numbers. |
 | `entries[].at` | string | yes | The moment the student pressed Enter, in **UTC**, as `YYYY-MM-DDTHH:MM:SSZ`. A fraction of a second (`2026-11-21T22:14:03.250Z`) is accepted and dropped. A time with an offset (`+00:00`, `-06:00`) or without the `Z` is not accepted. |
 

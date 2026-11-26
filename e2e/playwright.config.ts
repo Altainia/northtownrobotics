@@ -11,9 +11,11 @@ import globalSetup from './global-setup';
 // hook, the copy would race a directory that does not exist yet. Calling it
 // here, synchronously, while this config module is still being evaluated,
 // guarantees the fixtures exist before the webServer plugin starts. The
-// `globalSetup:` entry further down is kept too — the function is idempotent
-// (it rm -rf's and rebuilds its own output), so running it twice is harmless,
-// and keeping the entry preserves the usual Playwright teardown lifecycle.
+// `globalSetup:` entry further down is kept too, to preserve the usual
+// Playwright lifecycle; the function runs only once per run whichever calls
+// it first, and never in a worker process, which loads this module again
+// (global-setup.ts says why that matters: a replacement worker used to
+// re-publish e2e/.media under the tests still running).
 globalSetup();
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');

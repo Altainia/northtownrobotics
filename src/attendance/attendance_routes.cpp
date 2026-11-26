@@ -251,6 +251,27 @@ namespace attendance
 		return {};
 	}
 
+	std::string member_link_path(const std::string& path, const auth::session_data& session)
+	{
+		// The same condition northtown_app uses to give a student the
+		// own_record_path link rather than the coach table's.
+		if(!session.logged_in || session.user_role != auth::role::student || may_view_team(session) ||
+		   session.user_id <= 0)
+		{
+			return path;
+		}
+		const auto own = record_path(session.user_id);
+		if(path == own)
+		{
+			return std::string{own_record_path};
+		}
+		if(path.starts_with(own + "/"))
+		{
+			return std::string{own_record_path} + path.substr(own.size());
+		}
+		return path;
+	}
+
 	std::string long_day(year_month_day day)
 	{
 		const std::chrono::sys_days d{day};

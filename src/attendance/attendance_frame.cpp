@@ -57,7 +57,7 @@ namespace attendance
 		{
 			return std::string{auth::removed_member_name};
 		}
-		return text::is_blank(user->display_name) ? user->username : user->display_name;
+		return auth::name_or_username(user->display_name, user->username);
 	}
 
 	attendance_frame::attendance_frame(tab current, const std::optional<range_text>& range,

@@ -214,6 +214,18 @@ echo "==> the attachment block (CUTOVER BLOCKER gating)"
 [ "$(docker logs "$APP" 2>&1 | grep -c 'attachment/1.png')" != 0 ] \
 	&& pass "/attachment/* reaches the app (the membership check runs)" || fail "/attachment/* was answered by Caddy — the membership check is unreachable"
 
+echo "==> the attendance terminal endpoint (CUTOVER BLOCKER gating)"
+# A keyless POST: the app answers 401 before opening any store. A 401 that
+# Caddy invented, or a 404/405 from a file_server, would mean the key check
+# never runs; the app's log line is what shows the request reached it.
+term_code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+	--data '{"roster_after": 0, "entries": []}' "$BASE/attendance/terminal")
+[ "$term_code" = 401 ] && pass "a keyless POST /attendance/terminal is 401" \
+	|| fail "a keyless POST /attendance/terminal is $term_code, not 401"
+[ "$(docker logs "$APP" 2>&1 | grep -c 'attendance/terminal')" != 0 ] \
+	&& pass "/attendance/terminal reaches the app (the key check runs)" \
+	|| fail "/attendance/terminal was answered by Caddy — the key check is unreachable"
+
 echo "==> member-gated routes 404 for an anonymous visitor"
 for p in /tasks /admin; do
 	[ "$(code $p)" = 404 ] && pass "$p is 404" || fail "$p is $(code $p)"

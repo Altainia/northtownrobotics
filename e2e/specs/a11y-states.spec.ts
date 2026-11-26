@@ -311,6 +311,13 @@ async function plantAttendanceRecord(page: Page, username: string): Promise<Plan
   return { id, forgotten, setAside, range, claim };
 }
 
+// Types a number into a student's field on /members and presses its Save.
+async function saveNumber(page: Page, username: string, number: string) {
+  const field = `.user-row input.attendance-number[aria-label="Attendance number for ${username}"]`;
+  await setForm(page, [[field, number]]);
+  await clickSettled(page, page.getByRole('button', { name: `Save attendance number for ${username}`, exact: true }));
+}
+
 async function deleteAttendanceStudent(page: Page, username: string) {
   await gotoSettled(page, '/members');
   const row = page.locator('.user-row', { hasText: username });
@@ -347,6 +354,37 @@ const states: PageState[] = [
       `.user-row button.attendance-number-save[aria-label="Save attendance number for ${A11Y_STUDENT}"]`,
       '.user-row label.attendance-number-label',
     ],
+  },
+  {
+    // A number refused on /members because another student holds it: the
+    // summary's alert exists only after the Save. The holder is made and
+    // numbered here; the fixture student's number is never changed.
+    name: 'members list with a number refused as already held',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const holder = attendanceStudent('number-holder', scheme);
+      const number = scheme === 'light' ? '91001' : '91002';
+      await gotoSettled(page, '/members');
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', holder],
+          ['#new-user-display-name', holder],
+          ['#new-user-role', { option: 'Student' }],
+        ],
+        '.create-user-submit',
+      );
+      await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${holder}'`);
+      await saveNumber(page, holder, number);
+      await expect(page.locator('#user-admin-summary')).toContainText(`'${holder}' now has attendance number ${number}.`);
+      await saveNumber(page, A11Y_STUDENT, number);
+      await expect(page.locator('#user-admin-summary')).toContainText(`That number already belongs to ${holder}.`);
+    },
+    present: [
+      '#user-admin-summary',
+      `.user-row input.attendance-number[aria-label="Attendance number for ${A11Y_STUDENT}"]`,
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('number-holder', scheme)),
   },
   {
     // The edit_attendance grant control (attendance spec §1). Admin-only, and
@@ -539,6 +577,77 @@ const states: PageState[] = [
       'fieldset.record-add legend',
     ],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('refused', scheme)),
+  },
+  {
+    // Set aside pressed with the reason left empty: the field's error, inside
+    // the entry's <li>, and the screen's alert exist only after the press.
+    // Nothing is set aside.
+    name: 'set aside refused without a reason',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('void-refused', scheme));
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await clickSettled(page, page.locator(`#day-${planted.forgotten} .record-set-aside-form button`));
+      await expect(page.locator('#record-summary')).toContainText('Nothing was set aside: a reason is needed.');
+      await expect(page.locator(`#day-${planted.forgotten} .record-set-aside-form .field-error`)).not.toBeEmpty();
+    },
+    present: [
+      '#record-summary',
+      '.record-set-aside-form input[aria-invalid="true"]',
+      '.record-set-aside-form .field-error:not(:empty)',
+      '.record-set-aside-form label',
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('void-refused', scheme)),
+  },
+  {
+    // The range form's refusal on the coach table: a range that ends before
+    // it starts gets the To field's error and the screen's alert, and the
+    // range shown does not change. Only after pressing Show.
+    name: 'coach table range refused as ending before it starts',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/attendance/');
+      const today = chicagoDay(new Date());
+      await submitForm(
+        page,
+        [
+          ['#range-from', today],
+          ['#range-to', daysBefore(today, 7)],
+        ],
+        '#range-show',
+      );
+      await expect(page.locator('#attendance-summary')).toContainText('that range ends before it starts');
+    },
+    present: ['#attendance-summary', '#range-to[aria-invalid="true"]', '#range-to-error', 'label[for="range-to"]'],
+  },
+  {
+    // A student's own record, "Your attendance", as the student reaches it:
+    // from /attendance/me, with their member link's Attendance marked
+    // current. The admin plants the student; they claim and sign in here.
+    name: "a student's own record",
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('own', scheme);
+      const planted = await asAdmin(page, (admin) => plantAttendanceRecord(admin, username));
+      expect(planted.claim, `no claim link shown for ${username}`).toMatch(CLAIM_LINK);
+      await claimAccount(page, planted.claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+      await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
+      await gotoSettled(page, '/attendance/me');
+      await expect(page).toHaveURL(new RegExp(`/attendance/student/${planted.id}$`));
+      // Then a DIRECT load of the record's own path, which is what is
+      // scanned: the redirect above is an internal-path change, and scanning
+      // after one reports the FALSE `region` violation on the site-wide
+      // skip-link that the task-editor state's comment describes. The link
+      // must say aria-current on the direct load too.
+      await gotoSettled(page, `/attendance/student/${planted.id}`);
+      await expect(page.getByRole('heading', { level: 2, name: 'Your attendance' })).toBeVisible();
+      await expect(
+        page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Attendance' }),
+      ).toHaveAttribute('aria-current', 'page');
+    },
+    present: ['#record-totals', 'nav.member-area a[aria-current="page"]', 'label[for="range-from"]'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('own', scheme))),
   },
   {
     // The bell's Attendance group (attendance spec §6): it exists only for a

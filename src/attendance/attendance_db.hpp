@@ -188,6 +188,10 @@ namespace attendance
 	// false there).
 	editor_lookup editors_from(auth::user_db& users);
 
+	// What assign_number_as and remove_number_as say to an actor who does
+	// not hold edit_attendance.
+	inline constexpr std::string_view numbers_refused = "You cannot change attendance numbers.";
+
 	// A correction's reason is a sentence, not a document.
 	inline constexpr std::size_t max_reason_length = 500;
 
@@ -252,6 +256,15 @@ namespace attendance
 		// Closes the history and writes a roster remove. Does nothing for an
 		// account with no number.
 		void remove_number(long long user_id);
+
+		// What a screen calls: assign_number and remove_number with the
+		// actor's edit_attendance re-checked through the editor lookup INSIDE
+		// the write's immediate transaction, as add_correction does, so a
+		// grant removed after the page was drawn writes nothing. A refused
+		// actor (or no editor lookup) gets numbers_refused. The two forms
+		// above take no actor, for setup and tests.
+		std::optional<std::string> assign_number_as(long long actor, long long user_id, const std::string& number);
+		std::optional<std::string> remove_number_as(long long actor, long long user_id);
 
 		// Who held `number` at `at`, from the history: [from, until).
 		std::optional<long long> holder_at(const std::string& number, std::chrono::sys_seconds at);
@@ -450,6 +463,10 @@ namespace attendance
 		// Whether `actor` may correct attendance, asked through m_editors
 		// under the caller's write lock.
 		bool may_correct_locked(long long actor) const;
+		// assign_number's body; `actor`, when given, is re-checked under the
+		// lock.
+		std::optional<std::string> assign_number_checked(std::optional<long long> actor, long long user_id,
+		                                                 const std::string& number);
 		void write_correction_log(long long user_id, long long actor, sys_seconds at, correction_action action,
 		                          long long entry_id, year_month_day day, const std::string& reason);
 		// The resend and stored-refusal checks record() and

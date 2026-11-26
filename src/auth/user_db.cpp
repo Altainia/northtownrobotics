@@ -11,6 +11,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 
 #include "auth/auth_migrations.hpp"
@@ -186,6 +187,58 @@ namespace
 	}
 } // namespace
 
+namespace
+{
+	// The transaction every user_db write runs in: BEGIN IMMEDIATE when no
+	// transaction is open on this connection, so the write lock is taken
+	// before the first read rather than on the first write.
+	//
+	// Why it matters, measured: a deferred transaction that has read takes a
+	// SHARED lock, and when it later tries to write while another connection
+	// holds RESERVED, SQLite refuses the upgrade with SQLITE_BUSY AT ONCE --
+	// it does not wait out the busy timeout, because waiting could deadlock.
+	// Wt::Dbo throws that as "database is locked", the event handler's
+	// exception is fatal to the Wt session, and the press is simply lost: a
+	// claim, or an account creation, that never happened and never said so.
+	// A full e2e run logged it four times on redeem_claim alone. BEGIN
+	// IMMEDIATE waits its turn under the busy timeout instead.
+	//
+	// Inside a transaction a caller already opened (transaction_scope, the
+	// tests' nesting), it is an ordinary nested Transaction: the outer one
+	// owns the locking, as it always did.
+	class write_transaction
+	{
+	public:
+		write_transaction(db::immediate_sqlite3& connection, Wt::Dbo::Session& session):
+		  m_immediate{db::begin_immediate(connection, session)}
+		{
+			if(!m_immediate)
+			{
+				m_nested.emplace(session);
+			}
+		}
+
+		write_transaction(const write_transaction&)            = delete;
+		write_transaction& operator=(const write_transaction&) = delete;
+
+		void commit()
+		{
+			if(m_immediate)
+			{
+				m_immediate->commit();
+			}
+			else
+			{
+				m_nested->commit();
+			}
+		}
+
+	private:
+		std::optional<db::immediate_transaction> m_immediate;
+		std::optional<Wt::Dbo::Transaction>      m_nested;
+	};
+} // namespace
+
 namespace auth
 {
 	bool valid_username(const std::string& username)
@@ -348,7 +401,7 @@ namespace auth
 			return std::unexpected{create_error::invalid_username};
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		// Authority first, before the username is even looked up: an actor
 		// who may not create accounts must not be able to use this call as an
@@ -613,7 +666,7 @@ namespace auth
 	                                                                 long long actor_id,
 	                                                                 int       lifetime_days)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		// Before the user lookup, for create_user's reason: an actor who may
 		// not act must not learn from the response which ids exist.
@@ -676,29 +729,52 @@ namespace auth
 
 	claim_result user_db::redeem_claim(const std::string& raw_token, const std::string& password)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		// The checks and the bcrypt first, in a read-only transaction of
+		// their own: the hash takes a quarter of a second, and holding the
+		// write lock through it would make every other writer wait that long
+		// (and one waiting past the busy timeout fails). The write below
+		// re-reads the token and the account, so a link spent or an account
+		// removed meanwhile is still refused.
+		std::string hash;
+		long long   expected_user_id{0};
+		{
+			Wt::Dbo::Transaction read{m_dbo};
+			const auto           row = claim_row_locked(raw_token);
+			if(!row)
+			{
+				return claim_result{claim_error::invalid_token, password_problem::none, 0};
+			}
+			const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
+			if(!user)
+			{
+				// The account was deleted between minting and redemption.
+				return claim_result{claim_error::invalid_token, password_problem::none, 0};
+			}
+			if(const auto problem = check_password(password, user->username); problem != password_problem::none)
+			{
+				// Deliberately before the token is consumed: a member who types
+				// a too-short password must be able to try again on the same
+				// link.
+				return claim_result{claim_error::weak_password, problem, 0};
+			}
+			expected_user_id = row->user_id;
+		}
+		hash = hash_password(password);
+
+		write_transaction t{*m_conn, m_dbo};
 
 		auto row = claim_row_locked(raw_token);
-		if(!row)
+		if(!row || row->user_id != expected_user_id)
 		{
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
 		}
-
 		const auto user = m_dbo.find<user_record>().where("id = ?").bind(row->user_id).resultValue();
 		if(!user)
 		{
-			// The account was deleted between minting and redemption.
 			return claim_result{claim_error::invalid_token, password_problem::none, 0};
 		}
 
-		if(const auto problem = check_password(password, user->username); problem != password_problem::none)
-		{
-			// Deliberately before the token is consumed: a member who types a
-			// too-short password must be able to try again on the same link.
-			return claim_result{claim_error::weak_password, problem, 0};
-		}
-
-		user.modify()->password_hash = hash_password(password);
+		user.modify()->password_hash = hash;
 
 		const long long user_id = row->user_id;
 		row.remove();
@@ -750,21 +826,13 @@ namespace auth
 		// either everything below commits together, or an exception rolls
 		// all of it back together.
 		//
-		// It does NOT, by itself, close the window against a CONCURRENT
-		// set_email()/remove_email() landing between the address read and
-		// the mint. This is Wt::Dbo's ordinary deferred BEGIN, and per
-		// db/immediate_sqlite3.hpp's own rationale a deferred transaction
-		// takes only a SHARED lock on read — it does not block another
-		// connection's write from committing in between. Fully closing that
-		// would need the same request_immediate_next_transaction()
-		// escalation change_role() and remove_user() use before their own
-		// read. Left as ordinary deferred here: the outcome of losing this
-		// race is a link minted for an address that WAS verified at the
-		// instant this function read it and has since changed — not an
-		// unverified address getting a link — a narrower exposure than the
-		// last-manager race those two functions guard, and closing it was
-		// not asked for here.
-		Wt::Dbo::Transaction t{m_dbo};
+		// A write_transaction, so it is BEGIN IMMEDIATE: a concurrent
+		// set_email()/remove_email() can no longer land between the address
+		// read and the mint (it waits for this to commit). This used to be an
+		// ordinary deferred BEGIN, which left that window open, and which
+		// failed outright with "database is locked" when another connection
+		// was writing by the time this one came to write.
+		write_transaction t{*m_conn, m_dbo};
 
 		// The lookup is exact, matching authenticate()'s own `where("username = ?")`.
 		// Normalising here would let somebody request a reset for an account by
@@ -867,7 +935,7 @@ namespace auth
 			return email_error::invalid_address;
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		// Before the user lookup, for create_user's / mint_claim_token's
 		// reason: an actor who may not act must not learn from the response
@@ -906,7 +974,7 @@ namespace auth
 
 	email_error user_db::remove_email(long long user_id, long long actor_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		// Same order as set_email, for the same reason: an actor who may not
 		// act must not learn from the response which ids exist.
@@ -963,7 +1031,7 @@ namespace auth
 	std::expected<std::string, email_error> user_db::mint_verification_token(long long user_id, long long actor_id,
 	                                                                        const std::string& expected_address)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		// Same actor check as set_email, in the same order, for the same
 		// reason: without it, anyone able to call mint and redeem could flip
@@ -1025,7 +1093,7 @@ namespace auth
 			return false;
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		auto row = m_dbo.find<verification_token_record>()
 		             .where("token_hash = ?")
@@ -1240,7 +1308,7 @@ namespace auth
 
 	std::string user_db::create_session_token(long long user_id, int lifetime_days)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		const auto raw    = random_token_hex();
 		auto       token  = std::make_unique<session_token_record>();
@@ -1307,7 +1375,7 @@ namespace auth
 			return;
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		write_transaction t{*m_conn, m_dbo};
 
 		auto row = m_dbo.find<session_token_record>().where("token_hash = ?").bind(sha256_hex(raw_token)).resultValue();
 		if(row)

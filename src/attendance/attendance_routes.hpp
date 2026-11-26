@@ -117,6 +117,14 @@ namespace attendance
 	// northtown_app, and reads not_found here.
 	decision decide(const route& r, const auth::session_data& session);
 
+	// The path the member area's links are marked against. A student's
+	// Attendance link targets own_record_path, which redirects to their
+	// record, so the page they are actually on is record_path(their id):
+	// read as own_record_path (and a ranged view of it as under it), so the
+	// link says aria-current there. Every other path, and every other
+	// viewer, is unchanged.
+	std::string member_link_path(const std::string& path, const auth::session_data& session);
+
 	// A range resolved against the calendar. With no range, or one that is
 	// not two real dates in order, it is the current season, and `problem`
 	// says why when the path asked for something else.

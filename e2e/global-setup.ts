@@ -79,14 +79,24 @@ export const ALUMNUS_KEEPS_PHOTO_SCRIPTED = 'Fixture Changer Scripted';
 // unresolved-asset check in assets.spec.ts be a hard failure.
 //
 // playwright.config.ts calls this function directly at config-module-eval
-// time (see the comment there for why), and that module gets loaded once per
-// worker process — so this runs concurrently, multiple times, in the same
-// run. Every filesystem write below therefore happens in a process-unique
-// scratch directory first and is published with a single atomic rename, so
-// two concurrent callers never observe (or race on) a half torn-down target
-// directory. Whichever caller finishes last simply wins; the content is
-// identical either way.
+// time (see the comment there for why), and that module is loaded again in
+// every worker process — every spec that imports a constant from it loads it
+// too. It used to rebuild e2e/.media in each of them, so a worker started to
+// replace a failed one published a fresh .media under tests still running in
+// the other workers, dropping whatever they had just uploaded: one failure
+// became several unrelated ones. So it now runs ONCE per run, in the runner:
+// a worker (TEST_WORKER_INDEX is set before a worker loads anything) and any
+// process forked after the first run (which inherits SETUP_DONE through its
+// environment) return at once. The scratch-and-rename publish below stays,
+// for the runner's own two calls (the config-eval call and the globalSetup
+// hook, which the guard also folds into one) and for safety.
+const SETUP_DONE = 'NORTHTOWN_E2E_GLOBAL_SETUP_DONE';
+
 export default function globalSetup() {
+  if (process.env.TEST_WORKER_INDEX !== undefined || process.env[SETUP_DONE] === '1') {
+    return;
+  }
+  process.env[SETUP_DONE] = '1';
   const mediaDir = join(__dirname, '.media');
   const mediaScratch = `${mediaDir}.tmp-${process.pid}-${Date.now()}`;
   rmSync(mediaScratch, { recursive: true, force: true });

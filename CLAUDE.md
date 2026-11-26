@@ -116,8 +116,8 @@ app:
 loudly at seed time. `paths::claimed_prefixes` is the single list; add a line there when mounting a
 resource or adding a static prefix. It currently holds fourteen entries: `asset`, `claim`, `verify`,
 `robots`, `admin`, `tasks`, `attachment`, `theme`, `unlisted`, `attendance`, `css`, `js`, `fonts`
-and `wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered by a
-stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
+and `wt-resources`. `theme` is `/theme/<dark|auto|light>`, the no-JavaScript theme switch, answered
+by a stateless resource before page lookup. `claim` and `verify` are reserved for the same reason
 `robots` is: `/claim/<token>` and `/verify/<token>` are each dispatched before page lookup. `tasks`
 and `attachment` are reserved the same way `admin` is: each is dispatched before page lookup, and a
 signed-out or unprivileged visitor gets the site's ordinary 404, never a sign-in prompt or a 403.
@@ -145,10 +145,10 @@ request, reply, statuses, refusal reasons, limits or HTTP codes is a change to t
 same commit; `tests/test_terminal_resource.cpp` replays its worked Friday–Monday example, and
 `e2e/specs/attendance-terminal.spec.ts` drives the endpoint as the document says to.
 
-**Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`** (`src/widgets/form_checkbox.hpp`).
-Without JavaScript, Wt's own checkbox silently ignores an un-tick, so a ticked destructive or
-Published box acts against the visitor's choice. Every scripted test passes either way; only a
-`javaScriptEnabled: false` test sees it.
+**Never construct a bare `Wt::WCheckBox`; use `ui::form_checkbox`**
+(`src/widgets/form_checkbox.hpp`). Without JavaScript, Wt's own checkbox silently ignores an
+un-tick, so a ticked destructive or Published box acts against the visitor's choice. Every scripted
+test passes either way; only a `javaScriptEnabled: false` test sees it.
 
 **`media/pending/` holds uploads whose manifest entry is being written, outside git like the
 rest of `media/`.** Created on first upload, served by nothing. An upload writes there, saves its
@@ -187,23 +187,24 @@ None of it is reproducible from `content/*.json`, and re-seeding discards all of
 `createTables()` at the baseline, and it has two migrations (version 2,
 `attendance_refused.client_entry_id`, so a resent refusal is stored once, guarded on
 `pragma_table_info`; version 3, dropping the per-terminal resend indexes so a resend is matched on
-its UUID across terminals, guarded on `sqlite_master` per index). A fresh database
-gets every table from `createTables()`; an existing one is upgraded in place by
-`db::migrator::run`, which is the only path that matters for a database you must not delete.
-`tasks` has version 2 (Part B's seven tables), version 3 (`task_user_prefs.digest_at_minutes`)
-and version 4 (`task_blocker`); `auth` has two (version 2, the account email columns and the
-verification-token table; version 3, `auth_user.attendance_editor`, the per-person
-`edit_attendance` grant, guarded on `pragma_table_info`); `contact` has one (version 2, `contact_read`, the inbox's per-person
-read marks, guarded on `sqlite_master` the way tasks version 4 is); `media` has one (version 2,
-`staff.asset_key`, a coach's photo, guarded on `pragma_table_info` the way tasks version 3 is —
-its rows are upserted and pruned on each scan, never rebuilt). **Every `tasks` migration
-must be idempotent** — version 2 generates its SQL from today's `persist()` definitions, so it
-already emits columns that later migrations add, and version 3 needs a `pragma_table_info` guard
-because of it. Version 4 creates a table rather than adding a column, so it cannot collide with
-what version 2's generated SQL already produced, and its guard is on `sqlite_master` (`select
-count(*) from sqlite_master where type='table' and name='task_blocker'`) rather than
-`pragma_table_info`. See `docs/known-issues.md`; the next field added to a Part B record will
-need the `pragma_table_info` guard, and the next new table will need the `sqlite_master` one.
+its UUID across terminals, guarded on `sqlite_master` per index). A fresh database gets every table
+from `createTables()`; an existing one is upgraded in place by `db::migrator::run`, which is the
+only path that matters for a database you must not delete. `tasks` has version 2 (Part B's seven
+tables), version 3 (`task_user_prefs.digest_at_minutes`) and version 4 (`task_blocker`); `auth` has
+two (version 2, the account email columns and the verification-token table; version 3,
+`auth_user.attendance_editor`, the per-person `edit_attendance` grant, guarded on
+`pragma_table_info`); `contact` has one (version 2, `contact_read`, the inbox's per-person read
+marks, guarded on `sqlite_master` the way tasks version 4 is); `media` has one (version 2,
+`staff.asset_key`, a coach's photo, guarded on `pragma_table_info` the way tasks version 3 is — its
+rows are upserted and pruned on each scan, never rebuilt). **Every `tasks` migration must be
+idempotent** — version 2 generates its SQL from today's `persist()` definitions, so it already emits
+columns that later migrations add, and version 3 needs a `pragma_table_info` guard because of it.
+Version 4 creates a table rather than adding a column, so it cannot collide with what version 2's
+generated SQL already produced, and its guard is on `sqlite_master`
+(`select count(*) from sqlite_master where type='table' and name='task_blocker'`) rather than
+`pragma_table_info`. See
+`docs/known-issues.md`; the next field added to a Part B record will need the `pragma_table_info`
+guard, and the next new table will need the `sqlite_master` one.
 
 **`src/qr/` is our own QR encoder, and its scope is deliberately narrow.** Byte mode,
 error-correction level M, versions 1 through 10 — not all 40 versions and not all four EC

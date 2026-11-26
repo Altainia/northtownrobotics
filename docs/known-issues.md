@@ -1809,6 +1809,31 @@ which the browser does resolve to an opaque colour — and asserts that the colo
 against is an opaque `rgb()` before comparing. The next forced-colours check needs the same
 probe, not the ancestor walk alone.
 
+**A Wt session that dies on "database is locked" looks like a lost click.** SQLite refuses to
+upgrade a deferred transaction that has already read to a write while another connection holds
+the write lock, and it answers `SQLITE_BUSY` at once instead of waiting out the busy timeout,
+because waiting could deadlock. Wt::Dbo throws that exception. Wt treats an exception in an event
+handler as fatal to the session, so the press does nothing: the summary stays empty, and the
+test's next expectation times out. The server's stderr in the Playwright output shows
+`Wt: fatal error: Sqlite3: ... database is locked`.
+
+- **Where it happened.** A full run logged it on `user_db::redeem_claim` four times. It was also
+  behind `attendance.spec.ts`'s create-student submit whose summary "stayed empty for 10 s".
+- **What changed.** Every `user_db` write now opens with BEGIN IMMEDIATE through its
+  `write_transaction`, and `redeem_claim` does its bcrypt before taking the lock. The other
+  stores' write paths (`task_db`, `contact_db`, and the rest) were not audited for the same
+  read-then-write shape. Read the server log for this line before calling a lost click a test
+  race.
+
+**The attendance bell checks self-skip on 1 and 2 August.** The forgotten sign-out notice covers
+this season only (1 August onwards; see "The bell's Attendance notice is this season's only"), and
+the e2e tests plant their forgotten day yesterday (`attendance.spec.ts`) or a day or two back
+(`a11y-states.spec.ts`'s "bell with an Attendance notice"). On 1 August, and on 2 August for the
+a11y state, that day is last season's, so there is no notice to reach: `attendance.spec.ts` skips
+its bell assertions and the a11y state calls `test.skip`. A run on those days is green with the
+bell's Attendance group unscanned. Run the suite with the clock moved, or on another day, before
+trusting a bell change made then.
+
 **An e2e test that opens a robot's editor must use `openSeededRobotEditor`
 (`e2e/robot-editor.ts`), never the first robot link on `/admin/robots`.** The list is newest year
 first, and admin.spec.ts's adopt test creates a robot dated this year — so it lists first — and
@@ -3440,14 +3465,23 @@ with the terminal's builders. What it deliberately does, and does not do:
 - **The 256 KB body limit is checked after Wt has buffered the request.** Wt reads a body up to
   `max-request-size` (10 MB in `wt_config.template.xml`, raised for image uploads) before
   `handleRequest` runs, and only then does the endpoint refuse anything past 256 KB with a `400`.
-  In production, cap the body at the reverse proxy so an oversized request never reaches Wt, for
-  example in the `Caddyfile`:
-  `@terminal path /attendance/terminal` and `request_body @terminal { max_size 256KB }`.
+  In production the `Caddyfile` caps the body at the reverse proxy
+  (`request_body @attendance_terminal { max_size 256KB }`), so an oversized request never reaches
+  Wt; a deployment without Caddy in front buffers it first. `scripts/verify-deployment.sh` checks
+  that a keyless POST reaches the app and gets its `401`; it does not exercise the 413.
 - **Entries queued under a revoked key cannot be delivered.** A revoked key is not restorable, and
   a newly registered terminal refuses everything typed before its own registration as
   `before_terminal_registered`. They are listed on the terminals screen for a coach to re-enter
   by hand (corrections, Task 5). The protocol document says to revoke a working terminal only once
   its queue is empty.
+- **A correction does not restart the double-press window.** The 60 seconds are measured from the
+  student's last terminal press that counted (`counting()` in `src/attendance/visits.cpp`):
+  corrections never set that mark, and nor does a dropped press. So a press within 60 s of the last
+  counting terminal press is dropped as `duplicate` even when a coach has added an entry in
+  between. A terminal press at 15:00:00, a coach's correction at 15:00:30, and a press at 15:00:50
+  give one counted terminal press, not two. In practice the window is a minute and a coach's
+  correction is for a day already over, so this needs a coach correcting a student who is still at
+  the door.
 - **A refusal is final.** A resend of a refused entry's id gets the stored refusal back and is not
   re-evaluated, so an `in_future` entry stays refused after its time has come. The terminal drops
   refused entries anyway; this only matters for a hand-crafted resend.
@@ -3529,6 +3563,18 @@ with the terminal's builders. What it deliberately does, and does not do:
 - **A coach's correction clears the notice by changing what is derived, not by writing a seen
   mark.** If a later correction re-opens the day (the departure set aside), the notice comes back,
   unless the student had already seen it.
+
+### Account hooks (`purge_user`, `on_role_change`)
+
+- **`run_hooks`' rescue flush can poison the session if the flush itself throws.** When a removal or
+  role-change hook throws, `user_db`'s `run_hooks` (`src/auth/user_db.cpp`) flushes what the hook
+  left queued, so a new object it `add()`ed lands inside the transaction that is about to roll back
+  and is pruned with it. That flush is best-effort and its own exception is swallowed so the hook's
+  is the one reported; but a flush that throws partway can leave objects in the session's dirty set
+  that the rollback does not reach, and the next query's autoflush on that session writes them.
+  The attendance hooks avoid this by writing **raw SQL on the session they are given** and never
+  `add()`ing a mapped object. **A future hook author should do the same**, or flush their own rows
+  before doing anything that can throw, so the rescue flush has nothing to do.
 
 ## Note for the `altinf` project
 

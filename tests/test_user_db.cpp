@@ -1544,6 +1544,96 @@ TEST_CASE("only change_role and remove_user contend for another connection's wri
 	t_holder.rollback();
 }
 
+namespace
+{
+	// Another connection holding SQLite's write lock (RESERVED) for `hold`,
+	// then committing: a second coach's save in flight. `held` turns true
+	// once the lock is taken.
+	std::thread hold_write_lock(const std::filesystem::path& db_path, long long row_id,
+	                            std::chrono::milliseconds hold, std::atomic<bool>& held)
+	{
+		return std::thread{[db_path, row_id, hold, &held] {
+			Wt::Dbo::Session holder;
+			holder.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+			holder.mapClass<user_record>("auth_user");
+			Wt::Dbo::Transaction t{holder};
+			auto                 row = holder.find<user_record>().where("id = ?").bind(row_id).resultValue();
+			row.modify()->display_name = "Somebody Else Saving";
+			holder.flush();
+			held.store(true);
+			std::this_thread::sleep_for(hold);
+			t.commit();
+		}};
+	}
+} // namespace
+
+TEST_CASE("account writes wait for another connection's write instead of failing as locked")
+{
+	// A deferred transaction that has read cannot be upgraded to a write
+	// while another connection holds RESERVED: SQLite answers SQLITE_BUSY at
+	// once rather than waiting (it could deadlock), and Wt's session died
+	// on the exception. The e2e suite lost claims and account creations to
+	// it under load. BEGIN IMMEDIATE waits under the busy timeout instead.
+	const temp_db_file db_file{unique_temp_db_path("ntr-test-user-db-write-waits")};
+	const auto&        db_path = db_file.path();
+
+	long long admin_id = 0;
+	std::string claim;
+	{
+		auth::user_db seed{db_path.string()};
+		admin_id = make_signed_up_user(seed, "root", "Root", auth::role::admin, "a-fine-passphrase");
+		const auto pending = seed.create_user("newcomer", "Newcomer", auth::role::student, admin_id);
+		REQUIRE(pending.has_value());
+		claim = pending->claim_token;
+	}
+	auth::user_db db{db_path.string()};
+
+	SECTION("create_user")
+	{
+		std::atomic<bool> held{false};
+		auto              other = hold_write_lock(db_path, admin_id, std::chrono::milliseconds{300}, held);
+		while(!held.load())
+		{
+			std::this_thread::yield();
+		}
+		std::expected<auth::created_account, auth::create_error> created = std::unexpected{auth::create_error::none};
+		std::string                                              thrown;
+		try
+		{
+			created = db.create_user("another", "Another", auth::role::student, admin_id);
+		}
+		catch(const std::exception& e)
+		{
+			thrown = e.what();
+		}
+		other.join();
+		CHECK(thrown.empty());
+		CHECK(created.has_value());
+	}
+	SECTION("redeem_claim")
+	{
+		std::atomic<bool> held{false};
+		auto              other = hold_write_lock(db_path, admin_id, std::chrono::milliseconds{300}, held);
+		while(!held.load())
+		{
+			std::this_thread::yield();
+		}
+		auth::claim_result result{.error = auth::claim_error::invalid_token};
+		std::string        thrown;
+		try
+		{
+			result = db.redeem_claim(claim, "a-perfectly-fine-passphrase");
+		}
+		catch(const std::exception& e)
+		{
+			thrown = e.what();
+		}
+		other.join();
+		CHECK(thrown.empty());
+		CHECK(result.error == auth::claim_error::none);
+	}
+}
+
 TEST_CASE("concurrent demotions of the last two managers cannot both succeed")
 {
 	// The race the fix closes: northtown_app holds one connection per

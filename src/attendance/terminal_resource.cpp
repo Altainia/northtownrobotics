@@ -81,7 +81,9 @@ namespace attendance
 			// What the reply's `id` echoes: the entry's id if it sent a
 			// string, valid or not, so the terminal can match it.
 			std::string                echo_id;
-			// The id the store keys on: set only when it is a valid UUID.
+			// The id the store keys on: set only when it is a valid UUID,
+			// and lowercased, so a resend whose hex digits changed case
+			// still matches the entry it repeats.
 			std::string                client_id;
 			std::string                number;
 			std::optional<sys_seconds> at;
@@ -103,7 +105,7 @@ namespace attendance
 				entry.echo_id = *id;
 				if(valid_entry_id(*id))
 				{
-					entry.client_id = *id;
+					entry.client_id = text::to_lower(*id);
 				}
 			}
 			if(const auto number = string_member(object, "number"); number.has_value())

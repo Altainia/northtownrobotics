@@ -47,6 +47,23 @@
 	# src/attendance/attendance_routes.hpp, table_root). Exact path only.
 	redir /attendance /attendance/ 308
 
+	# The door terminal's endpoint takes at most 500 entries in at most
+	# 256 KB (docs/attendance-terminal-protocol.md). The app refuses a larger
+	# body with a 400 too, but only after Wt has buffered up to its
+	# max-request-size (10 MB, raised for image uploads); capping it here
+	# means an oversized request never reaches Wt at all. Caddy answers 413.
+	#
+	# CUTOVER BLOCKER: /attendance/* must reach the app over reverse_proxy,
+	# like /attachment/* and /unlisted/* below — never a file_server block.
+	# The terminal endpoint checks the terminal's key on every request, and
+	# the screens under /attendance/ check the session; the catch-all
+	# `handle` at the bottom proxies it. scripts/verify-deployment.sh checks
+	# that a keyless POST comes back 401 from the app.
+	@attendance_terminal path /attendance/terminal
+	request_body @attendance_terminal {
+		max_size 256KB
+	}
+
 	handle_path /asset/img/* {
 		root * {$NORTHTOWN_MEDIA_ROOT:/srv/northtown/media/img}
 		file_server

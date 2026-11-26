@@ -25,14 +25,6 @@
 
 namespace attendance
 {
-	std::vector<day_record> record_days(attendance_db& store, long long user_id, year_month_day first,
-	                                    year_month_day last, sys_seconds now, const time_zone* zone)
-	{
-		const auto from = day_bounds(first, zone).first;
-		const auto to   = day_bounds(last, zone).second;
-		return derive_days(store.entries_for(user_id, from, to), now, zone);
-	}
-
 	std::string day_anchor(year_month_day day) { return "day-" + iso_day(day); }
 
 	std::string forgotten_sign_out_sentence(year_month_day day)

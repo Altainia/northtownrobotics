@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "attendance/attendance_db.hpp"
+#include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "db/migrator.hpp"
 
@@ -112,6 +113,17 @@ namespace
 		long long                 ria{0};
 		long long                 mentor{0};
 	};
+
+	// set_team_zone_name is process-wide: unsets it for one scope and puts
+	// America/Chicago back however the scope ends, a failed REQUIRE or a
+	// throw included, so a failure here cannot leak into later cases.
+	struct zone_unset_in_scope
+	{
+		zone_unset_in_scope() { attendance::set_team_zone_name(""); }
+		~zone_unset_in_scope() { attendance::set_team_zone_name("America/Chicago"); }
+		zone_unset_in_scope(const zone_unset_in_scope&)            = delete;
+		zone_unset_in_scope& operator=(const zone_unset_in_scope&) = delete;
+	};
 } // namespace
 
 TEST_CASE("an attendance number is 1 to 8 digits")
@@ -170,6 +182,42 @@ TEST_CASE("a blank display name gives the terminal the username")
 	const auto page = f.store.roster_after(0);
 	REQUIRE(page.changes.size() == 1);
 	CHECK(page.changes[0].name == "ria");
+}
+
+TEST_CASE("name_or_username: the display name, else the username when it is blank or only spaces")
+{
+	CHECK(auth::name_or_username("Ria Student", "ria") == "Ria Student");
+	CHECK(auth::name_or_username("", "ria") == "ria");
+	CHECK(auth::name_or_username("  \t", "ria") == "ria");
+}
+
+TEST_CASE("assign_number_as and remove_number_as re-check the actor's grant and write nothing without it")
+{
+	fixture f{"ntr-test-attendance-number-actor"};
+	bool    grant = true;
+	f.store.set_editors([&](long long actor) { return actor == 42 && grant; });
+
+	CHECK_FALSE(f.store.assign_number_as(42, f.sam, "1234").has_value());
+	CHECK(f.store.number_of(f.sam) == "1234");
+
+	grant = false;
+	CHECK(f.store.assign_number_as(42, f.sam, "5678") == std::string{attendance::numbers_refused});
+	CHECK(f.store.assign_number_as(42, f.ria, "77") == std::string{attendance::numbers_refused});
+	CHECK(f.store.remove_number_as(42, f.sam) == std::string{attendance::numbers_refused});
+	CHECK(f.store.number_of(f.sam) == "1234");
+	CHECK_FALSE(f.store.number_of(f.ria).has_value());
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_number_history") == 1);
+
+	grant = true;
+	CHECK_FALSE(f.store.remove_number_as(42, f.sam).has_value());
+	CHECK_FALSE(f.store.number_of(f.sam).has_value());
+}
+
+TEST_CASE("assign_number_as refuses every actor until an editor lookup is given")
+{
+	fixture f{"ntr-test-attendance-number-no-editors"};
+	CHECK(f.store.assign_number_as(1, f.sam, "1234") == std::string{attendance::numbers_refused});
+	CHECK_FALSE(f.store.number_of(f.sam).has_value());
 }
 
 TEST_CASE("reassignment closes the old history row")
@@ -757,10 +805,9 @@ TEST_CASE("add_correction refuses when the team's time zone is not configured")
 {
 	correction_fixture f{"ntr-test-attendance-correction-no-zone"};
 	f.grant(f.coach);
-	attendance::set_team_zone_name("");
+	const zone_unset_in_scope unset;
 	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 1h, "") == 0);
 	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 0);
-	attendance::set_team_zone_name("America/Chicago");
 }
 
 TEST_CASE("void_entry needs a reason, sets an entry aside once, keeps the entry, and logs it")

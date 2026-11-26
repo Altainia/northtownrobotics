@@ -1538,6 +1538,43 @@ TEST_CASE("removing an unused image deletes entry and file", "[media_editor][rev
 // dashboard removal (admin.spec.ts against a11y-states.spec.ts, each removing
 // its own unused image). The other coach here is a thread that keeps saving
 // an unrelated edit through the same writer, the way a second session does.
+TEST_CASE("deleting an unlisted file waits for a CMS save in progress, and refuses if it listed the file",
+          "[media_editor][review]")
+{
+	editor_fixture fixture{"review-delete-concurrent"};
+	fixture.write_media_file("img/logo.png");
+	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
+	auto ctx = fixture.context();
+	REQUIRE(admin::is_still_unlisted(ctx, "img/logo.png"));
+
+	std::string       refusal;
+	std::atomic<bool> finished{false};
+	std::thread       remover;
+	{
+		// Another coach's adopt, from its load to its save.
+		const auto held = fixture.manifest.hold_writes();
+		remover         = std::thread{[&]
+		{
+			refusal = admin::delete_unlisted_file(ctx, "img/logo.png");
+			finished.store(true);
+		}};
+		// Long enough for an unguarded delete to check and remove.
+		std::this_thread::sleep_for(std::chrono::milliseconds{200});
+		CHECK_FALSE(finished.load());
+		CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
+
+		auto loaded = fixture.manifest.load();
+		loaded.document.assets.push_back(
+		  asset_entry{.key = "logo.site", .path = "img/logo.png", .alt_text = "The team logo"});
+		// CHECK, not REQUIRE: a throw here would leave the thread unjoined.
+		CHECK(fixture.manifest.save(loaded.document, loaded.on_disk_text).ok);
+	}
+	remover.join();
+
+	CHECK(refusal.find("logo.site") != std::string::npos);
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "logo.png"));
+}
+
 TEST_CASE("removing an unused image is never refused because another CMS save landed meanwhile",
           "[media_editor][review]")
 {

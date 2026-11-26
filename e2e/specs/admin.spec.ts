@@ -1439,7 +1439,12 @@ test.describe('the editing cycle', () => {
       const rows = page.locator('#dashboard-unlisted > ul > li');
       const row = rows.filter({ hasText: planted[0] });
       await expect(row).toHaveCount(1);
-      const before = await glanceCount(page, 'count-orphans');
+      // The glance counts the list's rows, so the two agree before and after.
+      // Never "before - 1": the delete re-checks every row against the disk
+      // (sync_after_adoption), so another worker's planted file removed in
+      // the meantime leaves this page's list too, and the global count can
+      // drop by more than this test's one.
+      expect(await glanceCount(page, 'count-orphans')).toBe(await rows.count());
       // The row after it, whichever that is in this run: b at the latest.
       const nextButton = row.locator('xpath=following-sibling::li[1]').getByRole('button', { name: /^Review/ });
       const nextId = await nextButton.getAttribute('id');
@@ -1456,7 +1461,10 @@ test.describe('the editing cycle', () => {
 
       await expect(dialog).toHaveCount(0);
       await expect(row).toHaveCount(0);
-      await expectGlanceCount(page, 'count-orphans', before - 1);
+      // Rebuilt with the list: still the row count, now without this row.
+      // The other planted file is still listed, so the count row is there.
+      await expect(rows.filter({ hasText: planted[1] })).toHaveCount(1);
+      await expect(page.locator('#count-orphans')).toHaveText(String(await rows.count()));
       await expect(page.locator(`#${nextId}`)).toBeFocused();
       await expect(page.locator('.form-success')).toContainText(`Deleted ${planted[0]}`);
     } finally {

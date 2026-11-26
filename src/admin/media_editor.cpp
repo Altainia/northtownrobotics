@@ -1250,6 +1250,13 @@ namespace admin
 
 	std::string delete_unlisted_file(const render_context& ctx, const std::string& relative_path)
 	{
+		// Held from the check to the remove, so what was checked unlisted is
+		// what is deleted: an adopt (or an upload, or any CMS save) that
+		// lists this file waits for the remove, or lands first and is seen
+		// by the check. Without it, an adopt landing in between leaves an
+		// entry naming a file this has just removed. See
+		// manifest_writer::hold_writes.
+		const auto held   = ctx.manifest.hold_writes();
 		const auto target = locate_unlisted(ctx, relative_path);
 		if(!target.error.empty())
 		{

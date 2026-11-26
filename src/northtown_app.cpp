@@ -240,7 +240,7 @@ void northtown_app::handle_path(const std::string& path)
 
 	// After any rebuild above, so the links it marks are the ones on screen.
 	// The main nav's equivalent is each route's set_active call.
-	m_shell->set_member_active(path);
+	m_shell->set_member_active(attendance::member_link_path(path, m_session));
 
 	// Keeps the header's unread count and panel current across a session
 	// that lives through many internal path changes without a reload — see

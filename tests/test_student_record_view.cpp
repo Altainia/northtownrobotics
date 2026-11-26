@@ -142,6 +142,17 @@ namespace
 	}
 
 	bool has(Wt::WWidget& root, const std::string& id) { return find_by_id<Wt::WWidget>(root, id) != nullptr; }
+
+	// set_team_zone_name is process-wide: unsets it for one scope and puts
+	// America/Chicago back however the scope ends, a failed REQUIRE or a
+	// throw included, so a failure here cannot leak into later cases.
+	struct zone_unset_in_scope
+	{
+		zone_unset_in_scope() { attendance::set_team_zone_name(""); }
+		~zone_unset_in_scope() { attendance::set_team_zone_name("America/Chicago"); }
+		zone_unset_in_scope(const zone_unset_in_scope&)            = delete;
+		zone_unset_in_scope& operator=(const zone_unset_in_scope&) = delete;
+	};
 } // namespace
 
 TEST_CASE("a student's record shows visits, forgot to sign out with unknown hours, and voided entries struck through "
@@ -372,11 +383,10 @@ TEST_CASE("with no time zone configured, the record says to set NORTHTOWN_TIMEZO
 	Wt::WApplication           app{environment};
 	record_fixture             f;
 	f.seed();
-	attendance::set_team_zone_name("");
-	auto widget = f.open_sam();
+	const zone_unset_in_scope unset;
+	auto                      widget = f.open_sam();
 	CHECK(text_of(*widget, "attendance-no-zone").find("NORTHTOWN_TIMEZONE") != std::string::npos);
 	CHECK_FALSE(has(*widget, "day-2026-11-16"));
-	attendance::set_team_zone_name("America/Chicago");
 }
 
 TEST_CASE("a correction pressed after the coach's account was removed signs them out, and nothing is written",
@@ -557,8 +567,7 @@ TEST_CASE("only the student whose record it is gets Attendance notices, and none
 	{
 		f.sign_in(f.sam, auth::role::student);
 		REQUIRE(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).size() == 1);
-		attendance::set_team_zone_name("");
+		const zone_unset_in_scope unset;
 		CHECK(attendance::bell_notices(f.store, f.fixture.session, f.sam, f.now).empty());
-		attendance::set_team_zone_name("America/Chicago");
 	}
 }

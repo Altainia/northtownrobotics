@@ -582,6 +582,7 @@ namespace
 			other_student_id = db.create_user("ria", "Ria", auth::role::student, 0)->user_id;
 			mentor_id        = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
 			REQUIRE(db.set_attendance_editor(admin_id, editor_id, true));
+			store.set_editors(attendance::editors_from(db));
 		}
 
 		void view_as(long long id, attendance::attendance_db* attendance)
@@ -704,6 +705,31 @@ TEST_CASE("a panel left open after the grant is removed cannot change a number")
 
 	f.save(f.student_id, "1234");
 	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
+	CHECK(f.summary() == "You cannot change attendance numbers.");
+}
+
+TEST_CASE("a grant removed between the widget's check and the write writes nothing")
+{
+	number_field_fixture f;
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "1234").has_value());
+	f.view_as(f.editor_id, &f.store);
+
+	// The widget's own read still says yes; the store's read, under the
+	// write lock, is the one that sees the removal. Standing in for an
+	// admin's removal committing after the click's first check.
+	bool removed = false;
+	f.store.set_editors([&](long long actor) {
+		removed = true;
+		return actor != f.editor_id && f.db.is_attendance_editor(actor);
+	});
+
+	f.save(f.other_student_id, "5678");
+	CHECK(removed);
+	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
+	CHECK(f.summary() == "You cannot change attendance numbers.");
+
+	f.save(f.student_id, "");
+	CHECK(f.store.number_of(f.student_id) == "1234");
 	CHECK(f.summary() == "You cannot change attendance numbers.");
 }
 

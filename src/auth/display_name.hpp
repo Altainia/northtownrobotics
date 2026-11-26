@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 
+#include "text.hpp"
+
 // How this site names an actor it can no longer look up.
 //
 // Deliberately a header of its own rather than a corner of user_db.hpp, and
@@ -31,6 +33,15 @@ namespace auth
 	//
 	// The absence is spelled out rather than left blank — a blank cell reads
 	// as a bug rather than as a departure.
+	// The name to show for an account that does exist: its display name,
+	// or its username when the display name is blank. One rule, because the
+	// attendance store's person lookup and the attendance screens each wrote
+	// it out separately, through different lookups.
+	inline std::string name_or_username(std::string_view display_name, std::string_view username)
+	{
+		return std::string{text::is_blank(display_name) ? username : display_name};
+	}
+
 	inline std::string display_name_or_removed(const std::optional<std::string>& resolved)
 	{
 		return resolved.value_or(std::string{removed_member_name});

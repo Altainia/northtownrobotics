@@ -382,6 +382,35 @@ TEST_CASE("a resent batch returns duplicate for every entry and records nothing 
 	CHECK(record.counted == 3h);
 }
 
+TEST_CASE("a resend whose UUID differs only in letter case is the same entry, echoed as sent")
+{
+	fixture    f{"ntr-test-terminal-resend-case"};
+	const auto t     = f.clock - 4h;
+	const auto lower = uuid(7);
+	auto       upper = lower;
+	for(auto& c: upper)
+	{
+		if(c >= 'a' && c <= 'f')
+		{
+			c = static_cast<char>(c - ('a' - 'A'));
+		}
+	}
+	REQUIRE(upper != lower);
+
+	const auto first = results_of(f.post(body_of(0, {{upper, "1234", t}})));
+	REQUIRE(first.size() == 1);
+	CHECK(first[0].id == upper);
+	CHECK(first[0].status == "arrived");
+	const auto entries = count_rows(f.file.path(), "select count(*) from attendance_entry");
+
+	f.clock += 15min;
+	const auto again = results_of(f.post(body_of(0, {{lower, "1234", t}})));
+	REQUIRE(again.size() == 1);
+	CHECK(again[0].id == lower);
+	CHECK(again[0].status == "duplicate");
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == entries);
+}
+
 TEST_CASE("refusals: each reason, stored once and listed newest first")
 {
 	fixture    f{"ntr-test-terminal-refusals"};

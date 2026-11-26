@@ -40,14 +40,6 @@ namespace attendance
 	// former student with entries — which routing turns into the site's 404.
 	std::unique_ptr<Wt::WWidget> make_student_record_view(const render_context& ctx, const route& r, now_fn now = {});
 
-	// One person's days from `first` to `last` (inclusive, local days in
-	// `zone`), each derived as the record shows it, oldest first. A day whose
-	// forgot_sign_out is true still has a forgotten sign-out NOW: a
-	// correction that supplied the departure, or set the arrival aside, has
-	// already been taken into account. The bell's Attendance notice asks this.
-	std::vector<day_record> record_days(attendance_db& store, long long user_id, year_month_day first,
-	                                    year_month_day last, sys_seconds now, const time_zone* zone);
-
 	// The id of a day's section on the record, "day-YYYY-MM-DD": what a link
 	// to one day of the record anchors to.
 	std::string day_anchor(year_month_day day);
