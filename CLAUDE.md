@@ -8,6 +8,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `README.md` — build, run, test, and how to add a page or a robot
 - `docs/known-issues.md` — what the test gates do *not* cover, and the operational
   behaviours that will otherwise be discovered the hard way
+- `docs/future-work.md` — what the partner has agreed to build later (a change-your-own-password
+  feature among it); remove an entry when it ships
 - `docs/superpowers/specs/2026-07-30-public-site-recreation-design.md` — the design, and why
   this is four sub-projects rather than one
 - `docs/superpowers/specs/2026-08-01-accounts-and-roles-design.md` — sub-project 2, and why
