@@ -152,6 +152,15 @@ export const attendanceAdminCredentials = {
 };
 export const attendanceAdminClaimLinkFile = path.join(TEST_DIR, 'attendance-admin-claim.txt');
 
+// attendance.spec.ts's own admin: attendance-terminal.spec.ts claims the one
+// above, and two workers claiming one single-use link race each other.
+const ATTENDANCE_VIEWS_ADMIN_USERNAME = 'e2e-attendance-views-admin';
+export const attendanceViewsAdminCredentials = {
+  username: ATTENDANCE_VIEWS_ADMIN_USERNAME,
+  password: 'e2e-attendance-views-passphrase',
+};
+export const attendanceViewsAdminClaimLinkFile = path.join(TEST_DIR, 'attendance-views-admin-claim.txt');
+
 // Role `coach`, provisioned through the accounts panel by that bootstrap
 // admin. The state sweep signs in as this account for every signed-in state,
 // so the claim-link/QR state is genuinely "a coach mints a link" rather than
@@ -213,6 +222,7 @@ export default defineConfig({
       `${BINARY} --approot ${TEST_DIR} --create-admin ${A11Y_ADMIN_USERNAME} > ${TEST_DIR}/a11y-admin-claim.txt &&`,
       // attendance-terminal.spec.ts's own — see attendanceAdminCredentials.
       `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_ADMIN_USERNAME} > ${TEST_DIR}/attendance-admin-claim.txt &&`,
+      `${BINARY} --approot ${TEST_DIR} --create-admin ${ATTENDANCE_VIEWS_ADMIN_USERNAME} > ${TEST_DIR}/attendance-views-admin-claim.txt &&`,
       BINARY,
       `--approot ${TEST_DIR}`,
       // "/wt-resources" has to be in this allow-list: it's where CMake now

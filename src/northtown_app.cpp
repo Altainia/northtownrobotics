@@ -12,6 +12,9 @@
 
 #include "admin/admin_shell.hpp"
 #include "admin/revocation.hpp"
+#include "attendance/attendance_routes.hpp"
+#include "attendance/attendance_view.hpp"
+#include "attendance/student_record_view.hpp"
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
@@ -155,6 +158,9 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	// comes from this session's user_db.
 	attendance::attendance_db::install_hooks(*m_users);
 	m_attendance->set_people(attendance::people_from(*m_users));
+	// Who may correct attendance, asked again inside every correction's
+	// write: a fresh read of the actor's grant, never the session's copy.
+	m_attendance->set_editors(attendance::editors_from(*m_users));
 
 	// Restore before anything renders. Progressive bootstrap means the first
 	// response is plain server-side HTML, so a session restored after the shell
@@ -396,6 +402,19 @@ void northtown_app::populate_member_area()
 	if(auth::can(m_session.capabilities, auth::capability::use_task_board))
 	{
 		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path}}, "Tasks");
+	}
+	// Attendance: the coach table for whoever may see everyone's, and the
+	// viewer's own record for a student (attendance spec §5) — the two
+	// answers attendance::decide gives /attendance and /attendance/me.
+	if(attendance::may_view_team(m_session))
+	{
+		area->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{attendance::table_root}},
+		                          "Attendance");
+	}
+	else if(m_session.logged_in && m_session.user_role == auth::role::student)
+	{
+		area->addNew<Wt::WAnchor>(
+		  Wt::WLink{Wt::LinkType::InternalPath, std::string{attendance::own_record_path}}, "Attendance");
 	}
 	if(auth::can(m_session.capabilities, auth::capability::administer_site))
 	{
@@ -661,21 +680,53 @@ bool northtown_app::try_attendance_path(const std::string& path)
 	}
 
 	// /attendance/terminals: admin-only by ROLE (attendance spec §1), not by
-	// a capability, so a coach gets the same 404 a stranger does. Anything
-	// else under /attendance is the ordinary 404 too, for now — and never
-	// falls through, so no page slugged "attendance" can answer (the prefix
-	// is in paths::claimed_prefixes). /attendance/terminal itself never
-	// reaches here: it is a mounted resource, answered before any session.
-	if(path == paths::attendance_terminals_path && m_session.logged_in &&
-	   m_session.user_role == auth::role::admin)
+	// a capability, so a coach gets the same 404 a stranger does.
+	// /attendance/terminal itself never reaches here: it is a mounted
+	// resource, answered before any session.
+	const auto route = attendance::parse_route(path);
+	if(route.kind == attendance::screen_kind::terminals)
 	{
-		auto ctx = make_render_context();
-		if(auto screen = admin::render_terminals_screen(ctx); screen)
+		if(m_session.logged_in && m_session.user_role == auth::role::admin)
 		{
-			// Load-bearing, as in try_admin_path: the refusal below runs in
-			// this same session for anyone who opens the path before signing
-			// in.
-			setTitle("Attendance terminals | Northtown Robotics");
+			auto ctx = make_render_context();
+			if(auto screen = admin::render_terminals_screen(ctx); screen)
+			{
+				// Load-bearing, as in try_admin_path: the refusal below runs in
+				// this same session for anyone who opens the path before
+				// signing in.
+				setTitle("Attendance terminals | Northtown Robotics");
+				setInternalPathValid(true);
+				m_shell->content()->addWidget(std::move(screen));
+				m_shell->set_active("");
+				return true;
+			}
+		}
+		show_not_found();
+		return true;
+	}
+
+	// Everything else under /attendance (spec §5): attendance::decide says
+	// who may see it, and anyone else — signed out, a mentor, a parent, a
+	// student opening another's record — gets the ordinary 404, never a
+	// sign-in prompt. Never falls through either, so no page slugged
+	// "attendance" can answer (the prefix is in paths::claimed_prefixes).
+	const auto verdict = attendance::decide(route, m_session);
+	if(verdict.what == attendance::decision::kind::redirect)
+	{
+		// Emits internalPathChanged, so handle_path runs again for the
+		// target and renders it; this call has nothing left to draw.
+		setInternalPath(verdict.redirect_to, true);
+		return true;
+	}
+	if(verdict.what == attendance::decision::kind::render)
+	{
+		auto ctx    = make_render_context();
+		auto screen = route.kind == attendance::screen_kind::record
+		                ? attendance::make_student_record_view(ctx, route)
+		                : attendance::make_attendance_view(ctx, route);
+		if(screen)
+		{
+			setTitle("Attendance | Northtown Robotics");
 			setInternalPathValid(true);
 			m_shell->content()->addWidget(std::move(screen));
 			m_shell->set_active("");

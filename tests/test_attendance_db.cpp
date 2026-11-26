@@ -646,3 +646,198 @@ TEST_CASE("entries_for gives one student's entries from `from` up to but not inc
 
 	CHECK(f.store.entries_for(f.mentor, t0 - 24h, t0 + 24h).empty());
 }
+
+// ── Corrections (attendance spec §1, §5; Review Focus 4) ─────────────────
+
+namespace
+{
+	// The fixture above, plus a coach who may be granted edit_attendance, the
+	// production editor lookup, and the team's zone (corrections log the
+	// local day).
+	struct correction_fixture: fixture
+	{
+		explicit correction_fixture(const std::string& stem): fixture{stem}
+		{
+			attendance::set_team_zone_name("America/Chicago");
+			store.set_editors(attendance::editors_from(users));
+			coach = users.create_user("cora", "Cora Coach", auth::role::coach, admin)->user_id;
+		}
+
+		void grant(long long who) { REQUIRE(users.set_attendance_editor(admin, who, true)); }
+
+		long long coach{0};
+	};
+} // namespace
+
+TEST_CASE("a correction from an actor without edit_attendance is refused, and nothing is written")
+{
+	correction_fixture f{"ntr-test-attendance-correction-refused"};
+	const auto         path  = f.file.path();
+	const auto         entry = f.store.add_entry(pressed(f.sam, f.clock - 2h, "uuid-a")).id;
+
+	// A coach sees attendance, but correcting it is a per-person grant.
+	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 1h, "forgot") == 0);
+	CHECK_FALSE(f.store.void_entry(f.coach, entry, "double tap"));
+	// An admin does not hold it implicitly either.
+	CHECK(f.store.add_correction(f.admin, f.sam, f.clock - 1h, "forgot") == 0);
+	// Nor does the student whose record it is, nor someone with no account.
+	CHECK(f.store.add_correction(f.sam, f.sam, f.clock - 1h, "") == 0);
+	CHECK(f.store.add_correction(999, f.sam, f.clock - 1h, "") == 0);
+
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_void") == 0);
+	CHECK(count_rows(path, "select count(*) from attendance_correction_log") == 0);
+	CHECK(f.store.log_for(f.sam).empty());
+}
+
+TEST_CASE("the grant is re-read at the write: removed after it was checked once, the next correction is refused")
+{
+	correction_fixture f{"ntr-test-attendance-correction-reread"};
+	const auto         path = f.file.path();
+	f.grant(f.coach);
+	REQUIRE(f.store.add_correction(f.coach, f.sam, f.clock - 3h, "") > 0);
+
+	REQUIRE(f.users.set_attendance_editor(f.admin, f.coach, false));
+	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 2h, "") == 0);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_correction_log") == 1);
+}
+
+TEST_CASE("without an editor lookup every correction is refused")
+{
+	correction_fixture f{"ntr-test-attendance-correction-no-lookup"};
+	f.grant(f.coach);
+	f.store.set_editors({});
+	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 1h, "") == 0);
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 0);
+}
+
+TEST_CASE("add_correction records a correction entry and logs who, when, the local day and the reason")
+{
+	correction_fixture f{"ntr-test-attendance-correction-add"};
+	const auto         path = f.file.path();
+	f.grant(f.coach);
+
+	// 02:30 UTC on 22 November is 20:30 on 21 November in Chicago: the
+	// local day is what the log names.
+	const auto at = std::chrono::sys_days{std::chrono::year{2025} / 11 / 22} + 2h + 30min;
+	f.clock       = at + 10h;
+	const auto id = f.store.add_correction(f.coach, f.sam, at, "  Left without signing out  ");
+	REQUIRE(id > 0);
+
+	CHECK(count_rows(path, "select count(*) from attendance_entry where source = 'correction' and terminal_id = 0 "
+	                       "and client_entry_id = 'correction-" +
+	                         std::to_string(id) + "' and user_id = " + std::to_string(f.sam)) == 1);
+	const auto entries = f.store.entries_for(f.sam, at - 1h, at + 1h);
+	REQUIRE(entries.size() == 1);
+	CHECK(entries[0].id == id);
+	CHECK_FALSE(entries[0].terminal);
+
+	const auto log = f.store.log_for(f.sam);
+	REQUIRE(log.size() == 1);
+	CHECK(log[0].actor_id == f.coach);
+	CHECK(log[0].action == attendance::correction_action::added);
+	CHECK(log[0].entry_id == id);
+	CHECK(log[0].entry_at == at);
+	CHECK(log[0].at == f.clock);
+	CHECK(log[0].day == std::chrono::year{2025} / 11 / 21);
+	CHECK(log[0].reason == "Left without signing out");
+
+	// For an account that does not exist, nothing.
+	CHECK(f.store.add_correction(f.coach, 999, at, "") == 0);
+	// Nor for a time that has not happened yet.
+	CHECK(f.store.add_correction(f.coach, f.sam, f.clock + 1h, "") == 0);
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 1);
+}
+
+TEST_CASE("add_correction refuses when the team's time zone is not configured")
+{
+	correction_fixture f{"ntr-test-attendance-correction-no-zone"};
+	f.grant(f.coach);
+	attendance::set_team_zone_name("");
+	CHECK(f.store.add_correction(f.coach, f.sam, f.clock - 1h, "") == 0);
+	CHECK(count_rows(f.file.path(), "select count(*) from attendance_entry") == 0);
+	attendance::set_team_zone_name("America/Chicago");
+}
+
+TEST_CASE("void_entry needs a reason, sets an entry aside once, keeps the entry, and logs it")
+{
+	correction_fixture f{"ntr-test-attendance-correction-void"};
+	const auto         path  = f.file.path();
+	const auto         at    = f.clock - 2h;
+	const auto         entry = f.store.add_entry(pressed(f.sam, at, "uuid-a")).id;
+	f.grant(f.coach);
+
+	CHECK_FALSE(f.store.void_entry(f.coach, entry, ""));
+	CHECK_FALSE(f.store.void_entry(f.coach, entry, "   "));
+	CHECK(count_rows(path, "select count(*) from attendance_void") == 0);
+	CHECK(count_rows(path, "select count(*) from attendance_correction_log") == 0);
+
+	CHECK(f.store.void_entry(f.coach, entry, " Pressed by a friend "));
+	// Once only: a second void of the same entry writes nothing.
+	CHECK_FALSE(f.store.void_entry(f.coach, entry, "again"));
+	// An entry that does not exist.
+	CHECK_FALSE(f.store.void_entry(f.coach, entry + 100, "nothing"));
+
+	// Nothing the terminal sent is edited or deleted.
+	CHECK(count_rows(path, "select count(*) from attendance_entry") == 1);
+	CHECK(count_rows(path, "select count(*) from attendance_void") == 1);
+	const auto entries = f.store.entries_for(f.sam, at - 1h, at + 1h);
+	REQUIRE(entries.size() == 1);
+	CHECK(entries[0].voided);
+
+	const auto voids = f.store.voids_for(f.sam, at - 1h, at + 1h);
+	REQUIRE(voids.size() == 1);
+	CHECK(voids[0].entry_id == entry);
+	CHECK(voids[0].voided_by == f.coach);
+	CHECK(voids[0].reason == "Pressed by a friend");
+	CHECK(f.store.voids_for(f.sam, at + 1h, at + 2h).empty());
+
+	const auto log = f.store.log_for(f.sam);
+	REQUIRE(log.size() == 1);
+	CHECK(log[0].action == attendance::correction_action::voided);
+	CHECK(log[0].entry_id == entry);
+	CHECK(log[0].entry_at == at);
+	CHECK(log[0].reason == "Pressed by a friend");
+	CHECK(log[0].day == std::chrono::year{2025} / 11 / 21);
+}
+
+TEST_CASE("log_for is one student's corrections, newest first")
+{
+	correction_fixture f{"ntr-test-attendance-correction-log"};
+	f.grant(f.coach);
+	const auto first = f.store.add_correction(f.coach, f.sam, f.clock - 5h, "first");
+	f.clock += 1min;
+	const auto second = f.store.add_correction(f.coach, f.sam, f.clock - 4h, "second");
+	f.clock += 1min;
+	REQUIRE(f.store.add_correction(f.coach, f.ria, f.clock - 4h, "someone else") > 0);
+	f.clock += 1min;
+	REQUIRE(f.store.void_entry(f.coach, first, "wrong day"));
+
+	const auto log = f.store.log_for(f.sam);
+	REQUIRE(log.size() == 3);
+	CHECK(log[0].action == attendance::correction_action::voided);
+	CHECK(log[0].entry_id == first);
+	CHECK(log[1].entry_id == second);
+	CHECK(log[2].entry_id == first);
+	CHECK(log[2].action == attendance::correction_action::added);
+}
+
+TEST_CASE("entries_between gives every student's entries from `from` up to but not including `to`, grouped by student")
+{
+	correction_fixture f{"ntr-test-attendance-entries-between"};
+	const auto         t0 = f.clock;
+	f.store.add_entry(pressed(f.sam, t0, "s1"));
+	f.store.add_entry(pressed(f.sam, t0 + 1h, "s2"));
+	f.store.add_entry(pressed(f.ria, t0 + 30min, "r1"));
+	f.store.add_entry(pressed(f.ria, t0 + 2h, "r2")); // at `to`: out
+	f.store.add_entry(pressed(f.mentor, t0 - 1s, "m1")); // before `from`: out
+
+	const auto got = f.store.entries_between(t0, t0 + 2h);
+	REQUIRE(got.size() == 2);
+	REQUIRE(got.contains(f.sam));
+	REQUIRE(got.contains(f.ria));
+	CHECK(got.at(f.sam).size() == 2);
+	CHECK(got.at(f.ria).size() == 1);
+	CHECK_FALSE(got.contains(f.mentor));
+}

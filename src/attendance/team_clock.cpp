@@ -1,5 +1,7 @@
 #include "attendance/team_clock.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <format>
 #include <mutex>
 #include <stdexcept>
@@ -77,6 +79,40 @@ namespace attendance
 		};
 		const std::chrono::local_days first{day};
 		return {start_of(first), start_of(first + std::chrono::days{1})};
+	}
+
+	std::string iso_day(year_month_day day)
+	{
+		return std::format("{:%F}", std::chrono::sys_days{day});
+	}
+
+	std::optional<year_month_day> parse_iso_day(std::string_view text)
+	{
+		if(text.size() != 10 || text[4] != '-' || text[7] != '-')
+		{
+			return std::nullopt;
+		}
+		const auto digits = [](std::string_view part, auto& out) {
+			if(!std::ranges::all_of(part, [](char c) { return c >= '0' && c <= '9'; }))
+			{
+				return false;
+			}
+			const auto [end, ec] = std::from_chars(part.data(), part.data() + part.size(), out);
+			return ec == std::errc{} && end == part.data() + part.size();
+		};
+		int      y = 0;
+		unsigned m = 0;
+		unsigned d = 0;
+		if(!digits(text.substr(0, 4), y) || !digits(text.substr(5, 2), m) || !digits(text.substr(8, 2), d))
+		{
+			return std::nullopt;
+		}
+		const year_month_day day{std::chrono::year{y}, std::chrono::month{m}, std::chrono::day{d}};
+		if(!day.ok())
+		{
+			return std::nullopt;
+		}
+		return day;
 	}
 
 	season_range current_season(sys_seconds now, const time_zone* zone)

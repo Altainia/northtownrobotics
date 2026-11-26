@@ -232,6 +232,19 @@
     padding: v.$space-xs;
   }
 
+  // A coach's area ("Tasks", "Attendance", "Admin" and the bell) is wider
+  // than what is left of a 320px row beside the Menu toggle. On the
+  // narrowest screens only, a small basis keeps it on the toggle's row and
+  // wrapping lets its links take a second line inside it, rather than the
+  // whole area dropping below. Wider, nothing changes.
+  @media (max-width: 24rem) {
+    .member-area {
+      flex: 1 1 8rem;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+  }
+
   .site-nav[data-collapsible='true'][data-open='true'] {
     display: block;
   }

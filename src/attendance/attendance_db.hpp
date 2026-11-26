@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -175,6 +176,54 @@ namespace attendance
 		sys_seconds                received_at{};
 	};
 
+	// ── Corrections (attendance spec §1, §5) ─────────────────────────────
+
+	// Whether an account holds edit_attendance right now. Injected, like
+	// person_lookup, so this class holds no reference to a user_db; asked
+	// inside every correction's write, never answered from a session.
+	using editor_lookup = std::function<bool(long long actor_id)>;
+
+	// The production lookup: user_db::is_attendance_editor, a fresh read of
+	// the actor's row (a stored grant on a role that may not hold it reads
+	// false there).
+	editor_lookup editors_from(auth::user_db& users);
+
+	// A correction's reason is a sentence, not a document.
+	inline constexpr std::size_t max_reason_length = 500;
+
+	enum class correction_action
+	{
+		added,
+		voided,
+	};
+	std::string_view to_string(correction_action action);
+
+	// One row of attendance_correction_log, as the record screen shows it.
+	struct correction_log_entry
+	{
+		long long         id{0};
+		// Who made it. May name an account since removed.
+		long long         actor_id{0};
+		sys_seconds       at{};
+		correction_action action{correction_action::added};
+		long long         entry_id{0};
+		// The time of the entry it added or set aside.
+		sys_seconds       entry_at{};
+		// The local day the entry is on.
+		year_month_day    day{};
+		// Empty for an entry added without one.
+		std::string       reason;
+	};
+
+	// An entry set aside, and why.
+	struct void_view
+	{
+		long long   entry_id{0};
+		long long   voided_by{0};
+		sys_seconds voided_at{};
+		std::string reason;
+	};
+
 	class attendance_db
 	{
 	public:
@@ -296,6 +345,45 @@ namespace attendance
 		std::vector<entry_view> entries_for(long long user_id, std::chrono::sys_seconds from,
 		                                    std::chrono::sys_seconds to);
 
+		// Every student's entries with occurred_at in [from, to), by student,
+		// each list oldest first: what the coach table and Team by day build
+		// from. Voided ones included and marked, as in entries_for.
+		std::map<long long, std::vector<entry_view>> entries_between(std::chrono::sys_seconds from,
+		                                                            std::chrono::sys_seconds to);
+
+		// The voids of one student's entries with occurred_at in [from, to).
+		std::vector<void_view> voids_for(long long user_id, std::chrono::sys_seconds from,
+		                                 std::chrono::sys_seconds to);
+
+		// ── Corrections ──────────────────────────────────────────────────
+		// Both re-check edit_attendance through the editor lookup INSIDE the
+		// write's immediate transaction, so a grant removed after the page
+		// was drawn — or never held, by a request built by hand — is refused
+		// at the write and nothing is written (Review Focus 4). Both write
+		// attendance_correction_log in the same transaction. Both refuse
+		// while the team's time zone is not configured (the log names the
+		// local day). std::logic_error inside an open transaction.
+
+		// Adds an entry at `at` for `user_id`, as a correction (terminal 0,
+		// "correction-<id>"), and returns its id. 0 when refused: the actor
+		// does not hold edit_attendance now, no editor lookup was given, the
+		// account does not exist, `at` is after now, the reason is longer
+		// than max_reason_length, or the time zone is unset. The reason is
+		// optional and stored trimmed.
+		long long add_correction(long long actor, long long user_id, std::chrono::sys_seconds at, std::string reason);
+
+		// Sets an entry aside with a reason, which must not be blank. False
+		// when refused, as above, or when the entry does not exist or is
+		// already set aside. The entry itself is never touched.
+		bool void_entry(long long actor, long long entry_id, std::string reason);
+
+		// One student's corrections, newest first.
+		std::vector<correction_log_entry> log_for(long long user_id);
+
+		// The editor lookup every correction asks. Until one is given, every
+		// correction is refused.
+		void set_editors(editor_lookup editors);
+
 		int schema_version();
 
 		// ── Hooks, run on auth::user_db's session inside its transaction ─────
@@ -335,6 +423,11 @@ namespace attendance
 		// add_entry's body, on m_dbo inside a transaction the caller already
 		// holds (record() holds one across the holder lookup too).
 		added_entry add_entry_locked(const new_entry& entry);
+		// Whether `actor` may correct attendance, asked through m_editors
+		// under the caller's write lock.
+		bool may_correct_locked(long long actor) const;
+		void write_correction_log(long long user_id, long long actor, sys_seconds at, correction_action action,
+		                          long long entry_id, year_month_day day, const std::string& reason);
 		// The resend and stored-refusal checks record() and
 		// refuse_malformed() share, under the caller's lock.
 		std::optional<record_result> answer_resend(const std::string& client_entry_id);
@@ -345,6 +438,7 @@ namespace attendance
 		Wt::Dbo::Session       m_dbo;
 		db::immediate_sqlite3* m_conn{nullptr};
 		person_lookup          m_people;
+		editor_lookup          m_editors;
 		clock_fn               m_clock;
 	};
 } // namespace attendance

@@ -1,0 +1,473 @@
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <string>
+
+#include "admin_test_fixture.hpp"
+#include "attendance/attendance_db.hpp"
+#include "attendance/attendance_routes.hpp"
+#include "attendance/attendance_view.hpp"
+#include "attendance/team_clock.hpp"
+#include "auth/capability.hpp"
+#include "auth/role.hpp"
+
+// /attendance and /attendance/by-day (attendance/attendance_view.cpp), and the
+// routing rules every /attendance path goes through (attendance_routes.hpp).
+namespace
+{
+	using namespace std::chrono;
+	using namespace std::chrono_literals;
+
+	const time_zone* chicago() { return locate_zone("America/Chicago"); }
+
+	// A local wall-clock time in Chicago, as an instant.
+	sys_seconds local(year_month_day day, hours h, minutes m = 0min)
+	{
+		return chicago()->to_sys(local_days{day} + h + m);
+	}
+
+	auth::session_data signed_in(long long id, auth::role role)
+	{
+		return auth::session_data{.logged_in    = true,
+		                          .user_id      = id,
+		                          .username     = "someone",
+		                          .display_name = "Someone",
+		                          .user_role    = role,
+		                          .capabilities = auth::capabilities_for(role)};
+	}
+
+	struct view_fixture
+	{
+		editor_fixture            fixture{"attendance-view"};
+		attendance::attendance_db store{fixture.db_path.string()};
+		// Thursday 26 November 2026, noon in Chicago: the 2026–27 season.
+		sys_seconds now{local(2026y / November / 26, 12h)};
+		long long   root{0};
+		long long   coach{0};
+		long long   sam{0};
+		long long   ria{0};
+		long long   mona{0};
+
+		view_fixture()
+		{
+			attendance::set_team_zone_name("America/Chicago");
+			store.set_people(attendance::people_from(fixture.users));
+			store.set_editors(attendance::editors_from(fixture.users));
+			root  = fixture.users.create_user("root", "Root", auth::role::admin, 0)->user_id;
+			coach = fixture.users.create_user("cora", "Cora Coach", auth::role::coach, root)->user_id;
+			sam   = fixture.users.create_user("sam", "Sam Student", auth::role::student, root)->user_id;
+			ria   = fixture.users.create_user("ria", "", auth::role::student, root)->user_id;
+			// A graduate, now a mentor, with entries from when they were a
+			// student: still listed, by their current name.
+			mona = fixture.users.create_user("mona", "Mona Mentor", auth::role::mentor, root)->user_id;
+			fixture.session = signed_in(coach, auth::role::coach);
+		}
+
+		void press(long long who, sys_seconds at)
+		{
+			static int serial = 0;
+			store.add_entry(attendance::new_entry{.user_id         = who,
+			                                      .occurred_at     = at,
+			                                      .received_at     = at + 1s,
+			                                      .terminal_id     = 1,
+			                                      .client_entry_id = "00000000-0000-4000-8000-" +
+			                                                         std::string(12 - std::to_string(++serial).size(), '0') +
+			                                                         std::to_string(serial),
+			                                      .source = attendance::entry_source::terminal});
+		}
+
+		// Sam: Mon 16 Nov 15:00–18:25, Tue 17 Nov 15:00–16:00, Wed 18 Nov
+		// 15:00 and no departure. Ria: Mon 16 Nov 15:00–17:00, and a visit
+		// last season. Mona: Tue 17 Nov 15:00–15:30.
+		void seed()
+		{
+			press(sam, local(2026y / November / 16, 15h));
+			press(sam, local(2026y / November / 16, 18h, 25min));
+			press(sam, local(2026y / November / 17, 15h));
+			press(sam, local(2026y / November / 17, 16h));
+			press(sam, local(2026y / November / 18, 15h));
+			press(ria, local(2026y / November / 16, 15h));
+			press(ria, local(2026y / November / 16, 17h));
+			press(ria, local(2026y / July / 30, 15h));
+			press(ria, local(2026y / July / 30, 16h));
+			press(mona, local(2026y / November / 17, 15h));
+			press(mona, local(2026y / November / 17, 15h, 30min));
+		}
+
+		std::unique_ptr<Wt::WWidget> open(const std::string& path)
+		{
+			auto ctx       = fixture.context();
+			ctx.attendance = &store;
+			auto widget    = attendance::make_attendance_view(ctx, attendance::parse_route(path), [this] { return now; });
+			REQUIRE(widget != nullptr);
+			return widget;
+		}
+	};
+
+	std::size_t position(const std::string& html, const std::string& what)
+	{
+		const auto at = html.find(what);
+		REQUIRE(at != std::string::npos);
+		return at;
+	}
+
+	std::string href_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const anchor = find_by_id<Wt::WAnchor>(root, id);
+		REQUIRE(anchor != nullptr);
+		return anchor->link().internalPath().toUTF8();
+	}
+} // namespace
+
+// ── Routing ──────────────────────────────────────────────────────────────
+
+TEST_CASE("parse_route names each attendance screen by its path, and nothing else", "[attendance_routes]")
+{
+	using attendance::screen_kind;
+	CHECK(attendance::parse_route("/attendance").kind == screen_kind::table);
+	CHECK(attendance::parse_route("/attendance/by-day").kind == screen_kind::by_day);
+	CHECK(attendance::parse_route("/attendance/me").kind == screen_kind::own_record);
+	CHECK(attendance::parse_route("/attendance/terminals").kind == screen_kind::terminals);
+
+	const auto record = attendance::parse_route("/attendance/student/42/range/2026-09-01/2026-09-30");
+	CHECK(record.kind == screen_kind::record);
+	CHECK(record.student_id == 42);
+	CHECK(record.range == attendance::range_text{"2026-09-01", "2026-09-30"});
+
+	const auto sorted = attendance::parse_route("/attendance/range/a/b/sort/hours-desc");
+	CHECK(sorted.kind == screen_kind::table);
+	CHECK(sorted.range == attendance::range_text{"a", "b"});
+	CHECK(sorted.sort == attendance::sort_order{attendance::sort_column::hours, true});
+
+	for(const auto* bad: {"/attendance/student/0", "/attendance/student/x", "/attendance/student/", "/attendance/nope",
+	                      "/attendance/me/extra", "/attendance/sort/bogus", "/attendance/range/a",
+	                      "/attendance/by-day/sort/hours", "/attendance/student/4/sort/name",
+	                      "/attendance/sort/name/range/a/b", "/attendance/terminal", "/attendancex"})
+	{
+		INFO(bad);
+		CHECK(attendance::parse_route(bad).kind == screen_kind::not_found);
+	}
+}
+
+TEST_CASE("paths built for a range and a sort parse back to the same route", "[attendance_routes]")
+{
+	const attendance::range_text range{"2026-09-01", "2026-09-30"};
+	const attendance::sort_order order{attendance::sort_column::unknown_days, true};
+	const auto                   table = attendance::parse_route(attendance::table_path(range, order));
+	CHECK(table.kind == attendance::screen_kind::table);
+	CHECK(table.range == range);
+	CHECK(table.sort == order);
+	// With its slash: Wt's httpd never routes a bare /attendance to the
+	// application (see table_root).
+	CHECK(attendance::table_path(std::nullopt) == "/attendance/");
+	CHECK(attendance::parse_route("/attendance/").kind == attendance::screen_kind::table);
+	CHECK(attendance::by_day_path(range) == "/attendance/by-day/range/2026-09-01/2026-09-30");
+	CHECK(attendance::record_path(7) == "/attendance/student/7");
+}
+
+TEST_CASE("a student can open their own record and gets 404 for another's", "[attendance_routes]")
+{
+	const auto student = signed_in(5, auth::role::student);
+	using kind         = attendance::decision::kind;
+	CHECK(attendance::decide(attendance::parse_route("/attendance/student/5"), student).what == kind::render);
+	CHECK(attendance::decide(attendance::parse_route("/attendance/student/6"), student).what == kind::not_found);
+	// Nor the coach table, nor Team by day.
+	CHECK(attendance::decide(attendance::parse_route("/attendance"), student).what == kind::not_found);
+	CHECK(attendance::decide(attendance::parse_route("/attendance/by-day"), student).what == kind::not_found);
+}
+
+TEST_CASE("a mentor, a parent and a signed-out visitor get 404, their own id included", "[attendance_routes]")
+{
+	using kind = attendance::decision::kind;
+	for(const auto& session: {signed_in(5, auth::role::mentor), signed_in(5, auth::role::parent), auth::session_data{}})
+	{
+		for(const auto* path: {"/attendance", "/attendance/by-day", "/attendance/student/5", "/attendance/me"})
+		{
+			INFO(path);
+			CHECK(attendance::decide(attendance::parse_route(path), session).what == kind::not_found);
+		}
+	}
+}
+
+TEST_CASE("a coach and an admin may see the table, Team by day and any record", "[attendance_routes]")
+{
+	using kind = attendance::decision::kind;
+	for(const auto role: {auth::role::coach, auth::role::admin})
+	{
+		const auto session = signed_in(1, role);
+		CHECK(attendance::decide(attendance::parse_route("/attendance"), session).what == kind::render);
+		CHECK(attendance::decide(attendance::parse_route("/attendance/by-day"), session).what == kind::render);
+		CHECK(attendance::decide(attendance::parse_route("/attendance/student/9"), session).what == kind::render);
+	}
+}
+
+TEST_CASE("/attendance/me redirects to the viewer's own record", "[attendance_routes]")
+{
+	const auto me = attendance::parse_route("/attendance/me");
+	const auto to = attendance::decide(me, signed_in(5, auth::role::student));
+	CHECK(to.what == attendance::decision::kind::redirect);
+	CHECK(to.redirect_to == "/attendance/student/5");
+
+	// A coach has no record of their own: the coach table instead.
+	const auto coach = attendance::decide(me, signed_in(2, auth::role::coach));
+	CHECK(coach.what == attendance::decision::kind::redirect);
+	CHECK(coach.redirect_to == "/attendance/");
+}
+
+TEST_CASE("the terminals screen is not decided here", "[attendance_routes]")
+{
+	CHECK(attendance::decide(attendance::parse_route("/attendance/terminals"), signed_in(1, auth::role::admin)).what ==
+	      attendance::decision::kind::not_found);
+}
+
+TEST_CASE("resolve_range: the season by default, a range when it is two real dates in order", "[attendance_routes]")
+{
+	const auto now = local(2026y / November / 26, 12h);
+
+	const auto season = attendance::resolve_range(std::nullopt, now, chicago());
+	CHECK(season.season);
+	CHECK(season.first == 2026y / August / 1);
+	CHECK(season.last == 2027y / July / 31);
+	CHECK(season.label.find("2026–27") != std::string::npos);
+	CHECK_FALSE(season.problem.has_value());
+	CHECK_FALSE(season.carried.has_value());
+
+	const auto chosen = attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-30"}, now, chicago());
+	CHECK_FALSE(chosen.season);
+	CHECK(chosen.first == 2026y / September / 1);
+	CHECK(chosen.last == 2026y / September / 30);
+	CHECK_FALSE(chosen.problem.has_value());
+	CHECK(chosen.carried == attendance::range_text{"2026-09-01", "2026-09-30"});
+
+	// One day is a range.
+	CHECK_FALSE(attendance::resolve_range(attendance::range_text{"2026-09-01", "2026-09-01"}, now, chicago())
+	              .problem.has_value());
+
+	for(const auto& bad: {attendance::range_text{"2026-09-30", "2026-09-01"},
+	                      attendance::range_text{"2026-02-30", "2026-03-01"},
+	                      attendance::range_text{"yesterday", "2026-09-01"}})
+	{
+		const auto got = attendance::resolve_range(bad, now, chicago());
+		CHECK(got.season);
+		CHECK(got.first == 2026y / August / 1);
+		CHECK(got.problem.has_value());
+		CHECK_FALSE(got.carried.has_value());
+	}
+}
+
+// ── The coach table ──────────────────────────────────────────────────────
+
+TEST_CASE("the coach table lists each student with entries in range: total hours, days and unknown days",
+          "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+	auto       widget = f.open("/attendance");
+	const auto html   = render(*widget);
+
+	CHECK(html.find("<h1") != std::string::npos);
+	CHECK(text_of(*widget, "attendance-hours-" + std::to_string(f.sam)) == "4 h 25 min");
+	CHECK(text_of(*widget, "attendance-days-" + std::to_string(f.sam)) == "3");
+	CHECK(text_of(*widget, "attendance-unknown-" + std::to_string(f.sam)) == "1");
+	CHECK(text_of(*widget, "attendance-hours-" + std::to_string(f.ria)) == "2 h");
+	CHECK(text_of(*widget, "attendance-days-" + std::to_string(f.ria)) == "1");
+	CHECK(text_of(*widget, "attendance-unknown-" + std::to_string(f.ria)) == "0");
+	CHECK(text_of(*widget, "attendance-hours-" + std::to_string(f.mona)) == "30 min");
+	// The coach has no entries, and so no row.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-row-" + std::to_string(f.coach)) == nullptr);
+
+	// Each name links to that student's record; a blank display name shows
+	// the username.
+	CHECK(href_of(*widget, "attendance-name-" + std::to_string(f.sam)) == "/attendance/student/" + std::to_string(f.sam));
+	auto* const ria_link = find_by_id<Wt::WAnchor>(*widget, "attendance-name-" + std::to_string(f.ria));
+	REQUIRE(ria_link != nullptr);
+	CHECK(ria_link->text() == "ria");
+
+	// By name, A to Z, by default.
+	CHECK(position(html, "Mona Mentor") < position(html, ">ria<"));
+	CHECK(position(html, ">ria<") < position(html, "Sam Student"));
+	CHECK(html.find("<caption") != std::string::npos);
+}
+
+TEST_CASE("the coach table sorts by each column through links", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+
+	{
+		auto widget = f.open("/attendance");
+		// The current column links to its reverse; the others to their own
+		// first order (numbers most first).
+		CHECK(href_of(*widget, "sort-name") == "/attendance/sort/name-desc");
+		CHECK(href_of(*widget, "sort-hours") == "/attendance/sort/hours-desc");
+		CHECK(href_of(*widget, "sort-days") == "/attendance/sort/days-desc");
+		CHECK(href_of(*widget, "sort-unknown") == "/attendance/sort/unknown-desc");
+		CHECK(render(*widget).find("aria-sort=\"ascending\"") != std::string::npos);
+	}
+	{
+		auto       widget = f.open("/attendance/sort/hours-desc");
+		const auto html   = render(*widget);
+		CHECK(position(html, "Sam Student") < position(html, ">ria<"));
+		CHECK(position(html, ">ria<") < position(html, "Mona Mentor"));
+		CHECK(href_of(*widget, "sort-hours") == "/attendance/sort/hours");
+		CHECK(html.find("aria-sort=\"descending\"") != std::string::npos);
+	}
+	{
+		auto       widget = f.open("/attendance/sort/unknown-desc");
+		const auto html   = render(*widget);
+		CHECK(position(html, "Sam Student") < position(html, "Mona Mentor"));
+	}
+	{
+		auto       widget = f.open("/attendance/sort/days");
+		const auto html   = render(*widget);
+		// Fewest first; ties by name.
+		CHECK(position(html, "Mona Mentor") < position(html, ">ria<"));
+		CHECK(position(html, ">ria<") < position(html, "Sam Student"));
+	}
+	{
+		// A chosen range is carried into every sort link and every name.
+		auto widget = f.open("/attendance/range/2026-11-01/2026-11-30/sort/name");
+		CHECK(href_of(*widget, "sort-hours") == "/attendance/range/2026-11-01/2026-11-30/sort/hours-desc");
+		CHECK(href_of(*widget, "attendance-name-" + std::to_string(f.sam)) ==
+		      "/attendance/student/" + std::to_string(f.sam) + "/range/2026-11-01/2026-11-30");
+	}
+}
+
+TEST_CASE("the default range is the current season", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+
+	auto season = f.open("/attendance");
+	CHECK(render(*season).find("2026–27") != std::string::npos);
+	// Ria's July visit is last season's.
+	CHECK(text_of(*season, "attendance-days-" + std::to_string(f.ria)) == "1");
+
+	auto july = f.open("/attendance/range/2026-07-01/2026-07-31");
+	CHECK(text_of(*july, "attendance-days-" + std::to_string(f.ria)) == "1");
+	CHECK(text_of(*july, "attendance-hours-" + std::to_string(f.ria)) == "1 h");
+	CHECK(find_by_id<Wt::WWidget>(*july, "attendance-row-" + std::to_string(f.sam)) == nullptr);
+
+	// The range form shows what is in effect.
+	auto* const from = find_by_id<Wt::WFormWidget>(*season, "range-from");
+	REQUIRE(from != nullptr);
+	CHECK(from->valueText() == "2026-08-01");
+}
+
+TEST_CASE("an invalid or reversed range says so and shows the season", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+
+	for(const auto* path: {"/attendance/range/2026-11-30/2026-11-01", "/attendance/range/2026-02-30/2026-03-01"})
+	{
+		auto       widget = f.open(path);
+		const auto html   = render(*widget);
+		CHECK_FALSE(text_of(*widget, "attendance-range-problem").empty());
+		CHECK(html.find("2026–27") != std::string::npos);
+		CHECK(text_of(*widget, "attendance-days-" + std::to_string(f.sam)) == "3");
+	}
+}
+
+TEST_CASE("the range form moves to the chosen range, and refuses one that is not", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	auto                       widget = f.open("/attendance/sort/hours-desc");
+
+	type_into(*widget, "range-from", "2026-09-01");
+	type_into(*widget, "range-to", "2026-09-30");
+	click(*widget, "range-show");
+	CHECK(app.internalPath() == "/attendance/range/2026-09-01/2026-09-30/sort/hours-desc");
+
+	auto again = f.open("/attendance");
+	type_into(*again, "range-from", "2026-09-30");
+	type_into(*again, "range-to", "2026-09-01");
+	click(*again, "range-show");
+	CHECK(app.internalPath() == "/attendance/range/2026-09-01/2026-09-30/sort/hours-desc");
+	CHECK_FALSE(text_of(*again, "attendance-summary").empty());
+}
+
+TEST_CASE("with no time zone configured, the screen says to set NORTHTOWN_TIMEZONE and shows nothing else",
+          "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+	attendance::set_team_zone_name("");
+	for(const auto* path: {"/attendance", "/attendance/by-day"})
+	{
+		auto widget = f.open(path);
+		CHECK(text_of(*widget, "attendance-no-zone").find("NORTHTOWN_TIMEZONE") != std::string::npos);
+		CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-table") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, "by-day-table") == nullptr);
+	}
+	attendance::set_team_zone_name("America/Chicago");
+}
+
+TEST_CASE("with no entries in range the table says so", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	auto                       widget = f.open("/attendance");
+	CHECK_FALSE(text_of(*widget, "attendance-empty").empty());
+	CHECK(find_by_id<Wt::WWidget>(*widget, "attendance-table") == nullptr);
+}
+
+// ── Team by day ──────────────────────────────────────────────────────────
+
+TEST_CASE("Team by day lists students per day and the average by weekday, Monday to Sunday", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+	// A second Monday, with one student: Mondays average 1.5.
+	f.press(f.sam, local(2026y / November / 23, 15h));
+	f.press(f.sam, local(2026y / November / 23, 16h));
+
+	auto       widget = f.open("/attendance/by-day");
+	const auto html   = render(*widget);
+
+	CHECK(html.find("Team by day") != std::string::npos);
+	CHECK(text_of(*widget, "by-day-count-2026-11-16") == "2");
+	CHECK(text_of(*widget, "by-day-count-2026-11-17") == "2");
+	// A forgotten sign-out still counts as a day attended.
+	CHECK(text_of(*widget, "by-day-count-2026-11-18") == "1");
+	CHECK(text_of(*widget, "by-day-count-2026-11-23") == "1");
+	// Days nobody came are not listed; last season's are out of range.
+	CHECK(find_by_id<Wt::WWidget>(*widget, "by-day-count-2026-11-19") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*widget, "by-day-count-2026-07-30") == nullptr);
+
+	CHECK(text_of(*widget, "weekday-days-monday") == "2");
+	CHECK(text_of(*widget, "weekday-average-monday") == "1.5");
+	CHECK(text_of(*widget, "weekday-average-tuesday") == "2");
+	CHECK(text_of(*widget, "weekday-average-wednesday") == "1");
+	CHECK(text_of(*widget, "weekday-days-sunday") == "0");
+	CHECK(text_of(*widget, "weekday-average-sunday") == "No days");
+
+	// Monday first, Sunday last.
+	CHECK(position(html, ">Monday<") < position(html, ">Tuesday<"));
+	CHECK(position(html, ">Saturday<") < position(html, ">Sunday<"));
+	CHECK(position(html, "weekday-days-monday") < position(html, "weekday-days-sunday"));
+
+	// The tab back to the coach table carries the range.
+	auto chosen = f.open("/attendance/by-day/range/2026-11-01/2026-11-30");
+	CHECK(href_of(*chosen, "attendance-tab-students") == "/attendance/range/2026-11-01/2026-11-30");
+	CHECK(href_of(*chosen, "attendance-tab-by-day") == "/attendance/by-day/range/2026-11-01/2026-11-30");
+}

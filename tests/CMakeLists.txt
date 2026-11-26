@@ -898,6 +898,31 @@ target_include_directories(test_terminals_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_terminals_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_terminals_view)
 
+# test_attendance_view — /attendance and /attendance/by-day (the coach table,
+# its sort links and range, Team by day), and the routing rules every
+# /attendance path goes through (attendance_routes.cpp). The admin screen set
+# is linked for render_context's stores, which the fixture builds.
+add_executable(test_attendance_view test_attendance_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_attendance_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_attendance_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_attendance_view)
+
+# test_student_record_view — /attendance/student/<id>: days, totals, set-aside
+# entries, and corrections refused at the press for anyone not holding
+# edit_attendance at that moment (Review Focus 4).
+add_executable(test_student_record_view test_student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_student_record_view)
+
 # test_manifest_document — the manifest as a value: parse, validate, serialise.
 # No database and no writing; this is the validator both startup and the CMS use.
 add_executable(test_manifest_document test_manifest_document.cpp

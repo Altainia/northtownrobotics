@@ -1,4 +1,5 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WEvent.h>
@@ -704,4 +705,20 @@ TEST_CASE("a panel left open after the grant is removed cannot change a number")
 	f.save(f.student_id, "1234");
 	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
 	CHECK(f.summary() == "You cannot change attendance numbers.");
+}
+
+TEST_CASE("a coach sees a link to each student's attendance record, and none on other rows")
+{
+	number_field_fixture f;
+	f.view_as(f.coach_id, &f.store);
+
+	auto* const link = find_by_id<Wt::WAnchor>(*f.widget, "attendance-record-" + std::to_string(f.student_id));
+	REQUIRE(link != nullptr);
+	CHECK(link->link().internalPath() == "/attendance/student/" + std::to_string(f.student_id));
+	CHECK(link->attributeValue("aria-label") == "Attendance record for sam");
+	for(const auto id: {f.admin_id, f.editor_id, f.coach_id, f.mentor_id})
+	{
+		INFO("row " << id);
+		CHECK(find_by_id<Wt::WAnchor>(*f.widget, "attendance-record-" + std::to_string(id)) == nullptr);
+	}
 }

@@ -1,0 +1,73 @@
+@use 'variables' as v;
+
+// The attendance screens (src/attendance/): the range form, each day of a
+// record, and the correction forms. Layout only — every colour comes from
+// the shared components these reuse (.admin, .admin-table, .field, .button).
+
+.attendance-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-lg;
+}
+
+.attendance-range > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.attendance-range .field {
+  margin-bottom: 0;
+}
+
+.record-totals {
+  padding-left: 0;
+  list-style: none;
+  margin-bottom: v.$space-lg;
+}
+
+.record-day {
+  margin-bottom: v.$space-lg;
+}
+
+.record-entries,
+.record-visits {
+  padding-left: v.$space-lg;
+}
+
+.record-entry {
+  margin-bottom: v.$space-sm;
+}
+
+.record-set-aside-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm;
+  margin-top: v.$space-sm;
+}
+
+.record-set-aside-form .field {
+  margin-bottom: 0;
+}
+
+.record-add {
+  margin: v.$space-md 0;
+  padding: v.$space-md;
+  max-width: 36rem;
+}
+
+.record-add legend {
+  font-weight: 600;
+}
+
+.record-add-other,
+.record-log {
+  margin-top: v.$space-lg;
+  max-width: 48rem;
+}
+
+.attendance-record-link {
+  margin-right: v.$space-sm;
+}

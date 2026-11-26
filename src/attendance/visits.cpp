@@ -1,6 +1,7 @@
 #include "attendance/visits.hpp"
 
 #include <algorithm>
+#include <set>
 #include <tuple>
 
 namespace attendance
@@ -80,6 +81,22 @@ namespace attendance
 			}
 		}
 		return record;
+	}
+
+	std::vector<day_record> derive_days(const std::vector<entry_view>& entries, sys_seconds now, const time_zone* zone)
+	{
+		std::set<std::chrono::sys_days> touched;
+		for(const auto& e: entries)
+		{
+			touched.insert(std::chrono::sys_days{local_day(e.at, zone)});
+		}
+		std::vector<day_record> out;
+		out.reserve(touched.size());
+		for(const auto day: touched)
+		{
+			out.push_back(derive_day(year_month_day{day}, entries, now, zone));
+		}
+		return out;
 	}
 
 	totals sum(const std::vector<day_record>& days)

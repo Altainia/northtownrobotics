@@ -103,3 +103,19 @@ TEST_CASE("current_season: 1 August to 31 July, named like 2026–27")
 	// The turn of the century keeps two digits.
 	CHECK(attendance::current_season(utc(2099y / September / 1, 18h), chicago()).name == "2099–00");
 }
+
+TEST_CASE("iso_day and parse_iso_day: YYYY-MM-DD both ways, strictly")
+{
+	using namespace std::chrono;
+	CHECK(attendance::iso_day(2026y / November / 5) == "2026-11-05");
+	CHECK(attendance::parse_iso_day("2026-11-05") == std::optional{2026y / November / 5});
+	CHECK(attendance::parse_iso_day("2028-02-29").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("2026-02-29").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("2026-13-01").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("2026-1-05").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("2026-11-05x").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("+026-11-05").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("-026-11-05").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("2026/11/05").has_value());
+	CHECK_FALSE(attendance::parse_iso_day("").has_value());
+}

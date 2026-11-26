@@ -125,7 +125,10 @@ a mounted resource answering before any session), authenticated by the terminal'
 request, so `/attendance/*` must reach the app over `reverse_proxy` (the `Caddyfile`'s catch-all
 does) and must never get a `file_server` block. The screens under it (`/attendance/terminals`,
 admin-only by role, and the coach and student views) are routed by `northtown_app` ahead of page
-lookup, with the ordinary 404 for anyone else.
+lookup, with the ordinary 404 for anyone else. **The coach table is `/attendance/`, with its
+slash**: because a resource is mounted beneath it, Wt's httpd never hands a bare `/attendance` to
+the application (it gets Wt's stock 404). Link to `attendance::table_root` / `table_path`, never
+`paths::attendance_path`; the `Caddyfile` redirects the bare form. See `docs/known-issues.md`.
 
 **`docs/attendance-terminal-protocol.md` is a contract with a separate project.** It is written for
 the builders of the Raspberry Pi door terminal and must stand alone. A change to the endpoint's

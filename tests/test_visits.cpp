@@ -238,3 +238,36 @@ TEST_CASE("sum: hours from paired visits, days attended, and unknown days")
 
 	CHECK(attendance::sum({}).days == 0);
 }
+
+TEST_CASE("derive_days builds every local day the entries touch, oldest first, a voided-only day included")
+{
+	const auto next_day = [](hours h) { return chicago()->to_sys(local_days{the_day} + days{1} + h); };
+	std::vector<entry_view> entries{
+	  terminal(5, next_day(16h)),
+	  terminal(1, at(15h)),
+	  terminal(2, at(18h)),
+	  // 23:30 local is still the_day, though it is the next day in UTC.
+	  terminal(3, at(23h, 30min)),
+	  entry_view{.id = 9, .at = chicago()->to_sys(local_days{the_day} + days{3} + 15h), .voided = true},
+	};
+
+	const auto got = attendance::derive_days(entries, next_day(48h), chicago());
+	REQUIRE(got.size() == 3);
+	CHECK(got[0].day == the_day);
+	CHECK(got[0].counted == 3h);
+	CHECK(got[0].forgot_sign_out);
+	CHECK(got[1].day == year_month_day{local_days{the_day} + days{1}});
+	CHECK(got[1].forgot_sign_out);
+	// A day whose only entry was set aside is still a day on the record, with
+	// no visit on it and nothing counted.
+	CHECK(got[2].day == year_month_day{local_days{the_day} + days{3}});
+	CHECK(got[2].visits.empty());
+	CHECK_FALSE(got[2].forgot_sign_out);
+
+	const auto totals = attendance::sum(got);
+	CHECK(totals.days == 2);
+	CHECK(totals.unknown_days == 2);
+	CHECK(totals.hours == 3h);
+
+	CHECK(attendance::derive_days({}, next_day(0h), chicago()).empty());
+}

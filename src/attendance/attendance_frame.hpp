@@ -1,0 +1,79 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+
+#include <chrono>
+#include <functional>
+#include <optional>
+#include <string>
+
+#include "attendance/attendance_routes.hpp"
+#include "attendance/team_clock.hpp"
+#include "auth/user_db.hpp"
+#include "widgets/status_region.hpp"
+
+// What the three attendance screens share (attendance spec §5): the frame
+// with the page's one <h1>, the tabs between the coach table and Team by day,
+// the date-range form, the sentence shown while the team's time zone is not
+// configured, and how hours, times and names are written.
+namespace attendance
+{
+	// "Now", injectable so a test can stand at a fixed instant. Empty is the
+	// system clock.
+	using now_fn = std::function<sys_seconds()>;
+	sys_seconds now_from(const now_fn& now);
+
+	// "3 h 25 min", "2 h", "30 min", "0 min": hours and minutes, the seconds
+	// dropped. Never used for a day whose length is unknown — those say
+	// "unknown hours" instead.
+	std::string format_hours(std::chrono::seconds length);
+
+	// "15:02", on the 24-hour clock, in the team's zone.
+	std::string clock_time(sys_seconds at, const time_zone* zone);
+
+	// The name a screen shows for an account: the display name, the
+	// username when that is blank, and auth::removed_member_name for an
+	// account that no longer exists.
+	std::string person_name(auth::user_db& users, long long user_id);
+
+	// The frame every attendance screen is drawn in: "Attendance" as the
+	// page's <h1>, optionally the two tabs, then a status region and a body.
+	class attendance_frame: public Wt::WContainerWidget
+	{
+	public:
+		enum class tab
+		{
+			none,
+			students,
+			by_day,
+		};
+
+		// `range` is what the tabs carry forward. `status_id` names the
+		// summary ("<status_id>-summary"... see attach) and live region.
+		attendance_frame(tab current, const std::optional<range_text>& range, const std::string& status_id);
+
+		Wt::WContainerWidget* body() { return m_body; }
+		status_region&        status() { return m_status; }
+
+		void report(const std::string& message) { m_status.report(message); }
+		void announce(const std::string& message) { m_status.announce(message); }
+
+	private:
+		Wt::WContainerWidget* m_body{nullptr};
+		status_region         m_status;
+	};
+
+	// The sentence each screen shows instead of its content while
+	// NORTHTOWN_TIMEZONE is unset or unknown (spec §3: never UTC).
+	void add_no_zone(Wt::WContainerWidget* parent);
+
+	// The range form: From and To (YYYY-MM-DD), Show, and a link back to the
+	// season when another range is showing. Show moves to `path_for(range)`;
+	// a date that is not one, or a range that ends before it starts, is
+	// reported on `status` and nothing moves. `problem`, when the path's own
+	// range was refused, is said first.
+	void add_range_form(Wt::WContainerWidget*                                   parent,
+	                    const resolved_range&                                   range,
+	                    status_region&                                          status,
+	                    std::function<std::string(const std::optional<range_text>&)> path_for);
+} // namespace attendance

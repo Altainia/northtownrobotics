@@ -233,6 +233,91 @@ async function revokeTerminal(page: Page, name: string) {
   await expect(page.locator('#terminals-live')).toContainText(`Revoked ${name}.`);
 }
 
+// The attendance screens' fixtures (attendance spec §5): a student per state
+// and per scheme, created by the admin (who holds edit_attendance), with a
+// forgotten sign-out two days ago and, the day before that, an entry set
+// aside — both made as corrections, since the terminal refuses entries from
+// before it was registered. Deleted in undo(), which takes every attendance
+// row of theirs with them.
+function chicagoDay(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
+}
+
+function daysBefore(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+}
+
+function attendanceStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-att-${what}-${scheme}`;
+}
+
+interface PlantedRecord {
+  id: string;
+  forgotten: string;
+  setAside: string;
+  range: string;
+}
+
+async function plantAttendanceRecord(page: Page, username: string): Promise<PlantedRecord> {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#new-user-username', username],
+      ['#new-user-display-name', username],
+      ['#new-user-role', { option: 'Student' }],
+    ],
+    '.create-user-submit',
+  );
+  await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
+  const linkId =
+    (await page.locator('.user-row', { hasText: username }).locator('a.attendance-record-link').getAttribute('id')) ??
+    '';
+  const id = linkId.replace('attendance-record-', '');
+  expect(id).toMatch(/^\d+$/);
+
+  const today = chicagoDay(new Date());
+  const forgotten = daysBefore(today, 2);
+  const setAside = daysBefore(today, 3);
+  const range = `/range/${setAside}/${today}`;
+  await gotoSettled(page, `/attendance/student/${id}${range}`);
+  for (const day of [forgotten, setAside]) {
+    await submitForm(
+      page,
+      [
+        ['#add-other-date', day],
+        ['#add-other-time', '15:00'],
+      ],
+      '#add-other',
+    );
+    await expect(page.locator(`#day-${day}`)).toBeVisible();
+  }
+  await setForm(page, [[`#day-${setAside} .record-set-aside-form input`, 'Pressed for a friend']]);
+  await clickSettled(page, `#day-${setAside} .record-set-aside-form button`);
+  await expect(page.locator('#record-live')).toContainText('Set aside the 15:00 entry');
+  return { id, forgotten, setAside, range };
+}
+
+async function deleteAttendanceStudent(page: Page, username: string) {
+  await gotoSettled(page, '/members');
+  const row = page.locator('.user-row', { hasText: username });
+  if ((await row.count()) === 0) return;
+  await clickSettled(page, row.getByRole('button', { name: `Delete ${username}` }));
+  await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${username}'`);
+}
+
+// For the coach's states: the admin plants, in a context of its own, what the
+// coach (who may see attendance but not correct it) is then shown.
+async function asAdmin<T>(page: Page, work: (admin: Page) => Promise<T>): Promise<T> {
+  const context = await page.context().browser()!.newContext({ storageState: a11yAdminStateFile });
+  try {
+    return await work(await context.newPage());
+  } finally {
+    await context.close();
+  }
+}
+
 const states: PageState[] = [
   {
     // The attendance number field on a student's row (attendance spec §1-2),
@@ -336,6 +421,84 @@ const states: PageState[] = [
       await expect(page.locator('#terminal-name-error')).not.toBeEmpty();
     },
     present: ['#terminals-summary', '#terminal-name[aria-describedby="terminal-name-error"]', '#terminal-name-error'],
+  },
+  {
+    // The coach table (/attendance), with a row: drawn only once someone has
+    // entries in the range. Seen by the coach, who holds view_attendance but
+    // not edit_attendance; planted by the admin.
+    name: 'coach attendance table',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const planted = await asAdmin(page, (admin) =>
+        plantAttendanceRecord(admin, attendanceStudent('table', scheme)),
+      );
+      await gotoSettled(page, `/attendance${planted.range}/sort/hours-desc`);
+      await expect(page.locator(`#attendance-row-${planted.id}`)).toBeVisible();
+    },
+    present: [
+      '#attendance-table caption',
+      '#attendance-table th[aria-sort="descending"] a#sort-hours',
+      '#attendance-table a#sort-name',
+      '#attendance-table .attendance-row th[scope="row"] a',
+      'nav[aria-label="Attendance views"] a[aria-current="page"]',
+      'label[for="range-from"]',
+      '#range-season',
+    ],
+    undo: async (page, scheme) => asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('table', scheme))),
+  },
+  {
+    // Team by day: its two tables exist only once someone came in the range.
+    name: 'Team by day',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const planted = await asAdmin(page, (admin) =>
+        plantAttendanceRecord(admin, attendanceStudent('by-day', scheme)),
+      );
+      await gotoSettled(page, `/attendance/by-day${planted.range}`);
+      await expect(page.locator(`#by-day-count-${planted.forgotten}`)).toBeVisible();
+    },
+    present: ['#by-day-table caption', '#by-day-table th[scope="row"]', '#weekday-table caption', '#weekday-average-monday'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('by-day', scheme))),
+  },
+  {
+    // A record with a forgotten sign-out and a set-aside entry, as the coach
+    // sees it: no correction controls.
+    name: 'student record with a forgotten sign-out and a voided entry',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const planted = await asAdmin(page, (admin) =>
+        plantAttendanceRecord(admin, attendanceStudent('record', scheme)),
+      );
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await expect(page.locator(`#day-${planted.forgotten}`)).toContainText('forgot to sign out');
+      await expect(page.locator('.record-add')).toHaveCount(0);
+    },
+    present: ['.record-day h3', '.record-visit', '.record-entry del', '.record-set-aside', '#record-totals', '#record-back'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('record', scheme))),
+  },
+  {
+    // The same record for a holder of edit_attendance: Add an entry on each
+    // day and on another day, Set aside on each entry, and the correction
+    // log, none of which a coach without the grant is shown.
+    name: 'correction controls',
+    session: 'admin',
+    reach: async (page, scheme) => {
+      const planted = await plantAttendanceRecord(page, attendanceStudent('controls', scheme));
+      await gotoSettled(page, `/attendance/student/${planted.id}${planted.range}`);
+      await expect(page.locator(`#add-${planted.forgotten}`)).toBeVisible();
+    },
+    present: [
+      'fieldset.record-add legend',
+      'fieldset.record-add label',
+      '.record-set-aside-form label',
+      '.record-set-aside-form button',
+      '#add-other',
+      'label[for="add-other-time"]',
+      '#correction-log caption',
+    ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('controls', scheme)),
   },
   {
     // The preview beside an image-key field (admin/image_picker.cpp), for a key

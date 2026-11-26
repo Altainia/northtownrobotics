@@ -44,6 +44,11 @@ namespace attendance
 	// the instant the day actually began.
 	std::pair<sys_seconds, sys_seconds> day_bounds(year_month_day day, const time_zone* zone);
 
+	// A day as "YYYY-MM-DD", and back. The parse is strict — exactly that
+	// shape, and a real date — and nullopt for anything else.
+	std::string                   iso_day(year_month_day day);
+	std::optional<year_month_day> parse_iso_day(std::string_view text);
+
 	// The season runs 1 August to 31 July (global constraints). One constant,
 	// so a team whose year turns over elsewhere changes one line.
 	inline constexpr std::chrono::month season_start_month = std::chrono::August;

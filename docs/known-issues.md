@@ -3476,6 +3476,43 @@ with the terminal's builders. What it deliberately does, and does not do:
 - **The e2e suite now sets `NORTHTOWN_TIMEZONE=America/Chicago`** for its server. Without it the
   endpoint answers `503` to everything. The `503` itself is pinned by the unit tests only.
 
+### The coach table, Team by day, the record and corrections
+
+- **The coach table is `/attendance/`, with its slash; a bare `/attendance` never reaches the
+  application.** Wt's httpd routes by path segment, and the terminal resource mounted at
+  `/attendance/terminal` gives `attendance` a node of its own in that tree, with no entry point on
+  it. The application's entry point (on `/`) is found from a node only for a path that continues
+  past it, so `/attendance/` and every deeper path reach the app and the bare form gets Wt's stock
+  `404 Not Found` page (not the site's). The same is already true of `/attachment`, `/asset`,
+  `/theme` and `/unlisted`, which have no screen of their own. Every link the site draws
+  (`attendance::table_root`, `table_path`) carries the slash, and the `Caddyfile` answers the bare
+  form with `redir /attendance /attendance/ 308`; a deployment without Caddy in front shows the
+  stock 404 to anyone who types it. `e2e/specs/attendance.spec.ts` pins the 404.
+- **The range and the sort are path segments, not query parameters**
+  (`/attendance/range/<from>/<to>/sort/<column>`, `src/attendance/attendance_routes.hpp`). Wt keeps
+  one session across internal-path changes, and a later request's query string is not visible to
+  it, so a query-string design would have worked only on the first load. Segments are internal
+  paths: plain links, which work with JavaScript off. A range that is not two real dates in order
+  shows the season and a sentence saying so.
+- **A correction is refused twice over, and the second refusal is the one that matters.** The
+  record's handlers re-read the actor (`admin::refresh_actor`) and refuse without the grant, which
+  is what gives the person a sentence and signs out a removed account; `attendance_db`'s
+  `add_correction` / `void_entry` then ask the injected editor lookup (`user_db::is_attendance_editor`,
+  a fresh read) inside the write's immediate transaction, which is what holds against a request
+  built by hand (Review Focus 4). The tests pin both: the view's on a removed account, the store's
+  on a coach with no grant and on one whose grant went after the check.
+- **Add an entry takes a date and a time in the team's zone.** A time the clocks skipped is refused
+  with a sentence; one they passed twice takes the earlier instant. Each day's form refuses a date
+  changed to another day ("outside the day"); "Add an entry on another day" is the form for a day
+  not listed, such as a student who never signed in at all. A time that has not happened yet is
+  refused. `/members` links each student's row to their record, because the coach table lists only
+  people with entries in the range.
+- **Team by day averages over the days the team met.** A weekday nobody came on says "No days"
+  rather than averaging to nothing, and a day whose entries were all set aside is not a day met.
+- **Nothing caches.** Each screen derives every day it shows from the raw entries on each render
+  (spec: "must not cache across requests until profiling says it should"). The coach table for a
+  season is one query and one derivation per person-day.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:

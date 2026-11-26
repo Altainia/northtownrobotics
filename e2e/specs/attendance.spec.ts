@@ -1,0 +1,275 @@
+import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+import { attendanceViewsAdminClaimLinkFile, attendanceViewsAdminCredentials } from '../playwright.config';
+import { claimAccount } from '../claim-flow';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
+
+// The attendance screens (attendance spec §5), end to end: entries posted
+// through the terminal endpoint show in the coach table and on the student's
+// own page, and a holder of edit_attendance fills in a forgotten sign-out —
+// without JavaScript, because the correction forms must work with it off —
+// after which the hours appear.
+//
+// Everything it creates — a coach (granted edit_attendance), a student and
+// their number and entries, a terminal — is undone in `finally`: the accounts
+// are deleted (their attendance rows go with them) and the terminal revoked.
+// It has an admin of its own (attendanceViewsAdminCredentials), whose own
+// grant it never changes.
+
+const CLAIM_LINK = /\/claim\/[0-9a-f]{64}/;
+const COACH = 'e2e-attendance-view-coach';
+const COACH_NAME = 'E2E Attendance Coach';
+const COACH_PASSWORD = 'northtown-fixture-seven';
+const STUDENT = 'e2e-attendance-view-student';
+const STUDENT_NAME = 'E2E Attendance Student';
+const STUDENT_PASSWORD = 'northtown-fixture-eight';
+const NUMBER = '73021';
+const TERMINAL = 'E2E attendance views door';
+
+function utc(at: Date): string {
+  return at.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+// The calendar date in the team's zone, YYYY-MM-DD.
+function chicagoDay(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
+}
+
+// A YYYY-MM-DD `days` before another.
+function daysBefore(day: string, days: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+}
+
+async function post(request: APIRequestContext, key: string, body: unknown) {
+  return request.post('/attendance/terminal', {
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    data: JSON.stringify(body),
+  });
+}
+
+async function signIn(page: Page, who: { username: string; password: string }) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    '.button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+const row = (page: Page, who: string) => page.locator('.user-row', { hasText: who });
+
+// Creates an account from the admin's /members and claims it in a context of
+// its own, signed in afterwards. Returns that context's page.
+async function createAndClaim(
+  browser: Browser,
+  admin: Page,
+  username: string,
+  displayName: string,
+  role: 'Coach' | 'Student',
+  password: string,
+) {
+  await gotoSettled(admin, '/members');
+  await submitForm(
+    admin,
+    [
+      ['#new-user-username', username],
+      ['#new-user-display-name', displayName],
+      ['#new-user-role', { option: role }],
+    ],
+    '.create-user-submit',
+  );
+  await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
+  const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+  expect(claim, `no claim link shown for ${username}`).toMatch(CLAIM_LINK);
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await claimAccount(page, claim, password, { spentAfterPendingIsClaimed: true });
+  await signIn(page, { username, password });
+  return { context, page };
+}
+
+test.describe('the attendance screens', () => {
+  test('entries posted by the terminal show in the coach table and on the student\'s own page, and a correction fills a forgotten sign-out', async ({
+    browser,
+    page,
+    request,
+  }) => {
+    test.setTimeout(300_000);
+
+    const claim = readFileSync(attendanceViewsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
+    // A retry finds the link already spent by the first attempt (the claim
+    // page then has no password field at all), and only needs to sign in:
+    // which fails, and says so, if no attempt ever set the password.
+    try {
+      await claimAccount(page, claim, attendanceViewsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    } catch (error) {
+      console.log(`e2e: attendance views admin not claimed here (${String(error).split('\n')[0]}); signing in`);
+    }
+    await signIn(page, attendanceViewsAdminCredentials);
+
+    const contexts: { close: () => Promise<void> }[] = [];
+    let key = '';
+    try {
+      // A coach who may correct attendance, granted by the admin.
+      const coach = await createAndClaim(browser, page, COACH, COACH_NAME, 'Coach', COACH_PASSWORD);
+      contexts.push(coach.context);
+      await gotoSettled(page, '/members');
+      await clickSettled(
+        page,
+        page.getByRole('button', { name: `Allow attendance editing for ${COACH}`, exact: true }),
+      );
+      await expect(page.locator('#user-admin-summary')).toContainText(`'${COACH}' can now edit attendance.`);
+
+      // A student, claimed and signed in, with a number the coach assigns.
+      const student = await createAndClaim(browser, page, STUDENT, STUDENT_NAME, 'Student', STUDENT_PASSWORD);
+      contexts.push(student.context);
+      await gotoSettled(page, '/members');
+      const recordLinkId = await row(page, STUDENT).locator('a.attendance-record-link').getAttribute('id');
+      const studentId = (recordLinkId ?? '').replace('attendance-record-', '');
+      expect(studentId).toMatch(/^\d+$/);
+
+      await gotoSettled(coach.page, '/members');
+      const fieldId = await row(coach.page, STUDENT).locator('input.attendance-number').getAttribute('id');
+      await setForm(coach.page, [[`#${fieldId}`, NUMBER]]);
+      await clickSettled(
+        coach.page,
+        row(coach.page, STUDENT).getByRole('button', { name: `Save attendance number for ${STUDENT}` }),
+      );
+      await expect(coach.page.locator('#user-admin-summary')).toContainText(`now has attendance number ${NUMBER}.`);
+
+      // A terminal, and a visit through it: in now, out 90 seconds later.
+      await gotoSettled(page, '/attendance/terminals');
+      await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
+      await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
+      key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
+
+      let arrivedAt = new Date(Date.now() + 1_000);
+      if (chicagoDay(arrivedAt) !== chicagoDay(new Date(arrivedAt.getTime() + 90_000))) {
+        await page.waitForTimeout(120_000);
+        arrivedAt = new Date(Date.now() + 1_000);
+      }
+      const leftAt = new Date(arrivedAt.getTime() + 90_000);
+      const reply = await post(request, key, {
+        roster_after: 0,
+        entries: [
+          { id: randomUUID(), number: NUMBER, at: utc(arrivedAt) },
+          { id: randomUUID(), number: NUMBER, at: utc(leftAt) },
+        ],
+      });
+      expect(reply.status()).toBe(200);
+      const statuses = ((await reply.json()) as { results: { status: string }[] }).results.map((r) => r.status);
+      expect(statuses).toEqual(['arrived', 'left']);
+
+      const today = chicagoDay(arrivedAt);
+      const yesterday = daysBefore(today, 1);
+      // Yesterday through today, whatever season today falls in.
+      const range = `/range/${yesterday}/${today}`;
+
+      // The coach table shows the hours, from the member links' Attendance.
+      await gotoSettled(coach.page, '/');
+      await clickSettled(coach.page, coach.page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Attendance' }));
+      await expect(coach.page.getByRole('heading', { level: 1, name: 'Attendance' })).toBeVisible();
+      await gotoSettled(coach.page, `/attendance${range}`);
+      const tableRow = coach.page.locator(`#attendance-row-${studentId}`);
+      await expect(tableRow.locator(`#attendance-hours-${studentId}`)).toHaveText('1 min');
+      await expect(tableRow.locator(`#attendance-days-${studentId}`)).toHaveText('1');
+
+      // The student's own page, from their member link: /attendance/me
+      // takes them to their record, which shows the visit.
+      await gotoSettled(student.page, '/');
+      await clickSettled(
+        student.page,
+        student.page.getByRole('navigation', { name: 'Member' }).getByRole('link', { name: 'Attendance' }),
+      );
+      await expect(student.page).toHaveURL(new RegExp(`/attendance/student/${studentId}$`));
+      await expect(student.page.getByRole('heading', { level: 2, name: 'Your attendance' })).toBeVisible();
+      await expect(student.page.locator(`#day-${today} .record-visit`)).toContainText(' to ');
+      await expect(student.page.locator(`#day-${today} .record-visit`)).toContainText('1 min');
+      // No controls for the student, and another record is the ordinary 404.
+      await expect(student.page.locator('.record-add')).toHaveCount(0);
+      await gotoSettled(student.page, '/attendance/');
+      await expect(student.page.locator('h1')).toHaveText('Page not found');
+
+      // A forgotten sign-out: an arrival yesterday the coach adds (the
+      // terminal refuses entries from before it was registered), with no
+      // departure.
+      await gotoSettled(coach.page, `/attendance/student/${studentId}${range}`);
+      await submitForm(
+        coach.page,
+        [
+          ['#add-other-date', yesterday],
+          ['#add-other-time', '15:00'],
+          ['#add-other-reason', 'Came in through the side door'],
+        ],
+        '#add-other',
+      );
+      await expect(coach.page.locator('#record-live')).toContainText('Added an entry at 15:00');
+      await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('forgot to sign out');
+      await expect(coach.page.locator(`#day-${yesterday}`)).toContainText('unknown hours');
+      await expect(coach.page.locator('#record-unknown')).toHaveText('1');
+
+      // The departure, filled in with JavaScript OFF: the same session,
+      // carried by its cookie into an unscripted context.
+      const plain = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await coach.context.storageState(),
+      });
+      markUnscripted(plain);
+      contexts.push(plain);
+      const plainPage = await plain.newPage();
+      await gotoSettled(plainPage, `/attendance/student/${studentId}${range}`);
+      await plainPage.locator(`#add-${yesterday}-time`).fill('18:30');
+      await plainPage.locator(`#add-${yesterday}-reason`).fill('Left with a parent');
+      await plainPage.locator(`#add-${yesterday}`).click();
+      await expect(plainPage.locator('#record-live')).toContainText('Added an entry at 18:30');
+      await expect(plainPage.locator(`#day-${yesterday} .record-visit`)).toContainText('15:00 to 18:30, 3 h 30 min');
+      await expect(plainPage.locator('#record-unknown')).toHaveText('0');
+      await expect(plainPage.locator('#correction-log')).toContainText('Left with a parent');
+
+      // And the hours appear in the coach table.
+      await gotoSettled(coach.page, `/attendance${range}`);
+      await expect(coach.page.locator(`#attendance-hours-${studentId}`)).toHaveText('3 h 31 min');
+      await expect(coach.page.locator(`#attendance-days-${studentId}`)).toHaveText('2');
+      await expect(coach.page.locator(`#attendance-unknown-${studentId}`)).toHaveText('0');
+    } finally {
+      for (const context of contexts) await context.close();
+      if (key !== '') {
+        await gotoSettled(page, '/attendance/terminals');
+        const revoke = page.getByRole('button', { name: `Revoke ${TERMINAL}`, exact: true });
+        if ((await revoke.count()) > 0) {
+          await clickSettled(page, revoke);
+          await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
+          await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
+        }
+      }
+      // The student's number, entries, corrections and roster rows go with
+      // the account.
+      for (const who of [STUDENT, COACH]) {
+        await gotoSettled(page, '/members');
+        if ((await row(page, who).count()) > 0) {
+          await clickSettled(page, row(page, who).getByRole('button', { name: `Delete ${who}` }));
+          await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
+        }
+      }
+    }
+  });
+
+  test('a signed-out visitor gets the ordinary 404 for every attendance screen', async ({ page, request }) => {
+    for (const path of ['/attendance/', '/attendance/by-day', '/attendance/me', '/attendance/student/1']) {
+      await gotoSettled(page, path);
+      await expect(page.locator('h1')).toHaveText('Page not found');
+    }
+    // The bare form never reaches the application (Wt's routing; see
+    // attendance_routes.hpp's table_root, and the Caddyfile's redirect).
+    expect((await request.get('/attendance')).status()).toBe(404);
+  });
+});

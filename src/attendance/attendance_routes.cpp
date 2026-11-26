@@ -1,0 +1,319 @@
+#include "attendance/attendance_routes.hpp"
+
+#include <array>
+#include <charconv>
+#include <format>
+#include <vector>
+
+#include "auth/capability.hpp"
+#include "paths.hpp"
+
+namespace attendance
+{
+	namespace
+	{
+		struct column_slug
+		{
+			sort_column      column;
+			std::string_view slug;
+		};
+
+		constexpr std::array<column_slug, 4> column_slugs{{
+		  {sort_column::name, "name"},
+		  {sort_column::hours, "hours"},
+		  {sort_column::days, "days"},
+		  {sort_column::unknown_days, "unknown"},
+		}};
+
+		constexpr std::string_view descending_suffix = "-desc";
+
+		std::vector<std::string_view> split(std::string_view rest)
+		{
+			std::vector<std::string_view> out;
+			while(!rest.empty())
+			{
+				const auto slash = rest.find('/');
+				out.push_back(rest.substr(0, slash));
+				if(slash == std::string_view::npos)
+				{
+					break;
+				}
+				rest.remove_prefix(slash + 1);
+				if(rest.empty())
+				{
+					// A trailing slash names the same screen.
+					break;
+				}
+			}
+			return out;
+		}
+
+		// A positive id, digits only: "/attendance/student/42x" names nothing.
+		long long id_from(std::string_view digits)
+		{
+			if(digits.empty() || digits.size() > 18)
+			{
+				return 0;
+			}
+			for(const char c: digits)
+			{
+				if(c < '0' || c > '9')
+				{
+					return 0;
+				}
+			}
+			long long value = 0;
+			std::from_chars(digits.data(), digits.data() + digits.size(), value);
+			return value;
+		}
+
+		std::string with_range(std::string base, const std::optional<range_text>& range)
+		{
+			if(range.has_value())
+			{
+				base += "/range/" + range->from + "/" + range->to;
+			}
+			return base;
+		}
+	} // namespace
+
+	std::string sort_slug(sort_order order)
+	{
+		for(const auto& [column, slug]: column_slugs)
+		{
+			if(column == order.column)
+			{
+				return std::string{slug} + (order.descending ? std::string{descending_suffix} : std::string{});
+			}
+		}
+		return "name";
+	}
+
+	std::optional<sort_order> sort_named(std::string_view slug)
+	{
+		bool descending = false;
+		if(slug.ends_with(descending_suffix))
+		{
+			descending = true;
+			slug.remove_suffix(descending_suffix.size());
+		}
+		for(const auto& [column, name]: column_slugs)
+		{
+			if(name == slug)
+			{
+				return sort_order{.column = column, .descending = descending};
+			}
+		}
+		return std::nullopt;
+	}
+
+	route parse_route(std::string_view path)
+	{
+		if(path == paths::attendance_path)
+		{
+			return route{.kind = screen_kind::table};
+		}
+		if(!path.starts_with(paths::attendance_prefix))
+		{
+			return {};
+		}
+		const auto parts = split(path.substr(paths::attendance_prefix.size()));
+		if(parts.empty())
+		{
+			return route{.kind = screen_kind::table};
+		}
+
+		route       r;
+		std::size_t at = 0;
+		if(parts[0] == "me" || parts[0] == "terminals")
+		{
+			if(parts.size() != 1)
+			{
+				return {};
+			}
+			return route{.kind = parts[0] == "me" ? screen_kind::own_record : screen_kind::terminals};
+		}
+		if(parts[0] == "by-day")
+		{
+			r.kind = screen_kind::by_day;
+			at     = 1;
+		}
+		else if(parts[0] == "student")
+		{
+			if(parts.size() < 2 || id_from(parts[1]) <= 0)
+			{
+				return {};
+			}
+			r.kind       = screen_kind::record;
+			r.student_id = id_from(parts[1]);
+			at           = 2;
+		}
+		else
+		{
+			r.kind = screen_kind::table;
+		}
+
+		// Then "range/<from>/<to>", then (the table only) "sort/<column>",
+		// each at most once and in that order.
+		if(at < parts.size() && parts[at] == "range")
+		{
+			if(at + 2 >= parts.size() || parts[at + 1].empty() || parts[at + 2].empty())
+			{
+				return {};
+			}
+			r.range = range_text{.from = std::string{parts[at + 1]}, .to = std::string{parts[at + 2]}};
+			at += 3;
+		}
+		if(at < parts.size() && parts[at] == "sort" && r.kind == screen_kind::table)
+		{
+			if(at + 1 >= parts.size())
+			{
+				return {};
+			}
+			const auto order = sort_named(parts[at + 1]);
+			if(!order.has_value())
+			{
+				return {};
+			}
+			r.sort = *order;
+			at += 2;
+		}
+		if(at != parts.size())
+		{
+			return {};
+		}
+		return r;
+	}
+
+	std::string table_path(const std::optional<range_text>& range, sort_order sort)
+	{
+		auto path = with_range(std::string{paths::attendance_path}, range);
+		if(sort != sort_order{})
+		{
+			path += "/sort/" + sort_slug(sort);
+		}
+		// Bare, it is the one form Wt's httpd will not route (see
+		// table_root).
+		return path == paths::attendance_path ? std::string{table_root} : path;
+	}
+
+	std::string by_day_path(const std::optional<range_text>& range)
+	{
+		return with_range(std::string{paths::attendance_prefix} + "by-day", range);
+	}
+
+	std::string record_path(long long student_id, const std::optional<range_text>& range)
+	{
+		return with_range(std::string{paths::attendance_prefix} + "student/" + std::to_string(student_id), range);
+	}
+
+	bool may_view_team(const auth::session_data& session)
+	{
+		return session.logged_in && auth::can(session.capabilities, auth::capability::view_attendance);
+	}
+
+	bool may_view_record(const auth::session_data& session, long long student_id)
+	{
+		if(may_view_team(session))
+		{
+			return true;
+		}
+		// The owner rule (spec §1): a student, and only their own. A mentor
+		// who was once a student sees none, their own past included.
+		return session.logged_in && session.user_role == auth::role::student && session.user_id == student_id &&
+		       student_id > 0;
+	}
+
+	decision decide(const route& r, const auth::session_data& session)
+	{
+		using kind = decision::kind;
+		switch(r.kind)
+		{
+		case screen_kind::table:
+		case screen_kind::by_day:
+			return decision{.what = may_view_team(session) ? kind::render : kind::not_found};
+		case screen_kind::record:
+			return decision{.what = may_view_record(session, r.student_id) ? kind::render : kind::not_found};
+		case screen_kind::own_record:
+			if(session.logged_in && session.user_role == auth::role::student)
+			{
+				return decision{.what = kind::redirect, .redirect_to = record_path(session.user_id)};
+			}
+			if(may_view_team(session))
+			{
+				return decision{.what = kind::redirect, .redirect_to = std::string{table_root}};
+			}
+			return {};
+		case screen_kind::terminals:
+		case screen_kind::not_found:
+			return {};
+		}
+		return {};
+	}
+
+	std::string long_day(year_month_day day)
+	{
+		const std::chrono::sys_days d{day};
+		return std::format("{:%A} {} {:%B %Y}", d, static_cast<unsigned>(day.day()), d);
+	}
+
+	std::string short_day(year_month_day day)
+	{
+		const std::chrono::sys_days d{day};
+		return std::format("{} {:%B %Y}", static_cast<unsigned>(day.day()), d);
+	}
+
+	resolved_range resolve_range(const std::optional<range_text>& range, sys_seconds now, const time_zone* zone)
+	{
+		const auto     season = current_season(now, zone);
+		resolved_range out{.first  = season.first,
+		                   .last   = season.last,
+		                   .season = true,
+		                   .label  = "the " + season.name + " season, " + short_day(season.first) + " to " +
+		                            short_day(season.last)};
+		if(!range.has_value())
+		{
+			return out;
+		}
+
+		const auto from = parse_iso_day(range->from);
+		const auto to   = parse_iso_day(range->to);
+		if(!from.has_value() || !to.has_value())
+		{
+			out.problem = "That range is not two dates written as year-month-day, so this shows " + out.label + ".";
+			return out;
+		}
+		if(std::chrono::sys_days{*to} < std::chrono::sys_days{*from})
+		{
+			out.problem = "That range ends before it starts, so this shows " + out.label + ".";
+			return out;
+		}
+
+		out.first   = *from;
+		out.last    = *to;
+		out.season  = false;
+		out.carried = range;
+		out.label   = *from == *to ? short_day(*from) : short_day(*from) + " to " + short_day(*to);
+		return out;
+	}
+
+	std::optional<range_text> usable_range(const std::optional<range_text>& range)
+	{
+		if(!range.has_value())
+		{
+			return std::nullopt;
+		}
+		const auto from = parse_iso_day(range->from);
+		const auto to   = parse_iso_day(range->to);
+		if(!from.has_value() || !to.has_value() || std::chrono::sys_days{*to} < std::chrono::sys_days{*from})
+		{
+			return std::nullopt;
+		}
+		return range;
+	}
+
+	std::pair<sys_seconds, sys_seconds> range_bounds(const resolved_range& range, const time_zone* zone)
+	{
+		return {day_bounds(range.first, zone).first, day_bounds(range.last, zone).second};
+	}
+} // namespace attendance

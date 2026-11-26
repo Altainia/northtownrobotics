@@ -66,6 +66,12 @@ namespace attendance
 	};
 	std::vector<counted_entry> counting_entries(year_month_day day, std::vector<entry_view> entries, const time_zone* zone);
 
+	// Every local day the entries fall on, oldest first, each built by
+	// derive_day. A day whose entries were all set aside is included (it has
+	// no visits, and sum() does not count it), so the record can show what
+	// was set aside on it.
+	std::vector<day_record> derive_days(const std::vector<entry_view>& entries, sys_seconds now, const time_zone* zone);
+
 	struct totals
 	{
 		std::chrono::seconds hours{0};

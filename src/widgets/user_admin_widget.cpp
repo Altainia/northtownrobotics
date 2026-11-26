@@ -1,6 +1,8 @@
 #include "user_admin_widget.hpp"
 
+#include <Wt/WAnchor.h>
 #include <Wt/WLabel.h>
+#include <Wt/WLink.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 
@@ -437,6 +439,22 @@ void user_admin_widget::build_user_list(Wt::WContainerWidget* parent)
 				}
 				build();
 			});
+		}
+
+		// The way to a student's attendance record (attendance spec §5),
+		// including one with nothing on it yet, which the coach table never
+		// lists: a correction for a student who never signed in at all
+		// starts here.
+		if(user.user_role == auth::role::student &&
+		   auth::can(m_session.capabilities, auth::capability::view_attendance))
+		{
+			auto* const record = row->addNew<Wt::WAnchor>(
+			  Wt::WLink{Wt::LinkType::InternalPath,
+			            std::string{paths::attendance_prefix} + "student/" + std::to_string(user.id)});
+			record->setId("attendance-record-" + std::to_string(user.id));
+			record->setStyleClass("attendance-record-link");
+			ui::set_plain_text(record, "Attendance record");
+			record->setAttributeValue("aria-label", Wt::WString::fromUTF8("Attendance record for " + user.username));
 		}
 
 		build_number_field(row, user);

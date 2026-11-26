@@ -634,6 +634,205 @@ namespace attendance
 		return entries_for_on(m_dbo, user_id, from, to);
 	}
 
+	std::map<long long, std::vector<entry_view>> attendance_db::entries_between(std::chrono::sys_seconds from,
+	                                                                           std::chrono::sys_seconds to)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		using row       = std::tuple<long long, long long, Wt::WDateTime, std::string, long long>;
+		const auto rows = m_dbo
+		                    .query<row>("select e.user_id, e.id, e.occurred_at, e.source, "
+		                                "(select count(*) from attendance_void v where v.entry_id = e.id) "
+		                                "from attendance_entry e "
+		                                "where e.occurred_at >= ? and e.occurred_at < ? "
+		                                "order by e.user_id, e.occurred_at, e.id")
+		                    .bind(to_wt(from))
+		                    .bind(to_wt(to))
+		                    .resultList();
+
+		std::map<long long, std::vector<entry_view>> by_user;
+		for(const auto& [user_id, id, occurred_at, source, voids]: rows)
+		{
+			by_user[user_id].push_back(entry_view{.id       = id,
+			                                      .at       = to_sys(occurred_at),
+			                                      .terminal = source != to_string(entry_source::correction),
+			                                      .voided   = voids > 0});
+		}
+		return by_user;
+	}
+
+	std::vector<void_view> attendance_db::voids_for(long long user_id, std::chrono::sys_seconds from,
+	                                                std::chrono::sys_seconds to)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		using row       = std::tuple<long long, long long, Wt::WDateTime, std::string>;
+		const auto rows = m_dbo
+		                    .query<row>("select v.entry_id, v.voided_by, v.voided_at, v.reason "
+		                                "from attendance_void v join attendance_entry e on e.id = v.entry_id "
+		                                "where e.user_id = ? and e.occurred_at >= ? and e.occurred_at < ? "
+		                                "order by e.occurred_at, v.id")
+		                    .bind(user_id)
+		                    .bind(to_wt(from))
+		                    .bind(to_wt(to))
+		                    .resultList();
+		return db::collect(rows, [](const row& r) {
+			const auto& [entry_id, voided_by, voided_at, reason] = r;
+			return void_view{
+			  .entry_id = entry_id, .voided_by = voided_by, .voided_at = to_sys(voided_at), .reason = reason};
+		});
+	}
+
+	// ── Corrections ──────────────────────────────────────────────────────
+
+	editor_lookup editors_from(auth::user_db& users)
+	{
+		return [&users](long long actor_id) { return users.is_attendance_editor(actor_id); };
+	}
+
+	std::string_view to_string(correction_action action)
+	{
+		return action == correction_action::voided ? "voided" : "added";
+	}
+
+	void attendance_db::set_editors(editor_lookup editors) { m_editors = std::move(editors); }
+
+	bool attendance_db::may_correct_locked(long long actor) const
+	{
+		// Asked under the caller's write lock: a concurrent removal of the
+		// grant either committed before this read (and it says no) or waits
+		// for this write to finish.
+		return m_editors && actor > 0 && m_editors(actor);
+	}
+
+	long long attendance_db::add_correction(long long actor, long long user_id, std::chrono::sys_seconds at,
+	                                        std::string reason)
+	{
+		reason = text::trim_copy(reason);
+		if(reason.size() > max_reason_length)
+		{
+			return 0;
+		}
+		const auto zone = team_zone();
+		if(!zone.has_value())
+		{
+			return 0;
+		}
+
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::add_correction called inside a transaction"};
+		}
+		const auto stamp = now();
+		if(!may_correct_locked(actor) || at > stamp || !m_people || !m_people(user_id).has_value())
+		{
+			return 0;
+		}
+
+		const auto added = add_entry_locked(new_entry{
+		  .user_id = user_id, .occurred_at = at, .received_at = stamp, .source = entry_source::correction});
+		write_correction_log(user_id, actor, stamp, correction_action::added, added.id, local_day(at, *zone), reason);
+		guard->commit();
+		return added.id;
+	}
+
+	bool attendance_db::void_entry(long long actor, long long entry_id, std::string reason)
+	{
+		reason = text::trim_copy(reason);
+		if(reason.empty() || reason.size() > max_reason_length)
+		{
+			return false;
+		}
+		const auto zone = team_zone();
+		if(!zone.has_value())
+		{
+			return false;
+		}
+
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			throw std::logic_error{"attendance_db::void_entry called inside a transaction"};
+		}
+		if(!may_correct_locked(actor))
+		{
+			return false;
+		}
+
+		using row       = std::tuple<long long, Wt::WDateTime, long long>;
+		const auto rows = m_dbo
+		                    .query<row>("select e.user_id, e.occurred_at, "
+		                                "(select count(*) from attendance_void v where v.entry_id = e.id) "
+		                                "from attendance_entry e where e.id = ?")
+		                    .bind(entry_id)
+		                    .resultList();
+		std::optional<std::pair<long long, sys_seconds>> found;
+		for(const auto& [user_id, occurred_at, voids]: rows)
+		{
+			if(voids == 0)
+			{
+				found = std::pair{user_id, to_sys(occurred_at)};
+			}
+		}
+		if(!found.has_value())
+		{
+			return false;
+		}
+
+		const auto stamp = now();
+		m_dbo.execute("insert into attendance_void (version, entry_id, voided_by, voided_at, reason) "
+		              "values (0, ?, ?, ?, ?)")
+		  .bind(entry_id)
+		  .bind(actor)
+		  .bind(to_wt(stamp))
+		  .bind(reason);
+		write_correction_log(found->first, actor, stamp, correction_action::voided, entry_id,
+		                     local_day(found->second, *zone), reason);
+		guard->commit();
+		return true;
+	}
+
+	void attendance_db::write_correction_log(long long user_id, long long actor, sys_seconds at,
+	                                         correction_action action, long long entry_id, year_month_day day,
+	                                         const std::string& reason)
+	{
+		m_dbo
+		  .execute("insert into attendance_correction_log (version, user_id, actor_id, at, action, entry_id, day, "
+		           "reason) values (0, ?, ?, ?, ?, ?, ?, ?)")
+		  .bind(user_id)
+		  .bind(actor)
+		  .bind(to_wt(at))
+		  .bind(std::string{to_string(action)})
+		  .bind(entry_id)
+		  .bind(iso_day(day))
+		  .bind(reason);
+	}
+
+	std::vector<correction_log_entry> attendance_db::log_for(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		using row       = std::tuple<long long, long long, Wt::WDateTime, std::string, long long, Wt::WDateTime,
+		                             std::string, std::string>;
+		const auto rows = m_dbo
+		                    .query<row>("select l.id, l.actor_id, l.at, l.action, l.entry_id, e.occurred_at, l.day, "
+		                                "l.reason from attendance_correction_log l "
+		                                "join attendance_entry e on e.id = l.entry_id "
+		                                "where l.user_id = ? order by l.at desc, l.id desc")
+		                    .bind(user_id)
+		                    .resultList();
+		return db::collect(rows, [](const row& r) {
+			const auto& [id, actor_id, at, action, entry_id, entry_at, day, reason] = r;
+			return correction_log_entry{.id       = id,
+			                            .actor_id = actor_id,
+			                            .at       = to_sys(at),
+			                            .action   = action == "voided" ? correction_action::voided
+			                                                           : correction_action::added,
+			                            .entry_id = entry_id,
+			                            .entry_at = to_sys(entry_at),
+			                            .day      = parse_iso_day(day).value_or(year_month_day{}),
+			                            .reason   = reason};
+		});
+	}
+
 	// ── Terminals ────────────────────────────────────────────────────────
 
 	std::string_view to_string(entry_status status)

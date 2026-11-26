@@ -142,11 +142,14 @@ void site_shell::set_member_active(const std::string& path)
 			continue;
 		}
 		const auto& target = link->link().internalPath().toUTF8();
+		// A target may end in its own slash ("/attendance/"); what lies
+		// under it starts with that, not with a second one.
+		const auto under = target.ends_with('/') ? target : target + "/";
 		if(path == target)
 		{
 			link->setAttributeValue("aria-current", "page");
 		}
-		else if(path.starts_with(target + "/"))
+		else if(path.starts_with(under))
 		{
 			link->setAttributeValue("aria-current", "true");
 		}

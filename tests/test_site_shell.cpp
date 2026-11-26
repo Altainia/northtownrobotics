@@ -114,6 +114,23 @@ TEST_CASE("set_member_active marks the member link for the current path", "[site
 	CHECK(render(shell).find("aria-current=\"page\"", render(shell).find("member-area")) == std::string::npos);
 }
 
+TEST_CASE("a member link whose target ends in a slash marks the paths beneath it", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	site_shell  shell{std::vector<nav_item>{{"home", "Home"}}, theme::choice::auto_};
+	auto* const attendance = shell.member_area()->addNew<Wt::WAnchor>(
+	  Wt::WLink{Wt::LinkType::InternalPath, "/attendance/"}, "Attendance");
+
+	shell.set_member_active("/attendance/");
+	CHECK(attendance->attributeValue("aria-current") == "page");
+	shell.set_member_active("/attendance/student/5");
+	CHECK(attendance->attributeValue("aria-current") == "true");
+	shell.set_member_active("/attendancex");
+	CHECK(attendance->attributeValue("aria-current") == "false");
+}
+
 TEST_CASE("the asset cache-busting stamp is a real value")
 {
 	// Guards the failure mode that matters: if cmake/write_build_version.cmake

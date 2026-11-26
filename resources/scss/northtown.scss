@@ -11,6 +11,7 @@
 @use 'picker';
 @use 'tasks';
 @use 'icons';
+@use 'attendance';
 
 // Light on :root. Dark for a dark device unless the visitor chose Light, and
 // dark again for an explicit Dark whatever the device says. Auto is the

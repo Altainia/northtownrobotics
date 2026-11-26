@@ -41,6 +41,12 @@
 {$NORTHTOWN_SITE_ADDRESS:northtownrobotics.com} {
 	encode gzip zstd
 
+	# The coach table is /attendance/, with its slash: Wt's httpd never routes
+	# a bare /attendance to the application, because the terminal endpoint is
+	# mounted beneath it at /attendance/terminal (see
+	# src/attendance/attendance_routes.hpp, table_root). Exact path only.
+	redir /attendance /attendance/ 308
+
 	handle_path /asset/img/* {
 		root * {$NORTHTOWN_MEDIA_ROOT:/srv/northtown/media/img}
 		file_server
