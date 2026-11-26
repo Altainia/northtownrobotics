@@ -1068,6 +1068,28 @@ const states: PageState[] = [
     present: ['input[type="checkbox"][id^="staff-delete-photo-"]', 'label[for^="staff-delete-photo-"]'],
   },
   {
+    // The same row with both of its photo checkboxes: "Also delete their
+    // previous photo if you change it" and its backups help sentence, then
+    // "Also delete their photo". Both are rendered on every row whose saved
+    // photo nothing else uses (people_editor.cpp's add_photo_choice), never
+    // shown on a change, so reaching the row is the whole state. Fixture
+    // Assistant again; nothing is written.
+    name: 'person row with both photo checkboxes',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
+      await expect(row.getByLabel(/^Also delete their previous photo if you change it/)).toBeChecked();
+      await expect(row.getByLabel(/^Also delete their photo/)).toBeChecked();
+    },
+    present: [
+      'input[type="checkbox"][id^="staff-replace-photo-"]',
+      'label[for^="staff-replace-photo-"]',
+      '[id^="staff-replace-photo-"][id$="-help"]',
+      'input[type="checkbox"][id^="staff-delete-photo-"]',
+    ],
+  },
+  {
     // A person row whose photo something else also shows: the sentence in
     // place of the checkbox. global-setup.ts's unpublished Shared Photo
     // Graduate names the gallery's image; nothing is written.

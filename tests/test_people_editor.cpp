@@ -1568,3 +1568,460 @@ TEST_CASE("each row's Also delete their photo box has its own accessible name", 
 		      std::string::npos);
 	}
 }
+
+// ── Changing a person's photo can remove the previous one (sub-project 12, task 3) ──
+
+namespace
+{
+	// with_photos, plus a second image nothing names yet, for a row to change
+	// its photo to.
+	media::manifest_document with_photos_and_a_spare(editor_fixture& fixture)
+	{
+		auto document = with_photos(fixture);
+		fixture.write_media_file("img/spare.jpg");
+		asset_entry spare;
+		spare.key      = "spare.photo";
+		spare.path     = "img/spare.jpg";
+		spare.alt_text = "A newer photograph";
+		document.assets.push_back(spare);
+		return document;
+	}
+
+	std::string saved_key(const media::manifest_document& document, const photo_row& row)
+	{
+		return row.prefix == "staff" ? document.staff[0].asset_key : document.alumni[0].asset_key;
+	}
+
+	const std::string previous_photo_help =
+	  "The previous photo stays in the image list's backups until a takedown purges them.";
+} // namespace
+
+TEST_CASE("a row whose saved photo nothing else uses shows Also delete their previous photo if you change it, ticked, "
+          "with the backups help sentence",
+          "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-change-offer"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		INFO(row.prefix);
+		const auto id  = row.prefix + "-replace-photo-0";
+		auto* const box = find_by_id<Wt::WCheckBox>(*widget, id);
+		REQUIRE(box != nullptr);
+		CHECK(box->isChecked());
+		CHECK(html.find("Also delete their previous photo if you change it<span class=\"visually-hidden\"> (" +
+		                row.prefix + " row 1)</span>") != std::string::npos);
+		CHECK(text_of(*widget, id + "-help") == previous_photo_help);
+		CHECK(box->attributeValue("aria-describedby").toUTF8().find(id + "-help") != std::string::npos);
+		CHECK(box->attributeValue("aria-describedby").toUTF8().find(id + "-error") != std::string::npos);
+	}
+}
+
+TEST_CASE("an alumni row's photo field is labelled Photo, as a staff row's is", "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-label"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	CHECK(html.find("Photo for alumni row 1") != std::string::npos);
+	CHECK(html.find("Asset key for alumni row") == std::string::npos);
+}
+
+TEST_CASE("Save that changes the key, with the box ticked, saves the new key and removes the old entry in one save, "
+          "then deletes the old file",
+          "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-change"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+			// A second save, so the backups already hold the old key.
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+			const auto backups_before = count_files(fixture.manifest.backups_dir());
+			REQUIRE(backups_before > 0);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "spare.photo");
+			CHECK(has_asset(reloaded, "spare.photo"));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / "spare.jpg"));
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			// One save (one more backup), and no purge: the backups keep
+			// the old entry.
+			CHECK(count_files(fixture.manifest.backups_dir()) == backups_before + 1);
+			CHECK(all_backup_text(fixture.manifest.backups_dir()).find(row.key) != std::string::npos);
+			// The other person's photo is untouched.
+			const auto& other = row.prefix == "staff" ? alumni_row : staff_row;
+			CHECK(has_asset(reloaded, other.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / other.filename));
+
+			CHECK(text_of(*widget, "people-editor-summary").empty());
+			CHECK(text_of(*widget, "people-editor-live") == "Saved. Their previous photo was deleted.");
+		}
+	}
+}
+
+TEST_CASE("Save that clears the key, with the box ticked, deletes the old photo", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-clear"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			type_into(*widget, row.prefix + "-asset-0", "");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row).empty());
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-live") == "Saved. Their previous photo was deleted.");
+		}
+	}
+}
+
+TEST_CASE("Save that changes only the name leaves the photo, box or not", "[people_editor][person_photo]")
+{
+	for(const bool ticked: {true, false})
+	{
+		for(const auto& row: {staff_row, alumni_row})
+		{
+			DYNAMIC_SECTION(row.prefix << (ticked ? " ticked" : " unticked"))
+			{
+				Wt::Test::WTestEnvironment environment;
+				Wt::WApplication           app{environment};
+
+				editor_fixture fixture{"people-photo-rename"};
+				fixture.sign_in_as(auth::role::admin);
+				REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+				auto ctx    = fixture.context();
+				auto widget = admin::make_people_editor(ctx);
+				REQUIRE(widget != nullptr);
+				auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0");
+				REQUIRE(box != nullptr);
+				box->setChecked(ticked);
+
+				type_into(*widget, row.prefix + "-name-0", "A Renamed Person");
+				click(*widget, row.prefix + "-save-0");
+
+				const auto reloaded = fixture.manifest.load().document;
+				const auto name = row.prefix == "staff" ? reloaded.staff[0].name : reloaded.alumni[0].name;
+				CHECK(name == "A Renamed Person");
+				CHECK(saved_key(reloaded, row) == row.key);
+				CHECK(has_asset(reloaded, row.key));
+				CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+				CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+			}
+		}
+	}
+}
+
+TEST_CASE("Save that changes the key with the box unticked keeps the old photo", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-change-untick"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0");
+			REQUIRE(box != nullptr);
+			box->setChecked(false);
+
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "spare.photo");
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+		}
+	}
+}
+
+TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps the old photo",
+          "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-change-shared"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_photos_and_a_spare(fixture);
+	alumni_entry second;
+	second.name      = "Another Graduate";
+	second.grad_year = 2021;
+	second.asset_key = "grad.photo";
+	document.alumni.push_back(second);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "coach.photo";
+	fixture.content.add_robot(robot);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		INFO(row.prefix);
+		CHECK(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, row.prefix + "-replace-photo-0-help") == nullptr);
+
+		type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+		click(*widget, row.prefix + "-save-0");
+
+		const auto reloaded = fixture.manifest.load().document;
+		CHECK(saved_key(reloaded, row) == "spare.photo");
+		CHECK(has_asset(reloaded, row.key));
+		CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+		CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+	}
+}
+
+TEST_CASE("a use of the previous photo that appears after the screen was built keeps it",
+          "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-change-late-use"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
+
+			robot_entry robot;
+			robot.year           = 2025;
+			robot.name           = "Tim";
+			robot.slug           = "tim";
+			robot.hero_asset_key = row.key;
+			fixture.content.add_robot(robot);
+
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "spare.photo");
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-live") ==
+			      "Saved. Their previous photo is now also used elsewhere, so it was kept.");
+		}
+	}
+}
+
+TEST_CASE("the previous-photo box acts only on the photo it was offered for", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-change-changed"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
+
+			// Another tab sets the person's photo to a third image after this
+			// screen offered to delete the first.
+			auto changed = fixture.manifest.load().document;
+			fixture.write_media_file("img/third.jpg");
+			asset_entry third;
+			third.key      = "third.photo";
+			third.path     = "img/third.jpg";
+			third.alt_text = "A third photograph";
+			changed.assets.push_back(third);
+			(row.prefix == "staff" ? changed.staff[0].asset_key : changed.alumni[0].asset_key) = "third.photo";
+			REQUIRE(fixture.seed_manifest(changed).ok);
+
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "spare.photo");
+			CHECK(has_asset(reloaded, "third.photo"));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / "third.jpg"));
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(text_of(*widget, "people-editor-live") ==
+			      "Saved. Their photo had changed since this page loaded, so none was deleted.");
+		}
+	}
+}
+
+TEST_CASE("a failed previous-photo file delete is reported", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-change-file-fails"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			const auto img = fixture.media_root / "img";
+			std::filesystem::permissions(img,
+			                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			                             std::filesystem::perm_options::replace);
+			permission_restorer restore{img};
+
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == "spare.photo");
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(img / row.filename));
+			CHECK(text_of(*widget, "people-editor-summary") ==
+			      "Saved, but their previous photo's file could not be deleted. It is listed on the dashboard under "
+			      "image files not in the image list; delete it there to finish removing it.");
+			CHECK(text_of(*widget, "people-editor-live").empty());
+		}
+	}
+}
+
+TEST_CASE("a previous photo whose file another image also names is kept, and the save says so",
+          "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-change-shared-file"};
+			fixture.sign_in_as(auth::role::admin);
+			auto document = with_photos_and_a_spare(fixture);
+			asset_entry twin;
+			twin.key      = "twin.key";
+			twin.path     = "img/" + row.filename;
+			twin.alt_text = "The same file under another key";
+			document.assets.push_back(twin);
+			REQUIRE(fixture.seed_manifest(document).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK(has_asset(reloaded, "twin.key"));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-summary") ==
+			      "Saved, but their previous photo's file is also used by the image twin.key, so it was kept. "
+			      "Delete or replace that image on /admin/media to finish removing it.");
+			CHECK(text_of(*widget, "people-editor-live").empty());
+		}
+	}
+}
+
+TEST_CASE("a demotion between the render and a photo-changing Save saves nothing", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-change-demoted"};
+			const auto     editor_id = fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos_and_a_spare(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			REQUIRE(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-replace-photo-0") != nullptr);
+
+			fixture.demote(editor_id, auth::role::student);
+
+			type_into(*widget, row.prefix + "-asset-0", "spare.photo");
+			click(*widget, row.prefix + "-save-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK(saved_key(reloaded, row) == row.key);
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-summary").find("Nothing was saved") != std::string::npos);
+			CHECK(text_of(*widget, "people-editor-summary").find("access changed") != std::string::npos);
+		}
+	}
+}

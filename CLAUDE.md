@@ -37,6 +37,8 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
 - `docs/superpowers/specs/2026-11-25-admin-inbox-design.md` — sub-project 11, the Inbox tab set
   apart with Handled / Unhandled, per-person read marks, new contact messages in the bell, and
   "At a glance" counting only what needs work
+- `docs/superpowers/specs/2026-11-25-person-photos-design.md` — sub-project 12, coach photos, and
+  why a person's photo leaves with them (and the previous one with a change) by default
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -72,6 +74,12 @@ labelled "Inbox (N unhandled)" and listing unhandled messages by default; per-pe
 (contact migration version 2) driving each person's "New" and a "Contact messages" group in the
 bell; and an "At a glance" that shows only rows with work in them, rebuilt as the worklists
 change, with "Nothing needs attention right now." when none has any.
+Sub-project 12 (person photos) is complete: a coach's photo on `/admin/media/people` and their
+staff card (`staff.asset_key`, media migration version 2); "Also delete their photo", ticked, on
+each person row whose photo nothing else uses, so a takedown removes the photo's entry with the
+person in one save, then its file, then the backups; and "Also delete their previous photo if you
+change it", ticked, which does the same for a Save that changes or clears the photo, without a
+backup purge.
 
 ## Project-specific hazards
 

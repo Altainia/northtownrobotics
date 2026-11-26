@@ -1000,6 +1000,12 @@ here:
 | `/admin/pages/<slug>` | `page_editor.cpp` `remove_page`, `remove_section` | the page (cascading to its sections), or one section | Yes — a revision is recorded first, revertible from `/admin/history` |
 | `/admin/robots/<id>`, `/admin/sponsors/<id>`, `/admin/events/<id>` | `robot_editor.cpp`, `sponsor_editor.cpp`, `event_editor.cpp` `remove_*` | the row | Yes — same revision-first shape |
 
+The people screen's two photo boxes destroy a third thing, the photo's file, with no undo:
+`delete_staff` / `delete_alumni` with "Also delete their photo" ticked, and `save_staff` /
+`save_alumni` with "Also delete their previous photo if you change it" ticked and the key
+changed. Both run `content_delete_refusal` first — the Save only when its box would act. See
+"Person photos (sub-project 12)" below.
+
 **Adding a new destructive control? Do these three things.** (1) Start the handler with
 `admin::content_delete_refusal(...)` — or `refresh_actor` plus your own capability test, if the
 capability is not `administer_site`, as `attachment_review` does for `take_down_attachments`.
@@ -1782,6 +1788,15 @@ helper therefore resolves `Canvas` itself — a probe element with `background-c
 which the browser does resolve to an opaque colour — and asserts that the colour it compares
 against is an opaque `rgb()` before comparing. The next forced-colours check needs the same
 probe, not the ancestor walk alone.
+
+**An e2e test that opens a robot's editor must use `openSeededRobotEditor`
+(`e2e/robot-editor.ts`), never the first robot link on `/admin/robots`.** The list is newest year
+first, and admin.spec.ts's adopt test creates a robot dated this year — so it lists first — and
+deletes it. A test that opened "the first robot" while that one existed opened a robot being
+deleted under it. The failure restarted the Playwright worker, which re-ran global-setup and
+re-published `e2e/.media` (removing `media/tasks/`) under every media test still in flight, so
+one race showed up as half a dozen unrelated failures. The helper opens the last, oldest seeded
+robot, which no test creates or deletes.
 
 ---
 
@@ -3306,6 +3321,44 @@ ends on a step with the picture, a **Caption** and **Add to album**
   type dropdown gets the album controls after the page is saved.
 - **Not recorded in the admin history**, like every gallery-entry edit; the manifest backups are
   the record. The year is the server's current local calendar year, editable on `/admin/media`.
+
+## Person photos (sub-project 12)
+
+Design: `docs/superpowers/specs/2026-11-25-person-photos-design.md`.
+
+**A takedown now takes the person's photo by default.** Each row on `/admin/media/people` whose
+photo nothing else uses — exactly one image reference, the row's own — has **Also delete their
+photo**, ticked, beside Delete. A row whose photo something else also names shows "Their photo is
+also used elsewhere, so it will be kept." instead, and a row with no photo, or a key that is not
+in the image list, shows neither. Delete with the box ticked re-checks on a fresh load, removes
+the person and the photo's entry in **one** manifest save, then deletes the file, then purges the
+backups, and says "Removed <name> and their photo." Untick it and the photo stays, on the
+dashboard's Unused list. The check is best-effort, as `remove_unused_image`'s is: page sections,
+robots and sponsors live in `content_db`, and no lock spans it and the manifest.
+
+**What an incomplete photo takedown looks like.** The person is always gone once the save
+succeeds; it is the photo that can be left behind, and the screen says so in the error summary,
+never the live region:
+
+- the file could not be deleted: "Removed <name>, but their photo's file could not be deleted. It
+  is listed on the dashboard under image files not in the image list; delete it there to finish
+  the takedown." The backups are still purged; the file is public until it is deleted;
+- another image-list entry names the same file under another key: the file is kept, and the
+  sentence names that key and says to delete or replace it on `/admin/media`;
+- a use appeared between building the screen and pressing Delete, or the person's photo was
+  changed in another tab: the person goes, the photo stays, and the confirmation says which.
+
+**A photo change keeps the backups until the next takedown purge.** **Also delete their previous
+photo if you change it**, ticked, is on every row whose saved photo nothing else uses, rendered
+server-side and never shown or hidden on a change, so it works without JavaScript. It acts only
+at Save, and only when the key changes or is cleared; a Save that keeps the key ignores it. The
+new key and the old entry's removal go in one save, then the old file is deleted, with the same
+re-check and the same "Saved, but …" reporting as a takedown. **There is no backup purge**: this
+is an edit, so `media/backups/` keeps a copy of the manifest naming the old entry (alt text,
+credit and path), as it keeps every edit's — the help text under the box says so. The file
+itself is gone, so restoring that backup brings back an entry naming nothing. Both boxes are
+offered only where Delete is (`may_edit_content`), and a ticked, key-changing Save re-reads the
+actor first, refusing with "Nothing was saved: …" for a demoted session.
 
 ## Note for the `altinf` project
 

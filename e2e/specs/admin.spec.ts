@@ -2047,6 +2047,79 @@ test.describe('the editing cycle', () => {
     }
   });
 
+  test("changing an alumnus's photo with the box ticked deletes the previous one", async ({ browser }) => {
+    // Second Graduate (alumni index 1): global-setup.ts writes alumni as
+    // [Fixture Graduate, Second Graduate, ...], and nothing else in the suite
+    // writes to that row. Two images of its own, uploaded here, so nothing
+    // else names either one. The finally clears the row's photo and removes
+    // whichever image is left.
+    const oldKey = 'e2e-change-photo-old';
+    const newKey = 'e2e-change-photo-new';
+    const { context: coach, page } = await coachBrowser(browser);
+    const anonymous = await browser.newContext();
+    try {
+      for (const key of [oldKey, newKey]) {
+        await gotoSettled(page, '/admin/media');
+        await page.locator('#upload-key').fill(key);
+        await page.locator('#upload-alt').fill(`An e2e photograph of a graduate (${key})`);
+        await page.locator('input[type="file"]').setInputFiles({
+          name: `${key}.png`,
+          mimeType: 'image/png',
+          buffer: UPLOAD_FIXTURE_PNG,
+        });
+        await clickSettled(page, '#upload-submit');
+        await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
+      }
+
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#alumni-name-1')).toHaveValue('Second Graduate');
+      await expect(page.getByLabel('Photo for alumni row 2', { exact: true })).toHaveAttribute('id', 'alumni-asset-1');
+      await saveForm(page, [['#alumni-asset-1', oldKey]], '#alumni-save-1');
+
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/alumni');
+      const card = visitor
+        .locator('.alumni-card')
+        .filter({ has: visitor.getByRole('heading', { name: 'Second Graduate' }) });
+      const src = await card.locator('img').getAttribute('src');
+      expect(src).toMatch(/\/asset\/img\//);
+      const oldUrl = new URL(src!, visitor.url()).toString();
+      expect((await anonymous.request.get(oldUrl)).status()).toBe(200);
+
+      await gotoSettled(page, '/admin/media/people');
+      const box = page.locator('#alumni-replace-photo-1');
+      await expect(box).toBeChecked();
+      await expect(box).toHaveAccessibleName('Also delete their previous photo if you change it (alumni row 2)');
+      await expect(box).toHaveAccessibleDescription(
+        "The previous photo stays in the image list's backups until a takedown purges them.",
+      );
+      await page.locator('#alumni-asset-1').fill(newKey);
+      await clickSettled(page, '#alumni-save-1');
+      await expect(page.locator('.form-success')).toHaveText('Saved. Their previous photo was deleted.');
+      await expect(page.locator('#alumni-asset-1')).toHaveValue(newKey);
+
+      expect((await anonymous.request.get(oldUrl)).status()).toBe(404);
+      await gotoSettled(visitor, '/alumni');
+      await expect(card.locator('img')).toHaveAttribute('alt', `An e2e photograph of a graduate (${newKey})`);
+    } finally {
+      try {
+        await gotoSettled(page, '/admin/media/people');
+        if (
+          (await page.locator('#alumni-name-1').inputValue()) === 'Second Graduate' &&
+          [oldKey, newKey].includes(await page.locator('#alumni-asset-1').inputValue())
+        ) {
+          // The box is ticked, so clearing the field deletes that photo too.
+          await saveForm(page, [['#alumni-asset-1', '']], '#alumni-save-1');
+        }
+        await removeUnusedImage(page, oldKey);
+        await removeUnusedImage(page, newKey);
+      } finally {
+        await anonymous.close();
+        await coach.close();
+      }
+    }
+  });
+
   test('Add image on a missing key uploads under that key and removes the row', async ({ browser }) => {
     const key = 'e2e-picker-missing';
     const slug = 'e2e-picker-missing-page';
