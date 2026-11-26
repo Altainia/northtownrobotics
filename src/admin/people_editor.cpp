@@ -1,11 +1,14 @@
 #include "people_editor.hpp"
 
+#include <Wt/WCheckBox.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +16,8 @@
 #include "admin/admin_shell.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/media_editor.hpp"
+#include "admin/media_worklist.hpp"
 #include "admin/revocation.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
@@ -76,14 +81,16 @@ namespace admin
 			                Wt::WFormWidget* ordinal_control, Wt::WFormWidget* asset_control);
 			void set_staff_published(std::size_t index, std::string identity_name, std::string identity_role,
 			                         bool published);
-			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role);
+			void delete_staff(std::size_t index, std::string identity_name, std::string identity_role,
+			                  Wt::WCheckBox* photo_box);
 
 			void save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
 			                 form_field name_field, Wt::WFormWidget* year_control, Wt::WFormWidget* role_control,
 			                 Wt::WFormWidget* note_control, Wt::WFormWidget* asset_control);
 			void set_alumni_published(std::size_t index, std::string identity_name, int identity_grad_year,
 			                          bool published);
-			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year);
+			void delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
+			                   Wt::WCheckBox* photo_box);
 
 			// The same load-mutate-save-report sequence as
 			// media_editor_screen::apply, with two additions: it reports
@@ -112,6 +119,43 @@ namespace admin
 
 			template<class Mutate, class Confirm>
 			apply_outcome apply(Mutate mutate, Confirm confirm);
+
+			// A person's photo on their row, beside Delete: "Also delete their
+			// photo", ticked, when nothing but this row names it; the "used
+			// elsewhere" sentence when something else does; nothing when the
+			// row has no photo or names an image that is not in the image
+			// list. Decided against m_built_refs, as the screen is built; the
+			// delete handler checks again, fresh. Returns the checkbox, or null
+			// when there is none.
+			Wt::WCheckBox* add_photo_choice(Wt::WContainerWidget* row, const std::string& prefix,
+			                                const std::string& index_text, const std::string& asset_key);
+
+			// What a takedown did with the person's photo, filled inside
+			// apply()'s mutation on the freshly loaded document.
+			struct photo_takedown
+			{
+				// The detached entry's file, deleted after the save.
+				std::optional<std::string> path;
+				std::string                key;
+				// The box was ticked, but the fresh check found another use.
+				bool kept_in_use{false};
+			};
+
+			// Inside a delete's mutation, BEFORE the person is erased from
+			// `document`, whose own row is the one use the check expects: the
+			// re-check against the fresh document and the content as it is
+			// now, and the entry's removal from that same document, so the
+			// person and their photo leave in ONE save. Best-effort the way
+			// remove_unused_image's check is: page sections, robots and
+			// sponsors live in content_db, which no lock here spans.
+			photo_takedown detach_person_photo(media::manifest_document& document, const std::string& key);
+
+			// What both takedowns do once apply() has returned.
+			void finish_takedown(const apply_outcome& outcome, const std::string& name, const photo_takedown& photo);
+
+			// The confirmation a takedown announces, from what it did with the
+			// photo.
+			static std::string takedown_confirmation(const std::string& name, const photo_takedown& photo);
 
 			// Same wording as media_editor_screen::report_needs_hand_repair.
 			// Both screens hit the same underlying failure — the manifest
@@ -145,6 +189,9 @@ namespace admin
 			// One picker for every image-key field here, outside m_host,
 			// which build() clears.
 			ui::modal_dialog* m_picker{nullptr};
+			// Every image reference on the site as this screen was last built,
+			// for add_photo_choice. Never what a delete acts on.
+			std::vector<image_reference> m_built_refs;
 		};
 
 		// A row's identity, captured when a screen is built and checked again
@@ -383,6 +430,10 @@ namespace admin
 			auto* const warning_tail = warning->addNew<Wt::WText>();
 			set_plain_text(warning_tail, " instead.");
 
+			// Once per build, not per row: it reads every page, robot and
+			// sponsor.
+			m_built_refs = collect_image_references(m_ctx.content, m_document);
+
 			build_staff();
 			build_alumni();
 		}
@@ -435,6 +486,11 @@ namespace admin
 				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
 				                        [this](const std::string& message) { announce(message); });
 
+				// Beside Delete, so offered only where Delete is (see below).
+				const bool     may_delete = may_edit_content(m_session);
+				Wt::WCheckBox* photo_box  = may_delete ? add_photo_choice(row, "staff", index_text, person.asset_key)
+				                                       : nullptr;
+
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
@@ -469,7 +525,7 @@ namespace admin
 				// is reversible from this same screen with one more press, and
 				// this site gates the writes that cannot be taken back. See
 				// delete_staff() for the write-time half.
-				if(!may_edit_content(m_session))
+				if(!may_delete)
 				{
 					continue;
 				}
@@ -477,8 +533,8 @@ namespace admin
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("staff-delete-" + index_text);
 				delete_button->setStyleClass("button button-danger");
-				delete_button->clicked().connect([this, index = i, identity_name, identity_role]
-				                                  { delete_staff(index, identity_name, identity_role); });
+				delete_button->clicked().connect([this, index = i, identity_name, identity_role, photo_box]
+				                                  { delete_staff(index, identity_name, identity_role, photo_box); });
 			}
 		}
 
@@ -524,6 +580,10 @@ namespace admin
 				add_choose_image_button(row, *m_picker, m_ctx, asset_field, "Photo for " + row_label,
 				                        [this](const std::string& message) { announce(message); });
 
+				const bool     may_delete = may_edit_content(m_session);
+				Wt::WCheckBox* photo_box  = may_delete ? add_photo_choice(row, "alumni", index_text, person.asset_key)
+				                                       : nullptr;
+
 				auto* const actions = row->addNew<Wt::WContainerWidget>();
 				actions->setStyleClass("admin-actions");
 
@@ -555,7 +615,7 @@ namespace admin
 				// is reversible from this same screen with one more press, and
 				// this site gates the writes that cannot be taken back. See
 				// delete_alumni() for the write-time half.
-				if(!may_edit_content(m_session))
+				if(!may_delete)
 				{
 					continue;
 				}
@@ -563,8 +623,8 @@ namespace admin
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("alumni-delete-" + index_text);
 				delete_button->setStyleClass("button button-danger");
-				delete_button->clicked().connect([this, index = i, identity_name, identity_grad_year]
-				                                  { delete_alumni(index, identity_name, identity_grad_year); });
+				delete_button->clicked().connect([this, index = i, identity_name, identity_grad_year, photo_box]
+				                                  { delete_alumni(index, identity_name, identity_grad_year, photo_box); });
 			}
 		}
 
@@ -650,12 +710,17 @@ namespace admin
 			  });
 		}
 
-		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role)
+		void people_editor_screen::delete_staff(std::size_t index, std::string identity_name, std::string identity_role,
+		                                        Wt::WCheckBox* photo_box)
 		{
+			// Read NOW: apply() rebuilds the screen, which deletes the box.
+			const bool with_photo = photo_box != nullptr && photo_box->isChecked();
+
 			// The actor's ROW, re-read here and nowhere earlier, and this is
 			// the delete on this site that needs it most: apply() rewrites the
-			// manifest without the person and purge_backups() below then
-			// discards the WHOLE backup directory, not the copies naming them.
+			// manifest without the person and purge_backups() (in
+			// finish_takedown) then discards the WHOLE backup directory, not
+			// the copies naming them.
 			// No revision, no soft delete, no undo — and the data is minors'
 			// and staff PII. "removed", not "deleted", because that is the
 			// word every other message on this screen uses.
@@ -674,15 +739,16 @@ namespace admin
 				return;
 			}
 
-			const auto outcome = apply(
-			  [this, index, identity_name, identity_role](media::manifest_document& document) -> bool
+			photo_takedown photo;
+			const auto     outcome = apply(
+			  [this, index, identity_name, identity_role, with_photo, &photo](media::manifest_document& document) -> bool
 			  {
 				  // Unlike media_editor_screen::delete_asset, a missing/mismatched
 				  // row here is NEVER treated as "already done" — an index cannot
 				  // tell an already-deleted row apart from a different row that now
 				  // occupies that position, and returning true for the latter would
-				  // both delete the wrong person AND let purge_backups() run below
-				  // on a save that did not do what it claimed.
+				  // both delete the wrong person AND let finish_takedown's
+				  // purge_backups() run on a save that did not do what it claimed.
 				  switch(staff_identity_check(m_document, document, index, identity_name, identity_role))
 				  {
 				  case identity_check::ambiguous:
@@ -694,21 +760,58 @@ namespace admin
 				  case identity_check::ok:
 					  break;
 				  }
+				  if(with_photo)
+				  {
+					  photo = detach_person_photo(document, document.staff[index].asset_key);
+				  }
 				  document.staff.erase(document.staff.begin() + static_cast<std::ptrdiff_t>(index));
 				  return true;
 			  },
-			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
+			  [&identity_name, &photo] { return takedown_confirmation(identity_name, photo); });
 
+			finish_takedown(outcome, identity_name, photo);
+		}
+
+		void people_editor_screen::finish_takedown(const apply_outcome& outcome, const std::string& name,
+		                                           const photo_takedown& photo)
+		{
 			if(!outcome.saved)
 			{
 				// apply() has already reported why — a broken manifest (via
 				// report_needs_hand_repair) or the identity mismatch reported
-				// by the mutate lambda above. Either way, stop here: purging
-				// now would discard the rollback for a delete that never took,
-				// for someone who is — as far as this click can tell — still
-				// on the site.
+				// by delete_staff's or delete_alumni's mutation. Either way,
+				// stop here: purging now would discard the rollback for a
+				// delete that never took, for someone who is — as far as this
+				// click can tell — still on the site. Nor is the photo's file
+				// touched: its entry was never removed from the file on disk.
 				return;
 			}
+
+			// The photo's file, now that the save that removed its entry
+			// (with the person, in one write) has happened: THE MANIFEST
+			// FIRST, the file second, by remove_unnamed_file's rules. Before
+			// the purge, and whatever the rescan said — the entry is gone from
+			// the file on disk either way, and a file left in img/ is public.
+			std::string file_failure;
+			if(photo.path.has_value())
+			{
+				const auto fate = remove_unnamed_file(m_ctx, m_document, *photo.path, photo.key);
+				if(fate == file_fate::failed)
+				{
+					file_failure = "Removed " + name +
+					               ", but their photo's file could not be deleted. It is listed on the dashboard under "
+					               "image files not in the image list; delete it there to finish the takedown.";
+				}
+				else if(fate == file_fate::shared)
+				{
+					// Another image-list entry names the same file under a
+					// different key: deleting it would break that image.
+					announce("Removed " + name + ". Their photo's file is also another image's file in the image "
+					         "list, so the file was kept; check that image on the dashboard.");
+				}
+			}
+			const auto with_file_failure = [&file_failure](const std::string& sentence)
+			{ return file_failure.empty() ? sentence : file_failure + " " + sentence; };
 
 			if(outcome.rescan_incomplete)
 			{
@@ -730,8 +833,8 @@ namespace admin
 				// backup." from a takedown that genuinely completed, and it
 				// must not still be on screen beside this one's "not complete
 				// yet".
-				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
-				       "is not complete yet — restart the server and check the log.");
+				report(with_file_failure("Removed from the manifest, but the site's copy could not be refreshed, so "
+				                         "the takedown is not complete yet — restart the server and check the log."));
 				return;
 			}
 
@@ -751,9 +854,73 @@ namespace admin
 				// backup" inside apply() above, before this purge ran. report()
 				// clears it, so it does not keep saying that alongside the
 				// summary below now saying the opposite.
-				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
-				       " and the takedown is not complete. Check that directory by hand.");
+				report(with_file_failure("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
+				                         " and the takedown is not complete. Check that directory by hand."));
+				return;
 			}
+			if(!file_failure.empty())
+			{
+				// report() clears the live region's "Removed <name> and
+				// their photo.", which this contradicts.
+				report(file_failure);
+			}
+		}
+
+		people_editor_screen::photo_takedown people_editor_screen::detach_person_photo(media::manifest_document& document,
+		                                                                               const std::string&        key)
+		{
+			photo_takedown photo;
+			photo.key = key;
+			if(key.empty())
+			{
+				return photo;
+			}
+			if(!photo_used_only_by_its_person(collect_image_references(m_ctx.content, document), key))
+			{
+				photo.kept_in_use = true;
+				return photo;
+			}
+			photo.path = detach_asset(document, key);
+			return photo;
+		}
+
+		std::string people_editor_screen::takedown_confirmation(const std::string& name, const photo_takedown& photo)
+		{
+			if(photo.path.has_value())
+			{
+				return "Removed " + name + " and their photo.";
+			}
+			if(photo.kept_in_use)
+			{
+				return "Removed " + name + ". Their photo is now also used elsewhere, so it was kept.";
+			}
+			return "Removed. Their details are gone from the site and from every backup.";
+		}
+
+		Wt::WCheckBox* people_editor_screen::add_photo_choice(Wt::WContainerWidget* row, const std::string& prefix,
+		                                                      const std::string& index_text,
+		                                                      const std::string& asset_key)
+		{
+			// A key naming nothing in the image list has no photo to delete:
+			// it is on the dashboard's Missing list, not this row's business.
+			if(asset_key.empty() ||
+			   std::ranges::none_of(m_document.assets, [&asset_key](const asset_entry& a) { return a.key == asset_key; }))
+			{
+				return nullptr;
+			}
+			if(!photo_used_only_by_its_person(m_built_refs, asset_key))
+			{
+				auto* const kept = add_paragraph(row, "Their photo is also used elsewhere, so it will be kept.");
+				kept->setId(prefix + "-photo-kept-" + index_text);
+				return nullptr;
+			}
+			// Ticked, server-side: a takedown without JavaScript takes the
+			// photo too unless someone unticks it.
+			auto field = add_form_field(row, prefix + "-delete-photo-" + index_text, "Also delete their photo",
+			                            std::make_unique<Wt::WCheckBox>(), false);
+			auto* const box = dynamic_cast<Wt::WCheckBox*>(field.control);
+			box->setChecked(true);
+			return box;
 		}
 
 		void people_editor_screen::save_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
@@ -829,10 +996,14 @@ namespace admin
 			  });
 		}
 
-		void people_editor_screen::delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year)
+		void people_editor_screen::delete_alumni(std::size_t index, std::string identity_name, int identity_grad_year,
+		                                         Wt::WCheckBox* photo_box)
 		{
+			// Read NOW: apply() rebuilds the screen, which deletes the box.
+			const bool with_photo = photo_box != nullptr && photo_box->isChecked();
+
 			// See delete_staff's comment on this same guard — same
-			// purge_backups() below, same absence of any undo.
+			// purge_backups() in finish_takedown, same absence of any undo.
 			if(const auto refusal =
 			     content_delete_refusal(m_users, m_session, m_on_signed_out, "removed");
 			   !refusal.empty())
@@ -847,8 +1018,10 @@ namespace admin
 				return;
 			}
 
-			const auto outcome = apply(
-			  [this, index, identity_name, identity_grad_year](media::manifest_document& document) -> bool
+			photo_takedown photo;
+			const auto     outcome = apply(
+			  [this, index, identity_name, identity_grad_year, with_photo,
+			   &photo](media::manifest_document& document) -> bool
 			  {
 				  // See delete_staff's comment: a mismatch here is refused, never
 				  // treated as an already-completed delete.
@@ -863,32 +1036,17 @@ namespace admin
 				  case identity_check::ok:
 					  break;
 				  }
+				  if(with_photo)
+				  {
+					  photo = detach_person_photo(document, document.alumni[index].asset_key);
+				  }
 				  document.alumni.erase(document.alumni.begin() + static_cast<std::ptrdiff_t>(index));
 				  return true;
 			  },
-			  [] { return std::string{"Removed. Their details are gone from the site and from every backup."}; });
+			  [&identity_name, &photo] { return takedown_confirmation(identity_name, photo); });
 
-			if(!outcome.saved)
-			{
-				// See delete_staff's comment on this same check.
-				return;
-			}
-
-			if(outcome.rescan_incomplete)
-			{
-				// See delete_staff's comment on this same check.
-				report("Removed from the manifest, but the site's copy could not be refreshed, so the takedown "
-				       "is not complete yet — restart the server and check the log.");
-				return;
-			}
-
-			m_manifest.purge_backups();
-			if(!m_manifest.backups_dir_is_empty())
-			{
-				// See delete_staff's comment on this same call.
-				report("Removed, but backups may remain in " + m_manifest.backups_dir().string() +
-				       " and the takedown is not complete. Check that directory by hand.");
-			}
+			// See finish_takedown, shared with delete_staff.
+			finish_takedown(outcome, identity_name, photo);
 		}
 
 		template<class Mutate, class Confirm>

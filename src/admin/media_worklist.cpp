@@ -157,6 +157,11 @@ namespace admin
 		return refs;
 	}
 
+	bool photo_used_only_by_its_person(const std::vector<image_reference>& refs, const std::string& key)
+	{
+		return std::ranges::count_if(refs, [&key](const image_reference& ref) { return ref.key == key; }) == 1;
+	}
+
 	std::vector<missing_image> find_missing_images(const std::vector<image_reference>& refs,
 	                                               const media::manifest_document&     doc)
 	{

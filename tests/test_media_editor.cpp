@@ -1862,3 +1862,35 @@ TEST_CASE("add_gallery_entry refuses a duplicate, a blank album and an unknown k
 	}
 	CHECK(fixture.manifest.load().on_disk_text == before);
 }
+
+TEST_CASE("detach_asset removes the entry and its gallery entries in memory and returns its path",
+          "[media_editor][person_photo]")
+{
+	media::manifest_document doc;
+	asset_entry              photo;
+	photo.key      = "person.photo";
+	photo.path     = "img/person.jpg";
+	photo.alt_text = "A person";
+	doc.assets.push_back(photo);
+	asset_entry other = photo;
+	other.key         = "other.key";
+	other.path        = "img/other.jpg";
+	doc.assets.push_back(other);
+	media_item_entry item;
+	item.asset_key = "person.photo";
+	item.album     = "Album";
+	doc.media_items.push_back(item);
+	item.asset_key = "other.key";
+	doc.media_items.push_back(item);
+
+	const auto path = admin::detach_asset(doc, "person.photo");
+	REQUIRE(path.has_value());
+	CHECK(*path == "img/person.jpg");
+	REQUIRE(doc.assets.size() == 1);
+	CHECK(doc.assets[0].key == "other.key");
+	REQUIRE(doc.media_items.size() == 1);
+	CHECK(doc.media_items[0].asset_key == "other.key");
+
+	CHECK_FALSE(admin::detach_asset(doc, "person.photo").has_value());
+	CHECK(doc.assets.size() == 1);
+}

@@ -2749,7 +2749,7 @@ test.describe('the editing cycle', () => {
     await coach.close();
   });
 
-  test('deleting a staff member through /admin/media/people removes them from the public site without a restart', async ({
+  test('deleting a staff member through /admin/media/people removes them and their photo from the public site without a restart', async ({
     browser,
   }) => {
     // Fixture Mentor, not Fixture Coach: routes.spec.ts asserts Fixture
@@ -2760,28 +2760,76 @@ test.describe('the editing cycle', () => {
     // scheduling luck. Fixture Mentor is the same shape of fixture and
     // nothing else in the suite names it, so the takedown is real without
     // being destructive to a different spec file.
+    //
+    // The mentor is given a photo of their own first (uploaded here, so
+    // nothing else names it), and the takedown takes it with them: "Also
+    // delete their photo" is ticked by default, and once they are gone the
+    // photo's public address answers 404. The finally removes the image if
+    // the takedown never got as far as deleting it.
+    const key = 'e2e-takedown-photo';
+    const alt = 'An e2e photograph of a mentor who asked to be removed';
     const anonymous = await browser.newContext();
-    const visitor = await anonymous.newPage();
-    await gotoSettled(visitor, '/frc');
-    await expect(visitor.getByRole('heading', { name: 'Fixture Mentor' })).toBeVisible();
-
     const { context: coach, page } = await coachBrowser(browser);
-    await gotoSettled(page, '/admin/media/people');
-    // Index 1: global-setup.ts writes staff as [Fixture Coach, Fixture
-    // Mentor] in that order, manifest_document.cpp parses the JSON array in
-    // file order, and nothing before this test adds or removes a staff row.
-    await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
-    await clickSettled(page, '#staff-delete-1');
-    await expect(page.locator('.form-success')).toContainText('Removed');
+    try {
+      const visitor = await anonymous.newPage();
+      await gotoSettled(visitor, '/frc');
+      await expect(visitor.getByRole('heading', { name: 'Fixture Mentor' })).toBeVisible();
 
-    // No restart: the same running server, re-reading the manifest it
-    // already reloaded as part of this save. media::scan's survives-a-
-    // restart half is covered at the unit level instead — see the plan.
-    await gotoSettled(visitor, '/frc');
-    await expect(visitor.getByRole('heading', { name: 'Fixture Mentor' })).toHaveCount(0);
+      await gotoSettled(page, '/admin/media');
+      await page.locator('#upload-key').fill(key);
+      await page.locator('#upload-alt').fill(alt);
+      await page.locator('input[type="file"]').setInputFiles({
+        name: 'mentor.png',
+        mimeType: 'image/png',
+        buffer: UPLOAD_FIXTURE_PNG,
+      });
+      await clickSettled(page, '#upload-submit');
+      await expect(page.locator(`#asset-save-${key}`)).toBeVisible({ timeout: 20_000 });
 
-    await anonymous.close();
-    await coach.close();
+      await gotoSettled(page, '/admin/media/people');
+      // Index 1: global-setup.ts writes staff as [Fixture Coach, Fixture
+      // Mentor, ...] in that order, manifest_document.cpp parses the JSON
+      // array in file order, and nothing before this test adds or removes a
+      // staff row.
+      await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
+      await saveForm(page, [['#staff-asset-1', key]], '#staff-save-1');
+
+      await gotoSettled(visitor, '/frc');
+      const card = visitor.locator('.staff-card').filter({ has: visitor.getByRole('heading', { name: 'Fixture Mentor' }) });
+      const src = await card.locator('img').getAttribute('src');
+      expect(src).toMatch(/\/asset\/img\//);
+      const photoUrl = new URL(src!, visitor.url()).toString();
+      expect((await anonymous.request.get(photoUrl)).status()).toBe(200);
+
+      await gotoSettled(page, '/admin/media/people');
+      await expect(page.locator('#staff-name-1')).toHaveValue('Fixture Mentor');
+      await expect(page.getByLabel('Also delete their photo').and(page.locator('#staff-delete-photo-1'))).toBeChecked();
+      await clickSettled(page, '#staff-delete-1');
+      await expect(page.locator('.form-success')).toHaveText('Removed Fixture Mentor and their photo.');
+
+      // No restart: the same running server, re-reading the manifest it
+      // already reloaded as part of this save. media::scan's survives-a-
+      // restart half is covered at the unit level instead — see the plan.
+      await gotoSettled(visitor, '/frc');
+      await expect(visitor.getByRole('heading', { name: 'Fixture Mentor' })).toHaveCount(0);
+      expect((await anonymous.request.get(photoUrl)).status()).toBe(404);
+    } finally {
+      try {
+        // A failure before the takedown leaves the mentor holding the photo,
+        // which keeps it off the Unused list: clear it first.
+        await gotoSettled(page, '/admin/media/people');
+        if (
+          (await page.locator('#staff-name-1').inputValue()) === 'Fixture Mentor' &&
+          (await page.locator('#staff-asset-1').inputValue()) === key
+        ) {
+          await saveForm(page, [['#staff-asset-1', '']], '#staff-save-1');
+        }
+        await removeUnusedImage(page, key);
+      } finally {
+        await anonymous.close();
+        await coach.close();
+      }
+    }
   });
 
   // Renamed from "...and the media screen explains why upload does not": the

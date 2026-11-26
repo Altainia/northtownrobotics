@@ -74,14 +74,6 @@ namespace admin
 		  "Saved, but the site's own copy could not be refreshed, so it may not appear there until the server "
 		  "is restarted.";
 
-		enum class file_fate
-		{
-			none,    // the entry was already gone, so no file was known
-			deleted, // removed, or already absent
-			shared,  // kept: another remaining entry names it
-			failed,  // the entry is gone and the file is still there
-		};
-
 		struct asset_deletion
 		{
 			// Empty on success. Set alongside `saved` when the manifest write
@@ -91,43 +83,6 @@ namespace admin
 			int         gallery_entries{0};
 			file_fate   file{file_fate::none};
 		};
-
-		// The file `relative_path` named, deleted now that `doc` (as just
-		// saved) no longer needs it — unless an entry other than `except_key`
-		// still names it (media::path_named_by_other_entry, canonically), in
-		// which case it is kept. Called only AFTER the manifest write, so a
-		// failure leaves a file nothing names, never an entry naming nothing.
-		//
-		// An unfinished upload interrupted after step 3 also has its
-		// published copy in img/, which is served. It belonged to that entry
-		// alone (a re-upload's previous image, or the upload's own copy), so
-		// it goes too — unless, again, another entry names it.
-		file_fate remove_unnamed_file(const render_context&           ctx,
-		                              const media::manifest_document& doc,
-		                              const std::string&              relative_path,
-		                              const std::string&              except_key)
-		{
-			if(media::path_named_by_other_entry(doc, ctx.media_dir, relative_path, except_key))
-			{
-				return file_fate::shared;
-			}
-
-			const auto      file = media::store_file(ctx.media_dir, relative_path);
-			std::error_code ec;
-			if(file.has_value())
-			{
-				std::filesystem::remove(*file, ec);
-			}
-			if(file.has_value() && !ec && media::is_pending_path(relative_path))
-			{
-				const auto published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
-				if(!media::path_named_by_other_entry(doc, ctx.media_dir, published_relative, except_key))
-				{
-					std::filesystem::remove(ctx.media_dir / published_relative, ec);
-				}
-			}
-			return !file.has_value() || ec ? file_fate::failed : file_fate::deleted;
-		}
 
 		// delete_asset_and_file, with what the screen's confirmation needs to
 		// say. Counted against the FRESHLY reloaded document rather than
@@ -144,25 +99,13 @@ namespace admin
 				return outcome;
 			}
 
-			auto&      assets = loaded.document.assets;
-			const auto entry  = std::ranges::find_if(assets, [&key](const asset_entry& a) { return a.key == key; });
-			std::optional<std::string> named_path;
-			if(entry != assets.end())
-			{
-				named_path = entry->path;
-			}
-			std::erase_if(assets, [&key](const asset_entry& a) { return a.key == key; });
-
-			// A media item pointing at a deleted asset is the one shape
-			// validate_manifest accepts and media_db::load_album then renders
-			// as a gap — so the item goes with the asset, not left dangling.
-			auto& items             = loaded.document.media_items;
-			outcome.gallery_entries = static_cast<int>(
-			  std::ranges::count_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; }));
-			std::erase_if(items, [&key](const media_item_entry& item) { return item.asset_key == key; });
+			// Counted before detach_asset removes them, for the confirmation.
+			outcome.gallery_entries = static_cast<int>(std::ranges::count_if(
+			  loaded.document.media_items, [&key](const media_item_entry& item) { return item.asset_key == key; }));
+			const auto named_path = detach_asset(loaded.document, key);
 
 			// A delete is idempotent even if the asset was already gone by the
-			// time this reload ran: the erase above is a no-op, and the save
+			// time this reload ran: detach_asset above is a no-op, and the save
 			// still runs so the confirmation reports what is really on disk.
 			const auto result = ctx.manifest.save(loaded.document, loaded.on_disk_text);
 			if(!result.ok)
@@ -1121,6 +1064,51 @@ namespace admin
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key)
 	{
 		return delete_asset_entry(ctx, key).error;
+	}
+
+	std::optional<std::string> detach_asset(media::manifest_document& doc, const std::string& key)
+	{
+		auto&                      assets = doc.assets;
+		const auto                 entry  = std::ranges::find_if(assets, [&key](const asset_entry& a) { return a.key == key; });
+		std::optional<std::string> named_path;
+		if(entry != assets.end())
+		{
+			named_path = entry->path;
+		}
+		std::erase_if(assets, [&key](const asset_entry& a) { return a.key == key; });
+
+		// A media item pointing at a deleted asset is the one shape
+		// validate_manifest accepts and media_db::load_album then renders as
+		// a gap — so the item goes with the asset, not left dangling.
+		std::erase_if(doc.media_items, [&key](const media_item_entry& item) { return item.asset_key == key; });
+		return named_path;
+	}
+
+	file_fate remove_unnamed_file(const render_context&           ctx,
+	                              const media::manifest_document& doc,
+	                              const std::string&              relative_path,
+	                              const std::string&              except_key)
+	{
+		if(media::path_named_by_other_entry(doc, ctx.media_dir, relative_path, except_key))
+		{
+			return file_fate::shared;
+		}
+
+		const auto      file = media::store_file(ctx.media_dir, relative_path);
+		std::error_code ec;
+		if(file.has_value())
+		{
+			std::filesystem::remove(*file, ec);
+		}
+		if(file.has_value() && !ec && media::is_pending_path(relative_path))
+		{
+			const auto published_relative = "img/" + relative_path.substr(media::pending_dirname.size() + 1);
+			if(!media::path_named_by_other_entry(doc, ctx.media_dir, published_relative, except_key))
+			{
+				std::filesystem::remove(ctx.media_dir / published_relative, ec);
+			}
+		}
+		return !file.has_value() || ec ? file_fate::failed : file_fate::deleted;
 	}
 	namespace
 	{

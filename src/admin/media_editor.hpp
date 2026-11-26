@@ -4,9 +4,11 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "media/manifest_document.hpp"
 #include "media/media_db.hpp"
 #include "widgets/render_context.hpp"
 
@@ -76,6 +78,42 @@ namespace admin
 	// rather than an entry naming nothing, which fails validation and disables
 	// every takedown. A file that another remaining entry still names is kept.
 	std::string delete_asset_and_file(const render_context& ctx, const std::string& key);
+
+	// The two halves of delete_asset_and_file, for a caller whose manifest
+	// save carries more than the image's removal — the people screen's
+	// takedown removes a person and their photo's entry in ONE save, so the
+	// photo never outlives the person between two writes.
+	//
+	// detach_asset removes the asset `key`, and every gallery entry naming
+	// it, from `doc` in memory (nothing is written). It returns the path the
+	// removed entry named ("img/<...>" or "pending/<...>"), or nullopt when
+	// `key` is not in the image list.
+	std::optional<std::string> detach_asset(media::manifest_document& doc, const std::string& key);
+
+	// What became of the file a detached entry named.
+	enum class file_fate
+	{
+		none,    // the entry was already gone, so no file was known
+		deleted, // removed, or already absent
+		shared,  // kept: another remaining entry names it
+		failed,  // the entry is gone and the file is still there
+	};
+
+	// The file `relative_path` named, deleted now that `doc` (as just
+	// saved) no longer needs it — unless an entry other than `except_key`
+	// still names it (media::path_named_by_other_entry, canonically), in
+	// which case it is kept. Call it only AFTER the manifest write that
+	// detached the entry, so a failure leaves a file nothing names (which the
+	// dashboard lists), never an entry naming nothing.
+	//
+	// An unfinished upload interrupted after step 3 also has its published
+	// copy in img/, which is served. It belonged to that entry alone (a
+	// re-upload's previous image, or the upload's own copy), so it goes too
+	// — unless, again, another entry names it.
+	file_fate remove_unnamed_file(const render_context&           ctx,
+	                              const media::manifest_document& doc,
+	                              const std::string&              relative_path,
+	                              const std::string&              except_key);
 
 	// ── The dashboard's review actions (admin/media_review.hpp) ────────────
 	//

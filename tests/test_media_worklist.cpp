@@ -820,3 +820,32 @@ TEST_CASE("a re-point that throws says what was and was not changed", "[worklist
 		CHECK(outcome.error.find("Nothing was changed") != std::string::npos);
 	}
 }
+
+TEST_CASE("a person's photo is used only by them when exactly one reference names it", "[worklist][person_photo]")
+{
+	const auto ref = [](admin::reference_kind kind, const std::string& key, const std::string& label)
+	{ return admin::image_reference{.kind = kind, .key = key, .label = label, .view_path = "/", .owner_id = 0}; };
+
+	const auto coach = ref(admin::reference_kind::staff_photo, "person.photo", "Staff photo");
+
+	SECTION("one reference, the person's own row")
+	{
+		CHECK(admin::photo_used_only_by_its_person({coach}, "person.photo"));
+	}
+	SECTION("two person rows naming it")
+	{
+		CHECK_FALSE(admin::photo_used_only_by_its_person(
+		  {coach, ref(admin::reference_kind::alumni, "person.photo", "Alumni photo")}, "person.photo"));
+	}
+	SECTION("a person and a robot")
+	{
+		CHECK_FALSE(admin::photo_used_only_by_its_person(
+		  {coach, ref(admin::reference_kind::robot, "person.photo", "Robot: Tim (2025)")}, "person.photo"));
+	}
+	SECTION("nothing names it")
+	{
+		CHECK_FALSE(admin::photo_used_only_by_its_person({}, "person.photo"));
+		CHECK_FALSE(admin::photo_used_only_by_its_person(
+		  {ref(admin::reference_kind::robot, "other.key", "Robot: Tim (2025)")}, "person.photo"));
+	}
+}

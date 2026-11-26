@@ -1,14 +1,18 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
+#include <Wt/WCheckBox.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <unistd.h>
 
 #include "admin/people_editor.hpp"
 #include "admin_test_fixture.hpp"
+#include "admin/media_worklist.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
 // decoration. The staff and alumni takedown re-reads the actor's row immediately
@@ -1102,4 +1106,331 @@ TEST_CASE("an account removed between the render and the press is signed out of 
 	CHECK(fixture.manifest.load().document.staff.size() == 1);
 	CHECK(fixture.signed_out);
 	CHECK_FALSE(fixture.session.logged_in);
+}
+
+// ── Removing a person can remove their photo (sub-project 12, task 2) ──────
+
+namespace
+{
+	// A coach and an alumnus, each with a photo nothing else uses, and the
+	// photo files on disk.
+	media::manifest_document with_photos(editor_fixture& fixture)
+	{
+		auto document = with_one_of_each();
+		document.staff[0].asset_key  = "coach.photo";
+		document.alumni[0].asset_key = "grad.photo";
+
+		fixture.write_media_file("img/coach.jpg");
+		fixture.write_media_file("img/grad.jpg");
+		asset_entry coach_photo;
+		coach_photo.key      = "coach.photo";
+		coach_photo.path     = "img/coach.jpg";
+		coach_photo.alt_text = "The head coach";
+		document.assets.push_back(coach_photo);
+		asset_entry grad_photo;
+		grad_photo.key      = "grad.photo";
+		grad_photo.path     = "img/grad.jpg";
+		grad_photo.alt_text = "A graduate";
+		document.assets.push_back(grad_photo);
+		return document;
+	}
+
+	bool has_asset(const media::manifest_document& document, const std::string& key)
+	{
+		return std::ranges::any_of(document.assets, [&key](const asset_entry& a) { return a.key == key; });
+	}
+
+	// Every byte of every file under backups/, so a test can say none of them
+	// still holds a name or a key.
+	std::string all_backup_text(const std::filesystem::path& directory)
+	{
+		std::string all;
+		if(!std::filesystem::exists(directory))
+		{
+			return all;
+		}
+		for(const auto& entry: std::filesystem::recursive_directory_iterator{directory})
+		{
+			if(entry.is_regular_file())
+			{
+				std::ifstream in{entry.path(), std::ios::binary};
+				all.append(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
+			}
+		}
+		return all;
+	}
+
+	struct photo_row
+	{
+		std::string prefix;   // "staff" or "alumni"
+		std::string name;     // the person's name
+		std::string key;      // their photo's key
+		std::string filename; // under img/
+	};
+
+	const photo_row staff_row{"staff", "A Coach", "coach.photo", "coach.jpg"};
+	const photo_row alumni_row{"alumni", "A Graduate", "grad.photo", "grad.jpg"};
+
+	bool person_listed(const media::manifest_document& document, const photo_row& row)
+	{
+		if(row.prefix == "staff")
+		{
+			return std::ranges::any_of(document.staff, [&row](const staff_entry& p) { return p.name == row.name; });
+		}
+		return std::ranges::any_of(document.alumni, [&row](const alumni_entry& p) { return p.name == row.name; });
+	}
+} // namespace
+
+TEST_CASE("a row whose photo nothing else uses shows Also delete their photo, ticked", "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-offer"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		INFO(row.prefix);
+		auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+		REQUIRE(box != nullptr);
+		CHECK(box->isChecked());
+		CHECK(find_by_id<Wt::WWidget>(*widget, row.prefix + "-photo-kept-0") == nullptr);
+	}
+	CHECK(html.find("Also delete their photo") != std::string::npos);
+	CHECK(html.find("Their photo is also used elsewhere") == std::string::npos);
+}
+
+TEST_CASE("a shared photo shows the used elsewhere sentence and no checkbox", "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-shared"};
+	fixture.sign_in_as(auth::role::admin);
+	auto document = with_photos(fixture);
+	// The coach's photo is also a robot's hero; the graduate's is also a
+	// second person row's photo (Review Focus 1: two person rows).
+	alumni_entry second;
+	second.name      = "Another Graduate";
+	second.grad_year = 2021;
+	second.asset_key = "grad.photo";
+	document.alumni.push_back(second);
+	REQUIRE(fixture.seed_manifest(document).ok);
+	robot_entry robot;
+	robot.year           = 2025;
+	robot.name           = "Tim";
+	robot.slug           = "tim";
+	robot.hero_asset_key = "coach.photo";
+	fixture.content.add_robot(robot);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		INFO(row.prefix);
+		CHECK(find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0") == nullptr);
+		CHECK(text_of(*widget, row.prefix + "-photo-kept-0") ==
+		      "Their photo is also used elsewhere, so it will be kept.");
+	}
+	CHECK(text_of(*widget, "alumni-photo-kept-1") == "Their photo is also used elsewhere, so it will be kept.");
+
+	// Removing one of the two graduates keeps the photo they share.
+	click(*widget, "alumni-delete-0");
+	const auto reloaded = fixture.manifest.load().document;
+	CHECK_FALSE(person_listed(reloaded, alumni_row));
+	CHECK(has_asset(reloaded, "grad.photo"));
+	CHECK(std::filesystem::exists(fixture.media_root / "img" / "grad.jpg"));
+}
+
+TEST_CASE("a row with no photo shows nothing extra", "[people_editor][person_photo]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+
+	editor_fixture fixture{"people-photo-none"};
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(with_one_of_each()).ok);
+
+	auto ctx    = fixture.context();
+	auto widget = admin::make_people_editor(ctx);
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+
+	for(const std::string prefix: {"staff", "alumni"})
+	{
+		CHECK(find_by_id<Wt::WWidget>(*widget, prefix + "-delete-photo-0") == nullptr);
+		CHECK(find_by_id<Wt::WWidget>(*widget, prefix + "-photo-kept-0") == nullptr);
+	}
+	CHECK(html.find("Also delete their photo") == std::string::npos);
+	CHECK(html.find("used elsewhere") == std::string::npos);
+}
+
+TEST_CASE("Delete with the box ticked removes the person and their photo in one save, then the file, then the backups",
+          "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-takedown"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+			// A second save, so a backup names the person and the photo key.
+			auto again               = with_photos(fixture);
+			again.alumni[0].note     = "A different note";
+			REQUIRE(fixture.seed_manifest(again).ok);
+			REQUIRE(all_backup_text(fixture.manifest.backups_dir()).find(row.key) != std::string::npos);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK_FALSE(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			const auto backups = all_backup_text(fixture.manifest.backups_dir());
+			CHECK(backups.find(row.name) == std::string::npos);
+			CHECK(backups.find(row.key) == std::string::npos);
+			// The other person's photo is untouched.
+			const auto& other = row.prefix == "staff" ? alumni_row : staff_row;
+			CHECK(has_asset(reloaded, other.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / other.filename));
+
+			CHECK(text_of(*widget, "people-editor-summary").empty());
+			CHECK(text_of(*widget, "people-editor-live") == "Removed " + row.name + " and their photo.");
+		}
+	}
+}
+
+TEST_CASE("Delete with the box unticked keeps the photo, now unused", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-untick"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			REQUIRE(box != nullptr);
+			box->setChecked(false);
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			const auto unused =
+			  admin::find_unused_images(admin::collect_image_references(fixture.content, reloaded), reloaded);
+			CHECK(std::ranges::any_of(unused, [&row](const asset_entry& a) { return a.key == row.key; }));
+			CHECK(text_of(*widget, "people-editor-live") ==
+			      "Removed. Their details are gone from the site and from every backup.");
+		}
+	}
+}
+
+TEST_CASE("a use that appears after the screen was built keeps the photo", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-late-use"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+			auto* const box = find_by_id<Wt::WCheckBox>(*widget, row.prefix + "-delete-photo-0");
+			REQUIRE(box != nullptr);
+			REQUIRE(box->isChecked());
+
+			// Another tab sets a robot's hero to the photo after this screen
+			// offered to delete it.
+			robot_entry robot;
+			robot.year           = 2025;
+			robot.name           = "Tim";
+			robot.slug           = "tim";
+			robot.hero_asset_key = row.key;
+			fixture.content.add_robot(robot);
+
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
+			CHECK(text_of(*widget, "people-editor-live") ==
+			      "Removed " + row.name + ". Their photo is now also used elsewhere, so it was kept.");
+		}
+	}
+}
+
+TEST_CASE("a failed photo file delete reports the incomplete takedown", "[people_editor][person_photo]")
+{
+	for(const auto& row: {staff_row, alumni_row})
+	{
+		DYNAMIC_SECTION(row.prefix)
+		{
+			Wt::Test::WTestEnvironment environment;
+			Wt::WApplication           app{environment};
+
+			editor_fixture fixture{"people-photo-file-fails"};
+			fixture.sign_in_as(auth::role::admin);
+			REQUIRE(fixture.seed_manifest(with_photos(fixture)).ok);
+
+			auto ctx    = fixture.context();
+			auto widget = admin::make_people_editor(ctx);
+			REQUIRE(widget != nullptr);
+
+			// img/ read-only: the file can be read and stat'ed (so the save
+			// validates) but not unlinked.
+			const auto img = fixture.media_root / "img";
+			std::filesystem::permissions(img,
+			                             std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+			                             std::filesystem::perm_options::replace);
+			permission_restorer restore{img};
+
+			click(*widget, row.prefix + "-delete-0");
+
+			const auto reloaded = fixture.manifest.load().document;
+			CHECK_FALSE(person_listed(reloaded, row));
+			CHECK_FALSE(has_asset(reloaded, row.key));
+			CHECK(std::filesystem::exists(img / row.filename));
+			// The backups are purged all the same: they hold the person.
+			CHECK(count_files(fixture.manifest.backups_dir()) == 0);
+			CHECK(text_of(*widget, "people-editor-summary") ==
+			      "Removed " + row.name +
+			        ", but their photo's file could not be deleted. It is listed on the dashboard under image files "
+			        "not in the image list; delete it there to finish the takedown.");
+			CHECK(text_of(*widget, "people-editor-live").empty());
+		}
+	}
 }

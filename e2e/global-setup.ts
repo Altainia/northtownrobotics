@@ -54,6 +54,12 @@ export const UNLISTED_NOT_IMAGE = 'img/.DS_Store';
 export const STAFF_WITH_PHOTO = 'Fixture Assistant';
 export const STAFF_PHOTO_KEY = 'fixture.staff-photo';
 
+// An UNPUBLISHED alumnus whose photo is the gallery's image, which a page
+// section or robot already shows too, so /admin/media/people always has a row
+// whose photo is "also used elsewhere" (a11y-states.spec.ts). Unpublished, so
+// no public page changes; nothing ever deletes or edits it.
+export const ALUMNUS_WITH_SHARED_PHOTO = 'Shared Photo Graduate';
+
 // Build a fixture media store from the asset keys the content fixtures
 // reference, so the suite runs on a machine that has never provisioned the
 // real media directory. Every key resolves, which is what lets the
@@ -152,6 +158,16 @@ export default function globalSetup() {
 
   // A gallery album, so figure/figcaption is scanned too.
   const galleryKey = assets.length > 0 ? assets[0].key : '';
+  if (galleryKey) {
+    alumni.push({
+      name: ALUMNUS_WITH_SHARED_PHOTO,
+      grad_year: 2017,
+      team_role: 'Scout',
+      note: '',
+      asset_key: galleryKey,
+      published: false,
+    });
+  }
   const mediaItems = galleryKey
     ? [
         { album: '2025', asset_key: galleryKey, caption: 'A fixture photograph', year: 2025, ordinal: 1 },

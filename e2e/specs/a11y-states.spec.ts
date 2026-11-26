@@ -11,7 +11,7 @@ import {
 } from '../playwright.config';
 import { expectScheme, scanPage } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
-import { STAFF_WITH_PHOTO } from '../global-setup';
+import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
@@ -174,22 +174,29 @@ async function openUnlistedReview(page: Page, file: string) {
 
 const REVIEW_DIALOG = 'dialog#review-dialog[open][aria-labelledby="review-dialog-title"]';
 
-// The image picker (admin/image_picker.cpp), opened from the first robot's
+// The image picker (admin/image_picker.cpp), opened from a seeded robot's
 // hero-image field. Nothing here is ever saved: choosing only fills the
 // field, and none of these states presses the editor's Save.
+//
+// The LAST robot on /admin/robots, never the first: the list is newest year
+// first, and admin.spec.ts creates a robot (this year's, so listed first) and
+// deletes it again while these states run. Opening the first link raced that
+// delete: the editor vanished before its Choose image button could be pressed,
+// and the failure's worker restart re-provisioned e2e/.media under every other
+// media test in flight.
 async function openRobotPicker(page: Page) {
   await gotoSettled(page, '/admin/robots');
-  const href = await page.locator('main a[href*="/admin/robots/"]').first().getAttribute('href');
+  const href = await page.locator('main a[href*="/admin/robots/"]').last().getAttribute('href');
   expect(href, 'no robot editor link on /admin/robots').toBeTruthy();
   await gotoSettled(page, new URL(href!, page.url()).pathname);
   await clickSettled(page, '#robot-hero-asset-key-choose');
   await expect(page.locator('dialog#picker-dialog[open]')).toBeVisible();
 }
 
-// The first robot's editor, without opening the picker.
+// A seeded robot's editor, without opening the picker; last, for openRobotPicker's reason.
 async function openRobotEditor(page: Page) {
   await gotoSettled(page, '/admin/robots');
-  const href = await page.locator('main a[href*="/admin/robots/"]').first().getAttribute('href');
+  const href = await page.locator('main a[href*="/admin/robots/"]').last().getAttribute('href');
   expect(href, 'no robot editor link on /admin/robots').toBeTruthy();
   await gotoSettled(page, new URL(href!, page.url()).pathname);
 }
@@ -1054,6 +1061,40 @@ const states: PageState[] = [
       await page.keyboard.press('Shift');
     },
     present: ['.staff-email:focus-visible .icon-tooltip'],
+  },
+  {
+    // A person row whose photo nothing else uses: "Also delete their photo",
+    // ticked, beside Delete (people_editor.cpp's add_photo_choice). Rendered
+    // only on a row with a listed photo, so a route sweep of
+    // /admin/media/people with no such row never had it. global-setup.ts's
+    // Fixture Assistant has one for the whole run; nothing is written.
+    name: 'person row with Also delete their photo',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      const row = page.locator('.people-row').filter({ has: page.locator(`input[value="${STAFF_WITH_PHOTO}"]`) });
+      const box = row.getByLabel('Also delete their photo', { exact: true });
+      await expect(box).toBeChecked();
+    },
+    present: ['input[type="checkbox"][id^="staff-delete-photo-"]', 'label[for^="staff-delete-photo-"]'],
+  },
+  {
+    // A person row whose photo something else also shows: the sentence in
+    // place of the checkbox. global-setup.ts's unpublished Shared Photo
+    // Graduate names the gallery's image; nothing is written.
+    name: 'person row with the used elsewhere sentence',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/media/people');
+      const row = page
+        .locator('.people-row')
+        .filter({ has: page.locator(`input[value="${ALUMNUS_WITH_SHARED_PHOTO}"]`) });
+      await expect(row.locator('[id^="alumni-photo-kept-"]')).toHaveText(
+        'Their photo is also used elsewhere, so it will be kept.',
+      );
+      await expect(row.locator('[id^="alumni-delete-photo-"]')).toHaveCount(0);
+    },
+    present: ['[id^="alumni-photo-kept-"]'],
   },
   {
     // A coach's photo on their staff card (staff_section.cpp), before the
