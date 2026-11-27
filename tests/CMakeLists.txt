@@ -542,6 +542,14 @@ target_include_directories(test_form_field PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_form_field PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_form_field)
 
+# test_status_region — report()/announce() clear each other, and a repeated
+# announcement is still a DOM change. Header-only over form_field.cpp.
+add_executable(test_status_region test_status_region.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+target_include_directories(test_status_region PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_status_region PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_status_region)
+
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
