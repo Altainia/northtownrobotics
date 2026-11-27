@@ -242,10 +242,10 @@ test.describe('member accounts', () => {
   });
 
   // My account (layout overhaul spec §5): one h1, a header card, three cards,
-  // and "Manage accounts" rather than the list itself, which is
-  // /admin/accounts now. The heading and the main nav's item follow the
+  // and "Site admin" (which reaches /admin/accounts) rather than the list
+  // itself. The heading and the main nav's item follow the
   // sign-in without a reload.
-  test('signing in shows My account, with Manage accounts for an admin and no account list', async ({ page }) => {
+  test('signing in shows My account, with Site admin for an admin and no account list', async ({ page }) => {
     await gotoSettled(page, '/members');
     const mainNav = page.getByRole('navigation', { name: 'Main' });
     // Signed out: the page's own title and label, as today.
@@ -273,7 +273,10 @@ test.describe('member accounts', () => {
       new RegExp(`^${adminCredentials.username.replace(/[.]/g, '\\.')} · Admin · password set · `),
     );
     await expect(header.getByRole('button', { name: 'Sign out' })).toBeVisible();
-    await expect(header.getByRole('link', { name: 'Manage accounts' })).toHaveAttribute('href', /\/admin\/accounts$/);
+    // An administer_site holder gets Site admin, which reaches Accounts too,
+    // and not a second link beside it.
+    await expect(header.getByRole('link', { name: 'Site admin' })).toHaveAttribute('href', /\/admin$/);
+    await expect(header.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
 
     await expect(page.locator('.account-card')).toHaveCount(3);
     await expect(page.locator('.account-card h2')).toHaveText(['Signing in', 'Dates and times', 'Task board notifications']);
@@ -346,11 +349,11 @@ test.describe('member accounts', () => {
     // CI: test accounts are not real people. So it gets scanned for real.
     await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions');
 
-    // The accounts table is /admin/accounts, reached from My account; it is
+    // The admin is reached from My account; the accounts table under it is
     // scanned, with and without a claim link and its QR, in accounts.spec.ts.
-    await clickSettled(page, page.getByRole('link', { name: 'Manage accounts' }));
-    await expect(page).toHaveURL(/\/admin\/accounts$/);
-    await expect(page.locator('table.accounts-table')).toBeVisible();
+    await clickSettled(page, page.getByRole('link', { name: 'Site admin' }));
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.locator('nav[aria-label="Admin sections"]')).toBeVisible();
   });
 
   test('the session survives a reload and ends at sign-out', async ({ page }) => {
@@ -450,7 +453,7 @@ test.describe('member accounts', () => {
       ],
       '.button-primary',
     );
-    await expect(page.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Site admin' })).toBeVisible();
     const studentClaim = await createAccount(
       page,
       memberStudentCredentials.username,
@@ -510,6 +513,7 @@ test.describe('member accounts', () => {
 
     // No Manage accounts, and the screen it would open is the site's 404.
     await expect(page.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Site admin' })).toHaveCount(0);
     await gotoSettled(page, '/admin/accounts');
     await expect(page).toHaveTitle('Page not found | Northtown Robotics');
     await expect(page.locator('table.accounts-table')).toHaveCount(0);

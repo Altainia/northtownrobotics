@@ -83,7 +83,9 @@ button in the row.
    - The page's heading reads "My account" while signed in (instead of the CMS page title; signed
      out it is the CMS title as today), so there is one `h1`. A header card under it: initials,
      the name as its heading, "username · Role · password set|not set · email or no email",
-     Sign out; for anyone holding `manage_users`, a "Manage accounts" link.
+     Sign out; for anyone holding `administer_site`, a "Site admin" link to `/admin` (whose
+     Accounts tab reaches the list); for a `manage_users` holder without `administer_site`, a
+     "Manage accounts" link to `/admin/accounts` instead.
    - Cards: "Signing in" (whether a password is set, and the existing email address controls —
      add, verify, change, remove — as they work today; no new change-password feature: passwords
      are still set through claim and reset links, your call), "Dates and times", "Task board

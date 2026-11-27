@@ -646,8 +646,17 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	actions->setStyleClass("account-actions");
 
 	// m_session.capabilities, live: signing in rebuilds in place without
-	// reconstructing this widget. A capability check, never a role one.
-	if(auth::can(m_session.capabilities, auth::capability::manage_users))
+	// reconstructing this widget. Capability checks, never role ones.
+	// administer_site gets the admin itself, whose Accounts tab reaches the
+	// list too; Manage accounts is for a manage_users holder who cannot
+	// open the admin, so nobody gets two links to one place.
+	if(auth::can(m_session.capabilities, auth::capability::administer_site))
+	{
+		auto* const site =
+		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::admin_path}), "Site admin");
+		site->setStyleClass("button button-secondary account-site-admin");
+	}
+	else if(auth::can(m_session.capabilities, auth::capability::manage_users))
 	{
 		auto* const manage =
 		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::accounts_path}), "Manage accounts");

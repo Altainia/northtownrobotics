@@ -660,7 +660,7 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 	CHECK(find_by_style_class(widget.get(), "remove-credential") == nullptr);
 }
 
-TEST_CASE("only a session holding manage_users gets Manage accounts, and nobody gets the list")
+TEST_CASE("an administer_site holder gets Site admin and not Manage accounts, and nobody gets the list")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -684,20 +684,63 @@ TEST_CASE("only a session holding manage_users gets Manage accounts, and nobody 
 	  members_gate_section(), db, student, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 	CHECK(find_by_style_class(student_view.get(), "account-manage") == nullptr);
+	CHECK(find_by_style_class(student_view.get(), "account-site-admin") == nullptr);
 	CHECK(find_by_style_class(student_view.get(), "user-admin") == nullptr);
 
 	auth::session_data coach;
 	REQUIRE(db.authenticate("coach", "another-passphrase", coach));
+	REQUIRE(auth::can(coach.capabilities, auth::capability::administer_site));
+	REQUIRE(auth::can(coach.capabilities, auth::capability::manage_users));
 	const auto coach_view = make_members_section(
 	  members_gate_section(), db, coach, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
-	// The list is /admin/accounts now; My account only links to it.
+	// The list is /admin/accounts; My account only links to the admin, whose
+	// Accounts tab reaches it, so there is no second link beside it.
 	CHECK(find_by_style_class(coach_view.get(), "user-admin") == nullptr);
-	auto* const manage = dynamic_cast<Wt::WAnchor*>(find_by_style_class(coach_view.get(), "account-manage"));
+	CHECK(find_by_style_class(coach_view.get(), "account-manage") == nullptr);
+	auto* const site = dynamic_cast<Wt::WAnchor*>(find_by_style_class(coach_view.get(), "account-site-admin"));
+	REQUIRE(site != nullptr);
+	CHECK(site->text().toUTF8() == "Site admin");
+	INFO(site->link().url());
+	// bookmarkUrl is relative in the test environment: "admin".
+	CHECK(site->link().url().ends_with("admin"));
+	CHECK(site->link().type() == Wt::LinkType::Url);
+}
+
+TEST_CASE("a session holding manage_users without administer_site gets Manage accounts and not Site admin")
+{
+	// No role holds this pair today, so the session is built by hand: the
+	// links follow capabilities, never the role.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db         tasks_store{":memory:"};
+	mail::config           mail_cfg;
+	mail::service          mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	auth::session_data session;
+	session.logged_in    = true;
+	session.user_id      = 1;
+	session.username     = "clerk";
+	session.display_name = "Clerk";
+	session.user_role    = auth::role::student;
+	session.capabilities = auth::to_set(auth::capability::manage_users);
+
+	const auto widget = make_members_section(
+	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
+	  tasks_store, mail_service, "https://northtownrobotics.com");
+
+	CHECK(find_by_style_class(widget.get(), "account-site-admin") == nullptr);
+	auto* const manage = dynamic_cast<Wt::WAnchor*>(find_by_style_class(widget.get(), "account-manage"));
 	REQUIRE(manage != nullptr);
 	CHECK(manage->text().toUTF8() == "Manage accounts");
 	INFO(manage->link().url());
-	CHECK(manage->link().url().find("admin/accounts") != std::string::npos);
+	CHECK(manage->link().url().ends_with("admin/accounts"));
 }
 
 TEST_CASE("a mentor sees no Manage accounts link")
@@ -726,6 +769,7 @@ TEST_CASE("a mentor sees no Manage accounts link")
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_style_class(widget.get(), "account-manage") == nullptr);
+	CHECK(find_by_style_class(widget.get(), "account-site-admin") == nullptr);
 }
 
 TEST_CASE("a session holding no capabilities sees no Manage accounts link, even with the coach role")
@@ -764,6 +808,7 @@ TEST_CASE("a session holding no capabilities sees no Manage accounts link, even 
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	CHECK(find_by_style_class(widget.get(), "account-manage") == nullptr);
+	CHECK(find_by_style_class(widget.get(), "account-site-admin") == nullptr);
 }
 
 TEST_CASE("the sign-in form has an error summary that starts hidden")

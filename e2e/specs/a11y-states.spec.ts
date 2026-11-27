@@ -2865,7 +2865,7 @@ test.describe('a11y state fixtures', () => {
           spentAfterPendingIsClaimed: true,
         });
         await signIn(coachPage, a11yCoachCredentials);
-        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+        await expect(coachPage.getByRole('link', { name: 'Site admin' })).toBeVisible();
 
         // The task, created BY THE COACH — which is what makes the coach a
         // watcher of it (task_db::create's consider_auto_watch on create;

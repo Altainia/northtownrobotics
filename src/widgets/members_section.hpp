@@ -20,7 +20,8 @@
 
 // The /members gate. Renders the sign-in form when signed out, and "My
 // account" when signed in: a header card (initials, name, who they are, Sign
-// out, and "Manage accounts" for manage_users), then three cards -- Signing
+// out, "Site admin" for administer_site, or "Manage accounts" for a
+// manage_users holder without it), then three cards -- Signing
 // in, Dates and times, Task board notifications. The account list itself is
 // /admin/accounts.
 //
@@ -75,7 +76,7 @@ private:
 	void build_reset_form();
 	void build_account_panel();
 	// The header card: initials, name, "username · Role · password set ·
-	// address", Manage accounts, Sign out.
+	// address", Site admin or Manage accounts, Sign out.
 	void build_header_card(Wt::WContainerWidget* panel);
 	// "Signing in": whether a password is set, then the email controls.
 	void build_signin_card(Wt::WContainerWidget* panel);

@@ -155,7 +155,7 @@ test.describe('fixture accounts', () => {
   }) => {
     await claimAccount(page, readTasksBootstrapClaimPath(), tasksAdminCredentials.password);
     await signIn(page, tasksAdminCredentials);
-    await expect(page.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Site admin' })).toBeVisible();
 
     // Saved now, before this context goes on to create the coach and student
     // accounts below — none of THOSE actions touch the admin's own cookie, so
@@ -198,6 +198,7 @@ test.describe('fixture accounts', () => {
     // A student is not a coach: no accounts panel, the same capability
     // boundary admin.spec.ts's mentor fixture pins for /admin.
     await expect(studentPage.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
+    await expect(studentPage.getByRole('link', { name: 'Site admin' })).toHaveCount(0);
     await studentContext.storageState({ path: studentStateFile });
     await studentContext.close();
 
@@ -208,7 +209,7 @@ test.describe('fixture accounts', () => {
     const coachContext = await context.browser()!.newContext();
     const coachPage = await coachContext.newPage();
     await signIn(coachPage, taskCoachCredentials);
-    await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+    await expect(coachPage.getByRole('link', { name: 'Site admin' })).toBeVisible();
     await coachContext.storageState({ path: taskCoachStateFile });
     await coachContext.close();
   });

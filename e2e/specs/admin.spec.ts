@@ -537,7 +537,7 @@ test.describe('fixture accounts', () => {
   test('provisions a coach and a mentor through the accounts panel', async ({ page, context }) => {
     await claimAccount(page, readBootstrapClaimPath(), cmsAdminCredentials.password);
     await signIn(page, cmsAdminCredentials);
-    await expect(page.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Site admin' })).toBeVisible();
 
     const claims: Record<string, string> = {};
     let previous = '';
@@ -573,6 +573,7 @@ test.describe('fixture accounts', () => {
     const mentorPage = await mentorContext.newPage();
     await signIn(mentorPage, mentorCredentials);
     await expect(mentorPage.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
+    await expect(mentorPage.getByRole('link', { name: 'Site admin' })).toHaveCount(0);
     await mentorContext.close();
 
     // The coach's session, saved once for every test below to reuse. The coach
@@ -583,7 +584,7 @@ test.describe('fixture accounts', () => {
     const coachContext = await context.browser()!.newContext();
     const coachPage = await coachContext.newPage();
     await signIn(coachPage, coachCredentials);
-    await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+    await expect(coachPage.getByRole('link', { name: 'Site admin' })).toBeVisible();
     await coachContext.storageState({ path: coachStateFile });
     await coachContext.close();
   });
@@ -775,6 +776,7 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     await gotoSettled(victimPage, '/members');
     await expect(victimPage.locator('.account-panel')).toBeVisible();
     await expect(victimPage.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
+    await expect(victimPage.getByRole('link', { name: 'Site admin' })).toHaveCount(0);
 
     await victimContext.close();
     await demoter.close();

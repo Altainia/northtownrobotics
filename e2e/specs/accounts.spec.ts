@@ -380,7 +380,7 @@ test.describe('accounts', () => {
         const coachPage = await coachContext.newPage();
         await claimAccount(coachPage, claim, coach.password);
         await signIn(coachPage, coach);
-        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+        await expect(coachPage.getByRole('link', { name: 'Site admin' })).toBeVisible();
         await openManagePopup(coachPage, coach.username);
         await expect(coachPage.locator('.attendance-editor')).toHaveCount(0);
         await expect(coachPage.locator('.account-manage-grant-state')).toHaveCount(0);
