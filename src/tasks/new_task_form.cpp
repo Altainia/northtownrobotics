@@ -15,12 +15,11 @@
 #include <utility>
 
 #include "auth/user_db.hpp"
+#include "tasks/assignee_picker.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "text.hpp"
-#include "widgets/disclosure.hpp"
-#include "widgets/form_checkbox.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -117,22 +116,23 @@ namespace tasks
 		m_start = add_form_field(grid, "task-start", "Start", date_input(), false);
 		m_end   = add_form_field(grid, "task-end", "End", date_input(), false);
 
-		// A checkbox per person, in a disclosure that starts closed: the
-		// list is every board member, and most tasks start with nobody.
-		// The same no-JavaScript shape the task page's assignee picker has.
-		auto* const people = ui::add_disclosure(this, "task-assignees", "new-task-assignees", "Assignees", false);
-		auto* const list   = add_tag(people, "ul", "new-task-people");
+		// The task page's own picker (assignee_picker.hpp): chips and "Add a
+		// person…" with JavaScript, a checkbox list in a closed disclosure
+		// without. Who may assign whom is the task page's rule for a task
+		// nobody holds yet: oneself by self_assign_unassigned, anyone else by
+		// reassign; create() asks again at the press.
+		const auto perms = permissions_for(m_ctx.capabilities, m_ctx.db.settings());
+		std::vector<assignee_option> options;
 		for(const auto& member:
 		    m_ctx.users.list_users_with_capability(m_ctx.viewer_id, auth::capability::use_task_board))
 		{
-			auto* const item = add_tag(list, "li", "new-task-person");
-			auto* const box  = item->addNew<ui::form_checkbox>();
-			box->setId("task-assignee-" + std::to_string(member.id));
-			auto* const label = item->addNew<Wt::WLabel>();
-			ui::set_plain_text(label, member.display_name);
-			label->setBuddy(box);
-			m_assignees.emplace_back(member.id, box);
+			options.push_back(assignee_option{
+			  .id         = member.id,
+			  .name       = member.display_name,
+			  .may_change = member.id == m_ctx.viewer_id ? perms.self_assign_unassigned : perms.reassign});
 		}
+		m_assignees = addNew<assignee_picker>("task-assignees", std::move(options), std::vector<long long>{});
+		m_assignees->addStyleClass("new-task-assignees");
 
 		auto* const actions = add_tag(this, "div", "new-task-actions");
 		add_button(actions, "task-create-open", "Create and open", "button button-secondary")
@@ -168,13 +168,7 @@ namespace tasks
 
 	void new_task_form::set_assignee_for_test(long long user_id, bool checked)
 	{
-		for(auto& [id, box]: m_assignees)
-		{
-			if(id == user_id)
-			{
-				box->setChecked(checked);
-			}
-		}
+		m_assignees->set_for_test(user_id, checked);
 	}
 
 	status new_task_form::chosen_column() const
@@ -197,10 +191,19 @@ namespace tasks
 
 		// Re-derived at the press: a form rendered before a coach's role
 		// changed must not create under the old rules.
-		if(!permissions_for(m_ctx.capabilities, m_ctx.db.settings()).create_tasks)
+		const auto fresh = permissions_for(m_ctx.capabilities, m_ctx.db.settings());
+		if(!fresh.create_tasks)
 		{
 			m_status.report(not_permitted);
 			return;
+		}
+		for(const auto id: m_assignees->selected())
+		{
+			if(!(id == m_ctx.viewer_id ? fresh.self_assign_unassigned : fresh.reassign))
+			{
+				m_status.report("You are no longer permitted to make that assignment.");
+				return;
+			}
 		}
 
 		bool       refused = false;
@@ -252,14 +255,7 @@ namespace tasks
 		fields.type_id    = type_id;
 		fields.start_date = start;
 		fields.end_date   = end;
-		for(const auto& [id, box]: m_assignees)
-		{
-			if(box->isChecked())
-			{
-				fields.assignee_ids.push_back(id);
-			}
-		}
-		std::ranges::sort(fields.assignee_ids);
+		fields.assignee_ids = m_assignees->selected();
 
 		const auto id = m_ctx.db.create_task(fields, m_ctx.viewer_id);
 
@@ -286,10 +282,7 @@ namespace tasks
 		dynamic_cast<Wt::WComboBox*>(m_type.control)->setCurrentIndex(0);
 		m_start.control->setValueText("");
 		m_end.control->setValueText("");
-		for(auto& entry: m_assignees)
-		{
-			entry.second->setChecked(false);
-		}
+		m_assignees->set_selected({});
 	}
 
 	new_task_page::new_task_page(new_task_context ctx, std::optional<status> column)

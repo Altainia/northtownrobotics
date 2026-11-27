@@ -16,7 +16,7 @@ import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
-import { openNewTaskPopup } from '../task-board';
+import { openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
@@ -1102,27 +1102,162 @@ const states: PageState[] = [
     },
     present: [
       '.task-editor',
-      '#save-task',
-      '#watch-toggle',
-      '#archive-toggle',
-      '#archive-reason[aria-label="Reason for archiving"]',
-      '#archive-reason[aria-describedby="archive-reason-help"]',
-      '#archive-reason-help',
+      'nav[aria-label="Breadcrumb"]',
+      'h1.task-page-heading',
+      '.task-meta .task-status-pill',
+      '#watch-toggle[aria-pressed]',
+      '#task-more[aria-expanded="false"]',
+      'aside[aria-label="Details"]',
+      'label[for="task-status"]',
+      '#task-status',
       'label[for="task-editor-start-date"]',
-      '#task-editor-start-date[aria-describedby="task-editor-start-date-help task-editor-start-date-error"]',
+      '#task-editor-start-date[type="date"]',
+      '#task-editor-assignees-search[aria-label="Add a person"]',
+      '[role="tablist"] #task-description-write-tab[aria-selected="true"]',
+      '#task-save-bar',
+      '#task-unsaved',
+      '#save-task',
     ],
   },
   {
-    // The board's "+ New task", pressed: the popup, with its Assignees
-    // disclosure opened so the checkboxes are on screen too. None of this
-    // exists until the button is pressed.
+    // The task page's "⋯" pressed: its menu, holding "Archive this task…".
+    name: 'the task page with its ⋯ menu open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await openTaskMenu(page);
+    },
+    present: ['#task-more[aria-expanded="true"]', '#task-more-menu', '#archive-toggle'],
+  },
+  {
+    // "Archive this task…" pressed: the popup, asking for the optional
+    // reason. Nothing is archived; the popup is closed by the sweep's reload.
+    name: 'the task page with the archive popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await openTaskMenu(page);
+      await clickSettled(page, '#archive-toggle');
+      await expect(page.locator('#archive-dialog')).toBeVisible();
+    },
+    present: [
+      '#archive-dialog[aria-labelledby="archive-dialog-title"]',
+      'label[for="archive-reason"]',
+      '#archive-reason[aria-describedby="archive-reason-help archive-reason-error"]',
+      '#archive-reason-help',
+      '#archive-confirm',
+      '#archive-cancel',
+    ],
+  },
+  {
+    // /tasks/<id>/archive: the same body as a page, for a browser without
+    // JavaScript (reachable with it too, by its URL).
+    name: 'the archive page for a task',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, `${await fixtureTaskPath(page)}/archive`);
+      await expect(page.locator('.archive-task-page')).toBeVisible();
+    },
+    present: ['.archive-task-page', 'label[for="archive-reason"]', '#archive-confirm', '#archive-back'],
+  },
+  {
+    // The description's Preview tab chosen: the rendered panel in place of
+    // the field.
+    name: 'the task page with the description on Preview',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await clickSettled(page, '#task-description-preview-tab');
+      await expect(page.locator('#task-description-preview-panel')).toBeVisible();
+    },
+    present: [
+      '#task-description-preview-tab[aria-selected="true"]',
+      '#task-description-preview-panel[role="tabpanel"]',
+      '.task-description-preview',
+    ],
+  },
+  {
+    // Something typed into "Add a person…": the matching people, each a
+    // button, and the count.
+    name: 'the task page with Add a person… listing matches',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.locator('#task-editor-assignees-search').fill('e2e');
+      await expect(page.locator('#task-editor-assignees-matches button').first()).toBeVisible();
+    },
+    present: [
+      '#task-editor-assignees-matches button[aria-label^="Add "]',
+      '#task-editor-assignees-match-count:not(:empty)',
+    ],
+  },
+  {
+    // A field changed and Discard pressed: the bar names what is unsaved and
+    // asks before discarding it. Nothing is saved.
+    name: 'the task page asking before it discards unsaved changes',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.locator('#task-editor-end-date').fill('2026-12-18');
+      await page.locator('#task-editor-end-date').blur();
+      await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: End');
+      await clickSettled(page, '#task-discard');
+      await expect(page.locator('#task-discard-confirm')).toBeVisible();
+    },
+    present: [
+      '#task-discard-confirm[role="group"][aria-labelledby="task-discard-question"]',
+      '#task-discard-question',
+      '#task-discard-keep',
+      '#task-discard-yes',
+    ],
+  },
+  {
+    // A stale save: someone else saved the task in another tab first, so the
+    // "What changed / Theirs / Yours" panel shows above the save bar. A task
+    // of its own per scheme, so the fixture task's text is never touched.
+    name: 'the task page with a save conflict',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const path = await createTask(page, `A11y-states conflict, ${scheme}`);
+      await gotoSettled(page, path);
+      const other = await page.context().newPage();
+      try {
+        await gotoSettled(other, path);
+        await other.locator('#task-editor-description').fill('Theirs.');
+        await clickSettled(other, '#save-task');
+        await expect(other.locator('.task-page [role="status"]')).toHaveText('Saved.');
+      } finally {
+        await other.close();
+      }
+      await page.locator('#task-editor-description').fill('Mine.');
+      await clickSettled(page, '#save-task');
+      await expect(page.locator('#task-conflict')).toContainText('What changed');
+    },
+    present: ['#task-editor-summary', '#task-conflict h2', '#task-conflict dl', '#task-save-bar'],
+  },
+  {
+    // A phone: the side panel collapsed under "Details", then opened.
+    name: 'the task page on a phone with Details open',
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await clickSettled(page, '#task-details-toggle');
+      await expect(page.locator('#task-details-toggle')).toHaveAttribute('aria-expanded', 'true');
+    },
+    present: ['#task-details-toggle[aria-expanded="true"][aria-controls="task-details-body"]', '#task-status'],
+  },
+  {
+    // The board's "+ New task", pressed: the popup, with "Add a person…"
+    // typed into so its matches are on screen too. None of this exists until
+    // the button is pressed.
     name: 'the task board with the New task popup open',
     session: 'coach',
     reach: async (page) => {
       await gotoSettled(page, '/tasks');
       await openNewTaskPopup(page);
-      await clickSettled(page, page.locator('#task-assignees summary'));
-      await expect(page.locator('.new-task-person').first()).toBeVisible();
+      await page.locator('#task-assignees-search').fill('e2e');
+      await expect(page.locator('#task-assignees-matches button').first()).toBeVisible();
     },
     present: [
       '#new-task-dialog[aria-labelledby="new-task-dialog-title"]',
@@ -1131,7 +1266,8 @@ const states: PageState[] = [
       'label[for="task-column"]',
       '#task-start[type="date"]',
       '#task-end[type="date"]',
-      '.new-task-person input[type="checkbox"]',
+      '#task-assignees-search[aria-label="Add a person"]',
+      '#task-assignees-matches button[aria-label^="Add "]',
       '#task-create',
       '#task-create-open',
     ],

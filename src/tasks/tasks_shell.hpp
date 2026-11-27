@@ -29,7 +29,8 @@ namespace tasks
 		tasks_shell(screen active, const std::string& title, bool can_manage, std::size_t unread_notifications);
 
 		Wt::WContainerWidget* body() { return m_body; }
-		// Beside the heading, opposite it: the board's "+ New task".
+		// Beside the heading, opposite it: the board's "+ New task". Null for
+		// a screen that draws its own heading (an empty title).
 		Wt::WContainerWidget* heading_actions() { return m_heading_actions; }
 
 	private:

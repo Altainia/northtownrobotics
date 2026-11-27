@@ -22,7 +22,7 @@ import {
   type FormEntry,
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
-import { openNewTaskPopup } from '../task-board';
+import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 
@@ -375,14 +375,13 @@ test.describe('the board, signed in as a coach', () => {
     // "With and without dates" and "with and without assignees" both need a
     // positive example, not only the negative one above.
     await createTask('Dated and assigned');
+    // The assignee first, on its own round trip (the picker's "Add a
+    // person…"), then the fields and Save in one submission.
+    await addAssignee(page, taskCoachCredentials.username);
     await saveTaskEditor([
       ['#task-editor-start-date', '2026-03-01'],
       ['#task-editor-end-date', '2026-03-10'],
       ['#task-editor-type', { option: 'Mechanical' }],
-      [
-        `.task-editor-assignee:has-text("${taskCoachCredentials.username}") input[type="checkbox"]`,
-        { checked: true },
-      ],
     ]);
     await moveTo('Dated and assigned', 'In progress');
 
@@ -440,12 +439,8 @@ test.describe('the board, signed in as a coach', () => {
     // start watching. notifications_view::verb_phrase's "created" branch is
     // real code with no reachable caller through any live watch path, not
     // merely unexercised by this fixture. See this task's own report.
-    await saveTaskEditor([
-      [
-        `.task-editor-assignee:has-text("${studentCredentials.username}") input[type="checkbox"]`,
-        { checked: true },
-      ],
-    ]);
+    await addAssignee(page, studentCredentials.username);
+    await saveTaskEditor([]);
     // WDateTime is second-resolution (task_db_collab.cpp's own comments, and
     // tests/test_task_notifications.cpp's identical 1100ms sleep) — without
     // this, an event recorded in the SAME wall-clock second as the seed
@@ -481,13 +476,8 @@ test.describe('the board, signed in as a coach', () => {
     // submission is what setForm's own verify-then-submit-immediately
     // discipline is built for.
     await openTaskByTitle(page, 'Comment and notification fixture');
-    await saveTaskEditor([
-      [
-        `.task-editor-assignee:has-text("${purgeUsername}") input[type="checkbox"]`,
-        { checked: true },
-      ],
-      ['#task-editor-start-date', '2026-05-01'],
-    ]);
+    await addAssignee(page, purgeUsername);
+    await saveTaskEditor([['#task-editor-start-date', '2026-05-01']]);
     await page.waitForTimeout(1100);
 
     // A move ("moved") — the coach's own action, so the student (not the
@@ -636,15 +626,13 @@ test.describe('the board, signed in as a coach', () => {
     // test above that loads this task expects its comment form and its
     // attachment form to be there.
     await openTaskByTitle(page, 'Comment and notification fixture');
-    await clickSettled(page, '#archive-toggle');
-    await expect(page.locator('[role="status"]')).toContainText('Task archived.');
+    await archiveTask(page);
     // The same second-resolution boundary every other event in this fixture
     // crosses: two events in the same wall-clock second are ordered
     // unpredictably against a read-mark's inclusive comparison.
     await page.waitForTimeout(1100);
 
-    await clickSettled(page, '#archive-toggle');
-    await expect(page.locator('[role="status"]')).toContainText('Task unarchived.');
+    await unarchiveTask(page);
     await page.waitForTimeout(1100);
 
     // ── The archive fixture ───────────────────────────────────────────────
@@ -658,17 +646,14 @@ test.describe('the board, signed in as a coach', () => {
     // removes it from the board, and emptying a column the board's own axe
     // scan needs populated would break that test instead.
     archivedTaskPath = new URL(await createTask('Retired jig')).pathname;
-    await page.locator('#archive-reason').fill('Superseded by the new jig.');
-    await clickSettled(page, '#archive-toggle');
-    await expect(page.locator('[role="status"]')).toContainText('Task archived.');
+    await archiveTask(page, 'Superseded by the new jig.');
 
     // A SECOND archived task, for the unarchive test alone. 'Retired jig'
     // cannot serve: three tests above depend on it still being archived, and
     // a test that restores it would break them depending on ordering — the
     // exact coupling this suite's own structure notes warn about.
     await createTask('Temporarily shelved');
-    await clickSettled(page, '#archive-toggle');
-    await expect(page.locator('[role="status"]')).toContainText('Task archived.');
+    await archiveTask(page);
 
     await gotoSettled(page, '/members');
     await clickSettled(
@@ -737,7 +722,8 @@ test.describe('the board, signed in as a coach', () => {
     // And the link goes to the task's own editor, which still opens.
     await clickSettled(page, link);
     await expect(page.locator('#task-editor-title')).toHaveValue('Retired jig');
-    // Where the control now offers the way back.
+    // Where the menu now offers the way back.
+    await openTaskMenu(page);
     await expect(page.locator('#archive-toggle')).toHaveText('Unarchive this task');
   });
 
@@ -755,6 +741,7 @@ test.describe('the board, signed in as a coach', () => {
     // The title field is present but not editable.
     await expect(page.locator('#task-editor-title')).toBeDisabled();
     // Unarchive is the one thing still on offer.
+    await openTaskMenu(page);
     await expect(page.locator('#archive-toggle')).toHaveText('Unarchive this task');
   });
 
@@ -805,8 +792,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#task-archived-notice')).toBeVisible();
     await expect(page.locator('#save-task')).toHaveCount(0);
 
-    await clickSettled(page, '#archive-toggle');
-    await expect(page.locator('[role="status"]')).toContainText('Task unarchived.');
+    await unarchiveTask(page);
 
     // The freeze lifts in place: the notice goes, and the controls come back
     // without a reload.
@@ -814,8 +800,9 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('#save-task')).toBeVisible();
     await expect(page.locator('#task-editor-title')).toBeEnabled();
     await expect(page.locator('#comment-post')).toBeVisible();
-    // And the button offers the way back again.
-    await expect(page.locator('#archive-toggle')).toHaveText('Archive this task');
+    // And the menu offers the way back again.
+    await openTaskMenu(page);
+    await expect(page.locator('#archive-toggle')).toHaveText('Archive this task…');
 
     // Gone from the archive, back on the board.
     await gotoSettled(page, '/tasks/archive');
@@ -1339,6 +1326,174 @@ test.describe('the board, signed in as a coach', () => {
     expect(await fits()).toBe(true);
     await openNewTaskPopup(page);
     expect(await fits()).toBe(true);
+  });
+
+  // ── The task page (layout overhaul, goal 3) ───────────────────────────────
+
+  // A task of its own for each test below that changes one, made through
+  // the popup and opened by a full page load of its URL.
+  async function freshTask(page: Page, title: string): Promise<string> {
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    await submitForm(page, [['#task-title', title]], '#task-create-open');
+    await waitForDomQuiet(page);
+    await expect(page.locator('.task-editor')).toBeVisible();
+    const path = new URL(page.url()).pathname;
+    await gotoSettled(page, path);
+    return path;
+  }
+
+  test('the task page: its title as the heading, a breadcrumb, and the line under it', async ({ page }) => {
+    await gotoSettled(page, linkedTaskPath);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Has a linked description');
+    await expect(page.locator('h1')).toHaveCount(1);
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.getByRole('link', { name: 'Task board' })).toHaveAttribute('href', /(^|\/)tasks$/);
+    await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Has a linked description');
+    await expect(page.locator('.task-meta .task-status-pill').first()).toHaveText('Review');
+    // Status, Type, Start, End and the rest in the side panel.
+    await expect(page.locator('aside[aria-label="Details"] #task-status')).toBeVisible();
+    await expect(page.locator('#task-editor-start-date')).toHaveAttribute('type', 'date');
+  });
+
+  test('Watch reads "Watching ✓" or "Watch", with aria-pressed', async ({ page }) => {
+    await freshTask(page, 'Task page watch fixture');
+    const watch = page.locator('#watch-toggle');
+    // The creator watches what they create.
+    await expect(watch).toHaveText('Watching ✓');
+    await expect(watch).toHaveAttribute('aria-pressed', 'true');
+    await clickSettled(page, watch);
+    await expect(watch).toHaveText('Watch');
+    await expect(watch).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('Status moves the task at once, to the end of that column', async ({ page }) => {
+    await freshTask(page, 'Task page status fixture');
+    await page.selectOption('#task-status', { label: 'Review' });
+    await expect(page.locator('.task-page [role="status"]')).toHaveText('Moved to Review.');
+    await expect(page.locator('.task-meta .task-status-pill').first()).toHaveText('Review');
+    await gotoSettled(page, '/tasks');
+    const review = page.locator('.board-column').nth(2);
+    await expect(review.locator('.board-card').last()).toContainText('Task page status fixture');
+  });
+
+  test('the save bar names what is unsaved, and Discard asks before restoring it', async ({ page }) => {
+    await freshTask(page, 'Task page save bar fixture');
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+    await expect(page.locator('#task-discard')).toBeHidden();
+
+    await page.locator('#task-editor-title').fill('Task page save bar fixture, edited');
+    await page.locator('#task-editor-end-date').fill('2026-12-18');
+    await page.locator('#task-editor-end-date').blur();
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Title, End');
+
+    await clickSettled(page, '#task-discard');
+    await expect(page.locator('#task-discard-question')).toHaveText('Discard your changes to Title and End?');
+    await clickSettled(page, '#task-discard-yes');
+    await expect(page.locator('#task-editor-title')).toHaveValue('Task page save bar fixture');
+    await expect(page.locator('#task-unsaved')).toHaveText('No unsaved changes.');
+
+    await page.locator('#task-editor-title').fill('Task page save bar fixture, saved');
+    await clickSettled(page, '#save-task');
+    await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
+    await expect(page.locator('h1')).toHaveText('Task page save bar fixture, saved');
+  });
+
+  test('assignees are chips: Add a person… adds one, Remove takes them off', async ({ page }) => {
+    await freshTask(page, 'Task page assignee fixture');
+    await addAssignee(page, studentCredentials.username);
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees');
+    await clickSettled(page, '#save-task');
+    await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
+
+    await gotoSettled(page, new URL(page.url()).pathname);
+    const chip = page.locator('#task-editor-assignees-chips .assignee-chip', { hasText: studentCredentials.username });
+    await expect(chip).toBeVisible();
+    await clickSettled(page, chip.getByRole('button', { name: `Remove ${studentCredentials.username}` }));
+    await expect(chip).toHaveCount(0);
+    await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees');
+  });
+
+  test('Archive this task… is in the ⋯ menu, and its popup asks for the reason', async ({ page }) => {
+    await freshTask(page, 'Task page archive fixture');
+    // No reason box on the page itself any more.
+    await expect(page.locator('#archive-reason')).toHaveCount(0);
+    await openTaskMenu(page);
+    await expect(page.locator('#task-more')).toHaveAttribute('aria-expanded', 'true');
+    await clickSettled(page, '#archive-toggle');
+    await expect(page.locator('#archive-dialog')).toBeVisible();
+    await expect(page.locator('#archive-reason')).toBeFocused();
+
+    // Cancel with nothing typed closes it, and archives nothing.
+    await clickSettled(page, '#archive-cancel');
+    await expect(page.locator('#archive-dialog')).toBeHidden();
+    await expect(page.locator('#task-archived-notice')).toHaveCount(0);
+
+    await archiveTask(page, 'Shelved by the task page test.');
+    await expect(page.locator('#task-archived-notice')).toBeVisible();
+    await expect(page.locator('.comment-thread')).toContainText('Shelved by the task page test.');
+  });
+
+  test('the task page fits a 390px screen, with Details collapsed', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoSettled(page, linkedTaskPath);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(await fits()).toBe(true);
+    const toggle = page.locator('#task-details-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#task-status')).toBeHidden();
+    await clickSettled(page, toggle);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#task-status')).toBeVisible();
+    expect(await fits()).toBe(true);
+  });
+
+  test('without JavaScript, the task page saves, moves and archives', async ({ browser }) => {
+    const scripted = await browser.newPage({ storageState: taskCoachStateFile });
+    const path = await freshTask(scripted, 'Task page without JavaScript');
+    await scripted.close();
+
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const page = await plain.newPage();
+      await gotoSettled(page, path);
+      await expect(page.locator('h1')).toHaveText('Task page without JavaScript');
+      // A plain Save: no list of unsaved fields, no Discard.
+      await expect(page.locator('#save-task')).toHaveText('Save changes');
+      await expect(page.locator('#task-unsaved')).toHaveCount(0);
+      await expect(page.locator('#task-discard')).toHaveCount(0);
+      // Assignees: a checkbox list inside a closed disclosure.
+      await expect(page.locator('#task-editor-assignees details')).not.toHaveAttribute('open', /.*/);
+      await expect(
+        page.locator(`#task-editor-assignees label:has-text("${studentCredentials.username}")`),
+      ).toHaveCount(1);
+
+      await page.locator('#task-editor-title').fill('Task page without JavaScript, saved');
+      await page.locator('#save-task').click();
+      await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
+      await expect(page.locator('h1')).toHaveText('Task page without JavaScript, saved');
+
+      // Status: the select, then Move.
+      await page.selectOption('#task-status', { label: 'In progress' });
+      await page.locator('#task-status-apply').click();
+      await expect(page.locator('.task-page [role="status"]')).toHaveText('Moved to In progress.');
+
+      // "Archive this task…" stands in for the "⋯" menu: a link to the same
+      // form as a page.
+      await expect(page.locator('#task-more')).toHaveCount(0);
+      const archive = page.locator('a#archive-toggle');
+      await expect(archive).toHaveAttribute('href', /(^|\/)tasks\/\d+\/archive$/);
+      await archive.click();
+      await expect(page.locator('h1')).toHaveText('Archive this task?');
+      await page.locator('#archive-reason').fill('Archived without JavaScript.');
+      await page.locator('#archive-confirm').click();
+      await expect(page).toHaveURL(new RegExp(`^https?://[^/]+${path}(\\?[^#]*)?$`));
+      await expect(page.locator('#task-archived-notice')).toBeVisible();
+      await expect(page.locator('.comment-thread')).toContainText('Archived without JavaScript.');
+    } finally {
+      await plain.close();
+    }
   });
 });
 

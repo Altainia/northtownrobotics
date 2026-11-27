@@ -72,6 +72,18 @@ set(NTR_TASK_DB_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp)
 
+# The task page: task_editor is one class split across three files (the
+# header, the side panel, and the rest), and it builds the shared assignee
+# picker and the archive popup's body on a modal_dialog — so all of them or
+# none.
+set(NTR_TASK_PAGE_SRC
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_header.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_details_panel.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/archive_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
+
 # The tier-2 media store: the manifest, its scanner, and the database it
 # writes into. 15 targets. manifest_writer.cpp is deliberately NOT here — it
 # is the CMS write path and only the admin targets link it.
@@ -1188,6 +1200,7 @@ catch_discover_tests(test_task_people)
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -1198,6 +1211,15 @@ target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
   OpenSSL::Crypto)
 catch_discover_tests(test_board_view)
+
+# test_assignee_picker — the task page's and the New task form's one
+# assignee picker: chips and "Add a person…" with JavaScript, a checkbox list
+# in a closed disclosure without.
+add_executable(test_assignee_picker test_assignee_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp)
+target_include_directories(test_assignee_picker PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_assignee_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_assignee_picker)
 
 # test_task_editor — form wiring, markdown descriptions, the conflict
 # recovery that must keep what the person typed, the assignee picker (Task
@@ -1210,7 +1232,7 @@ catch_discover_tests(test_board_view)
 # through nothing at all rather than exercising list_users_with_capability
 # and find_user_by_id the way tasks_shell.cpp wires them in production.
 add_executable(test_task_editor test_task_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
@@ -1241,7 +1263,7 @@ catch_discover_tests(test_task_editor)
 # as its last child, so every source and every library reason test_task_editor
 # gives applies unchanged here.
 add_executable(test_blockers_section test_blockers_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
   ${NTR_TASK_DB_SRC}
@@ -1387,15 +1409,15 @@ catch_discover_tests(test_notification_badge)
 # actually exercised.
 add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/tasks_shell.cpp
-  # The board's New task popup and the /tasks/new page; the board reads
-  # the team's zone for "today" and a finish date.
+  # The board's New task popup and the /tasks/new page (its picker and
+  # popup come with ${NTR_TASK_PAGE_SRC} below); the board reads the team's
+  # zone for "today" and a finish date.
   ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   # tasks_shell.cpp routes into all five screens; linking one without the
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp

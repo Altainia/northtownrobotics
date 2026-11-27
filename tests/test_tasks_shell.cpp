@@ -10,6 +10,7 @@
 
 #include "admin_test_fixture.hpp"
 #include "auth/role.hpp"
+#include "tasks/archive_form.hpp"
 #include "tasks/tasks_shell.hpp"
 
 // render_tasks_screen's own coverage: routing (which /tasks paths answer,
@@ -321,4 +322,100 @@ TEST_CASE("/tasks/new is the site's 404 for a member who may not create tasks")
 
 	CHECK(tasks::render_tasks_screen("/tasks/new", fx.context()) == nullptr);
 	CHECK(tasks::render_tasks_screen("/tasks/new/done", fx.context()) == nullptr);
+}
+
+// ── The task page and its archive page (layout overhaul, goal 3) ──────────
+
+TEST_CASE("the task page's one h1 is the task's title, not a shell heading")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-task-heading"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Machine the standoffs";
+	const auto id = fx.tasks_store.create_task(fields, fx.session.user_id);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/" + std::to_string(id), fx.context());
+	REQUIRE(widget != nullptr);
+	const auto html  = render(*widget);
+	const auto first = html.find("<h1");
+	REQUIRE(first != std::string::npos);
+	CHECK(html.find("<h1", first + 1) == std::string::npos);
+	CHECK(html.find("Machine the standoffs", first) < html.find("</h1>", first));
+}
+
+TEST_CASE("/tasks/<id>/archive is the archive popup as a page, for a viewer who may archive")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-archive-page"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	tasks::create_fields fields;
+	fields.title  = "Retired jig";
+	const auto id = fx.tasks_store.create_task(fields, fx.session.user_id);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/" + std::to_string(id) + "/archive", fx.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("Archive this task?") != std::string::npos);
+	CHECK(html.find("id=\"archive-reason\"") != std::string::npos);
+	CHECK(html.find("id=\"archive-confirm\"") != std::string::npos);
+
+	CHECK(tasks::render_tasks_screen("/tasks/999999/archive", fx.context()) == nullptr);
+}
+
+TEST_CASE("/tasks/<id>/archive is the site's 404 for a member who may not archive")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-archive-page-member"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	tasks::create_fields fields;
+	fields.title  = "Retired jig";
+	const auto id = fx.tasks_store.create_task(fields, 1);
+
+	CHECK(tasks::render_tasks_screen("/tasks/" + std::to_string(id) + "/archive", fx.context()) == nullptr);
+}
+
+TEST_CASE("the archive page archives with its reason, and a stale press asks again")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-archive-page-confirm"};
+	tasks::create_fields fields;
+	fields.title  = "Retired jig";
+	const auto id = fx.tasks_store.create_task(fields, 1);
+	const auto held = auth::capabilities_for(auth::role::coach);
+
+	tasks::archive_task_page page{fx.tasks_store, fx.users, id, held, 1};
+
+	tasks::update_fields theirs;
+	theirs.title = "Retired jig, renamed";
+	REQUIRE(fx.tasks_store.update_task(id, theirs, fx.tasks_store.find_task(id)->version, 2).has_value());
+
+	page.set_reason_for_test("Superseded.");
+	page.confirm_for_test();
+	CHECK_FALSE(fx.tasks_store.find_task(id)->is_archived);
+	CHECK(page.summary_for_test().find("someone else") != std::string::npos);
+
+	page.confirm_for_test();
+	CHECK(fx.tasks_store.find_task(id)->is_archived);
+	REQUIRE(fx.tasks_store.comments_for(id).size() == 1);
+	CHECK(fx.tasks_store.comments_for(id).front().body == "Superseded.");
 }

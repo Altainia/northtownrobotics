@@ -24,10 +24,6 @@ namespace Wt
 	class WPushButton;
 } // namespace Wt
 
-namespace ui
-{
-	class form_checkbox;
-}
 
 // Making a task (layout overhaul, goal 1).
 //
@@ -45,6 +41,7 @@ namespace ui
 // permissions::create_tasks, re-derived at the press, never the render.
 namespace tasks
 {
+	class assignee_picker;
 	class task_db;
 
 	enum class new_task_mode
@@ -105,7 +102,7 @@ namespace tasks
 		form_field                                         m_end;
 		// Index -> type id; index 0 is "No type" (0).
 		std::vector<long long>                             m_type_ids;
-		std::vector<std::pair<long long, ui::form_checkbox*>> m_assignees;
+		assignee_picker*                                   m_assignees{nullptr};
 	};
 
 	// /tasks/new[/<column>]: the form as a page of its own, for a browser

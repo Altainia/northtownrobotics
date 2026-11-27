@@ -311,11 +311,10 @@
 }
 
 .task-holding-up {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: v.$space-xs;
-  margin-top: v.$space-xs;
-  padding: v.$space-xs v.$space-sm;
+  padding: 0 v.$space-sm;
   border: 2px dashed v.role(holding-up);
   border-radius: 4px;
   background: v.role(holding-up-tint);
@@ -325,11 +324,10 @@
 }
 
 .task-blocked-mark {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: v.$space-xs;
-  margin-top: v.$space-xs;
-  padding: v.$space-xs v.$space-sm;
+  padding: 0 v.$space-sm;
   border-radius: 4px;
   background: v.role(warning-tint);
   color: v.role(warning-text);
@@ -412,11 +410,13 @@
   box-shadow: 0 2px 8px v.role(shadow);
 }
 
-.card-move-menu li {
+.card-move-menu li,
+.task-more-menu li {
   margin: 0;
 }
 
-.card-move-choice {
+.card-move-choice,
+.task-more-choice {
   display: block;
   width: 100%;
   min-height: 44px;
@@ -430,7 +430,9 @@
 }
 
 .card-move-choice:hover,
-.card-move-choice:focus-visible {
+.card-move-choice:focus-visible,
+.task-more-choice:hover,
+.task-more-choice:focus-visible {
   background: v.role(surface);
 }
 
@@ -465,7 +467,7 @@
   box-sizing: border-box;
 }
 
-.new-task-people {
+.assignee-picker-people {
   display: flex;
   flex-direction: column;
   gap: v.$space-xs;
@@ -476,7 +478,7 @@
   overflow-y: auto;
 }
 
-.new-task-person {
+.assignee-picker-person {
   display: flex;
   align-items: center;
   gap: v.$space-sm;
@@ -507,77 +509,526 @@
   }
 }
 
-// ── The task editor (task_editor.cpp) ───────────────────────────────────────
+// ── The task page (task_editor.cpp, task_header.cpp, task_details_panel.cpp) ─
 
-.task-editor {
-  max-width: 44rem;
+.task-page {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-md;
 }
 
-.task-fields {
-  margin-bottom: v.$space-lg;
+.task-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: v.$space-xs;
+  font-size: 0.875rem;
 }
 
-// The rendered CommonMark preview — a task description can contain a link
-// (task_editor.cpp's own placeholder text gives the example), so this needs
-// real link styling, not just body text.
+.task-breadcrumb-sep {
+  color: v.role(text-muted);
+}
+
+.task-breadcrumb-current {
+  overflow-wrap: anywhere;
+}
+
+// The title and its line on the left, Watch and "⋯" opposite; they wrap
+// under the title on a phone.
+.task-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: v.$space-sm v.$space-md;
+}
+
+.task-page-titles {
+  flex: 1 1 20rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.task-page-heading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  font-size: 0.875rem;
+}
+
+// Outlined rather than filled: the outline and the words are the signal,
+// and an ink fill would be a pair nobody measured.
+.task-status-pill {
+  padding: 0 0.625rem;
+  border: 2px solid v.role(border);
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.task-meta-dates {
+  color: v.role(text-muted);
+}
+
+.task-block-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.task-block-marks:empty {
+  display: none;
+}
+
+.task-page-actions {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+.task-watch {
+  min-height: 44px;
+}
+
+.task-more {
+  position: relative;
+}
+
+.task-more-button {
+  border-color: v.role(border);
+}
+
+.task-more-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + #{v.$space-xs});
+  right: 0;
+  min-width: 13rem;
+  margin: 0;
+  padding: v.$space-xs 0;
+  list-style: none;
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px v.role(shadow);
+}
+
+// A link without JavaScript, a button with: the same look.
+a.task-more-choice {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+// One column, the side panel first; two from 64rem, the panel on the right.
+.task-page-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: v.$space-lg;
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .task-page-columns {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+
+  .task-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .task-side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+.task-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.task-main > .field {
+  margin-bottom: 0;
+}
+
+// Write / Preview.
+.task-description-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.task-description-tab {
+  min-height: 44px;
+  padding: v.$space-xs v.$space-md;
+  font: inherit;
+  color: v.role(text-muted);
+  background: transparent;
+  border: 2px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+}
+
+.task-description-tab.is-selected {
+  color: v.role(text);
+  background: v.role(raised);
+  border-color: v.role(border);
+  font-weight: 600;
+}
+
+// The rendered CommonMark preview: a description can carry a link, so this
+// needs real link styling, not just body text.
 .task-description-preview {
+  min-height: 4rem;
   padding: v.$space-md;
-  margin-bottom: v.$space-md;
   background: v.role(surface);
   color: v.role(surface-text);
   border-radius: 4px;
+  overflow-wrap: anywhere;
 }
 
 .task-description-preview a {
   color: v.role(link-surface);
 }
 
-.task-editor-assignees {
-  margin: 0 0 v.$space-lg;
+.task-activity {
+  margin-top: v.$space-md;
+}
+
+.task-activity > h2 {
+  margin-top: 0;
+}
+
+.task-side {
+  min-width: 0;
   padding: v.$space-md;
-  border: 2px solid v.role(divider);
-  border-radius: 4px;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-radius: 8px;
 }
 
-.task-editor-assignees legend {
-  font-weight: 700;
-  padding: 0 v.$space-xs;
+.task-side a {
+  color: v.role(link-surface);
 }
 
-.task-editor-assignee {
+// "Details": only on a phone, where the panel starts collapsed.
+.task-details-toggle {
+  display: none;
+}
+
+@media (max-width: v.$bp-mobile) {
+  .task-details-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+  }
+
+  // A chevron drawn with borders in the text color, turned when open.
+  .task-details-toggle::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-right: v.$space-xs;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .task-details-toggle[aria-expanded='true']::after {
+    transform: rotate(-135deg);
+  }
+
+  .task-side:not(.is-open) .task-side-body {
+    display: none;
+  }
+
+  .task-side.is-open .task-side-body {
+    margin-top: v.$space-sm;
+  }
+}
+
+.task-side-body {
   display: flex;
-  align-items: center;
-  gap: v.$space-sm;
-  padding: v.$space-xs 0;
+  flex-direction: column;
+  gap: v.$space-md;
+}
+
+.task-side-body > .field {
+  margin-bottom: 0;
+}
+
+.task-side-field {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+}
+
+.task-side-label {
+  font-weight: 700;
+}
+
+.task-side-value {
+  color: v.role(text-muted);
+  overflow-wrap: anywhere;
+}
+
+.task-side-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 v.$space-sm;
+}
+
+.task-side-dates .field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.task-status-apply-slot:empty {
+  display: none;
 }
 
 .task-editor-blockers {
-  margin-top: v.$space-md;
-  padding: v.$space-sm v.$space-md;
-  border: 1px solid v.role(divider);
-  border-radius: 4px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+}
+
+.task-editor-blockers legend {
+  padding: 0;
+  margin-bottom: v.$space-xs;
+  font-weight: 700;
 }
 
 .task-editor-blocker {
   display: flex;
-  align-items: baseline;
-  gap: v.$space-sm;
-  margin-top: v.$space-xs;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-xs v.$space-sm;
+  padding: v.$space-xs v.$space-sm;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
 }
 
-// Struck through AND labelled: the row already carries its state as text
-// beside the title, because a line through a title is invisible to a screen
-// reader and to anyone who cannot see the line.
-.task-editor-blocker-satisfied a {
-  text-decoration: line-through;
+.task-side .task-editor-blocker a {
+  color: v.role(link);
+  overflow-wrap: anywhere;
+}
+
+.task-editor-blocker-state {
   color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+// Struck through (the <s>) AND labelled beside it: a line through a title
+// says nothing to a screen reader.
+.task-side .task-editor-blocker-satisfied a {
+  color: v.role(text-muted);
+}
+
+.task-editor-blocker-remove {
+  margin-left: auto;
+  font: inherit;
+  font-size: 0.875rem;
 }
 
 .task-editor-blocker-add {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm;
+}
+
+.task-editor-blocker-add .field {
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+// ── The assignee picker (assignee_picker.cpp): the task page and New task ──
+
+.assignee-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+}
+
+.assignee-picker-label {
+  font-weight: 700;
+}
+
+.assignee-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignee-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding-left: v.$space-sm;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+}
+
+.assignee-chip:not(:has(.assignee-chip-remove)) {
+  padding: v.$space-xs v.$space-sm;
+}
+
+.assignee-chip-name {
+  overflow-wrap: anywhere;
+}
+
+.assignee-chip-none {
+  color: v.role(text-muted);
+}
+
+.assignee-picker-search {
+  width: 100%;
+  padding: v.$space-sm;
+  font: inherit;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+.assignee-picker-count {
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.assignee-picker-count:empty {
+  display: none;
+}
+
+.assignee-matches {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignee-matches:empty {
+  display: none;
+}
+
+.assignee-match {
+  width: 100%;
+  min-height: 44px;
+  padding: v.$space-xs v.$space-sm;
+  font: inherit;
+  text-align: left;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 1px solid v.role(divider);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.assignee-match:hover,
+.assignee-match:focus-visible {
+  background: v.role(surface);
+}
+
+// ── The save bar ───────────────────────────────────────────────────────────
+
+.task-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: v.$space-sm v.$space-md;
+  padding: v.$space-sm 0;
+  background: v.role(page-bg);
+  border-top: 1px solid v.role(divider);
+}
+
+.task-save-bar-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: v.$space-sm;
+}
+
+.task-save-bar-status:empty {
+  display: none;
+}
+
+.task-unsaved {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.task-discard-confirm {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: v.$space-sm;
-  margin-top: v.$space-sm;
+}
+
+.task-discard-question {
+  font-weight: 600;
+}
+
+// ── The archive popup and /tasks/<id>/archive (archive_form.cpp) ───────────
+
+.archive-form {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.archive-form .field {
+  margin-bottom: 0;
+}
+
+.archive-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+.archive-task-page {
+  max-width: 36rem;
 }
 
 // "What changed / Theirs / Yours" after a stale save — the same amber

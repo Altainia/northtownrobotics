@@ -160,6 +160,38 @@ TEST_CASE("the fieldset lists every link, satisfied ones included", "[blockers_s
 	CHECK(html.find("Machine the plate") != std::string::npos);
 }
 
+TEST_CASE("each blocker shows its status in the side panel, and a finished one is struck through",
+          "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-struck"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked  = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+	const auto finished = db.create_task(minimal_task("Mount the new camera"), 1);
+	auto       wiring   = minimal_task("Wire the hub");
+	wiring.status       = tasks::status::in_progress;
+	const auto pending  = db.create_task(wiring, 1);
+	REQUIRE(db.add_blocker(blocked, finished, 1).has_value());
+	REQUIRE(db.add_blocker(blocked, pending, 1).has_value());
+	REQUIRE(db.move_task(finished, tasks::status::done, 0, db.find_task(finished)->version, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const side = find_by_style_class(&editor, "task-side");
+	REQUIRE(side != nullptr);
+	const auto html = render(*side);
+	CHECK(html.find("Mount the new camera</s>") != std::string::npos);
+	CHECK(html.find("Done") != std::string::npos);
+	CHECK(html.find("Wire the hub</s>") == std::string::npos);
+	CHECK(html.find("In progress") != std::string::npos);
+}
+
 TEST_CASE("the picker offers neither this task nor an existing blocker", "[blockers_section]")
 {
 	Wt::Test::WTestEnvironment env;

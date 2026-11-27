@@ -101,6 +101,27 @@ namespace tasks
 		return detail::positive_id(path.substr(paths::tasks_prefix.size()));
 	}
 
+	// A task's page: "/tasks/<id>". Built here so every link to one is
+	// spelled once.
+	inline std::string task_path(long long id) { return std::string{paths::tasks_prefix} + std::to_string(id); }
+
+	// "Archive this task…" without JavaScript: "/tasks/<id>/archive", the
+	// task page's popup as a page of its own (archive_form.hpp).
+	inline constexpr std::string_view archive_suffix = "/archive";
+
+	inline std::string archive_task_path(long long id) { return task_path(id) + std::string{archive_suffix}; }
+
+	// The id in "/tasks/<id>/archive", or 0 for anything that is not exactly
+	// that — task_id_from_path's strictness, for its reason.
+	constexpr long long archive_task_id_from_path(std::string_view path)
+	{
+		if(!path.ends_with(archive_suffix))
+		{
+			return 0;
+		}
+		return task_id_from_path(path.substr(0, path.size() - archive_suffix.size()));
+	}
+
 	// What the board shows: whose tasks, and of which type. Filters are path
 	// segments, not query parameters or session state, so a filtered board
 	// is a URL — bookmarkable, shareable, and reachable without JavaScript

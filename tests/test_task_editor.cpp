@@ -5,6 +5,7 @@
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <sstream>
 #include <string>
@@ -655,7 +656,7 @@ TEST_CASE("a coach gets an archive control labelled for the task's current state
 	{
 		tasks::task_editor live{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
 		REQUIRE(live.has_archive_control());
-		CHECK(live.archive_button_text() == "Archive this task");
+		CHECK(live.archive_button_text() == "Archive this task…");
 	}
 
 	REQUIRE(db.archive_task(id, db.find_task(id).value().version, 1).has_value());
@@ -687,7 +688,7 @@ TEST_CASE("pressing archive archives the task and relabels the control")
 	// stale, against a row nobody else touched.
 	editor.press_archive_for_test();
 	CHECK_FALSE(db.find_task(id).value().is_archived);
-	CHECK(editor.archive_button_text() == "Archive this task");
+	CHECK(editor.archive_button_text() == "Archive this task…");
 }
 
 TEST_CASE("a stale archive is refused and names the conflict")
@@ -875,6 +876,7 @@ TEST_CASE("a reason given at archive time is posted as a comment, before the arc
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
 	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 7, users};
+	editor.open_archive_for_test();
 	editor.set_archive_reason_for_test("Superseded by the new jig.");
 	editor.press_archive_for_test();
 
@@ -928,6 +930,7 @@ TEST_CASE("a whitespace-only reason posts no comment")
 	const auto     held = auth::capabilities_for(auth::role::coach);
 
 	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 1, users};
+	editor.open_archive_for_test();
 	editor.set_archive_reason_for_test("   ");
 	editor.press_archive_for_test();
 
@@ -1002,7 +1005,471 @@ TEST_CASE("unarchiving in place thaws the open form, without a reload")
 
 	CHECK(editor.has_save_control());
 	CHECK(editor.title_enabled_for_test());
-	// And the reason field is back, because the button now offers Archive
-	// again — it is built only on a live task.
+	// And the menu offers Archive again, whose popup asks for the reason.
+	CHECK(editor.archive_button_text() == "Archive this task…");
+}
+
+// ── The task page (layout overhaul, goal 3) ───────────────────────────────
+
+namespace
+{
+	tasks::task_editor make_coach_editor(tasks::task_db& db, auth::user_db& users, long long id,
+	                                     long long viewer = 1)
+	{
+		const auto held = auth::capabilities_for(auth::role::coach);
+		return tasks::task_editor{db, id, tasks::permissions_for(held, db.settings()), held, viewer, users};
+	}
+
+	// The opening tag of the element carrying `id`, attributes and all.
+	std::string tag_with_id(const std::string& html, const std::string& id)
+	{
+		const auto at = html.find("id=\"" + id + "\"");
+		if(at == std::string::npos)
+		{
+			return {};
+		}
+		const auto open  = html.rfind('<', at);
+		const auto close = html.find('>', at);
+		return html.substr(open, close - open + 1);
+	}
+} // namespace
+
+TEST_CASE("the heading is the task's title, under a breadcrumb back to the board", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-heading"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+
+	const auto html = render(editor);
+	CHECK(html.find("<h1") != std::string::npos);
+	CHECK(editor.heading_text() == "Vision pipeline tuning");
+	CHECK(html.find("aria-label=\"Breadcrumb\"") != std::string::npos);
+	CHECK(editor.breadcrumb_text() == "Task board › Vision pipeline tuning");
+
+	// The heading shows the SAVED title: typing changes the field only.
+	editor.set_title_for_test("Vision pipeline, tuned");
+	CHECK(editor.heading_text() == "Vision pipeline tuning");
+	editor.save_for_test();
+	CHECK(editor.heading_text() == "Vision pipeline, tuned");
+	CHECK(editor.breadcrumb_text() == "Task board › Vision pipeline, tuned");
+}
+
+TEST_CASE("the line under the heading carries the status, the type, the dates and the marks", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-meta"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     type = db.create_type("Programming", "#2e9e6b");
+	REQUIRE(type.has_value());
+	auto fields       = minimal_task("Vision pipeline tuning");
+	fields.status     = tasks::status::in_progress;
+	fields.type_id    = *type;
+	fields.start_date = Wt::WDate{2026, 11, 9};
+	fields.end_date   = Wt::WDate{2026, 12, 18};
+	const auto id     = db.create_task(fields, 1);
+	const auto other  = db.create_task(minimal_task("Wire the hub"), 1);
+	REQUIRE(db.add_blocker(id, other, 1).has_value());
+
+	auto editor = make_coach_editor(db, users, id);
+
+	const auto meta = editor.meta_text_for_test();
+	CHECK(meta.find("In progress") != std::string::npos);
+	CHECK(meta.find("Programming") != std::string::npos);
+	// display::date_range, in the reader's order (month first by default).
+	CHECK(meta.find("November 9 to December 18, 2026") != std::string::npos);
+	CHECK(meta.find("1 blocker") != std::string::npos);
+}
+
+TEST_CASE("the Watch toggle reads Watching ✓ or Watch, and says which with aria-pressed", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-watch"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Wire the drivetrain"), 7);
+
+	auto editor = make_coach_editor(db, users, id, 7);
+	REQUIRE(editor.watching_for_test());
+	CHECK(editor.watch_button_text() == "Watching ✓");
+	CHECK(tag_with_id(render(editor), "watch-toggle").find("aria-pressed=\"true\"") != std::string::npos);
+
+	editor.press_watch_for_test();
+	CHECK(editor.watch_button_text() == "Watch");
+	CHECK(tag_with_id(render(editor), "watch-toggle").find("aria-pressed=\"false\"") != std::string::npos);
+}
+
+TEST_CASE("the archive reason box is absent until Archive this task… in the ⋯ menu opens its popup",
+          "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-archive-popup"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Retired jig"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	CHECK_FALSE(editor.has_archive_reason_control());
+	CHECK_FALSE(editor.more_menu_open_for_test());
+	CHECK(editor.archive_button_text() == "Archive this task…");
+
+	editor.press_more_for_test();
+	CHECK(editor.more_menu_open_for_test());
+
+	editor.open_archive_for_test();
+	CHECK(editor.archive_dialog_open_for_test());
 	CHECK(editor.has_archive_reason_control());
+
+	editor.set_archive_reason_for_test("Superseded.");
+	editor.press_archive_for_test();
+	CHECK(db.find_task(id)->is_archived);
+	CHECK_FALSE(editor.archive_dialog_open_for_test());
+	REQUIRE(db.comments_for(id).size() == 1);
+}
+
+TEST_CASE("without JavaScript, Archive this task… is a link to the task's archive page", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"page-archive-nojs"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Retired jig"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	editor.press_more_for_test();
+	CHECK(tag_with_id(render(editor), "archive-toggle").find("tasks/" + std::to_string(id) + "/archive") !=
+	      std::string::npos);
+}
+
+TEST_CASE("Status is a select for a viewer who may move cards, and changing it moves the task at once",
+          "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-status"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	auto           in_review = minimal_task("Already in review");
+	in_review.status         = tasks::status::review;
+	const auto first         = db.create_task(in_review, 1);
+	const auto id            = db.create_task(minimal_task("Moving"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	REQUIRE(editor.has_status_select());
+
+	editor.set_status_for_test(tasks::status::review);
+	const auto moved = db.find_task(id).value();
+	CHECK(moved.task_status == tasks::status::review);
+	// The end of that column, as the board's Move puts it.
+	CHECK(moved.sort_order > db.find_task(first)->sort_order);
+	CHECK(editor.meta_text_for_test().find("Review") != std::string::npos);
+
+	// And a second change on the same page is not refused as stale.
+	editor.set_status_for_test(tasks::status::done);
+	CHECK(db.find_task(id)->task_status == tasks::status::done);
+}
+
+TEST_CASE("a viewer who may not move cards sees the status as text", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-status-text"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Fixed"), 1);
+	auto settings                      = db.settings();
+	settings.allow_member_move_columns = false;
+	REQUIRE(db.update_settings(settings, 1) == 1);
+
+	const auto         held = auth::capabilities_for(auth::role::student);
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 9, users};
+	CHECK_FALSE(editor.has_status_select());
+	CHECK(editor.status_text_for_test() == "To do");
+}
+
+TEST_CASE("a stale status change is refused, said in the status region, and the select reset", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-status-stale"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+
+	tasks::update_fields theirs;
+	theirs.title = "Theirs";
+	REQUIRE(db.update_task(id, theirs, db.find_task(id)->version, 2).has_value());
+
+	editor.set_status_for_test(tasks::status::done);
+	CHECK(db.find_task(id)->task_status == tasks::status::todo);
+	CHECK(editor.summary_text().find("someone else") != std::string::npos);
+	CHECK(editor.status_text_for_test() == "To do");
+}
+
+TEST_CASE("a status change is refused once move_cards is revoked, and the select reset", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-status-revoked"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	const auto         held = auth::capabilities_for(auth::role::student);
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 9, users};
+	REQUIRE(editor.has_status_select());
+
+	auto settings                      = db.settings();
+	settings.allow_member_move_columns = false;
+	REQUIRE(db.update_settings(settings, 1) == 1);
+
+	editor.set_status_for_test(tasks::status::done);
+	CHECK(db.find_task(id)->task_status == tasks::status::todo);
+	CHECK(editor.summary_text().find("no longer permitted") != std::string::npos);
+	CHECK(editor.status_text_for_test() == "To do");
+}
+
+TEST_CASE("Start and End are date pickers", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-dates"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Dated"), 1);
+
+	auto       editor = make_coach_editor(db, users, id);
+	const auto html   = render(editor);
+	CHECK(tag_with_id(html, "task-editor-start-date").find("type=\"date\"") != std::string::npos);
+	CHECK(tag_with_id(html, "task-editor-end-date").find("type=\"date\"") != std::string::npos);
+}
+
+TEST_CASE("assignees are chips with Remove buttons, and Add a person… adds one", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-assignees"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     ava = users.create_user("ava", "Ava Lin", auth::role::student, 0);
+	const auto     ben = users.create_user("bent", "Ben Tarrow", auth::role::student, 0);
+	REQUIRE(ava.has_value());
+	REQUIRE(ben.has_value());
+	auto fields         = minimal_task("Shared");
+	fields.assignee_ids = {ava->user_id};
+	const auto id       = db.create_task(fields, 1);
+
+	auto       editor = make_coach_editor(db, users, id);
+	const auto html   = render(editor);
+	CHECK(html.find("Remove Ava Lin") != std::string::npos);
+	CHECK(html.find("Add a person") != std::string::npos);
+
+	editor.search_assignees_for_test("ben");
+	REQUIRE(editor.assignee_matches_for_test() == std::vector<long long>{ben->user_id});
+	editor.set_assignee_checked_for_test(ben->user_id, true);
+	CHECK(editor.unsaved_text_for_test() == "Unsaved changes: Assignees");
+	editor.save_for_test();
+
+	auto expected = std::vector<long long>{ava->user_id, ben->user_id};
+	std::ranges::sort(expected);
+	CHECK(db.find_task(id)->assignee_ids == expected);
+}
+
+TEST_CASE("without JavaScript, assignees are a checkbox list inside a closed disclosure", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"page-assignees-nojs"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     ava = users.create_user("ava", "Ava Lin", auth::role::student, 0);
+	REQUIRE(ava.has_value());
+	const auto id = db.create_task(minimal_task("Shared"), 1);
+
+	auto       editor = make_coach_editor(db, users, id);
+	const auto html   = render(editor);
+	const auto at     = html.find("id=\"task-editor-assignees\"");
+	REQUIRE(at != std::string::npos);
+	const auto details = html.find("<details", at);
+	REQUIRE(details != std::string::npos);
+	CHECK(html.substr(details, html.find('>', details) - details).find("open") == std::string::npos);
+	CHECK(tag_with_id(html, "task-editor-assignees-" + std::to_string(ava->user_id)).find("checkbox") !=
+	      std::string::npos);
+}
+
+TEST_CASE("the save bar lists the unsaved fields with JavaScript", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-unsaved"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	CHECK(editor.unsaved_text_for_test() == "No unsaved changes.");
+
+	editor.set_title_for_test("Edited");
+	editor.set_end_date_for_test("2026-12-18");
+	CHECK(editor.unsaved_text_for_test() == "Unsaved changes: Title, End");
+
+	editor.save_for_test();
+	CHECK(editor.unsaved_text_for_test() == "No unsaved changes.");
+}
+
+TEST_CASE("Discard asks first, naming the fields, then restores the saved values", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-discard"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	editor.set_title_for_test("Edited");
+
+	editor.press_discard_for_test();
+	CHECK(editor.discard_question_for_test() == "Discard your changes to Title?");
+	CHECK(editor.title_value() == "Edited");
+
+	editor.confirm_discard_for_test();
+	CHECK(editor.title_value() == "Original");
+	CHECK(editor.unsaved_text_for_test() == "No unsaved changes.");
+	CHECK(db.find_task(id)->title == "Original");
+}
+
+TEST_CASE("without JavaScript the save bar is a plain Save", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"page-plain-save"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	CHECK(editor.has_save_control());
+	CHECK(editor.unsaved_text_for_test().empty());
+	CHECK(render(editor).find("task-discard") == std::string::npos);
+}
+
+TEST_CASE("a stale save shows the conflict panel just above the save bar, typed values intact", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-conflict"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+
+	tasks::update_fields theirs;
+	theirs.title = "Theirs";
+	REQUIRE(db.update_task(id, theirs, db.find_task(id)->version, 2).has_value());
+
+	editor.set_title_for_test("Mine");
+	editor.save_for_test();
+
+	REQUIRE(editor.has_conflict_detail());
+	CHECK(editor.title_value() == "Mine");
+	const auto html     = render(editor);
+	const auto conflict = html.find("What changed");
+	const auto bar      = html.find("id=\"task-save-bar\"");
+	REQUIRE(conflict != std::string::npos);
+	REQUIRE(bar != std::string::npos);
+	CHECK(conflict < bar);
+	// Nothing but the panel between the two: it sits just above the bar.
+	CHECK(html.find("comment-thread", conflict) > bar);
+}
+
+TEST_CASE("a member without edit_details or any assignment toggle sees the fields read-only and no save bar",
+          "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-readonly"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Locked"), 1);
+
+	auto settings                         = db.settings();
+	settings.allow_member_edit_details    = false;
+	settings.allow_self_assign_unassigned = false;
+	settings.allow_self_assign_assigned   = false;
+	settings.allow_abandon                = false;
+	REQUIRE(db.update_settings(settings, 1) == 4);
+
+	const auto         held = auth::capabilities_for(auth::role::student);
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 9, users};
+
+	CHECK_FALSE(editor.title_enabled_for_test());
+	CHECK_FALSE(editor.has_save_control());
+	CHECK(render(editor).find("task-save-bar") == std::string::npos);
+	CHECK(render(editor).find("Add a person") == std::string::npos);
+}
+
+TEST_CASE("the main column leaves an empty Activity slot, and the comments still work beside it",
+          "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-activity"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	REQUIRE(editor.activity_host() != nullptr);
+	CHECK(editor.activity_host()->count() == 0);
+	CHECK(render(editor).find("comment-thread-heading") != std::string::npos);
+}
+
+TEST_CASE("the side panel's Details toggle opens and closes it", "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-details"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	CHECK(tag_with_id(render(editor), "task-details-toggle").find("aria-expanded=\"false\"") != std::string::npos);
+	editor.toggle_details_for_test();
+	CHECK(tag_with_id(render(editor), "task-details-toggle").find("aria-expanded=\"true\"") != std::string::npos);
 }

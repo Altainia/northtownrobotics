@@ -6,6 +6,7 @@
 #include <Wt/WText.h>
 
 #include "attendance/team_clock.hpp"
+#include "tasks/archive_form.hpp"
 #include "tasks/archive_view.hpp"
 #include "tasks/board_view.hpp"
 #include "tasks/new_task_form.hpp"
@@ -24,18 +25,22 @@ namespace tasks
 	{
 		setStyleClass("tasks-shell");
 
-		auto* const heading_row = addNew<Wt::WContainerWidget>();
-		heading_row->setStyleClass("tasks-heading-row");
-		auto* const heading = heading_row->addNew<Wt::WText>();
-		heading->setInline(false);
-		heading->setHtmlTagName("h1");
-		// Plain BEFORE setText: WText sanitises inside setText() against
-		// whatever format is current at that instant, so the reverse order
-		// escapes nothing. form_field.cpp records that this branch shipped
-		// the wrong order four times.
-		ui::set_plain_text(heading, title);
-		m_heading_actions = heading_row->addNew<Wt::WContainerWidget>();
-		m_heading_actions->setStyleClass("tasks-heading-actions");
+		// An empty title is a screen that draws its own <h1>: the task page,
+		// whose heading is the task's title and follows a save.
+		if(!title.empty())
+		{
+			auto* const heading_row = addNew<Wt::WContainerWidget>();
+			heading_row->setStyleClass("tasks-heading-row");
+			auto* const heading = heading_row->addNew<Wt::WText>();
+			heading->setInline(false);
+			heading->setHtmlTagName("h1");
+			// Plain BEFORE setText: WText sanitises inside setText() against
+			// whatever format is current at that instant, so the reverse
+			// order escapes nothing.
+			ui::set_plain_text(heading, title);
+			m_heading_actions = heading_row->addNew<Wt::WContainerWidget>();
+			m_heading_actions->setStyleClass("tasks-heading-actions");
+		}
 
 		auto* const nav = addNew<Wt::WContainerWidget>();
 		nav->setHtmlTagName("nav");
@@ -209,13 +214,30 @@ namespace tasks
 			return shell;
 		}
 
+		// "Archive this task…" without JavaScript: the popup's body as a
+		// page. The site's 404 for anyone who may not archive, as Settings is
+		// for anyone who may not manage the board.
+		if(const auto task_id = archive_task_id_from_path(path); task_id != 0)
+		{
+			if(!perms.archive_tasks || !ctx.tasks_store.find_task(task_id))
+			{
+				return nullptr;
+			}
+			auto shell =
+			  std::make_unique<tasks_shell>(screen::board, "Archive this task?", perms.manage_settings, unread);
+			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, ctx.session.capabilities,
+			                                         ctx.session.user_id);
+			return shell;
+		}
+
 		if(const auto task_id = task_id_from_path(path); task_id != 0)
 		{
 			if(!ctx.tasks_store.find_task(task_id))
 			{
 				return nullptr; // routing turns this into the site's 404
 			}
-			auto shell = std::make_unique<tasks_shell>(screen::board, "Task", perms.manage_settings, unread);
+			// No shell heading: the task page's <h1> is the task's title.
+			auto shell = std::make_unique<tasks_shell>(screen::board, "", perms.manage_settings, unread);
 			// ctx.users itself, not ctx: the editor now stores an
 			// auth::user_db& member (task_editor.hpp's class comment) to
 			// resolve assignee names, and ctx is the stack local that dies
@@ -225,7 +247,8 @@ namespace tasks
 			// class comment explains why, alongside the Watch toggle), so
 			// there is nothing more to add here.
 			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
-			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url);
+			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url,
+			                                   ctx.formats);
 			return shell;
 		}
 
