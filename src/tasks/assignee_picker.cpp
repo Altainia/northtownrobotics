@@ -1,5 +1,6 @@
 #include "tasks/assignee_picker.hpp"
 
+#include <Wt/WApplication.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
@@ -9,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "build_version.hpp"
 #include "text.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
@@ -99,7 +101,17 @@ namespace tasks
 		const bool may_add_anyone = std::ranges::any_of(m_options, &assignee_option::may_change);
 		if(may_add_anyone)
 		{
-			m_search = group->addNew<Wt::WLineEdit>();
+			// The field and its matches together: the matches float under the
+			// field as a dropdown (_tasks.scss, resources/js/assignee_picker.js)
+			// rather than in the flow, so a popup the picker sits in keeps its
+			// size while a name is typed. Field first, then the matches, so
+			// Tab still goes from the field straight to them.
+			if(auto* const app = Wt::WApplication::instance())
+			{
+				app->require("/js/assignee_picker.js?v=" BUILD_VERSION);
+			}
+			auto* const field = add_tag(group, "div", "assignee-picker-field");
+			m_search = field->addNew<Wt::WLineEdit>();
 			m_search->setId(m_id + "-search");
 			m_search->setStyleClass("assignee-picker-search");
 			m_search->setPlaceholderText("Add a person…");
@@ -117,14 +129,16 @@ namespace tasks
 				}
 			});
 
+			m_matches = add_tag(field, "ul", "assignee-matches");
+			m_matches->setId(m_id + "-matches");
+
+			// Its line is kept whether or not it has words, so the count
+			// appearing does not change the size either.
 			m_match_count = ui::add_text(group, "", "assignee-picker-count");
 			m_match_count->setId(m_id + "-match-count");
 			// Polite, and not role="status": the page's own status region is
 			// the one place a screen says what happened.
 			m_match_count->setAttributeValue("aria-live", "polite");
-
-			m_matches = add_tag(group, "ul", "assignee-matches");
-			m_matches->setId(m_id + "-matches");
 		}
 
 		rebuild_chips();

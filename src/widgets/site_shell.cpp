@@ -106,6 +106,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// then be applied first and overwritten by the late one. Loading it with
 	// the page keeps every response synchronous.
 	app->require("/js/upload_preview.js?v=" BUILD_VERSION);
+	// The assignee picker's floating matches, for the same reason: the
+	// picker requires it too, but first required inside the response to a
+	// keystroke it would hold that response back.
+	app->require("/js/assignee_picker.js?v=" BUILD_VERSION);
 }
 
 void site_shell::show_member_area(bool shown)

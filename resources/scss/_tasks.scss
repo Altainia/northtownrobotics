@@ -943,22 +943,43 @@ a.task-more-choice {
   border-radius: 4px;
 }
 
+// One line, always: the count coming and going must not change the picker's
+// height (the New task popup would resize as a name is typed).
 .assignee-picker-count {
+  display: block;
+  min-height: 1.4em;
   font-size: 0.875rem;
+  line-height: 1.4;
   color: v.role(text-muted);
 }
 
-.assignee-picker-count:empty {
-  display: none;
+// The field and its matches: the matches are a dropdown under the field, out
+// of the flow, so they never change the size of what the picker sits in.
+// Absolute against this box without JavaScript's help; assignee_picker.js
+// lifts the list to position: fixed at the same place, because the popup's
+// <dialog> scrolls (overflow: auto) and would clip an absolute one.
+.assignee-picker-field {
+  position: relative;
 }
 
 .assignee-matches {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: 15rem;
+  overflow-y: auto;
   margin: 0;
-  padding: 0;
+  padding: 2px;
   list-style: none;
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px v.role(shadow);
 }
 
 .assignee-matches:empty {

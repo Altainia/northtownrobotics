@@ -1382,6 +1382,66 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('.board-card')).toHaveCount(before);
   });
 
+  test("the New task popup keeps its size while Assignees' matches come and go", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    const dialog = page.locator('#new-task-dialog');
+    const search = page.locator('#task-assignees-search');
+    const matches = page.locator('#task-assignees-matches');
+    const count = page.locator('#task-assignees-match-count');
+    await expect(search).toBeVisible();
+
+    const box = async () => (await dialog.boundingBox())!;
+    const same = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => {
+      for (const k of ['x', 'y', 'width', 'height'] as const) {
+        expect(Math.abs(a[k] - b[k]), `dialog ${k}: ${a[k]} then ${b[k]}`).toBeLessThanOrEqual(2);
+      }
+    };
+    const before = await box();
+
+    // "a": most fixture accounts (…admin, …coach, …tasks…), so a full list.
+    await search.pressSequentially('a');
+    await expect(matches.locator('button').first()).toBeVisible();
+    await expect(count).not.toHaveText('');
+    same(before, await box());
+
+    // The list is a dropdown under the field, drawn whole: not clipped by
+    // the popup's scrolling, and what a press at its first match reaches.
+    const field = (await search.boundingBox())!;
+    const list = (await matches.boundingBox())!;
+    expect(list.y).toBeGreaterThanOrEqual(field.y + field.height - 1);
+    expect(list.y + list.height).toBeLessThanOrEqual(800);
+    const first = matches.locator('button').first();
+    const at = (await first.boundingBox())!;
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest('.assignee-match')?.id ?? '',
+      [at.x + at.width / 2, at.y + at.height / 2],
+    );
+    expect(hit).toBe(await first.getAttribute('id'));
+    // Tab still goes from the field to the first match.
+    await search.focus();
+    await page.keyboard.press('Tab');
+    await expect(first).toBeFocused();
+
+    // "av": fewer, or nobody, and the count says which.
+    const countBefore = await count.textContent();
+    await search.focus();
+    await search.press('End');
+    await search.pressSequentially('v');
+    await expect(count).not.toHaveText(countBefore ?? '');
+    same(before, await box());
+
+    await search.fill('');
+    await search.dispatchEvent('input');
+    await expect(count).toHaveText('');
+    await expect(matches).toBeHidden();
+    same(before, await box());
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+
   test('cards say when, and who in words', async ({ page }) => {
     await gotoSettled(page, '/tasks');
     const dated = page.locator('.board-card', { hasText: 'Dated and assigned' });
