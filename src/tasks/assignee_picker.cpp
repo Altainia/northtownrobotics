@@ -149,6 +149,13 @@ namespace tasks
 			// While it lists anyone, a press outside a popup the picker sits
 			// in closes this list and not the popup (dialog.js).
 			m_matches->setAttributeValue("data-closes-first", "");
+			// Escape on a match, or on the list itself (Firefox puts a list
+			// that scrolls in the tab order), closes it too, and puts the
+			// reader back in the field: what had focus is gone or empty.
+			m_matches->escapePressed().connect(this, [this] {
+				close_matches();
+				ui::focus_in_place({m_id + "-search"});
+			});
 
 			// Its line is kept whether or not it has words, so the count
 			// appearing does not change the size either.
@@ -228,12 +235,6 @@ namespace tasks
 			button->setAttributeValue("aria-label", Wt::WString::fromUTF8("Add " + option.name));
 			const auto id = option.id;
 			button->clicked().connect(this, [this, id] { add(id); });
-			// Escape on a match closes the list too, and puts the reader
-			// back in the field (the match is gone).
-			button->escapePressed().connect(this, [this] {
-				close_matches();
-				ui::focus_in_place({m_id + "-search"});
-			});
 		}
 		if(m_match_ids.empty())
 		{
