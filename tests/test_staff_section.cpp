@@ -306,20 +306,99 @@ TEST_CASE("a staff photo key naming nothing keeps the placeholder, in the same f
 	CHECK(card->widget(0)->hasStyleClass("staff-photo"));
 }
 
-TEST_CASE("without a key, the staff card holds an empty frame the size of a photo", "[staff_section]")
+namespace
 {
+	// The n-th card in the staff section's grid.
+	Wt::WContainerWidget* nth_card(Wt::WWidget* section, int n)
+	{
+		auto* const container = dynamic_cast<Wt::WContainerWidget*>(section);
+		for(int i = 0; container != nullptr && i < container->count(); ++i)
+		{
+			auto* const grid = dynamic_cast<Wt::WContainerWidget*>(container->widget(i));
+			if(grid != nullptr && grid->hasStyleClass("staff-grid") && grid->count() > n)
+			{
+				return dynamic_cast<Wt::WContainerWidget*>(grid->widget(n));
+			}
+		}
+		return nullptr;
+	}
+
+	bool has_frame(Wt::WContainerWidget* card)
+	{
+		for(int i = 0; i < card->count(); ++i)
+		{
+			if(card->widget(i)->hasStyleClass("staff-photo-none"))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+} // namespace
+
+TEST_CASE("when no coach has a photo, no card holds an empty frame", "[staff_section]")
+{
+	// The live site today: coaches and no photos. Empty frames would be
+	// blank blocks with no row of names to line up.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
 	media_db db{":memory:"};
 	db.upsert_staff({.name = "A. Coach", .role = "Head Coach", .email = "", .ordinal = 1, .published = true});
+	db.upsert_staff({.name = "B. Coach", .role = "Mentor", .email = "", .ordinal = 2, .published = true});
+
+	const auto widget = make_staff_section(heading_section(), db);
+	for(int n = 0; n < 2; ++n)
+	{
+		auto* const card = nth_card(widget.get(), n);
+		REQUIRE(card != nullptr);
+		// Exactly as before the layout overhaul: the name first, then the role.
+		REQUIRE(card->count() == 2);
+		auto* const name = dynamic_cast<Wt::WText*>(card->widget(0));
+		REQUIRE(name != nullptr);
+		CHECK(name->htmlTagName() == "h3");
+		CHECK_FALSE(has_frame(card));
+	}
+}
+
+TEST_CASE("when every coach has a photo, no card holds an empty frame", "[staff_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .alt_text = "Coach A", .width = 300, .height = 300});
+	db.upsert_asset({.key = "staff.b", .path = "img/b.jpg", .alt_text = "Coach B", .width = 200, .height = 500});
+	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a"});
+	db.upsert_staff({.name = "B. Coach", .role = "", .email = "", .ordinal = 2, .published = true, .asset_key = "staff.b"});
+
+	const auto widget = make_staff_section(heading_section(), db);
+	for(int n = 0; n < 2; ++n)
+	{
+		auto* const card = nth_card(widget.get(), n);
+		REQUIRE(card != nullptr);
+		CHECK(dynamic_cast<Wt::WImage*>(card->widget(0)) != nullptr);
+		CHECK_FALSE(has_frame(card));
+	}
+}
+
+TEST_CASE("when some coaches have a photo, a coach without one holds an empty frame the size of a photo",
+          "[staff_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	media_db db{":memory:"};
+	db.upsert_asset({.key = "staff.a", .path = "img/a.jpg", .alt_text = "Coach A", .width = 300, .height = 300});
+	db.upsert_staff({.name = "A. Coach", .role = "", .email = "", .ordinal = 1, .published = true, .asset_key = "staff.a"});
+	db.upsert_staff({.name = "B. Coach", .role = "Mentor", .email = "", .ordinal = 2, .published = true});
 
 	const auto  widget = make_staff_section(heading_section(), db);
-	auto* const card   = first_card(widget.get());
+	auto* const card   = nth_card(widget.get(), 1);
 	REQUIRE(card != nullptr);
 	// The frame, then the name, then the role: the frame keeps the names in
-	// a row of cards level, and is hidden from assistive technology because
-	// it shows nothing. No image, and no placeholder announcing one.
+	// the row level, and is hidden from assistive technology because it shows
+	// nothing. No image, and no placeholder announcing one.
 	REQUIRE(card->count() == 3);
 	auto* const frame = card->widget(0);
 	CHECK(frame->hasStyleClass("staff-photo"));
@@ -327,7 +406,7 @@ TEST_CASE("without a key, the staff card holds an empty frame the size of a phot
 	CHECK(frame->attributeValue("aria-hidden") == "true");
 	auto* const name = dynamic_cast<Wt::WText*>(card->widget(1));
 	REQUIRE(name != nullptr);
-	CHECK(name->text().toUTF8() == "A. Coach");
+	CHECK(name->text().toUTF8() == "B. Coach");
 	for(int i = 0; i < card->count(); ++i)
 	{
 		CHECK(dynamic_cast<Wt::WImage*>(card->widget(i)) == nullptr);
