@@ -286,7 +286,9 @@ namespace tasks
 		{
 			m_search->setValueText("");
 			refresh_matches();
-			m_search->setFocus(true);
+			// The match pressed is gone: back to the field, in this update
+			// (never setFocus: see ui::focus_in_place).
+			ui::focus_in_place({m_id + "-search"});
 		}
 		m_changed.emit();
 	}
@@ -302,11 +304,14 @@ namespace tasks
 		m_selected.erase(found);
 		rebuild_chips();
 		// The chip and its button are gone: focus goes to the field, the
-		// one control here that is sure to still exist.
+		// one control here that is sure to still exist, in this update.
+		// Wt's setFocus came after Wt.js had already focused the last
+		// control in its own history (the title, at the top), so the page
+		// jumped there and back (ui::focus_in_place).
 		if(m_search != nullptr)
 		{
 			refresh_matches();
-			m_search->setFocus(true);
+			ui::focus_in_place({m_id + "-search"});
 		}
 		m_changed.emit();
 	}

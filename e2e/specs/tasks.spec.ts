@@ -25,7 +25,7 @@ import { accountId, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
-import { expectTabKeepsPlace } from '../scroll-watch';
+import { expectTabKeepsPlace, furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 
 // NOTE ON STRUCTURE, following admin.spec.ts's own header comment: this file
@@ -2051,6 +2051,50 @@ test.describe('the board, signed in as a coach', () => {
     await clickSettled(page, chip.getByRole('button', { name: `Remove ${studentCredentials.username}` }));
     await expect(chip).toHaveCount(0);
     await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: Assignees');
+  });
+
+  test('adding and removing an assignee by click leaves a scrolled task page where it was', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await freshTask(page, 'Task page assignee scroll fixture');
+    // A control at the top had focus first (the title, edited), so Wt's
+    // own focus history holds something far from the picker.
+    await page.locator('#task-editor-title').focus();
+    const search = page.locator('#task-editor-assignees-search');
+    const place = async () => {
+      const y = await search.evaluate((el) => {
+        window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - window.innerHeight / 2);
+        return window.scrollY;
+      });
+      expect(y, 'the page does not scroll far enough to test keeping its place').toBeGreaterThan(40);
+      await letScrollSettle(page);
+      await watchScroll(page);
+      return y;
+    };
+    const kept = async (y: number, what: string) => {
+      await waitForDomQuiet(page);
+      expect(await furthestScroll(page), `furthest the page moved for ${what}`).toBeLessThanOrEqual(2);
+      expect(Math.abs((await page.evaluate(() => window.scrollY)) - y), `scroll after ${what}`).toBeLessThanOrEqual(2);
+      await expect(search).toBeFocused();
+    };
+
+    let y = await place();
+    await search.pressSequentially(studentCredentials.username);
+    const match = page.locator('#task-editor-assignees-matches').getByRole('button', {
+      name: `Add ${studentCredentials.username}`,
+      exact: true,
+    });
+    await clickSettled(page, match);
+    await expect(page.locator('#task-editor-assignees-chips')).toContainText(studentCredentials.username);
+    await kept(y, 'an add');
+
+    await page.locator('#task-editor-title').focus();
+    y = await place();
+    await clickSettled(
+      page,
+      page.locator('#task-editor-assignees-chips').getByRole('button', { name: `Remove ${studentCredentials.username}` }),
+    );
+    await expect(page.locator('#task-editor-assignees-chips')).not.toContainText(studentCredentials.username);
+    await kept(y, 'a removal');
   });
 
   test('Archive this task… is in the ⋯ menu, and its popup asks for the reason', async ({ page }) => {
