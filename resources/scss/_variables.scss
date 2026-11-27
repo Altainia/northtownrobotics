@@ -28,6 +28,10 @@ $warning-ink:  #8a5300; // amber-toned warning text/border — reinforcement onl
                          // never the sole signal; the admin screens that use it
                          // already say "Draft"/"cannot be restored" in words
 $warning-tint: #fbe8c8; // pale amber warning surface (the draft banner)
+$danger:       #a31d1d; // destructive text and border: Archive, Remove, Delete — always with words
+$holding-up-ink:  #0b4f6c; // the "Holding up N tasks" badge: text and dashed border,
+$holding-up-tint: #dcecf4; // on this pale blue. Never hue alone: the badge is dashed and
+                           // carries an up-arrow, where the blocker badge is solid and carries a bar
 
 // ── Dark palette ──────────────────────────────────────────────────────────
 // The same jobs on a dark ground. Every value below is measured, and the
@@ -102,6 +106,9 @@ $dark-footer-edge:  #4a4160;
 $dark-warning-ink:  #d99a3a;
 $dark-warning-tint: #3a2b12;
 $dark-warning-text: #f0c27c;
+$dark-danger:       #ff9b9b;
+$dark-holding-up-ink:  #8fd0ea;
+$dark-holding-up-tint: #12303d;
 $dark-focus:        #cbb9f5;
 
 // The sponsor-logo plaque (_sections.scss). ONE fill in both palettes: a logo
@@ -211,6 +218,9 @@ $pair-large-purple: contrast.ensure-contrast($size-large, false, $brand-purple, 
 $pair-footer:       contrast.ensure-contrast($size-body, false, $purple-pale, $ink);
 $pair-member-area:  contrast.ensure-contrast($size-body, false, $ink, $purple-pale);
 $pair-warning:      contrast.ensure-contrast($size-body, false, $warning-ink, $warning-tint);
+$pair-danger:         contrast.ensure-contrast($size-body, false, $danger, $white);
+$pair-danger-surface: contrast.ensure-contrast($size-body, false, $danger, $surface);
+$pair-holding-up:     contrast.ensure-contrast($size-body, false, $holding-up-ink, $holding-up-tint);
 // Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
 // selects the 3:1 target in ensure-contrast. The gate knows them by the words
 // "focus" and "ui" in their names.
@@ -269,6 +279,9 @@ $pair-dark-large-purple:  contrast.ensure-contrast($size-large, false, $brand-pu
 $pair-dark-footer:        contrast.ensure-contrast($size-body, false, $dark-footer-text, $dark-footer);
 $pair-dark-member-area:   contrast.ensure-contrast($size-body, false, $dark-pale-text, $dark-pale);
 $pair-dark-warning:       contrast.ensure-contrast($size-body, false, $dark-warning-text, $dark-warning-tint);
+$pair-dark-danger:         contrast.ensure-contrast($size-body, false, $dark-danger, $dark-page);
+$pair-dark-danger-surface: contrast.ensure-contrast($size-body, false, $dark-danger, $dark-surface);
+$pair-dark-holding-up:     contrast.ensure-contrast($size-body, false, $dark-holding-up-ink, $dark-holding-up-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
 $pair-dark-ui-border:     contrast.ensure-contrast($size-large, false, $dark-border, $dark-page);
@@ -347,6 +360,9 @@ $roles-light: (
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
   'warning-text': $text-warning,       // text on warning-tint
+  'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface), // destructive text and border
+  'holding-up':      list.nth($pair-holding-up, 1), // the holding-up badge's text and border
+  'holding-up-tint': list.nth($pair-holding-up, 2), // ...and its ground
   'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member), // focus ring
   'shadow':       rgba(0, 0, 0, 0.2),  // drop shadow of menus and popovers
   'grid-line':    rgba(0, 0, 0, 0.08), // timeline column rules
@@ -399,6 +415,9 @@ $roles-dark: (
   'warning-ink':  $dark-warning-ink,
   'warning-tint': list.nth($pair-dark-warning, 2),
   'warning-text': list.nth($pair-dark-warning, 1),
+  'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface),
+  'holding-up':      list.nth($pair-dark-holding-up, 1),
+  'holding-up-tint': list.nth($pair-dark-holding-up, 2),
   'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member),
   'shadow':       transparent,
   'grid-line':    rgba(255, 255, 255, 0.08),
@@ -480,6 +499,9 @@ $contrast-pairs: (
   'footer':            $pair-footer,
   'member-area':       $pair-member-area,
   'warning':           $pair-warning,
+  'danger':            $pair-danger,
+  'danger-surface':    $pair-danger-surface,
+  'holding-up':        $pair-holding-up,
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
   'ui-border':         $pair-ui-border,
@@ -515,6 +537,9 @@ $contrast-pairs: (
   'dark-footer':       $pair-dark-footer,
   'dark-member-area':  $pair-dark-member-area,
   'dark-warning':      $pair-dark-warning,
+  'dark-danger':       $pair-dark-danger,
+  'dark-danger-surface': $pair-dark-danger-surface,
+  'dark-holding-up':   $pair-dark-holding-up,
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,
   'dark-ui-border':    $pair-dark-ui-border,

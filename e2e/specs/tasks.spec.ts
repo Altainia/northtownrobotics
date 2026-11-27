@@ -1472,7 +1472,11 @@ test.describe('blocking a task, as a coach', () => {
     await gotoSettled(page, '/tasks');
     const card = page.locator('.board-card', { hasText: 'E2E blocked task' });
     await expect(card).toHaveClass(/is-blocked/);
-    await expect(card.locator('.card-blocked')).toContainText('Blocked by 1');
+    await expect(card.locator('.card-blocked')).toContainText('1 blocker');
+    await expect(card.locator('.card-blocked')).not.toContainText('Blocked by');
+    await expect(
+      page.locator('.board-card', { hasText: 'E2E blocking task' }).locator('.card-holding-up'),
+    ).toContainText('Holding up 1 task');
 
     // Finishing the blocker clears the mark: task_db::live_blockers()
     // (task_db.cpp) excludes a blocker the moment it is Done or archived, not

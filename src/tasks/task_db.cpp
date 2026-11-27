@@ -1188,6 +1188,34 @@ namespace tasks
 		return out;
 	}
 
+	std::map<long long, int> task_db::holding_up()
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+
+		std::map<long long, bool> satisfied;
+		std::map<long long, bool> archived;
+		for(const auto& row: m_dbo.find<task_record>().resultList())
+		{
+			satisfied[row.id()] = satisfies_blocker(*row);
+			archived[row.id()]  = row->is_archived;
+		}
+
+		std::map<long long, int> out;
+		for(const auto& link: m_dbo.find<task_blocker_record>().resultList())
+		{
+			const auto blocker   = satisfied.find(link->blocker_task_id);
+			const auto dependent = archived.find(link->blocked_task_id);
+			if(blocker == satisfied.end() || blocker->second || dependent == archived.end() ||
+			   dependent->second)
+			{
+				continue;
+			}
+			++out[link->blocker_task_id];
+		}
+		t.commit();
+		return out;
+	}
+
 	bool task_db::is_blocked_locked(long long task_id)
 	{
 		auto links = m_dbo.find<task_blocker_record>()

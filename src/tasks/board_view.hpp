@@ -68,6 +68,8 @@ namespace tasks
 		// two queries for the whole board, and asking it per card would be
 		// two hundred.
 		std::map<long long, std::vector<long long>> m_live_blockers;
+		// Task id -> how many live dependents it holds up; same cadence.
+		std::map<long long, int> m_holding_up;
 
 		// The create-task control, gated on m_permissions.create_tasks. Built
 		// once in the constructor, never rebuilt by rebuild() — only the

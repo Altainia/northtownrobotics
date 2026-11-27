@@ -445,7 +445,8 @@ TEST_CASE("a blocked card carries the is-blocked class and the count")
 
 	const auto badge = find_descendant_with_class(card, "card-blocked");
 	REQUIRE(badge != nullptr);
-	CHECK(text_of(badge).find("Blocked by 1") != std::string::npos);
+	CHECK(text_of(badge).find("1 blocker") != std::string::npos);
+	CHECK(text_of(badge).find("Blocked by") == std::string::npos);
 }
 
 TEST_CASE("two blockers say two")
@@ -469,7 +470,8 @@ TEST_CASE("two blockers say two")
 	const auto card  = find_card_for(&board, blocked);
 	const auto badge = find_descendant_with_class(card, "card-blocked");
 	REQUIRE(badge != nullptr);
-	CHECK(text_of(badge).find("Blocked by 2") != std::string::npos);
+	CHECK(text_of(badge).find("2 blockers") != std::string::npos);
+	CHECK(text_of(badge).find("Blocked by") == std::string::npos);
 }
 
 TEST_CASE("a card with no live blocker carries neither")
@@ -500,4 +502,30 @@ TEST_CASE("a card with no live blocker carries neither")
 	REQUIRE(card != nullptr);
 	CHECK(card->styleClass().toUTF8().find("is-blocked") == std::string::npos);
 	CHECK(find_descendant_with_class(card, "card-blocked") == nullptr);
+}
+
+TEST_CASE("a card holding another up says so, in its own class")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-holding-up"};
+	tasks::task_db db{file.path()};
+	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
+	const auto     blocker = db.create_task(minimal_task("Print the bracket"), 1);
+	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
+
+	tasks::board_view board{db,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        1};
+
+	const auto card = find_card_for(&board, blocker);
+	REQUIRE(card != nullptr);
+	CHECK(card->styleClass().toUTF8().find("is-blocked") == std::string::npos);
+	CHECK(find_descendant_with_class(card, "card-blocked") == nullptr);
+
+	const auto badge = find_descendant_with_class(card, "card-holding-up");
+	REQUIRE(badge != nullptr);
+	CHECK(text_of(badge).find("Holding up 1 task") != std::string::npos);
 }

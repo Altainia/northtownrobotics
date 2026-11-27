@@ -244,3 +244,45 @@ TEST_CASE("removing a link that is not there is not found", "[task_blockers]")
 	REQUIRE_FALSE(removed.has_value());
 	REQUIRE(removed.error() == tasks::task_error::not_found);
 }
+
+TEST_CASE("holding_up counts each live dependent of a blocker", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.holding_up().empty());
+
+	REQUIRE(f.store.add_blocker(f.b, f.a, f.actor).has_value());
+	REQUIRE(f.store.add_blocker(f.c, f.a, f.actor).has_value());
+
+	const auto both = f.store.holding_up();
+	REQUIRE(both.size() == 1);
+	CHECK(both.at(f.a) == 2);
+
+	f.archive(f.b);
+	const auto one = f.store.holding_up();
+	REQUIRE(one.size() == 1);
+	CHECK(one.at(f.a) == 1);
+
+	f.move_to(f.a, tasks::status::done);
+	CHECK(f.store.holding_up().empty());
+}
+
+TEST_CASE("holding_up on a chain counts each link once", "[task_blockers]")
+{
+	blocker_fixture f;
+	REQUIRE(f.store.add_blocker(f.b, f.a, f.actor).has_value()); // a holds up b
+	REQUIRE(f.store.add_blocker(f.c, f.b, f.actor).has_value()); // b holds up c
+
+	const auto held = f.store.holding_up();
+	REQUIRE(held.size() == 2);
+	CHECK(held.at(f.a) == 1);
+	CHECK(held.at(f.b) == 1);
+	CHECK(held.count(f.c) == 0);
+}
+
+TEST_CASE("the blocker and holding-up marks are worded by count", "[task_blockers]")
+{
+	CHECK(tasks::blocker_mark(1) == "1 blocker");
+	CHECK(tasks::blocker_mark(3) == "3 blockers");
+	CHECK(tasks::holding_up_mark(1) == "Holding up 1 task");
+	CHECK(tasks::holding_up_mark(2) == "Holding up 2 tasks");
+}

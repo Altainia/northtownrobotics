@@ -34,8 +34,8 @@ namespace tasks
 		// reach an icon, this stops being safe and the icon has to become
 		// something else.
 		//
-		// aria-hidden because the badge's own text already says "Blocked by
-		// N"; announcing the glyph as well would say it twice. That text is
+		// aria-hidden because the badge's own text already says "N
+		// blockers"; announcing the glyph as well would say it twice. That text is
 		// the accessible signal, exactly as .card-type's NAME is and its
 		// colour is not — see _tasks.scss.
 		constexpr std::string_view blocked_icon_svg =
@@ -43,6 +43,14 @@ namespace tasks
 		  R"(aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" )"
 		  R"(stroke="currentColor" stroke-width="2"/><line x1="3.6" y1="12.4" x2="12.4" y2="3.6" )"
 		  R"(stroke="currentColor" stroke-width="2"/></svg>)";
+
+		// An up arrow on a bar: the holding-up badge's own shape, so the two
+		// marks differ by more than colour. Same rules as the icon above.
+		constexpr std::string_view holding_up_icon_svg =
+		  R"(<svg class="card-blocked-icon" viewBox="0 0 16 16" width="14" height="14" )"
+		  R"(aria-hidden="true" focusable="false"><line x1="8" y1="14" x2="8" y2="3" )"
+		  R"(stroke="currentColor" stroke-width="2"/><polyline points="3.5,7.5 8,3 12.5,7.5" )"
+		  R"(fill="none" stroke="currentColor" stroke-width="2"/></svg>)";
 	} // namespace
 
 	board_view::board_view(task_db& db, permissions viewer_permissions,
@@ -158,6 +166,7 @@ namespace tasks
 		}
 
 		m_live_blockers = m_db.live_blockers();
+		m_holding_up    = m_db.holding_up();
 
 		std::map<long long, task_type_entry> types;
 		for(const auto& t: m_db.list_types())
@@ -258,7 +267,20 @@ namespace tasks
 			// before setText, as everywhere else on this board — though
 			// nothing here is person-typed, the ordering rule is not
 			// conditional on that.
-			ui::add_text(badge, "Blocked by " + std::to_string(blockers->second.size()));
+			ui::add_text(badge, blocker_mark(static_cast<int>(blockers->second.size())));
+		}
+
+		if(const auto holding = m_holding_up.find(task.id); holding != m_holding_up.end())
+		{
+			auto* const badge = item->addNew<Wt::WContainerWidget>();
+			badge->setInline(false);
+			badge->setStyleClass("card-holding-up");
+
+			auto* const icon = badge->addNew<Wt::WText>();
+			icon->setTextFormat(Wt::TextFormat::XHTML);
+			icon->setText(std::string{holding_up_icon_svg});
+
+			ui::add_text(badge, holding_up_mark(holding->second));
 		}
 
 		if(!m_permissions.move_cards)

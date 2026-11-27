@@ -1924,7 +1924,7 @@ const states: PageState[] = [
     // spec's locator could ever match them.
     //
     // The badge is a flex row of an aria-hidden <svg> and its own text
-    // ("Blocked by N"), which is a shape nothing else on the board has —
+    // ("N blockers"), which is a shape nothing else on the board has —
     // and the aria-hidden is itself worth pinning: board_view.cpp's own
     // comment is that the badge's TEXT is the accessible signal, so the
     // icon must not be announced a second time.
@@ -1970,6 +1970,8 @@ const states: PageState[] = [
       '.board-card.is-blocked',
       '.board-card.is-blocked .card-blocked',
       '.card-blocked svg[aria-hidden="true"]',
+      '.card-holding-up',
+      '.card-holding-up svg[aria-hidden="true"]',
     ],
   },
   {
