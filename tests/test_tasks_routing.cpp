@@ -142,3 +142,36 @@ TEST_CASE("/tasks/new names the column a new task starts in")
 		CHECK_FALSE(tasks::new_task_route_from(path).has_value());
 	}
 }
+
+TEST_CASE("a task type's no-JavaScript pages: new, edit and delete, and nothing else")
+{
+	CHECK(tasks::new_type_path() == "/tasks/settings/types/new");
+	CHECK(tasks::edit_type_path(7) == "/tasks/settings/types/7");
+	CHECK(tasks::delete_type_path(7) == "/tasks/settings/types/7/delete");
+
+	const auto add = tasks::type_route_from(tasks::new_type_path());
+	REQUIRE(add.has_value());
+	CHECK(add->action == tasks::type_route::add);
+
+	const auto edit = tasks::type_route_from(tasks::edit_type_path(12));
+	REQUIRE(edit.has_value());
+	CHECK(edit->action == tasks::type_route::edit);
+	CHECK(edit->id == 12);
+
+	const auto remove = tasks::type_route_from(tasks::delete_type_path(12));
+	REQUIRE(remove.has_value());
+	CHECK(remove->action == tasks::type_route::remove);
+	CHECK(remove->id == 12);
+
+	for(const std::string_view path:
+	    {"/tasks/settings", "/tasks/settings/types", "/tasks/settings/types/", "/tasks/settings/types/0",
+	     "/tasks/settings/types/12x", "/tasks/settings/types/new/delete", "/tasks/settings/types/12/delete/",
+	     "/tasks/settings/types/12/edit", "/tasks/settings/types/-3", "/tasks/settings/types//delete"})
+	{
+		CAPTURE(path);
+		CHECK_FALSE(tasks::type_route_from(path).has_value());
+	}
+	// None of them is mistaken for a task or a board filter.
+	CHECK(tasks::task_id_from_path("/tasks/settings/types/12") == 0);
+	CHECK_FALSE(tasks::board_filter_from("/tasks/settings/types/new").has_value());
+}

@@ -1325,6 +1325,8 @@ catch_discover_tests(test_comment_thread)
 # display name" in test_settings_view.cpp.
 add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp

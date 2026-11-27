@@ -287,13 +287,15 @@ test.describe('the board, signed in as a coach', () => {
     // every scan below, and the settings screen's own type list is
     // non-empty when it gets scanned.
     await gotoSettled(page, '/tasks/settings');
+    await clickSettled(page, '#tasks-settings-add-type');
+    await expect(page.locator('#type-dialog')).toBeVisible();
     await submitForm(
       page,
       [
-        ['#tasks-settings-type-name', 'Mechanical'],
-        ['#tasks-settings-type-color', '#8b0000'],
+        ['#type-form-name', 'Mechanical'],
+        ['#type-form-hex', '#8b0000'],
       ],
-      '#tasks-settings-add-type',
+      '#type-form-save',
     );
     // Wait for the add's OWN announcement before navigating: createTask's
     // first step is a hard navigation, which cancels a click Wt's client has
@@ -705,7 +707,7 @@ test.describe('the board, signed in as a coach', () => {
 
   test('the settings screen has no accessibility violations', async ({ page }) => {
     await gotoSettled(page, '/tasks/settings');
-    await expect(page.locator('.tasks-settings-type-list li')).not.toHaveCount(0);
+    await expect(page.locator('#tasks-settings-types tbody tr')).not.toHaveCount(0);
 
     await scanBothSchemes(page, 'the settings screen has no accessibility violations');
   });
@@ -857,17 +859,166 @@ test.describe('the board, signed in as a coach', () => {
     // "Settings saved." from the FIRST save at the exact moment the SECOND
     // save's own response is still in flight — the text alone does not
     // prove which save produced it.
+    const logRows = page.locator('#tasks-settings-log tbody tr');
+    const already = await logRows.count();
     await submitForm(page, [[toggleId, { checked: !before }]], '#tasks-settings-save');
-    await expect(page.locator('[role="status"]')).toContainText('Settings saved.');
-    await expect(page.locator('table tbody tr')).toHaveCount(1);
+    await expect(page.locator('[role="status"]')).toContainText('Permissions saved.');
+    await expect(logRows).toHaveCount(already + 1);
 
     await submitForm(page, [[toggleId, { checked: before }]], '#tasks-settings-save');
-    await expect(page.locator('[role="status"]')).toContainText('Settings saved.');
-    await expect(page.locator('table tbody tr')).toHaveCount(2);
+    await expect(page.locator('[role="status"]')).toContainText('Permissions saved.');
+    await expect(logRows).toHaveCount(already + 2);
+    await expect(page.locator('#tasks-settings-log summary')).toHaveText(`Change log (${already + 2})`);
 
     // The log itself stays legible after the second save, not just present:
-    // newest first, naming the field that actually changed.
-    await expect(page.locator('table tbody tr').first()).toContainText('allow_abandon');
+    // newest first, the change in words, and who made it.
+    await page.locator('#tasks-settings-log summary').click();
+    const newest = logRows.first();
+    await expect(newest).toContainText('Members may remove themselves from a task:');
+    await expect(newest).toContainText(before ? 'Not allowed → Allowed' : 'Allowed → Not allowed');
+    await expect(newest).not.toContainText('allow_abandon');
+  });
+
+  test('board settings: the permission card in its own words, and a type added, renamed, recolored and deleted', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks/settings');
+    const perms = page.locator('#tasks-settings-permissions');
+    await expect(perms.getByRole('heading', { name: 'What members may do' })).toBeVisible();
+    await expect(perms).toContainText('Coaches and admins can always do all of these.');
+    await expect(perms.getByLabel('Move tasks between columns')).toHaveAccessibleDescription(
+      'Use ⋯ on any card, or Status on the task, to move it.',
+    );
+    await expect(perms.locator('#tasks-settings-save')).toHaveText('Save permissions');
+    await expect(page.locator('body')).not.toContainText(/colour/i);
+
+    // Add: the picker and the hex code follow each other, the chip both.
+    await clickSettled(page, '#tasks-settings-add-type');
+    const dialog = page.locator('#type-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#type-dialog-title')).toHaveText('Add a type');
+    await page.locator('#type-form-name').fill('E2E Settings Type');
+    await page.locator('#type-form-hex').fill('#2e9e6b');
+    await expect(page.locator('#type-form-color')).toHaveValue('#2e9e6b');
+    const chip = dialog.locator('.type-form-preview .settings-type-chip');
+    await expect(chip).toHaveText('E2E Settings Type');
+    await expect(chip).toHaveAttribute('style', /--card-type-color: #2e9e6b/);
+    await clickSettled(page, '#type-form-save');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type added.');
+    const row = page.locator('#tasks-settings-types tbody tr', { hasText: 'E2E Settings Type' });
+    await expect(row).toContainText('0 tasks');
+    const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
+
+    // Edit: renamed and recolored, through the picker this time.
+    await clickSettled(page, `#tasks-settings-edit-${id}`);
+    await expect(dialog.locator('#type-dialog-title')).toHaveText('Edit type');
+    await expect(page.locator('#type-form-name')).toHaveValue('E2E Settings Type');
+    await page.locator('#type-form-name').fill('E2E Settings Renamed');
+    await page.locator('#type-form-color').fill('#d68a1f');
+    await expect(page.locator('#type-form-hex')).toHaveValue('#d68a1f');
+    await clickSettled(page, '#type-form-save');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type saved.');
+    await expect(page.locator(`#tasks-settings-edit-${id}`)).toBeFocused();
+
+    // A full load: it was saved.
+    await gotoSettled(page, '/tasks/settings');
+    const renamed = page.locator(`#tasks-settings-type-${id}`);
+    await expect(renamed).toContainText('E2E Settings Renamed');
+    await expect(renamed.locator('.settings-type-chip')).toHaveAttribute('style', /--card-type-color: #d68a1f/);
+
+    // Delete… asks first; Cancel keeps it.
+    await clickSettled(page, `#tasks-settings-delete-${id}`);
+    await expect(dialog.locator('#type-dialog-title')).toHaveText('Delete this type?');
+    await expect(page.locator('#type-delete-sentence')).toHaveText(
+      'No task uses “E2E Settings Renamed”. Deleting it removes it from the list of types.',
+    );
+    await clickSettled(page, '#type-delete-cancel');
+    await expect(dialog).toBeHidden();
+    await expect(renamed).toBeVisible();
+
+    await clickSettled(page, `#tasks-settings-delete-${id}`);
+    await clickSettled(page, '#type-delete-confirm');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.tasks-settings > [role="status"]')).toHaveText('Type deleted.');
+    await expect(renamed).toHaveCount(0);
+  });
+
+  test('board settings: the delete confirmation names how many tasks use the type', async ({ page }) => {
+    await gotoSettled(page, '/tasks/settings');
+    const row = page.locator('#tasks-settings-types tbody tr', { hasText: 'Mechanical' }).first();
+    const uses = (await row.locator('.tasks-settings-usage').innerText()).trim();
+    expect(uses).toMatch(/^[1-9]\d* tasks?(, \d+ archived)?$/);
+    const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
+    await clickSettled(page, `#tasks-settings-delete-${id}`);
+    await expect(page.locator('#type-delete-sentence')).toContainText(`“Mechanical” is used by ${uses}.`);
+    await clickSettled(page, '#type-delete-cancel');
+    await expect(page.locator('#type-dialog')).toBeHidden();
+    await expect(row).toBeVisible();
+  });
+
+  test('board settings fit a 390px screen, popup included', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoSettled(page, '/tasks/settings');
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(await fits()).toBe(true);
+    await page.locator('#tasks-settings-log summary').click();
+    expect(await fits()).toBe(true);
+    await clickSettled(page, '#tasks-settings-add-type');
+    await expect(page.locator('#type-dialog')).toBeVisible();
+    expect(await fits()).toBe(true);
+  });
+
+  test('without JavaScript, a type is added, renamed and deleted on pages of their own', async ({ browser }) => {
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const page = await plain.newPage();
+      await gotoSettled(page, '/tasks/settings');
+      const add = page.locator('a#tasks-settings-add-type');
+      await expect(add).toHaveAttribute('href', /(^|\/)tasks\/settings\/types\/new$/);
+      await add.click();
+      await expect(page.locator('h1')).toHaveText('Add a type');
+      await page.locator('#type-form-name').fill('E2E Plain Type');
+      await page.locator('#type-form-hex').fill('#123456');
+      await page.locator('#type-form-save').click();
+      await expect(page).toHaveURL(/\/tasks\/settings(\?[^#]*)?$/);
+      const row = page.locator('#tasks-settings-types tbody tr', { hasText: 'E2E Plain Type' });
+      await expect(row).toContainText('0 tasks');
+      await expect(row.locator('.settings-type-chip')).toHaveAttribute('style', /--card-type-color: #123456/);
+      const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
+
+      // Refused: a blank name, said on the page.
+      await page.locator(`a#tasks-settings-edit-${id}`).click();
+      await expect(page.locator('h1')).toHaveText('Edit type');
+      await page.locator('#type-form-name').fill('');
+      await page.locator('#type-form-save').click();
+      await expect(page.locator('#type-form-name-error')).toHaveText('Enter a name.');
+
+      // Renamed, and recolored with the picker alone.
+      await page.locator('#type-form-name').fill('E2E Plain Renamed');
+      await page.locator('#type-form-color').fill('#654321');
+      await page.locator('#type-form-save').click();
+      await expect(page).toHaveURL(/\/tasks\/settings(\?[^#]*)?$/);
+      const renamed = page.locator(`#tasks-settings-type-${id}`);
+      await expect(renamed).toContainText('E2E Plain Renamed');
+      await expect(renamed.locator('.settings-type-chip')).toHaveAttribute('style', /--card-type-color: #654321/);
+
+      // Delete… is a page that asks first.
+      await page.locator(`a#tasks-settings-delete-${id}`).click();
+      await expect(page.locator('h1')).toHaveText('Delete this type?');
+      await expect(page.locator('#type-delete-sentence')).toContainText('“E2E Plain Renamed”');
+      await page.locator('#type-delete-confirm').click();
+      await expect(page).toHaveURL(/\/tasks\/settings(\?[^#]*)?$/);
+      await expect(page.locator(`#tasks-settings-type-${id}`)).toHaveCount(0);
+
+      // The change log opens without JavaScript: it is a <details>.
+      await page.locator('#tasks-settings-log summary').click();
+      await expect(page.locator('#tasks-settings-log details')).toHaveAttribute('open', /.*/);
+    } finally {
+      await plain.close();
+    }
   });
 
   test('a card can be moved by keyboard alone, and focus follows it', async ({ page }) => {
@@ -1616,6 +1767,10 @@ test.describe('a student', () => {
     // makes.
     await gotoSettled(page, '/tasks/settings');
     await expect(page.locator('h1')).toHaveText('Page not found');
+    for (const path of ['/tasks/settings/types/new', '/tasks/settings/types/1', '/tasks/settings/types/1/delete']) {
+      await gotoSettled(page, path);
+      await expect(page.locator('h1')).toHaveText('Page not found');
+    }
   });
 
   test('sees no create controls, and /tasks/new is the ordinary 404', async ({ page }) => {

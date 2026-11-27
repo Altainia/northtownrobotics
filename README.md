@@ -527,7 +527,7 @@ the sub-nav both read):
 | Notifications | `/tasks/notifications` | Everything unread on a task you watch, with per-task and mark-all-read | Everyone with `use_task_board` |
 | Archive | `/tasks/archive` | The archived tasks, each linking to its own editor | Everyone with `use_task_board` |
 | Task | `/tasks/<id>` | Title, description (CommonMark), type, dates, assignees, per-field history | Everyone with `use_task_board` |
-| Settings | `/tasks/settings` | What members may do (five toggles), task types, and the settings change log | `manage_tasks` only — coaches and admins |
+| Settings | `/tasks/settings` | What members may do (five toggles), task types (add, rename, recolor, delete — in a popup, or `/tasks/settings/types/new`, `/tasks/settings/types/<id>` and `/tasks/settings/types/<id>/delete` without JavaScript), and the settings change log | `manage_tasks` only — coaches and admins |
 
 **Archiving puts a task away and freezes it.** A coach archives from the task's own editor (the
 Archive button, `manage_tasks` only), which removes it from the board and the timeline and lists

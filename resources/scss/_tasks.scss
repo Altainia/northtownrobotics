@@ -2,7 +2,7 @@
 
 // The task board (sub-project 4 Part A): tasks_shell.cpp's shell, board_view.cpp's
 // board, task_editor.cpp's editor, timeline_view.cpp's Gantt-style table, and
-// settings_view.cpp's toggles/types/audit screen.
+// settings_view.cpp's permission and type cards and change log.
 //
 // Every colour here is a Sass variable from _variables.scss, same discipline as
 // _admin.scss: gates 1 and 2 cannot see a raw hex written directly into a
@@ -1147,70 +1147,232 @@ html:has(.task-save-bar) {
   white-space: normal;
 }
 
-// ── Settings (settings_view.cpp) ────────────────────────────────────────────
+// ── Settings (settings_view.cpp): two cards and the change log ─────────────
 
 .tasks-settings {
   max-width: 48rem;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-md;
 }
 
-.tasks-settings-toggles {
-  margin: 0 0 v.$space-lg;
+.settings-card {
+  border: 1px solid v.role(divider);
+  border-radius: 8px;
+  // The footer's fill follows the rounded corners.
+  overflow: hidden;
+}
+
+.settings-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm v.$space-md;
   padding: v.$space-md;
-  border: 2px solid v.role(divider);
-  border-radius: 4px;
+  border-bottom: 1px solid v.role(divider);
 }
 
-.tasks-settings-toggles legend {
-  font-weight: 700;
-  padding: 0 v.$space-xs;
+.settings-card-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+// Under the heading, the whole row's width.
+.settings-card-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.settings-card-body {
+  padding: v.$space-xs v.$space-md;
+}
+
+.settings-card-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: v.$space-sm v.$space-md;
+  background: v.role(surface);
 }
 
 .tasks-settings-toggle {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: v.$space-sm;
-  padding: v.$space-xs 0;
-}
-
-.tasks-settings-types {
-  margin-bottom: v.$space-lg;
-}
-
-.tasks-settings-type-list {
-  list-style: none;
-  margin: 0 0 v.$space-md;
-  padding: 0;
-}
-
-.tasks-settings-type-list li {
-  display: flex;
-  align-items: center;
-  gap: v.$space-sm;
-  padding: v.$space-xs 0;
+  padding: v.$space-sm 0;
   border-bottom: 1px solid v.role(divider);
 }
 
-// A colour preview, not text — WCAG 1.4.3 governs text, and this box IS the
-// colour, the same way an <input type="color"> swatch is exempt. Definition
-// against a light page comes from the fixed border below, not from contrast
-// against whatever an admin typed.
-.tasks-settings-type-swatch {
-  width: 1.5rem;
-  height: 1.5rem;
-  flex: none;
-  border: 2px solid v.role(border);
-  border-radius: 4px;
+.tasks-settings-toggle:last-child {
+  border-bottom: 0;
 }
 
-.tasks-settings-add-type {
+.tasks-settings-toggle input[type='checkbox'] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+}
+
+.tasks-settings-toggle-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tasks-settings-toggle-label {
+  font-weight: 600;
+}
+
+.tasks-settings-toggle-help {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+// A narrow table scrolls inside its card, never the page.
+.tasks-settings-table-wrap {
+  overflow-x: auto;
+}
+
+.tasks-settings-table,
+.tasks-settings-log-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tasks-settings-table caption,
+.tasks-settings-log-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tasks-settings-table th,
+.tasks-settings-log-table th {
+  padding: v.$space-sm;
+  text-align: left;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.tasks-settings-table td,
+.tasks-settings-log-table td {
+  padding: v.$space-sm;
+  border-top: 1px solid v.role(divider);
+  vertical-align: middle;
+}
+
+.tasks-settings-table th:first-child,
+.tasks-settings-table td:first-child {
+  padding-left: 0;
+}
+
+.tasks-settings-usage {
+  color: v.role(text-muted);
+}
+
+.tasks-settings-type-actions {
+  text-align: right;
+}
+
+.tasks-settings-action-slot {
+  display: inline-block;
+  margin-left: v.$space-sm;
+}
+
+.tasks-settings-edit {
+  padding: 2px v.$space-md;
+  font-size: 0.875rem;
+}
+
+// Delete… is quieter than Edit beside it: underlined words in the danger
+// role, no box. The word says Delete; the color only reinforces it.
+.tasks-settings-delete {
+  padding: 2px v.$space-xs;
+  border: 0;
+  background: none;
+  color: v.role(danger);
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+// The type's own chip (board_view.cpp's .card-type), set a little heavier.
+// The name is the signal; the coach's color is the left border only.
+.settings-type-chip {
+  display: inline-block;
+  border-left-width: 5px;
+  font-weight: 600;
+  color: v.role(text);
+}
+
+.tasks-settings-log {
+  border: 1px solid v.role(divider);
+  border-radius: 8px;
+  padding: 0 v.$space-md;
+}
+
+.tasks-settings-log-summary {
+  padding: v.$space-sm 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tasks-settings-log[open] {
+  padding-bottom: v.$space-md;
+}
+
+// ── A task type's form: the popup and /tasks/settings/types/… ─────────────
+
+.type-form-colors {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: v.$space-md;
+  gap: 0 v.$space-md;
 }
 
-.tasks-settings-add-type .field {
-  margin-bottom: 0;
+.type-form input[type='color'] {
+  width: 4rem;
+  height: 2.5rem;
+  padding: 2px;
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  background: v.role(raised);
+  cursor: pointer;
+}
+
+#type-form-hex {
+  width: 9rem;
+  max-width: 100%;
+}
+
+.type-form-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-bottom: v.$space-md;
+}
+
+.type-form-preview-label {
+  font-weight: 600;
+}
+
+.type-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+}
+
+.type-page {
+  max-width: 36rem;
 }
 
 // ── Activity: events, comments and attachments in one list, and the comment

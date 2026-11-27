@@ -1,247 +1,743 @@
 #include "settings_view.hpp"
 
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
 
+#include <algorithm>
 #include <array>
+#include <memory>
 #include <string_view>
 #include <utility>
 
+#include "paths.hpp"
+#include "tasks/activity_feed.hpp"
 #include "tasks/permissions.hpp"
-#include "widgets/ui_text.hpp"
+#include "tasks/tasks_routes.hpp"
+#include "text.hpp"
+#include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace tasks
 {
 	namespace
 	{
-		// One entry per toggle: the field's name (also its WCheckBox's
-		// objectName, per the brief's test seam), the label text a person
-		// reads, and a pointer-to-member so build_toggles() and save() can
-		// both walk this one array instead of five near-identical repeats
-		// of "if the checkbox says X, set settings_entry::X."
+		// One entry per toggle: the settings field (also its checkbox's
+		// objectName, the test seam), the label and the line under it a
+		// person reads, the change log's words for it, and a pointer-to-
+		// member so the build, the save and the log walk this one array.
+		// The label and help are the layout spec's, verbatim.
 		struct toggle_spec
 		{
 			std::string_view field_name;
 			std::string_view label;
+			std::string_view help;
+			std::string_view log_label;
 			bool settings_entry::* member;
 		};
 
 		constexpr std::array<toggle_spec, 5> toggle_specs{{
-		  {"allow_member_move_columns", "Move a task between columns",
+		  {"allow_member_move_columns", "Move tasks between columns",
+		   "Use ⋯ on any card, or Status on the task, to move it.", "Members may move tasks between columns",
 		   &settings_entry::allow_member_move_columns},
-		  {"allow_self_assign_unassigned", "Assign themselves to a task nobody is assigned to",
-		   &settings_entry::allow_self_assign_unassigned},
-		  {"allow_self_assign_assigned", "Assign themselves to a task someone else is already assigned to",
+		  {"allow_self_assign_unassigned", "Take an unassigned task", "Add themselves to a task nobody holds yet.",
+		   "Members may take an unassigned task", &settings_entry::allow_self_assign_unassigned},
+		  {"allow_self_assign_assigned", "Join an assigned task",
+		   "Add themselves alongside the people already on it.", "Members may join an assigned task",
 		   &settings_entry::allow_self_assign_assigned},
-		  {"allow_abandon", "Remove themselves from a task they are assigned to",
-		   &settings_entry::allow_abandon},
-		  {"allow_member_edit_details", "Edit a task's title, description, type and dates",
-		   &settings_entry::allow_member_edit_details},
+		  {"allow_abandon", "Remove themselves from a task", "Step off a task they were assigned to.",
+		   "Members may remove themselves from a task", &settings_entry::allow_abandon},
+		  {"allow_member_edit_details", "Edit task details", "Change the title, description, type and dates.",
+		   "Members may edit task details", &settings_entry::allow_member_edit_details},
 		}};
 
-		// A neutral fallback so a swatch still draws something for a row
-		// whose stored colour somehow fails is_valid_type_color() — see
-		// task.hpp's comment on that function, and board_view.cpp /
-		// timeline_view.cpp's identical fallbacks at the two render sites
-		// this screen's own writes feed.
-		constexpr std::string_view default_type_swatch_color = "#94a3b8";
+		// A neutral stand-in so a chip still draws for a row whose stored
+		// color fails is_valid_type_color() (one saved before that check
+		// existed) — board_view.cpp's and timeline_view.cpp's fallback too.
+		constexpr std::string_view fallback_color = "#94a3b8";
+		// What a new type starts as.
+		constexpr std::string_view new_type_color = "#5b7fd6";
 
-		std::string field_error_for(task_type_error error)
+		constexpr std::string_view settings_path    = "/tasks/settings";
+		constexpr std::string_view not_permitted    = "You are no longer permitted to manage task types.";
+		constexpr std::string_view check_the_fields = "This type was not saved. Check the fields marked below.";
+		constexpr std::string_view type_gone        = "This type no longer exists.";
+
+		std::string chip_color(const std::string& color)
 		{
-			switch(error)
+			return is_valid_type_color(color) ? color : std::string{fallback_color};
+		}
+
+		// What <input type="color"> holds: "#rrggbb", lower case. A stored
+		// "#abc" is "#aabbcc" there, and anything invalid the fallback.
+		std::string picker_value(const std::string& color)
+		{
+			const auto valid = chip_color(color);
+			std::string out{"#"};
+			if(valid.size() == 4)
 			{
-			case task_type_error::invalid_name:
-				return "Enter a name.";
-			case task_type_error::duplicate_name:
-				return "A type with this name already exists.";
-			case task_type_error::invalid_color:
-				return "Enter a colour as #rgb or #rrggbb.";
-			case task_type_error::not_found:
-				return "This type no longer exists.";
-			case task_type_error::none:
-				break;
+				for(std::size_t i = 1; i < 4; ++i)
+				{
+					out += valid[i];
+					out += valid[i];
+				}
 			}
-			return "This type could not be saved.";
+			else
+			{
+				out += valid.substr(1);
+			}
+			return text::to_lower(out);
+		}
+
+		void set_chip(Wt::WText* chip, const std::string& name, const std::string& color)
+		{
+			ui::set_plain_text(chip, name);
+			// Through is_valid_type_color only: a value reaching a `style`
+			// attribute unchecked could close the declaration and inject CSS.
+			chip->setAttributeValue("style", "--card-type-color: " + chip_color(color));
+		}
+
+		Wt::WText* add_chip(Wt::WContainerWidget* parent, const std::string& name, const std::string& color)
+		{
+			// .card-type: the board's own chip, so a type looks the same here
+			// as on a card. The name is the signal; the color a border only.
+			auto* const chip = ui::add_text(parent, "", "card-type settings-type-chip");
+			set_chip(chip, name, color);
+			return chip;
+		}
+
+		Wt::WContainerWidget* add_div(Wt::WContainerWidget* parent, const std::string& style)
+		{
+			auto* const box = parent->addNew<Wt::WContainerWidget>();
+			box->setStyleClass(style);
+			return box;
+		}
+
+		// A card: <section aria-labelledby> with its own <h2>, the head row the
+		// heading sits in (for a control opposite it), and the body.
+		struct card
+		{
+			Wt::WContainerWidget* head{nullptr};
+			Wt::WContainerWidget* body{nullptr};
+			Wt::WContainerWidget* section{nullptr};
+		};
+
+		card add_card(Wt::WContainerWidget* parent, const std::string& id, const std::string& title)
+		{
+			card out;
+			out.section = parent->addNew<Wt::WContainerWidget>();
+			out.section->setHtmlTagName("section");
+			out.section->setStyleClass("settings-card");
+			out.section->setId(id);
+			out.section->setAttributeValue("aria-labelledby", id + "-heading");
+			out.head = add_div(out.section, "settings-card-head");
+			ui::add_heading(out.head, "h2", title)->setId(id + "-heading");
+			out.body = add_div(out.section, "settings-card-body");
+			return out;
+		}
+
+		void collect_text(Wt::WWidget* w, std::string& out)
+		{
+			if(auto* const t = dynamic_cast<Wt::WText*>(w))
+			{
+				out += t->text().toUTF8();
+				out += '\n';
+			}
+			if(auto* const c = dynamic_cast<Wt::WContainerWidget*>(w))
+			{
+				for(int i = 0; i < c->count(); ++i)
+				{
+					collect_text(c->widget(i), out);
+				}
+			}
+		}
+
+		bool may_manage_board(task_db& db, auth::capability_set capabilities)
+		{
+			return permissions_for(capabilities, db.settings()).manage_settings;
+		}
+
+		std::optional<task_type_entry> find_type(task_db& db, long long id)
+		{
+			for(auto& t: db.list_types())
+			{
+				if(t.id == id)
+				{
+					return t;
+				}
+			}
+			return std::nullopt;
+		}
+
+		// To the settings, after a page's write. A redirect without
+		// JavaScript, so the address bar names the page shown.
+		void go_to_settings()
+		{
+			auto* const app = Wt::WApplication::instance();
+			if(app->environment().ajax())
+			{
+				app->setInternalPath(std::string{settings_path}, true);
+				return;
+			}
+			// Absolute: bookmarkUrl is relative to this page.
+			app->redirect(app->makeAbsoluteUrl(app->bookmarkUrl(std::string{settings_path})));
+		}
+
+		Wt::WAnchor* add_back_link(Wt::WContainerWidget* parent, const std::string& id)
+		{
+			auto* const back = parent->addNew<Wt::WAnchor>(ui::page_link(std::string{settings_path}));
+			ui::set_plain_text(back, "Back to settings");
+			back->setId(id);
+			back->setStyleClass("settings-back");
+			return back;
+		}
+
+		// The confirmation body, popup and page alike: the sentence, then the
+		// way back first and "Delete type" second, so the destructive button
+		// is never the first or the heaviest thing here.
+		Wt::WPushButton* add_delete_body(Wt::WContainerWidget* parent, const task_type_entry& type,
+		                                 const type_usage& usage, type_form_mode mode)
+		{
+			auto* const sentence = ui::add_paragraph(parent, delete_type_sentence(type.name, usage));
+			sentence->setId("type-delete-sentence");
+
+			auto* const actions = add_div(parent, "type-form-actions");
+			if(mode == type_form_mode::popup)
+			{
+				auto* const cancel = actions->addNew<Wt::WPushButton>();
+				ui::set_plain_text(cancel, "Cancel");
+				cancel->setId("type-delete-cancel");
+				cancel->setStyleClass("button button-secondary");
+				cancel->setAttributeValue("type", "button");
+				cancel->setAttributeValue("data-dialog-action", "request-close");
+			}
+			else
+			{
+				add_back_link(actions, "type-delete-back");
+			}
+			auto* const confirm = actions->addNew<Wt::WPushButton>();
+			ui::set_plain_text(confirm, "Delete type");
+			confirm->setId("type-delete-confirm");
+			confirm->setStyleClass("button button-destructive");
+			return confirm;
 		}
 	} // namespace
 
+	// ── Words ──────────────────────────────────────────────────────────────
+
+	std::string setting_label(std::string_view key)
+	{
+		const auto found = std::ranges::find(toggle_specs, key, &toggle_spec::field_name);
+		return found == toggle_specs.end() ? std::string{key} : std::string{found->log_label};
+	}
+
+	std::string setting_value_label(std::string_view stored)
+	{
+		if(stored == "1")
+		{
+			return "Allowed";
+		}
+		if(stored == "0")
+		{
+			return "Not allowed";
+		}
+		return std::string{stored};
+	}
+
+	std::string setting_change_text(const task_db::settings_event_entry& event)
+	{
+		return setting_label(event.field_name) + ": " + setting_value_label(event.old_value) + " → " +
+		       setting_value_label(event.new_value);
+	}
+
+	std::map<long long, type_usage> type_usage_counts(task_db& db)
+	{
+		std::map<long long, type_usage> out;
+		for(const auto& task: db.list_tasks(/*include_archived=*/true))
+		{
+			if(task.type_id == 0)
+			{
+				continue;
+			}
+			auto& usage = out[task.type_id];
+			++usage.total;
+			if(task.is_archived)
+			{
+				++usage.archived;
+			}
+		}
+		return out;
+	}
+
+	std::string type_usage_text(const type_usage& usage)
+	{
+		auto out = std::to_string(usage.total) + (usage.total == 1 ? " task" : " tasks");
+		if(usage.archived > 0)
+		{
+			out += ", " + std::to_string(usage.archived) + " archived";
+		}
+		return out;
+	}
+
+	std::string delete_type_sentence(const std::string& name, const type_usage& usage)
+	{
+		const auto quoted = "“" + name + "”";
+		if(usage.total == 0)
+		{
+			return "No task uses " + quoted + ". Deleting it removes it from the list of types.";
+		}
+		return quoted + " is used by " + type_usage_text(usage) + ". Deleting it leaves " +
+		       (usage.total == 1 ? "that task" : "those tasks") + " with no type; nothing else about " +
+		       (usage.total == 1 ? "it" : "them") + " changes.";
+	}
+
+	std::string type_error_text(task_type_error error)
+	{
+		switch(error)
+		{
+		case task_type_error::invalid_name:
+			return "Enter a name.";
+		case task_type_error::duplicate_name:
+			return "A type with this name already exists.";
+		case task_type_error::invalid_color:
+			return "Enter a color as #rgb or #rrggbb.";
+		case task_type_error::not_found:
+			return std::string{type_gone};
+		case task_type_error::none:
+			break;
+		}
+		return "This type could not be saved.";
+	}
+
+	std::expected<long long, task_type_error> save_type(task_db& db, std::optional<long long> id,
+	                                                    const std::string& name, const std::string& color)
+	{
+		const auto clean_name  = text::trim_copy(name);
+		const auto clean_color = text::trim_copy(color);
+		if(!id.has_value())
+		{
+			return db.create_type(clean_name, clean_color);
+		}
+		const auto updated = db.update_type(*id, clean_name, clean_color);
+		if(!updated)
+		{
+			return std::unexpected{updated.error()};
+		}
+		return *id;
+	}
+
+	// ── type_form ──────────────────────────────────────────────────────────
+
+	type_form::type_form(const std::string& name, const std::string& color, bool is_new, type_form_mode mode,
+	                     std::function<void()> on_save):
+	  m_on_save{std::move(on_save)},
+	  m_initial_hex{color},
+	  m_initial_picker{picker_value(color)},
+	  m_preview_color{chip_color(color)}
+	{
+		setStyleClass("type-form");
+
+		m_name = add_form_field(this, "type-form-name", "Name", std::make_unique<Wt::WLineEdit>(), true);
+		m_name.control->setValueText(Wt::WString::fromUTF8(name));
+		m_name.control->setAttributeValue("autocomplete", "off");
+
+		auto* const colors = add_div(this, "type-form-colors");
+		auto        picker = std::make_unique<Wt::WLineEdit>();
+		picker->setAttributeValue("type", "color");
+		m_picker = add_form_field(colors, "type-form-color", "Color", std::move(picker), false);
+		m_picker.control->setValueText(Wt::WString::fromUTF8(m_initial_picker));
+
+		m_hex = add_form_field(colors, "type-form-hex", "Hex code", std::make_unique<Wt::WLineEdit>(), false);
+		m_hex.control->setValueText(Wt::WString::fromUTF8(color));
+		m_hex.control->setAttributeValue("autocomplete", "off");
+		m_hex.control->setAttributeValue("spellcheck", "false");
+		// In the hex field's own group, under its error line.
+		ui::add_block(dynamic_cast<Wt::WContainerWidget*>(m_hex.control->parent()), "Like #5b7fd6.", "field-help")
+		  ->setId("type-form-hex-help");
+		m_hex.control->setAttributeValue("aria-describedby", "type-form-hex-help type-form-hex-error");
+
+		auto* const preview = add_div(this, "type-form-preview");
+		ui::add_text(preview, "Preview", "type-form-preview-label");
+		m_preview = add_chip(preview, name.empty() ? "New type" : name, color);
+
+		// With JavaScript the two color controls follow each other and the
+		// chip follows both, as they change; a server round trip, never a
+		// JSlot (CLAUDE.md). Without, both are posted and color() decides.
+		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_name.control))
+		{
+			edit->textInput().connect(this, &type_form::name_typed);
+		}
+		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_picker.control))
+		{
+			edit->textInput().connect(this, &type_form::picker_moved);
+			edit->changed().connect(this, &type_form::picker_moved);
+		}
+		if(auto* const edit = dynamic_cast<Wt::WLineEdit*>(m_hex.control))
+		{
+			edit->textInput().connect(this, &type_form::hex_typed);
+		}
+
+		auto* const actions = add_div(this, "type-form-actions");
+		auto* const save    = actions->addNew<Wt::WPushButton>();
+		ui::set_plain_text(save, is_new ? "Add type" : "Save type");
+		save->setId("type-form-save");
+		save->setStyleClass("button button-primary");
+		// Without JavaScript the page is one form: the browser's own
+		// required-field check would stop the press before the server could
+		// say what is missing in the site's words.
+		save->setAttributeValue("formnovalidate", "formnovalidate");
+		save->clicked().connect([this] {
+			if(m_on_save)
+			{
+				m_on_save();
+			}
+		});
+
+		if(mode == type_form_mode::popup)
+		{
+			// A close request, as the dialog's own Close is: it asks first
+			// when something has been typed (dialog.js).
+			auto* const cancel = actions->addNew<Wt::WPushButton>();
+			ui::set_plain_text(cancel, "Cancel");
+			cancel->setId("type-form-cancel");
+			cancel->setStyleClass("button button-secondary");
+			cancel->setAttributeValue("type", "button");
+			cancel->setAttributeValue("data-dialog-action", "request-close");
+		}
+		else
+		{
+			add_back_link(actions, "type-form-back");
+		}
+	}
+
+	std::string type_form::name() const { return m_name.control->valueText().toUTF8(); }
+
+	std::string type_form::color() const
+	{
+		const auto hex    = text::trim_copy(m_hex.control->valueText().toUTF8());
+		const auto picker = text::trim_copy(m_picker.control->valueText().toUTF8());
+		// The one the visitor changed. With JavaScript they never disagree;
+		// without, the picker changed alone is the only way it differs from
+		// the hex text, and typed text wins over both.
+		if(hex != m_initial_hex)
+		{
+			return hex;
+		}
+		if(picker != m_initial_picker)
+		{
+			return picker;
+		}
+		return hex;
+	}
+
+	Wt::WWidget* type_form::first_control() const { return m_name.control; }
+
+	void type_form::clear_errors()
+	{
+		clear_field_error(m_name);
+		clear_field_error(m_picker);
+		clear_field_error(m_hex);
+	}
+
+	void type_form::show_error(task_type_error error)
+	{
+		if(error == task_type_error::invalid_color)
+		{
+			set_field_error(m_hex, type_error_text(error));
+		}
+		else if(error == task_type_error::invalid_name || error == task_type_error::duplicate_name)
+		{
+			set_field_error(m_name, type_error_text(error));
+		}
+	}
+
+	void type_form::update_preview(const std::string& color)
+	{
+		m_preview_color = color;
+		m_preview->setAttributeValue("style", "--card-type-color: " + chip_color(color));
+	}
+
+	void type_form::name_typed()
+	{
+		const auto typed = text::trim_copy(name());
+		ui::set_plain_text(m_preview, typed.empty() ? "New type" : typed);
+	}
+
+	void type_form::picker_moved()
+	{
+		const auto picked = text::trim_copy(m_picker.control->valueText().toUTF8());
+		if(!is_valid_type_color(picked))
+		{
+			return;
+		}
+		m_hex.control->setValueText(Wt::WString::fromUTF8(picked));
+		update_preview(picked);
+	}
+
+	void type_form::hex_typed()
+	{
+		const auto typed = text::trim_copy(m_hex.control->valueText().toUTF8());
+		if(!is_valid_type_color(typed))
+		{
+			return; // the preview stays at the last color that was one
+		}
+		m_picker.control->setValueText(Wt::WString::fromUTF8(picker_value(typed)));
+		update_preview(typed);
+	}
+
+	void type_form::set_name_for_test(const std::string& name)
+	{
+		m_name.control->setValueText(Wt::WString::fromUTF8(name));
+		name_typed();
+	}
+
+	void type_form::type_hex_for_test(const std::string& hex)
+	{
+		m_hex.control->setValueText(Wt::WString::fromUTF8(hex));
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			hex_typed();
+		}
+	}
+
+	void type_form::pick_color_for_test(const std::string& hex)
+	{
+		m_picker.control->setValueText(Wt::WString::fromUTF8(hex));
+		if(Wt::WApplication::instance()->environment().ajax())
+		{
+			picker_moved();
+		}
+	}
+
+	std::string type_form::preview_name_for_test() const { return m_preview->text().toUTF8(); }
+	std::string type_form::hex_for_test() const { return m_hex.control->valueText().toUTF8(); }
+	std::string type_form::picker_for_test() const { return m_picker.control->valueText().toUTF8(); }
+	std::string type_form::name_error_for_test() const { return m_name.error->text().toUTF8(); }
+	std::string type_form::color_error_for_test() const { return m_hex.error->text().toUTF8(); }
+
+	// ── settings_view ──────────────────────────────────────────────────────
+
 	settings_view::settings_view(task_db& db, auth::capability_set viewer_capabilities, long long actor_id,
-	                             actor_lookup resolve_actor):
+	                             actor_lookup resolve_actor, display::date_format formats,
+	                             const std::chrono::time_zone* zone):
 	  m_db{db},
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_actor_id{actor_id},
-	  m_resolve_actor{std::move(resolve_actor)}
+	  m_resolve_actor{std::move(resolve_actor)},
+	  m_formats{formats},
+	  m_zone{zone}
 	{
 		setStyleClass("tasks-settings");
 
 		m_status.attach(this, "tasks-settings-summary");
 
-		const auto current = m_db.settings();
+		build_permissions(m_db.settings());
+		build_types();
 
-		build_toggles(this, current);
-		build_type_section(this);
+		m_log = addNew<Wt::WContainerWidget>();
+		m_log->setStyleClass("tasks-settings-log-host");
+		rebuild_log();
 
-		m_save = addNew<Wt::WPushButton>("Save");
+		// The screen's one popup, built once with it: a <dialog> is not a tag
+		// Wt can create in an Ajax update. Refilled for Add, Edit and Delete.
+		m_dialog = addNew<ui::modal_dialog>("type-dialog", "Add a type");
+	}
+
+	void settings_view::build_permissions(const settings_entry& current)
+	{
+		const auto perms = add_card(this, "tasks-settings-permissions", "What members may do");
+		ui::add_paragraph(perms.head, "Coaches and admins can always do all of these.")
+		  ->setStyleClass("settings-card-note");
+
+		auto* const list = add_div(perms.body, "tasks-settings-toggles");
+		for(const auto& spec: toggle_specs)
+		{
+			const auto  id  = std::string{"tasks-settings-"} + std::string{spec.field_name};
+			auto* const row = add_div(list, "tasks-settings-toggle");
+
+			auto checkbox = std::make_unique<ui::form_checkbox>();
+			checkbox->setId(id);
+			// The test seam finds it by object name; the DOM id has its own
+			// hyphen rules, so the two need not match.
+			checkbox->setObjectName(std::string{spec.field_name});
+			checkbox->setChecked(current.*(spec.member));
+			checkbox->setAttributeValue("aria-describedby", id + "-help");
+			auto* const box = row->addWidget(std::move(checkbox));
+
+			auto* const words = add_div(row, "tasks-settings-toggle-words");
+			auto* const label = words->addNew<Wt::WLabel>();
+			ui::set_plain_text(label, std::string{spec.label});
+			label->setBuddy(box);
+			label->setStyleClass("tasks-settings-toggle-label");
+			ui::add_block(words, spec.help, "tasks-settings-toggle-help")->setId(id + "-help");
+		}
+
+		auto* const foot = add_div(perms.section, "settings-card-foot");
+		m_save           = foot->addNew<Wt::WPushButton>();
+		ui::set_plain_text(m_save, "Save permissions");
 		m_save->setId("tasks-settings-save");
 		m_save->setStyleClass("button button-primary");
 		m_save->clicked().connect(this, &settings_view::save);
-
-		m_audit = addNew<Wt::WContainerWidget>();
-		rebuild_audit_log();
 	}
 
-	void settings_view::build_toggles(Wt::WContainerWidget* parent, const settings_entry& current)
+	void settings_view::build_types()
 	{
-		auto* const fieldset = parent->addNew<Wt::WContainerWidget>();
-		fieldset->setHtmlTagName("fieldset");
-		fieldset->setStyleClass("tasks-settings-toggles");
+		const auto types = add_card(this, "tasks-settings-types", "Task types");
 
-		auto* const legend = fieldset->addNew<Wt::WText>();
-		legend->setHtmlTagName("legend");
-		// Plain before setText: this branch has shipped the reverse order
-		// five times.
-		ui::set_plain_text(legend, "What members may do");
+		// With JavaScript a button that opens the popup; without, a link to
+		// the same form as a page. Never both, never a dead button.
+		types.head
+		  ->addNew<ui::scripted_slot>(
+		    [this](Wt::WContainerWidget* slot) {
+			    auto* const add = slot->addNew<Wt::WPushButton>();
+			    ui::set_plain_text(add, "+ Add a type");
+			    add->setId("tasks-settings-add-type");
+			    add->setStyleClass("button button-secondary");
+			    add->clicked().connect([this] { open_type_form(std::nullopt); });
+			    m_add_button = add;
+		    },
+		    [](Wt::WContainerWidget* slot) {
+			    auto* const add = slot->addNew<Wt::WAnchor>(ui::page_link(new_type_path()));
+			    ui::set_plain_text(add, "+ Add a type");
+			    add->setId("tasks-settings-add-type");
+			    add->setStyleClass("button button-secondary");
+		    })
+		  ->setStyleClass("tasks-settings-add-slot");
 
-		for(const auto& spec: toggle_specs)
+		m_type_rows = add_div(types.body, "tasks-settings-table-wrap");
+		rebuild_type_rows();
+	}
+
+	void settings_view::rebuild_type_rows()
+	{
+		m_type_rows->clear();
+		m_edit_buttons.clear();
+
+		const auto types = m_db.list_types();
+		if(types.empty())
 		{
-			auto* const row = fieldset->addNew<Wt::WContainerWidget>();
-			row->setStyleClass("tasks-settings-toggle");
+			ui::add_paragraph(m_type_rows, "No types yet. Tasks can still be made without one.");
+			return;
+		}
+		const auto counts = type_usage_counts(m_db);
 
-			auto checkbox = std::make_unique<ui::form_checkbox>();
-			checkbox->setId(std::string{"tasks-settings-"} + std::string{spec.field_name});
-			// setObjectName, not setId: the brief's test seam
-			// (toggle_checked/set_toggle_for_test) finds this by object
-			// name so it works without a fragile tree walk, and the two
-			// names need not be the same string — only the id has the
-			// hyphen-vs-underscore DOM-attribute constraints.
-			checkbox->setObjectName(std::string{spec.field_name});
-			checkbox->setChecked(current.*(spec.member));
+		Wt::WContainerWidget* header = nullptr;
+		auto* const body = ui::add_table(m_type_rows, "Task types", &header, "tasks-settings-table");
+		ui::add_header_cell(header, "Type");
+		ui::add_header_cell(header, "Tasks using it");
+		ui::add_header_cell(header, "Actions")->setStyleClass("visually-hidden");
 
-			auto* const box = row->addWidget(std::move(checkbox));
+		for(const auto& type: types)
+		{
+			auto* const row = ui::add_row(body);
+			row->setId("tasks-settings-type-" + std::to_string(type.id));
 
-			auto* const label = row->addNew<Wt::WLabel>();
-			ui::set_plain_text(label, std::string{spec.label});
-			label->setBuddy(box);
+			auto* const chip_cell = row->addNew<Wt::WContainerWidget>();
+			chip_cell->setHtmlTagName("td");
+			add_chip(chip_cell, type.name, type.color);
+
+			const auto found = counts.find(type.id);
+			ui::add_cell(row, type_usage_text(found == counts.end() ? type_usage{} : found->second),
+			             "tasks-settings-usage");
+
+			auto* const actions = row->addNew<Wt::WContainerWidget>();
+			actions->setHtmlTagName("td");
+			actions->setStyleClass("tasks-settings-type-actions");
+
+			const auto id     = type.id;
+			const auto edit_id = "tasks-settings-edit-" + std::to_string(id);
+			const auto del_id  = "tasks-settings-delete-" + std::to_string(id);
+			// The accessible names say WHICH type: a column of identical
+			// "Edit" buttons is useless to anyone moving by control.
+			const auto edit_name = Wt::WString::fromUTF8("Edit " + type.name);
+			const auto del_name  = Wt::WString::fromUTF8("Delete " + type.name + "…");
+
+			actions->addNew<ui::scripted_slot>(
+			  [this, id, edit_id, edit_name](Wt::WContainerWidget* slot) {
+				  auto* const edit = slot->addNew<Wt::WPushButton>();
+				  ui::set_plain_text(edit, "Edit");
+				  edit->setId(edit_id);
+				  edit->setStyleClass("button button-secondary tasks-settings-edit");
+				  edit->setAttributeValue("aria-label", edit_name);
+				  edit->clicked().connect([this, id] { open_type_form(id); });
+				  m_edit_buttons[id] = edit;
+			  },
+			  [id, edit_id, edit_name](Wt::WContainerWidget* slot) {
+				  auto* const edit = slot->addNew<Wt::WAnchor>(ui::page_link(edit_type_path(id)));
+				  ui::set_plain_text(edit, "Edit");
+				  edit->setId(edit_id);
+				  edit->setStyleClass("button button-secondary tasks-settings-edit");
+				  edit->setAttributeValue("aria-label", edit_name);
+			  })
+			  ->setStyleClass("tasks-settings-action-slot");
+
+			actions->addNew<ui::scripted_slot>(
+			  [this, id, del_id, del_name](Wt::WContainerWidget* slot) {
+				  auto* const remove = slot->addNew<Wt::WPushButton>();
+				  ui::set_plain_text(remove, "Delete…");
+				  remove->setId(del_id);
+				  remove->setStyleClass("tasks-settings-delete");
+				  remove->setAttributeValue("aria-label", del_name);
+				  remove->clicked().connect([this, id] { open_delete(id); });
+			  },
+			  [id, del_id, del_name](Wt::WContainerWidget* slot) {
+				  auto* const remove = slot->addNew<Wt::WAnchor>(ui::page_link(delete_type_path(id)));
+				  ui::set_plain_text(remove, "Delete…");
+				  remove->setId(del_id);
+				  remove->setStyleClass("tasks-settings-delete");
+				  remove->setAttributeValue("aria-label", del_name);
+			  })
+			  ->setStyleClass("tasks-settings-action-slot");
 		}
 	}
 
-	void settings_view::build_type_section(Wt::WContainerWidget* parent)
+	void settings_view::rebuild_log()
 	{
-		auto* const section = parent->addNew<Wt::WContainerWidget>();
-		section->setStyleClass("tasks-settings-types");
+		m_log->clear();
 
-		ui::add_heading(section, "h2", "Task types");
-
-		m_type_list = section->addNew<Wt::WContainerWidget>();
-		m_type_list->setHtmlTagName("ul");
-		m_type_list->setStyleClass("tasks-settings-type-list");
-		rebuild_type_list();
-
-		auto* const add_form = section->addNew<Wt::WContainerWidget>();
-		add_form->setStyleClass("tasks-settings-add-type");
-
-		m_type_name_field = add_form_field(add_form, "tasks-settings-type-name", "Name",
-		                                   std::make_unique<Wt::WLineEdit>(), true);
-		m_type_color_field = add_form_field(add_form, "tasks-settings-type-color", "Colour (e.g. #c8102e)",
-		                                    std::make_unique<Wt::WLineEdit>(), true);
-
-		auto* const add = add_form->addNew<Wt::WPushButton>("Add");
-		add->setId("tasks-settings-add-type");
-		add->setStyleClass("button");
-		add->clicked().connect(this, &settings_view::perform_add_type);
-	}
-
-	void settings_view::rebuild_type_list()
-	{
-		m_type_list->clear();
-
-		for(const auto& type: m_db.list_types())
-		{
-			auto* const item = m_type_list->addNew<Wt::WContainerWidget>();
-			item->setHtmlTagName("li");
-
-			auto* const swatch = item->addNew<Wt::WContainerWidget>();
-			swatch->setStyleClass("tasks-settings-type-swatch");
-			// Same guard as board_view.cpp's card and timeline_view.cpp's
-			// bar: a colour that fails is_valid_type_color() must not reach
-			// a `style` attribute unchecked, even though create_type and
-			// update_type both now refuse to write anything else — a row
-			// saved before that check existed could still be here.
-			swatch->setAttributeValue(
-			  "style", "background-color: " + (is_valid_type_color(type.color)
-			                                     ? type.color
-			                                     : std::string{default_type_swatch_color}));
-
-			auto* const name = item->addNew<Wt::WText>();
-			// Plain before setText: a type name is person-typed.
-			ui::set_plain_text(name, type.name);
-
-			auto* const remove = item->addNew<Wt::WPushButton>("Delete");
-			remove->setStyleClass("button button-danger");
-			// The accessible name says WHICH type. A column of identical
-			// "Delete" buttons is useless to anyone navigating by control —
-			// see board_view.cpp's identical "Move " + title precedent.
-			remove->setAttributeValue("aria-label", Wt::WString::fromUTF8("Delete " + type.name));
-			const auto type_id = type.id;
-			remove->clicked().connect([this, type_id] { perform_delete_type(type_id); });
-		}
-	}
-
-	void settings_view::rebuild_audit_log()
-	{
-		m_audit->clear();
-
-		ui::add_heading(m_audit, "h2", "Change log");
-
-		auto events = m_db.settings_events(); // oldest first
+		const auto events = m_db.settings_events(); // oldest first
+		// A template-built <details> (ui::add_disclosure): this is rebuilt
+		// after every save, in an Ajax update, where Wt cannot create one.
+		auto* const body = ui::add_disclosure(m_log, "tasks-settings-log", "tasks-settings-log",
+		                                      "Change log (" + std::to_string(events.size()) + ")", false);
 		if(events.empty())
 		{
-			ui::add_paragraph(m_audit, "No changes yet.");
+			ui::add_paragraph(body, "No changes yet.");
 			return;
 		}
 
-		// Through ui::add_table, which is what supplies the <caption> this
-		// table shipped without: built by hand, it was announced to a screen
-		// reader as "table with five columns" and nothing else. Every value
-		// below can carry person-typed text (the actor's display name) or, for
-		// old_value/new_value, at least text this widget did not itself
-		// construct as markup — ui::add_cell sets Plain before text for all of
-		// them.
-		auto* const body = ui::add_table(m_audit,
-		                                 "Every change to these settings, newest first",
-		                                 {"When", "Who", "Setting", "From", "To"},
-		                                 /*style=*/{});
-
-		// Newest first: settings_events() returns oldest first, and a
-		// change log a coach opens is a question about what happened most
-		// recently.
+		auto* const rows = ui::add_table(body, "Changes to these settings, newest first", {"When", "Who", "Change"},
+		                                 "tasks-settings-log-table");
+		const auto this_year = current_year(m_zone);
+		// Newest first: a change log is opened to ask what happened lately.
 		for(auto it = events.rbegin(); it != events.rend(); ++it)
 		{
-			auto* const row = ui::add_row(body);
-
-			ui::add_cell(row, it->occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
+			auto* const row = ui::add_row(rows);
+			ui::add_cell(row, activity_time(it->occurred_at, m_formats, m_zone, this_year));
 			ui::add_cell(row, actor_display_name(it->actor_id));
-			// The raw field name, not a friendly label: this is the same
-			// ids-not-names discipline the rest of this sub-project applies
-			// to actors, extended to the setting itself so this table stays
-			// unambiguous against task_db::settings_event_entry::field_name.
-			ui::add_cell(row, it->field_name);
-			ui::add_cell(row, it->old_value);
-			ui::add_cell(row, it->new_value);
+			auto* const change = row->addNew<Wt::WContainerWidget>();
+			change->setHtmlTagName("td");
+			ui::add_text(change, setting_label(it->field_name) + ": ");
+			auto* const values = change->addNew<Wt::WText>();
+			values->setHtmlTagName("strong");
+			ui::set_plain_text(values, setting_value_label(it->old_value) + " → " + setting_value_label(it->new_value));
 		}
 	}
 
 	std::string settings_view::actor_display_name(long long actor_id) const
 	{
-		// No lookup given, or the lookup found nothing for this id — either
-		// way, never a stored name, and the same words every other screen
-		// uses for that. Matches task_settings_event's own contract: it keeps
-		// actor_id only, exactly as auth_event and revision_record do, so a
-		// removed account leaves a legible history without leaving a person's
-		// name in the database.
+		// Never a stored name: settings events keep the actor's id only, and
+		// an id that no longer resolves reads as every other screen says it.
 		return auth::display_name_or_removed(m_resolve_actor ? m_resolve_actor(actor_id) : std::nullopt);
 	}
+
+	bool settings_view::may_manage() { return may_manage_board(m_db, m_viewer_capabilities); }
 
 	bool settings_view::toggle_checked(const std::string& field_name)
 	{
@@ -251,8 +747,7 @@ namespace tasks
 
 	void settings_view::set_toggle_for_test(const std::string& field_name, bool value)
 	{
-		auto* const box = dynamic_cast<Wt::WCheckBox*>(find(field_name));
-		if(box != nullptr)
+		if(auto* const box = dynamic_cast<Wt::WCheckBox*>(find(field_name)))
 		{
 			box->setChecked(value);
 		}
@@ -260,22 +755,37 @@ namespace tasks
 
 	void settings_view::save_for_test() { save(); }
 
+	bool settings_view::dialog_open_for_test() const { return m_dialog != nullptr && m_dialog->is_open(); }
+
+	std::string settings_view::dialog_text_for_test() const
+	{
+		std::string out;
+		collect_text(m_dialog->content(), out);
+		return out;
+	}
+
+	std::string settings_view::live_message_for_test() const { return m_status.live()->text().toUTF8(); }
+
+	std::string settings_view::summary_for_test() const { return m_status.summary()->text().toUTF8(); }
+
 	void settings_view::add_type_for_test(const std::string& name, const std::string& color)
 	{
-		m_type_name_field.control->setValueText(Wt::WString::fromUTF8(name));
-		m_type_color_field.control->setValueText(Wt::WString::fromUTF8(color));
-		perform_add_type();
+		open_type_form(std::nullopt);
+		if(m_type_form != nullptr)
+		{
+			m_type_form->set_name_for_test(name);
+			m_type_form->type_hex_for_test(color);
+			perform_save_type();
+		}
 	}
 
 	void settings_view::save()
 	{
 		m_status.clear();
 
-		// Re-derive authority at WRITE time, from the capabilities this
-		// widget was built with and the database's CURRENT settings — never
-		// the settings this form loaded with. A screen rendered before a
-		// coach revoked manage_tasks must not save under the old rules.
-		if(!permissions_for(m_viewer_capabilities, m_db.settings()).manage_settings)
+		// Re-derived at the press, from the database's CURRENT settings: a
+		// screen drawn before a coach lost manage_tasks must not save.
+		if(!may_manage())
 		{
 			m_status.report("You are no longer permitted to change task settings.");
 			return;
@@ -285,79 +795,263 @@ namespace tasks
 		for(const auto& spec: toggle_specs)
 		{
 			const auto* const box = dynamic_cast<Wt::WCheckBox*>(find(std::string{spec.field_name}));
-			next.*(spec.member) = box != nullptr && box->isChecked();
+			next.*(spec.member)   = box != nullptr && box->isChecked();
 		}
 
 		const auto result = m_db.update_settings(next, m_actor_id);
 		if(!result)
 		{
-			m_status.report("Settings could not be saved.");
+			m_status.report("The permissions could not be saved.");
 			return;
 		}
 
-		rebuild_audit_log();
-
-		// Announce through the live region and leave focus on Save — not on
-		// the summary, which stays hidden on a success: there is nothing
-		// here for a screen-reader user to be sent to read.
-		m_status.announce(*result == 0 ? "Nothing changed." : "Settings saved.");
+		rebuild_log();
+		// Focus stays on Save permissions: on a success there is nothing for
+		// a screen-reader user to be sent to read.
+		m_status.announce(*result == 0 ? "Nothing changed." : "Permissions saved.");
 		m_save->setFocus();
 	}
 
-	void settings_view::perform_add_type()
+	void settings_view::open_type_form(std::optional<long long> id)
 	{
-		clear_field_error(m_type_name_field);
-		clear_field_error(m_type_color_field);
 		m_status.clear();
-
-		if(!permissions_for(m_viewer_capabilities, m_db.settings()).manage_settings)
+		std::string name;
+		std::string color{new_type_color};
+		if(id.has_value())
 		{
-			m_status.report("You are no longer permitted to manage task types.");
-			return;
+			const auto type = find_type(m_db, *id);
+			if(!type.has_value())
+			{
+				rebuild_type_rows();
+				m_status.report(type_gone);
+				return;
+			}
+			name  = type->name;
+			color = type->color;
 		}
 
-		const auto name  = m_type_name_field.control->valueText().toUTF8();
-		const auto color = m_type_color_field.control->valueText().toUTF8();
-
-		const auto result = m_db.create_type(name, color);
-		if(!result)
+		m_editing           = id;
+		m_deleting          = 0;
+		auto* const content = m_dialog->content();
+		content->clear();
+		m_type_form = nullptr;
+		// One new div, so everything below it is written as HTML.
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_dialog_status.attach(holder, "type-dialog-summary", false);
+		m_type_form = holder->addNew<type_form>(name, color, !id.has_value(), type_form_mode::popup,
+		                                        [this] { perform_save_type(); });
+		m_dialog->set_title(id.has_value() ? "Edit type" : "Add a type");
+		m_dialog->open();
+		if(auto* const first = dynamic_cast<Wt::WFormWidget*>(m_type_form->first_control()))
 		{
-			const auto message = field_error_for(result.error());
-			if(result.error() == task_type_error::invalid_color)
-			{
-				set_field_error(m_type_color_field, message);
-			}
-			else
-			{
-				set_field_error(m_type_name_field, message);
-			}
-			m_status.report("This type could not be added. Check the fields marked below.");
-			return;
+			first->setFocus();
 		}
-
-		m_type_name_field.control->setValueText("");
-		m_type_color_field.control->setValueText("");
-		m_status.announce("Type added.");
-		rebuild_type_list();
 	}
 
-	void settings_view::perform_delete_type(long long type_id)
+	void settings_view::perform_save_type()
+	{
+		if(m_type_form == nullptr)
+		{
+			return;
+		}
+		m_dialog_status.clear();
+		m_type_form->clear_errors();
+
+		if(!may_manage())
+		{
+			m_dialog_status.report(not_permitted);
+			return;
+		}
+
+		const auto result = save_type(m_db, m_editing, m_type_form->name(), m_type_form->color());
+		if(!result)
+		{
+			if(result.error() == task_type_error::not_found)
+			{
+				m_dialog_status.report(type_gone);
+				rebuild_type_rows();
+				return;
+			}
+			m_type_form->show_error(result.error());
+			m_dialog_status.report(check_the_fields);
+			return;
+		}
+
+		const bool added = !m_editing.has_value();
+		rebuild_type_rows();
+		// The row the Edit sat in was redrawn: focus goes to its
+		// replacement, never to a removed element.
+		const auto found = m_edit_buttons.find(*result);
+		close_dialog_to(added || found == m_edit_buttons.end() ? m_add_button : found->second);
+		m_type_form = nullptr;
+		m_status.announce(added ? "Type added." : "Type saved.");
+	}
+
+	void settings_view::open_delete(long long id)
 	{
 		m_status.clear();
-
-		if(!permissions_for(m_viewer_capabilities, m_db.settings()).manage_settings)
+		const auto type = find_type(m_db, id);
+		if(!type.has_value())
 		{
-			m_status.report("You are no longer permitted to manage task types.");
+			rebuild_type_rows();
+			m_status.report(type_gone);
+			return;
+		}
+		const auto counts = type_usage_counts(m_db);
+		const auto found  = counts.find(id);
+
+		m_deleting          = id;
+		m_type_form         = nullptr;
+		auto* const content = m_dialog->content();
+		content->clear();
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_dialog_status.attach(holder, "type-dialog-summary", false);
+		auto* const confirm =
+		  add_delete_body(holder, *type, found == counts.end() ? type_usage{} : found->second, type_form_mode::popup);
+		confirm->clicked().connect(this, &settings_view::perform_delete);
+		m_dialog->set_title("Delete this type?");
+		m_dialog->open();
+		// The way back has focus first; the destructive button is a choice.
+		if(auto* const cancel = dynamic_cast<Wt::WPushButton*>(holder->find("type-delete-cancel")))
+		{
+			cancel->setFocus();
+		}
+	}
+
+	void settings_view::perform_delete()
+	{
+		if(m_deleting == 0)
+		{
+			return;
+		}
+		m_dialog_status.clear();
+
+		if(!may_manage())
+		{
+			m_dialog_status.report(not_permitted);
 			return;
 		}
 
-		if(!m_db.delete_type(type_id))
+		if(!m_db.delete_type(m_deleting))
 		{
-			m_status.report("This type could not be deleted.");
+			rebuild_type_rows();
+			m_dialog_status.report("This type could not be deleted. It may have been deleted already.");
 			return;
 		}
 
+		m_deleting = 0;
+		rebuild_type_rows();
+		close_dialog_to(m_add_button);
+		// Nothing of the deleted type stays behind in the closed popup.
+		m_dialog->content()->clear();
 		m_status.announce("Type deleted.");
-		rebuild_type_list();
+	}
+
+	void settings_view::close_dialog_to(Wt::WWidget* target)
+	{
+		if(target != nullptr)
+		{
+			m_dialog->return_focus_to(*target);
+		}
+		m_dialog->close();
+	}
+
+	// ── The pages ──────────────────────────────────────────────────────────
+
+	type_page::type_page(task_db& db, auth::capability_set viewer_capabilities, std::optional<long long> id):
+	  m_db{db},
+	  m_capabilities{viewer_capabilities},
+	  m_id{id}
+	{
+		setStyleClass("type-page");
+		m_status.attach(this, "type-page-summary");
+
+		std::string name;
+		std::string color{new_type_color};
+		if(m_id.has_value())
+		{
+			const auto type = find_type(m_db, *m_id);
+			if(!type.has_value())
+			{
+				ui::add_paragraph(this, std::string{type_gone});
+				add_back_link(this, "type-form-back");
+				return;
+			}
+			name  = type->name;
+			color = type->color;
+		}
+		m_form = addNew<type_form>(name, color, !m_id.has_value(), type_form_mode::page, [this] { save(); });
+	}
+
+	std::string type_page::summary_for_test() const { return m_status.summary()->text().toUTF8(); }
+
+	void type_page::save()
+	{
+		if(m_form == nullptr)
+		{
+			return;
+		}
+		m_status.clear();
+		m_form->clear_errors();
+
+		if(!may_manage_board(m_db, m_capabilities))
+		{
+			m_status.report(not_permitted);
+			return;
+		}
+
+		const auto result = save_type(m_db, m_id, m_form->name(), m_form->color());
+		if(!result)
+		{
+			if(result.error() == task_type_error::not_found)
+			{
+				m_status.report(type_gone);
+				return;
+			}
+			m_form->show_error(result.error());
+			m_status.report(check_the_fields);
+			return;
+		}
+		go_to_settings();
+	}
+
+	delete_type_page::delete_type_page(task_db& db, auth::capability_set viewer_capabilities, long long id):
+	  m_db{db},
+	  m_capabilities{viewer_capabilities},
+	  m_id{id}
+	{
+		setStyleClass("type-page");
+		m_status.attach(this, "type-page-summary");
+
+		const auto type = find_type(m_db, m_id);
+		if(!type.has_value())
+		{
+			ui::add_paragraph(this, std::string{type_gone});
+			add_back_link(this, "type-delete-back");
+			return;
+		}
+		const auto counts = type_usage_counts(m_db);
+		const auto found  = counts.find(m_id);
+		add_delete_body(this, *type, found == counts.end() ? type_usage{} : found->second, type_form_mode::page)
+		  ->clicked()
+		  .connect(this, &delete_type_page::confirm);
+	}
+
+	std::string delete_type_page::summary_for_test() const { return m_status.summary()->text().toUTF8(); }
+
+	void delete_type_page::confirm()
+	{
+		m_status.clear();
+		if(!may_manage_board(m_db, m_capabilities))
+		{
+			m_status.report(not_permitted);
+			return;
+		}
+		if(!m_db.delete_type(m_id))
+		{
+			m_status.report("This type could not be deleted. It may have been deleted already.");
+			return;
+		}
+		go_to_settings();
 	}
 } // namespace tasks

@@ -256,4 +256,60 @@ namespace tasks
 		}
 		return new_task_route{column};
 	}
+
+	// A task type on the settings screen without JavaScript: the Add and
+	// Edit popups as pages, /tasks/settings/types/new and
+	// /tasks/settings/types/<id>, and the Delete confirmation as
+	// /tasks/settings/types/<id>/delete. The settings screen's own gate
+	// (manage_settings) refuses all three with the site's 404.
+	inline constexpr std::string_view type_settings_prefix = "/tasks/settings/types/";
+
+	inline std::string new_type_path() { return std::string{type_settings_prefix} + "new"; }
+
+	inline std::string edit_type_path(long long id) { return std::string{type_settings_prefix} + std::to_string(id); }
+
+	inline std::string delete_type_path(long long id) { return edit_type_path(id) + "/delete"; }
+
+	struct type_route
+	{
+		enum kind
+		{
+			add,
+			edit,
+			remove,
+		};
+
+		kind      action{add};
+		long long id{0}; // 0 for add
+
+		friend bool operator==(const type_route&, const type_route&) = default;
+	};
+
+	// Exactly one of the three spellings above, or nullopt (the site's 404).
+	// The id is task_id_from_path's strict positive integer.
+	constexpr std::optional<type_route> type_route_from(std::string_view path)
+	{
+		if(!path.starts_with(type_settings_prefix))
+		{
+			return std::nullopt;
+		}
+		auto rest = path.substr(type_settings_prefix.size());
+		if(rest == "new")
+		{
+			return type_route{};
+		}
+		constexpr std::string_view delete_suffix = "/delete";
+		auto                       action        = type_route::edit;
+		if(rest.ends_with(delete_suffix))
+		{
+			action = type_route::remove;
+			rest.remove_suffix(delete_suffix.size());
+		}
+		const auto id = detail::positive_id(rest);
+		if(id == 0)
+		{
+			return std::nullopt;
+		}
+		return type_route{action, id};
+	}
 } // namespace tasks

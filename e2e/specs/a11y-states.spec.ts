@@ -1300,6 +1300,98 @@ const states: PageState[] = [
     present: ['.new-task-page', '.new-task-back', 'label[for="task-title"]', '#task-create', '#task-create-open'],
   },
   {
+    // Board settings: "+ Add a type" pressed — Name, the color picker, the
+    // hex code and the chip previewing them, in the screen's one popup.
+    name: '/tasks/settings with the Add a type popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/settings');
+      await clickSettled(page, '#tasks-settings-add-type');
+      await expect(page.locator('#type-dialog')).toBeVisible();
+    },
+    present: [
+      '#type-dialog[aria-labelledby="type-dialog-title"]',
+      'label[for="type-form-name"]',
+      'label[for="type-form-color"]',
+      '#type-form-color[type="color"]',
+      '#type-form-hex[aria-describedby="type-form-hex-help type-form-hex-error"]',
+      '#type-form-hex-help',
+      '.type-form-preview .settings-type-chip',
+      '#type-form-save',
+      '#type-form-cancel',
+    ],
+  },
+  {
+    // The Edit popup refusing a blank name: the field's error and the
+    // popup's own alert.
+    name: '/tasks/settings with the Edit type popup refusing a blank name',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await clickSettled(page, `#tasks-settings-edit-${id}`);
+      await expect(page.locator('#type-dialog')).toBeVisible();
+      await submitForm(page, [['#type-form-name', '']], '#type-form-save');
+      await expect(page.locator('#type-form-name-error')).toHaveText('Enter a name.');
+    },
+    present: ['#type-dialog-summary', '#type-form-name[aria-invalid="true"]', '#type-form-name-error:not(:empty)'],
+  },
+  {
+    // "Delete…" pressed: the popup asks first, naming how many tasks use
+    // the type.
+    name: '/tasks/settings with the Delete type confirmation open',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await clickSettled(page, `#tasks-settings-delete-${id}`);
+      await expect(page.locator('#type-dialog')).toBeVisible();
+    },
+    present: ['#type-dialog #type-delete-sentence', '#type-delete-cancel', '#type-delete-confirm'],
+  },
+  {
+    // The change log opened, with at least one change in it.
+    name: '/tasks/settings with the change log open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/settings');
+      // Two saves that cancel out: the log has rows, the settings do not change.
+      const box = '#tasks-settings-allow_abandon';
+      const before = await page.locator(box).isChecked();
+      const summary = page.locator('#tasks-settings-log summary');
+      const count = Number(/\((\d+)\)/.exec(await summary.innerText())![1]);
+      let n = count;
+      for (const checked of [!before, before]) {
+        await submitForm(page, [[box, { checked }]], '#tasks-settings-save');
+        n += 1;
+        await expect(summary).toHaveText(`Change log (${n})`);
+      }
+      await clickSettled(page, '#tasks-settings-log summary');
+      await expect(page.locator('#tasks-settings-log details')).toHaveAttribute('open', /.*/);
+    },
+    present: ['#tasks-settings-log details[open] table caption', '#tasks-settings-log tbody tr'],
+  },
+  {
+    // The Add and Edit popup as a page, for a browser without JavaScript.
+    name: 'the Edit type page',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await gotoSettled(page, `/tasks/settings/types/${id}`);
+      await expect(page.locator('.type-page')).toBeVisible();
+    },
+    present: ['.type-page', 'label[for="type-form-name"]', '#type-form-color[type="color"]', '#type-form-save', '#type-form-back'],
+  },
+  {
+    // The Delete confirmation as a page.
+    name: 'the Delete type page',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await gotoSettled(page, `/tasks/settings/types/${id}/delete`);
+      await expect(page.locator('.type-page')).toBeVisible();
+    },
+    present: ['#type-delete-sentence', '#type-delete-back', '#type-delete-confirm'],
+  },
+  {
     // A filtered board: Unassigned, its chip the current page, the type
     // select beside it.
     name: 'the task board filtered to Unassigned',
@@ -2467,6 +2559,23 @@ async function fixtureTaskPath(page: Page): Promise<string> {
   const href = await card.getAttribute('href');
   expect(href, `no href on the ${FIXTURE_TASK} card`).toBeTruthy();
   return new URL(href!, page.url()).pathname;
+}
+
+// The id of this file's own task type on /tasks/settings, adding it through
+// the Add a type popup the first time. Left on the settings screen.
+const A11Y_TYPE = 'A11y state type';
+async function settingsTypeId(page: Page): Promise<string> {
+  await gotoSettled(page, '/tasks/settings');
+  const row = page.locator('#tasks-settings-types tbody tr', { hasText: A11Y_TYPE }).first();
+  if ((await row.count()) === 0) {
+    await clickSettled(page, '#tasks-settings-add-type');
+    await expect(page.locator('#type-dialog')).toBeVisible();
+    await submitForm(page, [['#type-form-name', A11Y_TYPE], ['#type-form-hex', '#2e9e6b']], '#type-form-save');
+    await expect(row).toBeVisible();
+  }
+  const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
+  expect(id).toMatch(/^\d+$/);
+  return id;
 }
 
 // Creates a task through the board's own New task popup and returns its

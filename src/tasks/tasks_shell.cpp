@@ -1,5 +1,7 @@
 #include "tasks_shell.hpp"
 
+#include <algorithm>
+
 #include <Wt/WAnchor.h>
 #include <Wt/WDate.h>
 #include <Wt/WLink.h>
@@ -169,10 +171,43 @@ namespace tasks
 			  [users = &ctx.users](long long actor_id) -> std::optional<std::string> {
 				  const auto user = users->find_user_by_id(actor_id);
 				  return user.has_value() ? std::optional<std::string>{user->display_name} : std::nullopt;
-			  });
+			  },
+			  ctx.formats, attendance::team_zone().value_or(nullptr));
 			// settings_view turns a nullopt from that lambda into
 			// auth::removed_member_name, the same words every other screen
 			// shows — see auth/display_name.hpp.
+			return shell;
+		}
+
+		// A task type's Add, Edit and Delete without JavaScript: the settings
+		// popup's bodies as pages. The settings screen's own gate, and the
+		// site's 404 for a type that does not exist.
+		if(const auto route = type_route_from(path); route.has_value())
+		{
+			if(!perms.manage_settings)
+			{
+				return nullptr;
+			}
+			if(route->action != type_route::add &&
+			   std::ranges::none_of(ctx.tasks_store.list_types(),
+			                        [id = route->id](const task_type_entry& t) { return t.id == id; }))
+			{
+				return nullptr;
+			}
+			const char* const title = route->action == type_route::add    ? "Add a type"
+			                          : route->action == type_route::edit ? "Edit type"
+			                                                              : "Delete this type?";
+			auto shell = std::make_unique<tasks_shell>(screen::settings, title, perms.manage_settings, unread);
+			if(route->action == type_route::remove)
+			{
+				shell->body()->addNew<delete_type_page>(ctx.tasks_store, ctx.session.capabilities, route->id);
+			}
+			else
+			{
+				shell->body()->addNew<type_page>(
+				  ctx.tasks_store, ctx.session.capabilities,
+				  route->action == type_route::add ? std::nullopt : std::optional<long long>{route->id});
+			}
 			return shell;
 		}
 

@@ -247,6 +247,16 @@ label.field form > span:has(> iframe) {
   color: v.role(on-purple);
 }
 
+// A destructive button that confirms what a sentence beside it already said
+// ("Delete type"): red words and a red outline on the raised fill, never a
+// red slab. $pair-danger-raised in both palettes; the word carries it too.
+.button-destructive {
+  background: v.role(raised);
+  color: v.role(danger);
+  border: 2px solid v.role(danger);
+  font-weight: 700;
+}
+
 // Visually hidden and removed from the tab order, but NOT display:none —
 // some bots skip hidden inputs, which would defeat the trap.
 .honeypot {
