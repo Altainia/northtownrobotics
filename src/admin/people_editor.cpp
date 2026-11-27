@@ -399,7 +399,7 @@ namespace admin
 		}
 
 		people_editor_screen::people_editor_screen(const render_context& ctx):
-		  admin_shell{screen::media, "Staff and alumni"},
+		  admin_shell{screen::people, "Staff and alumni"},
 		  m_manifest{ctx.manifest},
 		  m_users{ctx.users},
 		  m_on_signed_out{ctx.on_signed_out},

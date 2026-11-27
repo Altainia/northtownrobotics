@@ -112,9 +112,14 @@ test.describe('the door terminal endpoint', () => {
       await setAttendanceNumber(page, STUDENT, NUMBER);
 
       // §2: registration, from the admin area.
+      // The admin tab bar's Terminals tab, offered to an admin, which marks
+      // itself current on the screen it opens.
       await gotoSettled(page, '/admin');
-      await clickSettled(page, page.getByRole('link', { name: 'Manage attendance terminals' }));
+      const terminalsTab = page.locator('nav[aria-label="Admin sections"] a', { hasText: 'Terminals' });
+      await clickSettled(page, terminalsTab);
       await expect(page.getByRole('heading', { level: 1, name: 'Attendance terminals' })).toBeVisible();
+      await expect(terminalsTab).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]')).toHaveCount(1);
       await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
       await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
       key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
@@ -189,6 +194,16 @@ test.describe('the door terminal endpoint', () => {
       );
       // The key is shown once and only once.
       await expect(page.locator('#terminal-key')).toHaveCount(0);
+
+      // The overview counts it among the last 7 days' refusals, a tile that
+      // leads back here.
+      await gotoSettled(page, '/admin');
+      const refusedTile = page.locator('#tile-refused');
+      await expect(refusedTile).toContainText('Refused terminal entries');
+      await expect(refusedTile).toContainText('In the last 7 days');
+      expect(Number(await page.locator('#count-refused').innerText())).toBeGreaterThan(0);
+      await expect(refusedTile).toHaveAttribute('href', /\/attendance\/terminals$/);
+      await gotoSettled(page, '/attendance/terminals');
 
       // §14: revoking stops the key at once.
       await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL}`, exact: true }));

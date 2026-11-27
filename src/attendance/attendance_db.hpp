@@ -352,6 +352,10 @@ namespace attendance
 		// The most recent refusals, newest first, at most `limit` of them.
 		std::vector<refused_entry> refused_entries(std::size_t limit);
 		long long                  refused_count();
+		// Refusals received at or after `since`: the admin overview's
+		// "Refused terminal entries" tile counts the last 7 days with it.
+		// Derived from each refusal's received_at, so nothing new is stored.
+		long long                  refused_since(sys_seconds since);
 
 		// One student's entries with occurred_at in [from, to), oldest first,
 		// voided ones included and marked.

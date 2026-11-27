@@ -16,9 +16,11 @@ namespace admin
 		sponsors,
 		events,
 		media,
-		inbox,
-		history,
+		people,
 		accounts,
+		terminals,
+		history,
+		inbox,
 	};
 
 	struct screen_info
@@ -33,18 +35,28 @@ namespace admin
 		bool             implemented;
 	};
 
-	inline constexpr std::array<screen_info, 9> admin_screens{{
+	// The tab bar's order (layout overhaul spec §7): Overview, the four
+	// content screens, Media and People, then Accounts and Terminals, then
+	// History, and Inbox last, set apart at the end of the bar.
+	inline constexpr std::array<screen_info, 11> admin_screens{{
 	  {screen::dashboard, "/admin", "Overview", true},
 	  {screen::pages, "/admin/pages", "Pages", true},
 	  {screen::robots, "/admin/robots", "Robots", true},
 	  {screen::sponsors, "/admin/sponsors", "Sponsors", true},
 	  {screen::events, "/admin/events", "Events", true},
+	  {screen::media, "/admin/media", "Media", true},
+	  // Under /admin/media in the URL, its own tab in the bar.
+	  {screen::people, "/admin/media/people", "People", true},
 	  // Gated on manage_users rather than administer_site, and routed by
 	  // northtown_app ahead of render_admin_screen (admin/accounts_view.cpp);
 	  // every role that reaches the admin frame holds both.
 	  {screen::accounts, paths::accounts_path, "Accounts", true},
+	  // Not under /admin at all: admin-only by ROLE and routed by
+	  // northtown_app's attendance branch. The shell drops the tab for a
+	  // viewer who is not an admin (admin_shell::set_viewer), since a coach
+	  // following it would get the site's 404.
+	  {screen::terminals, paths::attendance_terminals_path, "Terminals", true},
 	  {screen::history, "/admin/history", "History", true},
-	  {screen::media, "/admin/media", "Media", true},
 	  {screen::inbox, "/admin/inbox", "Inbox", true},
 	}};
 
@@ -69,5 +81,51 @@ namespace admin
 	{
 		const auto found = std::ranges::find(admin_screens, path, &screen_info::path);
 		return found == admin_screens.end() ? nullptr : &*found;
+	}
+
+	// The overview's worklists, each a page of its own reached from its tile
+	// (layout overhaul spec §7). Gated as every other /admin path is, on
+	// administer_site, and drawn in the frame with Overview current.
+	enum class worklist
+	{
+		missing,
+		unlisted,
+		unused,
+		needs_input,
+		problems,
+	};
+
+	struct worklist_info
+	{
+		worklist         id;
+		std::string_view path;
+		// The page's <h1>.
+		std::string_view title;
+	};
+
+	inline constexpr std::array<worklist_info, 5> worklists{{
+	  {worklist::missing, "/admin/worklists/missing", "Missing images"},
+	  {worklist::unlisted, "/admin/worklists/unlisted", "Unlisted files"},
+	  {worklist::unused, "/admin/worklists/unused", "Unused images"},
+	  {worklist::needs_input, "/admin/worklists/needs-input", "Needs input"},
+	  {worklist::problems, "/admin/worklists/problems", "Image list problems"},
+	}};
+
+	constexpr const worklist_info& worklist_for(worklist id)
+	{
+		// Every enumerator is in the table (tests/test_admin_routes.cpp).
+		return *std::ranges::find(worklists, id, &worklist_info::id);
+	}
+
+	constexpr std::string_view worklist_path(worklist id)
+	{
+		return worklist_for(id).path;
+	}
+
+	// Exact match only, as find_screen: /admin/worklists/missing/x is a 404.
+	constexpr const worklist_info* find_worklist(std::string_view path)
+	{
+		const auto found = std::ranges::find(worklists, path, &worklist_info::path);
+		return found == worklists.end() ? nullptr : &*found;
 	}
 } // namespace admin

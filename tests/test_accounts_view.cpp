@@ -440,10 +440,10 @@ TEST_CASE("the admin frame names Accounts as the current tab here")
 	const auto current = html.find("aria-current=\"page\"");
 	REQUIRE(current != std::string::npos);
 	CHECK(html.find("aria-current=\"page\"", current + 1) == std::string::npos);
-	const auto open  = html.rfind("<a", current);
-	const auto close = html.find('>', current);
-	REQUIRE(open != std::string::npos);
-	CHECK(html.substr(open, close - open).find("data-label=\"Accounts\"") != std::string::npos);
+	// The label is the link's first child, carrying data-label.
+	const auto end = html.find("</a>", current);
+	REQUIRE(end != std::string::npos);
+	CHECK(html.substr(current, end - current).find("data-label=\"Accounts\"") != std::string::npos);
 }
 
 TEST_CASE("an account deleted while its Manage popup is being built leaves the popup whole")

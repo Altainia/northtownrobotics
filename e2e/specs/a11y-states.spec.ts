@@ -188,7 +188,7 @@ function removeReviewFile(state: string, scheme: Scheme) {
 
 // Opens the review popup on the planted file's row.
 async function openUnlistedReview(page: Page, file: string) {
-  await gotoSettled(page, '/admin');
+  await gotoSettled(page, '/admin/worklists/unlisted');
   const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
   await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
   await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -1586,12 +1586,12 @@ const states: PageState[] = [
     },
   },
   {
-    // The dashboard's three image worklists, every one of them POPULATED. The
-    // /admin route scan in admin.spec.ts sees whatever the run happens to have
-    // left, and the unlisted list in particular is usually its empty-state
-    // sentence there — so its rows, and the thumbnails and View links of the
-    // other two, would otherwise go unscanned in exactly the way this file's
-    // header describes.
+    // The overview's three image worklists, each on its own page and every
+    // one of them POPULATED. The route scans in admin.spec.ts see whatever
+    // the run happens to have left, and the unlisted list in particular is
+    // usually its empty-state sentence there — so its rows, and the
+    // thumbnails and View links of the other two, would otherwise go
+    // unscanned in exactly the way this file's header describes.
     //
     // Missing and unused are populated by global-setup.ts for the whole run (an
     // unpublished alumni entry whose photo key nothing provides, and
@@ -1599,34 +1599,84 @@ const states: PageState[] = [
     // planted: an image-list entry planted by hand would mean editing the
     // manifest under a running server, whose writer refuses its next save as
     // "changed on disk" — a failure in another worker's upload test, not here.
-    name: '/admin with all three image lists populated',
+    name: '/admin/worklists/missing with its rows',
     session: 'coach',
     reach: async (page) => {
-      mkdirSync(path.join(mediaDir, 'img'), { recursive: true });
-      writeFileSync(unlistedImagePath(), 'not-really-a-png');
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
     },
     present: [
       '#dashboard-missing > ul > li',
       // A use's View link, with the label after "View" in its name.
       '#dashboard-missing > ul > li a[href$="admin/media/people"]',
+      // Its own tile, marked as the page open below the tiles.
+      '#tile-missing[aria-current="page"]',
+    ],
+  },
+  {
+    name: '/admin/worklists/unlisted with its rows',
+    session: 'coach',
+    reach: async (page) => {
+      mkdirSync(path.join(mediaDir, 'img'), { recursive: true });
+      writeFileSync(unlistedImagePath(), 'not-really-a-png');
+      await gotoSettled(page, '/admin/worklists/unlisted');
+    },
+    present: [
       `#dashboard-unlisted > ul > li:has-text("img/${UNLISTED_IMAGE}")`,
       // The planted file's bytes are no image, so its row carries the text
       // badge; global-setup.ts's unlisted PNG carries a preview thumbnail.
       `#dashboard-unlisted > ul > li:has-text("img/${UNLISTED_IMAGE}") .worklist-badge`,
       '#dashboard-unlisted > ul > li img.worklist-thumb[alt=""]',
-      // The decorative thumbnail: alt="" with the key and alt text beside it.
-      '#dashboard-unused > ul > li img.worklist-thumb[alt=""]',
+      '#tile-unlisted[aria-current="page"]',
     ],
     cleanup: () => {
       rmSync(unlistedImagePath(), { force: true });
     },
   },
   {
+    name: '/admin/worklists/unused with its rows',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/worklists/unused');
+    },
+    present: [
+      // The decorative thumbnail: alt="" with the key and alt text beside it.
+      '#dashboard-unused > ul > li img.worklist-thumb[alt=""]',
+      '#tile-unused[aria-current="page"]',
+    ],
+  },
+  {
+    // The new list (layout overhaul spec §7): each place a NEEDS-INPUT
+    // marker is, with an Edit link whose name tells it from the others.
+    // The seeded content carries thirty-odd markers.
+    name: '/admin/worklists/needs-input with its rows',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/worklists/needs-input');
+    },
+    present: [
+      '#dashboard-needs-input > ul > li',
+      '#dashboard-needs-input > ul > li a.button',
+      '#tile-needs-input[aria-current="page"]',
+    ],
+  },
+  {
+    // The tab bar at a phone's width: one row that scrolls sideways, the
+    // page itself not, scrolled to its far end so the Inbox tab is on screen.
+    name: 'the admin tab bar at 390px, scrolled to its end',
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 390, height: 800 });
+      await gotoSettled(page, '/admin');
+      await page.locator('.admin-nav-inbox a').scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    },
+    present: ['nav[aria-label="Admin sections"] ul', '.admin-nav-inbox a', '.admin-tiles .admin-tile'],
+  },
+  {
     // The review popup for an unlisted image file, open (admin/media_review.cpp).
     // A native <dialog> shown modally by dialog.js, so no route scan has ever
     // seen it: it is display:none until a Review button is pressed.
-    name: '/admin with the review popup open on an unlisted image',
+    name: '/admin/worklists/unlisted with the review popup open on an unlisted image',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('open', scheme);
@@ -1646,7 +1696,7 @@ const states: PageState[] = [
   {
     // The same popup on a file the upload rules refuse: Delete only, and the
     // sentence saying why. global-setup.ts's .DS_Store is that file.
-    name: '/admin with the review popup open on a file that can only be deleted',
+    name: 'a worklist page with the review popup open on a file that can only be deleted',
     session: 'coach',
     reach: async (page) => {
       await openUnlistedReview(page, 'img/.DS_Store');
@@ -1654,7 +1704,7 @@ const states: PageState[] = [
     present: [REVIEW_DIALOG, '#review-only-delete', '#review-delete'],
   },
   {
-    name: '/admin with the review popup asking to confirm a delete',
+    name: 'a worklist page with the review popup asking to confirm a delete',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('delete', scheme);
@@ -1671,7 +1721,7 @@ const states: PageState[] = [
     cleanup: (scheme) => removeReviewFile('delete', scheme),
   },
   {
-    name: '/admin with the review popup showing the Add to image list form',
+    name: 'a worklist page with the review popup showing the Add to image list form',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('form', scheme);
@@ -1691,7 +1741,7 @@ const states: PageState[] = [
   {
     // "Another key…" chosen: the text field the chooser reveals
     // (admin/key_chooser.cpp) exists only after that choice.
-    name: '/admin with the review popup showing the key chooser with Another key revealed',
+    name: 'a worklist page with the review popup showing the key chooser with Another key revealed',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('chooser', scheme);
@@ -1711,7 +1761,7 @@ const states: PageState[] = [
     // The adopt confirmation, then confirmed under a key the image list
     // already has (global-setup.ts's fixture.svg): refused BEFORE anything is
     // written, so the refusal is reached without changing the manifest.
-    name: '/admin with the review popup asking to confirm an adoption',
+    name: 'a worklist page with the review popup asking to confirm an adoption',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('adopt', scheme);
@@ -1731,7 +1781,7 @@ const states: PageState[] = [
     cleanup: (scheme) => removeReviewFile('adopt', scheme),
   },
   {
-    name: '/admin with a refusal inside the review popup',
+    name: 'a worklist page with a refusal inside the review popup',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('refusal', scheme);
@@ -1756,12 +1806,12 @@ const states: PageState[] = [
     // The review popup opened on a file deleted after the dashboard drew its
     // row: it opens onto the refusal with no actions at all, which is a
     // state no click inside the popup reaches.
-    name: '/admin with the review popup opened on a file that is already gone',
+    name: 'a worklist page with the review popup opened on a file that is already gone',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('gone', scheme);
       const file = reviewFile('gone', scheme);
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await expect(row).toBeVisible();
       removeReviewFile('gone', scheme);
@@ -1774,10 +1824,10 @@ const states: PageState[] = [
   {
     // The unused-image popup and its Remove confirmation, on fixture.svg,
     // which nothing uses. Never confirmed: the scan is of the question.
-    name: '/admin with the unused-image review asking to confirm a removal',
+    name: 'a worklist page with the unused-image review asking to confirm a removal',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unused');
       const row = page.locator('#dashboard-unused > ul > li').filter({ hasText: 'fixture.svg' });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -1788,7 +1838,7 @@ const states: PageState[] = [
   {
     // Below 48rem the dialog IS the screen (_dialog.scss): a layout no other
     // state draws, with the heading and Close button squeezed to 320px.
-    name: '/admin with the review popup open at 320px, filling the viewport',
+    name: 'a worklist page with the review popup open at 320px, filling the viewport',
     session: 'coach',
     reach: async (page, scheme) => {
       await page.setViewportSize({ width: 320, height: 640 });
@@ -2056,10 +2106,10 @@ const states: PageState[] = [
     // tabs at all, opened on Add with the missing key already in its field.
     // global-setup.ts's unpublished alumni photo is that row; it is never
     // uploaded here, so the row stays for every other state.
-    name: '/admin with Add image open on a missing key',
+    name: 'a worklist page with Add image open on a missing key',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
       await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -2079,7 +2129,7 @@ const states: PageState[] = [
     name: 'popup discard confirmation',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
       await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -2101,10 +2151,10 @@ const states: PageState[] = [
     // The same row's Choose tab, an image picked and Use pressed: the
     // summary a re-point is confirmed from (dashboard_view.cpp), drawn in
     // place of the tabs. Never confirmed here, so the row stays.
-    name: '/admin with the re-point summary for a missing key',
+    name: 'a worklist page with the re-point summary for a missing key',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
       await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
       const dialog = page.locator('dialog#review-dialog[open]');

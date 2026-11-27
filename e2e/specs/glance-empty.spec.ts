@@ -7,7 +7,8 @@ import { scanBothSchemes } from '../axe-scan';
 import { claimAccount } from '../claim-flow';
 import { gotoSettled, submitForm } from '../wt-helpers';
 
-// "At a glance" with nothing to show: "Nothing needs attention right now."
+// The overview's tiles with nothing to show: "Nothing needs attention right
+// now." (layout overhaul spec §7 keeps today's sentence).
 //
 // Its OWN server, because the shared one can never reach this state. The
 // seeded content carries thirty-odd NEEDS-INPUT markers, and global-setup's
@@ -185,49 +186,70 @@ test.afterAll(async () => {
 });
 
 test('At a glance empty has no accessibility violations', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await signInAdmin(page);
 
   await gotoSettled(page, '/admin');
   const glance = page.locator('#dashboard-glance');
-  await expect(glance.getByRole('heading', { name: 'At a glance' })).toBeVisible();
+  await expect(glance.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
   await expect(page.locator('#dashboard-glance-empty')).toHaveText('Nothing needs attention right now.');
   await expect(page.locator('#dashboard-glance-empty')).toBeVisible();
-  await expect(glance.locator('table')).toHaveCount(0);
-  // The worklists still render below, each already empty.
-  await expect(page.locator('#dashboard-missing-empty')).toBeVisible();
-  await expect(page.locator('#dashboard-unlisted-empty')).toBeVisible();
-  await expect(page.locator('#dashboard-unused-empty')).toBeVisible();
+  await expect(glance.locator('.admin-tiles')).toHaveCount(0);
 
   await scanBothSchemes(page, 'At a glance empty');
+
+  // Each worklist page still renders, the same sentence above its own list,
+  // which says it is empty.
+  for (const [path, empty] of [
+    ['/admin/worklists/missing', '#dashboard-missing-empty'],
+    ['/admin/worklists/unlisted', '#dashboard-unlisted-empty'],
+    ['/admin/worklists/unused', '#dashboard-unused-empty'],
+    ['/admin/worklists/needs-input', '#dashboard-needs-input-empty'],
+    ['/admin/worklists/problems', '#dashboard-problems-empty'],
+  ] as const) {
+    await gotoSettled(page, path);
+    await expect(page.locator('#dashboard-glance-empty'), path).toHaveText('Nothing needs attention right now.');
+    await expect(page.locator(empty), path).toBeVisible();
+  }
+  await scanBothSchemes(page, 'Image list problems, with none');
 });
 
-// The row an unreadable image list gets in place of its three counts: a link
-// inside a hand-built row header, beside an empty count cell. Broken AFTER the
-// server started, because the dashboard reads the manifest afresh on every
-// render — and runs after the empty test (serial), which needs it readable.
+// The tile an unreadable image list gets in place of its three counts: a link
+// to the Image list problems page. Broken AFTER the server started, because
+// the overview reads the manifest afresh on every render — and runs after the
+// empty test (serial), which needs it readable.
 test('At a glance with the image list unreadable has no accessibility violations', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   writeFileSync(joinPath(ROOT, 'media', 'manifest.json'), '{ this is not json');
   await signInAdmin(page);
 
   await gotoSettled(page, '/admin');
   const link = page.locator('#glance-images-unreadable');
   await expect(link).toBeVisible();
-  await expect(link).toHaveText("The image list can't be read");
-  await expect(link).toHaveAttribute('href', /admin\/media$/);
-  await expect(page.locator('#dashboard-glance caption')).toHaveText('What needs attention');
+  await expect(link).toContainText('Image list has problems');
+  await expect(link).toContainText("The image list can't be read");
+  await expect(link).toHaveAttribute('href', /admin\/worklists\/problems$/);
   await expect(page.locator('#dashboard-glance-empty')).toHaveCount(0);
+  // Its three counts cannot be worked out, so they have no tiles.
+  for (const gone of ['#tile-missing', '#tile-unlisted', '#tile-unused']) {
+    await expect(page.locator(gone)).toHaveCount(0);
+  }
 
   await scanBothSchemes(page, 'At a glance, image list unreadable');
+
+  await gotoSettled(page, '/admin/worklists/problems');
+  await expect(page.locator('#dashboard-images-unreadable')).toBeVisible();
+  await expect(page.locator('#dashboard-problems-media')).toHaveAttribute('href', /admin\/media$/);
+  await expect(page.locator('#glance-images-unreadable')).toHaveAttribute('aria-current', 'page');
+  await scanBothSchemes(page, 'Image list problems, unreadable');
 });
 
-// The row an image list that PARSES but fails validation gets: the same
-// hand-built row header and empty count cell, under its own name. Here the
-// one entry has empty alt text, the accessibility gate's own refusal. Last,
-// after the unreadable test, since it rewrites the manifest again.
+// The tile an image list that PARSES but fails validation gets, under its own
+// name. Here the one entry has empty alt text, the accessibility gate's own
+// refusal. Last, after the unreadable test, since it rewrites the manifest
+// again.
 test('At a glance with the image list failing validation has no accessibility violations', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   writeFileSync(
     joinPath(ROOT, 'media', 'manifest.json'),
     JSON.stringify({ assets: [{ key: 'glance.no-alt', file: 'img/glance-no-alt.png', alt: '' }] }),
@@ -237,11 +259,15 @@ test('At a glance with the image list failing validation has no accessibility vi
   await gotoSettled(page, '/admin');
   const link = page.locator('#glance-images-invalid');
   await expect(link).toBeVisible();
-  await expect(link).toHaveText('The image list has errors');
-  await expect(link).toHaveAttribute('href', /admin\/media$/);
-  await expect(page.locator('#dashboard-images-invalid')).toBeVisible();
+  await expect(link).toContainText('The image list has errors');
+  await expect(link).toHaveAttribute('href', /admin\/worklists\/problems$/);
   await expect(page.locator('#glance-images-unreadable')).toHaveCount(0);
   await expect(page.locator('#dashboard-glance-empty')).toHaveCount(0);
 
   await scanBothSchemes(page, 'At a glance, image list failing validation');
+
+  await gotoSettled(page, '/admin/worklists/problems');
+  await expect(page.locator('#dashboard-images-invalid')).toBeVisible();
+  await expect(page.locator('#dashboard-problems-list li')).not.toHaveCount(0);
+  await scanBothSchemes(page, 'Image list problems, failing validation');
 });

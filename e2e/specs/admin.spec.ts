@@ -499,6 +499,9 @@ test.describe('the admin surface as a stranger sees it', () => {
       '/admin/media',
       '/admin/media/people',
       '/admin/media/tasks',
+      // The overview's worklist pages, gated like every other /admin path.
+      '/admin/worklists/missing',
+      '/admin/worklists/needs-input',
     ]) {
       const sub = await gotoSettled(page, path);
       expect(sub?.status(), `${path} should answer 404 to a stranger`).toBe(404);
@@ -635,6 +638,8 @@ test.describe('the authorization boundary, with a session', () => {
       '/admin/media',
       '/admin/media/people',
       '/admin/media/tasks',
+      '/admin/worklists/unlisted',
+      '/admin/worklists/problems',
     ]) {
       const sub = await gotoSettled(page, path);
       expect(sub?.status(), `${path} should answer 404 to a signed-in mentor`).toBe(404);
@@ -703,15 +708,18 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     await claimAccount(victimPage, claimPath, victim.password);
     await signIn(victimPage, victim);
 
-    await gotoSettled(victimPage, '/admin');
+    await gotoSettled(victimPage, '/admin/pages');
     // Not merely "not a 404": this is the state the demotion has to take
-    // away, so it is asserted positively. If the dashboard were never
+    // away, so it is asserted positively. If the admin surface were never
     // reached, the 404 below would be measuring nothing.
     await expect(victimPage).toHaveTitle('Site administration | Northtown Robotics');
     const adminNav = victimPage.locator('nav[aria-label="Admin sections"]');
     await expect(adminNav).toBeVisible();
-    const pagesLink = adminNav.locator('a[href="/admin/pages"]');
-    await expect(pagesLink).toHaveCount(1);
+    // The member area's Admin link, an internal path link. Not an admin tab:
+    // those are page links (widgets/page_link.hpp), each a document load,
+    // which is exactly the navigation property 3 rules out.
+    const adminLink = victimPage.locator('nav.member-area a[href$="/admin"]');
+    await expect(adminLink).toHaveCount(1);
 
     // The sentinel. Property 3 above: this global belongs to THIS document,
     // and a full page load replaces the document and takes it with it.
@@ -738,8 +746,8 @@ test.describe('the authorization boundary, revoked mid-session', () => {
 
     // ── The navigation under test: a click on a link already on the victim's
     // screen. No reload, no goto, nothing that could rebuild the session.
-    await clickSettled(victimPage, pagesLink);
-    await victimPage.waitForURL(/\/admin\/pages(\?|$)/);
+    await clickSettled(victimPage, adminLink);
+    await victimPage.waitForURL(/\/admin(\?|$)/);
     await waitForDomQuiet(victimPage);
 
     // The navigation really was internal. Asserted BEFORE the 404, because a
@@ -1035,6 +1043,89 @@ test.describe('the editing cycle', () => {
     await coach.close();
   });
 
+  test('the admin tab bar: its order, each screen marking its own tab, and one row that scrolls at 390px', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      const tabs = page.locator('nav[aria-label="Admin sections"] .admin-tab-label');
+      // A coach is not offered Terminals, which is an admin's alone by role.
+      const expected = ['Overview', 'Pages', 'Robots', 'Sponsors', 'Events', 'Media', 'People', 'Accounts', 'History', 'Inbox'];
+      for (const [path, current] of [
+        ['/admin', 'Overview'],
+        ['/admin/worklists/needs-input', 'Overview'],
+        ['/admin/pages/frc', 'Pages'],
+        ['/admin/media', 'Media'],
+        ['/admin/media/people', 'People'],
+        ['/admin/accounts', 'Accounts'],
+        ['/admin/accounts/new', 'Accounts'],
+        ['/admin/history', 'History'],
+        ['/admin/inbox', 'Inbox'],
+      ] as const) {
+        await gotoSettled(page, path);
+        await expect(tabs, path).toHaveText(expected);
+        const marked = page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]');
+        await expect(marked, path).toHaveCount(1);
+        await expect(marked.locator('.admin-tab-label'), path).toHaveText(current);
+      }
+      // Each tab is a page link: no session id rides along into a new tab.
+      for (const href of await page.locator('nav[aria-label="Admin sections"] a').evaluateAll((as) =>
+        as.map((a) => a.getAttribute('href') ?? ''),
+      )) {
+        expect(href).not.toContain('wtd=');
+      }
+
+      // At 390px the bar is one row that scrolls sideways; the page does not.
+      await page.setViewportSize({ width: 390, height: 800 });
+      await gotoSettled(page, '/admin');
+      const bar = page.locator('nav[aria-label="Admin sections"] ul');
+      const rows = await page
+        .locator('nav[aria-label="Admin sections"] li')
+        .evaluateAll((items) => new Set(items.map((li) => Math.round(li.getBoundingClientRect().top))).size);
+      expect(rows).toBe(1);
+      expect(await bar.evaluate((ul) => ul.scrollWidth > ul.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      // The last tab can be scrolled to, and the page still does not move.
+      await page.locator('.admin-nav-inbox a').scrollIntoViewIfNeeded();
+      await expect(page.locator('.admin-nav-inbox a')).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test('the overview: Recent changes with names and All history, and Export with no server path', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      await gotoSettled(page, '/admin');
+      const recent = page.locator('#dashboard-recent');
+      await expect(recent.getByRole('heading', { level: 2, name: 'Recent changes' })).toBeVisible();
+      // This file's own groups have edited by now; whichever ran, at most five.
+      const items = recent.locator('li');
+      expect(await items.count()).toBeLessThanOrEqual(5);
+      if ((await items.count()) > 0) {
+        // A name, never a stored id, and a time in the reader's format,
+        // never the database's yyyy-MM-dd.
+        await expect(items.first().locator('strong.revision-actor')).not.toHaveText(/^\d+$/);
+        await expect(items.first().locator('.revision-when')).not.toContainText(/\d{4}-\d{2}-\d{2}/);
+      }
+      const all = recent.getByRole('link', { name: 'All history' });
+      await expect(all).toHaveAttribute('href', /\/admin\/history$/);
+
+      const exportCard = page.locator('#dashboard-export');
+      await expect(exportCard.getByRole('heading', { level: 2, name: "Export the site's text" })).toBeVisible();
+      await expect(exportCard.locator('p')).not.toContainText('/');
+      await expect(exportCard.getByRole('button', { name: 'Export the text' })).toBeVisible();
+      // The terminals section has moved to its own tab, which a coach is not
+      // offered.
+      await expect(page.getByRole('link', { name: 'Manage attendance terminals' })).toHaveCount(0);
+    } finally {
+      await coach.close();
+    }
+  });
+
   test('hovering any admin tab leaves every other tab\'s bounding box unchanged', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
     try {
@@ -1043,10 +1134,12 @@ test.describe('the editing cycle', () => {
       // The Inbox tab stands apart, at the far end of the bar.
       const inbox = await page.locator('.admin-nav-inbox').boundingBox();
       const history = await page.locator('.admin-nav li', { hasText: 'History' }).boundingBox();
-      const media = await page.locator('.admin-nav li', { hasText: 'Media' }).boundingBox();
-      expect(inbox && history && media).toBeTruthy();
-      const ordinaryGap = media!.x - (history!.x + history!.width);
-      const inboxGap = inbox!.x - (media!.x + media!.width);
+      const accounts = await page.locator('.admin-nav li', { hasText: 'Accounts' }).boundingBox();
+      expect(inbox && history && accounts).toBeTruthy();
+      // Accounts, History, Inbox: the tab before the Inbox sits at the
+      // ordinary distance from its neighbour, the Inbox well beyond it.
+      const ordinaryGap = history!.x - (accounts!.x + accounts!.width);
+      const inboxGap = inbox!.x - (history!.x + history!.width);
       expect(inboxGap).toBeGreaterThan(ordinaryGap * 2);
     } finally {
       await coach.close();
@@ -1132,11 +1225,17 @@ test.describe('the editing cycle', () => {
       // number would not.
       const rows = await page.locator('table.admin-table tbody tr').count();
       expect(rows).toBeGreaterThan(0);
-      await expect(tab).toHaveText(`Inbox (${rows} unhandled)`);
-      await expect(tab).toHaveAttribute('data-label', `Inbox (${rows} unhandled)`);
+      // "Inbox" and the count in a badge, named "Inbox N unhandled": the
+      // word saying what the number counts is for a screen reader only.
+      await expect(tab).toHaveText(`Inbox ${rows} unhandled`);
+      await expect(tab.locator('.admin-nav-count')).toHaveText(String(rows));
+      await expect(tab.locator('.admin-nav-count')).toBeVisible();
+      await expect(tab.locator('.visually-hidden', { hasText: 'unhandled' })).toHaveCount(1);
+      await expect(tab).toHaveAccessibleName(`Inbox ${rows} unhandled`);
+      await expect(tab.locator('.admin-tab-label')).toHaveAttribute('data-label', 'Inbox');
       // On every admin screen, not only the inbox's own.
       await gotoSettled(page, '/admin/pages');
-      await expect(tab).toHaveText(/^Inbox \(\d+ unhandled\)$/);
+      await expect(tab).toHaveText(/^Inbox \d+ unhandled$/);
 
       // Unopened by this coach, so it is New.
       await gotoSettled(page, '/admin/inbox');
@@ -1217,24 +1316,38 @@ test.describe('the editing cycle', () => {
     const { context: coach, page } = await coachBrowser(browser);
     await gotoSettled(page, '/admin');
 
-    // At a glance counts only work: the content totals and the inbox's
-    // count (now on the Inbox tab) are gone, under the new caption.
+    // The overview's tiles count only work: the content totals are gone,
+    // and every tile is a link with its count, label, help and action.
     const glance = page.locator('#dashboard-glance');
-    await expect(glance.locator('caption')).toHaveText('What needs attention');
-    for (const gone of ['count-pages', 'count-robots', 'count-sponsors', 'count-events', 'count-unhandled']) {
+    await expect(glance.getByRole('heading', { level: 2, name: 'Needs attention' })).toBeVisible();
+    for (const gone of ['count-pages', 'count-robots', 'count-sponsors', 'count-events']) {
       await expect(page.locator(`#${gone}`)).toHaveCount(0);
     }
     await expect(glance).not.toContainText('Contact messages needing a reply');
-    // The seeded content's NEEDS-INPUT markers keep that row, and the table, here.
+    // The seeded content's NEEDS-INPUT markers keep that tile, and the grid, here.
     expect(await glanceCount(page, 'count-needs-input')).toBeGreaterThan(0);
     await expect(page.locator('#dashboard-glance-empty')).toHaveCount(0);
+    const needsInput = page.locator('#tile-needs-input');
+    await expect(needsInput).toHaveAttribute('href', /admin\/worklists\/needs-input$/);
+    await expect(needsInput).toContainText('Text still marked NEEDS-INPUT');
+    await expect(needsInput).toContainText('See where');
+    // The lists themselves are on pages of their own.
+    for (const gone of ['#dashboard-missing', '#dashboard-unlisted', '#dashboard-unused']) {
+      await expect(page.locator(gone)).toHaveCount(0);
+    }
 
     // The comma paragraphs are gone.
     await expect(page.locator('p#dashboard-unresolved')).toHaveCount(0);
     await expect(page.locator('p#dashboard-orphans')).toHaveCount(0);
 
     // Missing: populated by global-setup's unpublished alumni entry, whose
-    // photo key nothing provides.
+    // photo key nothing provides. Counts and rows are read off ONE page load
+    // each: other workers upload images into the same server, so a count
+    // read after a reload could legitimately differ from the list read
+    // before it — which is why each page carries the tiles too.
+    await clickSettled(page, page.locator('#tile-missing'));
+    await expect(page.getByRole('heading', { level: 1, name: 'Missing images' })).toBeVisible();
+    await expect(page.locator('#tile-missing')).toHaveAttribute('aria-current', 'page');
     const missingRows = page.locator('#dashboard-missing > ul > li');
     await expect(missingRows.filter({ hasText: MISSING_ALUMNI_PHOTO })).toHaveCount(1);
     const missingCount = await glanceCount(page, 'count-unresolved');
@@ -1258,6 +1371,8 @@ test.describe('the editing cycle', () => {
 
     // Unused: global-setup's fixture.svg is in the image list and nothing
     // refers to it. Each row's thumbnail is decorative (alt="").
+    await gotoSettled(page, '/admin/worklists/unused');
+    await expect(page.getByRole('heading', { level: 1, name: 'Unused images' })).toBeVisible();
     const unusedRows = page.locator('#dashboard-unused > ul > li');
     await expect(unusedRows.filter({ hasText: 'fixture.svg' })).toHaveCount(1);
     await expect(unusedRows).toHaveCount(await glanceCount(page, 'count-unused'));
@@ -1265,6 +1380,8 @@ test.describe('the editing cycle', () => {
 
     // Unlisted: whatever this run has left (possibly nothing), but always a
     // list or the sentence that replaces an empty one, never both.
+    await gotoSettled(page, '/admin/worklists/unlisted');
+    await expect(page.getByRole('heading', { level: 1, name: 'Unlisted files' })).toBeVisible();
     const unlistedCount = await glanceCount(page, 'count-orphans');
     if (unlistedCount === 0) {
       await expect(page.locator('#dashboard-unlisted-empty')).toBeVisible();
@@ -1274,6 +1391,21 @@ test.describe('the editing cycle', () => {
     }
     // The false "not served" claim is gone, whichever state it is in.
     await expect(page.locator('main')).not.toContainText('They are not served');
+
+    // Needs input: each place, linked to its editor, adding up to the tile.
+    await gotoSettled(page, '/admin/worklists/needs-input');
+    await expect(page.getByRole('heading', { level: 1, name: 'Needs input' })).toBeVisible();
+    const places = page.locator('#dashboard-needs-input > ul > li');
+    expect(await places.count()).toBeGreaterThan(0);
+    const markers = (await page.locator('#dashboard-needs-input .worklist-meta').allInnerTexts()).reduce(
+      (sum, text) => sum + Number(text.split(' ')[0]),
+      0,
+    );
+    expect(markers).toBe(await glanceCount(page, 'count-needs-input'));
+    const edit = places.first().getByRole('link', { name: /^Edit / });
+    await expect(edit).toHaveAttribute('href', /admin\/(pages|robots|sponsors|events)\/[^/]+$/);
+    await clickSettled(page, edit);
+    await expect(page.getByRole('heading', { level: 1, name: /^Edit / })).toBeVisible();
 
     await coach.close();
   });
@@ -1342,7 +1474,7 @@ test.describe('the editing cycle', () => {
 
   test('a .DS_Store and a spaced filename appear as unlisted rows', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
-    await gotoSettled(page, '/admin');
+    await gotoSettled(page, '/admin/worklists/unlisted');
 
     const rows = page.locator('#dashboard-unlisted > ul > li');
     const photoRow = rows.filter({ hasText: UNLISTED_PHOTO });
@@ -1378,7 +1510,7 @@ test.describe('the editing cycle', () => {
     plantUnlisted(planted);
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const rows = page.locator('#dashboard-unlisted > ul > li');
       const row = rows.filter({ hasText: planted[0] });
       await expect(row).toHaveCount(1);
@@ -1418,7 +1550,7 @@ test.describe('the editing cycle', () => {
 
   test('Escape closes the review and returns focus to its button', async ({ browser }) => {
     const { context: coach, page } = await coachBrowser(browser);
-    await gotoSettled(page, '/admin');
+    await gotoSettled(page, '/admin/worklists/unlisted');
     const button = page
       .locator('#dashboard-unlisted > ul > li')
       .filter({ hasText: UNLISTED_PHOTO })
@@ -1450,7 +1582,7 @@ test.describe('the editing cycle', () => {
     plantUnlisted([file]);
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await clickSettled(page, '#review-adopt');
@@ -1470,7 +1602,10 @@ test.describe('the editing cycle', () => {
 
       await expect(page.locator('dialog#review-dialog[open]')).toHaveCount(0);
       await expect(row).toHaveCount(0);
-      // Listed now, and nothing uses it yet.
+      // Listed now, and nothing uses it yet: the Unused tile above has it
+      // without a reload, and so does the unused page.
+      await expect(page.locator('#tile-unused')).toBeVisible();
+      await gotoSettled(page, '/admin/worklists/unused');
       const unusedRow = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
       await expect(unusedRow).toHaveCount(1);
       const served = await page.request.get('/asset/' + file);
@@ -1565,7 +1700,7 @@ test.describe('the editing cycle', () => {
     const address = `/asset/img/${key}.png`;
     expect((await page.request.get(address)).status()).toBe(200);
 
-    await gotoSettled(page, '/admin');
+    await gotoSettled(page, '/admin/worklists/unused');
     const row = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
     const before = await glanceCount(page, 'count-unused');
     await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
@@ -1587,7 +1722,7 @@ test.describe('the editing cycle', () => {
     try {
       // Unlisted under img/ is public: that is why it is on the list.
       expect((await page.request.get('/asset/' + file)).status()).toBe(200);
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await clickSettled(page, '#review-delete');
@@ -1602,7 +1737,7 @@ test.describe('the editing cycle', () => {
 
   test('without JavaScript each Review button is a sentence naming the file', async ({ browser }) => {
     const { context, page } = await coachBrowser(browser, { javaScriptEnabled: false });
-    await gotoSettled(page, '/admin');
+    await gotoSettled(page, '/admin/worklists/unlisted');
     const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: UNLISTED_PHOTO });
     await expect(row.getByRole('button')).toHaveCount(0);
     await expect(row.locator('.script-needed')).toBeVisible();
@@ -1620,7 +1755,7 @@ test.describe('the editing cycle', () => {
     const STRIP = '#review-dialog-confirm';
 
     async function openAddImage(page: Page) {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
       const opener = row.getByRole('button', { name: /^Add image/ });
       await clickSettled(page, opener);
@@ -2152,7 +2287,7 @@ test.describe('the editing cycle', () => {
         await gotoSettled(visitor, '/frc');
         await expect(visitor.getByRole('heading', { name })).toHaveCount(0);
         expect((await anonymous.request.get(photoUrl)).status()).toBe(200);
-        await gotoSettled(page, '/admin');
+        await gotoSettled(page, '/admin/worklists/unused');
         await expect(
           page.locator('#dashboard-unused > ul > li .worklist-key', { hasText: new RegExp(`^${key}$`) }),
         ).toHaveCount(1);
@@ -2291,7 +2426,7 @@ test.describe('the editing cycle', () => {
       const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
       await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
 
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const rows = page.locator('#dashboard-missing > ul > li');
       const row = rows.filter({ hasText: key });
       await expect(row).toHaveCount(1);
@@ -2353,7 +2488,7 @@ test.describe('the editing cycle', () => {
         await page.waitForURL(/\/admin\/pages(\?|$)/);
         await waitForDomQuiet(page);
         if (uploaded) {
-          await gotoSettled(page, '/admin');
+          await gotoSettled(page, '/admin/worklists/unused');
           const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: key });
           await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
           await clickSettled(page, '#review-remove');
@@ -2382,10 +2517,12 @@ test.describe('the editing cycle', () => {
       const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
       await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
 
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const missingRow = page.locator('#dashboard-missing > ul > li').filter({ hasText: key });
       await expect(missingRow).toHaveCount(1);
 
+      // The file is on the unlisted page, where it is reviewed.
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await clickSettled(page, '#review-adopt');
@@ -2406,7 +2543,9 @@ test.describe('the editing cycle', () => {
       );
       await clickSettled(page, '#review-confirm');
       await expect(page.locator('dialog#review-dialog[open]')).toHaveCount(0);
+      await expect(row).toHaveCount(0);
 
+      await gotoSettled(page, '/admin/worklists/missing');
       await expect(missingRow).toHaveCount(0);
       expect((await page.request.get('/asset/' + file)).status()).toBe(200);
     } finally {
@@ -2519,11 +2658,12 @@ test.describe('the editing cycle', () => {
       const prefix = (await ordinal.getAttribute('id'))!.replace(/-ordinal$/, '');
       await saveForm(page, [[`#${prefix}-asset-key`, key]], '#save-page');
 
-      await gotoSettled(page, '/admin');
-      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: key });
-      await expect(row).toHaveCount(1);
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const unlistedRow = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await expect(unlistedRow).toHaveCount(1);
+      await gotoSettled(page, '/admin/worklists/missing');
+      const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: key });
+      await expect(row).toHaveCount(1);
 
       await clickSettled(page, row.getByRole('button', { name: `Add image for ${key}` }));
       const dialog = page.locator('dialog#review-dialog[open]');
@@ -2540,9 +2680,10 @@ test.describe('the editing cycle', () => {
       await expect(dialog).toHaveCount(0);
 
       await expect(row).toHaveCount(0);
-      await expect(unlistedRow).toHaveCount(0);
       await expect(page.locator('.form-success')).toContainText(`Added the file to the image list as "${key}"`);
       expect((await page.request.get('/asset/' + file)).status()).toBe(200);
+      await gotoSettled(page, '/admin/worklists/unlisted');
+      await expect(unlistedRow).toHaveCount(0);
     } finally {
       try {
         if (pageMade) {
@@ -2568,7 +2709,7 @@ test.describe('the editing cycle', () => {
     plantUnlisted([file]);
     const { context: coach, page } = await coachBrowser(browser);
     try {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await clickSettled(page, '#review-adopt');
@@ -2690,7 +2831,7 @@ test.describe('the editing cycle', () => {
       const robotBefore = await historyRows(robotName, 'Changed hero image').count();
       const pageBefore = await historyRows(slug, 'Changed section content').count();
 
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: missing });
       await expect(row).toHaveCount(1);
       await expect(row).toContainText(`Robot: ${robotName}`);
@@ -2749,7 +2890,7 @@ test.describe('the editing cycle', () => {
           await waitForDomQuiet(page);
         }
         if (uploaded) {
-          await gotoSettled(page, '/admin');
+          await gotoSettled(page, '/admin/worklists/unused');
           const unused = page.locator('#dashboard-unused > ul > li').filter({ hasText: chosen });
           await clickSettled(page, unused.getByRole('button', { name: /^Review/ }));
           await clickSettled(page, '#review-remove');
@@ -2871,7 +3012,7 @@ test.describe('the editing cycle', () => {
         await expect(page.locator('.picker-open-slot .script-needed').first()).toContainText(
           'Choosing an image needs JavaScript',
         );
-        await gotoSettled(page, '/admin');
+        await gotoSettled(page, '/admin/worklists/missing');
         const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: MISSING_ALUMNI_PHOTO });
         await expect(row.getByRole('button')).toHaveCount(0);
         await expect(row.locator('.script-needed')).toContainText('needs JavaScript');
@@ -3366,6 +3507,13 @@ test.describe('accessibility across the admin surface', () => {
     // group's beforeAll for why that is the whole point of this entry.
     '/admin/media/tasks',
     '/admin/inbox',
+    // The overview's worklist pages, each under the tiles. The image lists'
+    // rows and popups are scanned populated in a11y-states.spec.ts.
+    '/admin/worklists/missing',
+    '/admin/worklists/unlisted',
+    '/admin/worklists/unused',
+    '/admin/worklists/needs-input',
+    '/admin/worklists/problems',
   ];
 
   for (const route of adminRoutes) {
@@ -3427,6 +3575,10 @@ test.describe('accessibility across the admin surface', () => {
           .locator('img')
           .first();
         await expect(thumb).toHaveAttribute('alt', A11Y_ATTACHMENT_ALT);
+      } else if (route.startsWith('/admin/worklists/')) {
+        // Lists and tiles, never a <table>: the tiles at least are always
+        // there, since the seeded content's NEEDS-INPUT markers keep one.
+        await expect(page.locator('.admin-tiles .admin-tile')).not.toHaveCount(0);
       } else if (route !== '/admin' && !route.startsWith('/admin/pages/')) {
         await expect(page.locator('table.admin-table tbody tr')).not.toHaveCount(0);
       }

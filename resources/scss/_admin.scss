@@ -28,21 +28,31 @@
   margin-bottom: v.$space-lg;
 }
 
+// One row that scrolls sideways on a phone rather than wrapping into a
+// block of tabs (layout overhaul spec §7). The row scrolls, never the page:
+// every tab is a link, so the scrolled region is reachable from the keyboard.
 .admin-nav ul {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: v.$space-md;
   margin: 0 0 v.$space-lg;
   padding: v.$space-sm v.$space-md;
   list-style: none;
   background: v.role(surface);
   border-radius: 4px;
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
-// A column of two boxes: the label, and the hidden ::after below it.
+.admin-nav li {
+  flex: none;
+}
+
+// The label, and the Inbox tab's count beside it, in one row.
 .admin-nav a {
   display: inline-flex;
-  flex-direction: column;
+  align-items: center;
+  gap: v.$space-xs;
   color: v.role(link-surface);
   text-decoration: none;
   padding: v.$space-xs 0;
@@ -58,17 +68,38 @@
   font-weight: 700;
 }
 
-// A bold, invisible, zero-height copy of the label (data-label is set to the
-// link text server-side), so every tab is always as wide as its bold self and
-// bolding one on hover moves nothing beside it. visibility: hidden keeps the
-// copy out of the accessibility tree, so the name is not read twice.
-.admin-nav a::after {
+// A column of two boxes: the label, and the hidden ::after below it — a
+// bold, invisible, zero-height copy of the label (data-label is set to the
+// label text server-side), so every tab is always as wide as its bold self
+// and bolding one on hover moves nothing beside it. visibility: hidden keeps
+// the copy out of the accessibility tree, so the name is not read twice.
+.admin-tab-label {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.admin-tab-label::after {
   content: attr(data-label);
   font-weight: 700;
   display: block;
   height: 0;
   visibility: hidden;
   overflow: hidden;
+}
+
+// The Inbox tab's unhandled count. Already bold, so a hover changes nothing
+// about its width; its words ("unhandled") are for a screen reader only.
+.admin-nav-count {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: center;
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
 }
 
 // The Inbox stands apart from the site-maintenance tabs, at the far end of
@@ -474,4 +505,114 @@
 .accounts-back {
   display: inline-block;
   margin-top: v.$space-lg;
+}
+
+// ── The overview and its worklist pages (dashboard_view.cpp) ─────────────
+//
+// Existing pairs only: text, text-muted and link on page-bg. The borders are
+// decorative: each tile is a link, named by its words.
+
+.admin-glance {
+  margin-bottom: v.$space-lg;
+}
+
+.admin-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr));
+  gap: v.$space-md;
+  margin: v.$space-md 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-tile {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  height: 100%;
+  box-sizing: border-box;
+  padding: v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 8px;
+  color: v.role(text);
+  background: v.role(page-bg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.admin-tile:hover .admin-tile-action {
+  text-decoration: underline;
+}
+
+// The page this tile leads to is the one below it: a heavier edge, and
+// aria-current="page" for a screen reader.
+.admin-tile.is-current {
+  border: 2px solid v.role(brand);
+}
+
+.admin-tile-count {
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.admin-tile-label {
+  font-weight: 600;
+}
+
+.admin-tile-help {
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.admin-tile-action {
+  margin-top: v.$space-xs;
+  color: v.role(link);
+}
+
+.admin-tile-arrow {
+  color: v.role(link);
+}
+
+// Recent changes and Export, side by side where there is room for both.
+.admin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+  gap: v.$space-lg;
+  align-items: start;
+}
+
+.admin-card {
+  padding: v.$space-md v.$space-lg;
+  border: 1px solid v.role(border);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.admin-card h2 {
+  margin-top: 0;
+}
+
+.admin-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: v.$space-sm;
+}
+
+.admin-recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-recent li {
+  padding: v.$space-sm 0;
+  border-top: 1px solid v.role(divider);
+  overflow-wrap: anywhere;
+}
+
+.admin-recent .revision-when {
+  color: v.role(text-muted);
 }

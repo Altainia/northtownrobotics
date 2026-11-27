@@ -1289,6 +1289,14 @@ namespace attendance
 		return m_dbo.query<long long>("select count(*) from attendance_refused").resultValue();
 	}
 
+	long long attendance_db::refused_since(sys_seconds since)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return m_dbo.query<long long>("select count(*) from attendance_refused where received_at >= ?")
+		  .bind(to_wt(since))
+		  .resultValue();
+	}
+
 	void attendance_db::purge_user(long long user_id, Wt::Dbo::Session& session, std::chrono::sys_seconds at)
 	{
 		const auto held = number_of_on(session, user_id);

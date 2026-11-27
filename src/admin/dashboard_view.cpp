@@ -12,8 +12,10 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <iostream>
 #include <list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,47 +23,36 @@
 #include "admin/admin_shell.hpp"
 #include "admin/content_export.hpp"
 #include "admin/editor_widgets.hpp"
+#include "admin/history_view.hpp"
 #include "admin/image_picker.hpp"
 #include "admin/media_review.hpp"
 #include "admin/media_worklist.hpp"
+#include "admin/needs_input.hpp"
 #include "admin/revision_db.hpp"
+#include "admin/worklist_pages.hpp"
+#include "attendance/attendance_db.hpp"
+#include "attendance/team_clock.hpp"
+#include "auth/role.hpp"
+#include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "media/manifest_writer.hpp"
 #include "media/media_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 
 namespace admin
 {
 	namespace
 	{
-		// Occurrences of `marker` in `text`, not lines containing it.
-		//
-		// README.md counts these with `grep -rn NEEDS-INPUT content/`, which
-		// counts lines — and a fixture body is one JSON string with embedded
-		// \n, so several markers in one page's body are one grep line and
-		// several things the team still owes. Occurrences is the honest
-		// number; the report says which it is.
-		int count_occurrences(const std::string& text, const std::string& marker)
-		{
-			if(marker.empty())
-			{
-				return 0;
-			}
+		// How far back the Refused terminal entries tile looks (spec §7):
+		// derived from each refusal's received_at, nothing stored.
+		constexpr auto refused_window = std::chrono::hours{7 * 24};
 
-			int         found = 0;
-			std::size_t at    = text.find(marker);
-			while(at != std::string::npos)
-			{
-				++found;
-				at = text.find(marker, at + marker.size());
-			}
-			return found;
-		}
-
-		// Where the Export content button writes.
+		// Where the Export button writes.
 		//
 		// The server's app root, which is the same root main.cpp resolves
 		// northtown.db and the seed directory against — so an export lands
@@ -76,6 +67,33 @@ namespace admin
 		{
 			const auto* const server = Wt::WServer::instance();
 			return std::filesystem::path{server == nullptr ? std::string{} : server->appRoot()} / "content";
+		}
+
+		// "Nov 24, 7:12 pm" in the reader's order and clock, in the team's
+		// time zone (UTC when none is configured); the year too when it is
+		// not this one. Recent changes' times, as the task page's activity.
+		std::string change_time(const Wt::WDateTime& at, const display::date_format& formats)
+		{
+			if(!at.isValid())
+			{
+				return {};
+			}
+			const auto* const zone    = attendance::team_zone().value_or(nullptr);
+			const auto        instant = std::chrono::sys_seconds{std::chrono::seconds{at.toTime_t()}};
+			const auto        local   = zone != nullptr ? zone->to_local(instant)
+			                                            : std::chrono::local_seconds{instant.time_since_epoch()};
+			const auto        day_start = std::chrono::floor<std::chrono::days>(local);
+			const std::chrono::year_month_day day{day_start};
+
+			const auto now_local = zone != nullptr
+			                         ? zone->to_local(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()))
+			                         : std::chrono::local_seconds{std::chrono::floor<std::chrono::seconds>(
+			                             std::chrono::system_clock::now())
+			                                                        .time_since_epoch()};
+			const std::chrono::year_month_day today{std::chrono::floor<std::chrono::days>(now_local)};
+
+			return display::short_date(day, formats, day.year() != today.year()) + ", " +
+			       display::clock(std::chrono::duration_cast<std::chrono::seconds>(local - day_start), formats);
 		}
 
 		// The row a popup step's buttons sit in (_dialog.scss), as the review
@@ -138,14 +156,21 @@ namespace admin
 			std::list<row> rows;
 		};
 
+		// The overview, and the worklist pages, which are this screen with one
+		// list open below the tiles: a review on one list can change another's
+		// count (an adopted file stops being unlisted and starts being unused),
+		// and the tiles must follow without a reload, so the counts and the
+		// list live in one screen.
 		class dashboard_screen: public admin_shell
 		{
 		public:
-			explicit dashboard_screen(const render_context& ctx);
+			dashboard_screen(const render_context& ctx, std::optional<worklist> page);
 
 		private:
 			void build();
 			void add_image_worklists(const image_worklists& images);
+			// Whether this page shows `state`'s list: the overview shows none.
+			bool shows(const worklist_state& state) const;
 			// A section with a heading, a sentence on what it lists, and the
 			// list — or, when there is nothing in it, a sentence instead of an
 			// empty <ul>. Fills `out`; out.list is null when the list is empty.
@@ -179,7 +204,7 @@ namespace admin
 			void show_repoint_summary(const picker_review& step, const std::string& missing_key,
 			                          const std::string& chosen_key, std::shared_ptr<repoint_outcome> result);
 			// After a confirmed re-point: the row leaves the list only when
-			// nothing still refers to its key, and the dashboard says what
+			// nothing still refers to its key, and the page says what
 			// changed, was skipped, or was not editable.
 			void finish_repoint(worklist_state::row& row, const std::string& missing_key,
 			                    const std::string& chosen_key, const repoint_outcome& outcome);
@@ -195,23 +220,26 @@ namespace admin
 			// key is listed now, or that nothing refers to any more, leaves;
 			// one still missing has its uses redrawn; an unused row whose
 			// image is used now leaves; and an image nothing uses yet gains
-			// a row; an unlisted row whose file is listed now leaves. Focus is the
-			// caller's: resolve_row the row acted on first.
+			// a row; an unlisted row whose file is listed now leaves. The
+			// lists this page does not show are counted afresh for the tiles.
+			// Focus is the caller's: resolve_row the row acted on first.
 			void sync_after_adoption();
-			// "At a glance", redrawn from the worklists as they are on
-			// screen now: a row only for a count above zero, the image list
-			// being unreadable as a row of its own, and one sentence when
-			// nothing needs attention. Called once the worklists are built
-			// and again after anything changes them, so a review can take a
-			// row away and an adoption can bring one (or the whole table)
-			// back.
+			// The tiles, redrawn from the worklists as they are now: one for
+			// each count above zero, the image list's problems as one of their
+			// own, and one sentence when nothing needs attention. Called once
+			// the worklists are built and again after anything changes them,
+			// so a review can take a tile away and an adoption can bring one
+			// (or the whole row) back.
 			void rebuild_glance();
 			// announce(), with "Nothing needs attention right now." after
-			// the message when the change it reports emptied the glance.
-			// Polite only: the glance changing is never an alert.
+			// the message when the change it reports emptied the tiles.
+			// Polite only: the tiles changing is never an alert.
 			void announce_change(const std::string& message);
-			void add_export_section();
+			void add_recent_changes(Wt::WContainerWidget* parent, const std::vector<revision_entry>& revisions);
+			void add_export_section(Wt::WContainerWidget* parent);
 			void export_now();
+
+			std::optional<worklist> m_page;
 
 			// References to the stores, never to the render_context: that
 			// struct is built on the stack by the page controller and lives
@@ -220,6 +248,7 @@ namespace admin
 			content_db&             m_content;
 			media::manifest_writer& m_manifest;
 			revision_db&            m_revisions;
+			auth::user_db&          m_users;
 			// A value, not a reference, for the same reason: the worklists
 			// need it inside build(), which export_now()'s own handler
 			// pattern shows runs long after the render_context that carried
@@ -233,52 +262,78 @@ namespace admin
 			// Both live outside m_body, which build() clears: the sentence
 			// saying what an export just did — or refused to do — must survive
 			// the rebuild it triggers. The review dialog too: one, shared by
-			// every row.
+			// every row, and only on a page whose rows open one.
 			Wt::WContainerWidget* m_body{nullptr};
 			ui::modal_dialog*     m_dialog{nullptr};
 
 			// The missing list is kept too: an adoption or an Add image can
 			// resolve its rows, so they leave it one at a time like the other
-			// two lists' rows.
+			// two lists' rows. Only the one this page shows has rows.
 			worklist_state m_missing;
 			worklist_state m_unlisted;
 			worklist_state m_unused;
 			int            m_review_serial{0};
 			int            m_add_serial{0};
 
-			// The glance's contents, cleared and refilled by rebuild_glance.
+			// The counts of the image lists this page does not show, for
+			// their tiles: worked out at build time and again by every
+			// sync_after_adoption. The list it does show counts its rows.
+			std::size_t m_missing_count{0};
+			std::size_t m_unlisted_count{0};
+			std::size_t m_unused_count{0};
+
+			// The tiles' contents, cleared and refilled by rebuild_glance.
 			// Inside m_body, so build() clearing that takes it too.
 			Wt::WContainerWidget* m_glance{nullptr};
-			// What rebuild_glance cannot read off the worklists: the
-			// NEEDS-INPUT total, which nothing on this screen changes, and
-			// whether the image list could be read, or read but failed
-			// validation, at build time.
-			int  m_markers{0};
-			bool m_images_unreadable{false};
-			bool m_images_invalid{false};
-			// Whether the glance showed anything before its last rebuild,
-			// and whether that rebuild emptied it with nothing said yet.
+			// What rebuild_glance cannot read off the worklists, read at build
+			// time: the NEEDS-INPUT total and the unhandled messages, which
+			// nothing on these pages changes; how many entries the terminals
+			// refused in the last week (unset for anyone but an admin, or with
+			// no attendance store); and whether the image list could be read,
+			// or read but failed validation, and how.
+			int                        m_markers{0};
+			std::size_t                m_unhandled{0};
+			std::optional<long long>   m_refused;
+			bool                       m_images_unreadable{false};
+			bool                       m_images_invalid{false};
+			std::size_t                m_image_errors{0};
+			// Whether the tiles showed anything before their last rebuild,
+			// and whether that rebuild emptied them with nothing said yet.
 			bool m_glance_had_rows{false};
 			bool m_glance_emptied{false};
 		};
 
-		dashboard_screen::dashboard_screen(const render_context& ctx):
-		  // Titled for the surface rather than for its nav label ("Overview"
-		  // reads as a section heading, not as the name of the page you have
-		  // just arrived at), and matching the browser title northtown_app
-		  // sets alongside it.
-		  admin_shell{screen::dashboard, "Site administration"},
+		dashboard_screen::dashboard_screen(const render_context& ctx, std::optional<worklist> page):
+		  // The overview is titled for the surface rather than for its nav
+		  // label ("Overview" reads as a section heading, not as the name of
+		  // the page you have just arrived at), matching the browser title
+		  // northtown_app sets alongside it. A worklist page is titled for
+		  // its list. Both sit under the Overview tab.
+		  admin_shell{screen::dashboard,
+		              page.has_value() ? std::string{worklist_for(*page).title} : std::string{"Site administration"}},
+		  m_page{page},
 		  m_content{ctx.content},
 		  m_manifest{ctx.manifest},
 		  m_revisions{ctx.revisions},
+		  m_users{ctx.users},
 		  m_media_dir{ctx.media_dir},
 		  m_ctx{ctx}
 		{
 			attach_status("dashboard-summary");
 
-			m_body   = body()->addNew<Wt::WContainerWidget>();
-			m_dialog = body()->addNew<ui::modal_dialog>("review-dialog", "Review");
+			m_body = body()->addNew<Wt::WContainerWidget>();
+			if(m_page == worklist::missing || m_page == worklist::unlisted || m_page == worklist::unused)
+			{
+				m_dialog = body()->addNew<ui::modal_dialog>("review-dialog", "Review");
+			}
 			build();
+		}
+
+		bool dashboard_screen::shows(const worklist_state& state) const
+		{
+			return (&state == &m_missing && m_page == worklist::missing) ||
+			       (&state == &m_unlisted && m_page == worklist::unlisted) ||
+			       (&state == &m_unused && m_page == worklist::unused);
 		}
 
 		void dashboard_screen::build()
@@ -287,10 +342,6 @@ namespace admin
 			m_missing  = worklist_state{};
 			m_unlisted = worklist_state{};
 			m_unused   = worklist_state{};
-
-			add_paragraph(m_body,
-			              "What the site currently holds, what it is still missing, and what changed recently. "
-			              "Choose a section above to edit.");
 
 			// EVERY read this screen makes, in one place and inside one try.
 			//
@@ -301,33 +352,37 @@ namespace admin
 			// throws a std::exception subclass on an unreadable database
 			// ("file is not a database"). So the catch was reachable — and
 			// useless, because referenced_asset_keys() and revisions.recent()
-			// sit on the same broken connection and threw two lines later,
+			// sat on the same broken connection and threw two lines later,
 			// outside it. A guard that converts one uncaught throw into a
 			// caught one and then throws anyway is worse than none: it tells
 			// the next reader the screen is protected when it is not.
 			//
 			// Gathering first and rendering afterwards is also what keeps a
-			// mid-render throw from leaving half a dashboard on screen.
+			// mid-render throw from leaving half a screen on screen.
 			//
 			// This is precisely the state in which a coach opens /admin to find
 			// out what is wrong, so it has to render something rather than 500.
-			serialised_content       snapshot;
-			image_worklists          images;
-			std::vector<revision_entry> revisions;
-			int                      markers   = 0;
-			std::string              read_error;
+			std::vector<needs_input_hit> hits;
+			image_worklists              images;
+			std::vector<std::string>     image_errors;
+			std::vector<revision_entry>  revisions;
+			std::size_t                  unhandled = 0;
+			std::optional<long long>     refused;
+			std::string                  read_error;
 			try
 			{
-				// Serialised once and used twice: the counts, and the
-				// NEEDS-INPUT total. Counting markers over exactly the bytes an
-				// export would write is what keeps this number equal to what
-				// `grep -c NEEDS-INPUT` finds in the exported files — a second,
-				// separate definition of "tier-1 text" would drift from it the
-				// first time a field was added.
-				snapshot = serialise_content(m_content);
-				for(const auto& file: snapshot.files)
+				// Counted over exactly the text an export would write
+				// (admin/needs_input.hpp), so this number is the one `grep -c
+				// NEEDS-INPUT` finds in the exported files.
+				hits      = find_needs_input(m_content);
+				unhandled = m_ctx.contact_store.unhandled_count();
+
+				// The door terminals are an admin's alone, by role (attendance
+				// spec §1), so a coach is not offered a tile that 404s.
+				if(m_ctx.attendance != nullptr && m_ctx.session.user_role == auth::role::admin)
 				{
-					markers += count_occurrences(file.text, needs_input_marker);
+					const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+					refused        = m_ctx.attendance->refused_since(now - refused_window);
 				}
 
 				// An entry still naming pending/ is an upload interrupted
@@ -349,6 +404,7 @@ namespace admin
 				// said in a sentence pointing at Media, which can fix it.
 				const auto loaded = m_manifest.load();
 				images.invalid    = !loaded.errors.empty() && !loaded.parse_failed;
+				image_errors      = loaded.errors;
 				if(loaded.parse_failed)
 				{
 					images.unreadable = true;
@@ -370,7 +426,10 @@ namespace admin
 					images.unlisted = media::find_unlisted_files(loaded.document, m_media_dir);
 				}
 
-				revisions = m_revisions.recent(dashboard_revision_limit);
+				if(!m_page.has_value())
+				{
+					revisions = m_revisions.recent(dashboard_revision_limit);
+				}
 			}
 			catch(const std::exception& e)
 			{
@@ -379,90 +438,51 @@ namespace admin
 
 			if(!read_error.empty())
 			{
-				// Said out loud, and the tables left off entirely rather than
-				// drawn with zeroes in them. A dashboard reporting "0 pages" on
-				// a site that has eleven is worse than one reporting nothing:
-				// zero is a number a coach would act on.
+				// Said out loud, and the tiles left off entirely rather than
+				// drawn with zeroes in them: zero is a number a coach would act
+				// on.
 				add_paragraph(m_body,
-				              "The site's content could not be read, so there is nothing to show here and the "
-				              "Export content button below will refuse: " +
-				                read_error)
+				              m_page.has_value()
+				                ? "The site's content could not be read, so there is nothing to show here: " + read_error
+				                : "The site's content could not be read, so there is nothing to show here and the "
+				                  "Export button below will refuse: " +
+				                    read_error)
 				  ->setId("dashboard-read-error");
 
-				// The export section still renders. It is the one control on
-				// this screen that might help, export_content catches its own
-				// failures, and a screen that offered nothing at all would send
-				// a coach to the command line with no idea what to run.
-				add_export_section();
+				// The export section still renders on the overview. It is the
+				// one control on this screen that might help, export_content
+				// catches its own failures, and a screen that offered nothing
+				// at all would send a coach to the command line with no idea
+				// what to run.
+				if(!m_page.has_value())
+				{
+					add_export_section(m_body);
+				}
 				return;
 			}
 
-			// One section, its contents redrawn whenever a worklist below
-			// changes. Only work is counted here: what the site holds
-			// (pages, robots, sponsors, events) is nothing to act on, and
-			// unhandled contact messages are counted on the Inbox tab.
+			// The tiles, redrawn whenever a worklist below changes. Only work
+			// is counted: what the site holds (pages, robots, sponsors,
+			// events) is nothing to act on.
 			auto* const glance = m_body->addNew<Wt::WContainerWidget>();
 			glance->setHtmlTagName("section");
 			glance->setId("dashboard-glance");
-			add_heading(glance, "h2", "At a glance")->setId("dashboard-glance-heading");
+			glance->setStyleClass("admin-glance");
+			add_heading(glance, "h2", "Needs attention")->setId("dashboard-glance-heading");
 			glance->setAttributeValue("aria-labelledby", "dashboard-glance-heading");
 			m_glance            = glance->addNew<Wt::WContainerWidget>();
-			m_markers           = markers;
+			m_markers           = needs_input_total(hits);
+			m_unhandled         = unhandled;
+			m_refused           = refused;
 			m_images_unreadable = images.unreadable;
 			m_images_invalid    = images.invalid;
+			m_image_errors      = image_errors.size();
+			m_missing_count     = images.missing.size();
+			m_unlisted_count    = images.unlisted.size();
+			m_unused_count      = images.unused.size();
 			m_glance_had_rows   = false;
 			m_glance_emptied    = false;
 
-			add_image_worklists(images);
-			// After the worklists: the glance counts their rows.
-			rebuild_glance();
-
-			add_heading(m_body, "h2", "Recent changes");
-
-			if(revisions.empty())
-			{
-				// Not an empty table. A table with headings and no rows reads
-				// as a broken screen; the sentence says which it is.
-				add_paragraph(m_body, "Nothing has been edited yet, so there is no history to show.")
-				  ->setId("dashboard-history-empty");
-			}
-			else
-			{
-				auto* const revision_rows = add_table(m_body, "The most recent changes", {"When", "Kind", "What changed"});
-				for(const auto& revision: revisions)
-				{
-					auto* const row = revision_rows->addNew<Wt::WContainerWidget>();
-					row->setHtmlTagName("tr");
-
-					add_cell(row, revision.created_at.toString("yyyy-MM-dd HH:mm").toUTF8(), "revision-when");
-					add_cell(row, kind_word(revision.kind), "revision-kind");
-					add_cell(row, revision.summary, "revision-summary");
-				}
-			}
-
-			auto* const history_link =
-			  m_body->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/history"});
-			set_plain_text(history_link, "See the full history, and revert a change");
-
-			add_export_section();
-
-			// The door terminals are an admin's alone, by role (attendance
-			// spec §1), so a coach is not offered a link that 404s.
-			if(m_ctx.session.user_role == auth::role::admin)
-			{
-				add_heading(m_body, "h2", "Attendance terminals");
-				add_paragraph(m_body,
-				              "Register the numpad by the door, revoke its key, and see the entries the site "
-				              "refused from it.");
-				auto* const terminals = m_body->addNew<Wt::WAnchor>(
-				  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::attendance_terminals_path}});
-				terminals->setId("dashboard-terminals-link");
-				set_plain_text(terminals, "Manage attendance terminals");
-			}
-		}
-
-		void dashboard_screen::add_image_worklists(const image_worklists& images)
-		{
 			if(!images.unfinished_uploads.empty())
 			{
 				// Key-free, every one of them (finish_pending_uploads' own
@@ -473,6 +493,33 @@ namespace admin
 				report(text::join(images.unfinished_uploads, " "));
 			}
 
+			if(m_page == worklist::needs_input)
+			{
+				add_needs_input_list(m_body, hits);
+			}
+			else if(m_page == worklist::problems)
+			{
+				add_image_list_problems(m_body, images.unreadable, image_errors);
+			}
+			else if(m_page.has_value())
+			{
+				add_image_worklists(images);
+			}
+			// After the worklists: the tiles count their rows.
+			rebuild_glance();
+
+			if(!m_page.has_value())
+			{
+				// Side by side where there is room for both (_admin.scss).
+				auto* const cards = m_body->addNew<Wt::WContainerWidget>();
+				cards->setStyleClass("admin-cards");
+				add_recent_changes(cards, revisions);
+				add_export_section(cards);
+			}
+		}
+
+		void dashboard_screen::add_image_worklists(const image_worklists& images)
+		{
 			if(images.unreadable)
 			{
 				add_paragraph(m_body,
@@ -487,15 +534,18 @@ namespace admin
 			{
 				add_paragraph(m_body,
 				              "The image list (media/manifest.json) has errors, so no change to it can be saved "
-				              "until they are fixed. Open Media to see what they are. The lists below are worked "
+				              "until they are fixed. Open Media to see what they are. The list below is worked "
 				              "out from it as it stands.")
 				  ->setId("dashboard-images-invalid");
 			}
 
-			add_worklist_section(m_missing, "dashboard-missing", "Images referenced but missing",
-			                     "Content refers to these image keys, and the image list has no image for them, so "
-			                     "each place below shows alt text or nothing where its picture should be.",
-			                     images.missing.empty(), "No content refers to an image that is missing.");
+			if(m_page == worklist::missing)
+			{
+				add_worklist_section(m_missing, "dashboard-missing", "Images referenced but missing",
+				                     "Content refers to these image keys, and the image list has no image for them, "
+				                     "so each place below shows alt text or nothing where its picture should be.",
+				                     images.missing.empty(), "No content refers to an image that is missing.");
+			}
 			if(auto* const list = m_missing.list; list != nullptr)
 			{
 				for(const auto& row: images.missing)
@@ -523,25 +573,31 @@ namespace admin
 				}
 			}
 
-			add_worklist_section(m_unlisted, "dashboard-unlisted", "Image files not in the image list",
-			                     "No entry in the image list names these files. A file under img/ is reachable by "
-			                     "anyone who knows its address until it is deleted or added to the list; one under "
-			                     "pending/ is left over from an upload that did not finish, and is not served but is "
-			                     "still on the server.",
-			                     images.unlisted.empty(), "Every image file is in the image list.");
-			for(const auto& file: images.unlisted)
+			if(m_page == worklist::unlisted)
 			{
-				add_unlisted_row(file);
+				add_worklist_section(m_unlisted, "dashboard-unlisted", "Image files not in the image list",
+				                     "No entry in the image list names these files. A file under img/ is reachable "
+				                     "by anyone who knows its address until it is deleted or added to the list; one "
+				                     "under pending/ is left over from an upload that did not finish, and is not "
+				                     "served but is still on the server.",
+				                     images.unlisted.empty(), "Every image file is in the image list.");
+				for(const auto& file: images.unlisted)
+				{
+					add_unlisted_row(file);
+				}
 			}
 
-			add_worklist_section(m_unused, "dashboard-unused", "Unused images",
-			                     "These images are in the image list, but no page, robot, sponsor, gallery entry, "
-			                     "staff photo or alumni photo uses them. They are still reachable by anyone who "
-			                     "knows their address.",
-			                     images.unused.empty(), "Every image in the image list is used.");
-			for(const auto& asset: images.unused)
+			if(m_page == worklist::unused)
 			{
-				add_unused_row(asset);
+				add_worklist_section(m_unused, "dashboard-unused", "Unused images",
+				                     "These images are in the image list, but no page, robot, sponsor, gallery "
+				                     "entry, staff photo or alumni photo uses them. They are still reachable by "
+				                     "anyone who knows their address.",
+				                     images.unused.empty(), "Every image in the image list is used.");
+				for(const auto& asset: images.unused)
+				{
+					add_unused_row(asset);
+				}
 			}
 		}
 
@@ -743,7 +799,8 @@ namespace admin
 				add_text(line, use.label, "worklist-meta");
 				add_text(line, " ");
 
-				auto* const view = line->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, use.view_path});
+				// A page link: a View is something a person opens in a new tab.
+				auto* const view = line->addNew<Wt::WAnchor>(ui::page_link(use.view_path));
 				add_text(view, "View");
 				// The visible word starts the accessible name (WCAG 2.5.3);
 				// the rest tells several View links apart.
@@ -1128,7 +1185,7 @@ namespace admin
 				it = next;
 			}
 
-			for(const auto& asset: unused)
+			for(const auto& asset: shows(m_unused) ? unused : std::vector<asset_entry>{})
 			{
 				const bool shown = std::ranges::any_of(m_unused.rows, [&asset](const worklist_state::row& r)
 				                                       { return r.asset.key == asset.key; });
@@ -1141,6 +1198,10 @@ namespace admin
 			// A file adopted from elsewhere — the picker's unlisted group —
 			// is no longer unlisted.
 			const auto unlisted = media::find_unlisted_files(loaded.document, m_media_dir);
+			// The tiles of the lists this page does not show.
+			m_missing_count  = missing.size();
+			m_unused_count   = unused.size();
+			m_unlisted_count = unlisted.size();
 			for(auto it = m_unlisted.rows.begin(); it != m_unlisted.rows.end();)
 			{
 				const auto& path = it->file.relative_path;
@@ -1160,33 +1221,66 @@ namespace admin
 		{
 			m_glance->clear();
 
-			struct count_row
+			struct tile
 			{
+				const char* count_id;
+				const char* link_id;
 				const char* label;
+				std::string help;
+				const char* action;
+				std::string path;
 				std::size_t count;
-				const char* id;
 			};
-			// The ids are the ones these rows have always had, so a bookmark
-			// or a test addressing a count keeps working.
-			std::vector<count_row> counts;
+			const auto count_of = [this](const worklist_state& state, std::size_t hidden)
+			{ return shows(state) ? state.rows.size() : hidden; };
+			const auto list_path = [](worklist id) { return std::string{worklist_path(id)}; };
+
+			// The count ids are the ones the glance's rows have always had, so
+			// a bookmark or a test addressing a count keeps working.
+			std::vector<tile> tiles;
+			tiles.push_back({"count-unhandled", "tile-unhandled", "Unhandled messages", "From the contact form",
+			                 "Open the inbox", std::string{path_for(screen::inbox)}, m_unhandled});
 			if(!m_images_unreadable)
 			{
-				counts.push_back({"Images referenced but missing", m_missing.rows.size(), "count-unresolved"});
-				counts.push_back({"Image files not in the image list", m_unlisted.rows.size(), "count-orphans"});
-				counts.push_back({"Unused images", m_unused.rows.size(), "count-unused"});
+				tiles.push_back({"count-unresolved", "tile-missing", "Missing images",
+				                 "Named on the site but not in the image list", "Fix them",
+				                 list_path(worklist::missing), count_of(m_missing, m_missing_count)});
+				tiles.push_back({"count-orphans", "tile-unlisted", "Unlisted files",
+				                 "On the server but named by nothing", "Review them", list_path(worklist::unlisted),
+				                 count_of(m_unlisted, m_unlisted_count)});
+				tiles.push_back({"count-unused", "tile-unused", "Unused images",
+				                 "In the image list but used nowhere", "Review them", list_path(worklist::unused),
+				                 count_of(m_unused, m_unused_count)});
 			}
-			counts.push_back({"NEEDS-INPUT markers", static_cast<std::size_t>(m_markers), "count-needs-input"});
-			std::erase_if(counts, [](const count_row& row) { return row.count == 0; });
-
+			tiles.push_back({"count-needs-input", "tile-needs-input", "Needs input", "Text still marked NEEDS-INPUT",
+			                 "See where", list_path(worklist::needs_input), static_cast<std::size_t>(m_markers)});
 			// An unreadable image list is itself a to-do. Its three counts
-			// cannot be worked out, so without this row a broken manifest.json
-			// would read as "nothing needs attention" — the one thing the
-			// glance must never claim while something is wrong. An image
-			// list that parses but fails validation is the same: its counts
-			// are real, but no change to it can be saved until it is fixed,
-			// and zero of everything above "The image list has errors"
-			// would read as a contradiction.
-			const bool has_rows = m_images_unreadable || m_images_invalid || !counts.empty();
+			// cannot be worked out, so without this tile a broken
+			// manifest.json would read as "nothing needs attention" — the one
+			// thing the tiles must never claim while something is wrong. An
+			// image list that parses but fails validation is the same: its
+			// counts are real, but no change to it can be saved until it is
+			// fixed.
+			if(m_images_unreadable)
+			{
+				tiles.push_back({"count-problems", "glance-images-unreadable", "Image list has problems",
+				                 "The image list can't be read", "See what's wrong", list_path(worklist::problems), 1});
+			}
+			else if(m_images_invalid)
+			{
+				tiles.push_back({"count-problems", "glance-images-invalid", "Image list has problems",
+				                 "The image list has errors", "See what's wrong", list_path(worklist::problems),
+				                 std::max<std::size_t>(m_image_errors, 1)});
+			}
+			if(m_refused.has_value())
+			{
+				tiles.push_back({"count-refused", "tile-refused", "Refused terminal entries", "In the last 7 days",
+				                 "Check terminals", std::string{paths::attendance_terminals_path},
+				                 static_cast<std::size_t>(std::max<long long>(*m_refused, 0))});
+			}
+			std::erase_if(tiles, [](const tile& t) { return t.count == 0; });
+
+			const bool has_rows = !tiles.empty();
 			// Kept across rebuilds until announced: one change can rebuild
 			// twice (resolve_row after sync_after_adoption), and the second,
 			// from empty to empty, must not forget that the first emptied it.
@@ -1202,42 +1296,38 @@ namespace admin
 
 			if(!has_rows)
 			{
-				// Not an empty table: the worklists below each say they are
-				// empty too, but this is the answer a coach came for.
+				// Not an empty grid: this is the answer a coach came for.
 				add_paragraph(m_glance, "Nothing needs attention right now.")->setId("dashboard-glance-empty");
 				return;
 			}
 
-			auto* const rows = add_table(m_glance, "What needs attention", {"What", "How many"});
-			// A row header holding the link, so the row is named by it; the
-			// count cell is left empty because there is no count.
-			const auto add_flag_row = [rows](const char* id, const char* label) {
-				auto* const row    = add_row(rows);
-				auto* const header = row->addNew<Wt::WContainerWidget>();
-				header->setHtmlTagName("th");
-				header->setAttributeValue("scope", "row");
-				auto* const link = header->addNew<Wt::WAnchor>(
-				  Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::admin_path} + "/media"});
-				link->setId(id);
-				set_plain_text(link, label);
-				ui::add_data_cell(row);
-			};
-			if(m_images_unreadable)
+			const std::string current = m_page.has_value() ? std::string{worklist_path(*m_page)} : std::string{};
+
+			auto* const list = m_glance->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setStyleClass("admin-tiles");
+			for(const auto& t: tiles)
 			{
-				add_flag_row("glance-images-unreadable", "The image list can't be read");
-			}
-			else if(m_images_invalid)
-			{
-				add_flag_row("glance-images-invalid", "The image list has errors");
-			}
-			for(const auto& count: counts)
-			{
-				// A row header, not a column one — add_row_header supplies
-				// the scope attribute a screen reader needs to tell them
-				// apart, and axe flags the table without it.
-				auto* const row = add_row(rows);
-				add_row_header(row, count.label);
-				add_cell(row, std::to_string(count.count))->setId(count.id);
+				auto* const item = list->addNew<Wt::WContainerWidget>();
+				item->setHtmlTagName("li");
+
+				// A page link: a tile is something a person opens in a new tab,
+				// and it works without JavaScript.
+				auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(t.path));
+				link->setId(t.link_id);
+				link->setStyleClass("admin-tile");
+				if(t.path == current)
+				{
+					// The page this tile leads to is the one open below it.
+					link->setAttributeValue("aria-current", "page");
+					link->addStyleClass("is-current");
+				}
+				add_text(link, std::to_string(t.count), "admin-tile-count")->setId(t.count_id);
+				add_text(link, t.label, "admin-tile-label");
+				add_text(link, t.help, "admin-tile-help");
+				add_text(link, t.action, "admin-tile-action");
+				// The arrow is decoration: the action's words say it already.
+				add_text(link, " →", "admin-tile-arrow")->setAttributeValue("aria-hidden", "true");
 			}
 		}
 
@@ -1254,22 +1344,72 @@ namespace admin
 			}
 		}
 
-		void dashboard_screen::add_export_section()
+		void dashboard_screen::add_recent_changes(Wt::WContainerWidget* parent, const std::vector<revision_entry>& revisions)
 		{
-			add_heading(m_body, "h2", "Export content");
+			auto* const section = parent->addNew<Wt::WContainerWidget>();
+			section->setHtmlTagName("section");
+			section->setId("dashboard-recent");
+			section->setStyleClass("admin-card");
+			section->setAttributeValue("aria-labelledby", "dashboard-recent-heading");
 
-			add_paragraph(m_body,
-			              "Writes every page, robot, sponsor and event back out to " + export_destination().string() +
-			                " as the same JSON files the site is seeded from. Nothing else is touched: contact "
-			                "submissions, accounts and the media store are not part of an export, and this does not "
-			                "change anything on the public site. Commit the result when you want a reviewable "
-			                "snapshot of what the site says today.");
+			auto* const head = section->addNew<Wt::WContainerWidget>();
+			head->setStyleClass("admin-card-head");
+			add_heading(head, "h2", "Recent changes")->setId("dashboard-recent-heading");
+			auto* const all = head->addNew<Wt::WAnchor>(ui::page_link(std::string{path_for(screen::history)}));
+			all->setId("dashboard-history-link");
+			set_plain_text(all, "All history");
+
+			if(revisions.empty())
+			{
+				// Not an empty list: the sentence says which it is.
+				add_paragraph(section, "Nothing has been edited yet, so there is no history to show.")
+				  ->setId("dashboard-history-empty");
+				return;
+			}
+
+			auto* const list = section->addNew<Wt::WContainerWidget>();
+			list->setHtmlTagName("ul");
+			list->setStyleClass("admin-recent");
+			for(const auto& revision: revisions)
+			{
+				auto* const item = list->addNew<Wt::WContainerWidget>();
+				item->setHtmlTagName("li");
+				// The stored id resolves to a name only here, for the reader;
+				// an account removed since says so in the vocabulary every
+				// screen uses (auth/display_name.hpp).
+				add_text(item, auth::display_name_for(m_users, revision.actor_id), "revision-actor")->setHtmlTagName("strong");
+				const auto entity = entity_label(m_content, revision.kind, revision.entity_id);
+				// "Ben Tarrow: Changed section content (Page frc) · Nov 24, 7:12 pm".
+				add_text(item, ": " + revision.summary + " (" + kind_word(revision.kind) + " " + entity.label + ")",
+				         "revision-summary");
+				add_text(item, " · " + change_time(revision.created_at, m_ctx.formats), "revision-when");
+			}
+		}
+
+		void dashboard_screen::add_export_section(Wt::WContainerWidget* parent)
+		{
+			auto* const section = parent->addNew<Wt::WContainerWidget>();
+			section->setHtmlTagName("section");
+			section->setId("dashboard-export");
+			section->setStyleClass("admin-card");
+			section->setAttributeValue("aria-labelledby", "dashboard-export-heading");
+			add_heading(section, "h2", "Export the site's text")->setId("dashboard-export-heading");
+
+			// No server path in the copy (spec §7): it means nothing to the
+			// person reading it. The confirmation afterwards names where the
+			// files went, because --approot is what is most likely wrong.
+			add_paragraph(section,
+			              "Writes every page, robot, sponsor and event back out as the files the site is first set "
+			              "up from, beside the ones it was set up from, so they can be kept in the repository. "
+			              "Contact messages, accounts and images are not part of it, and nothing on the public "
+			              "site changes.");
 
 			// A button, not a link and not a form: every mutation on this site
 			// is a button, and the flow works with JavaScript disabled.
-			auto* const export_button = m_body->addNew<Wt::WPushButton>("Export content");
+			auto* const export_button = section->addNew<Wt::WPushButton>();
+			set_plain_text(export_button, "Export the text");
 			export_button->setId("export-content");
-			export_button->setStyleClass("button button-primary");
+			export_button->setStyleClass("button");
 			export_button->clicked().connect([this] { export_now(); });
 		}
 
@@ -1324,6 +1464,11 @@ namespace admin
 
 	std::unique_ptr<Wt::WWidget> make_dashboard(const render_context& ctx)
 	{
-		return std::make_unique<dashboard_screen>(ctx);
+		return std::make_unique<dashboard_screen>(ctx, std::nullopt);
+	}
+
+	std::unique_ptr<Wt::WWidget> make_worklist_page(worklist page, const render_context& ctx)
+	{
+		return std::make_unique<dashboard_screen>(ctx, page);
 	}
 } // namespace admin

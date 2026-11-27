@@ -3,6 +3,7 @@
 #include <Wt/WWidget.h>
 
 #include <memory>
+#include <string>
 #include <string_view>
 
 #include "admin/revision_db.hpp"
@@ -83,4 +84,21 @@ namespace admin
 	               revision_db& revisions,
 	               long long    actor_id,
 	               revert_error* reason = nullptr);
+
+	// A revision's entity as History and the Overview's Recent changes both
+	// name it.
+	struct entity_ref
+	{
+		std::string label;
+		// False once the entity has been deleted. The row still renders —
+		// history is append-only — and now so does its button: revert_to
+		// restores a deleted entity rather than refusing it, so this flag
+		// chooses the button's LABEL (Restore rather than Revert) instead
+		// of suppressing it.
+		bool        exists{false};
+	};
+
+	// What the entity is called now ("frc", "Tim", "Alpha Inc"), or
+	// "#<id> (deleted)" with exists false. Defined in history_view.cpp.
+	entity_ref entity_label(content_db& content, entity_kind kind, long long entity_id);
 } // namespace admin

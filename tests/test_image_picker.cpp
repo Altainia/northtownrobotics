@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "admin/image_picker.hpp"
+#include "admin/admin_routes.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/page_editor.hpp"
 #include "admin/people_editor.hpp"
@@ -436,7 +437,7 @@ TEST_CASE("Add image on a missing key uploads under that key and the row leaves 
 	}
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-unresolved") == "2");
 	auto* const add = find_by_id<Wt::WPushButton>(*screen, "dashboard-missing-add-1");
@@ -498,7 +499,7 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	other.id             = fixture.content.add_robot(other);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-unresolved") == "2");
 	// Sorted by key: gallery.gone, then robot.gone.
@@ -539,7 +540,8 @@ TEST_CASE("Choose on a missing key re-points every reference after a summary", "
 	CHECK(missing.find("robot.gone") == std::string::npos);
 	// The chosen image is used now, so it has left the unused list.
 	CHECK(text_of(*screen, "count-unused") == "1");
-	CHECK(render(*find_by_id<Wt::WWidget>(*screen, "dashboard-unused")).find("robot.tim.hero") == std::string::npos);
+	const auto unused_page = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::unused)}, ctx);
+	CHECK(render(*find_by_id<Wt::WWidget>(*unused_page, "dashboard-unused")).find("robot.tim.hero") == std::string::npos);
 	CHECK(render(*screen).find("Changed 2 places to use \"robot.tim.hero\" instead of \"robot.gone\"") !=
 	      std::string::npos);
 
@@ -728,7 +730,7 @@ TEST_CASE("Add image on a missing key says what an uploaded SVG lost", "[picker]
 	fixture.content.add_section(section);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
 	REQUIRE(screen != nullptr);
 	click(*screen, "dashboard-missing-add-1");
 	type_into(*screen, "picker-upload-alt", "The team logo");
@@ -1277,11 +1279,12 @@ TEST_CASE("adopting from a missing key's picker resolves the row with no re-poin
 	fixture.content.add_section(section);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-unresolved") == "1");
-	REQUIRE(render(*find_by_id<Wt::WWidget>(*screen, "dashboard-unlisted")).find("img/loose-photo.png") !=
-	        std::string::npos);
+	const auto unlisted_path = std::string{admin::worklist_path(admin::worklist::unlisted)};
+	REQUIRE(render(*find_by_id<Wt::WWidget>(*admin::render_admin_screen(unlisted_path, ctx), "dashboard-unlisted"))
+	          .find("img/loose-photo.png") != std::string::npos);
 
 	click(*screen, "dashboard-missing-add-1");
 	click(*screen, "picker-tab-choose");
@@ -1297,8 +1300,11 @@ TEST_CASE("adopting from a missing key's picker resolves the row with no re-poin
 	CHECK(text_of(*screen, "count-unresolved").empty());
 	CHECK(render(*screen).find("Added the file to the image list as \"team.photo\". Every place that refers to it "
 	                           "shows it now.") != std::string::npos);
-	// And the file has left the unlisted list.
-	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-unlisted-empty") != nullptr);
+	// And the file has left the unlisted list: its tile is gone, and so is
+	// its row on the unlisted page.
+	CHECK(text_of(*screen, "count-orphans").empty());
+	CHECK(find_by_id<Wt::WWidget>(*admin::render_admin_screen(unlisted_path, ctx), "dashboard-unlisted-empty") !=
+	      nullptr);
 }
 
 namespace
@@ -1401,7 +1407,7 @@ TEST_CASE("adopting under another missing key says that key is resolved, and its
 	}
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(std::string{admin::worklist_path(admin::worklist::missing)}, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-unresolved") == "2");
 

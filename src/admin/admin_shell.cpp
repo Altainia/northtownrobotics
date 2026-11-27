@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include "admin/accounts_view.hpp"
 #include "admin/attachment_review.hpp"
@@ -24,6 +25,9 @@
 #include "admin/robot_editor.hpp"
 #include "admin/sponsor_editor.hpp"
 #include "admin/terminals_view.hpp"
+#include "admin/worklist_pages.hpp"
+#include "auth/role.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace admin
@@ -61,23 +65,16 @@ namespace admin
 			return value;
 		}
 
-		std::string inbox_label(std::size_t unhandled)
+		// A tab's visible label: its own span, carrying the same string as
+		// data-label. _admin.scss reserves the bold width of the label with a
+		// hidden ::after copying it, so a tab bolding on hover cannot push its
+		// neighbours along. On the label rather than the link, so the Inbox
+		// tab's count badge can sit beside it in the same row. The two must
+		// never disagree, so they are only ever set together.
+		void add_tab_label(Wt::WAnchor* link, const std::string& label)
 		{
-			// The count in words, so the tab's accessible name says what the
-			// number counts — a bare "Inbox (2)" says nothing on its own.
-			return unhandled == 0 ? std::string{"Inbox"}
-			                      : "Inbox (" + std::to_string(unhandled) + " unhandled)";
-		}
-
-		// The link's text, and the same string as data-label: _admin.scss
-		// and _tasks.scss reserve the bold width of the label with a hidden
-		// ::after copying it, so a tab bolding on hover cannot push its
-		// neighbours along. The two must never disagree, so they are only
-		// ever set together.
-		void set_tab_label(Wt::WAnchor* link, const std::string& label)
-		{
-			ui::set_plain_text(link, label);
-			link->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
+			auto* const text = ui::add_text(link, label, "admin-tab-label");
+			text->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
 		}
 	} // namespace
 
@@ -105,9 +102,11 @@ namespace admin
 
 		auto* const list = navigation->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
+		m_tab_list = list;
 
-		for(const auto& info: admin_screens)
+		for(std::size_t i = 0; i < admin_screens.size(); ++i)
 		{
+			const auto& info = admin_screens[i];
 			// Part B builds the media and inbox screens. Offering a coach a
 			// link that 404s is worse than not offering it at all, so the
 			// table declares them — routing and Part B agree on their paths
@@ -120,12 +119,13 @@ namespace admin
 
 			auto* const li = list->addNew<Wt::WContainerWidget>();
 			li->setHtmlTagName("li");
+			m_tabs[i] = li;
 
-			auto* const link = li->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{info.path}});
-			// Format before text, for the reason above. The labels are
-			// compile-time constants today, but the ordering is the habit
-			// that has to hold everywhere or it holds nowhere.
-			set_tab_label(link, std::string{info.label});
+			// A page link, never an InternalPath one: a tab is something a
+			// person opens in a new tab, and an InternalPath link carries this
+			// tab's ?wtd= in a session without cookies (widgets/page_link.hpp).
+			auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(std::string{info.path}));
+			add_tab_label(link, std::string{info.label});
 
 			if(info.id == screen::inbox)
 			{
@@ -220,9 +220,11 @@ namespace admin
 		// would otherwise never see it. Exact rather than a prefix, so
 		// /admin/media/people/anything resolves to nothing and becomes a
 		// 404.
-		if(path == "/admin/media/people")
+		// Each worklist the overview counts, on a page of its own. Exact
+		// match, so /admin/worklists/missing/x resolves to nothing.
+		if(const auto* const list = find_worklist(path); list != nullptr)
 		{
-			return make_people_editor(ctx);
+			return make_worklist_page(list->id, ctx);
 		}
 
 		// Same reasoning, one screen along: /admin/media/tasks is the review
@@ -274,6 +276,13 @@ namespace admin
 			{
 				return make_inbox_list(ctx);
 			}
+			case screen::people:
+			{
+				// /admin/media/people: its own tab, under Media in the URL.
+				// Exact, as every find_screen match is, so
+				// /admin/media/people/anything resolves to nothing.
+				return make_people_editor(ctx);
+			}
 			default:
 				// Every screen enum value is handled above; this is a
 				// defensive fallback rather than a reachable case. Resolves
@@ -303,38 +312,67 @@ namespace admin
 
 	void admin_shell::set_inbox_unhandled(std::size_t unhandled)
 	{
-		if(m_inbox_link != nullptr)
+		if(m_inbox_link == nullptr)
 		{
-			set_tab_label(m_inbox_link, inbox_label(unhandled));
+			return;
+		}
+		// Redrawn whole: the label, then with a count the badge and the
+		// words only a screen reader hears. "Inbox 2 unhandled" says what the
+		// number counts; a bare "Inbox 2" would not.
+		m_inbox_link->clear();
+		add_tab_label(m_inbox_link, "Inbox");
+		if(unhandled > 0)
+		{
+			ui::add_text(m_inbox_link, " ", "visually-hidden");
+			ui::add_text(m_inbox_link, std::to_string(unhandled), "admin-nav-count");
+			ui::add_text(m_inbox_link, " unhandled", "visually-hidden");
+		}
+	}
+
+	void admin_shell::set_viewer(const auth::session_data& viewer)
+	{
+		for(std::size_t i = 0; i < admin_screens.size(); ++i)
+		{
+			const auto id      = admin_screens[i].id;
+			const bool allowed = id == screen::terminals ? viewer.user_role == auth::role::admin
+			                   : id == screen::accounts
+			                     ? auth::can(viewer.capabilities, auth::capability::manage_users)
+			                     : true;
+			if(!allowed && m_tabs[i] != nullptr)
+			{
+				m_tab_list->removeWidget(std::exchange(m_tabs[i], nullptr));
+			}
 		}
 	}
 
 	// Every screen in the admin frame gets the Inbox tab's count from here.
-	static std::unique_ptr<Wt::WWidget> with_inbox_count(std::unique_ptr<Wt::WWidget> screen,
+	static std::unique_ptr<Wt::WWidget> finish_frame(std::unique_ptr<Wt::WWidget> screen,
 	                                                     const render_context&        ctx);
 
 	std::unique_ptr<Wt::WWidget> render_admin_screen(const std::string& path, const render_context& ctx)
 	{
-		return with_inbox_count(dispatch_admin_screen(path, ctx), ctx);
+		return finish_frame(dispatch_admin_screen(path, ctx), ctx);
 	}
 
 	std::unique_ptr<Wt::WWidget> render_terminals_screen(const render_context& ctx)
 	{
-		return with_inbox_count(make_terminals_view(ctx), ctx);
+		return finish_frame(make_terminals_view(ctx), ctx);
 	}
 
 	std::unique_ptr<Wt::WWidget> render_accounts_screen(const std::string& path, const render_context& ctx)
 	{
-		return with_inbox_count(make_accounts_screen(path, ctx), ctx);
+		return finish_frame(make_accounts_screen(path, ctx), ctx);
 	}
 
-	static std::unique_ptr<Wt::WWidget> with_inbox_count(std::unique_ptr<Wt::WWidget> screen,
+	static std::unique_ptr<Wt::WWidget> finish_frame(std::unique_ptr<Wt::WWidget> screen,
 	                                                     const render_context&        ctx)
 	{
 		// Every admin screen is an admin_shell; the cast is the honest way to
 		// say so without making every make_* factory return the concrete type.
 		if(auto* const shell = dynamic_cast<admin_shell*>(screen.get()); shell != nullptr)
 		{
+			shell->set_viewer(ctx.session);
+
 			// A count that cannot be read leaves the plain "Inbox" rather
 			// than throwing: the dashboard's own read guard exists so that a
 			// broken database still renders /admin, where a coach goes to

@@ -4,12 +4,14 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WText.h>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
 
 #include "admin/admin_routes.hpp"
+#include "auth/session_data.hpp"
 #include "widgets/render_context.hpp"
 #include "widgets/status_region.hpp"
 
@@ -33,17 +35,26 @@ namespace admin
 			return m_body;
 		}
 
-		// The Inbox tab's label: "Inbox (N unhandled)", or "Inbox" with
-		// none. render_admin_screen sets it on every screen it builds —
-		// the tab is the same nav everywhere, so its count must agree
-		// everywhere — and the inbox detail sets it again after a mark, so
-		// the tab follows the press rather than the next navigation.
+		// The Inbox tab's count: "Inbox" and a badge holding N, with
+		// " unhandled" after it for a screen reader only, so the tab is
+		// announced "Inbox 2 unhandled" while it shows "Inbox (2)" as a
+		// badge; plain "Inbox" with none. render_admin_screen sets it on
+		// every screen it builds — the tab is the same nav everywhere, so
+		// its count must agree everywhere — and the inbox detail sets it
+		// again after a mark, so the tab follows the press rather than the
+		// next navigation.
 		//
 		// A setter rather than a constructor argument because the shell
 		// itself holds no store: fifteen screens construct it, and none of
 		// them but the inbox's has any reason to know the contact domain
 		// exists.
 		void set_inbox_unhandled(std::size_t unhandled);
+
+		// Drops the tabs this viewer could not open: Terminals for anyone
+		// who is not an admin by role (a coach following it gets the site's
+		// 404), and Accounts without manage_users. Called by the render_*
+		// entry points below; a shell nobody calls it on shows every tab.
+		void set_viewer(const auth::session_data& viewer);
 
 		// A container beside the <h1>, opposite it at the end of the row,
 		// for a screen's primary action ("+ Create account"). Made on first
@@ -74,6 +85,10 @@ namespace admin
 		Wt::WContainerWidget* m_body{nullptr};
 		Wt::WText*            m_heading{nullptr};
 		Wt::WContainerWidget* m_heading_actions{nullptr};
+		Wt::WContainerWidget* m_tab_list{nullptr};
+		// Each tab's <li>, in admin_screens order, so set_viewer can take
+		// one out.
+		std::array<Wt::WContainerWidget*, admin_screens.size()> m_tabs{};
 		Wt::WAnchor*          m_inbox_link{nullptr};
 		status_region         m_status;
 	};

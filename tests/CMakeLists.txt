@@ -143,6 +143,8 @@ set(NTR_QR_SRC
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/worklist_pages.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_repoint.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
@@ -922,6 +924,37 @@ add_executable(test_attachment_review test_attachment_review.cpp
 target_include_directories(test_attachment_review PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_attachment_review)
+
+# test_admin_routes — the admin tab bar's order and labels, which tab each
+# screen marks current (/attendance/terminals and /admin/accounts/* included),
+# the tabs a coach is not offered, and the worklist pages' routes.
+add_executable(test_admin_routes test_admin_routes.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_admin_routes PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_admin_routes PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_admin_routes)
+
+# test_dashboard_view — the /admin overview's tiles (Unhandled messages, Needs
+# input, Refused terminal entries in the last 7 days), Recent changes and
+# Export, and the Needs input and Image list problems pages. The image lists'
+# pages and their review popups are test_admin_shell's.
+add_executable(test_dashboard_view test_dashboard_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_dashboard_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_dashboard_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_dashboard_view)
+
+# test_needs_input — where each NEEDS-INPUT marker is, and that the places add
+# up to the markers an export holds.
+add_executable(test_needs_input test_needs_input.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_needs_input PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_needs_input PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_needs_input)
 
 # test_terminals_view — /attendance/terminals: register (the key shown once),
 # revoke behind a confirmation, refusals listed, and every press refused once
