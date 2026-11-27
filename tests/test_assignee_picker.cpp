@@ -114,3 +114,30 @@ TEST_CASE("without JavaScript, the people are checkboxes inside a closed disclos
 	picker.set_for_test(3, true);
 	CHECK(picker.selected() == std::vector<long long>{3, 5});
 }
+
+TEST_CASE("the match count is short enough for one line of a phone-width popup", "[assignee_picker]")
+{
+	// The count's line is kept one line high so the popup does not resize as
+	// a name is typed; the longest message must fit it at 390px.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	std::vector<tasks::assignee_option> many;
+	for(long long id = 1; id <= 12; ++id)
+	{
+		many.push_back({.id = id, .name = "Student " + std::to_string(id), .may_change = true});
+	}
+	tasks::assignee_picker picker{"picker", many, {}};
+	picker.search_for_test("student");
+	CHECK(picker.matches_for_test().size() == 8);
+
+	const auto html  = render(picker);
+	const auto start = html.find("id=\"picker-match-count\"");
+	REQUIRE(start != std::string::npos);
+	const auto open  = html.find('>', start) + 1;
+	const auto text  = html.substr(open, html.find('<', open) - open);
+	INFO(text);
+	CHECK(text == "12 people match; 8 shown. Type more.");
+	// About 40 characters is one line at 0.875rem in a 390px popup.
+	CHECK(text.size() <= 40);
+}

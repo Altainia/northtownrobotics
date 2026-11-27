@@ -216,8 +216,9 @@ namespace tasks
 		}
 		else if(found > m_match_ids.size())
 		{
-			ui::set_plain_text(m_match_count, std::to_string(found) + " people match; the first " +
-			                                    std::to_string(m_match_ids.size()) + " are shown. Type more of the name.");
+			// Short, so it fits the count's one line in a phone-width popup.
+			ui::set_plain_text(m_match_count, std::to_string(found) + " people match; " +
+			                                    std::to_string(m_match_ids.size()) + " shown. Type more.");
 		}
 		else
 		{

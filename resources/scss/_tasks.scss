@@ -950,11 +950,17 @@ a.task-more-choice {
   border-radius: 4px;
 }
 
-// One line, always: the count coming and going must not change the picker's
-// height (the New task popup would resize as a name is typed).
+// One line, always: the count coming and going, or wrapping, must not change
+// the picker's height (the New task popup would resize as a name is typed).
+// Every message fits a phone-width popup except "Nobody else matches" with a
+// long name typed, which is cut with an ellipsis: the name is in the field
+// above it, and a screen reader hears the whole live region.
 .assignee-picker-count {
   display: block;
-  min-height: 1.4em;
+  height: 1.4em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 0.875rem;
   line-height: 1.4;
   color: v.role(text-muted);
