@@ -172,7 +172,7 @@ namespace admin
 			// (measured; it only expands <rect/> to <rect></rect>), so the
 			// unsafe format would buy nothing and cost the one screen that
 			// renders this token its guarantee that no markup reaches the DOM
-			// unfiltered. members.spec.ts' decoder round-trip is what catches
+			// unfiltered. accounts.spec.ts' decoder round-trip is what catches
 			// a future Wt whose filter starts mangling it.
 			//
 			// Literal black on white, from svg_for's own fill attributes; no
@@ -354,7 +354,7 @@ namespace admin
 		case auth::admin_error::invalid_role:
 			// Unreachable: the picker is built from all_roles. Handled for the
 			// same reason nested_transaction is.
-			m_status.report("That role is not one this site recognises.");
+			m_status.report("That role is not one this site recognizes.");
 			break;
 		case auth::admin_error::not_permitted:
 			// Two causes, one message, on purpose: the actor lacks

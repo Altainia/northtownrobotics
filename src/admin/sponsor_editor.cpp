@@ -276,7 +276,7 @@ namespace admin
 				// tier alone" — the same trick page_editor.cpp plays for a
 				// section type outside the registry.
 				picker->addItem(sponsor->tier.empty() ? std::string{"Keep this sponsor's blank tier"}
-				                                      : "Keep unrecognised tier (" + sponsor->tier + ")");
+				                                      : "Keep unrecognized tier (" + sponsor->tier + ")");
 			}
 
 			// Straight off content::sponsor_tiers, which is the same array

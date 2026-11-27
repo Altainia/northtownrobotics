@@ -332,7 +332,7 @@ namespace admin
 
 			if(!orphans.unrecognised_files.empty())
 			{
-				add_heading(m_host, "h3", "Files nothing here recognises");
+				add_heading(m_host, "h3", "Files nothing here recognizes");
 
 				add_paragraph(m_host,
 				              "These are not named the way an attachment is stored, so nothing on this site can "

@@ -33,7 +33,7 @@ namespace mail
 		// Fall back to the secure default rather than to None. A typo here
 		// must cost nothing but convenience — never quietly send credentials
 		// or a message in the clear.
-		std::cerr << "mail: unrecognised NORTHTOWN_SMTP_ENCRYPTION value \"" << name
+		std::cerr << "mail: unrecognized NORTHTOWN_SMTP_ENCRYPTION value \"" << name
 		          << "\"; falling back to starttls\n";
 		return Wt::Mail::TransportEncryption::StartTLS;
 	}

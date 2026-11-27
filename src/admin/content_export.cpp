@@ -354,7 +354,7 @@ namespace admin
 		catch(const std::exception& e)
 		{
 			result.errors.push_back(std::string{"content: nothing was exported; the content could not be "
-			                                    "serialised: "} +
+			                                    "serialized: "} +
 			                        e.what());
 			return result;
 		}
