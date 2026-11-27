@@ -1588,8 +1588,10 @@ test.describe('the board, signed in as a coach', () => {
   });
 
   test("on the task page, Assignees' matches close on Escape and on a press outside them", async ({ page }) => {
+    // The seeded task, by name: the shared board's first card is whatever
+    // another spec planted last.
     await gotoSettled(page, '/tasks');
-    await page.locator('.board-card a').first().click();
+    await page.locator('.board-card', { hasText: 'Dated and assigned' }).locator('a.card-title').click();
     const search = page.locator('#task-editor-assignees-search');
     const matches = page.locator('#task-editor-assignees-matches');
     await expect(search).toBeVisible();
