@@ -246,21 +246,8 @@ void northtown_app::navigate_in_session(const std::string& path, const std::stri
 
 	// The rebuild replaced the pressed control: focus its successor (the same
 	// id), or the fallback when there is none, without scrolling to it.
-	std::string ids;
-	for(const auto* const id: {&focus_id, &fallback_id})
-	{
-		if(plain_id(*id))
-		{
-			ids += (ids.empty() ? "" : ",") + Wt::WWebWidget::jsStringLiteral(*id);
-		}
-	}
-	if(!ids.empty())
-	{
-		doJavaScript("(function(){var ids=[" + ids + "];for(var i=0;i<ids.length;++i){"
-		             "var e=document.getElementById(ids[i]);if(!e){continue;}"
-		             "if(!e.matches('a[href],button,input,select,textarea,[tabindex]')){e.setAttribute('tabindex','-1');}"
-		             "e.focus({preventScroll:true});return;}})();");
-	}
+	ui::focus_in_place({plain_id(focus_id) ? std::string_view{focus_id} : std::string_view{},
+	                    plain_id(fallback_id) ? std::string_view{fallback_id} : std::string_view{}});
 }
 
 void northtown_app::handle_path(const std::string& path)

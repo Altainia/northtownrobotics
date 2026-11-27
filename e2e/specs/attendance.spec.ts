@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { attendanceViewsAdminClaimLinkFile, attendanceViewsAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import {
   accountId,
   accountRow,
@@ -869,7 +870,17 @@ test.describe('the attendance screens', () => {
     // plants on), of 1, 3 and 2 hours: by name A, B, C; most hours first
     // B, C, A. Made as corrections, which take any past date, by a coach
     // the admin grants edit_attendance (never the admin's own grant).
-    const day = daysBefore(chicagoDay(new Date()), 10);
+    //
+    // In this school year when it can be, so the table the member area's
+    // link opens (this school year's) has them in it: early in August, the
+    // latest day from ten days ago to four (no other test plants on those)
+    // that is still in it. On 1 to 4 August there is none, and the
+    // member-area arrival below is left out.
+    const today = chicagoDay(new Date());
+    const day =
+      [10, 9, 8, 7, 6, 5, 4].map((n) => daysBefore(today, n)).find((d) => seasonOf(d) === seasonOf(today)) ??
+      daysBefore(today, 10);
+    const inThisSchoolYear = seasonOf(day) === seasonOf(today);
     const sortCoach = 'e2e-att-sorting-coach';
     const students = [
       { username: 'e2e-att-sort-a', name: 'E2E Sort A', until: '16:00', hours: '1 h' },
@@ -916,26 +927,50 @@ test.describe('the attendance screens', () => {
         return y;
       };
       const scrollY = (p: Page) => p.evaluate(() => window.scrollY);
-      // The furthest the page moved from `y` at any moment since: a jump to
-      // the top put back afterwards still loses the reader's place.
-      const watchScroll = (p: Page) =>
-        p.evaluate(() => {
-          const w = window as unknown as { furthest: number; from: number };
-          w.from = window.scrollY;
-          w.furthest = 0;
-          window.addEventListener('scroll', () => {
-            w.furthest = Math.max(w.furthest, Math.abs(window.scrollY - w.from));
-          });
-        });
-      const furthest = (p: Page) => p.evaluate(() => (window as unknown as { furthest: number }).furthest);
+      // The furthest the page moved from where it was at any moment since: a
+      // jump to the top put back afterwards still loses the reader's place.
+      const furthest = furthestScroll;
 
       await page.setViewportSize({ width: 1024, height: 360 });
+
+      // As the partner reached it: by the member area's Attendance link, so
+      // a link at the top of the page is in Wt's focus history, and a sort
+      // that removed the focused header let Wt focus that link (scrolling to
+      // the top) before the header was focused again. Scrolled, settled,
+      // then sorted, by mouse and from the keyboard.
+      if (inThisSchoolYear) {
+        await gotoSettled(page, '/');
+        await clickSettled(page, 'nav.member-area a[href="/attendance/"]');
+        await expect(page.locator('#students-table')).toBeVisible();
+        await expect(page).toHaveURL(/\/attendance\/$/);
+        for (const press of ['click', 'Enter'] as const) {
+          await waitForDomQuiet(page);
+          const y = await placeHeaderMidScreen(page);
+          await letScrollSettle(page);
+          await watchScroll(page);
+          const sorted = page.locator('#students-table th[aria-sort] #sort-days');
+          if (press === 'click') {
+            await clickSettled(page, '#sort-days');
+          } else {
+            await page.locator('#sort-days').focus();
+            await page.keyboard.press('Enter');
+          }
+          await expect(page).toHaveURL(/\/attendance\/sort\/days(-desc)?$/);
+          await expect(sorted).toBeVisible();
+          await waitForDomQuiet(page);
+          expect(Math.abs((await scrollY(page)) - y), `scroll after a sort by ${press}`).toBeLessThanOrEqual(2);
+          expect(await furthest(page), `furthest scroll during a sort by ${press}`).toBeLessThanOrEqual(2);
+          await expect(page.locator('#sort-days')).toBeFocused();
+        }
+      }
+
       await gotoSettled(page, table);
       for (const student of students) {
         await expect(page.locator(`#attendance-hours-${ids[student.username]}`)).toHaveText(student.hours);
       }
       await expect(firstRow(page)).toHaveId(`attendance-row-${a}`);
       const before = await placeHeaderMidScreen(page);
+      await letScrollSettle(page);
       await watchScroll(page);
 
       // With JavaScript: the rows reorder where they are, the URL follows,
@@ -957,6 +992,7 @@ test.describe('the attendance screens', () => {
       // From the keyboard, the same: Enter on the header turns it round.
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const again = await placeHeaderMidScreen(page);
+      await letScrollSettle(page);
       await watchScroll(page);
       await page.locator('#sort-hours').focus();
       await page.keyboard.press('Enter');
@@ -997,10 +1033,7 @@ test.describe('the attendance screens', () => {
           return window.scrollY;
         }, selector);
         expect(y, `the page does not scroll far enough to test keeping its place at ${selector}`).toBeGreaterThan(20);
-        // As a reader would: Wt writes the scroll position into the history
-        // entry 100 ms after scrolling stops, and a press inside that window
-        // hides an internal-path link's jump to the top (Wt.scrollHistory).
-        await p.waitForTimeout(400);
+        await letScrollSettle(p);
         return y;
       };
       // `done` waits for the screen the press asked for: the URL alone can

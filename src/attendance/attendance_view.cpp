@@ -313,11 +313,9 @@ namespace attendance
 				}
 				Wt::WApplication::instance()->setInternalPath(table_path(m_carried, m_sort), false);
 				// The header was built again: keep the reader on the column
-				// they pressed.
-				if(auto* const pressed = findById(column_id(order.column)); pressed != nullptr)
-				{
-					pressed->setFocus(true);
-				}
+				// they pressed, in this update (never setFocus: see
+				// focus_in_place for the jump to the top it let through).
+				ui::focus_in_place({column_id(order.column)});
 			}
 
 			void build_by_day(const std::map<long long, std::vector<day_record>>& days, const resolved_range& range)

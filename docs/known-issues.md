@@ -3748,3 +3748,21 @@ been going through it.
 
 **The helper takes the caption as a required parameter**, which is what makes building one of
 these tables without answering the question impossible rather than merely discouraged.
+
+---
+
+## A sort on `/attendance/` jumped to the top when the page was reached by a link — FIXED
+
+Reached by the member area's Attendance link (or any link at the top of the page), a sort header
+press moved the page to the top and back. The sort rebuilds the header, removing the focused
+anchor; **Wt.js then focuses the last element in its own focus history still on the page**
+(`focusFallbackElement`, on a timeout), which was the link pressed to get there, and the
+server's `setFocus` on the new header only arrived after that and scrolled back. A page reached
+by a load has nothing else in that history, and a tab round trip put the tab (beside the table)
+there, which is why both hid it. `ui::focus_in_place` (`src/widgets/page_link.hpp`) focuses the
+rebuilt control inside the update itself, so the removed one is no longer Wt's last focus when
+its observer looks. **Refocus a rebuilt control through it, never `setFocus`.**
+
+Tests that measure a jump read the position on `scroll` events alone missed this: a jump put back
+within a frame fires one. `e2e/scroll-watch.ts` also samples after every `focus()` call and every
+frame, and a document load reads as `Infinity`.

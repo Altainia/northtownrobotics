@@ -4,6 +4,9 @@
 #include <Wt/WApplication.h>
 #include <Wt/WLink.h>
 #include <Wt/WString.h>
+#include <Wt/WWebWidget.h>
+
+#include <initializer_list>
 
 #include <string>
 #include <string_view>
@@ -71,6 +74,43 @@ namespace ui
 		{
 			app->require("/js/in_session.js?v=" BUILD_VERSION);
 		}
+	}
+
+	// Focuses the first of `ids` on the page, without scrolling to it, in the
+	// same response that rebuilt it: for a control an update removed and
+	// built again under the same id (a sort header, a tab, a chip).
+	//
+	// Never Wt's setFocus for that. When the focused element is removed,
+	// Wt.js (focusFallbackElement) focuses the last element in its focus
+	// history still on the page, on a timeout; a link pressed to get here
+	// (the member area's, a tab bar's) sits at the top, so the page jumped
+	// there, and setFocus, applied after that timeout, scrolled back. Focus
+	// given here runs inside the update itself, so the removed element is
+	// no longer Wt's last focus by the time its observer looks, and no
+	// fallback is scheduled.
+	//
+	// Each id must be one this site gave a control; the caller checks any
+	// the browser sent (northtown_app's plain_id).
+	inline void focus_in_place(std::initializer_list<std::string_view> ids)
+	{
+		std::string list;
+		for(const auto id: ids)
+		{
+			if(!id.empty())
+			{
+				list += (list.empty() ? "" : ",") + Wt::WWebWidget::jsStringLiteral(std::string{id});
+			}
+		}
+		if(list.empty())
+		{
+			return;
+		}
+		Wt::WApplication::instance()->doJavaScript(
+		  "(function(){var ids=[" + list +
+		  "];for(var i=0;i<ids.length;++i){"
+		  "var e=document.getElementById(ids[i]);if(!e){continue;}"
+		  "if(!e.matches('a[href],button,input,select,textarea,[tabindex]')){e.setAttribute('tabindex','-1');}"
+		  "e.focus({preventScroll:true});return;}})();");
 	}
 
 	// Marks a link whose plain click a server handler answers in place (the
