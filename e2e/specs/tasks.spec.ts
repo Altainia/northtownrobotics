@@ -12,8 +12,17 @@ import {
   tasksAdminCredentials,
   tasksAdminStateFile,
 } from '../playwright.config';
-import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet, type FormEntry } from '../wt-helpers';
+import {
+  clickSettled,
+  gotoSettled,
+  markUnscripted,
+  setForm,
+  submitForm,
+  waitForDomQuiet,
+  type FormEntry,
+} from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
+import { openNewTaskPopup } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 
@@ -287,8 +296,9 @@ test.describe('the board, signed in as a coach', () => {
 
     async function createTask(title: string): Promise<string> {
       await gotoSettled(page, '/tasks');
-      await submitForm(page, [['#task-title', title]], '.board-new-task .button-primary');
-      // perform_create() sets the internal path straight to the new task's
+      await openNewTaskPopup(page);
+      await submitForm(page, [['#task-title', title]], '#task-create-open');
+      // "Create and open" sets the internal path straight to the new task's
       // own editor — a client-side path change Wt applies over the existing
       // session, not a full navigation, so this waits for THAT to land
       // rather than trusting the click alone.
@@ -1138,6 +1148,160 @@ test.describe('the board, signed in as a coach', () => {
 
     await anonymous.close();
   });
+
+  // ── The layout overhaul's board: the New task popup, filters, cards ─────
+  //
+  // Last in this serial group on purpose: each adds a card, and the keyboard
+  // tests above rely on "Keyboard move fixture" being the board's first.
+
+  test('"+ New task" opens the popup; Create stays on the board, adds the card and says Created.', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    // The board no longer starts with a form.
+    await expect(page.locator('#task-title')).toHaveCount(0);
+    await openNewTaskPopup(page);
+    await expect(page.locator('#task-column option:checked')).toHaveText('To do');
+    await setForm(page, [['#task-title', 'Made in the popup']]);
+    await clickSettled(page, '#task-create');
+
+    await expect(page.locator('#new-task-dialog')).toBeHidden();
+    await expect(page.locator('.board > [role="status"]')).toHaveText('Created.');
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(
+      page.locator('.board-column').first().locator('.board-card', { hasText: 'Made in the popup' }),
+    ).toBeVisible();
+    await expect(page.locator('#board-new-task')).toBeFocused();
+  });
+
+  test("a column's \"+ Add\" opens the popup with that column chosen, and focus comes back to it", async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page, '#board-add-review');
+    await expect(page.locator('#task-column option:checked')).toHaveText('Review');
+    await setForm(page, [['#task-title', 'Added straight to Review']]);
+    await clickSettled(page, '#task-create');
+
+    await expect(page.locator('#new-task-dialog')).toBeHidden();
+    await expect(
+      page.locator('.board-column').nth(2).locator('.board-card', { hasText: 'Added straight to Review' }),
+    ).toBeVisible();
+    await expect(page.locator('#board-add-review')).toBeFocused();
+  });
+
+  test('a blank title is refused in the popup with the board\'s own words, and nothing is created', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks');
+    const before = await page.locator('.board-card').count();
+    await openNewTaskPopup(page);
+    await clickSettled(page, '#task-create');
+    await expect(page.locator('#new-task-dialog')).toBeVisible();
+    await expect(page.locator('#task-title-error')).toHaveText('Title is required.');
+    await expect(page.locator('#task-title')).toHaveAttribute('aria-invalid', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#new-task-dialog')).toBeHidden();
+    await expect(page.locator('.board-card')).toHaveCount(before);
+  });
+
+  test('cards say when, and who in words', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    const dated = page.locator('.board-card', { hasText: 'Dated and assigned' });
+    // Ended 2026-03-10 and still In progress.
+    await expect(dated.locator('.card-due.is-overdue')).toHaveText('Overdue · Mar 10');
+    await expect(dated.locator('.card-type')).toHaveText('Mechanical');
+    await expect(dated.locator('.card-initials')).toHaveAttribute('aria-hidden', 'true');
+    await expect(dated.locator('.card-people .visually-hidden')).toHaveText(/^Assigned to /);
+    await expect(page.locator('.board-card', { hasText: 'Finished last week' }).locator('.card-due')).toHaveText(
+      /^Finished /,
+    );
+    // "⋯", named for its card.
+    await expect(dated.getByRole('button', { name: 'Move Dated and assigned', exact: true })).toBeVisible();
+  });
+
+  test('the filters are URLs: /tasks/mine opened directly, Unassigned by its chip, Type by its select', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks/mine');
+    await expect(page.locator('.board-filter-chip[aria-current="page"]')).toHaveText('Mine');
+    await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
+    await expect(page.locator('.board-card', { hasText: 'Undated, unassigned' })).toHaveCount(0);
+
+    await clickSettled(page, page.locator('.board-filter-chip', { hasText: 'Unassigned' }));
+    await expect(page).toHaveURL(/\/tasks\/unassigned$/);
+    await expect(page.locator('.board-filter-chip[aria-current="page"]')).toHaveText('Unassigned');
+    await expect(page.locator('.board-card', { hasText: 'Undated, unassigned' })).toBeVisible();
+    await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toHaveCount(0);
+
+    // Unassigned and Mechanical: the one Mechanical task is assigned.
+    await page.selectOption('#board-type-filter', { label: 'Mechanical' });
+    await expect(page).toHaveURL(/\/tasks\/unassigned\/type\/\d+$/);
+    await expect(page.locator('.board-no-match-text')).toHaveText('No tasks match these filters.');
+    await clickSettled(page, page.locator('.board-no-match-link'));
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page.locator('.board-filter-chip[aria-current="page"]')).toHaveText('All');
+    await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
+  });
+
+  test('without JavaScript, "+ New task" and "+ Add" are links to /tasks/new, with both buttons', async ({
+    browser,
+  }) => {
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const page = await plain.newPage();
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('a#board-new-task')).toHaveAttribute('href', /tasks\/new(\?[^#]*)?$/);
+      await expect(page.locator('a#board-add-done')).toHaveAttribute('href', /tasks\/new\/done(\?[^#]*)?$/);
+
+      await page.locator('a#board-add-review').click();
+      await expect(page).toHaveURL(/\/tasks\/new\/review(\?[^#]*)?$/);
+      await expect(page.locator('h1')).toHaveText('New task');
+      await expect(page.locator('#task-column option:checked')).toHaveText('Review');
+
+      // Create: stays, empties the title, says so.
+      await page.locator('#task-title').fill('Created without JavaScript');
+      await page.locator('#task-create').click();
+      await expect(page.locator('.new-task-page [role="status"]')).toHaveText('Created.');
+      await expect(page.locator('#task-title')).toHaveValue('');
+
+      // A blank title, refused in the same words.
+      await page.locator('#task-create').click();
+      await expect(page.locator('#task-title-error')).toHaveText('Title is required.');
+
+      // Create and open: the new task's page.
+      await page.locator('#task-title').fill('Opened without JavaScript');
+      await page.locator('#task-create-open').click();
+      await expect(page.locator('.task-editor')).toBeVisible();
+
+      await gotoSettled(page, '/tasks');
+      await expect(
+        page.locator('.board-column').nth(2).locator('.board-card', { hasText: 'Created without JavaScript' }),
+      ).toBeVisible();
+
+      // The type filter without JavaScript: the select, then Apply.
+      await page.selectOption('#board-type-filter', { label: 'Mechanical' });
+      await page.locator('#board-type-apply').click();
+      // A form post leaves the address bar on the posted URL; the board it
+      // drew is the filtered one, and its chips link within that filter.
+      await expect(page.locator('a.board-filter-chip', { hasText: 'All' })).toHaveAttribute(
+        'href',
+        /tasks\/type\/\d+(\?[^#]*)?$/,
+      );
+      await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
+      await expect(page.locator('.board-card', { hasText: 'Created without JavaScript' })).toHaveCount(0);
+    } finally {
+      await plain.close();
+    }
+  });
+
+  test('the board and the popup fit a 390px screen without scrolling sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoSettled(page, '/tasks');
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(await fits()).toBe(true);
+    await openNewTaskPopup(page);
+    expect(await fits()).toBe(true);
+  });
 });
 
 // ── 4. A student ──────────────────────────────────────────────────────────
@@ -1153,6 +1317,14 @@ test.describe('a student', () => {
     // same distinction admin.spec.ts's signed-in-mentor-vs-/admin assertion
     // makes.
     await gotoSettled(page, '/tasks/settings');
+    await expect(page.locator('h1')).toHaveText('Page not found');
+  });
+
+  test('sees no create controls, and /tasks/new is the ordinary 404', async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    await expect(page.locator('#board-new-task')).toHaveCount(0);
+    await expect(page.locator('.board-add')).toHaveCount(0);
+    await gotoSettled(page, '/tasks/new');
     await expect(page.locator('h1')).toHaveText('Page not found');
   });
 
@@ -1407,14 +1579,15 @@ test.describe('blocking a task, as a coach', () => {
   test.describe.configure({ retries: 0 });
   test.use({ storageState: taskCoachStateFile });
 
-  // Creates a task through the board's own "Add task" control, the same path
+  // Creates a task through the board's own New task popup, the same path
   // group 3's beforeAll fixture uses, and returns its editor's own path —
   // not its id, since every caller below only ever needs to navigate back to
   // it.
   async function createTask(page: Page, title: string): Promise<string> {
     await gotoSettled(page, '/tasks');
-    await submitForm(page, [['#task-title', title]], '.board-new-task .button-primary');
-    // perform_create() sets the internal path straight to the new task's own
+    await openNewTaskPopup(page);
+    await submitForm(page, [['#task-title', title]], '#task-create-open');
+    // "Create and open" sets the internal path straight to the new task's own
     // editor — a client-side path change Wt applies over the existing
     // session, not a full navigation — so this waits for THAT to land rather
     // than trusting the click alone. Identical reasoning to group 3's own

@@ -48,6 +48,9 @@ namespace display
 	                       const date_format& f);
 	// Wednesday, November 25 / Wednesday 25 November (year first reads as month first)
 	std::string bell_date(std::chrono::year_month_day day, const date_format& f);
+	// Dec 4 / 4 Dec (year first reads as month first), and with_year:
+	// Dec 4, 2026 / 4 Dec 2026 / 2026 Dec 4. A card's due date.
+	std::string short_date(std::chrono::year_month_day day, const date_format& f, bool with_year);
 	// 5:57 pm / 17:57
 	std::string clock(std::chrono::seconds since_midnight, const date_format& f);
 	// November 16, 2026, 9:00 pm

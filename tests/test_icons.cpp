@@ -41,7 +41,7 @@ namespace
 	}
 
 	constexpr ui::icon all_icons[] = {ui::icon::envelope, ui::icon::eye, ui::icon::eye_off, ui::icon::bell,
-	                                   ui::icon::external_link, ui::icon::close};
+	                                   ui::icon::external_link, ui::icon::close, ui::icon::ellipsis};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")
@@ -110,6 +110,21 @@ TEST_CASE("an icon button has a name, a tooltip and no title", "[icons]")
 	CHECK(html.find("<svg") != std::string::npos);
 	// The eye, not the eye-off: the eye-off is the only one with the slash.
 	CHECK(html.find(R"(d="m2 2 20 20")") == std::string::npos);
+}
+
+TEST_CASE("an icon button's tooltip may say less than its name", "[icons]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       c;
+
+	ui::add_icon_button(&c, ui::icon::ellipsis, "Move <b>Chassis</b>", "Move");
+
+	const auto html = render(c);
+	INFO(html);
+	CHECK(html.find(R"(class="visually-hidden">Move &lt;b&gt;Chassis&lt;/b&gt;<)") != std::string::npos);
+	CHECK(html.find(R"(class="icon-tooltip" aria-hidden="true">Move<)") != std::string::npos);
+	CHECK(html.find("title=") == std::string::npos);
 }
 
 TEST_CASE("set_icon_button changes the icon, the name and the tooltip", "[icons]")

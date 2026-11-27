@@ -2,19 +2,28 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
-#include <Wt/WLineEdit.h>
+#include <Wt/WFormWidget.h>
+#include <Wt/WLabel.h>
 #include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
 #include <algorithm>
 #include <format>
+#include <memory>
 #include <ranges>
 #include <string>
 #include <string_view>
 
+#include "auth/display_name.hpp"
+#include "auth/user_db.hpp"
+#include "tasks/new_task_form.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/icons.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -28,16 +37,14 @@ namespace tasks
 		// update_type both refuse to write anything else now.
 		constexpr std::string_view default_card_type_color = "#94a3b8";
 
-		// A literal, and the ONLY XHTML-formatted text this widget produces.
-		// Safe precisely because it is a compile-time constant with nothing
-		// interpolated into it — the moment a person-typed value has to
-		// reach an icon, this stops being safe and the icon has to become
-		// something else.
+		// A literal, and the ONLY XHTML-formatted text this widget produces
+		// outside the icon helpers. Safe precisely because it is a
+		// compile-time constant with nothing interpolated into it.
 		//
 		// aria-hidden because the badge's own text already says "N
-		// blockers"; announcing the glyph as well would say it twice. That text is
-		// the accessible signal, exactly as .card-type's NAME is and its
-		// colour is not — see _tasks.scss.
+		// blockers"; announcing the glyph as well would say it twice. That
+		// text is the accessible signal, exactly as .card-type's NAME is and
+		// its colour is not — see _tasks.scss.
 		constexpr std::string_view blocked_icon_svg =
 		  R"(<svg class="card-blocked-icon" viewBox="0 0 16 16" width="14" height="14" )"
 		  R"(aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" fill="none" )"
@@ -51,14 +58,143 @@ namespace tasks
 		  R"(aria-hidden="true" focusable="false"><line x1="8" y1="14" x2="8" y2="3" )"
 		  R"(stroke="currentColor" stroke-width="2"/><polyline points="3.5,7.5 8,3 12.5,7.5" )"
 		  R"(fill="none" stroke="currentColor" stroke-width="2"/></svg>)";
+
+		constexpr std::size_t shown_initials = 3;
+
+		Wt::WContainerWidget* add_tag(Wt::WContainerWidget* parent, const char* tag, const std::string& style)
+		{
+			auto* const box = parent->addNew<Wt::WContainerWidget>();
+			box->setHtmlTagName(tag);
+			box->setStyleClass(style);
+			return box;
+		}
+
+		// The bytes of the UTF-8 character `word` starts with.
+		std::string_view first_character(std::string_view word)
+		{
+			const auto lead = static_cast<unsigned char>(word.front());
+			const std::size_t length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3
+			                         : (lead >> 3) == 0x1E                   ? 4
+			                                                                 : 1;
+			return word.substr(0, std::min(length, word.size()));
+		}
+
+		std::chrono::year_month_day ymd(const Wt::WDate& d)
+		{
+			return std::chrono::year{d.year()} / std::chrono::month{static_cast<unsigned>(d.month())} /
+			       std::chrono::day{static_cast<unsigned>(d.day())};
+		}
+
+		std::string assigned_sentence(const std::vector<std::string>& names)
+		{
+			if(names.empty())
+			{
+				return {};
+			}
+			std::string out = "Assigned to " + names.front();
+			for(std::size_t i = 1; i < names.size(); ++i)
+			{
+				out += (i + 1 == names.size() ? " and " : ", ") + names[i];
+			}
+			return out;
+		}
 	} // namespace
 
-	board_view::board_view(task_db& db, permissions viewer_permissions,
-	                       auth::capability_set viewer_capabilities, long long viewer_id):
+	std::string initials_of(std::string_view display_name)
+	{
+		std::string out;
+		int         words = 0;
+		std::size_t i     = 0;
+		while(i < display_name.size() && words < 2)
+		{
+			while(i < display_name.size() && (display_name[i] == ' ' || display_name[i] == '\t'))
+			{
+				++i;
+			}
+			if(i >= display_name.size())
+			{
+				break;
+			}
+			const auto letter = first_character(display_name.substr(i));
+			// Only ASCII lower case is raised (text.hpp's rule: no locale);
+			// anything else is kept as it is.
+			if(letter.size() == 1 && letter[0] >= 'a' && letter[0] <= 'z')
+			{
+				out += static_cast<char>(letter[0] - 'a' + 'A');
+			}
+			else
+			{
+				out += letter;
+			}
+			++words;
+			while(i < display_name.size() && display_name[i] != ' ' && display_name[i] != '\t')
+			{
+				++i;
+			}
+		}
+		return out;
+	}
+
+	task_card_meta card_meta_for(const task_entry& task, std::chrono::year_month_day today,
+	                             std::optional<std::chrono::year_month_day> finished,
+	                             const std::vector<std::optional<std::string>>& assignee_names,
+	                             const display::date_format& formats)
+	{
+		task_card_meta meta;
+		const auto     short_day = [&](std::chrono::year_month_day day) {
+			return display::short_date(day, formats, day.year() != today.year());
+		};
+
+		if(task.task_status == status::done)
+		{
+			if(finished.has_value())
+			{
+				meta.due = "Finished " + short_day(*finished);
+			}
+		}
+		else if(task.end_date.isValid())
+		{
+			const auto end = ymd(task.end_date);
+			if(std::chrono::sys_days{end} < std::chrono::sys_days{today})
+			{
+				meta.due     = "Overdue · " + short_day(end);
+				meta.overdue = true;
+			}
+			else
+			{
+				meta.due = "Due " + short_day(end);
+			}
+		}
+
+		std::vector<std::string> names;
+		for(const auto& name: assignee_names)
+		{
+			names.push_back(auth::display_name_or_removed(name));
+			if(!name.has_value())
+			{
+				continue;
+			}
+			if(meta.initials.size() < shown_initials)
+			{
+				meta.initials.push_back(initials_of(*name));
+			}
+			else
+			{
+				++meta.more;
+			}
+		}
+		meta.assigned_to = assigned_sentence(names);
+		return meta;
+	}
+
+	board_view::board_view(task_db& db, auth::user_db& users, permissions viewer_permissions,
+	                       auth::capability_set viewer_capabilities, long long viewer_id, board_options options):
 	  m_db{db},
+	  m_users{users},
 	  m_permissions{std::move(viewer_permissions)},
 	  m_viewer_capabilities{viewer_capabilities},
-	  m_viewer_id{viewer_id}
+	  m_viewer_id{viewer_id},
+	  m_options{std::move(options)}
 	{
 		setStyleClass("board");
 
@@ -68,10 +204,21 @@ namespace tasks
 		// concerned, and its content is then not announced at all.
 		m_live = add_live_region(this);
 
-		build_new_task_control(this);
+		build_create_control(m_options.header_actions != nullptr ? m_options.header_actions : this);
+		build_filters();
 
+		m_no_match = addNew<Wt::WContainerWidget>();
+		m_no_match->setStyleClass("board-no-match");
 		m_columns = addNew<Wt::WContainerWidget>();
 		m_columns->setStyleClass("board-columns");
+
+		// One popup for every create, built once with the screen: a <dialog>
+		// is not a tag Wt can create in an Ajax update (DomElement.C), so it
+		// must not be rebuilt with the columns. See widgets/disclosure.hpp.
+		if(m_permissions.create_tasks)
+		{
+			m_dialog = addNew<ui::modal_dialog>("new-task-dialog", "New task");
+		}
 
 		rebuild();
 	}
@@ -86,87 +233,200 @@ namespace tasks
 		return it == m_move_button_ids.end() ? std::string{} : it->second;
 	}
 
-	void board_view::move_for_test(long long task_id, status destination)
-	{
-		perform_move(task_id, destination);
-	}
+	void board_view::move_for_test(long long task_id, status destination) { perform_move(task_id, destination); }
+
+	bool board_view::dialog_open_for_test() const { return m_dialog != nullptr && m_dialog->is_open(); }
 
 	permissions board_view::permissions_for_current() const
 	{
-		// Settings are re-read fresh; capabilities come from the session this
-		// widget was built with, which northtown_app rebuilds per request. A
-		// board rendered before a coach tightened the toggles must not act
-		// under the old rules.
 		return permissions_for(m_viewer_capabilities, m_db.settings());
 	}
 
-	void board_view::build_new_task_control(Wt::WContainerWidget* parent)
+	std::chrono::year_month_day board_view::today() const
+	{
+		if(m_options.today.has_value())
+		{
+			return *m_options.today;
+		}
+		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		if(m_options.zone != nullptr)
+		{
+			return std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(m_options.zone->to_local(now))};
+		}
+		return std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(now)};
+	}
+
+	std::optional<std::chrono::year_month_day> board_view::local_day(const Wt::WDateTime& at) const
+	{
+		if(!at.isValid())
+		{
+			return std::nullopt;
+		}
+		const std::chrono::sys_seconds instant{std::chrono::seconds{at.toTime_t()}};
+		if(m_options.zone != nullptr)
+		{
+			return std::chrono::year_month_day{
+			  std::chrono::floor<std::chrono::days>(m_options.zone->to_local(instant))};
+		}
+		return std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(instant)};
+	}
+
+	const std::optional<std::string>& board_view::name_of(long long user_id)
+	{
+		auto found = m_names.find(user_id);
+		if(found == m_names.end())
+		{
+			const auto user = m_users.find_user_by_id(user_id);
+			found = m_names.emplace(user_id, user.has_value() ? std::optional{user->display_name} : std::nullopt).first;
+		}
+		return found->second;
+	}
+
+	bool board_view::matches(const task_entry& task) const
+	{
+		const auto& f = m_options.filter;
+		if(f.type_id.has_value() && task.type_id != *f.type_id)
+		{
+			return false;
+		}
+		switch(f.who)
+		{
+		case board_filter::mine:
+			return std::ranges::contains(task.assignee_ids, m_viewer_id);
+		case board_filter::unassigned:
+			return task.assignee_ids.empty();
+		case board_filter::all:
+			break;
+		}
+		return true;
+	}
+
+	void board_view::build_create_control(Wt::WContainerWidget* parent)
 	{
 		if(!m_permissions.create_tasks)
 		{
 			return;
 		}
-
-		auto* const group = parent->addNew<Wt::WContainerWidget>();
-		group->setStyleClass("board-new-task");
-
-		// "task-title" is not this widget's own choice: Task 11's Playwright
-		// fixtures address this control by that id, and add_form_field is
-		// what gives it the same label/aria-describedby wiring as every other
-		// form on the site.
-		m_new_task_field =
-		  add_form_field(group, "task-title", "Task title", std::make_unique<Wt::WLineEdit>(), true);
-
-		auto* const add = group->addNew<Wt::WPushButton>("Add task");
-		add->setStyleClass("button button-primary");
-		add->clicked().connect(this, &board_view::perform_create);
+		// With JavaScript, a button that opens the popup; without, a link to
+		// the same form as a page. Never both, never a dead button.
+		parent->addNew<ui::scripted_slot>(
+		  [this](Wt::WContainerWidget* slot) {
+			  auto* const press = slot->addNew<Wt::WPushButton>();
+			  ui::set_plain_text(press, "+ New task");
+			  press->setId("board-new-task");
+			  press->setStyleClass("button button-primary board-new-task");
+			  press->clicked().connect([this] { open_new_task(std::nullopt); });
+			  m_new_task_button = press;
+		  },
+		  [](Wt::WContainerWidget* slot) {
+			  auto* const link =
+			    slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, new_task_path(std::nullopt)});
+			  ui::set_plain_text(link, "+ New task");
+			  link->setId("board-new-task");
+			  link->setStyleClass("button button-primary board-new-task");
+		  })
+		  ->setStyleClass("board-new-task-slot");
 	}
 
-	void board_view::perform_create()
+	void board_view::build_filters()
 	{
-		// Re-read rather than trusting the permissions this widget was built
-		// with. A board rendered before a coach tightened the toggles must
-		// not act under the old rules — the spec's re-derive-at-write-time
-		// requirement, applied here exactly as perform_move applies it.
-		const auto fresh = permissions_for_current();
-		if(!fresh.create_tasks)
+		const auto& current = m_options.filter;
+		auto* const bar     = add_tag(this, "div", "board-filters");
+		bar->setAttributeValue("role", "group");
+		bar->setAttributeValue("aria-labelledby", "board-filters-label");
+		ui::add_text(bar, "Show", "board-filters-label")->setId("board-filters-label");
+
+		// Links, not toggle buttons: each is a URL (a bookmark, a new tab,
+		// no JavaScript needed), and the one in force is the current page.
+		auto* const chips = add_tag(bar, "ul", "board-filter-chips");
+		const auto  chip  = [&](enum board_filter::who who, const std::string& label) {
+			auto* const item = add_tag(chips, "li", "");
+			const auto  path = board_path({who, current.type_id});
+			auto* const link = item->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path});
+			ui::set_plain_text(link, label);
+			link->setStyleClass("board-filter-chip");
+			if(who == current.who)
+			{
+				link->addStyleClass("is-current");
+				link->setAttributeValue("aria-current", "page");
+			}
+		};
+		chip(board_filter::all, "All");
+		chip(board_filter::mine, "Mine");
+		chip(board_filter::unassigned, "Unassigned");
+
+		auto* const type_box = add_tag(bar, "div", "board-type-filter");
+		auto* const label    = type_box->addNew<Wt::WLabel>();
+		ui::set_plain_text(label, "Type");
+		auto* const select = type_box->addNew<Wt::WComboBox>();
+		select->setId("board-type-filter");
+		label->setBuddy(select);
+
+		auto ids = std::make_shared<std::vector<std::optional<long long>>>();
+		select->addItem("Any type");
+		ids->push_back(std::nullopt);
+		bool found = !current.type_id.has_value();
+		for(const auto& t: m_db.list_types())
 		{
-			set_field_error(m_new_task_field, "You are no longer permitted to create tasks.");
-			return;
+			select->addItem(Wt::WString::fromUTF8(t.name));
+			ids->push_back(t.id);
+			if(current.type_id == t.id)
+			{
+				select->setCurrentIndex(static_cast<int>(ids->size()) - 1);
+				found = true;
+			}
+		}
+		if(!found)
+		{
+			// A bookmark to a type since deleted: say so in place, rather
+			// than show "Any type" over a board that is still filtered.
+			select->addItem("(a deleted type)");
+			ids->push_back(current.type_id);
+			select->setCurrentIndex(static_cast<int>(ids->size()) - 1);
 		}
 
-		const auto title = m_new_task_field.control->valueText().toUTF8();
-		if(title.empty())
-		{
-			set_field_error(m_new_task_field, "Title is required.");
-			return;
-		}
-		clear_field_error(m_new_task_field);
-
-		create_fields fields;
-		fields.title  = title;
-		fields.status = status::todo;
-
-		const auto id = m_db.create_task(fields, m_viewer_id);
-
-		Wt::WApplication::instance()->setInternalPath("/tasks/" + std::to_string(id), true);
+		const auto apply = [select, ids, who = current.who] {
+			const auto index = select->currentIndex();
+			if(index < 0 || static_cast<std::size_t>(index) >= ids->size())
+			{
+				return;
+			}
+			Wt::WApplication::instance()->setInternalPath(board_path({who, (*ids)[index]}), true);
+		};
+		select->changed().connect(apply);
+		// Without JavaScript a select says nothing until the form is sent:
+		// this sends it. With JavaScript the change itself navigates.
+		type_box->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
+		                                    [apply](Wt::WContainerWidget* slot) {
+			                                    auto* const go = slot->addNew<Wt::WPushButton>();
+			                                    ui::set_plain_text(go, "Apply");
+			                                    go->setId("board-type-apply");
+			                                    go->setStyleClass("button button-secondary");
+			                                    go->clicked().connect(apply);
+		                                    });
 	}
 
 	void board_view::rebuild()
 	{
 		m_columns->clear();
+		m_no_match->clear();
 		m_move_button_ids.clear();
 		m_move_buttons.clear();
+		m_add_buttons.clear();
 		m_rendered.clear();
+		m_names.clear();
 
 		const auto all = m_db.list_tasks(/*include_archived=*/false);
 		for(const auto& t: all)
 		{
 			m_rendered.emplace(t.id, t);
 		}
+		const auto shown = all | std::views::filter([this](const task_entry& t) { return matches(t); }) |
+		                   std::ranges::to<std::vector>();
 
 		m_live_blockers = m_db.live_blockers();
 		m_holding_up    = m_db.holding_up();
+		m_finished      = m_db.finished_at();
 
 		std::map<long long, task_type_entry> types;
 		for(const auto& t: m_db.list_types())
@@ -174,21 +434,30 @@ namespace tasks
 			types.emplace(t.id, t);
 		}
 
+		const bool filtered = m_options.filter != board_filter{};
+		if(filtered && shown.empty())
+		{
+			ui::add_paragraph(m_no_match, "No tasks match these filters.", "board-no-match-text");
+			auto* const back =
+			  m_no_match->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path}});
+			ui::set_plain_text(back, "Show all tasks");
+			back->setStyleClass("board-no-match-link");
+		}
+
 		for(const auto column: all_statuses)
 		{
-			build_column(column, all, types);
+			build_column(column, shown, types);
 		}
 	}
 
-	void board_view::build_column(status                                      column,
-	                              const std::vector<task_entry>&              all,
+	void board_view::build_column(status column, const std::vector<task_entry>& shown,
 	                              const std::map<long long, task_type_entry>& types)
 	{
-		// ranges::to rather than copy_if into a back_inserter: `all` is a plain
-		// vector, not a Wt::Dbo collection, so the range algorithms apply here.
-		// (They do not on a query result — see db/collect.hpp for why.)
-		const auto mine = all | std::views::filter([column](const task_entry& t) { return t.task_status == column; })
-		                | std::ranges::to<std::vector>();
+		// ranges::to rather than copy_if into a back_inserter: `shown` is a
+		// plain vector, not a Wt::Dbo collection, so the range algorithms
+		// apply here. (They do not on a query result — see db/collect.hpp.)
+		const auto mine = shown | std::views::filter([column](const task_entry& t) { return t.task_status == column; }) |
+		                  std::ranges::to<std::vector>();
 
 		auto* const section = m_columns->addNew<Wt::WContainerWidget>();
 		section->setHtmlTagName("section");
@@ -199,128 +468,159 @@ namespace tasks
 		// entering it.
 		ui::add_heading(section, "h2", std::format("{} ({})", status_label(column), mine.size()));
 
-		auto* const list = section->addNew<Wt::WContainerWidget>();
-		list->setHtmlTagName("ul");
-		list->setStyleClass("board-cards");
-
+		auto* const list = add_tag(section, "ul", "board-cards");
 		for(const auto& task: mine)
 		{
 			build_card(list, task, types);
 		}
+
+		build_add_control(section, column);
 	}
 
-	void board_view::build_card(Wt::WContainerWidget*                       list,
-	                            const task_entry&                           task,
+	void board_view::build_add_control(Wt::WContainerWidget* section, status column)
+	{
+		if(!m_permissions.create_tasks)
+		{
+			return;
+		}
+		const auto id    = "board-add-" + std::string{to_string(column)};
+		const auto label = "+ Add to " + std::string{status_label(column)};
+		section->addNew<ui::scripted_slot>(
+		  [this, column, id, label](Wt::WContainerWidget* slot) {
+			  auto* const press = slot->addNew<Wt::WPushButton>();
+			  ui::set_plain_text(press, label);
+			  press->setId(id);
+			  press->setStyleClass("board-add");
+			  press->clicked().connect([this, column] { open_new_task(column); });
+			  m_add_buttons[column] = press;
+		  },
+		  [column, id, label](Wt::WContainerWidget* slot) {
+			  auto* const link =
+			    slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, new_task_path(column)});
+			  ui::set_plain_text(link, label);
+			  link->setId(id);
+			  link->setStyleClass("board-add");
+		  })
+		  ->setStyleClass("board-add-slot");
+	}
+
+	void board_view::build_card(Wt::WContainerWidget* list, const task_entry& task,
 	                            const std::map<long long, task_type_entry>& types)
 	{
-		auto* const item = list->addNew<Wt::WContainerWidget>();
-		item->setHtmlTagName("li");
-		item->setStyleClass("board-card");
+		auto* const item = add_tag(list, "li", "board-card");
+		auto* const head = add_tag(item, "div", "card-head");
 
 		// A real link, not a click handler on a div: it works with JS off and
-		// it is middle-clickable. altinf's card is neither.
-		auto* const title = item->addNew<Wt::WAnchor>(
-		  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(task.id)));
-		// Format before text: a task title is person-typed. WAnchor's default
-		// TextFormat is XHTML (see Wt/WAnchor.C), which would let a title
-		// containing markup render as that markup instead of literal text —
-		// the same ordering bug src/widgets/form_field.hpp records shipping
-		// four times on this branch, matching the fix in
-		// src/admin/page_editor.cpp and src/admin/event_editor.cpp.
+		// it is middle-clickable.
+		auto* const title =
+		  head->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(task.id)));
+		// Format before text: a task title is person-typed, and WAnchor's
+		// default TextFormat is XHTML.
 		ui::set_plain_text(title, task.title);
 		title->setStyleClass("card-title");
 
+		Wt::WContainerWidget* menu = nullptr;
+		Wt::WPushButton*      move = nullptr;
+		if(m_permissions.move_cards)
+		{
+			// "⋯", named for its card: "Move" repeated on every card is a
+			// list of identical controls to anyone navigating by control.
+			// The tooltip says only "Move"; the card says which.
+			move = ui::add_icon_button(head, ui::icon::ellipsis, "Move " + task.title, "Move");
+			move->addStyleClass("card-move");
+			move->setAttributeValue("aria-expanded", "false");
+			m_move_button_ids[task.id] = move->id();
+			m_move_buttons[task.id]    = move;
+
+			menu = add_tag(item, "ul", "card-move-menu");
+			menu->hide();
+			for(const auto destination: all_statuses)
+			{
+				if(destination == task.task_status)
+				{
+					continue;
+				}
+				auto* const entry  = add_tag(menu, "li", "");
+				auto* const choice = entry->addNew<Wt::WPushButton>(std::string{status_label(destination)});
+				choice->setStyleClass("card-move-choice");
+				const auto task_id = task.id;
+				choice->clicked().connect([this, task_id, destination] { perform_move(task_id, destination); });
+			}
+			move->setAttributeValue("aria-controls", menu->id());
+		}
+
+		auto* const meta = add_tag(item, "div", "card-meta");
+
 		if(const auto type = types.find(task.type_id); type != types.end())
 		{
-			auto* const label = item->addNew<Wt::WText>();
-			label->setInline(false);
-			label->setStyleClass("card-type");
-			label->setTextFormat(Wt::TextFormat::Plain);
-			// The NAME, as text. The colour below only reinforces it.
-			label->setText(type->second.name);
+			auto* const label = ui::add_text(meta, type->second.name, "card-type");
 			// is_valid_type_color guards this the same way it guards
 			// create_type/update_type's own writes: a colour containing `;`
 			// would terminate the custom-property declaration early and
-			// inject arbitrary CSS into the page. Both call sites already
-			// refuse to WRITE anything else, but a row saved before that
-			// check existed could still be sitting in the database, so this
-			// render site checks again rather than trust it.
+			// inject arbitrary CSS. A row saved before that check existed
+			// could still be in the database, so this render site checks
+			// again rather than trust it.
 			label->setAttributeValue("style",
-			                        "--card-type-color: " + (is_valid_type_color(type->second.color)
-			                                                    ? type->second.color
-			                                                    : std::string{default_card_type_color}));
+			                         "--card-type-color: " + (is_valid_type_color(type->second.color)
+			                                                     ? type->second.color
+			                                                     : std::string{default_card_type_color}));
 		}
 
 		if(const auto blockers = m_live_blockers.find(task.id); blockers != m_live_blockers.end())
 		{
 			item->addStyleClass("is-blocked");
-
-			auto* const badge = item->addNew<Wt::WContainerWidget>();
-			badge->setInline(false);
-			badge->setStyleClass("card-blocked");
-
-			auto* const icon = badge->addNew<Wt::WText>();
+			auto* const badge = add_tag(meta, "span", "card-blocked");
+			auto* const icon  = badge->addNew<Wt::WText>();
 			icon->setTextFormat(Wt::TextFormat::XHTML);
 			icon->setText(std::string{blocked_icon_svg});
-
-			// The words, and they are what a screen reader gets. Plain
-			// before setText, as everywhere else on this board — though
-			// nothing here is person-typed, the ordering rule is not
-			// conditional on that.
 			ui::add_text(badge, blocker_mark(static_cast<int>(blockers->second.size())));
 		}
 
 		if(const auto holding = m_holding_up.find(task.id); holding != m_holding_up.end())
 		{
-			auto* const badge = item->addNew<Wt::WContainerWidget>();
-			badge->setInline(false);
-			badge->setStyleClass("card-holding-up");
-
-			auto* const icon = badge->addNew<Wt::WText>();
+			auto* const badge = add_tag(meta, "span", "card-holding-up");
+			auto* const icon  = badge->addNew<Wt::WText>();
 			icon->setTextFormat(Wt::TextFormat::XHTML);
 			icon->setText(std::string{holding_up_icon_svg});
-
 			ui::add_text(badge, holding_up_mark(holding->second));
 		}
 
-		if(!m_permissions.move_cards)
+		std::vector<std::optional<std::string>> names;
+		for(const auto id: task.assignee_ids)
 		{
-			return;
+			names.push_back(name_of(id));
+		}
+		const auto finished = m_finished.find(task.id);
+		const auto card     = card_meta_for(task, today(),
+		                                    finished == m_finished.end() ? std::nullopt : local_day(finished->second),
+		                                    names, m_options.formats);
+
+		if(!card.due.empty())
+		{
+			ui::add_text(meta, card.due, card.overdue ? "card-due is-overdue" : "card-due");
 		}
 
-		auto* const move = item->addNew<Wt::WPushButton>("Move");
-		move->setStyleClass("card-move");
-		// The accessible name says WHICH card. "Move" repeated on every card
-		// is a list of identical controls to anyone navigating by control.
-		// setAttributeValue always HTML-escapes attribute values regardless
-		// of any widget's TextFormat — unlike WText/WAnchor's own setText(),
-		// there is no ordering hazard here — but fromUTF8 matches the
-		// convention page_editor.cpp and event_editor.cpp use for
-		// person-typed text going into an aria-label.
-		move->setAttributeValue("aria-label", Wt::WString::fromUTF8("Move " + task.title));
-		move->setAttributeValue("aria-expanded", "false");
-		m_move_button_ids[task.id] = move->id();
-		m_move_buttons[task.id]    = move;
-
-		auto* const menu = item->addNew<Wt::WContainerWidget>();
-		menu->setStyleClass("card-move-menu");
-		menu->setHtmlTagName("ul");
-		menu->hide();
-
-		for(const auto destination: all_statuses)
+		if(!card.assigned_to.empty())
 		{
-			if(destination == task.task_status)
+			auto* const people = add_tag(meta, "span", "card-people");
+			// The letters are for the eye; the sentence beside them is what a
+			// screen reader gets, never the letters alone.
+			auto* const faces = add_tag(people, "span", "card-initials");
+			faces->setAttributeValue("aria-hidden", "true");
+			for(const auto& initials: card.initials)
 			{
-				continue;
+				ui::add_text(faces, initials, "card-initial");
 			}
-			auto* const entry = menu->addNew<Wt::WContainerWidget>();
-			entry->setHtmlTagName("li");
+			if(card.more > 0)
+			{
+				ui::add_text(faces, "+" + std::to_string(card.more), "card-initial card-more");
+			}
+			ui::add_text(people, card.assigned_to, "visually-hidden");
+		}
 
-			auto* const choice =
-			  entry->addNew<Wt::WPushButton>(std::string{status_label(destination)});
-			choice->setStyleClass("card-move-choice");
-			const auto task_id = task.id;
-			choice->clicked().connect([this, task_id, destination] { perform_move(task_id, destination); });
+		if(move == nullptr)
+		{
+			return;
 		}
 
 		move->clicked().connect([menu, move] {
@@ -329,14 +629,10 @@ namespace tasks
 			move->setAttributeValue("aria-expanded", opening ? "true" : "false");
 		});
 
-		// Escape closes the menu and returns focus to the Move button that
-		// opened it — Task 11's e2e asserts this. Bound on `item`, not
-		// `menu`: immediately after the click that opens it, focus is still
-		// on the Move button itself (a sibling of menu, not a descendant), so
-		// a listener on menu alone would miss that keypress. `item` is an
-		// ancestor of both, and DOM keydown events bubble up to it either
-		// way. Guarded on the menu actually being open so this does nothing
-		// while it is closed.
+		// Escape closes the menu and returns focus to the "⋯" that opened it.
+		// Bound on `item`, not `menu`: immediately after the click that opens
+		// it, focus is still on the button (a sibling of menu, not a
+		// descendant), and keydown bubbles to `item` either way.
 		item->keyWentDown().connect([menu, move](const Wt::WKeyEvent& event) {
 			if(event.key() == Wt::Key::Escape && !menu->isHidden())
 			{
@@ -345,6 +641,63 @@ namespace tasks
 				move->setFocus(true);
 			}
 		});
+	}
+
+	void board_view::open_new_task(std::optional<status> column)
+	{
+		if(m_dialog == nullptr)
+		{
+			return;
+		}
+		m_opened_from = column;
+		m_dialog->set_title("New task");
+		auto* const content = m_dialog->content();
+		content->clear();
+		m_form = nullptr;
+		// One new div, so everything below it is written as HTML (the
+		// disclosure in the form cannot be created element by element).
+		auto* const holder = content->addNew<Wt::WContainerWidget>();
+		m_dialog_status.attach(holder, "new-task-dialog-summary", false);
+		m_form = holder->addNew<new_task_form>(
+		  new_task_context{.db           = m_db,
+		                   .users        = m_users,
+		                   .capabilities = m_viewer_capabilities,
+		                   .viewer_id    = m_viewer_id},
+		  column, new_task_mode::popup, m_dialog_status, [this](long long id, bool open) { created(id, open); });
+		m_dialog->open();
+		if(auto* const first = dynamic_cast<Wt::WFormWidget*>(m_form->first_control()))
+		{
+			first->setFocus();
+		}
+	}
+
+	void board_view::created(long long id, bool open)
+	{
+		if(open)
+		{
+			m_dialog->close();
+			Wt::WApplication::instance()->setInternalPath("/tasks/" + std::to_string(id), true);
+			return;
+		}
+
+		rebuild();
+		// The column's "+ Add" that opened this was redrawn with the column:
+		// focus goes to its replacement, never to a removed element.
+		if(m_opened_from.has_value())
+		{
+			if(const auto found = m_add_buttons.find(*m_opened_from); found != m_add_buttons.end())
+			{
+				m_dialog->return_focus_to(*found->second);
+			}
+		}
+		else if(m_new_task_button != nullptr)
+		{
+			m_dialog->return_focus_to(*m_new_task_button);
+		}
+		m_dialog->close();
+
+		const auto task = m_db.find_task(id);
+		m_live->setText(task.has_value() && !matches(*task) ? "Created. The current filters hide it." : "Created.");
 	}
 
 	void board_view::perform_move(long long task_id, status destination)
@@ -370,33 +723,23 @@ namespace tasks
 			rebuild();
 			return;
 		}
-		const auto& before = before_it->second;
+		const auto before = before_it->second;
 
-		const auto result = m_db.move_task(task_id, destination, /*target_index=*/0,
-		                                   before.version, m_viewer_id);
+		const auto result = m_db.move_task(task_id, destination, /*target_index=*/0, before.version, m_viewer_id);
 
 		if(!result)
 		{
 			const auto now = m_db.current_state(task_id);
 			if(result.error() == task_error::stale && now)
 			{
-				// The truth, not a bare failure: the point of refusing rather
-				// than clobbering is that the person learns what happened.
-				// But task_error::stale fires on ANY version bump, and
-				// update_task shares the version column with move_task — an
-				// edit to the title, with the column untouched, bumps the
-				// version exactly like a move does. Comparing the current
-				// status against what THIS board last rendered is the only
-				// way to tell those apart: only say "moved to X" when the
-				// column actually changed, never invent a destination the
-				// card never left. A screen-reader user reading this out of
-				// the live region has no way to see the board and catch a
-				// wrong claim themselves.
+				// task_error::stale fires on ANY version bump, and
+				// update_task shares the version column with move_task — so
+				// only say "moved to X" when the column actually changed,
+				// never invent a destination the card never left.
 				if(now->task_status != before.task_status)
 				{
 					m_live->setText(before.title + " was not moved: someone else moved it to " +
-					                std::string{status_label(now->task_status)} +
-					                ". The board has been updated.");
+					                std::string{status_label(now->task_status)} + ". The board has been updated.");
 				}
 				else
 				{
@@ -420,8 +763,7 @@ namespace tasks
 		// Focus follows the card into its new column. Wt rebuilds every
 		// widget on a move, so the pointer is looked up from the NEW map,
 		// never one remembered from before the rebuild — a remembered
-		// pointer would dangle, and Wt's find()/findById() only search
-		// objectName, not DOM id, so neither exists as an alternative.
+		// pointer would dangle.
 		if(const auto it = m_move_buttons.find(task_id); it != m_move_buttons.end())
 		{
 			m_focus_target_id = m_move_button_ids.at(task_id);

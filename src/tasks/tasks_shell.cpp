@@ -5,8 +5,10 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include "attendance/team_clock.hpp"
 #include "tasks/archive_view.hpp"
 #include "tasks/board_view.hpp"
+#include "tasks/new_task_form.hpp"
 #include "tasks/notifications_view.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/settings_view.hpp"
@@ -22,7 +24,9 @@ namespace tasks
 	{
 		setStyleClass("tasks-shell");
 
-		auto* const heading = addNew<Wt::WText>();
+		auto* const heading_row = addNew<Wt::WContainerWidget>();
+		heading_row->setStyleClass("tasks-heading-row");
+		auto* const heading = heading_row->addNew<Wt::WText>();
 		heading->setInline(false);
 		heading->setHtmlTagName("h1");
 		// Plain BEFORE setText: WText sanitises inside setText() against
@@ -30,6 +34,8 @@ namespace tasks
 		// escapes nothing. form_field.cpp records that this branch shipped
 		// the wrong order four times.
 		ui::set_plain_text(heading, title);
+		m_heading_actions = heading_row->addNew<Wt::WContainerWidget>();
+		m_heading_actions->setStyleClass("tasks-heading-actions");
 
 		auto* const nav = addNew<Wt::WContainerWidget>();
 		nav->setHtmlTagName("nav");
@@ -88,11 +94,40 @@ namespace tasks
 		// notifications screen itself.
 		const auto unread = ctx.tasks_store.unread_count(ctx.session.user_id);
 
-		if(info != nullptr && info->id == screen::board)
+		// The board, filtered or not: /tasks, /tasks/mine, /tasks/type/3 …
+		// (board_filter_from). Before the task-id branch; a filter segment is
+		// never numeric, so the two cannot collide.
+		if(const auto filter = board_filter_from(path); filter.has_value())
 		{
 			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings, unread);
-			shell->body()->addNew<board_view>(ctx.tasks_store, perms, ctx.session.capabilities,
-			                                  ctx.session.user_id);
+			board_options options;
+			options.filter         = *filter;
+			options.formats        = ctx.formats;
+			options.zone           = attendance::team_zone().value_or(nullptr);
+			options.header_actions = shell->heading_actions();
+			// ctx.users itself: the board keeps the reference to name the
+			// people on its cards, and ctx is the stack local that dies when
+			// this render returns.
+			shell->body()->addNew<board_view>(ctx.tasks_store, ctx.users, perms, ctx.session.capabilities,
+			                                  ctx.session.user_id, options);
+			return shell;
+		}
+
+		// The new-task form as a page, for a browser without JavaScript. The
+		// site's 404 for anyone who may not create tasks, as the settings
+		// screen is for anyone who may not manage them.
+		if(const auto route = new_task_route_from(path); route.has_value())
+		{
+			if(!perms.create_tasks)
+			{
+				return nullptr;
+			}
+			auto shell = std::make_unique<tasks_shell>(screen::board, "New task", perms.manage_settings, unread);
+			shell->body()->addNew<new_task_page>(new_task_context{.db           = ctx.tasks_store,
+			                                                      .users        = ctx.users,
+			                                                      .capabilities = ctx.session.capabilities,
+			                                                      .viewer_id    = ctx.session.user_id},
+			                                     route->column);
 			return shell;
 		}
 

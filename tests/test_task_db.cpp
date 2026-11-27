@@ -302,3 +302,35 @@ TEST_CASE("list_archived_tasks is empty when nothing has been archived")
 
 	CHECK(db.list_archived_tasks().empty());
 }
+
+TEST_CASE("finished_at is each task's LAST move into Done, and nothing for one never moved there")
+{
+	temp_db        file{"tasks-finished-at"};
+	tasks::task_db db{file.path()};
+
+	const auto moved_twice = db.create_task(minimal_task("Reopened"), 1);
+	const auto never       = db.create_task(minimal_task("Still to do"), 1);
+	auto       done_fields = minimal_task("Created already done");
+	done_fields.status     = tasks::status::done;
+	const auto born_done   = db.create_task(done_fields, 1);
+
+	const auto move = [&db](long long id, tasks::status to) {
+		const auto now = db.find_task(id).value();
+		REQUIRE(db.move_task(id, to, 0, now.version, 1).has_value());
+	};
+	move(moved_twice, tasks::status::done);
+	const auto first = db.finished_at().at(moved_twice);
+	move(moved_twice, tasks::status::review);
+	move(moved_twice, tasks::status::done);
+
+	const auto finished = db.finished_at();
+	REQUIRE(finished.contains(moved_twice));
+	CHECK(finished.at(moved_twice) >= first);
+	CHECK_FALSE(finished.contains(never));
+	CHECK_FALSE(finished.contains(born_done));
+
+	// The last move into Done is the one that counts: three events, the
+	// second of which left Done, and the map holds the third's time.
+	const auto events = db.events_for(moved_twice);
+	CHECK(finished.at(moved_twice) == events.back().occurred_at);
+}

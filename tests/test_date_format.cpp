@@ -131,3 +131,14 @@ TEST_CASE("date_range says the year once when both days share it")
 	// One day.
 	CHECK(display::date_range(last, last, {display::date_order::month_first}) == "November 25, 2026");
 }
+
+TEST_CASE("short_date is the abbreviated month and the day, the year only when asked")
+{
+	const auto dec4 = std::chrono::year{2026} / 12 / 4;
+	CHECK(display::short_date(dec4, {display::date_order::month_first}, false) == "Dec 4");
+	CHECK(display::short_date(dec4, {display::date_order::day_first}, false) == "4 Dec");
+	CHECK(display::short_date(dec4, {display::date_order::year_first}, false) == "Dec 4");
+	CHECK(display::short_date(dec4, {display::date_order::month_first}, true) == "Dec 4, 2026");
+	CHECK(display::short_date(dec4, {display::date_order::day_first}, true) == "4 Dec 2026");
+	CHECK(display::short_date(dec4, {display::date_order::year_first}, true) == "2026 Dec 4");
+}

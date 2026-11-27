@@ -26,9 +26,11 @@ const LIGHT_PAIRS = [
   'footer',
   'member-area',
   'warning',
-  // The destructive color on the page and on a surface; the holding-up badge.
+  // The destructive color on the page, on a surface and on a card (a task
+  // card's "Overdue · <date>"); the holding-up badge.
   'danger',
   'danger-surface',
+  'danger-raised',
   'holding-up',
   // Text drawn on the raised fill (fields, task cards, popovers, the Menu
   // button), and body text inherited onto the pale fill (.task-archived-notice).

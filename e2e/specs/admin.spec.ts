@@ -25,6 +25,7 @@ import {
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
+import { openNewTaskPopup } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import {
@@ -3346,8 +3347,9 @@ test.describe('accessibility across the admin surface', () => {
     // and then assert the alt text really landed, in the hook, rather than
     // discovering it two tests later. Containment, not a diagnosis.
     await gotoSettled(page, '/tasks');
-    await submitForm(page, [['#task-title', A11Y_ATTACHMENT_TASK]], '.board-new-task .button-primary');
-    // perform_create() sets the internal path straight to the new task's own
+    await openNewTaskPopup(page);
+    await submitForm(page, [['#task-title', A11Y_ATTACHMENT_TASK]], '#task-create-open');
+    // "Create and open" sets the internal path straight to the new task's own
     // editor — a client-side path change applied over the existing session,
     // not a navigation, so this waits for THAT rather than trusting the click.
     await waitForDomQuiet(page);

@@ -220,6 +220,8 @@ $pair-member-area:  contrast.ensure-contrast($size-body, false, $ink, $purple-pa
 $pair-warning:      contrast.ensure-contrast($size-body, false, $warning-ink, $warning-tint);
 $pair-danger:         contrast.ensure-contrast($size-body, false, $danger, $white);
 $pair-danger-surface: contrast.ensure-contrast($size-body, false, $danger, $surface);
+// A card's "Overdue · <date>" (_tasks.scss .card-due.is-overdue), on the card.
+$pair-danger-raised:  contrast.ensure-contrast($size-body, false, $danger, $white);
 $pair-holding-up:     contrast.ensure-contrast($size-body, false, $holding-up-ink, $holding-up-tint);
 // Non-text (WCAG 1.4.11, 3:1), so computed at $size-large, which is what
 // selects the 3:1 target in ensure-contrast. The gate knows them by the words
@@ -281,6 +283,7 @@ $pair-dark-member-area:   contrast.ensure-contrast($size-body, false, $dark-pale
 $pair-dark-warning:       contrast.ensure-contrast($size-body, false, $dark-warning-text, $dark-warning-tint);
 $pair-dark-danger:         contrast.ensure-contrast($size-body, false, $dark-danger, $dark-page);
 $pair-dark-danger-surface: contrast.ensure-contrast($size-body, false, $dark-danger, $dark-surface);
+$pair-dark-danger-raised:  contrast.ensure-contrast($size-body, false, $dark-danger, $dark-raised);
 $pair-dark-holding-up:     contrast.ensure-contrast($size-body, false, $dark-holding-up-ink, $dark-holding-up-tint);
 $pair-dark-focus:         contrast.ensure-contrast($size-large, false, $dark-focus, $dark-page);
 $pair-dark-focus-surface: contrast.ensure-contrast($size-large, false, $dark-focus, $dark-surface);
@@ -360,7 +363,7 @@ $roles-light: (
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
   'warning-text': $text-warning,       // text on warning-tint
-  'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface), // destructive text and border
+  'danger':       shared-fg('danger', $pair-danger, $pair-danger-surface, $pair-danger-raised), // destructive text and border; overdue
   'holding-up':      list.nth($pair-holding-up, 1), // the holding-up badge's text and border
   'holding-up-tint': list.nth($pair-holding-up, 2), // ...and its ground
   'focus':        shared-fg('focus', $pair-focus, $pair-focus-surface, $pair-focus-raised, $pair-focus-member), // focus ring
@@ -415,7 +418,7 @@ $roles-dark: (
   'warning-ink':  $dark-warning-ink,
   'warning-tint': list.nth($pair-dark-warning, 2),
   'warning-text': list.nth($pair-dark-warning, 1),
-  'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface),
+  'danger':       shared-fg('dark danger', $pair-dark-danger, $pair-dark-danger-surface, $pair-dark-danger-raised),
   'holding-up':      list.nth($pair-dark-holding-up, 1),
   'holding-up-tint': list.nth($pair-dark-holding-up, 2),
   'focus':        shared-fg('dark focus', $pair-dark-focus, $pair-dark-focus-surface, $pair-dark-focus-raised, $pair-dark-focus-member),
@@ -501,6 +504,7 @@ $contrast-pairs: (
   'warning':           $pair-warning,
   'danger':            $pair-danger,
   'danger-surface':    $pair-danger-surface,
+  'danger-raised':     $pair-danger-raised,
   'holding-up':        $pair-holding-up,
   'focus':             $pair-focus,
   'focus-surface':     $pair-focus-surface,
@@ -539,6 +543,7 @@ $contrast-pairs: (
   'dark-warning':      $pair-dark-warning,
   'dark-danger':       $pair-dark-danger,
   'dark-danger-surface': $pair-dark-danger-surface,
+  'dark-danger-raised': $pair-dark-danger-raised,
   'dark-holding-up':   $pair-dark-holding-up,
   'dark-focus':        $pair-dark-focus,
   'dark-focus-surface': $pair-dark-focus-surface,

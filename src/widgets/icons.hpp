@@ -2,7 +2,7 @@
 
 // Icon drawings are Lucide's, lucide-static v0.460.0, copied verbatim from
 // https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
-// eye-off, bell, external-link, x). Only the drawing elements are taken; the
+// eye-off, bell, external-link, x, ellipsis). Only the drawing elements are taken; the
 // <svg> wrapper is ours, because it carries the accessibility attributes
 // below.
 //
@@ -75,6 +75,7 @@ namespace ui
 		bell,
 		external_link,
 		close, // Lucide "x"
+		ellipsis, // "⋯": a card's Move menu
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -124,6 +125,12 @@ namespace ui
 			return NTR_ICON_SVG_OPEN
 			  R"(<path d="M18 6 6 18" />)"
 			  R"(<path d="m6 6 12 12" />)"
+			  "</svg>";
+		case icon::ellipsis:
+			return NTR_ICON_SVG_OPEN
+			  R"(<circle cx="12" cy="12" r="1" />)"
+			  R"(<circle cx="19" cy="12" r="1" />)"
+			  R"(<circle cx="5" cy="12" r="1" />)"
 			  "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN
@@ -206,13 +213,24 @@ namespace ui
 		detail::set_icon_markup(button, detail::icon_control_markup(i, label, label, count));
 	}
 
-	inline Wt::WPushButton* add_icon_button(Wt::WContainerWidget* parent, icon i, const std::string& label)
+	// `tooltip`, when given, is what a sighted user sees instead of the
+	// label: a card's "⋯" is named "Move Chassis mount" and shows "Move",
+	// because the card it sits on already says which.
+	inline Wt::WPushButton* add_icon_button(Wt::WContainerWidget* parent, icon i, const std::string& label,
+	                                        const std::string& tooltip = {})
 	{
 		auto* const button = parent->addNew<Wt::WPushButton>();
 		button->setStyleClass("icon-button");
 		// Explicit, so a button that lands inside a <form> never submits it.
 		button->setAttributeValue("type", "button");
-		set_icon_button(button, i, label);
+		if(tooltip.empty())
+		{
+			set_icon_button(button, i, label);
+		}
+		else
+		{
+			detail::set_icon_markup(button, detail::icon_control_markup(i, label, tooltip, {}));
+		}
 		detail::require_tooltip_script();
 		return button;
 	}

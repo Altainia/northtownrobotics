@@ -5,12 +5,21 @@
 #include <Wt/WText.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "auth/role.hpp"
+#include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "tasks/board_view.hpp"
+#include "tasks/new_task_form.hpp"
+#include "widgets/status_region.hpp"
 #include "tasks_test_fixture.hpp"
 
 namespace
@@ -49,7 +58,8 @@ namespace
 		std::vector<std::string> out;
 		for(auto* const t: texts)
 		{
-			if(t->htmlTagName() == "h2")
+			// The columns' headings; the New task popup's own is not one.
+			if(t->htmlTagName() == "h2" && t->id() != "new-task-dialog-title")
 			{
 				out.push_back(t->text().toUTF8());
 			}
@@ -85,7 +95,15 @@ namespace
 		{
 			if(a->link().internalPath() == path)
 			{
-				return dynamic_cast<Wt::WContainerWidget*>(a->parent());
+				// Up to the <li>: the title sits in the card's head row.
+				for(auto* w = a->parent(); w != nullptr; w = w->parent())
+				{
+					if(w->hasStyleClass("board-card"))
+					{
+						return dynamic_cast<Wt::WContainerWidget*>(w);
+					}
+				}
+				return nullptr;
 			}
 		}
 		return nullptr;
@@ -142,10 +160,11 @@ TEST_CASE("every column renders with a heading and its count")
 
 	temp_db        file{"board-columns"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	db.create_task(minimal_task("One"), 1);
 	db.create_task(minimal_task("Two"), 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        /*viewer_id=*/1};
@@ -165,9 +184,10 @@ TEST_CASE("a card title is a real link to its editor")
 
 	temp_db        file{"board-link"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Mount the chassis"), 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -194,9 +214,10 @@ TEST_CASE("a card title containing markup renders as literal text, not markup")
 
 	temp_db        file{"board-title-escaped"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	db.create_task(minimal_task("<b>Chassis</b>"), 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -220,6 +241,7 @@ TEST_CASE("the type name renders as text, not only as a colour")
 
 	temp_db        file{"board-type-name"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 
 	const auto type_id = db.create_type("Mechanical", "#c8102e");
 	REQUIRE(type_id.has_value());
@@ -227,7 +249,7 @@ TEST_CASE("the type name renders as text, not only as a colour")
 	fields.type_id     = *type_id;
 	db.create_task(fields, 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -244,13 +266,14 @@ TEST_CASE("a member who may not move sees no move control")
 
 	temp_db        file{"board-no-move"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	db.create_task(minimal_task("Locked"), 1);
 
 	auto settings                      = db.settings();
 	settings.allow_member_move_columns = false;
 	REQUIRE(db.update_settings(settings, 1) == 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
 	                        auth::capabilities_for(auth::role::student),
 	                        /*viewer_id=*/9};
@@ -270,9 +293,10 @@ TEST_CASE("moving a card announces the destination and restores focus")
 
 	temp_db        file{"board-move"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -295,9 +319,10 @@ TEST_CASE("a stale move is refused and announces where the card actually is")
 
 	temp_db        file{"board-stale"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -321,9 +346,10 @@ TEST_CASE("a stale refusal from an EDIT, not a move, does not claim a column cha
 
 	temp_db        file{"board-stale-edit"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -355,10 +381,11 @@ TEST_CASE("a toggle tightened after render is honoured at move time, not the ren
 
 	temp_db        file{"board-write-time-permissions"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Wire the drivetrain"), 1);
 
 	// Built while a member may still move cards.
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
 	                        auth::capabilities_for(auth::role::student),
 	                        /*viewer_id=*/9};
@@ -378,49 +405,585 @@ TEST_CASE("a toggle tightened after render is honoured at move time, not the ren
 	CHECK(db.find_task(id)->task_status == tasks::status::todo);
 }
 
-TEST_CASE("a coach sees a create-task control and it creates a task")
+// ── The layout overhaul's board (goal 1) ────────────────────────────────────
+
+namespace
 {
-	Wt::Test::WTestEnvironment env;
-	Wt::WApplication           app{env};
-
-	temp_db        file{"board-create"};
-	tasks::task_db db{file.path()};
-
-	tasks::board_view board{db,
-	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
-	                        1};
-
-	CHECK(render(board).find("board-new-task") != std::string::npos);
-	CHECK(button_with_id(board, "task-title") == nullptr); // sanity: id belongs to the input, not a button
-
-	std::vector<Wt::WPushButton*> buttons;
-	collect<Wt::WPushButton>(&board, buttons);
-	bool found_add = false;
-	for(auto* const b: buttons)
+	tasks::permissions coach_permissions(tasks::task_db& db)
 	{
-		if(b->text().toUTF8() == "Add task")
-		{
-			found_add = true;
-		}
+		return tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings());
 	}
-	CHECK(found_add);
+
+	tasks::permissions student_permissions(tasks::task_db& db)
+	{
+		return tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings());
+	}
+
+	std::vector<std::string> button_texts(Wt::WWidget& root)
+	{
+		std::vector<Wt::WPushButton*> buttons;
+		collect<Wt::WPushButton>(&root, buttons);
+		std::vector<std::string> out;
+		for(auto* const b: buttons)
+		{
+			out.push_back(b->text().toUTF8());
+		}
+		return out;
+	}
+
+	bool has_text(const std::vector<std::string>& texts, const std::string& wanted)
+	{
+		return std::ranges::find(texts, wanted) != texts.end();
+	}
+
+	Wt::WAnchor* anchor_to(Wt::WWidget& root, const std::string& path)
+	{
+		std::vector<Wt::WAnchor*> anchors;
+		collect<Wt::WAnchor>(&root, anchors);
+		for(auto* const a: anchors)
+		{
+			if(a->link().internalPath() == path)
+			{
+				return a;
+			}
+		}
+		return nullptr;
+	}
+
+	Wt::WWidget* widget_with_id(Wt::WWidget* root, const std::string& id)
+	{
+		if(root == nullptr)
+		{
+			return nullptr;
+		}
+		if(root->id() == id)
+		{
+			return root;
+		}
+		if(auto* const c = dynamic_cast<Wt::WContainerWidget*>(root))
+		{
+			for(int i = 0; i < c->count(); ++i)
+			{
+				if(auto* const hit = widget_with_id(c->widget(i), id))
+				{
+					return hit;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	std::chrono::year_month_day nov(unsigned d) { return std::chrono::year{2026} / 11 / d; }
+} // namespace
+
+TEST_CASE("initials are the first letter of up to the first two words, upper case")
+{
+	CHECK(tasks::initials_of("Ava Quill") == "AQ");
+	CHECK(tasks::initials_of("dev pell") == "DP");
+	CHECK(tasks::initials_of("Jun") == "J");
+	CHECK(tasks::initials_of("  Ben   Tarrow  Junior ") == "BT");
+	CHECK(tasks::initials_of("Zoë Ñúñez-Østergaard Abernathy") == "ZÑ");
+	CHECK(tasks::initials_of("") == "");
 }
 
-TEST_CASE("a student sees no create-task control")
+TEST_CASE("a card's due text: due, overdue, finished, or nothing")
+{
+	const display::date_format us{display::date_order::month_first};
+	const std::vector<std::optional<std::string>> nobody;
+
+	tasks::task_entry task;
+	task.task_status = tasks::status::in_progress;
+
+	SECTION("no end date says nothing")
+	{
+		const auto meta = tasks::card_meta_for(task, nov(25), std::nullopt, nobody, us);
+		CHECK(meta.due.empty());
+		CHECK_FALSE(meta.overdue);
+	}
+	SECTION("an end date today or later is due")
+	{
+		task.end_date   = Wt::WDate{2026, 12, 4};
+		const auto meta = tasks::card_meta_for(task, nov(25), std::nullopt, nobody, us);
+		CHECK(meta.due == "Due Dec 4");
+		CHECK_FALSE(meta.overdue);
+		task.end_date = Wt::WDate{2026, 11, 25};
+		CHECK(tasks::card_meta_for(task, nov(25), std::nullopt, nobody, us).due == "Due Nov 25");
+	}
+	SECTION("a past end date on an unfinished task is overdue")
+	{
+		task.end_date   = Wt::WDate{2026, 11, 23};
+		const auto meta = tasks::card_meta_for(task, nov(25), std::nullopt, nobody, us);
+		CHECK(meta.due == "Overdue · Nov 23");
+		CHECK(meta.overdue);
+	}
+	SECTION("another year names the year")
+	{
+		task.end_date = Wt::WDate{2027, 1, 8};
+		CHECK(tasks::card_meta_for(task, nov(25), std::nullopt, nobody, us).due == "Due Jan 8, 2027");
+	}
+	SECTION("the reader's order")
+	{
+		task.end_date = Wt::WDate{2026, 12, 4};
+		CHECK(tasks::card_meta_for(task, nov(25), std::nullopt, nobody, {display::date_order::day_first}).due ==
+		      "Due 4 Dec");
+	}
+	SECTION("Done says when it finished, never overdue")
+	{
+		task.task_status = tasks::status::done;
+		task.end_date    = Wt::WDate{2026, 11, 2};
+		const auto meta  = tasks::card_meta_for(task, nov(25), nov(18), nobody, us);
+		CHECK(meta.due == "Finished Nov 18");
+		CHECK_FALSE(meta.overdue);
+		CHECK(tasks::card_meta_for(task, nov(25), std::nullopt, nobody, us).due.empty());
+	}
+}
+
+TEST_CASE("a card shows up to three initials, then +N, and says who in words")
+{
+	const display::date_format us{display::date_order::month_first};
+	tasks::task_entry          task;
+
+	const auto two = tasks::card_meta_for(task, nov(25), std::nullopt,
+	                                      {std::string{"Ava Quill"}, std::string{"Dev Pell"}}, us);
+	CHECK(two.initials == std::vector<std::string>{"AQ", "DP"});
+	CHECK(two.more == 0);
+	CHECK(two.assigned_to == "Assigned to Ava Quill and Dev Pell");
+
+	const auto five = tasks::card_meta_for(task, nov(25), std::nullopt,
+	                                       {std::string{"Ava Quill"}, std::string{"Dev Pell"}, std::string{"Jun Lark"},
+	                                        std::string{"Ben Tarrow"}, std::string{"Cy Ode"}},
+	                                       us);
+	CHECK(five.initials == std::vector<std::string>{"AQ", "DP", "JL"});
+	CHECK(five.more == 2);
+	CHECK(five.assigned_to == "Assigned to Ava Quill, Dev Pell, Jun Lark, Ben Tarrow and Cy Ode");
+
+	// A removed account shows no initials, and the words name it the way
+	// every other screen does.
+	const auto removed = tasks::card_meta_for(task, nov(25), std::nullopt, {std::nullopt, std::string{"Jun Lark"}}, us);
+	CHECK(removed.initials == std::vector<std::string>{"JL"});
+	CHECK(removed.more == 0);
+	CHECK(removed.assigned_to == "Assigned to a removed member and Jun Lark");
+
+	CHECK(tasks::card_meta_for(task, nov(25), std::nullopt, {}, us).assigned_to.empty());
+}
+
+TEST_CASE("the board no longer starts with a form; '+ New task' and each column's '+ Add' open the popup")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
-	temp_db        file{"board-create-hidden"};
+	temp_db        file{"board-new-controls"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db,
-	                        tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                        auth::capabilities_for(auth::role::student),
-	                        9};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
 
-	CHECK(render(board).find("board-new-task") == std::string::npos);
+	CHECK(widget_with_id(&board, "task-title") == nullptr); // the dialog is empty until opened
+	const auto texts = button_texts(board);
+	CHECK(has_text(texts, "+ New task"));
+	CHECK(has_text(texts, "+ Add to To do"));
+	CHECK(has_text(texts, "+ Add to In progress"));
+	CHECK(has_text(texts, "+ Add to Review"));
+	CHECK(has_text(texts, "+ Add to Done"));
+	CHECK(render(board).find("<dialog") != std::string::npos);
+}
+
+TEST_CASE("without JavaScript, '+ New task' and '+ Add' are links to /tasks/new")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"board-new-links"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+
+	REQUIRE(anchor_to(board, "/tasks/new") != nullptr);
+	CHECK(anchor_to(board, "/tasks/new")->text().toUTF8() == "+ New task");
+	REQUIRE(anchor_to(board, "/tasks/new/in_progress") != nullptr);
+	CHECK(anchor_to(board, "/tasks/new/in_progress")->text().toUTF8() == "+ Add to In progress");
+	CHECK(anchor_to(board, "/tasks/new/todo") != nullptr);
+}
+
+TEST_CASE("a member who may not create tasks sees no create controls")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-no-create"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_view board{db, users, student_permissions(db), auth::capabilities_for(auth::role::student), 9};
+
+	for(const auto& t: button_texts(board))
+	{
+		CHECK(t.find("+ ") != 0);
+	}
+	CHECK(anchor_to(board, "/tasks/new") == nullptr);
+	CHECK(render(board).find("<dialog") == std::string::npos);
+}
+
+TEST_CASE("a card carries its type chip, due text, marks and initials, and says who in words")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-card-meta"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto ava = users.create_user("ava", "Ava Quill", auth::role::student, 0);
+	const auto dev = users.create_user("dev", "Dev Pell", auth::role::student, 0);
+	REQUIRE(ava.has_value());
+	REQUIRE(dev.has_value());
+
+	const auto type_id = db.create_type("Mechanical", "#c8102e");
+	REQUIRE(type_id.has_value());
+	auto fields         = minimal_task("Practice field netting");
+	fields.type_id      = *type_id;
+	fields.end_date     = Wt::WDate{2026, 11, 23};
+	fields.assignee_ids = {ava->user_id, dev->user_id};
+	const auto id       = db.create_task(fields, 1);
+	const auto blocker  = db.create_task(minimal_task("Order netting"), 1);
+	REQUIRE(db.add_blocker(id, blocker, 1).has_value());
+
+	tasks::board_options options;
+	options.today = nov(25);
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	                        options};
+
+	auto* const card = find_card_for(&board, id);
+	REQUIRE(card != nullptr);
+	const auto text = text_of(card);
+	CHECK(text.find("Mechanical") != std::string::npos);
+	CHECK(text.find("Overdue · Nov 23") != std::string::npos);
+	CHECK(text.find("1 blocker") != std::string::npos);
+	CHECK(text.find("AQ") != std::string::npos);
+	CHECK(text.find("DP") != std::string::npos);
+	CHECK(text.find("Assigned to Ava Quill and Dev Pell") != std::string::npos);
+	CHECK(find_descendant_with_class(card, "is-overdue") != nullptr);
+	CHECK(find_descendant_with_class(card, "visually-hidden") != nullptr);
+
+	auto* const blocker_card = find_card_for(&board, blocker);
+	REQUIRE(blocker_card != nullptr);
+	CHECK(text_of(blocker_card).find("Holding up 1 task") != std::string::npos);
+}
+
+TEST_CASE("a Done card says when it finished")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-finished"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto id = db.create_task(minimal_task("Wire the drivetrain"), 1);
+	REQUIRE(db.move_task(id, tasks::status::done, 0, db.find_task(id)->version, 1).has_value());
+	const auto when = db.finished_at().at(id).date();
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+
+	const auto expected =
+	  "Finished " + display::short_date(std::chrono::year{when.year()} / when.month() / when.day(),
+	                                    {display::date_order::month_first}, false);
+	CHECK(text_of(find_card_for(&board, id)).find(expected) != std::string::npos);
+}
+
+TEST_CASE("Move is an icon button named for its card")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-move-icon"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+
+	auto* const move = button_with_id(board, board.move_button_id_for(id));
+	REQUIRE(move != nullptr);
+	CHECK(move->hasStyleClass("icon-button"));
+	CHECK(move->hasStyleClass("card-move"));
+	CHECK(move->text().toUTF8().find(R"(<span class="visually-hidden">Move Chassis mount</span>)") !=
+	      std::string::npos);
+	CHECK(move->text().toUTF8().find("<svg") != std::string::npos);
+	CHECK(move->attributeValue("aria-expanded") == "false");
+}
+
+TEST_CASE("Create closes the popup, adds the card in the chosen column and announces it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-popup-create"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+
+	board.open_new_task_for_test(tasks::status::review);
+	REQUIRE(board.dialog_open_for_test());
+	auto* const form = board.new_task_form_for_test();
+	REQUIRE(form != nullptr);
+	CHECK(form->column_for_test() == tasks::status::review);
+
+	form->set_title_for_test("Practice field netting");
+	form->create_for_test(/*open=*/false);
+
+	CHECK_FALSE(board.dialog_open_for_test());
+	CHECK(board.live_message() == "Created.");
+	const auto all = db.list_tasks(false);
+	REQUIRE(all.size() == 1);
+	CHECK(all.front().title == "Practice field netting");
+	CHECK(all.front().task_status == tasks::status::review);
+	CHECK(find_card_for(&board, all.front().id) != nullptr);
+	CHECK(app.internalPath() != "/tasks/" + std::to_string(all.front().id));
+}
+
+TEST_CASE("Create and open opens the new task")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-popup-open"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+
+	board.open_new_task_for_test(std::nullopt);
+	auto* const form = board.new_task_form_for_test();
+	REQUIRE(form != nullptr);
+	CHECK(form->column_for_test() == tasks::status::todo);
+	form->set_title_for_test("Mount the chassis");
+	form->create_for_test(/*open=*/true);
+
+	const auto all = db.list_tasks(false);
+	REQUIRE(all.size() == 1);
+	CHECK(app.internalPath() == "/tasks/" + std::to_string(all.front().id));
+}
+
+TEST_CASE("a blank title is refused with the existing message, and the popup stays open")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-popup-blank"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+
+	board.open_new_task_for_test(std::nullopt);
+	auto* const form = board.new_task_form_for_test();
+	REQUIRE(form != nullptr);
+	form->set_title_for_test("   ");
+	form->create_for_test(false);
+
+	CHECK(board.dialog_open_for_test());
+	CHECK(form->title_error_for_test() == "Title is required.");
+	CHECK(db.list_tasks(false).empty());
+}
+
+TEST_CASE("the new-task form saves type, dates and assignees")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-popup-fields"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     ava     = users.create_user("ava", "Ava Quill", auth::role::student, 0);
+	const auto     type_id = db.create_type("Programming", "#336699");
+	REQUIRE(ava.has_value());
+	REQUIRE(type_id.has_value());
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	board.open_new_task_for_test(tasks::status::in_progress);
+	auto* const form = board.new_task_form_for_test();
+	REQUIRE(form != nullptr);
+	form->set_title_for_test("Vision pipeline");
+	form->set_type_for_test(*type_id);
+	form->set_dates_for_test("2026-12-01", "2026-12-04");
+	form->set_assignee_for_test(ava->user_id, true);
+	form->create_for_test(false);
+
+	const auto all = db.list_tasks(false);
+	REQUIRE(all.size() == 1);
+	CHECK(all.front().type_id == *type_id);
+	CHECK(all.front().start_date == Wt::WDate{2026, 12, 1});
+	CHECK(all.front().end_date == Wt::WDate{2026, 12, 4});
+	CHECK(all.front().assignee_ids == std::vector<long long>{ava->user_id});
+	CHECK(all.front().task_status == tasks::status::in_progress);
+}
+
+TEST_CASE("an unreadable date is refused, never dropped")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-popup-bad-date"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	board.open_new_task_for_test(std::nullopt);
+	auto* const form = board.new_task_form_for_test();
+	REQUIRE(form != nullptr);
+	form->set_title_for_test("Vision pipeline");
+	form->set_dates_for_test("someday", "");
+	form->create_for_test(false);
+
+	CHECK(board.dialog_open_for_test());
+	CHECK(db.list_tasks(false).empty());
+}
+
+TEST_CASE("the page form: Create stays on the page, empties the title and says Created.")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"new-task-page"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	Wt::WContainerWidget host;
+	status_region        status;
+	status.attach(&host, "new-task-summary");
+	auto* const form = host.addNew<tasks::new_task_form>(
+	  tasks::new_task_context{.db = db, .users = users, .capabilities = auth::capabilities_for(auth::role::coach),
+	                          .viewer_id = 1},
+	  tasks::status::done, tasks::new_task_mode::page, status, tasks::new_task_form::created_fn{});
+
+	const auto texts = button_texts(host);
+	CHECK(has_text(texts, "Create"));
+	CHECK(has_text(texts, "Create and open"));
+
+	form->set_title_for_test("Bag the bumpers");
+	form->create_for_test(false);
+
+	const auto all = db.list_tasks(false);
+	REQUIRE(all.size() == 1);
+	CHECK(all.front().task_status == tasks::status::done);
+	CHECK(form->title_for_test().empty());
+	CHECK(render(host).find("Created.") != std::string::npos);
+}
+
+TEST_CASE("the form refuses once its viewer may no longer create tasks")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"new-task-refused"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	Wt::WContainerWidget host;
+	status_region        status;
+	status.attach(&host, "new-task-summary");
+	// Built for a student: the route never builds this, but a session's
+	// role can drop between render and press.
+	auto* const form = host.addNew<tasks::new_task_form>(
+	  tasks::new_task_context{.db = db, .users = users, .capabilities = auth::capabilities_for(auth::role::student),
+	                          .viewer_id = 9},
+	  std::nullopt, tasks::new_task_mode::page, status, tasks::new_task_form::created_fn{});
+	form->set_title_for_test("Sneaky");
+	form->create_for_test(false);
+
+	CHECK(db.list_tasks(false).empty());
+	CHECK(render(host).find("You are no longer permitted to create tasks.") != std::string::npos);
+}
+
+TEST_CASE("filters: Mine, Unassigned and a type each narrow every column")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-filters"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     me      = users.create_user("me", "Mo Ender", auth::role::coach, 0);
+	const auto     other   = users.create_user("other", "Ota Her", auth::role::student, 0);
+	const auto     type_id = db.create_type("Outreach", "#336699");
+	REQUIRE(me.has_value());
+	REQUIRE(other.has_value());
+	REQUIRE(type_id.has_value());
+
+	auto mine_fields         = minimal_task("Mine to do");
+	mine_fields.assignee_ids = {me->user_id};
+	const auto mine          = db.create_task(mine_fields, 1);
+	auto theirs_fields         = minimal_task("Theirs, typed");
+	theirs_fields.assignee_ids = {other->user_id};
+	theirs_fields.type_id      = *type_id;
+	const auto theirs          = db.create_task(theirs_fields, 1);
+	const auto nobody          = db.create_task(minimal_task("Nobody's"), 1);
+
+	const auto board_for = [&](tasks::board_filter filter) {
+		tasks::board_options options;
+		options.filter = filter;
+		return std::make_unique<tasks::board_view>(db, users, coach_permissions(db),
+		                                           auth::capabilities_for(auth::role::coach), me->user_id, options);
+	};
+
+	const auto all  = board_for({});
+	CHECK(find_card_for(all.get(), mine) != nullptr);
+	CHECK(find_card_for(all.get(), theirs) != nullptr);
+	CHECK(find_card_for(all.get(), nobody) != nullptr);
+
+	const auto mine_board = board_for({tasks::board_filter::mine, std::nullopt});
+	CHECK(find_card_for(mine_board.get(), mine) != nullptr);
+	CHECK(find_card_for(mine_board.get(), theirs) == nullptr);
+	CHECK(find_card_for(mine_board.get(), nobody) == nullptr);
+	CHECK(headings(*mine_board)[0] == "To do (1)");
+
+	const auto unassigned = board_for({tasks::board_filter::unassigned, std::nullopt});
+	CHECK(find_card_for(unassigned.get(), nobody) != nullptr);
+	CHECK(find_card_for(unassigned.get(), mine) == nullptr);
+
+	const auto typed = board_for({tasks::board_filter::all, *type_id});
+	CHECK(find_card_for(typed.get(), theirs) != nullptr);
+	CHECK(find_card_for(typed.get(), mine) == nullptr);
+
+	// The filter in force is marked as the current page; the others are
+	// links to their own paths.
+	auto* const current = anchor_to(*mine_board, "/tasks/mine");
+	REQUIRE(current != nullptr);
+	CHECK(current->attributeValue("aria-current") == "page");
+	auto* const to_all = anchor_to(*mine_board, "/tasks");
+	REQUIRE(to_all != nullptr);
+	CHECK(to_all->attributeValue("aria-current").empty());
+}
+
+TEST_CASE("a filter with no matches says so, with a link back to All")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-filter-empty"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	db.create_task(minimal_task("Nobody's"), 1);
+
+	tasks::board_options options;
+	options.filter = {tasks::board_filter::mine, std::nullopt};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	                        options};
+
+	CHECK(render(board).find("No tasks match these filters.") != std::string::npos);
+	auto* const back = anchor_to(board, "/tasks");
+	REQUIRE(back != nullptr);
+
+	// An unfiltered empty board is not "no match": nothing is filtered.
+	tasks::task_db       empty_db{file.path() + "-empty"};
+	tasks::board_view    plain{empty_db, users, coach_permissions(empty_db), auth::capabilities_for(auth::role::coach), 1};
+	CHECK(render(plain).find("No tasks match these filters.") == std::string::npos);
+	std::filesystem::remove(file.path() + "-empty");
 }
 
 TEST_CASE("a blocked card carries the is-blocked class and the count")
@@ -430,11 +993,12 @@ TEST_CASE("a blocked card carries the is-blocked class and the count")
 
 	temp_db        file{"board-blocked"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
 	const auto     blocker = db.create_task(minimal_task("Print the bracket"), 1);
 	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -456,13 +1020,14 @@ TEST_CASE("two blockers say two")
 
 	temp_db        file{"board-two-blockers"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
 	const auto     one     = db.create_task(minimal_task("Print the bracket"), 1);
 	const auto     two     = db.create_task(minimal_task("Order the belts"), 1);
 	REQUIRE(db.add_blocker(blocked, one, 1).has_value());
 	REQUIRE(db.add_blocker(blocked, two, 1).has_value());
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -481,6 +1046,7 @@ TEST_CASE("a card with no live blocker carries neither")
 
 	temp_db        file{"board-no-live-blocker"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
 	const auto     blocker = db.create_task(minimal_task("Print the bracket"), 1);
 	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
@@ -493,7 +1059,7 @@ TEST_CASE("a card with no live blocker carries neither")
 	REQUIRE(now.has_value());
 	REQUIRE(db.move_task(blocker, tasks::status::done, 0, now->version, 1).has_value());
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};
@@ -511,11 +1077,12 @@ TEST_CASE("a card holding another up says so, in its own class")
 
 	temp_db        file{"board-holding-up"};
 	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
 	const auto     blocked = db.create_task(minimal_task("Wire the intake"), 1);
 	const auto     blocker = db.create_task(minimal_task("Print the bracket"), 1);
 	REQUIRE(db.add_blocker(blocked, blocker, 1).has_value());
 
-	tasks::board_view board{db,
+	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
 	                        auth::capabilities_for(auth::role::coach),
 	                        1};

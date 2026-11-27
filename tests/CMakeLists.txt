@@ -1181,14 +1181,22 @@ catch_discover_tests(test_task_people)
 # test_board_view — column semantics, the move menu, the live region, and
 # focus restoration after the board re-renders. The focus assertion covers the
 # one failure axe cannot see.
+#
+# The layout overhaul's board: the New task popup (new_task_form.cpp, with
+# modal_dialog.cpp), the cards' names (a real auth::user_db, so
+# ${NTR_AUTH_SRC} and OpenSSL::Crypto; it carries date_format.cpp too).
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
+  OpenSSL::Crypto)
 catch_discover_tests(test_board_view)
 
 # test_task_editor — form wiring, markdown descriptions, the conflict
@@ -1379,6 +1387,11 @@ catch_discover_tests(test_notification_badge)
 # actually exercised.
 add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/tasks_shell.cpp
+  # The board's New task popup and the /tasks/new page; the board reads
+  # the team's zone for "today" and a finish date.
+  ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   # tasks_shell.cpp routes into all five screens; linking one without the
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp

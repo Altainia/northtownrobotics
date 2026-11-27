@@ -71,17 +71,94 @@
 
 // ── The board (board_view.cpp) ──────────────────────────────────────────────
 
-.board-new-task {
+// The heading with "+ New task" opposite it (tasks_shell.cpp's row), wrapping
+// under the heading on a phone.
+.tasks-heading-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: v.$space-md;
-  margin-bottom: v.$space-lg;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
 }
 
-.board-new-task .field {
-  margin-bottom: 0;
-  flex: 1 1 16rem;
+.tasks-heading-row h1 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tasks-heading-actions:empty {
+  display: none;
+}
+
+// "Show: All · Mine · Unassigned   Type [select]". Links, so each filter is a
+// URL; aria-current is the signal, the inverted fill its sighted echo.
+.board-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
+}
+
+.board-filters-label {
+  color: v.role(text-muted);
+}
+
+.board-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+  background: v.role(raised);
+  color: v.role(link);
+  text-decoration: none;
+}
+
+.board-filter-chip:hover {
+  text-decoration: underline;
+}
+
+.board-filter-chip.is-current {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  font-weight: 700;
+}
+
+.board-type-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+.board-type-filter select {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.board-no-match {
+  margin-bottom: v.$space-md;
+}
+
+.board-no-match:empty {
+  display: none;
+}
+
+.board-no-match-text {
+  margin: 0 0 v.$space-xs;
 }
 
 // A 4-up grid, one column per status — collapsing to one column under
@@ -91,19 +168,25 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: v.$space-md;
+  align-items: start;
 }
 
 .board-column {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
   min-width: 0;
+  padding: v.$space-sm;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-radius: 8px;
 }
 
 .board-column h2 {
   font-size: v.$size-body;
-  padding: v.$space-sm v.$space-md;
-  margin: 0 0 v.$space-sm;
-  background: v.role(surface);
+  padding: v.$space-xs v.$space-sm;
+  margin: 0;
   color: v.role(surface-text);
-  border-radius: 4px;
 }
 
 .board-cards {
@@ -113,28 +196,72 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  min-height: 2rem;
+}
+
+// "+ Add to <column>", at the column's foot: quiet, a link's colour on the
+// column's surface.
+.board-add {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 0 v.$space-sm;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  background: transparent;
+  color: v.role(link-surface);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.board-add:hover {
+  text-decoration: underline;
 }
 
 // position: relative so .card-move-menu, absolutely positioned below, sits
 // against THIS card and never against the column or the page.
 .board-card {
   position: relative;
-  padding: v.$space-sm v.$space-md;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  padding: v.$space-sm v.$space-sm v.$space-sm v.$space-md;
   background: v.role(raised);
+  color: v.role(text);
   border: 1px solid v.role(divider);
-  border-radius: 4px;
+  border-radius: 6px;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: v.$space-xs;
 }
 
 .card-title {
-  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: v.$space-xs;
   font-weight: 600;
+  line-height: 1.3;
   color: v.role(link);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .card-title:hover {
   text-decoration: underline;
+}
+
+// Type, marks, due date, then the initials pushed to the end of the row.
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  font-size: 0.875rem;
 }
 
 // The type NAME is the accessible signal (board_view.cpp's own comment: "The
@@ -142,33 +269,24 @@
 // never the text's own background, so an admin-chosen colour can never fail
 // WCAG 1.4.3 against the label it sits next to.
 .card-type {
-  display: block;
-  margin-top: v.$space-xs;
-  padding-left: v.$space-sm;
+  padding: 0 v.$space-sm;
   border-left: 3px solid var(--card-type-color, v.role(brand));
   color: v.role(text-muted);
-  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 // The WORDS are the accessible signal; the icon is aria-hidden and this
 // colour reinforces text that already says "N blockers" — the same
 // division .card-type states above, where the type NAME carries the meaning
-// and --card-type-color only echoes it.
-//
-// $pair-warning, not a new pair: _variables.scss already describes
-// $warning-ink/$warning-tint as reinforcement-only (the draft banner), which
-// is exactly this role, and reusing it keeps the contrast gate's inventory
-// unchanged.
+// and --card-type-color only echoes it. $pair-warning, the draft banner's.
 .card-blocked {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: v.$space-xs;
-  margin-top: v.$space-xs;
-  padding: v.$space-xs v.$space-sm;
+  padding: 0 v.$space-sm;
   border-radius: 4px;
   background: v.role(warning-tint);
   color: v.role(warning-text);
-  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -180,7 +298,18 @@
 // The other direction: this task is holding others up. Distinct from
 // .card-blocked by more than hue — a dashed border, an up-arrow icon and
 // different words — so it reads without colour. Its own pair, holding-up.
-.card-holding-up,
+.card-holding-up {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+  padding: 0 v.$space-sm;
+  border: 2px dashed v.role(holding-up);
+  border-radius: 4px;
+  background: v.role(holding-up-tint);
+  color: v.role(holding-up);
+  font-weight: 600;
+}
+
 .task-holding-up {
   display: flex;
   align-items: center;
@@ -208,6 +337,44 @@
   font-weight: 600;
 }
 
+.card-due {
+  color: v.role(text-muted);
+}
+
+// Red, and the word "Overdue" says it too: never the colour alone.
+.card-due.is-overdue {
+  color: v.role(danger);
+  font-weight: 600;
+}
+
+.card-people {
+  margin-left: auto;
+}
+
+.card-initials {
+  display: inline-flex;
+}
+
+.card-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 v.$space-xs;
+  margin-left: -0.375rem;
+  border: 2px solid v.role(raised);
+  border-radius: 999px;
+  background: v.role(pale);
+  color: v.role(member-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.card-initial:first-child {
+  margin-left: 0;
+}
+
 // A thicker, warning-toned border in place of the 1px pale purple. Never the
 // only signal — the badge above says it in words — and never a background
 // change, which would put every other colour on the card into a pair nobody
@@ -216,22 +383,15 @@
   border: 2px solid v.role(warning-ink);
 }
 
+// "⋯": an icon button (_icons.scss gives the 44px target and the tooltip).
 .card-move {
-  font: inherit;
-  margin-top: v.$space-sm;
-  padding: v.$space-xs v.$space-sm;
-  background: v.role(raised);
-  color: v.role(link);
-  border: 2px solid v.role(brand);
-  border-radius: 4px;
-  cursor: pointer;
+  flex: none;
+  color: v.role(text-muted);
 }
 
-// aria-expanded is the accessible signal; the thicker border is only the
-// sighted echo of it, the same way .field .has-error reinforces with a
-// border rather than a second colour pair.
+.card-move:hover,
 .card-move[aria-expanded='true'] {
-  border-width: 3px;
+  border-color: v.role(border);
 }
 
 // Absolutely positioned against .board-card, not the column: the menu must
@@ -240,10 +400,10 @@
 .card-move-menu {
   position: absolute;
   z-index: 20;
-  top: 100%;
-  left: 0;
+  top: 3rem;
+  right: v.$space-sm;
   min-width: 10rem;
-  margin: v.$space-xs 0 0;
+  margin: 0;
   padding: v.$space-xs 0;
   list-style: none;
   background: v.role(raised);
@@ -259,6 +419,7 @@
 .card-move-choice {
   display: block;
   width: 100%;
+  min-height: 44px;
   font: inherit;
   text-align: left;
   padding: v.$space-xs v.$space-md;
@@ -275,6 +436,73 @@
 
 @media (max-width: v.$bp-mobile) {
   .board-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+// ── The New task form (new_task_form.cpp): the popup and /tasks/new ─────────
+
+.new-task-form {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.new-task-form .field input {
+  max-width: 100%;
+}
+
+// Type and Column, Start and End: two by two, one column on a phone.
+.new-task-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 v.$space-md;
+}
+
+.new-task-grid .field select,
+.new-task-grid .field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.new-task-people {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.new-task-person {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.new-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: v.$space-sm;
+  padding-top: v.$space-sm;
+}
+
+.new-task-page {
+  max-width: 36rem;
+}
+
+.new-task-back {
+  display: inline-block;
+  margin-bottom: v.$space-md;
+}
+
+@media (max-width: v.$bp-mobile) {
+  .new-task-grid {
     grid-template-columns: 1fr;
   }
 }

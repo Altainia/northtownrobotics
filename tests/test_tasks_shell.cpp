@@ -250,3 +250,75 @@ TEST_CASE("the archive screen lists what has been archived")
 	REQUIRE(widget != nullptr);
 	CHECK(render(*widget).find("Retired jig") != std::string::npos);
 }
+
+// ── Board filters and /tasks/new (layout overhaul, goal 1) ─────────────────
+
+TEST_CASE("each board filter path renders the board")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-filters"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	for(const std::string path: {"/tasks/mine", "/tasks/unassigned", "/tasks/type/3", "/tasks/mine/type/3",
+	                             "/tasks/unassigned/type/3"})
+	{
+		CAPTURE(path);
+		const auto widget = tasks::render_tasks_screen(path, fx.context());
+		REQUIRE(widget != nullptr);
+		CHECK(render(*widget).find("board-columns") != std::string::npos);
+	}
+}
+
+TEST_CASE("an unknown segment under a filter is the site's 404")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-filter-404"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	for(const std::string path: {"/tasks/mine/extra", "/tasks/type/x", "/tasks/type/3/mine", "/tasks/all",
+	                             "/tasks/new/blocked", "/tasks/new/"})
+	{
+		CAPTURE(path);
+		CHECK(tasks::render_tasks_screen(path, fx.context()) == nullptr);
+	}
+}
+
+TEST_CASE("/tasks/new is the new-task page for someone who may create tasks")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-new"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	const auto widget = tasks::render_tasks_screen("/tasks/new/review", fx.context());
+	REQUIRE(widget != nullptr);
+	const auto html = render(*widget);
+	CHECK(html.find("New task") != std::string::npos);
+	CHECK(html.find("Create and open") != std::string::npos);
+	CHECK(html.find("Back to the board") != std::string::npos);
+}
+
+TEST_CASE("/tasks/new is the site's 404 for a member who may not create tasks")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx{"tasks-shell-new-404"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::student);
+
+	CHECK(tasks::render_tasks_screen("/tasks/new", fx.context()) == nullptr);
+	CHECK(tasks::render_tasks_screen("/tasks/new/done", fx.context()) == nullptr);
+}

@@ -29,8 +29,11 @@ namespace tasks
 		tasks_shell(screen active, const std::string& title, bool can_manage, std::size_t unread_notifications);
 
 		Wt::WContainerWidget* body() { return m_body; }
+		// Beside the heading, opposite it: the board's "+ New task".
+		Wt::WContainerWidget* heading_actions() { return m_heading_actions; }
 
 	private:
+		Wt::WContainerWidget* m_heading_actions{nullptr};
 		Wt::WContainerWidget* m_body{nullptr};
 	};
 

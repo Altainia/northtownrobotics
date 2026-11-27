@@ -9,6 +9,8 @@
 #include <memory>
 #include <set>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <utility>
 
 #include "db/immediate_transaction.hpp"
@@ -1211,6 +1213,29 @@ namespace tasks
 				continue;
 			}
 			++out[link->blocker_task_id];
+		}
+		t.commit();
+		return out;
+	}
+
+	std::map<long long, Wt::WDateTime> task_db::finished_at()
+	{
+		using row = std::tuple<long long, Wt::WDateTime>;
+		Wt::Dbo::Transaction t{m_dbo};
+		// Ordered by event id, so the last assignment per task is its LAST
+		// move into Done — insertion order, for events_for's reason: a wall
+		// clock can step backwards, ids cannot.
+		const auto rows = m_dbo
+		                    .query<row>("select e.task_id, e.occurred_at from task_event e "
+		                                "join task_field_change c on c.event_id = e.id")
+		                    .where("c.field_name = 'status' and c.new_value = ?")
+		                    .bind(std::string{to_string(status::done)})
+		                    .orderBy("e.id")
+		                    .resultList();
+		std::map<long long, Wt::WDateTime> out;
+		for(const auto& r: rows)
+		{
+			out[std::get<0>(r)] = std::get<1>(r);
 		}
 		t.commit();
 		return out;

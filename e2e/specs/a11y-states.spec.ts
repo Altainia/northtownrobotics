@@ -16,6 +16,7 @@ import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
+import { openNewTaskPopup } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
@@ -1110,6 +1111,85 @@ const states: PageState[] = [
       'label[for="task-editor-start-date"]',
       '#task-editor-start-date[aria-describedby="task-editor-start-date-help task-editor-start-date-error"]',
     ],
+  },
+  {
+    // The board's "+ New task", pressed: the popup, with its Assignees
+    // disclosure opened so the checkboxes are on screen too. None of this
+    // exists until the button is pressed.
+    name: 'the task board with the New task popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page);
+      await clickSettled(page, page.locator('#task-assignees summary'));
+      await expect(page.locator('.new-task-person').first()).toBeVisible();
+    },
+    present: [
+      '#new-task-dialog[aria-labelledby="new-task-dialog-title"]',
+      'label[for="task-title"]',
+      '#task-title',
+      'label[for="task-column"]',
+      '#task-start[type="date"]',
+      '#task-end[type="date"]',
+      '.new-task-person input[type="checkbox"]',
+      '#task-create',
+      '#task-create-open',
+    ],
+  },
+  {
+    // The popup refusing a blank title: the field's error, aria-invalid, and
+    // the popup's own alert.
+    name: 'the New task popup refusing a blank title',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page, '#board-add-review');
+      await clickSettled(page, '#task-create');
+      await expect(page.locator('#task-title-error')).toHaveText('Title is required.');
+    },
+    present: [
+      '#new-task-dialog-summary',
+      '#task-title[aria-invalid="true"]',
+      '#task-title-error:not(:empty)',
+    ],
+  },
+  {
+    // /tasks/new: the same form as a page, for a browser without JavaScript.
+    name: 'the New task page',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/new/review');
+      await expect(page.locator('.new-task-page')).toBeVisible();
+    },
+    present: ['.new-task-page', '.new-task-back', 'label[for="task-title"]', '#task-create', '#task-create-open'],
+  },
+  {
+    // A filtered board: Unassigned, its chip the current page, the type
+    // select beside it.
+    name: 'the task board filtered to Unassigned',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/unassigned');
+      await expect(page.locator('.board-card').first()).toBeVisible();
+    },
+    present: [
+      '.board-filters[role="group"][aria-labelledby="board-filters-label"]',
+      '.board-filter-chip[aria-current="page"]',
+      'label[for="board-type-filter"]',
+      '.board-card',
+      '.board-add',
+    ],
+  },
+  {
+    // A filter nothing matches: its sentence and the link back to All. A type
+    // id that names no type, so nothing else in this file can make it match.
+    name: 'the task board with a filter nothing matches',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/mine/type/999999');
+      await expect(page.locator('.board-no-match-text')).toBeVisible();
+    },
+    present: ['.board-no-match-text', '.board-no-match-link', '.board-filter-chip[aria-current="page"]'],
   },
   {
     // A comment thread with its EDIT form open.
@@ -2232,15 +2312,16 @@ async function fixtureTaskPath(page: Page): Promise<string> {
   return new URL(href!, page.url()).pathname;
 }
 
-// Creates a task through the board's own "Add task" control and returns its
+// Creates a task through the board's own New task popup and returns its
 // editor's own path (not its id — every caller below only ever navigates
 // back to it). Used only by the three blocking states: each needs tasks
 // nothing else in this file touches, per those states' own comments on why
 // FIXTURE_TASK is not the right target for a blocker link.
 async function createTask(page: Page, title: string): Promise<string> {
   await gotoSettled(page, '/tasks');
-  await submitForm(page, [['#task-title', title]], '.board-new-task .button-primary');
-  // perform_create() sets the internal path straight to the new task's own
+  await openNewTaskPopup(page);
+  await submitForm(page, [['#task-title', title]], '#task-create-open');
+  // "Create and open" sets the internal path straight to the new task's own
   // editor — a client-side path change Wt applies over the existing
   // session, not a full navigation — so this waits for THAT to land rather
   // than trusting the click alone. Identical reasoning to tasks.spec.ts's
@@ -2313,8 +2394,9 @@ test.describe('a11y state fixtures', () => {
     // watch_on_create defaults true), and therefore what makes the admin's
     // comment below land in the coach's notification panel.
     await gotoSettled(coachPage, '/tasks');
-    await submitForm(coachPage, [['#task-title', FIXTURE_TASK]], '.board-new-task .button-primary');
-    // perform_create() sets the internal path straight to the new task's own
+    await openNewTaskPopup(coachPage);
+    await submitForm(coachPage, [['#task-title', FIXTURE_TASK]], '#task-create-open');
+    // "Create and open" sets the internal path straight to the new task's own
     // editor — a client-side path change applied over the existing session,
     // not a navigation — so this waits for THAT rather than trusting the click.
     await waitForDomQuiet(coachPage);

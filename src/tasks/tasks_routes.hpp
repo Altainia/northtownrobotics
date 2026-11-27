@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <optional>
+#include <string>
 #include <string_view>
 
 #include "paths.hpp"
+#include "tasks/task.hpp"
 
 namespace tasks
 {
@@ -88,5 +91,167 @@ namespace tasks
 			return 0;
 		}
 		return value > 0 ? value : 0;
+	}
+
+	namespace detail
+	{
+		// A positive id written as digits and nothing else, or 0. The same
+		// strictness as task_id_from_path, for the same reason.
+		constexpr long long positive_id(std::string_view digits)
+		{
+			if(digits.empty())
+			{
+				return 0;
+			}
+			for(const char c: digits)
+			{
+				if(c < '0' || c > '9')
+				{
+					return 0;
+				}
+			}
+			long long  value  = 0;
+			const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+			if(result.ec != std::errc{} || result.ptr != digits.data() + digits.size())
+			{
+				return 0;
+			}
+			return value > 0 ? value : 0;
+		}
+	} // namespace detail
+
+	// What the board shows: whose tasks, and of which type. Filters are path
+	// segments, not query parameters or session state, so a filtered board
+	// is a URL — bookmarkable, shareable, and reachable without JavaScript
+	// (a link, not a script, changes it).
+	//
+	// The segments come in one order — who, then type — so each filter has
+	// exactly one spelling: /tasks, /tasks/mine, /tasks/unassigned,
+	// /tasks/type/3, /tasks/mine/type/3, /tasks/unassigned/type/3.
+	struct board_filter
+	{
+		enum who
+		{
+			all,
+			mine,
+			unassigned,
+		};
+
+		who                      who{all};
+		std::optional<long long> type_id;
+
+		friend bool operator==(const board_filter&, const board_filter&) = default;
+	};
+
+	inline std::string board_path(const board_filter& filter)
+	{
+		std::string path{paths::tasks_path};
+		if(filter.who == board_filter::mine)
+		{
+			path += "/mine";
+		}
+		else if(filter.who == board_filter::unassigned)
+		{
+			path += "/unassigned";
+		}
+		if(filter.type_id.has_value())
+		{
+			path += "/type/" + std::to_string(*filter.type_id);
+		}
+		return path;
+	}
+
+	// The filter a path spells, or nullopt for anything that is not exactly
+	// one of the spellings board_path produces — which routing turns into
+	// the site's 404. Optional rather than a bare board_filter (the plan's
+	// signature) because "/tasks/mine/extra" must be told apart from "/tasks".
+	constexpr std::optional<board_filter> board_filter_from(std::string_view path)
+	{
+		if(path == paths::tasks_path)
+		{
+			return board_filter{};
+		}
+		if(!path.starts_with(paths::tasks_prefix))
+		{
+			return std::nullopt;
+		}
+		auto         rest = path.substr(paths::tasks_prefix.size());
+		board_filter filter;
+		if(rest == "mine" || rest.starts_with("mine/"))
+		{
+			filter.who = board_filter::mine;
+			rest.remove_prefix(4);
+		}
+		else if(rest == "unassigned" || rest.starts_with("unassigned/"))
+		{
+			filter.who = board_filter::unassigned;
+			rest.remove_prefix(10);
+		}
+		else
+		{
+			// No who segment: the type must follow the prefix directly, so
+			// put back the slash the prefix consumed.
+			if(!rest.starts_with("type/"))
+			{
+				return std::nullopt;
+			}
+			rest = path.substr(paths::tasks_prefix.size() - 1);
+		}
+		if(rest.empty())
+		{
+			return filter;
+		}
+		constexpr std::string_view type_segment = "/type/";
+		if(!rest.starts_with(type_segment))
+		{
+			return std::nullopt;
+		}
+		const auto id = detail::positive_id(rest.substr(type_segment.size()));
+		if(id == 0)
+		{
+			return std::nullopt;
+		}
+		filter.type_id = id;
+		return filter;
+	}
+
+	// /tasks/new, optionally naming the column the new task starts in:
+	// /tasks/new/in_progress. The page a browser without JavaScript gets for
+	// the board's "+ New task" and "+ Add to <column>"; the same form the
+	// popup holds.
+	inline constexpr std::string_view new_task_root = "/tasks/new";
+
+	inline std::string new_task_path(std::optional<status> column)
+	{
+		std::string path{new_task_root};
+		if(column.has_value())
+		{
+			path += "/" + std::string{to_string(*column)};
+		}
+		return path;
+	}
+
+	struct new_task_route
+	{
+		std::optional<status> column;
+	};
+
+	constexpr std::optional<new_task_route> new_task_route_from(std::string_view path)
+	{
+		if(path == new_task_root)
+		{
+			return new_task_route{};
+		}
+		if(!path.starts_with(new_task_root) || path.substr(new_task_root.size()).size() < 2 ||
+		   path[new_task_root.size()] != '/')
+		{
+			return std::nullopt;
+		}
+		const auto column = status_from_string(path.substr(new_task_root.size() + 1));
+		if(!column.has_value())
+		{
+			return std::nullopt;
+		}
+		return new_task_route{column};
 	}
 } // namespace tasks
