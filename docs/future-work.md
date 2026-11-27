@@ -38,7 +38,7 @@ decision on whether anything in it is editable or it is read-only with "Open the
 2026-11-26. `src/display/` (the reader's date order and clock, per the "Dates and times" setting)
 is used by attendance, and since the layout overhaul by the task board's cards (due and finished
 dates), the task page (its header dates and the Activity feed), board settings' change log, My
-account (the digest times), `/admin/accounts` (the "link sent" dates) and the admin overview's
+account (the digest times), `/admin/accounts` (the "link created" dates) and the admin overview's
 Recent changes. The mail digests, the public schedule, the timeline, notifications and the
 remaining admin screens (History, the inbox, attachment review) still print their own formats.
 

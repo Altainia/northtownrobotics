@@ -201,7 +201,7 @@ TEST_CASE("the popup's heading is the person's name, and its sections are role, 
 	CHECK(html.find("<h3") == std::string::npos);
 
 	// username · role · signed in · email, under the heading.
-	CHECK(text_of(*f.widget, "account-manage-meta").starts_with("ada · Student · Signed in: Not yet"));
+	CHECK(text_of(*f.widget, "account-manage-meta").starts_with("ada · Student · Set up: Not yet"));
 
 	// Set apart at the bottom, the sentence word for word, then the button.
 	CHECK(text_of(*f.widget, "account-delete-sentence") ==
@@ -241,7 +241,7 @@ TEST_CASE("Manage shows whether an account can receive mail, and never the addre
 	CHECK(render(*f.widget).find("kath@example.org") == std::string::npos);
 }
 
-TEST_CASE("signed in reads Yes once claimed, and Not yet with the link's date before")
+TEST_CASE("set up reads Yes once claimed, and Not yet with the link's date before")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -255,17 +255,17 @@ TEST_CASE("signed in reads Yes once claimed, and Not yet with the link's date be
 	// Today, in the reader's order: no year for this year.
 	const auto now = std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now());
 	const std::chrono::year_month_day today{now};
-	const auto expected = "Not yet: link sent " + display::short_date(today, {}, false);
-	CHECK(admin::signed_in_text(db, *user, {}, nullptr) == expected);
+	const auto expected = "Not yet: link created " + display::short_date(today, {}, false);
+	CHECK(admin::set_up_text(db, *user, {}, nullptr) == expected);
 
 	// Day first for a reader who chose it.
 	const display::date_format day_first{display::date_order::day_first, true};
-	CHECK(admin::signed_in_text(db, *user, day_first, nullptr) ==
-	      "Not yet: link sent " + display::short_date(today, day_first, false));
+	CHECK(admin::set_up_text(db, *user, day_first, nullptr) ==
+	      "Not yet: link created " + display::short_date(today, day_first, false));
 
 	REQUIRE(db.redeem_claim(created->claim_token, "a-perfectly-fine-passphrase").error == auth::claim_error::none);
 	user = db.find_user_by_id(created->user_id);
-	CHECK(admin::signed_in_text(db, *user, {}, nullptr) == "Yes");
+	CHECK(admin::set_up_text(db, *user, {}, nullptr) == "Yes");
 }
 
 TEST_CASE("an account with no recorded link reads Not yet")
@@ -277,7 +277,7 @@ TEST_CASE("an account with no recorded link reads Not yet")
 	auth::user_entry ghost;
 	ghost.id       = 999;
 	ghost.username = "ghost";
-	CHECK(admin::signed_in_text(db, ghost, {}, nullptr) == "Not yet");
+	CHECK(admin::set_up_text(db, ghost, {}, nullptr) == "Not yet");
 }
 
 TEST_CASE("the page form draws its own heading and a way back, and links its delete to a page")

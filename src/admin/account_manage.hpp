@@ -45,7 +45,7 @@ namespace admin
 		// as does a viewer without edit_attendance.
 		attendance::attendance_db*    attendance{nullptr};
 		display::date_format          formats{};
-		// For "link sent <date>": the team's zone, UTC when null.
+		// For "link created <date>": the team's zone, UTC when null.
 		const std::chrono::time_zone* zone{nullptr};
 	};
 
@@ -58,11 +58,11 @@ namespace admin
 		page,
 	};
 
-	// "Yes" once the account can sign in; otherwise "Not yet: link sent
+	// The Set up column: "Yes" once the account can sign in; otherwise "Not yet: link created
 	// <date>", the date of its latest claim link (created or re-issued) in
 	// the reader's format, or "Not yet" when no link was ever recorded.
-	std::string signed_in_text(auth::user_db& users, const auth::user_entry& user,
-	                           const display::date_format& formats, const std::chrono::time_zone* zone);
+	std::string set_up_text(auth::user_db& users, const auth::user_entry& user,
+	                        const display::date_format& formats, const std::chrono::time_zone* zone);
 
 	// The name a person is shown by: the display name, or the username when
 	// the display name is blank.

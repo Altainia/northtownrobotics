@@ -142,7 +142,7 @@ TEST_CASE("the table has a caption, the spec's columns, and one row per account"
 	CHECK(html.find(">Accounts</h2>") == std::string::npos);
 
 	CHECK(html.find("<caption") != std::string::npos);
-	for(const auto* const column: {">Name<", ">Role<", ">Attendance no.<", ">Attendance<", ">Signed in<", ">Actions<"})
+	for(const auto* const column: {">Name<", ">Role<", ">Attendance no.<", ">Attendance<", ">Set up<", ">Actions<"})
 	{
 		INFO(column);
 		CHECK(html.find(column) != std::string::npos);
@@ -151,6 +151,10 @@ TEST_CASE("the table has a caption, the spec's columns, and one row per account"
 	{
 		CHECK(has_row(*screen, id));
 	}
+	// "Set up" explains itself in a tooltip, never a title attribute.
+	CHECK(html.find("Whether this person has used their claim link to choose a password.") != std::string::npos);
+	CHECK(html.find("tooltip-text") != std::string::npos);
+	CHECK(html.find(">Signed in<") == std::string::npos);
 }
 
 TEST_CASE("a row shows the name over the username, a role badge, and what applies to that role")
@@ -166,7 +170,7 @@ TEST_CASE("a row shows the name over the username, a role badge, and what applie
 	CHECK(ava.find(">101<") != std::string::npos);
 	CHECK(ava.find("Can correct") == std::string::npos);
 	CHECK(ava.find("View only") == std::string::npos);
-	CHECK(ava.find("Not yet: link sent ") != std::string::npos);
+	CHECK(ava.find("Not yet: link created ") != std::string::npos);
 
 	// A coach and an admin: editing state, never a number.
 	const auto coach = row_text(*screen, f.coach_id);
@@ -181,7 +185,7 @@ TEST_CASE("a row shows the name over the username, a role badge, and what applie
 	CHECK(mona.find("View only") == std::string::npos);
 }
 
-TEST_CASE("Signed in reads Yes once an account is claimed")
+TEST_CASE("Set up reads Yes once an account is claimed")
 {
 	accounts_fixture f;
 	const auto created = f.fixture.users.create_user("claimed", "Claimed", auth::role::student, 0);

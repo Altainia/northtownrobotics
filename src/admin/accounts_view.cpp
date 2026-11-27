@@ -20,6 +20,7 @@
 #include "attendance/team_clock.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -298,7 +299,11 @@ namespace admin
 				ui::add_header_cell(header, "Role");
 				ui::add_header_cell(header, "Attendance no.");
 				ui::add_header_cell(header, "Attendance");
-				ui::add_header_cell(header, "Signed in");
+				// "Set up" rather than "Signed in": what it reports is whether
+				// the claim link has been used, not whether anyone is signed in.
+				auto* const set_up = add_tag(header, "th", "");
+				set_up->setAttributeValue("scope", "col");
+				ui::add_tooltip_text(set_up, "Set up", "Whether this person has used their claim link to choose a password.");
 				ui::add_header_cell(header, "Actions")->setStyleClass("visually-hidden");
 
 				for(const auto* const user: shown)
@@ -338,7 +343,7 @@ namespace admin
 				               : "—",
 				             "account-attendance");
 
-				ui::add_cell(row, signed_in_text(m_deps.users, user, m_deps.formats, m_deps.zone), "account-signed-in");
+				ui::add_cell(row, set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone), "account-set-up");
 
 				auto* const actions = ui::add_data_cell(row, "account-actions");
 				const auto  button_id = "manage-" + id;

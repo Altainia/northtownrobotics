@@ -101,8 +101,8 @@ namespace admin
 		return text::is_blank(user.display_name) ? user.username : user.display_name;
 	}
 
-	std::string signed_in_text(auth::user_db& users, const auth::user_entry& user,
-	                           const display::date_format& formats, const std::chrono::time_zone* zone)
+	std::string set_up_text(auth::user_db& users, const auth::user_entry& user,
+	                        const display::date_format& formats, const std::chrono::time_zone* zone)
 	{
 		if(user.has_password)
 		{
@@ -128,7 +128,7 @@ namespace admin
 		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
 		const std::chrono::year_month_day day{std::chrono::floor<std::chrono::days>(local(at, zone))};
 		const std::chrono::year_month_day today{std::chrono::floor<std::chrono::days>(local(now, zone))};
-		return "Not yet: link sent " + display::short_date(day, formats, day.year() != today.year());
+		return "Not yet: link created " + display::short_date(day, formats, day.year() != today.year());
 	}
 
 	void add_claim_link(Wt::WContainerWidget* parent, const std::string& claim_url)
@@ -287,7 +287,7 @@ namespace admin
 	void account_manage::build_header(const auth::user_entry& user)
 	{
 		const auto meta = user.username + " · " + std::string{auth::role_label(user.user_role)} +
-		                  " · Signed in: " + signed_in_text(m_deps.users, user, m_deps.formats, m_deps.zone) +
+		                  " · Set up: " + set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone) +
 		                  " · " + email_text(m_deps.users, user.id);
 		ui::add_paragraph(m_body, meta, "account-manage-meta")->setId("account-manage-meta");
 	}

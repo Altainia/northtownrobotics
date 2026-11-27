@@ -458,6 +458,18 @@ const states: PageState[] = [
     present: ['#accounts-chip-student.is-current', 'table.accounts-table', '#accounts-search'],
   },
   {
+    // The Set up header focused: its tooltip on screen, which exists only
+    // after a hover or a keyboard focus.
+    name: '/admin/accounts, the Set up header with its tooltip showing',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/accounts');
+      await page.locator('table.accounts-table thead .tooltip-text').focus();
+      await expect(page.locator('table.accounts-table thead .tooltip-text .icon-tooltip')).toBeVisible();
+    },
+    present: ['table.accounts-table thead .tooltip-text[aria-describedby] .icon-tooltip'],
+  },
+  {
     // A search nobody matches: the table goes and says so.
     name: '/admin/accounts with a search that matches nobody',
     session: 'coach',

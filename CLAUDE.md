@@ -469,7 +469,7 @@ belongs here too. `short_date` is a card's "Dec 4" (with the year when asked), a
 only when it is not `current_year(zone)`: the task page's Activity (`tasks::activity_time` is only
 its `WDateTime` adapter), the board settings' change log and the admin overview's Recent changes.
 Used by attendance, the task board's cards, the task page, board settings, My account's digest
-times, `/admin/accounts`' "link sent" dates and the admin overview; the mail digests, the public
+times, `/admin/accounts`' "link created" dates and the admin overview; the mail digests, the public
 schedule, the timeline, notifications and the other admin screens still print their own. Month and
 weekday names stay English.
 
@@ -477,7 +477,8 @@ weekday names stay English.
 `<details>` from template markup, because Wt 4.15 cannot create one in an Ajax update (see the
 `<details>` hazard above). Its class name is written into that markup unescaped, so it must match
 `[a-z0-9-]+` or the call throws `std::invalid_argument`. A tooltip on a link that is not an icon
-(a calendar square, a chart bar) is `ui::add_tooltip_link` in `icons.hpp`, not a `title`.
+(a calendar square, a chart bar) is `ui::add_tooltip_link` in `icons.hpp`, not a `title`; one on
+words that are not a link or control (a column header, Accounts' "Set up") is `ui::add_tooltip_text`.
 
 **`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
 `WLink(LinkType::Url, bookmarkUrl(path))`: a document load that works in a new tab, bookmarked and

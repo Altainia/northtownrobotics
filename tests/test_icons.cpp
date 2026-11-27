@@ -198,3 +198,30 @@ TEST_CASE("an icon link's tooltip can differ from its name", "[icons]")
 	CHECK(html.find("title=") == std::string::npos);
 	CHECK(html.find("<svg") != std::string::npos);
 }
+
+TEST_CASE("tooltip text is focusable, described by its tooltip, and has no title", "[icons]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       c;
+
+	auto* const span = ui::add_tooltip_text(&c, "Set <up>", "Whether <this> & that");
+	REQUIRE(span != nullptr);
+	CHECK(span->hasStyleClass("tooltip-text"));
+
+	const auto html = render(c);
+	INFO(html);
+	// Visible words, encoded.
+	CHECK(html.find("Set &lt;up&gt;") != std::string::npos);
+	// Reachable by keyboard, so :focus-visible can show the tooltip.
+	CHECK(html.find(R"(tabindex="0")") != std::string::npos);
+	// The tooltip is hidden from the name and offered as the description.
+	CHECK(html.find(R"(aria-hidden="true" class="icon-tooltip">Whether &lt;this&gt; &amp; that<)") != std::string::npos);
+	const auto described = html.find("aria-describedby=\"");
+	REQUIRE(described != std::string::npos);
+	const auto start   = described + std::string_view{"aria-describedby=\""}.size();
+	const auto tip_id  = html.substr(start, html.find('"', start) - start);
+	CHECK_FALSE(tip_id.empty());
+	CHECK(html.find("id=\"" + tip_id + "\"") != std::string::npos);
+	CHECK(html.find("title=") == std::string::npos);
+}

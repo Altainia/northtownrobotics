@@ -269,4 +269,33 @@ namespace ui
 		detail::require_tooltip_script();
 		return anchor;
 	}
+
+	// Words that explain themselves in a tooltip and are not a link or a
+	// control — a column header ("Set up"). The same rules as every other
+	// tooltip here: no title attribute; shown on hover and on keyboard focus
+	// (the span takes tabindex 0 so a keyboard can reach it) and dismissed
+	// with Escape. The tooltip is aria-hidden, so it is not part of the
+	// words' name, and is the span's description instead (aria-describedby),
+	// so a screen reader hears the explanation once. Built from widgets, not
+	// markup, because Wt's XHTML filter strips the id the description needs.
+	inline Wt::WContainerWidget* add_tooltip_text(Wt::WContainerWidget* parent, const std::string& text,
+	                                              const std::string& tooltip)
+	{
+		auto* const span = parent->addNew<Wt::WContainerWidget>();
+		span->setHtmlTagName("span");
+		span->setStyleClass("tooltip-text");
+		span->setAttributeValue("tabindex", "0");
+		auto* const words = span->addNew<Wt::WText>();
+		words->setTextFormat(Wt::TextFormat::Plain);
+		words->setText(Wt::WString::fromUTF8(text));
+		auto* const tip = span->addNew<Wt::WText>();
+		tip->setInline(true);
+		tip->setStyleClass("icon-tooltip");
+		tip->setAttributeValue("aria-hidden", "true");
+		tip->setTextFormat(Wt::TextFormat::Plain);
+		tip->setText(Wt::WString::fromUTF8(tooltip));
+		span->setAttributeValue("aria-describedby", tip->id());
+		detail::require_tooltip_script();
+		return span;
+	}
 } // namespace ui

@@ -93,15 +93,28 @@ test.describe('accounts', () => {
       await expect(tab).toHaveCount(1);
       await expect(tab).toHaveText('Accounts');
 
-      const headers = await page.locator('table.accounts-table thead th').allTextContents();
-      expect(headers.map((h) => h.trim())).toEqual(['Name', 'Role', 'Attendance no.', 'Attendance', 'Signed in', 'Actions']);
+      const headers = await page.locator('table.accounts-table thead th').allInnerTexts();
+      expect(headers.map((h) => h.trim())).toEqual(['Name', 'Role', 'Attendance no.', 'Attendance', 'Set up', 'Actions']);
+
+      // The header explains itself, on hover and on keyboard focus alike.
+      const setUp = page.locator('table.accounts-table thead .tooltip-text');
+      await expect(setUp.locator('.icon-tooltip')).toBeHidden();
+      await setUp.focus();
+      await expect(setUp.locator('.icon-tooltip')).toBeVisible();
+      await expect(setUp.locator('.icon-tooltip')).toHaveText(
+        'Whether this person has used their claim link to choose a password.',
+      );
+      await expect(setUp).toHaveAccessibleDescription(
+        'Whether this person has used their claim link to choose a password.',
+      );
+      await expect(page.locator('table.accounts-table thead [title]')).toHaveCount(0);
 
       const cara = accountRow(page, `${PREFIX}cara`);
       await expect(cara.locator('.account-name')).toHaveText('Cara Moss');
       await expect(cara.locator('.role-badge')).toHaveText('Student');
-      await expect(cara.locator('.account-signed-in')).toHaveText(/^Not yet: link sent \S+ \d+$/);
+      await expect(cara.locator('.account-set-up')).toHaveText(/^Not yet: link created \S+ \d+$/);
       const me = accountRow(page, accountsAdminCredentials.username);
-      await expect(me.locator('.account-signed-in')).toHaveText('Yes');
+      await expect(me.locator('.account-set-up')).toHaveText('Yes');
       await expect(me.locator('.account-attendance')).toHaveText('View only');
       await expect(page.locator('#accounts-chip-all')).toHaveAttribute('aria-current', 'page');
 

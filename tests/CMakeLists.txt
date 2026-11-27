@@ -626,7 +626,7 @@ catch_discover_tests(test_members_section)
 # test_account_manage — /admin/accounts' Manage and Create bodies: every rule
 # the account list enforced, moved with it. No render_context, so none of the
 # admin screens: the auth and attendance stores, the QR encoder, and the
-# date formatter (in ${NTR_AUTH_SRC}) for "link sent <date>".
+# date formatter (in ${NTR_AUTH_SRC}) for "link created <date>".
 add_executable(test_account_manage test_account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
   # The record link is attendance::record_path.
