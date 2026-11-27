@@ -62,20 +62,26 @@ namespace ui
 		// server knows. For tests, which cannot see queued JavaScript.
 		bool armed() const { return m_armed; }
 
-		void arm(Wt::WWidget& inside)
+		// With `focus_leaving`, focus moving to anything outside `inside`
+		// (Tab or Shift+Tab out of a list) counts as a press outside too.
+		void arm(Wt::WWidget& inside, bool focus_leaving = false)
 		{
 			m_armed = true;
 			const std::string slot = "window." + m_key;
+			const std::string add =
+			  std::string{"document.addEventListener('pointerdown',h,true);"} +
+			  (focus_leaving ? "document.addEventListener('focusin',h,true);" : "");
 			inside.doJavaScript("(function(){"
-			                    "if(" + slot + "){document.removeEventListener('pointerdown'," + slot + ",true);}"
+			                    "if(" + slot + "){" + remove_script(slot) + "}"
 			                    "var h=function(e){"
 			                    "var el=" + inside.jsRef() + ";"
 			                    "if(el&&el.contains(e.target)){return;}"
 			                    "document.removeEventListener('pointerdown',h,true);"
+			                    "document.removeEventListener('focusin',h,true);"
 			                    "if(" + slot + "===h){" + slot + "=null;}"
 			                    "if(!el){return;}"
 			                    + m_pressed.createCall({}) + "};" +
-			                    slot + "=h;document.addEventListener('pointerdown',h,true);})();");
+			                    slot + "=h;" + add + "})();");
 		}
 
 		void disarm()
@@ -88,12 +94,17 @@ namespace ui
 			if(auto* const app = Wt::WApplication::instance())
 			{
 				const std::string slot = "window." + m_key;
-				app->doJavaScript("(function(){if(" + slot + "){document.removeEventListener('pointerdown'," + slot +
-				                  ",true);" + slot + "=null;}})();");
+				app->doJavaScript("(function(){if(" + slot + "){" + remove_script(slot) + slot + "=null;}})();");
 			}
 		}
 
 	private:
+		static std::string remove_script(const std::string& slot)
+		{
+			return "document.removeEventListener('pointerdown'," + slot + ",true);"
+			       "document.removeEventListener('focusin'," + slot + ",true);";
+		}
+
 		Wt::JSignal<> m_pressed;
 		std::string   m_key;
 		bool          m_armed{false};

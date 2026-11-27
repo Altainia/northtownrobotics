@@ -242,7 +242,9 @@ namespace tasks
 		}
 		else
 		{
-			m_outside->arm(*m_field);
+			// A press outside the field and its list, or focus leaving them
+			// (Tab on past the last match, Shift+Tab back out of the field).
+			m_outside->arm(*m_field, true);
 		}
 		if(found == 0)
 		{

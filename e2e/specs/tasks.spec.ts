@@ -1544,6 +1544,28 @@ test.describe('the board, signed in as a coach', () => {
     await page.waitForTimeout(300);
     await expect(dialog).toBeVisible();
 
+    // Leaving the field and its list by keyboard closes the list: Shift+Tab
+    // back out of the field, and Tab on from the last match. Moving between
+    // the field and its matches does not.
+    await search.fill('');
+    await open();
+    await page.keyboard.press('Tab');
+    expect(await matches.evaluate((list) => list.contains(document.activeElement))).toBe(true);
+    await search.focus();
+    await expect(matches.locator('button').first()).toBeVisible();
+    await page.keyboard.press('Shift+Tab');
+    await expect(matches).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await search.focus();
+    await search.press('End');
+    await search.pressSequentially('d');
+    await expect(matches.locator('button').first()).toBeVisible();
+    await waitForDomQuiet(page);
+    await matches.locator('button').last().focus();
+    await page.keyboard.press('Tab');
+    await expect(matches).toBeHidden();
+    expect(await page.evaluate(() => !document.activeElement?.closest('.assignee-picker-field'))).toBe(true);
+
     // Escape with the list open closes the list, keeps focus in the field,
     // and the popup stays; Escape again closes the popup.
     await search.fill('');
