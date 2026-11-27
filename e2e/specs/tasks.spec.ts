@@ -1704,6 +1704,33 @@ test.describe('the board, signed in as a coach', () => {
     await expect(dated.getByRole('button', { name: 'Move Dated and assigned', exact: true })).toBeVisible();
   });
 
+  test('every card puts its date on a line of its own, at 1280 and 390', async ({ page }, testInfo) => {
+    for (const [width, height] of [
+      [1280, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await gotoSettled(page, '/tasks');
+      const lines = await page.locator('.board-card:has(.card-due)').evaluateAll((cards) =>
+        cards.map((card) => {
+          const due = card.querySelector('.card-due')!.getBoundingClientRect();
+          const others = [...card.querySelectorAll('.card-meta > :not(.card-due)')].map((el) => el.getBoundingClientRect());
+          return {
+            title: card.querySelector('.card-title')?.textContent ?? '',
+            alone: others.every((r) => r.bottom <= due.top + 1),
+            last: card.querySelector('.card-meta > :last-child')!.classList.contains('card-due'),
+          };
+        }),
+      );
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(line.alone, `${width}px: "${line.title}"'s date shares a line`).toBe(true);
+        expect(line.last, `${width}px: "${line.title}"'s date is not last`).toBe(true);
+      }
+      await page.screenshot({ path: testInfo.outputPath(`board-${width}.png`), fullPage: true });
+    }
+  });
+
   test("a card's initials name their people in a tooltip, on hover and on keyboard focus, heard once", async ({
     page,
   }) => {

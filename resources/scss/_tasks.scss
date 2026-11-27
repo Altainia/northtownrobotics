@@ -342,7 +342,9 @@
   font-weight: 600;
 }
 
+// Its own line on every card, whatever the type and badges beside it take.
 .card-due {
+  flex-basis: 100%;
   color: v.role(text-muted);
 }
 

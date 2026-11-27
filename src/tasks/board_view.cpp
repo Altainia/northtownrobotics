@@ -568,11 +568,6 @@ namespace tasks
 		                                    finished == m_finished.end() ? std::nullopt : local_day(finished->second),
 		                                    names, m_options.formats);
 
-		if(!card.due.empty())
-		{
-			ui::add_text(meta, card.due, card.overdue ? "card-due is-overdue" : "card-due");
-		}
-
 		if(!card.assigned_to.empty())
 		{
 			// One tooltip for the whole group, naming everyone (the sentence
@@ -602,6 +597,14 @@ namespace tasks
 				ui::add_text(faces, "+" + std::to_string(card.more), "card-initial card-more");
 			}
 			ui::add_text(people, card.assigned_to, "visually-hidden");
+		}
+
+		// Last, and on a line of its own (_tasks.scss), on every card: beside
+		// the type it moved to the next line or not by how long the type's
+		// name and the badges were.
+		if(!card.due.empty())
+		{
+			ui::add_text(meta, card.due, card.overdue ? "card-due is-overdue" : "card-due");
 		}
 	}
 
