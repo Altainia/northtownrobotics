@@ -87,7 +87,9 @@ namespace tasks
 		// task), rebuilds, moves focus to the next group's Mark read (the
 		// previous one's when it was last, else the heading), announces it
 		// and refreshes the bell. One group, one call.
-		void mark_task_read(long long task_id, const std::string& title);
+		// By value: the pressed button, and the closure that owns its title,
+		// are destroyed by rebuild() while this runs.
+		void mark_task_read(long long task_id, std::string title);
 
 		// "a removed member" for an actor id that no longer resolves,
 		// matching comment_thread's own resolve_name and the tasks module's

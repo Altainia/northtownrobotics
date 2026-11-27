@@ -250,7 +250,7 @@ namespace tasks
 		}
 	}
 
-	void notifications_view::mark_task_read(long long task_id, const std::string& title)
+	void notifications_view::mark_task_read(long long task_id, std::string title)
 	{
 		// The group after this one on screen, or the one before when it was
 		// last: where focus goes once this group has gone.
