@@ -1731,6 +1731,52 @@ test.describe('the board, signed in as a coach', () => {
     }
   });
 
+  test("a task's date fields leave room for the whole date beside the picker's button, at 1280 and 390", async ({
+    page,
+  }, testInfo) => {
+    // Room for "00 / 00 / 0000" (Firefox spaces the slashes; Chromium's
+    // "00/00/0000" is narrower) and the calendar button both draw inside the
+    // field: without it Firefox's button covered the year's last digit.
+    const roomy = (selector: string) =>
+      page.locator(selector).evaluate((input) => {
+        const style = getComputedStyle(input);
+        const context = document.createElement('canvas').getContext('2d')!;
+        context.font = style.font;
+        const text = context.measureText('00 / 00 / 0000').width;
+        const em = parseFloat(style.fontSize);
+        const inner = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return { inner: Math.round(inner), needed: Math.round(text + 2.5 * em) };
+      });
+    for (const [width, height] of [
+      [1280, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await gotoSettled(page, '/tasks');
+      const href = await page.locator('.board-card', { hasText: 'Dated and assigned' }).locator('a.card-title').getAttribute('href');
+      await gotoSettled(page, new URL(href!, page.url()).pathname);
+      // On a phone the details start collapsed.
+      await expect(page.locator('#task-editor-end-date')).toBeAttached();
+      if (await page.locator('#task-details-toggle').isVisible()) await page.locator('#task-details-toggle').click();
+      await expect(page.locator('#task-editor-end-date')).toBeVisible();
+      for (const field of ['#task-editor-start-date', '#task-editor-end-date']) {
+        const { inner, needed } = await roomy(field);
+        expect(inner, `${width}px: ${field} is ${inner}px inside, needs ${needed}`).toBeGreaterThanOrEqual(needed);
+      }
+      await page.locator('#task-editor-end-date').screenshot({ path: testInfo.outputPath(`task-end-${width}.png`) });
+
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page);
+      await page.locator('#task-end').fill('2026-12-31');
+      for (const field of ['#task-start', '#task-end']) {
+        const { inner, needed } = await roomy(field);
+        expect(inner, `${width}px: ${field} is ${inner}px inside, needs ${needed}`).toBeGreaterThanOrEqual(needed);
+      }
+      await page.locator('#task-end').screenshot({ path: testInfo.outputPath(`new-end-${width}.png`) });
+      await page.keyboard.press('Escape');
+    }
+  });
+
   test("a card's initials name their people in a tooltip, on hover and on keyboard focus, heard once", async ({
     page,
   }) => {

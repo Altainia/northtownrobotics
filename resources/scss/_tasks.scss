@@ -820,9 +820,14 @@ a.task-more-choice {
   overflow-wrap: anywhere;
 }
 
+// Start and End side by side only when each has room for a whole date
+// beside the calendar button the browser draws inside the field: Firefox's
+// covered the year's last digit in the narrow side column. One above the
+// other otherwise. The room: Firefox's "12 / 31 / 2026" (12ch is generous),
+// the button (2.5em), the field's padding and its 2px border.
 .task-side-dates {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(12ch + 2.5em + 2 * #{v.$space-sm} + 4px)), 1fr));
   gap: 0 v.$space-sm;
 }
 
