@@ -1,6 +1,8 @@
 #include <Wt/Test/WTestEnvironment.h>
 #include <Wt/WApplication.h>
 #include <Wt/WAnchor.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WEvent.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
@@ -442,7 +444,11 @@ namespace
 		collect<Wt::WAnchor>(&root, anchors);
 		for(auto* const a: anchors)
 		{
-			if(a->link().internalPath() == path)
+			// A page link is a bookmark URL ("tasks/mine", relative to the
+			// deployment path), not an internal-path link.
+			const auto url = a->link().type() == Wt::LinkType::Url ? a->link().url() : std::string{};
+			if(a->link().internalPath() == path ||
+			   (!url.empty() && ("/" + url == path || url == path || url.ends_with(path))))
 			{
 				return a;
 			}
@@ -1095,4 +1101,58 @@ TEST_CASE("a card holding another up says so, in its own class")
 	const auto badge = find_descendant_with_class(card, "card-holding-up");
 	REQUIRE(badge != nullptr);
 	CHECK(text_of(badge).find("Holding up 1 task") != std::string::npos);
+}
+
+TEST_CASE("the board's own links are page links, never this tab's session")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"board-page-links"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	tasks::board_options options;
+	options.filter = {tasks::board_filter::mine, std::nullopt};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	                        options};
+
+	for(const std::string path: {"/tasks", "/tasks/mine", "/tasks/unassigned", "/tasks/new", "/tasks/new/done"})
+	{
+		CAPTURE(path);
+		auto* const link = anchor_to(board, path);
+		REQUIRE(link != nullptr);
+		CHECK(link->link().type() == Wt::LinkType::Url);
+		CHECK(link->link().url() == app.bookmarkUrl(path));
+	}
+}
+
+TEST_CASE("choosing a type does not redraw the board; Apply goes to the filter")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-type-apply"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     type_id = db.create_type("Outreach", "#336699");
+	REQUIRE(type_id.has_value());
+
+	tasks::board_options options;
+	options.filter = {tasks::board_filter::unassigned, std::nullopt};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	                        options};
+	app.setInternalPath("/tasks/unassigned");
+
+	auto* const select = dynamic_cast<Wt::WComboBox*>(widget_with_id(&board, "board-type-filter"));
+	REQUIRE(select != nullptr);
+	select->setCurrentIndex(1);
+	select->changed().emit();
+	CHECK(app.internalPath() == "/tasks/unassigned");
+
+	auto* const apply = button_with_id(board, "board-type-apply");
+	REQUIRE(apply != nullptr);
+	apply->clicked().emit(Wt::WMouseEvent{});
+	CHECK(app.internalPath() == "/tasks/unassigned/type/" + std::to_string(*type_id));
 }

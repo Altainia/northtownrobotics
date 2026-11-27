@@ -59,40 +59,6 @@ namespace tasks
 		return found == tasks_screens.end() ? nullptr : &*found;
 	}
 
-	// The task id in "/tasks/<id>", or 0 for anything that is not exactly
-	// that. 0 is the rejection value and never a valid id.
-	//
-	// Deliberately strict. Coercing an unparseable segment would route
-	// "/tasks/settings-oops" to task 0 and render an editor for nothing;
-	// std::stoll would do exactly that for "42x", and throw for the rest.
-	constexpr long long task_id_from_path(std::string_view path)
-	{
-		if(!path.starts_with(paths::tasks_prefix))
-		{
-			return 0;
-		}
-		const auto rest = path.substr(paths::tasks_prefix.size());
-		if(rest.empty() || rest.find('/') != std::string_view::npos)
-		{
-			return 0;
-		}
-		for(const char c: rest)
-		{
-			if(c < '0' || c > '9')
-			{
-				return 0;
-			}
-		}
-
-		long long  value  = 0;
-		const auto result = std::from_chars(rest.data(), rest.data() + rest.size(), value);
-		if(result.ec != std::errc{} || result.ptr != rest.data() + rest.size())
-		{
-			return 0;
-		}
-		return value > 0 ? value : 0;
-	}
-
 	namespace detail
 	{
 		// A positive id written as digits and nothing else, or 0. The same
@@ -119,6 +85,21 @@ namespace tasks
 			return value > 0 ? value : 0;
 		}
 	} // namespace detail
+
+	// The task id in "/tasks/<id>", or 0 for anything that is not exactly
+	// that. 0 is the rejection value and never a valid id.
+	//
+	// Deliberately strict. Coercing an unparseable segment would route
+	// "/tasks/settings-oops" to task 0 and render an editor for nothing;
+	// std::stoll would do exactly that for "42x", and throw for the rest.
+	constexpr long long task_id_from_path(std::string_view path)
+	{
+		if(!path.starts_with(paths::tasks_prefix))
+		{
+			return 0;
+		}
+		return detail::positive_id(path.substr(paths::tasks_prefix.size()));
+	}
 
 	// What the board shows: whose tasks, and of which type. Filters are path
 	// segments, not query parameters or session state, so a filtered board

@@ -4,6 +4,7 @@
 #include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WFormWidget.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLink.h>
@@ -23,6 +24,7 @@
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -320,7 +322,7 @@ namespace tasks
 		  },
 		  [](Wt::WContainerWidget* slot) {
 			  auto* const link =
-			    slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, new_task_path(std::nullopt)});
+			    slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(std::nullopt)));
 			  ui::set_plain_text(link, "+ New task");
 			  link->setId("board-new-task");
 			  link->setStyleClass("button button-primary board-new-task");
@@ -342,7 +344,7 @@ namespace tasks
 		const auto  chip  = [&](enum board_filter::who who, const std::string& label) {
 			auto* const item = add_tag(chips, "li", "");
 			const auto  path = board_path({who, current.type_id});
-			auto* const link = item->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path});
+			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(path));
 			ui::set_plain_text(link, label);
 			link->setStyleClass("board-filter-chip");
 			if(who == current.who)
@@ -385,25 +387,33 @@ namespace tasks
 			select->setCurrentIndex(static_cast<int>(ids->size()) - 1);
 		}
 
+		// Apply, for everyone: a select that navigated on change would
+		// redraw the board on every arrow key (Chrome and Firefox fire
+		// change per step), dropping a keyboard user's place (WCAG 3.2.2).
 		const auto apply = [select, ids, who = current.who] {
 			const auto index = select->currentIndex();
 			if(index < 0 || static_cast<std::size_t>(index) >= ids->size())
 			{
 				return;
 			}
-			Wt::WApplication::instance()->setInternalPath(board_path({who, (*ids)[index]}), true);
+			const auto path = board_path({who, (*ids)[index]});
+			auto* const app = Wt::WApplication::instance();
+			if(app->environment().ajax())
+			{
+				app->setInternalPath(path, true);
+			}
+			else
+			{
+				// A form post: a redirect, so the address bar (and a
+				// bookmark of it) names the filter the board now shows.
+				app->redirect(app->bookmarkUrl(path));
+			}
 		};
-		select->changed().connect(apply);
-		// Without JavaScript a select says nothing until the form is sent:
-		// this sends it. With JavaScript the change itself navigates.
-		type_box->addNew<ui::scripted_slot>([](Wt::WContainerWidget*) {},
-		                                    [apply](Wt::WContainerWidget* slot) {
-			                                    auto* const go = slot->addNew<Wt::WPushButton>();
-			                                    ui::set_plain_text(go, "Apply");
-			                                    go->setId("board-type-apply");
-			                                    go->setStyleClass("button button-secondary");
-			                                    go->clicked().connect(apply);
-		                                    });
+		auto* const go = type_box->addNew<Wt::WPushButton>();
+		ui::set_plain_text(go, "Apply");
+		go->setId("board-type-apply");
+		go->setStyleClass("button button-secondary");
+		go->clicked().connect(apply);
 	}
 
 	void board_view::rebuild()
@@ -439,7 +449,7 @@ namespace tasks
 		{
 			ui::add_paragraph(m_no_match, "No tasks match these filters.", "board-no-match-text");
 			auto* const back =
-			  m_no_match->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path}});
+			  m_no_match->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
 			ui::set_plain_text(back, "Show all tasks");
 			back->setStyleClass("board-no-match-link");
 		}
@@ -496,7 +506,7 @@ namespace tasks
 		  },
 		  [column, id, label](Wt::WContainerWidget* slot) {
 			  auto* const link =
-			    slot->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, new_task_path(column)});
+			    slot->addNew<Wt::WAnchor>(ui::page_link(new_task_path(column)));
 			  ui::set_plain_text(link, label);
 			  link->setId(id);
 			  link->setStyleClass("board-add");

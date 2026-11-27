@@ -1233,13 +1233,42 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toHaveCount(0);
 
     // Unassigned and Mechanical: the one Mechanical task is assigned.
+    // Choosing alone changes nothing; Apply goes there.
     await page.selectOption('#board-type-filter', { label: 'Mechanical' });
+    await expect(page).toHaveURL(/\/tasks\/unassigned$/);
+    await clickSettled(page, '#board-type-apply');
     await expect(page).toHaveURL(/\/tasks\/unassigned\/type\/\d+$/);
     await expect(page.locator('.board-no-match-text')).toHaveText('No tasks match these filters.');
     await clickSettled(page, page.locator('.board-no-match-link'));
     await expect(page).toHaveURL(/\/tasks$/);
     await expect(page.locator('.board-filter-chip[aria-current="page"]')).toHaveText('All');
     await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
+  });
+
+  test('the Type select can be stepped through by keyboard without the board redrawing, then applied', async ({
+    page,
+  }) => {
+    await gotoSettled(page, '/tasks');
+    const select = page.locator('#board-type-filter');
+    // A marker on the live board: a redraw would replace this element.
+    await page.locator('.board-columns').evaluate((el) => el.setAttribute('data-e2e-marker', 'kept'));
+    await select.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowDown');
+    await waitForDomQuiet(page);
+    await expect(select).toBeFocused();
+    await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page.locator('.board-columns[data-e2e-marker="kept"]')).toHaveCount(1);
+    await expect(page.locator('#board-type-filter option:checked')).toHaveText('Mechanical');
+
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#board-type-apply')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/tasks\/type\/\d+$/);
+    await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
+    await expect(page.locator('.board-card', { hasText: 'Undated, unassigned' })).toHaveCount(0);
   });
 
   test('without JavaScript, "+ New task" and "+ Add" are links to /tasks/new, with both buttons', async ({
@@ -1250,8 +1279,21 @@ test.describe('the board, signed in as a coach', () => {
     try {
       const page = await plain.newPage();
       await gotoSettled(page, '/tasks');
-      await expect(page.locator('a#board-new-task')).toHaveAttribute('href', /tasks\/new(\?[^#]*)?$/);
-      await expect(page.locator('a#board-add-done')).toHaveAttribute('href', /tasks\/new\/done(\?[^#]*)?$/);
+      // Page links: no ?wtd= session id, so they open in a new tab too.
+      await expect(page.locator('a#board-new-task')).toHaveAttribute('href', /(^|\/)tasks\/new$/);
+      await expect(page.locator('a#board-add-done')).toHaveAttribute('href', /(^|\/)tasks\/new\/done$/);
+      for (const href of await page
+        .locator('a#board-new-task, a.board-add, a.board-filter-chip')
+        .evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''))) {
+        expect(href).not.toContain('wtd=');
+      }
+      const reviewHref = await page.locator('a#board-add-review').getAttribute('href');
+      const tab = await plain.newPage();
+      const opened = await tab.goto(new URL(reviewHref!, page.url()).toString());
+      expect(opened?.status()).toBe(200);
+      await expect(tab.locator('h1')).toHaveText('New task');
+      await expect(tab.locator('a.new-task-back')).toHaveAttribute('href', /(^|\/)tasks$/);
+      await tab.close();
 
       await page.locator('a#board-add-review').click();
       await expect(page).toHaveURL(/\/tasks\/new\/review(\?[^#]*)?$/);
@@ -1281,12 +1323,8 @@ test.describe('the board, signed in as a coach', () => {
       // The type filter without JavaScript: the select, then Apply.
       await page.selectOption('#board-type-filter', { label: 'Mechanical' });
       await page.locator('#board-type-apply').click();
-      // A form post leaves the address bar on the posted URL; the board it
-      // drew is the filtered one, and its chips link within that filter.
-      await expect(page.locator('a.board-filter-chip', { hasText: 'All' })).toHaveAttribute(
-        'href',
-        /tasks\/type\/\d+(\?[^#]*)?$/,
-      );
+      // Apply's post redirects, so the address bar names the filter.
+      await expect(page).toHaveURL(/\/tasks\/type\/\d+$/);
       await expect(page.locator('.board-card', { hasText: 'Dated and assigned' })).toBeVisible();
       await expect(page.locator('.board-card', { hasText: 'Created without JavaScript' })).toHaveCount(0);
     } finally {

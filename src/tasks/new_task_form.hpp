@@ -71,6 +71,8 @@ namespace tasks
 		// open" opens the task, "Create" empties the form and announces.
 		using created_fn = std::function<void(long long id, bool open)>;
 
+		// `mode` says where the form is shown; what it does after a create
+		// is decided by `on_created` (see created_fn).
 		new_task_form(new_task_context ctx, std::optional<status> column, new_task_mode mode, status_region& status,
 		              created_fn on_created);
 
@@ -83,16 +85,16 @@ namespace tasks
 		void        set_dates_for_test(const std::string& start, const std::string& end);
 		void        set_assignee_for_test(long long user_id, bool checked);
 		void        create_for_test(bool open) { create(open); }
-		status      column_for_test() const;
+		status      column_for_test() const { return chosen_column(); }
 		std::string title_for_test() const;
 		std::string title_error_for_test() const;
 
 	private:
-		void create(bool open);
-		void reset();
+		void   create(bool open);
+		void   reset();
+		status chosen_column() const;
 
 		new_task_context m_ctx;
-		new_task_mode    m_mode;
 		status_region&   m_status;
 		created_fn       m_on_created;
 

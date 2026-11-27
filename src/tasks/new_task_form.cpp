@@ -21,6 +21,7 @@
 #include "text.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -76,10 +77,9 @@ namespace tasks
 		}
 	} // namespace
 
-	new_task_form::new_task_form(new_task_context ctx, std::optional<status> column, new_task_mode mode,
+	new_task_form::new_task_form(new_task_context ctx, std::optional<status> column, new_task_mode /*mode*/,
 	                             status_region& status, created_fn on_created):
 	  m_ctx{ctx},
-	  m_mode{mode},
 	  m_status{status},
 	  m_on_created{std::move(on_created)}
 	{
@@ -177,7 +177,7 @@ namespace tasks
 		}
 	}
 
-	status new_task_form::column_for_test() const
+	status new_task_form::chosen_column() const
 	{
 		const auto index = dynamic_cast<Wt::WComboBox*>(m_column.control)->currentIndex();
 		return all_statuses.at(static_cast<std::size_t>(std::max(index, 0)));
@@ -248,7 +248,7 @@ namespace tasks
 
 		create_fields fields;
 		fields.title      = title;
-		fields.status     = column_for_test();
+		fields.status     = chosen_column();
 		fields.type_id    = type_id;
 		fields.start_date = start;
 		fields.end_date   = end;
@@ -295,8 +295,7 @@ namespace tasks
 	new_task_page::new_task_page(new_task_context ctx, std::optional<status> column)
 	{
 		setStyleClass("new-task-page");
-		auto* const back =
-		  addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, std::string{paths::tasks_path}});
+		auto* const back = addNew<Wt::WAnchor>(ui::page_link(std::string{paths::tasks_path}));
 		ui::set_plain_text(back, "Back to the board");
 		back->setStyleClass("new-task-back");
 		m_status.attach(this, "new-task-summary");

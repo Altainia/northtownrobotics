@@ -1181,6 +1181,17 @@ const states: PageState[] = [
     ],
   },
   {
+    // A card's "⋯" pressed: the move menu open, in its new place on the card.
+    name: 'the task board with a card\'s move menu open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await clickSettled(page, page.locator('.board-card').first().locator('.card-move'));
+      await expect(page.locator('.card-move-menu li').first()).toBeVisible();
+    },
+    present: ['.card-move[aria-expanded="true"]', '.card-move-menu li', '.card-move-choice'],
+  },
+  {
     // A filter nothing matches: its sentence and the link back to All. A type
     // id that names no type, so nothing else in this file can make it match.
     name: 'the task board with a filter nothing matches',
