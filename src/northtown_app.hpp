@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Wt/WApplication.h>
+#include <Wt/WJavaScript.h>
 
 #include <filesystem>
 #include <memory>
@@ -168,6 +169,21 @@ private:
 	void refresh_badge();
 
 	void handle_path(const std::string& path);
+
+	// A ui::in_session link's plain click (resources/js/in_session.js): the
+	// path, the pressed anchor's id, and the element to focus instead when
+	// the update removed the anchor. The path is checked
+	// (ui::is_in_session_path) and set with setInternalPath(path, true),
+	// which, unlike an internal-path link, does not scroll to the top.
+	Wt::JSignal<std::string, std::string, std::string> m_in_session{this, "inSession"};
+	void navigate_in_session(const std::string& path, const std::string& focus_id, const std::string& fallback_id);
+	// window.ntrInSession, the browser's way to emit m_in_session. Sent once
+	// the session runs scripts: at construction for a session that already
+	// does, otherwise from enableAjax() on the progressive-bootstrap upgrade
+	// (a definition sent with the plain first response never arrives).
+	void define_in_session();
+	void enableAjax() override;
+
 	void show_page(const page_entry& page);
 	void show_not_found();
 	void show_robot(const robot_entry& robot);

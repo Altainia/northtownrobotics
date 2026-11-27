@@ -5,6 +5,7 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
+#include <Wt/WWebWidget.h>
 
 #include <atomic>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
 #include "tasks/notification_badge.hpp"
+#include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 #include "widgets/contact_notice.hpp"
@@ -197,7 +199,68 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	populate_member_area();
 
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
+	// Connected before anything renders, so Wt accepts the browser's emit.
+	m_in_session.connect(this, &northtown_app::navigate_in_session);
+	if(env.ajax())
+	{
+		define_in_session();
+	}
 	handle_path(internalPath());
+}
+
+void northtown_app::define_in_session()
+{
+	doJavaScript("window.ntrInSession=function(p,f,b){" + m_in_session.createCall({"p", "f", "b"}) + "};");
+}
+
+void northtown_app::enableAjax()
+{
+	Wt::WApplication::enableAjax();
+	define_in_session();
+}
+
+namespace
+{
+	// An element id the browser sent back, before it is written into script:
+	// the ids this site gives its controls, and nothing else.
+	bool plain_id(const std::string& id)
+	{
+		return !id.empty() && id.size() <= 128 &&
+		       id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") ==
+		         std::string::npos;
+	}
+} // namespace
+
+void northtown_app::navigate_in_session(const std::string& path, const std::string& focus_id,
+                                        const std::string& fallback_id)
+{
+	// The browser sent it: one of this site's own paths, or nothing.
+	if(!ui::is_in_session_path(path) || path == internalPath())
+	{
+		return;
+	}
+	// Emits internalPathChanged, so handle_path rebuilds the screen in this
+	// response; without the hash signal an internal-path link sends, Wt does
+	// not answer with Wt.scrollHistory(), so the page keeps its place.
+	setInternalPath(path, true);
+
+	// The rebuild replaced the pressed control: focus its successor (the same
+	// id), or the fallback when there is none, without scrolling to it.
+	std::string ids;
+	for(const auto* const id: {&focus_id, &fallback_id})
+	{
+		if(plain_id(*id))
+		{
+			ids += (ids.empty() ? "" : ",") + Wt::WWebWidget::jsStringLiteral(*id);
+		}
+	}
+	if(!ids.empty())
+	{
+		doJavaScript("(function(){var ids=[" + ids + "];for(var i=0;i<ids.length;++i){"
+		             "var e=document.getElementById(ids[i]);if(!e){continue;}"
+		             "if(!e.matches('a[href],button,input,select,textarea,[tabindex]')){e.setAttribute('tabindex','-1');}"
+		             "e.focus({preventScroll:true});return;}})();");
+	}
 }
 
 void northtown_app::handle_path(const std::string& path)

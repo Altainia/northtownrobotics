@@ -241,10 +241,13 @@ namespace admin
 
 				const auto chip = [&](std::optional<auth::role> r, const std::string& label, std::size_t count) {
 					auto* const item = add_tag(list, "li", "");
-					auto* const link =
-					  item->addNew<Wt::WAnchor>(ui::page_link(accounts_list_path({r, m_filter.query})));
+					const auto  path = accounts_list_path({r, m_filter.query});
+					auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(path));
 					link->setId(r.has_value() ? "accounts-chip-" + std::string{auth::to_string(*r)}
 					                          : std::string{"accounts-chip-all"});
+					// A plain click narrows the table in place, keeping the
+					// page where it is; a page load would put it at the top.
+					ui::in_session(link, path);
 					link->setStyleClass("accounts-chip");
 					ui::add_text(link, label + " ");
 					ui::add_text(link, std::to_string(count), "accounts-chip-count");

@@ -10,6 +10,7 @@
 #include "auth/display_name.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace attendance
@@ -95,8 +96,12 @@ namespace attendance
 			                                     const std::string& path) {
 				auto* const li = list->addNew<Wt::WContainerWidget>();
 				li->setHtmlTagName("li");
-				auto* const link = li->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path});
+				// A page link (a new tab, a bookmark, no ?wtd=) that a plain
+				// click follows in place, so the page keeps its scroll; an
+				// internal-path link would put it back at the top.
+				auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(path));
 				link->setId(id);
+				ui::in_session(link, path);
 				ui::set_plain_text(link, label);
 				// The bold width reserved by _admin.scss's ::after.
 				link->setAttributeValue("data-label", Wt::WString::fromUTF8(label));
@@ -184,9 +189,12 @@ namespace attendance
 
 		if(!range.season)
 		{
-			auto* const season =
-			  form->addNew<Wt::WAnchor>(Wt::WLink{Wt::LinkType::InternalPath, path_for(std::nullopt)});
+			const auto  season_path = path_for(std::nullopt);
+			auto* const season      = form->addNew<Wt::WAnchor>(ui::page_link(season_path));
 			season->setId("range-season");
+			// In place, keeping the scroll. The season has no "Show this
+			// school year", so focus goes to the sentence saying what is shown.
+			ui::in_session(season, season_path, "attendance-range-label");
 			ui::set_plain_text(season, "Show this school year");
 			return season;
 		}

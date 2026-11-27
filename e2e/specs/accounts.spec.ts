@@ -22,7 +22,7 @@ import {
   openManagePopup,
 } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 
 // /admin/accounts: the table, its search and role chips, the Manage and
 // Create popups, and the pages that stand in for them without JavaScript.
@@ -143,6 +143,100 @@ test.describe('accounts', () => {
       }
     } finally {
       await deleteAccountIfPresent(page, `${PREFIX}cara`);
+      await context.close();
+    }
+  });
+
+  test('a role chip narrows the table in place, keeping the scroll, and a Ctrl-click opens a tab', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    try {
+      // Enough rows that the page scrolls in a short window.
+      for (const who of ['chipa', 'chipb', 'chipc']) {
+        await createAccount(page, `${PREFIX}${who}`, `Chip ${who}`, 'Student');
+      }
+      await page.setViewportSize({ width: 1280, height: 400 });
+      // After a page load, not only after an Ajax link.
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      const scrollY = () => page.evaluate(() => window.scrollY);
+      const placeChipsNearTop = async () => {
+        const y = await page.evaluate(() => {
+          const chips = document.querySelector('.accounts-chips')!;
+          window.scrollTo(0, window.scrollY + chips.getBoundingClientRect().top - 24);
+          return window.scrollY;
+        });
+        expect(y, 'the page does not scroll far enough to test keeping its place').toBeGreaterThan(20);
+        // As a reader would: Wt writes the scroll position into the history
+        // entry 100 ms after scrolling stops, and a press inside that window
+        // can hide a jump to the top.
+        await page.waitForTimeout(300);
+        return y;
+      };
+      // The furthest the page moved at any moment: a jump to the top put
+      // back afterwards still loses the reader's place.
+      const watchScroll = () =>
+        page.evaluate(() => {
+          const w = window as unknown as { furthest: number; from: number };
+          w.from = window.scrollY;
+          w.furthest = 0;
+          window.addEventListener('scroll', () => {
+            w.furthest = Math.max(w.furthest, Math.abs(window.scrollY - w.from));
+          });
+        });
+      const furthest = () => page.evaluate(() => (window as unknown as { furthest: number }).furthest);
+
+      for (const [chip, path] of [
+        ['#accounts-chip-student', /\/admin\/accounts\/role\/student$/],
+        ['#accounts-chip-all', /\/admin\/accounts$/],
+      ] as const) {
+        const y = await placeChipsNearTop();
+        await watchScroll();
+        await clickSettled(page, chip);
+        await expect(page).toHaveURL(path);
+        await expect(page.locator(chip)).toHaveAttribute('aria-current', 'page');
+        await waitForDomQuiet(page);
+        expect(Math.abs((await scrollY()) - y), `scroll after ${chip}`).toBeLessThanOrEqual(4);
+        expect(await furthest(), `furthest scroll after ${chip}`).toBeLessThanOrEqual(4);
+        // The chips were rebuilt; focus is on the pressed one's successor.
+        await expect(page.locator(chip)).toBeFocused();
+      }
+      await expect(accountRow(page, `${PREFIX}chipa`)).toBeVisible();
+
+      // Typing in the search filters in place, and Enter writes the address,
+      // without moving the page.
+      const y = await placeChipsNearTop();
+      await watchScroll();
+      await page.locator('#accounts-search').pressSequentially(`${PREFIX}chip`);
+      await expect(accountRow(page, `${PREFIX}chipb`)).toBeVisible();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/\/admin\/accounts\/find\//);
+      await waitForDomQuiet(page);
+      expect(Math.abs((await scrollY()) - y)).toBeLessThanOrEqual(4);
+      expect(await furthest()).toBeLessThanOrEqual(4);
+
+      // A Ctrl-click is the browser's: a new tab at the chip's address, and
+      // this tab as it was.
+      const here = page.url();
+      const [opened] = await Promise.all([
+        context.waitForEvent('page'),
+        page.locator('#accounts-chip-coach').click({ modifiers: ['Control'] }),
+      ]);
+      await opened.waitForLoadState();
+      expect(new URL(opened.url()).pathname).toMatch(/^\/admin\/accounts\/role\/coach/);
+      await opened.close();
+      // Long enough for a server answer to have come back, had this tab
+      // followed the chip too.
+      await page.waitForTimeout(1000);
+      await waitForDomQuiet(page);
+      expect(page.url()).toBe(here);
+      await expect(page.locator('#accounts-chip-coach')).not.toHaveAttribute('aria-current', 'page');
+    } finally {
+      for (const who of ['chipa', 'chipb', 'chipc']) {
+        await deleteAccountIfPresent(page, `${PREFIX}${who}`);
+      }
       await context.close();
     }
   });

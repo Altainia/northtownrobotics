@@ -793,3 +793,59 @@ TEST_CASE("the coach table says None known for a student whose only days are for
 	CHECK(text_of(*today, "attendance-hours-" + std::to_string(f.mona)) == "0 min");
 	CHECK(text_of(*today, "attendance-unknown-" + std::to_string(f.mona)) == "0");
 }
+
+TEST_CASE("the tabs, Show this school year and the sort headers change the table in place", "[attendance_view]")
+{
+	// A page link each (a new tab, a bookmark, no ?wtd=), marked so a plain
+	// click stays in this session and keeps the page's scroll position
+	// (resources/js/in_session.js). An internal-path link or a page load put
+	// the reader back at the top.
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+
+	auto widget = f.open("/attendance/range/2026-11-01/2026-11-30");
+	const auto attribute = [&](const std::string& id, const std::string& name) {
+		auto* const anchor = find_by_id<Wt::WAnchor>(*widget, id);
+		REQUIRE(anchor != nullptr);
+		return anchor->attributeValue(name).toUTF8();
+	};
+	for(const auto* const id: {"attendance-tab-students", "attendance-tab-by-day", "range-season"})
+	{
+		INFO(id);
+		auto* const anchor = find_by_id<Wt::WAnchor>(*widget, id);
+		REQUIRE(anchor != nullptr);
+		CHECK(anchor->link().type() == Wt::LinkType::Url);
+	}
+	CHECK(attribute("attendance-tab-students", "data-in-session") == "/attendance/range/2026-11-01/2026-11-30");
+	CHECK(attribute("attendance-tab-by-day", "data-in-session") == "/attendance/by-day/range/2026-11-01/2026-11-30");
+	CHECK(attribute("range-season", "data-in-session") == "/attendance/");
+	// The season has no such link, so focus goes to what is now shown.
+	CHECK(attribute("range-season", "data-in-session-focus") == "attendance-range-label");
+	// A sort header is answered in place by its own handler.
+	auto* const hours = find_by_id<Wt::WAnchor>(*widget, "sort-hours");
+	REQUIRE(hours != nullptr);
+	CHECK(hours->attributeValue("data-in-place").toUTF8().empty());
+	CHECK(render(*hours).find("data-in-place") != std::string::npos);
+
+	// After a sort, the season link carries the new order, in place still.
+	hours->clicked().emit(Wt::WMouseEvent{});
+	CHECK(attribute("range-season", "data-in-session") == "/attendance/sort/hours-desc");
+}
+
+TEST_CASE("Team by day's tabs and season link go in place too", "[attendance_view]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	view_fixture               f;
+	f.seed();
+
+	auto widget = f.open("/attendance/by-day/range/2026-11-01/2026-11-30");
+	auto* const season = find_by_id<Wt::WAnchor>(*widget, "range-season");
+	REQUIRE(season != nullptr);
+	CHECK(season->attributeValue("data-in-session").toUTF8() == "/attendance/by-day");
+	auto* const students = find_by_id<Wt::WAnchor>(*widget, "attendance-tab-students");
+	REQUIRE(students != nullptr);
+	CHECK_FALSE(students->attributeValue("data-in-session").toUTF8().empty());
+}

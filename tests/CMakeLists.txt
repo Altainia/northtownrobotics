@@ -348,6 +348,14 @@ target_include_directories(test_form_checkbox PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_form_checkbox PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_form_checkbox)
 
+# test_page_link — ui::in_session / in_place mark page links, and
+# is_in_session_path refuses anything but one of the site's own paths.
+# Header-only.
+add_executable(test_page_link test_page_link.cpp)
+target_include_directories(test_page_link PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_page_link PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_page_link)
+
 # test_icons — the icon catalogue survives Wt's XHTML filter, and the three
 # helpers build named, tooltipped, title-free controls. icons.hpp is
 # header-only, so this links nothing of the project's own.

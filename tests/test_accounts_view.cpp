@@ -213,6 +213,8 @@ TEST_CASE("role chips count every role, show any other role present, and filter 
 	CHECK(chip("accounts-chip-mentor").find("Mentors") != std::string::npos);
 	// Nobody is a parent, so there is no Parents chip.
 	CHECK(find_by_id<Wt::WAnchor>(*screen, "accounts-chip-parent") == nullptr);
+	// A page link that a plain click follows in place (in_session.js).
+	CHECK(chip("accounts-chip-student").find(R"(data-in-session="/admin/accounts/role/student")") != std::string::npos);
 	// All is current, and only All.
 	CHECK(chip("accounts-chip-all").find("aria-current=\"page\"") != std::string::npos);
 	CHECK(chip("accounts-chip-student").find("aria-current") == std::string::npos);

@@ -110,6 +110,9 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// picker requires it too, but first required inside the response to a
 	// keystroke it would hold that response back.
 	app->require("/js/assignee_picker.js?v=" BUILD_VERSION);
+	// ui::in_session's click handler (page_link.hpp), with the page for the
+	// same reason.
+	app->require("/js/in_session.js?v=" BUILD_VERSION);
 }
 
 void site_shell::show_member_area(bool shown)

@@ -501,6 +501,20 @@ it for any in-app link a person may open, share or follow without scripts**; an 
 link is for a navigation that must stay inside this session's Ajax update (the member area's Admin
 link, which `admin.spec.ts`'s mid-session demotion test relies on). `attendance_view.cpp`'s sort
 links predate it and build the same link by hand.
+**A page link that changes only what is below it keeps the scroll with `ui::in_session(anchor,
+path, focus_fallback)`** (same header): it marks the anchor `data-in-session`, and
+`resources/js/in_session.js` answers a plain unmodified primary click by emitting the app's
+`inSession` `JSignal` (`window.ntrInSession`, defined by `northtown_app` once the session runs
+scripts); `northtown_app` checks the path (`ui::is_in_session_path`: one of this site's own paths,
+nothing else) and calls `setInternalPath(path, true)`, which does not scroll, then focuses the
+pressed control again by its id, or `focus_fallback` when the update removed it. A modified or
+middle click, or no JavaScript, follows the href. An `InternalPath` link or a page load would put
+the reader at the top (`Wt.scrollHistory()` answers an internal-path click's history push with
+`scrollTo(0, 0)` once Wt has recorded the page's scroll, 100 ms after scrolling stops — a test that
+presses sooner misses it). Accounts' role chips, the attendance tabs and "Show this school year" use
+it. `ui::in_place(anchor)` is for a link a server handler answers in place (the attendance sort
+headers): the script stops only the plain click's page load, and the handler ignores a modified
+click (`WMouseEvent::modifiers()`), so Ctrl-click opens a tab.
 
 **`src/widgets/initials.hpp` — the letters in a person's badge.** `ui::initials_of(name)`, pure
 and header-only: the first letter of each of the first two words that have one, upper case.

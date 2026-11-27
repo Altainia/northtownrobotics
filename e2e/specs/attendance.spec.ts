@@ -968,6 +968,80 @@ test.describe('the attendance screens', () => {
       expect(await furthest(page)).toBeLessThanOrEqual(2);
       await expect(page.locator('#sort-hours')).toBeFocused();
 
+      // A Ctrl-click on a header opens the sorted table in a new tab and
+      // leaves this one as it was (the plain click's default is the only one
+      // in_session.js stops).
+      const here = page.url();
+      const [opened] = await Promise.all([
+        page.context().waitForEvent('page'),
+        page.locator('#sort-days').click({ modifiers: ['Control'] }),
+      ]);
+      await opened.waitForLoadState();
+      expect(new URL(opened.url()).pathname).toBe(`${table}/sort/days-desc`);
+      await opened.close();
+      // Long enough for a server answer to have come back, had this tab
+      // sorted too.
+      await page.waitForTimeout(1000);
+      await waitForDomQuiet(page);
+      expect(page.url()).toBe(here);
+      await expect(firstRow(page)).toHaveId(`attendance-row-${a}`);
+      await expect(page.locator('#students-table th[aria-sort="ascending"] #sort-hours')).toBeVisible();
+
+      // The tabs and "Show this school year" change only what is below them:
+      // in this session, in place, keeping the scroll — after a page load,
+      // not only after an Ajax link. Each from a scrolled page.
+      const placeNearTop = async (p: Page, selector: string) => {
+        const y = await p.evaluate((sel) => {
+          const el = document.querySelector(sel)!;
+          window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 24);
+          return window.scrollY;
+        }, selector);
+        expect(y, `the page does not scroll far enough to test keeping its place at ${selector}`).toBeGreaterThan(20);
+        // As a reader would: Wt writes the scroll position into the history
+        // entry 100 ms after scrolling stops, and a press inside that window
+        // hides an internal-path link's jump to the top (Wt.scrollHistory).
+        await p.waitForTimeout(400);
+        return y;
+      };
+      // `done` waits for the screen the press asked for: the URL alone can
+      // change before the server has answered (an internal-path link pushes
+      // it at once), and a jump arrives with that answer.
+      const keepsPlace = async (p: Page, selector: string, path: RegExp, focused: string, done: () => Promise<void>) => {
+        const y = await placeNearTop(p, selector);
+        await watchScroll(p);
+        await clickSettled(p, selector);
+        await expect(p).toHaveURL(path);
+        await done();
+        await waitForDomQuiet(p);
+        expect(Math.abs((await scrollY(p)) - y), `scroll after ${selector}`).toBeLessThanOrEqual(4);
+        expect(await furthest(p), `furthest scroll after ${selector}`).toBeLessThanOrEqual(4);
+        await expect(p.locator(focused)).toBeFocused();
+      };
+      // As the admin (view_attendance, no editing grant), on a range nobody
+      // attended in and on the one above.
+      const viewer = admin;
+      await viewer.setViewportSize({ width: 1024, height: 360 });
+      const byDayCurrent = async () =>
+        expect(viewer.locator('#attendance-tab-by-day')).toHaveAttribute('aria-current', 'page');
+      const studentsCurrent = async () =>
+        expect(viewer.locator('#attendance-tab-students')).toHaveAttribute('aria-current', 'page');
+      const seasonShown = async () => {
+        await expect(viewer.locator('#range-season')).toHaveCount(0);
+        await expect(viewer.locator('#attendance-range-label')).toContainText('school year');
+      };
+      for (const start of ['/attendance/range/2025-08-01/2025-08-02', table]) {
+        await gotoSettled(viewer, start);
+        await viewer.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await keepsPlace(viewer, '#attendance-tab-by-day', new RegExp(`/attendance/by-day${start.slice('/attendance'.length)}$`),
+          '#attendance-tab-by-day', byDayCurrent);
+      }
+      await keepsPlace(viewer, '#range-season', /\/attendance\/by-day$/, '#attendance-range-label', seasonShown);
+      await keepsPlace(viewer, '#attendance-tab-students', /\/attendance\/$/, '#attendance-tab-students', studentsCurrent);
+      await expect(viewer.locator('#students-table')).toBeVisible();
+      await gotoSettled(viewer, table);
+      await viewer.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await keepsPlace(viewer, '#range-season', /\/attendance\/$/, '#attendance-range-label', seasonShown);
+
       // Without JavaScript a sort is a page load, which lands on the table.
       const plain = await browser.newContext({
         javaScriptEnabled: false,
