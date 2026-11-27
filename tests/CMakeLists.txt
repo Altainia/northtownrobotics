@@ -137,9 +137,11 @@ set(NTR_QR_SRC
 # manifest_writer.cpp and media_store.cpp; dashboard_view.cpp reads the inbox count through
 # contact_db.cpp; render_context holds a tasks::task_db&.
 #
-# 10 targets. Exactly one of them, test_revision_db, links this and nothing
-# else. Eight more link ${NTR_ADMIN_SCREEN_SRC} below, and test_admin_shell
-# links that plus the public-site widgets its preview test renders.
+# 23 targets. Exactly one of them, test_revision_db, links this and nothing
+# else. The other 22 link ${NTR_ADMIN_SCREEN_SRC} below: sixteen with only
+# their own test file beside it, test_admin_shell with the public-site widgets
+# its preview test renders, and the five attendance-screen targets with the
+# attendance sources they test.
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
@@ -188,11 +190,14 @@ set(NTR_ADMIN_CORE_SRC
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 
-# The admin core as the eight screen-level targets actually link it: plus the
+# The admin core as the screen-level targets actually link it: plus the
 # mail module (render_context holds a mail::service&) and contact_guard.cpp
-# (the inbox's rate limiter). test_attachment_review, test_entity_editors,
-# test_history_view, test_inbox_view, test_media_editor, test_media_store,
-# test_page_editor and test_people_editor have identical source lists, and this is that list.
+# (the inbox's rate limiter). Sixteen targets link exactly this and their own
+# test file (test_accounts_view, test_admin_routes, test_attachment_review,
+# test_dashboard_view, test_disclosure, test_entity_editors, test_history_view,
+# test_image_picker, test_inbox_view, test_key_chooser, test_media_editor,
+# test_media_store, test_media_worklist, test_page_editor, test_people_editor,
+# test_terminals_view); six more add sources of their own.
 # test_revision_db links ${NTR_ADMIN_CORE_SRC} without these; it stands up no
 # render_context.
 set(NTR_ADMIN_SCREEN_SRC

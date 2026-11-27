@@ -24,16 +24,19 @@ session the way a claim does; a rate limit like the sign-in limiters; and tests 
 
 **From:** the attendance display work (`docs/superpowers/specs/2026-11-26-attendance-display-design.md`),
 2026-11-26. `src/display/` (the reader's date order and clock, per the "Dates and times" setting)
-is used by attendance, and by the task board and task page after the layout overhaul. The mail
-digests, the public schedule, the timeline, notifications and the remaining admin screens still
-print their own formats.
+is used by attendance, and since the layout overhaul by the task board's cards (due and finished
+dates), the task page (its header dates and the Activity feed), board settings' change log, My
+account (the digest times), `/admin/accounts` (the "link sent" dates) and the admin overview's
+Recent changes. The mail digests, the public schedule, the timeline, notifications and the
+remaining admin screens (History, the inbox, attachment review) still print their own formats.
 
 ## Layout findings not in the approved mockups
 
 **From:** the page-by-page review of 2026-11-26 (the "Site layout mockups" canvas covers the rest).
 
 - Pages that scroll sideways on a phone: the timeline (also at 1,280 px), Team by day's chart,
-  the attendance terminals table, and the admin pages' tables.
+  the attendance terminals table, and the admin pages' tables (except Accounts', which the
+  overhaul put in a region of its own that scrolls inside the page).
 - Notifications: each item's large "Mark read: <task title>" button (screen-reader text shown on
   screen), no read/unread styling, no grouping by task.
 - The timeline: underline "bars", task names that are not links, no marker for today, a window

@@ -1557,9 +1557,9 @@ html:has(.task-save-bar) {
 // (_layout.scss's .member-area is position: relative) rather than the bell.
 // The bell is the last thing in the header, at its right edge, and a tooltip
 // centred on it ran off the right of a 320px screen. Spanning the member
-// area instead — left and right both 0, the shape .staff-card's tooltips use
-// — it can never be wider or further out than the area itself, which is
-// inside the viewport wherever the header's wrapping happens to put it.
+// area instead — left and right both 0 — it can never be wider or further
+// out than the area itself, which is inside the viewport wherever the
+// header's wrapping happens to put it.
 .notification-badge,
 .notification-badge .icon-button {
   position: static;

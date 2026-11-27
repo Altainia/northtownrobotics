@@ -43,7 +43,8 @@ private:
 	// make_render_context() can hand out a reference the same way it does
 	// for content, media, contact and revisions.
 	std::unique_ptr<tasks::task_db>     m_tasks;
-	// Numbers and the roster log; the /members number field writes here.
+	// Numbers and the roster log; the number field in /admin/accounts' Manage
+	// writes here.
 	// Declared after m_users: its person lookup reads m_users.
 	std::unique_ptr<attendance::attendance_db> m_attendance;
 	// One writer for the whole process, constructed once in main() and handed

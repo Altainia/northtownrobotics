@@ -237,7 +237,8 @@ $pair-ui-border-surface: contrast.ensure-contrast($size-large, false, $ink, $sur
 $pair-body-raised:     contrast.ensure-contrast($size-body, false, $ink, $white);
 $pair-muted-raised:    contrast.ensure-contrast($size-body, false, $muted, $white);
 $pair-link-raised:     contrast.ensure-contrast($size-body, false, $brand-ink, $white);
-// .alumni-year and .alumni-role: secondary text on an alumni or staff card.
+// .alumni-year, .alumni-role and .staff-role: secondary text on an alumni or
+// staff card.
 $pair-muted-surface:   contrast.ensure-contrast($size-body, false, $muted, $surface);
 // A control's border (WCAG 1.4.11, so 3:1) on the raised fill it is drawn on:
 // the brand outline of .button-secondary and .card-move, and the strong border

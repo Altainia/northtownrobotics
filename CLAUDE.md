@@ -48,6 +48,11 @@ conventions as the sibling `altinf` project and are stored in Claude's project m
   follow-up: one date formatter and the "Dates and times" setting, the record's calendar and Team
   by day's chart, the correction popup, and why a day without JavaScript has its own page with a
   Confirm step and why `<details>` and `<del>` are never built in an Ajax update
+- `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md` — the layout overhaul: the task
+  board's New task popup and filters, the task page in two columns, board settings as cards, My
+  account, `/admin/accounts`, the admin overview's tiles and worklist pages, and the public pages'
+  centered column — one approved mockup per goal, and why each is rebuilt in Wt rather than on the
+  client
 
 Sub-projects 1 (the public site), 2 (accounts and roles) and 3 (admin CMS) are complete and
 merged — sub-project 3's Part A (tier-1 editing, history and export) and Part B (the contact
@@ -62,7 +67,7 @@ the per-member task digest. **Mail is optional throughout** — with no `NORTHTO
 every one of those degrades to the site's pre-Part-A behaviour, which is a supported way to
 run and not a degraded one.
 Sub-project 6 (the claim-link QR code) is complete and merged: `src/qr/`, and a QR beside the
-claim link on `/members`.
+claim link (on `/members` then; in `/admin/accounts`' Manage since the layout overhaul).
 Sub-project 7 (task attachment review) is complete and merged: `src/admin/attachment_review.cpp`,
 the `/admin/media/tasks` screen, and `task_db::all_attachments` / `remove_attachment` under it.
 Sub-project 8 (task blocking) is complete and merged: the `task_blocker` join table, the
@@ -79,17 +84,20 @@ the missing-key chooser (`src/admin/key_chooser.hpp`) on every "add an unlisted 
 files offered on the picker's Choose tab, and adding a photo to a gallery section's album from
 the page editor, with previews of a chosen file and of the image a key names.
 Sub-project 11 (admin navigation and the inbox) is complete: the Inbox tab at the end of the bar,
-labelled "Inbox (N unhandled)" and listing unhandled messages by default; per-person read marks
+listing unhandled messages by default (labelled "Inbox (N unhandled)" then; "Inbox" and a badge
+since the layout overhaul, below); per-person read marks
 (contact migration version 2) driving each person's "New" and a "Contact messages" group in the
 bell; and an "At a glance" that shows only rows with work in them, rebuilt as the worklists
-change, with "Nothing needs attention right now." when none has any.
+change, with "Nothing needs attention right now." when none has any (tiles since the layout
+overhaul, below).
 Sub-project 12 (person photos) is complete: a coach's photo on `/admin/media/people` and their
 staff card (`staff.asset_key`, media migration version 2); "Also delete their photo", ticked, on
 each person row whose photo nothing else uses, so a takedown removes the photo's entry with the
 person in one save, then its file, then the backups; and "Also delete their previous photo if you
 change it", ticked, which does the same for a Save that changes or clears the photo, without a
 backup purge.
-Sub-project 13 (attendance) is complete: attendance numbers on `/members`, the door terminal's
+Sub-project 13 (attendance) is complete: attendance numbers (on `/members` then; in
+`/admin/accounts` since the layout overhaul), the door terminal's
 endpoint `POST /attendance/terminal` and the admin's `/attendance/terminals`, the coach table, Team
 by day and each student's record with logged corrections (`src/attendance/`), and a forgotten
 sign-out notice in the student's bell (`widgets/attendance_notice.hpp`, injected into
@@ -104,6 +112,37 @@ JavaScript (`correct_day.cpp`). The text under each graph is a `<details>` that
 `/attendance/student/<id>[/range/a/b]/days` and `/attendance/by-day[/range/a/b]/days` open, and a
 day's own page is `/attendance/student/<id>/day[/<date>]`. "Season" is "school year" in anything a
 person reads; the dates (1 August to 31 July) are unchanged.
+The layout overhaul (spec `2026-11-27-layout-overhaul-design.md`) is complete. **The task board**
+has "+ New task" and a "+ Add to <column>" per column, opening one popup (`tasks/new_task_form`),
+or `/tasks/new[/<status>]` without JavaScript; its filters are path segments, `/tasks/mine`,
+`/tasks/unassigned`, `/tasks/type/<id>` and `/tasks/{mine,unassigned}/type/<id>`
+(`tasks::board_path` / `board_filter_from`, anything else the 404); cards say "N blockers" and
+"Holding up N tasks" (derived from `live_blockers`, never stored), the due or finished date and up
+to three people's initials, with "⋯" for the move menu. **The task page** is two columns with a
+Status select that moves at once, one sticky save bar for the fields `update_task` saves, an
+Activity feed of comments, history and attachments in time order (`tasks/activity_feed`), and
+"Archive this task…" in a "⋯" menu, a popup or `/tasks/<id>/archive`. **Board settings** are cards;
+types can be renamed and recolored, in a popup or `/tasks/settings/types/new`, `/<id>` and
+`/<id>/delete`. **My account replaced the signed-in `/members`**: one `h1`, "My account", a header
+card, and the cards Signing in, Dates and times and Task board notifications, saving as they change
+with JavaScript and each with its own Save without; the main navigation's link to it reads "My
+account" while signed in. Signed out, `/members` is still the sign-in page. **The account list
+moved to `/admin/accounts`** (`src/admin/accounts_view.cpp`, `account_manage.cpp`, for
+`manage_users`): a table with search and role chips (`/admin/accounts/role/<role>`,
+`/find/<query>`, both), "+ Create account" and a Manage popup per account holding the role, the
+attendance number, the editing grant, a new claim link with its QR, and "Delete account…"; without
+JavaScript, `/admin/accounts/new`, `/admin/accounts/<id>` and `/admin/accounts/<id>/delete`. **The
+admin overview** is tiles under "Needs attention", one per worklist with work in it, each a link
+to its own page, `/admin/worklists/missing`, `unlisted`, `unused`, `needs-input` and `problems`
+(the review popups and actions unchanged; "Needs input" lists every NEEDS-INPUT marker with a link
+to its editor), then Recent changes and the export. The tab bar is Overview · Pages · Robots ·
+Sponsors · Events · Media · People · Accounts · Terminals · History · Inbox, one row that scrolls
+sideways on a phone, every tab a page link; the Inbox tab is "Inbox" with a count badge, its
+accessible name "Inbox N unhandled", plain "Inbox" at zero; the dashboard's terminals section is
+the Terminals tab (`/attendance/terminals`). **Public pages** are one centered column: the page
+title in the sections' container, text at a 35rem reading width, a section with body text and its
+own one image side by side from 64rem, coach photos in one 4:5 frame, and "Our robots" a compact
+list of links.
 
 ## Project-specific hazards
 
@@ -242,7 +281,7 @@ guard, and the next new table will need the `sqlite_master` one.
 
 **`src/qr/` is our own QR encoder, and its scope is deliberately narrow.** Byte mode,
 error-correction level M, versions 1 through 10 — not all 40 versions and not all four EC
-levels, because it has exactly one caller (the claim link on `/members`) and every extra table
+levels, because it has exactly one caller (the claim link in `/admin/accounts`' Manage) and every extra table
 row is data with no test behind it. `qr::encode` **refuses** an input that does not fit version
 10 (`encode_error::too_long`) and `qr::svg_for` then renders nothing at all: it never truncates,
 never silently grows past the ceiling, and never emits a partial image. A truncated URL still
@@ -250,12 +289,12 @@ scans — into a broken link — and the person holding the phone cannot tell. T
 100 bytes against version 6's 106, six bytes of headroom; `docs/known-issues.md` has what a
 longer host name costs. The rendered SVG is literal black on white and must stay that way — a
 theme token inherited onto it inverts the code. The unit tests check this encoder against our
-own reading of ISO 18004; only the e2e decoder round-trip in `e2e/specs/members.spec.ts` checks
+own reading of ISO 18004; only the e2e decoder round-trip in `e2e/specs/accounts.spec.ts` checks
 it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Seventeen headers (and one stylesheet partial, last) hold rules that used to exist, or would
+Twenty headers (and two stylesheet entries, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -263,8 +302,12 @@ gets written — `resolve_within` aside, whose two older copies in `media_resour
 `attachment_resource` predate it. The fifteenth, `form_checkbox` (sub-project 12), replaced a bug
 every copy shared. The sixteenth and seventeenth, `date_format` and `disclosure` (the attendance
 display follow-up), were written once for the attendance screens so that the tasks, admin, mail
-and schedule dates do not grow their own. Adding another copy of any of these is the specific
-mistake they exist to prevent.
+and schedule dates do not grow their own. The eighteenth to twentieth, `page_link`, `initials` and
+`assignee_picker`, and the `.button-destructive` rule, came with the layout overhaul: `page_link`
+after the board's own links shipped carrying `?wtd=`, `initials` when a second screen (My account)
+wanted the board's badge letters, and the picker and the button so that the task page and the New
+task form, and every new confirming delete, ask and look the same. Adding another
+copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -283,11 +326,11 @@ failure (alert, shown, focused), `announce()` for a success (polite, and hides t
 element, so before this existed a failure following a success rendered both, reading as
 though the action had worked and not worked. Twelve screens carried byte-identical
 `report()`/`announce()` methods and eleven were missing the clearing line. `admin_shell`
-exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_view` and
-`user_admin_widget` hold one directly.
+exposes `attach_status()` / `report()` / `announce()`; `task_editor`, `settings_view`,
+`members_section` and `account_manage` hold one directly.
 
 **`src/widgets/icons.hpp` — every icon, and every control that is only an icon.** `ui::icon` is the
-catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, `x`, pinned to
+catalogue (Lucide's `mail`, `eye`, `eye-off`, `bell`, `external-link`, `x`, `ellipsis`, `user`, pinned to
 `lucide-static@0.460.0` and copied verbatim); `icon_svg` is its markup, `add_icon` a decorative icon
 beside text, `add_icon_button` / `set_icon_button` an icon button (and its later icon, label or
 count swap), `add_icon_link` an icon link whose tooltip may differ from its name. **Icon-only
@@ -421,13 +464,60 @@ no header is month first, an unrecognised one day first) and hands to widgets as
 `short_month_name` for a month on its own (the chart's and the calendar's month labels). **Never
 `std::format` a `%A`, `%B` or `%b`, or a hand-written weekday or month name, in a screen**: a
 weekday or month in a sentence is the copy that ignores the member's setting, and a name on its own
-belongs here too. Attendance only so far; month and weekday names stay English.
+belongs here too. `short_date` is a card's "Dec 4" (with the year when asked), and
+`short_date_time(at, format, zone, this_year)` an instant's "Nov 19, 12:20 pm" in `zone`, the year
+only when it is not `current_year(zone)`: the task page's Activity (`tasks::activity_time` is only
+its `WDateTime` adapter), the board settings' change log and the admin overview's Recent changes.
+Used by attendance, the task board's cards, the task page, board settings, My account's digest
+times, `/admin/accounts`' "link sent" dates and the admin overview; the mail digests, the public
+schedule, the timeline, notifications and the other admin screens still print their own. Month and
+weekday names stay English.
 
 **`src/widgets/disclosure.hpp` — a collapsible section.** `ui::add_disclosure` builds a
 `<details>` from template markup, because Wt 4.15 cannot create one in an Ajax update (see the
 `<details>` hazard above). Its class name is written into that markup unescaped, so it must match
 `[a-z0-9-]+` or the call throws `std::invalid_argument`. A tooltip on a link that is not an icon
 (a calendar square, a chart bar) is `ui::add_tooltip_link` in `icons.hpp`, not a `title`.
+
+**`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
+`WLink(LinkType::Url, bookmarkUrl(path))`: a document load that works in a new tab, bookmarked and
+without JavaScript, and never carries this tab's `?wtd=` (see the `bookmarkUrl` hazard above). An
+`InternalPath` link does carry it in a session without cookies, which is what the board's filter
+chips and "+ Add" links shipped with. The admin tabs, the board's links, the task page's
+breadcrumb and blockers, the settings and Accounts no-JS links and the worklist tiles use it. **Use
+it for any in-app link a person may open, share or follow without scripts**; an `InternalPath`
+link is for a navigation that must stay inside this session's Ajax update (the member area's Admin
+link, which `admin.spec.ts`'s mid-session demotion test relies on). `attendance_view.cpp`'s sort
+links predate it and build the same link by hand.
+
+**`src/widgets/initials.hpp` — the letters in a person's badge.** `ui::initials_of(name)`, pure
+and header-only: the first letter of each of the first two words that have one, upper case.
+Leading punctuation and a bracketed aside are skipped ("(Coach) Rivera" is "R", unless the aside is
+all there is), a letter is a whole grapheme cluster (combining marks, Indic vowel signs and
+conjuncts, Thai marks, Hangul jamo), decoding is strict UTF-8 (an overlong form or a bad byte is
+skipped, never emitted), and only our own partial letter table counts, so no emoji is a letter.
+**An empty result means "no letter", and the caller draws `ui::icon::person` instead**, never "("
+or half an emoji. The letters are always `aria-hidden` with the name in text beside them. The
+board's cards and My account's header card use it, and a third badge must too.
+
+**`src/tasks/assignee_picker.hpp` — who a task is assigned to.** `tasks::assignee_picker` is one
+widget for the task page and the New task form: with JavaScript, chips with "Remove <name>" and an
+"Add a person…" field matching display names (never usernames: `auth::capability_holder` carries
+none); without, a checkbox per person inside a closed `ui::add_disclosure`. It holds the choice
+only: each `assignee_option::may_change` comes from its host's permission rules, and **the host
+re-checks them at the press**, because a forged post can tick a disabled box. A removed member is
+kept as `auth::removed_member_name` so a save cannot drop them silently. A second assignee field
+is the copy that asks the question differently.
+
+**`.button-destructive` (`resources/scss/_forms.scss`) — the red button that carries out a delete.**
+Red words and a red 2px outline on the raised fill, never a red slab, so it is never the most
+prominent control near it; `$pair-danger-raised` holds in both palettes, the fill being the
+dialog's raised one too. Today it is board settings' "Delete type" and Accounts' "Delete account…"
+and "Delete account", each after a sentence naming what goes. The older `.button-danger`
+(`_members.scss`: ink words, a heavy ink border) is still on the admin editors, the inbox, the
+terminals screen and a comment's Delete; a screen the overhaul did not touch keeps it until it is
+reworked. **A new destructive confirmation takes `.button-destructive`** rather than a third style
+or a new red.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a
@@ -475,7 +565,8 @@ pass.
 (`e2e/serial-after-all/`) depends on it, so it runs alone once `main` has finished, and is skipped
 when a `main` test fails. It holds states global to the shared server: today the empty-inbox axe
 scan, whose setup deletes only messages from the suite's `@example.invalid` senders and fails on
-any other. "At a glance" empty cannot be reached on the shared server at all, so
+any other. The admin overview with no tiles ("Nothing needs attention right now.") cannot be
+reached on the shared server at all, so
 `e2e/specs/glance-empty.spec.ts` starts a second server of its own, on port 9121.
 
 The suite runs **mail-configured** (`playwright.config.ts`'s `webServer.env` sets
