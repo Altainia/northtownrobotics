@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <limits>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -655,6 +656,11 @@ namespace tasks
 
 	bool task_editor::has_save_control() const { return m_save != nullptr; }
 
+	std::string task_editor::announcement_for_test() const
+	{
+		return m_status.live() == nullptr ? std::string{} : m_status.live()->text().toUTF8();
+	}
+
 	bool task_editor::has_conflict_detail() const { return m_conflict_detail->count() > 0; }
 
 	bool task_editor::title_enabled_for_test() const { return m_title.control->isEnabled(); }
@@ -1041,6 +1047,34 @@ namespace tasks
 		fields.end_date     = typed_end;
 		fields.assignee_ids = typed_assignees;
 
+		// A Status chosen but not yet moved: without JavaScript the select's
+		// change reaches the server only with this press. With move_cards
+		// the task moves first (the end of that column, as Move puts it),
+		// then the fields are saved on the version the move left; without
+		// it, the fields are saved and the reply says the status was not.
+		// With JavaScript the select has already moved the task, so the two
+		// agree and nothing happens here.
+		std::optional<status> moved_to;
+		std::string           status_note;
+		if(const auto chosen = chosen_status(); chosen.has_value() && *chosen != m_loaded_status)
+		{
+			if(!fresh.move_cards)
+			{
+				status_note = " The status was not changed: you may no longer move tasks between columns.";
+			}
+			else if(const auto moved = m_db.move_task(m_task_id, *chosen, std::numeric_limits<int>::max(),
+			                                          m_loaded_version, m_viewer_id);
+			        moved.has_value())
+			{
+				m_loaded_version = moved->version;
+				m_loaded_status  = moved->task_status;
+				moved_to         = *chosen;
+			}
+			// A refused move (stale, archived) leaves the version as it was,
+			// so update_task below is refused for the same reason and says
+			// so; the select is put back with the row it adopts.
+		}
+
 		const auto result = m_db.update_task(m_task_id, fields, m_loaded_version, m_viewer_id);
 		if(result)
 		{
@@ -1051,9 +1085,20 @@ namespace tasks
 			ui::set_plain_text(m_crumb_title, m_loaded_title);
 			refresh_meta();
 			refresh_unsaved();
-			m_status.announce("Saved.");
+			m_status.announce(
+			  (moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
+			                        : std::string{"Saved."}) +
+			  status_note);
 			rebuild_history();
 			return;
+		}
+
+		// Not saved, however it was refused: the select shows the status the
+		// task has (moved just now, or as loaded), never the one chosen.
+		reset_status_select();
+		if(moved_to.has_value())
+		{
+			refresh_meta();
 		}
 
 		if(result.error() == task_error::archived)

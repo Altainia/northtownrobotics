@@ -1474,6 +1474,17 @@ test.describe('the board, signed in as a coach', () => {
       await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved.');
       await expect(page.locator('h1')).toHaveText('Task page without JavaScript, saved');
 
+      // A Status chosen and then Save changes (not Move): the task moves and
+      // the fields save, in one reply.
+      await page.selectOption('#task-status', { label: 'Review' });
+      await page.locator('#task-editor-title').fill('Task page without JavaScript, moved');
+      await page.locator('#save-task').click();
+      await expect(page.locator('.task-page [role="status"]')).toHaveText('Saved, and moved to Review.');
+      await gotoSettled(page, path);
+      await expect(page.locator('.task-meta .task-status-pill').first()).toHaveText('Review');
+      await expect(page.locator('#task-status option:checked')).toHaveText('Review');
+      await expect(page.locator('h1')).toHaveText('Task page without JavaScript, moved');
+
       // Status: the select, then Move.
       await page.selectOption('#task-status', { label: 'In progress' });
       await page.locator('#task-status-apply').click();

@@ -1473,3 +1473,83 @@ TEST_CASE("the side panel's Details toggle opens and closes it", "[task_page]")
 	editor.toggle_details_for_test();
 	CHECK(tag_with_id(render(editor), "task-details-toggle").find("aria-expanded=\"true\"") != std::string::npos);
 }
+
+// ── Fix round 1: the Status select always shows the stored status ─────────
+
+TEST_CASE("after a stale save is adopted, the Status select shows the status someone else moved it to",
+          "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-status-adopt"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	REQUIRE(editor.status_text_for_test() == "To do");
+
+	REQUIRE(db.move_task(id, tasks::status::review, 0, db.find_task(id)->version, 2).has_value());
+
+	editor.set_title_for_test("Mine");
+	editor.save_for_test();
+	REQUIRE(editor.has_conflict_detail());
+	CHECK(editor.status_text_for_test() == "Review");
+}
+
+TEST_CASE("without JavaScript, a Status chosen and then Save changes moves the task and saves the fields",
+          "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"page-status-nojs-save"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	editor.choose_status_for_test(tasks::status::review);
+	editor.set_title_for_test("Edited");
+	editor.save_for_test();
+
+	const auto now = db.find_task(id).value();
+	CHECK(now.task_status == tasks::status::review);
+	CHECK(now.title == "Edited");
+	CHECK(editor.announcement_for_test() == "Saved, and moved to Review.");
+	CHECK(editor.status_text_for_test() == "Review");
+}
+
+TEST_CASE("Save changes with a Status chosen but move_cards revoked saves the fields, says the status was not "
+          "changed, and resets the select",
+          "[task_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"page-status-nojs-revoked"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	const auto         held = auth::capabilities_for(auth::role::student);
+	tasks::task_editor editor{db, id, tasks::permissions_for(held, db.settings()), held, 9, users};
+	REQUIRE(editor.has_status_select());
+
+	auto settings                      = db.settings();
+	settings.allow_member_move_columns = false;
+	REQUIRE(db.update_settings(settings, 1) == 1);
+
+	editor.choose_status_for_test(tasks::status::done);
+	editor.set_title_for_test("Edited");
+	editor.save_for_test();
+
+	const auto now = db.find_task(id).value();
+	CHECK(now.task_status == tasks::status::todo);
+	CHECK(now.title == "Edited");
+	CHECK(editor.announcement_for_test().find("The status was not changed") != std::string::npos);
+	CHECK(editor.status_text_for_test() == "To do");
+}

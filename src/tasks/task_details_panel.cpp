@@ -548,6 +548,28 @@ namespace tasks
 		}
 	}
 
+	void task_editor::choose_status_for_test(status s)
+	{
+		if(m_status_select != nullptr)
+		{
+			m_status_select->setCurrentIndex(status_index(s));
+		}
+	}
+
+	std::optional<status> task_editor::chosen_status() const
+	{
+		if(m_status_select == nullptr)
+		{
+			return std::nullopt;
+		}
+		const auto index = m_status_select->currentIndex();
+		if(index < 0 || static_cast<std::size_t>(index) >= all_statuses.size())
+		{
+			return std::nullopt;
+		}
+		return all_statuses[static_cast<std::size_t>(index)];
+	}
+
 	void task_editor::toggle_details_for_test() { toggle_details(); }
 
 	bool task_editor::assignee_checked_for_test(long long user_id) const

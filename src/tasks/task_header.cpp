@@ -182,6 +182,10 @@ namespace tasks
 		}
 		m_meta->clear();
 		m_block_marks = nullptr;
+		// Every path that adopts a row redraws this line, so the Status
+		// select is put back to the stored status here too: a select left
+		// on a status the task does not have reads as though it had moved.
+		reset_status_select();
 
 		ui::add_text(m_meta, status_label(m_loaded_status), "task-status-pill");
 		if(m_loaded_archived)

@@ -126,6 +126,11 @@ namespace tasks
 		bool        has_status_select() const;
 		std::string status_text_for_test() const;
 		void        set_status_for_test(status s);
+		// Chooses a status without its change() firing: a no-JavaScript
+		// post, where the choice arrives with the Save press.
+		void        choose_status_for_test(status s);
+		// The polite region's text (what a success said).
+		std::string announcement_for_test() const;
 		// The save bar's sentence (empty without JavaScript), Discard and its
 		// confirmation.
 		std::string unsaved_text_for_test() const;
@@ -243,6 +248,8 @@ namespace tasks
 		void perform_remove_blocker(long long blocker_id);
 		void change_status();
 		void reset_status_select();
+		// What the Status select shows, or nullopt when there is none.
+		std::optional<status> chosen_status() const;
 		void toggle_details();
 
 		// ── The main column and the save bar (task_editor.cpp) ────────────
