@@ -9,7 +9,9 @@
 //
 // Close requests are this file's, not the server's: Escape, the visible
 // Close button (data-dialog-action="request-close", a client-only click) and a click
-// outside the dialog. A clean dialog closes. A dirty one — typed work since
+// outside the dialog — except an Escape something inside has already handled
+// (defaultPrevented) and a click outside while something inside that closes
+// first is open (data-closes-first). A clean dialog closes. A dirty one — typed work since
 // the last open or ntrDialog.clean — shows the server-rendered confirmation
 // strip (<id>-confirm) instead, and closes only on its Discard. A server
 // close never asks.
@@ -84,6 +86,10 @@
       'keydown',
       function (event) {
         if (event.key !== 'Escape' && event.key !== 'Esc') return;
+        // Already handled by something inside that Escape closes first (the
+        // assignee picker's open list, assignee_picker.js): not a close
+        // request, and its default (the native cancel) is already stopped.
+        if (event.defaultPrevented) return;
         dialog.ntrNativeEscape = false;
         if (stripShowing(dialog)) {
           // The strip is already asking: Escape answers Keep editing.
@@ -128,8 +134,13 @@
     // press on the dialog's own border targets the dialog but is inside the
     // box, so neither is that. Below 48rem the dialog fills the viewport and
     // there is no outside.
+    //
+    // While something inside is open that closes first (data-closes-first
+    // with anything in it: the assignee picker's list), a press outside
+    // closes that, through its own listener, and not the dialog.
     dialog.addEventListener('pointerdown', function (event) {
-      dialog.ntrPressedOutside = event.target === dialog && outsideBox(dialog, event);
+      dialog.ntrPressedOutside =
+        event.target === dialog && outsideBox(dialog, event) && !nestedOpen(dialog);
     });
     dialog.addEventListener('pointerup', function (event) {
       var pressed = dialog.ntrPressedOutside;
@@ -172,6 +183,14 @@
       }
     }
     return target.tagName === 'INPUT' && (target.type || '').toLowerCase() === 'search' && target.value !== '';
+  }
+
+  function nestedOpen(dialog) {
+    var nested = dialog.querySelectorAll('[data-closes-first]');
+    for (var i = 0; i < nested.length; ++i) {
+      if (nested[i].firstElementChild) return true;
+    }
+    return false;
   }
 
   function outsideBox(dialog, event) {

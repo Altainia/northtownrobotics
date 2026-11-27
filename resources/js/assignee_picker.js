@@ -12,7 +12,9 @@
 // the list is hidden while its field is scrolled out of the popup's view.
 //
 // The server rebuilds the list's items on every keystroke but never the list
-// itself, so the inline position set here survives each update. One document
+// itself, so the inline position set here survives each update. The list
+// closes (the server empties it) on Escape and on a press outside the field
+// and its list (ui::outside_press); typing again opens it. One document
 // listener per event, delegated, never a Wt JSlot (CLAUDE.md's JSlot hazard).
 // Required by assignee_picker.cpp and by site_shell.cpp with the page.
 (function () {
@@ -89,6 +91,29 @@
     var target = event.target;
     if (target && target.matches && target.matches('.assignee-picker-search')) place(target);
   }
+
+  // Escape with the list open closes the list, and only the list: the
+  // server hears it from the field's (or the match's) own Escape and empties
+  // the list; this stops that keypress being a popup's too. On the window,
+  // in the capture phase, so it comes before dialog.js's listener on the
+  // <dialog>, which leaves a keypress already handled alone — and before
+  // the native <dialog>'s cancel, which preventing the keydown stops (the
+  // "Discard what you've entered?" question included). Not stopped from
+  // propagating: Wt's own Escape handler on the field must still see it.
+  // With the list empty, Escape is the popup's as before.
+  window.addEventListener(
+    'keydown',
+    function (event) {
+      if (event.key !== 'Escape' && event.key !== 'Esc') return;
+      var target = event.target;
+      var wrap = target && target.closest ? target.closest('.assignee-picker-field') : null;
+      if (!wrap) return;
+      var list = wrap.querySelector('.assignee-matches');
+      if (!list || !list.firstElementChild) return;
+      event.preventDefault();
+    },
+    true,
+  );
 
   document.addEventListener('focusin', fromEvent);
   document.addEventListener('input', fromEvent);

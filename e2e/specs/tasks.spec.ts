@@ -1509,6 +1509,99 @@ test.describe('the board, signed in as a coach', () => {
     }
   });
 
+  test("Assignees' matches close on a press outside them and on Escape, and the popup stays open", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    const dialog = page.locator('#new-task-dialog');
+    const search = page.locator('#task-assignees-search');
+    const matches = page.locator('#task-assignees-matches');
+    const strip = page.locator('#new-task-dialog-confirm');
+    const open = async () => {
+      await search.focus();
+      await search.pressSequentially('a');
+      await expect(matches.locator('button').first()).toBeVisible();
+    };
+
+    // A press elsewhere in the popup closes the list, and only the list;
+    // what was typed stays, and typing again opens it again.
+    await open();
+    await page.locator('#task-title').click();
+    await expect(matches).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#task-title')).toBeFocused();
+    await expect(search).toHaveValue('a');
+    await search.focus();
+    await search.press('End');
+    await search.pressSequentially('d');
+    await expect(matches.locator('button').first()).toBeVisible();
+
+    // A press outside the popup with the list open closes the list, not the
+    // popup.
+    const box = (await dialog.boundingBox())!;
+    await page.mouse.click(box.x / 2, box.y + box.height / 2);
+    await expect(matches).toBeHidden();
+    await page.waitForTimeout(300);
+    await expect(dialog).toBeVisible();
+
+    // Escape with the list open closes the list, keeps focus in the field,
+    // and the popup stays; Escape again closes the popup.
+    await search.fill('');
+    await open();
+    await page.keyboard.press('Escape');
+    await expect(matches).toBeHidden();
+    await page.waitForTimeout(300);
+    await expect(dialog).toBeVisible();
+    await expect(search).toBeFocused();
+    // From a match, the same: the list closes and focus is back in the field.
+    await search.pressSequentially('d');
+    await expect(matches.locator('button').first()).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(matches.locator('button').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(matches).toBeHidden();
+    await expect(search).toBeFocused();
+    await page.waitForTimeout(300);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // With work typed: Escape with the list open still closes only the list,
+    // never asking; Escape again asks whether to discard.
+    await openNewTaskPopup(page);
+    await page.locator('#task-title').fill('Typed, not saved');
+    await open();
+    await page.keyboard.press('Escape');
+    await expect(matches).toBeHidden();
+    await page.waitForTimeout(300);
+    await expect(strip).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(search).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(strip).toBeVisible();
+    await clickSettled(page, '#new-task-dialog-discard');
+    await expect(dialog).toBeHidden();
+  });
+
+  test("on the task page, Assignees' matches close on Escape and on a press outside them", async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    await page.locator('.board-card a').first().click();
+    const search = page.locator('#task-editor-assignees-search');
+    const matches = page.locator('#task-editor-assignees-matches');
+    await expect(search).toBeVisible();
+    await search.focus();
+    await search.pressSequentially('a');
+    await expect(matches.locator('button').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(matches).toBeHidden();
+    await expect(search).toBeFocused();
+    await search.pressSequentially('d');
+    await expect(matches.locator('button').first()).toBeVisible();
+    await page.locator('h1').click();
+    await expect(matches).toBeHidden();
+    await expect(search).toHaveValue('ad');
+  });
+
   test("Assignees' matches stay in what can be seen: above the field over a keyboard, hidden when scrolled away", async ({
     page,
   }) => {

@@ -3,6 +3,7 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WSignal.h>
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,7 +17,8 @@ namespace Wt
 namespace ui
 {
 	class form_checkbox;
-}
+	class outside_press;
+} // namespace ui
 
 // Who a task is assigned to (layout overhaul, goal 3): one picker, used by the
 // task page and the New task form, so the two ask the same question the same
@@ -52,6 +54,7 @@ namespace tasks
 		// a person's checkbox `<id>-<user id>`; the field is `<id>-search`,
 		// a chip's Remove `<id>-remove-<user id>`, a match `<id>-add-<user id>`.
 		assignee_picker(std::string id, std::vector<assignee_option> options, std::vector<long long> selected);
+		~assignee_picker() override;
 
 		// The ids chosen, sorted: two choices of the same people are the same
 		// stored text, whatever order they were picked in.
@@ -73,6 +76,9 @@ namespace tasks
 		void                   force_for_test(long long id, bool chosen);
 		void                   search_for_test(const std::string& text);
 		std::vector<long long> matches_for_test() const { return m_match_ids; }
+		// The list closed as Escape or a press outside closes it.
+		void                   close_matches_for_test() { close_matches(); }
+		bool                   outside_armed_for_test() const;
 		bool                   scripted_for_test() const { return m_scripted; }
 
 	private:
@@ -80,6 +86,11 @@ namespace tasks
 		void build_unscripted(Wt::WContainerWidget* parent);
 		void rebuild_chips();
 		void refresh_matches();
+		// Escape in the field or on a match, or a press outside the field and
+		// its list: the matches go (the server's copy too, so Enter cannot
+		// add one nobody can see), what was typed stays, and typing again
+		// brings them back.
+		void close_matches();
 		void add(long long id);
 		void remove(long long id);
 		const assignee_option* option_for(long long id) const;
@@ -96,6 +107,9 @@ namespace tasks
 		Wt::WContainerWidget*  m_matches{nullptr};
 		Wt::WText*             m_match_count{nullptr};
 		std::vector<long long> m_match_ids;
+		Wt::WContainerWidget*  m_field{nullptr};
+		// Armed while matches are listed, against the field and its list.
+		std::unique_ptr<ui::outside_press> m_outside;
 
 		// Without.
 		std::vector<std::pair<long long, ui::form_checkbox*>> m_boxes;

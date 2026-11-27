@@ -15,6 +15,8 @@
 #include "widgets/disclosure.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
+#include "widgets/outside_press.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -55,6 +57,10 @@ namespace tasks
 		addNew<ui::scripted_slot>([this](Wt::WContainerWidget* slot) { build_scripted(slot); },
 		                          [this](Wt::WContainerWidget* slot) { build_unscripted(slot); });
 	}
+
+	assignee_picker::~assignee_picker() = default;
+
+	bool assignee_picker::outside_armed_for_test() const { return m_outside != nullptr && m_outside->armed(); }
 
 	const assignee_option* assignee_picker::option_for(long long id) const
 	{
@@ -111,6 +117,11 @@ namespace tasks
 				app->require("/js/assignee_picker.js?v=" BUILD_VERSION);
 			}
 			auto* const field = add_tag(group, "div", "assignee-picker-field");
+			m_field           = field;
+			// One window key for every picker: only one list is open at a
+			// time, the one whose field was typed in.
+			m_outside = std::make_unique<ui::outside_press>(this, "assignee-outside", "ntrAssigneeOutside");
+			m_outside->pressed().connect(this, [this] { close_matches(); });
 			m_search = field->addNew<Wt::WLineEdit>();
 			m_search->setId(m_id + "-search");
 			m_search->setStyleClass("assignee-picker-search");
@@ -128,9 +139,16 @@ namespace tasks
 					add(m_match_ids.front());
 				}
 			});
+			// assignee_picker.js prevents this Escape's default while the
+			// list is open, so a popup the picker sits in neither closes
+			// nor asks (dialog.js leaves a handled keypress alone).
+			m_search->escapePressed().connect(this, [this] { close_matches(); });
 
 			m_matches = add_tag(field, "ul", "assignee-matches");
 			m_matches->setId(m_id + "-matches");
+			// While it lists anyone, a press outside a popup the picker sits
+			// in closes this list and not the popup (dialog.js).
+			m_matches->setAttributeValue("data-closes-first", "");
 
 			// Its line is kept whether or not it has words, so the count
 			// appearing does not change the size either.
@@ -185,6 +203,7 @@ namespace tasks
 		if(query.empty())
 		{
 			ui::set_plain_text(m_match_count, "");
+			m_outside->disarm();
 			return;
 		}
 		std::size_t found = 0;
@@ -209,6 +228,20 @@ namespace tasks
 			button->setAttributeValue("aria-label", Wt::WString::fromUTF8("Add " + option.name));
 			const auto id = option.id;
 			button->clicked().connect(this, [this, id] { add(id); });
+			// Escape on a match closes the list too, and puts the reader
+			// back in the field (the match is gone).
+			button->escapePressed().connect(this, [this] {
+				close_matches();
+				ui::focus_in_place({m_id + "-search"});
+			});
+		}
+		if(m_match_ids.empty())
+		{
+			m_outside->disarm();
+		}
+		else
+		{
+			m_outside->arm(*m_field);
 		}
 		if(found == 0)
 		{
@@ -225,6 +258,18 @@ namespace tasks
 			ui::set_plain_text(m_match_count, found == 1 ? std::string{"1 person matches."}
 			                                             : std::to_string(found) + " people match.");
 		}
+	}
+
+	void assignee_picker::close_matches()
+	{
+		if(m_matches == nullptr)
+		{
+			return;
+		}
+		m_match_ids.clear();
+		m_matches->clear();
+		ui::set_plain_text(m_match_count, "");
+		m_outside->disarm();
 	}
 
 	void assignee_picker::add(long long id)
