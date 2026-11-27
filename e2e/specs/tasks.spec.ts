@@ -1704,6 +1704,51 @@ test.describe('the board, signed in as a coach', () => {
     await expect(dated.getByRole('button', { name: 'Move Dated and assigned', exact: true })).toBeVisible();
   });
 
+  test("a card's initials name their people in a tooltip, on hover and on keyboard focus, heard once", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoSettled(page, '/tasks');
+    const dated = page.locator('.board-card', { hasText: 'Dated and assigned' });
+    const people = dated.locator('.card-people');
+    const tip = people.locator('.icon-tooltip');
+    const sentence = (await people.locator('.visually-hidden').textContent()) ?? '';
+    expect(sentence).toMatch(/^Assigned to /);
+    await expect(tip).toBeHidden();
+    // No title attribute anywhere on the badges.
+    expect(await people.evaluate((el) => el.querySelectorAll('[title]').length + (el.hasAttribute('title') ? 1 : 0))).toBe(0);
+
+    // Hover: the names.
+    await people.hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toHaveText(sentence);
+    await expect(tip).toHaveAttribute('aria-hidden', 'true');
+    await page.mouse.move(0, 0);
+    await expect(tip).toBeHidden();
+
+    // The keyboard: one stop for the group, whatever the number of badges,
+    // the tooltip shown while it has focus and dismissed by Escape.
+    await expect(people.locator('[tabindex]')).toHaveCount(0);
+    await people.evaluate((el) => {
+      const before = [...document.querySelectorAll<HTMLElement>('a[href], button, [tabindex="0"]')]
+        .filter((e) => e.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && e.checkVisibility())
+        .pop();
+      before?.focus();
+    });
+    await page.keyboard.press('Tab');
+    await expect(people).toBeFocused();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+    await expect(people).toBeFocused();
+
+    // Heard once: the group's accessible text is the sentence, with neither
+    // the letters nor the tooltip repeating it, and no description.
+    expect(await people.getAttribute('aria-describedby')).toBeNull();
+    const snapshot = await people.ariaSnapshot();
+    expect(snapshot.split(sentence).length - 1, snapshot).toBe(1);
+  });
+
   test('the filters are URLs: /tasks/mine opened directly, Unassigned by its chip, Type by its select', async ({
     page,
   }) => {

@@ -90,6 +90,7 @@
 .external-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .tooltip-link:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .tooltip-text:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
+.tooltip-group:is(:hover, :focus-visible):not([data-tooltip-dismissed]) .icon-tooltip,
 .hover-tooltip:hover:not([data-tooltip-dismissed]) .icon-tooltip {
   display: block;
 }
@@ -159,4 +160,13 @@
   text-decoration: underline dotted;
   text-underline-offset: 0.2em;
   cursor: help;
+}
+
+// Badges whose words are already inside them for a screen reader
+// (ui::add_tooltip_group): a task card's initials. No underline (they are
+// not words), just the anchor for the tooltip under them.
+.tooltip-group {
+  position: relative;
+  display: inline-flex;
+  border-radius: 999px;
 }

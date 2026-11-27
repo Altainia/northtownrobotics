@@ -298,4 +298,29 @@ namespace ui
 		detail::require_tooltip_script();
 		return span;
 	}
+
+	// Something drawn for the eye whose words a screen reader already gets
+	// from inside it — a task card's initials, beside the hidden "Assigned to
+	// …" — with those words as a tooltip for everyone else. One keyboard stop
+	// for the whole group (tabindex 0), however many badges it holds; shown
+	// on hover and keyboard focus, dismissed with Escape, no title
+	// attribute. Unlike add_tooltip_text the tooltip is not a description:
+	// the group's own text already says it, so it is heard once. The caller
+	// fills the returned span; the tooltip is its first child, positioned
+	// under it by the stylesheet (.tooltip-group).
+	inline Wt::WContainerWidget* add_tooltip_group(Wt::WContainerWidget* parent, const std::string& tooltip)
+	{
+		auto* const span = parent->addNew<Wt::WContainerWidget>();
+		span->setHtmlTagName("span");
+		span->setStyleClass("tooltip-group");
+		span->setAttributeValue("tabindex", "0");
+		auto* const tip = span->addNew<Wt::WText>();
+		tip->setInline(true);
+		tip->setStyleClass("icon-tooltip");
+		tip->setAttributeValue("aria-hidden", "true");
+		tip->setTextFormat(Wt::TextFormat::Plain);
+		tip->setText(Wt::WString::fromUTF8(tooltip));
+		detail::require_tooltip_script();
+		return span;
+	}
 } // namespace ui

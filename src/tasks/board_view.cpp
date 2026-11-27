@@ -575,9 +575,12 @@ namespace tasks
 
 		if(!card.assigned_to.empty())
 		{
-			auto* const people = add_tag(meta, "span", "card-people");
-			// The letters are for the eye; the sentence beside them is what a
-			// screen reader gets, never the letters alone.
+			// One tooltip for the whole group, naming everyone (the sentence
+			// itself), and one keyboard stop per card rather than one per
+			// badge. The letters are for the eye; the sentence beside them is
+			// what a screen reader gets, once, never the letters alone.
+			auto* const people = ui::add_tooltip_group(meta, card.assigned_to);
+			people->addStyleClass("card-people");
 			auto* const faces = add_tag(people, "span", "card-initials");
 			faces->setAttributeValue("aria-hidden", "true");
 			for(const auto& initials: card.initials)

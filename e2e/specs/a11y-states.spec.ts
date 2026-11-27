@@ -16,7 +16,7 @@ import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
-import { openNewTaskPopup, openTaskMenu } from '../task-board';
+import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import {
@@ -1551,6 +1551,27 @@ const states: PageState[] = [
       '.board-card',
       '.board-add',
     ],
+  },
+  {
+    // A card's initials hovered: the tooltip naming its people
+    // (ui::add_tooltip_group). A task of this state's own, assigned to the
+    // coach, so a card with initials is on the board whatever else is.
+    name: "the task board with a card's initials hovered, showing their names",
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = `A11y-states initials card, ${scheme}`;
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page);
+      await page.locator('#task-title').fill(title);
+      await addAssignee(page, a11yCoachCredentials.username, '#task-assignees');
+      await clickSettled(page, '#task-create');
+      await expect(page.locator('#new-task-dialog')).toBeHidden();
+      await gotoSettled(page, '/tasks');
+      const people = page.locator('.board-card', { hasText: title }).locator('.card-people');
+      await people.hover();
+      await expect(people.locator('.icon-tooltip')).toBeVisible();
+    },
+    present: ['.card-people.tooltip-group[tabindex="0"]', '.card-people .icon-tooltip', '.card-initial'],
   },
   {
     // A card's "⋯" pressed: the move menu open, in its new place on the card.
