@@ -1039,6 +1039,47 @@ test.describe('member accounts', () => {
     await expect(box).toBeChecked();
   });
 
+  // Without JavaScript the Task board notifications card has its own Save, and
+  // it is the only way to untick a box there: Wt's own checkbox ignores an
+  // un-tick in a plain form post, which ui::form_checkbox exists to fix, and
+  // only a javaScriptEnabled: false test can see it.
+  test('without JavaScript, a notification checkbox is unticked and ticked through its card\'s Save', async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const unscripted = await browser.newContext({ javaScriptEnabled: false });
+    markUnscripted(unscripted);
+    try {
+      const plain = await unscripted.newPage();
+      await gotoSettled(plain, '/members');
+      await submitForm(
+        plain,
+        [
+          ['#signin-username', memberStudentCredentials.username],
+          ['#signin-password', memberStudentCredentials.password],
+        ],
+        '.button-primary',
+      );
+      const box = plain.locator('#task-pref-watch-on-assign');
+      const status = plain.locator('.task-preferences [role="status"]');
+      await expect(plain.locator('#task-prefs-save')).toBeVisible();
+      await expect(box).toBeChecked();
+
+      await submitForm(plain, [['#task-pref-watch-on-assign', { checked: false }]], '#task-prefs-save');
+      await expect(status).toHaveText('Saved.');
+      await reloadSettled(plain);
+      await expect(box).not.toBeChecked();
+
+      // And back.
+      await submitForm(plain, [['#task-pref-watch-on-assign', { checked: true }]], '#task-prefs-save');
+      await expect(status).toHaveText('Saved.');
+      await reloadSettled(plain);
+      await expect(box).toBeChecked();
+    } finally {
+      await unscripted.close();
+    }
+  });
+
   // The task digest's time <select> was about 367px wide on its own, so signed-in
   // /members scrolled sideways on a phone. Review: measured on /members itself,
   // which the header test below deliberately is not.

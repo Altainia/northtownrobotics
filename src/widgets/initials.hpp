@@ -80,23 +80,180 @@ namespace ui
 			       (c >= 0x2000 && c <= 0x200A);
 		}
 
-		// A mark that belongs to the character before it: combining accents,
-		// variation selectors, the zero-width joiner. Kept with their letter so
-		// "e" + U+0301 stays "é", never a bare "e" with the accent dropped onto
-		// whatever follows.
+		// ── Grapheme clusters, for the scripts is_letter accepts ──────────
+		//
+		// No ICU in this tree (and no new dependency for one badge), so this
+		// is the subset of UAX #29 those scripts need, from compact tables: a
+		// base character plus every combining mark (Mn, Mc, Me), variation
+		// selector, emoji modifier and tag after it; ZWJ and the character
+		// after it; a regional-indicator pair; a Hangul L+V+T jamo sequence;
+		// and an Indic conjunct (consonant + virama + consonant) kept whole,
+		// as Unicode 15.1's rule does. A script whose clusters this cannot
+		// find reliably (Sinhala, say) is left out of is_letter rather than
+		// cut.
+
+		// The nine regular Indic blocks, U+0900 to U+0D7F, share one layout:
+		// the offset within the 128-point block says what a code point is.
+		inline bool in_indic(char32_t c)
+		{
+			return c >= 0x0900 && c <= 0x0D7F;
+		}
+
+		inline bool is_indic_mark(char32_t c)
+		{
+			if(!in_indic(c))
+			{
+				return false;
+			}
+			const auto o = c & 0x7FU;
+			return o <= 0x03 || (o >= 0x3A && o <= 0x3C) || (o >= 0x3E && o <= 0x4F) || (o >= 0x51 && o <= 0x57) ||
+			       o == 0x62 || o == 0x63;
+		}
+
+		inline bool is_indic_letter(char32_t c)
+		{
+			if(!in_indic(c))
+			{
+				return false;
+			}
+			const auto o = c & 0x7FU;
+			return (o >= 0x04 && o <= 0x39) || o == 0x3D || o == 0x50 || (o >= 0x58 && o <= 0x61) || o >= 0x72;
+		}
+
+		inline bool is_indic_consonant(char32_t c)
+		{
+			const auto o = c & 0x7FU;
+			return in_indic(c) && ((o >= 0x15 && o <= 0x39) || (o >= 0x58 && o <= 0x5F));
+		}
+
+		inline bool is_indic_virama(char32_t c)
+		{
+			return in_indic(c) && (c & 0x7FU) == 0x4D;
+		}
+
+		// Everything that extends the character before it, whatever it is.
 		inline bool is_extending(char32_t c)
 		{
-			return (c >= 0x0300 && c <= 0x036F) || (c >= 0x1AB0 && c <= 0x1AFF) ||
-			       (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) ||
-			       (c >= 0xFE20 && c <= 0xFE2F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0x200D ||
-			       (c >= 0x0483 && c <= 0x0489) || (c >= 0x0591 && c <= 0x05BD) ||
-			       (c >= 0x064B && c <= 0x065F) || (c >= 0x3099 && c <= 0x309A);
+			return (c >= 0x0300 && c <= 0x036F) || (c >= 0x0483 && c <= 0x0489) ||  // Latin, Greek, Cyrillic marks
+			       (c >= 0x0591 && c <= 0x05BD) || c == 0x05BF || c == 0x05C1 || c == 0x05C2 || c == 0x05C4 ||
+			       c == 0x05C5 || c == 0x05C7 ||                                     // Hebrew points
+			       (c >= 0x0610 && c <= 0x061A) || (c >= 0x064B && c <= 0x065F) || c == 0x0670 ||
+			       (c >= 0x06D6 && c <= 0x06DC) || (c >= 0x06DF && c <= 0x06E4) || c == 0x06E7 || c == 0x06E8 ||
+			       (c >= 0x06EA && c <= 0x06ED) ||                                   // Arabic marks
+			       is_indic_mark(c) ||                                               // Indic vowel signs, viramas
+			       c == 0x0E31 || (c >= 0x0E34 && c <= 0x0E3A) || (c >= 0x0E47 && c <= 0x0E4E) || // Thai marks
+			       (c >= 0x1AB0 && c <= 0x1AFF) || (c >= 0x1DC0 && c <= 0x1DFF) || (c >= 0x20D0 && c <= 0x20FF) ||
+			       (c >= 0x3099 && c <= 0x309A) || (c >= 0xFE20 && c <= 0xFE2F) ||  // more combining marks
+			       (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF) || // variation selectors
+			       (c >= 0x1F3FB && c <= 0x1F3FF) ||                                 // emoji modifiers
+			       (c >= 0xE0020 && c <= 0xE007F) ||                                 // emoji tags
+			       c == 0x200D;                                                      // ZWJ (and see below)
+		}
+
+		inline bool is_regional_indicator(char32_t c)
+		{
+			return c >= 0x1F1E6 && c <= 0x1F1FF;
+		}
+
+		enum class jamo
+		{
+			none,
+			l,
+			v,
+			t,
+			lv,
+			lvt
+		};
+
+		inline jamo jamo_of(char32_t c)
+		{
+			if((c >= 0x1100 && c <= 0x115F) || (c >= 0xA960 && c <= 0xA97C))
+			{
+				return jamo::l;
+			}
+			if((c >= 0x1160 && c <= 0x11A7) || (c >= 0xD7B0 && c <= 0xD7C6))
+			{
+				return jamo::v;
+			}
+			if((c >= 0x11A8 && c <= 0x11FF) || (c >= 0xD7CB && c <= 0xD7FB))
+			{
+				return jamo::t;
+			}
+			if(c >= 0xAC00 && c <= 0xD7A3)
+			{
+				return (c - 0xAC00) % 28 == 0 ? jamo::lv : jamo::lvt;
+			}
+			return jamo::none;
+		}
+
+		// UAX #29 GB6-GB8: what may follow each kind of Hangul piece.
+		inline bool jamo_continues(jamo before, jamo next)
+		{
+			switch(before)
+			{
+				case jamo::l:
+					return next == jamo::l || next == jamo::v || next == jamo::lv || next == jamo::lvt;
+				case jamo::v:
+				case jamo::lv:
+					return next == jamo::v || next == jamo::t;
+				case jamo::t:
+				case jamo::lvt:
+					return next == jamo::t;
+				case jamo::none:
+					return false;
+			}
+			return false;
+		}
+
+		// Where the grapheme cluster starting at `at` ends.
+		inline std::size_t cluster_end(std::string_view text, std::size_t at)
+		{
+			const auto  base   = decode(text, at);
+			std::size_t end    = at + base.length;
+			char32_t    prev   = base.code;
+			jamo        hangul = jamo_of(base.code);
+
+			if(is_regional_indicator(base.code) && end < text.size())
+			{
+				const auto pair = decode(text, end);
+				if(is_regional_indicator(pair.code))
+				{
+					end += pair.length;
+					prev = pair.code;
+				}
+			}
+
+			while(end < text.size())
+			{
+				const auto next      = decode(text, end);
+				const auto next_jamo = jamo_of(next.code);
+				const bool joins     = is_extending(next.code) || prev == 0x200D ||
+				                   (is_indic_virama(prev) && is_indic_consonant(next.code) &&
+				                    (prev & ~0x7FU) == (next.code & ~0x7FU)) ||
+				                   jamo_continues(hangul, next_jamo);
+				if(!joins)
+				{
+					break;
+				}
+				if(next_jamo != jamo::none)
+				{
+					hangul = next_jamo;
+				}
+				else if(!is_extending(next.code))
+				{
+					hangul = jamo::none;
+				}
+				prev = next.code;
+				end += next.length;
+			}
+			return end;
 		}
 
 		// Our own partial table, as display::date_order_for is: the scripts a
-		// name on this team's roster is plausibly written in. Anything outside
-		// it -- punctuation, digits, symbols, every emoji -- is not a letter,
-		// and is skipped rather than drawn.
+		// name on this team's roster is plausibly written in, each one whose
+		// clusters cluster_end can find. Anything outside it -- punctuation,
+		// digits, symbols, every emoji -- is not a letter, and is skipped
+		// rather than drawn.
 		inline bool is_letter(char32_t c)
 		{
 			if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))
@@ -113,14 +270,14 @@ namespace ui
 			}
 			return (c <= 0x024F) ||                   // Latin-1 letters, Latin Extended-A and -B
 			       (c >= 0x0370 && c <= 0x03FF) ||    // Greek
-			       (c >= 0x0400 && c <= 0x052F) ||    // Cyrillic
+			       (c >= 0x0400 && c <= 0x0482) || (c >= 0x048A && c <= 0x052F) || // Cyrillic, not its marks
 			       (c >= 0x0531 && c <= 0x0587) ||    // Armenian
 			       (c >= 0x05D0 && c <= 0x05EA) ||    // Hebrew
 			       (c >= 0x0620 && c <= 0x064A) ||    // Arabic
-			       (c >= 0x0900 && c <= 0x0DFF) ||    // the Indic scripts
-			       (c >= 0x0E01 && c <= 0x0E30) ||    // Thai
+			       is_indic_letter(c) ||              // Devanagari to Malayalam, never a mark
+			       (c >= 0x0E01 && c <= 0x0E2E) ||    // Thai consonants
 			       (c >= 0x10A0 && c <= 0x10FF) ||    // Georgian
-			       (c >= 0x1100 && c <= 0x11FF) ||    // Hangul Jamo
+			       jamo_of(c) == jamo::l ||           // a leading Hangul jamo
 			       (c >= 0x1E00 && c <= 0x1FFF) ||    // Latin Extended Additional, Greek Extended
 			       (c >= 0x3041 && c <= 0x3096) ||    // Hiragana
 			       (c >= 0x30A1 && c <= 0x30FA) ||    // Katakana
@@ -150,17 +307,21 @@ namespace ui
 			std::size_t i          = 0;
 			while(i < name.size() && taken < wanted)
 			{
-				const auto d = decode(name, i);
+				// One whole grapheme cluster at a time, skipped or taken: a
+				// skipped emoji is never split, and a taken letter keeps every
+				// mark, vowel sign or jamo that belongs to it.
+				const auto d   = decode(name, i);
+				const auto end = cluster_end(name, i);
 				if(is_space(d.code))
 				{
 					word_taken = false;
-					i += d.length;
+					i          = end;
 					continue;
 				}
 				if(skip_asides && opens_aside(d.code))
 				{
 					++aside;
-					i += d.length;
+					i = end;
 					continue;
 				}
 				if(skip_asides && closes_aside(d.code))
@@ -169,26 +330,15 @@ namespace ui
 					{
 						--aside;
 					}
-					i += d.length;
+					i = end;
 					continue;
 				}
 				if(aside > 0 || word_taken || !is_letter(d.code))
 				{
-					i += d.length;
+					i = end;
 					continue;
 				}
 
-				// A letter: it, and every mark that extends it.
-				std::size_t end = i + d.length;
-				while(end < name.size())
-				{
-					const auto mark = decode(name, end);
-					if(!is_extending(mark.code))
-					{
-						break;
-					}
-					end += mark.length;
-				}
 				std::string letter{name.substr(i, end - i)};
 				// Only ASCII lower case is raised (text.hpp's rule: no locale);
 				// anything else is kept as it is.
@@ -209,8 +359,9 @@ namespace ui
 	// case: "Ava Quill" -> "AQ", "Jun" -> "J", "Dr. Sam Okafor" -> "DS". A
 	// word's leading punctuation is skipped ("'Kai' Moss" -> "KM"), a
 	// bracketed aside is not part of the name ("(Coach) Rivera" -> "R", unless
-	// the aside is all there is), and a letter is a whole user-perceived
-	// character, its combining accents included. Empty when no letter is
+	// the aside is all there is), and a letter is a whole grapheme cluster:
+	// its combining accents, Indic vowel signs and conjunct, Thai marks or
+	// Hangul jamo included. Empty when no letter is
 	// found at all: an emoji-only name, whitespace, nothing.
 	inline std::string initials_of(std::string_view display_name)
 	{
