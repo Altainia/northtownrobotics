@@ -45,6 +45,16 @@ img {
   height: auto;
 }
 
+// Form controls take the page's font. A browser's own is smaller and another
+// family (13.33px Arial in Chromium), so a control outside a .field — the
+// board's Type select — looked out of place beside the text and buttons.
+select,
+input,
+button,
+textarea {
+  font: inherit;
+}
+
 // Wt's own stylesheet sets `td { vertical-align: top }` and nothing for th, so
 // a row header (a terminal's name, an account's name) sat in the middle of its
 // row while the cells beside it sat at the top. Both at the top, everywhere.

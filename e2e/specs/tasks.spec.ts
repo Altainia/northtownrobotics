@@ -1442,6 +1442,21 @@ test.describe('the board, signed in as a coach', () => {
     await expect(dialog).toBeHidden();
   });
 
+  test("the Type filter's select is in the page's font and as tall as Apply beside it", async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    const look = (selector: string) =>
+      page.locator(selector).evaluate((e) => {
+        const style = getComputedStyle(e);
+        return { size: style.fontSize, family: style.fontFamily, height: e.getBoundingClientRect().height };
+      });
+    const select = await look('.board-type-filter select');
+    const apply = await look('#board-type-apply');
+    // A browser's own control font was 13.33px Arial beside 16px Open Sans.
+    expect(select.size).toBe(apply.size);
+    expect(select.family).toBe(apply.family);
+    expect(Math.abs(select.height - apply.height)).toBeLessThanOrEqual(1);
+  });
+
   test('cards say when, and who in words', async ({ page }) => {
     await gotoSettled(page, '/tasks');
     const dated = page.locator('.board-card', { hasText: 'Dated and assigned' });

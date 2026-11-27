@@ -202,6 +202,13 @@ a.account-manage {
   min-width: 0;
 }
 
+// Its row wraps, like the Dates and times rows: in the page's font (_base.scss)
+// "Don't email me" no longer fits beside its label in a card's width, and a
+// select shrunk to fit cut its own words off.
+.task-preference-row:has(#task-pref-digest-at) {
+  flex-wrap: wrap;
+}
+
 .task-preferences-save {
   margin-top: v.$space-sm;
 }

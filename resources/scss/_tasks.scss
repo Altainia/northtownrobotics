@@ -144,9 +144,16 @@
   gap: v.$space-sm;
 }
 
+// The same box as a .field select (_forms.scss), which this one is not inside:
+// its padding, border and height, so it matches the chips and Apply beside it.
 .board-type-filter select {
-  min-height: 44px;
   max-width: 100%;
+  height: calc(1lh + 2 * #{v.$space-sm} + 4px);
+  padding: 0 v.$space-sm;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
 }
 
 .board-no-match {
