@@ -1668,7 +1668,14 @@ const states: PageState[] = [
       await page.setViewportSize({ width: 390, height: 800 });
       await gotoSettled(page, '/admin');
       await page.locator('.admin-nav-inbox a').scrollIntoViewIfNeeded();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      // What sticks out, if anything does, so a failure says where.
+      const wide = await page.evaluate(() =>
+        [...document.querySelectorAll('body *')]
+          .filter((e) => e.getBoundingClientRect().right > 391 && !e.closest('.admin-nav ul'))
+          .slice(0, 5)
+          .map((e) => `${e.tagName}.${(e as HTMLElement).className}#${e.id}`),
+      );
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), wide.join(', ')).toBeLessThanOrEqual(390);
     },
     present: ['nav[aria-label="Admin sections"] ul', '.admin-nav-inbox a', '.admin-tiles .admin-tile'],
   },

@@ -19,6 +19,7 @@
 // touched here.
 
 .admin {
+  min-width: 0;
   padding: v.$space-lg;
   max-width: 60rem;
   margin: 0 auto;
@@ -46,6 +47,14 @@
 
 .admin-nav li {
   flex: none;
+}
+
+// The row's natural width (every tab side by side) must never become the
+// page's: inline-size containment gives the bar no intrinsic width of its
+// own, so it is always as wide as the frame and scrolls inside it.
+.admin-nav {
+  contain: inline-size;
+  min-width: 0;
 }
 
 // The label, and the Inbox tab's count beside it, in one row.
