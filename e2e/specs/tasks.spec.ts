@@ -1463,6 +1463,78 @@ test.describe('the board, signed in as a coach', () => {
     }
   });
 
+  test("Assignees' matches stay in what can be seen: above the field over a keyboard, hidden when scrolled away", async ({
+    page,
+  }) => {
+    // A phone's on-screen keyboard shrinks the visual viewport, not the
+    // window. Playwright cannot open one, so the page gets a visualViewport
+    // whose height the test sets, as the keyboard would.
+    await page.addInitScript(() => {
+      const target = new EventTarget();
+      const w = window as unknown as { __vvHeight?: number };
+      Object.defineProperties(target, {
+        height: { get: () => w.__vvHeight ?? window.innerHeight },
+        width: { get: () => window.innerWidth },
+        offsetTop: { get: () => 0 },
+        offsetLeft: { get: () => 0 },
+        scale: { get: () => 1 },
+      });
+      Object.defineProperty(window, 'visualViewport', { value: target, configurable: true });
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    const search = page.locator('#task-assignees-search');
+    const matches = page.locator('#task-assignees-matches');
+    await search.pressSequentially('a');
+    await expect(matches.locator('button').first()).toBeVisible();
+
+    // The keyboard comes up to just under the field: the list goes above it.
+    const field = (await search.boundingBox())!;
+    await page.evaluate((h) => {
+      (window as unknown as { __vvHeight?: number }).__vvHeight = h;
+      window.visualViewport!.dispatchEvent(new Event('resize'));
+    }, field.y + field.height + 60);
+    await expect
+      .poll(async () => {
+        const list = (await matches.boundingBox())!;
+        return list.y + list.height <= field.y + 1;
+      })
+      .toBe(true);
+
+    // And it goes away again: back under the field.
+    await page.evaluate(() => {
+      (window as unknown as { __vvHeight?: number }).__vvHeight = undefined;
+      window.visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(async () => (await matches.boundingBox())!.y >= field.y + field.height - 1).toBe(true);
+    await page.keyboard.press('Escape');
+
+    // A short window, so the popup scrolls: with the field scrolled out of
+    // the popup's view the list is hidden, and back in view it shows again.
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await gotoSettled(page, '/tasks');
+    await openNewTaskPopup(page);
+    await search.scrollIntoViewIfNeeded();
+    await search.pressSequentially('a');
+    await expect(matches.locator('button').first()).toBeVisible();
+    const hidden = await page.locator('#new-task-dialog').evaluate((d) => {
+      const field = document.querySelector('#task-assignees-search')!;
+      for (const top of [0, d.scrollHeight]) {
+        d.scrollTop = top;
+        const f = field.getBoundingClientRect();
+        const c = d.getBoundingClientRect();
+        if (f.bottom <= c.top || f.top >= c.bottom) return true;
+      }
+      return false;
+    });
+    expect(hidden, 'the popup does not scroll far enough to hide the field').toBe(true);
+    await expect(matches).toBeHidden();
+    await search.scrollIntoViewIfNeeded();
+    await expect(matches).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
   test("the Type filter's select is in the page's font and as tall as Apply beside it", async ({ page }) => {
     await gotoSettled(page, '/tasks');
     const look = (selector: string) =>

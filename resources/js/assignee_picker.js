@@ -7,7 +7,9 @@
 // in, so this lifts it to position: fixed — which a <dialog>'s overflow does
 // not clip — at the field's own coordinates, and keeps it there as anything
 // scrolls or the window resizes. Below the field when there is room, above it
-// when there is not, with its own height cap either way.
+// when there is not, with its own height cap either way. "Room" is what can be
+// seen (window.visualViewport, so not under a phone's on-screen keyboard), and
+// the list is hidden while its field is scrolled out of the popup's view.
 //
 // The server rebuilds the list's items on every keystroke but never the list
 // itself, so the inline position set here survives each update. One document
@@ -18,15 +20,51 @@
   var EDGE = 8;
   var MAX = 15 * 16; // 15rem, the stylesheet's cap
 
+  // The part of the window a person can see, in the layout viewport's
+  // coordinates (which getBoundingClientRect and position: fixed use). On a
+  // phone the on-screen keyboard shrinks the visual viewport and not the
+  // layout one, so measuring clientHeight there put the list under the
+  // keyboard.
+  function visibleArea() {
+    var vv = window.visualViewport;
+    if (vv) return { top: vv.offsetTop, bottom: vv.offsetTop + vv.height };
+    return { top: 0, bottom: document.documentElement.clientHeight };
+  }
+
+  // The nearest box that scrolls the field (the popup's body or the
+  // <dialog> itself), or null on a page that scrolls as a whole.
+  function scroller(field) {
+    for (var p = field.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      var overflow = getComputedStyle(p).overflowY;
+      if (overflow === 'auto' || overflow === 'scroll') return p;
+    }
+    return null;
+  }
+
   function place(field) {
     var wrap = field.closest('.assignee-picker-field');
     if (!wrap) return;
     var list = wrap.querySelector('.assignee-matches');
     if (!list) return;
     var rect = field.getBoundingClientRect();
-    var viewport = document.documentElement.clientHeight;
-    var below = viewport - rect.bottom - GAP - EDGE;
-    var above = rect.top - GAP - EDGE;
+    var area = visibleArea();
+
+    // A fixed list does not scroll with its field: once the field has been
+    // scrolled out of the box it sits in (or out of sight altogether), the
+    // list would float over whatever took its place. Hidden until it is back.
+    var box = scroller(field);
+    var top = area.top;
+    var bottom = area.bottom;
+    if (box) {
+      var clip = box.getBoundingClientRect();
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+    list.style.visibility = rect.bottom <= top || rect.top >= bottom ? 'hidden' : '';
+
+    var below = area.bottom - rect.bottom - GAP - EDGE;
+    var above = rect.top - area.top - GAP - EDGE;
+    var layout = document.documentElement.clientHeight;
     list.style.position = 'fixed';
     list.style.left = rect.left + 'px';
     list.style.width = rect.width + 'px';
@@ -37,7 +75,7 @@
       list.style.maxHeight = Math.max(0, Math.min(MAX, below)) + 'px';
     } else {
       list.style.top = 'auto';
-      list.style.bottom = viewport - rect.top + GAP + 'px';
+      list.style.bottom = layout - rect.top + GAP + 'px';
       list.style.maxHeight = Math.max(0, Math.min(MAX, above)) + 'px';
     }
   }
@@ -57,4 +95,10 @@
   // Capture: a scroll inside the dialog does not bubble.
   document.addEventListener('scroll', placeAll, true);
   window.addEventListener('resize', placeAll);
+  // The on-screen keyboard coming and going, and pinch zoom, move the visual
+  // viewport without a window resize.
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', placeAll);
+    window.visualViewport.addEventListener('scroll', placeAll);
+  }
 })();
