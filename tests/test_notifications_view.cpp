@@ -257,9 +257,8 @@ TEST_CASE("one Mark read per task, named for its task, clears only that task and
 
 	CHECK(db.unread_count(99) == 1);
 	CHECK(refreshed == 1);
-	const auto html = render(view);
-	CHECK(html.find("Chassis mount") == std::string::npos);
-	CHECK(html.find("Intake redesign") != std::string::npos);
+	// Its group is gone (its title is now only in the announcement).
+	CHECK(find_by_id(&view, "notification-group-" + std::to_string(chassis)) == nullptr);
 	CHECK(find_by_id(&view, "notification-group-" + std::to_string(intake)) != nullptr);
 	CHECK(find_by_id(&view, "notifications-mark-all") != nullptr);
 
@@ -454,4 +453,91 @@ TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "
 	CHECK(html.find("restored this task from the archive") != std::string::npos);
 	// Never the raw stored token — the thing verb_phrase exists to prevent.
 	CHECK(html.find(">unarchived<") == std::string::npos);
+}
+
+TEST_CASE("after a Mark read focus moves to the next group's, the previous one's, then the heading, and says so",
+          "[notifications_view]")
+{
+	// The pressed button goes with its group; focus left on it would fall
+	// to <body>.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-focus"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	const auto first  = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	const auto second = db.create_task(minimal_task("Intake redesign"), actor->user_id);
+	const auto third  = db.create_task(minimal_task("Wiring"), actor->user_id);
+	for(const auto id: {first, second, third})
+	{
+		db.set_watching(99, id, true);
+	}
+	cross_a_second();
+	// Newest first on screen: Wiring, Intake redesign, Chassis mount.
+	REQUIRE(db.post_comment(first, actor->user_id, "one", {}) != 0);
+	cross_a_second();
+	REQUIRE(db.post_comment(second, actor->user_id, "two", {}) != 0);
+	cross_a_second();
+	REQUIRE(db.post_comment(third, actor->user_id, "three", {}) != 0);
+
+	tasks::notifications_view view{db, 99, users};
+	const auto button = [&](long long id) {
+		return dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notification-mark-read-" + std::to_string(id)));
+	};
+	const auto live = [&] {
+		auto* const region = find_by_id(&view, "notifications-live");
+		REQUIRE(region != nullptr);
+		return render(*region);
+	};
+
+	// The middle one: focus goes to the next group's button.
+	REQUIRE(button(second) != nullptr);
+	button(second)->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(button(first) != nullptr);
+	CHECK(app.focus() == button(first)->id());
+	CHECK(live().find("Marked read: Intake redesign.") != std::string::npos);
+
+	// The last one: there is no next, so the previous group's.
+	button(first)->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(button(third) != nullptr);
+	CHECK(app.focus() == button(third)->id());
+	CHECK(live().find("Marked read: Chassis mount.") != std::string::npos);
+
+	// The only one: the heading, which can take focus.
+	button(third)->clicked().emit(Wt::WMouseEvent{});
+	auto* const heading = find_by_id(&view, "notifications-heading");
+	REQUIRE(heading != nullptr);
+	CHECK(app.focus() == "notifications-heading");
+	CHECK(render(*heading).find(R"(tabindex="-1")") != std::string::npos);
+	CHECK(live().find("Marked read: Wiring.") != std::string::npos);
+}
+
+TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-focus-all"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "one", {}) != 0);
+
+	tasks::notifications_view view{db, 99, users};
+	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
+	REQUIRE(mark_all != nullptr);
+	mark_all->clicked().emit(Wt::WMouseEvent{});
+	CHECK(app.focus() == "notifications-heading");
+	auto* const region = find_by_id(&view, "notifications-live");
+	REQUIRE(region != nullptr);
+	CHECK(render(*region).find("All marked read.") != std::string::npos);
 }

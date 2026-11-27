@@ -1431,6 +1431,7 @@ catch_discover_tests(test_timeline_view)
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}

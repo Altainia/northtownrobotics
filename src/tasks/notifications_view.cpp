@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
+#include <optional>
 #include <utility>
 
 #include "tasks/tasks_routes.hpp"
@@ -113,6 +115,20 @@ namespace tasks
 		setStyleClass("notifications-view");
 		setAttributeValue("aria-labelledby", "notifications-heading");
 
+		// Built once, outside what rebuild() replaces: the heading is where
+		// focus goes when nothing is left to mark, and the live region must
+		// survive the rebuild that a mark makes, or its words go with it.
+		m_heading = addNew<Wt::WText>();
+		m_heading->setInline(false);
+		m_heading->setHtmlTagName("h2");
+		m_heading->setId("notifications-heading");
+		// Focusable by script only, never in the tab order.
+		m_heading->setAttributeValue("tabindex", "-1");
+		ui::set_plain_text(m_heading, "Notifications");
+		m_status.attach(this, "notifications-summary");
+		m_status.live()->setId("notifications-live");
+		m_body = addNew<Wt::WContainerWidget>();
+
 		rebuild();
 	}
 
@@ -130,16 +146,9 @@ namespace tasks
 
 	void notifications_view::rebuild()
 	{
-		clear();
-
-		auto* const heading = addNew<Wt::WText>();
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-		heading->setId("notifications-heading");
-		// A fixed, English heading — never person-typed — but Plain before
-		// setText anyway, matching comment_thread.cpp's own discipline: there
-		// is exactly one ordering to get right, everywhere.
-		ui::set_plain_text(heading, "Notifications");
+		m_body->clear();
+		m_group_ids.clear();
+		m_mark_buttons.clear();
 
 		// Uncapped: this is the same computation unread_count uses (its own
 		// header comment says a badge total and this list must never
@@ -151,7 +160,7 @@ namespace tasks
 		{
 			// A real sentence, not a bare empty <ul> — a member with nothing
 			// unread must be told so, not left staring at silence.
-			auto* const empty = addNew<Wt::WText>();
+			auto* const empty = m_body->addNew<Wt::WText>();
 			empty->setInline(false);
 			empty->setHtmlTagName("p");
 			empty->setId("notifications-empty");
@@ -159,14 +168,14 @@ namespace tasks
 			return;
 		}
 
-		auto* const mark_all = addNew<Wt::WPushButton>("Mark all as read");
+		auto* const mark_all = m_body->addNew<Wt::WPushButton>("Mark all as read");
 		mark_all->setId("notifications-mark-all");
 		mark_all->setStyleClass("button");
 		mark_all->clicked().connect(this, &notifications_view::mark_all_read);
 
 		// One group per task, because read state is per task: a Mark read
 		// on each notification row cleared every row of its task at once.
-		auto* const list = addNew<Wt::WContainerWidget>();
+		auto* const list = m_body->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
 		list->setStyleClass("notification-groups");
 
@@ -221,7 +230,10 @@ namespace tasks
 			mark_one->setStyleClass("button notification-mark-read");
 			mark_one->setId("notification-mark-read-" + std::to_string(group.task_id));
 			const long long task_id = group.task_id;
-			mark_one->clicked().connect([this, task_id] { mark_task_read(task_id); });
+			const std::string title = group.task_title;
+			mark_one->clicked().connect([this, task_id, title] { mark_task_read(task_id, title); });
+			m_group_ids.push_back(task_id);
+			m_mark_buttons[task_id] = mark_one;
 		}
 	}
 
@@ -229,16 +241,47 @@ namespace tasks
 	{
 		m_db.mark_all_read(m_viewer_id);
 		rebuild();
+		// The button went with the list: the heading, and say what happened.
+		m_heading->setFocus(true);
+		m_status.announce("All marked read.");
 		if(m_on_read)
 		{
 			m_on_read();
 		}
 	}
 
-	void notifications_view::mark_task_read(long long task_id)
+	void notifications_view::mark_task_read(long long task_id, const std::string& title)
 	{
+		// The group after this one on screen, or the one before when it was
+		// last: where focus goes once this group has gone.
+		std::optional<long long> next;
+		if(const auto at = std::ranges::find(m_group_ids, task_id); at != m_group_ids.end())
+		{
+			if(std::next(at) != m_group_ids.end())
+			{
+				next = *std::next(at);
+			}
+			else if(at != m_group_ids.begin())
+			{
+				next = *std::prev(at);
+			}
+		}
+
 		m_db.mark_read(m_viewer_id, task_id);
 		rebuild();
+
+		// The pressed button went with its group; left there, focus would
+		// fall to <body>.
+		if(const auto found = next.has_value() ? m_mark_buttons.find(*next) : m_mark_buttons.end();
+		   found != m_mark_buttons.end())
+		{
+			found->second->setFocus(true);
+		}
+		else
+		{
+			m_heading->setFocus(true);
+		}
+		m_status.announce("Marked read: " + title + ".");
 		if(m_on_read)
 		{
 			m_on_read();

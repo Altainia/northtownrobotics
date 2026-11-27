@@ -2,12 +2,17 @@
 
 #include <Wt/WContainerWidget.h>
 
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "auth/user_db.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/status_region.hpp"
 
 namespace tasks
 {
@@ -60,16 +65,29 @@ namespace tasks
 		auth::user_db& m_users;
 		std::function<void()> m_on_read;
 
-		// Tears down every child and repopulates: the heading, either the
-		// list or the empty-state sentence, and (only when there is
+		// Built once (see the constructor): the heading, which takes focus
+		// when nothing is left to mark; the status region a mark announces
+		// through; and the body rebuild() replaces.
+		Wt::WText*            m_heading{nullptr};
+		status_region         m_status;
+		Wt::WContainerWidget* m_body{nullptr};
+		// The groups as rendered, top to bottom, and each one's Mark read:
+		// where focus goes after a mark.
+		std::vector<long long>                m_group_ids;
+		std::map<long long, Wt::WPushButton*> m_mark_buttons;
+
+		// Tears down the body and repopulates it: either the list or the
+		// empty-state sentence, and (only when there is
 		// something to clear) the Mark-all-read button — so the widget
 		// renders identically on a fresh request and after that button is
 		// pressed, exactly as comment_thread.cpp's rebuild() does.
 		void rebuild();
 		void mark_all_read();
 		// Marks one task's unread items read (mark_read's watermark is per
-		// task), then rebuilds and refreshes the bell. One group, one call.
-		void mark_task_read(long long task_id);
+		// task), rebuilds, moves focus to the next group's Mark read (the
+		// previous one's when it was last, else the heading), announces it
+		// and refreshes the bell. One group, one call.
+		void mark_task_read(long long task_id, const std::string& title);
 
 		// "a removed member" for an actor id that no longer resolves,
 		// matching comment_thread's own resolve_name and the tasks module's

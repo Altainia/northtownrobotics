@@ -2135,6 +2135,10 @@ test.describe('a student', () => {
 
     await expect(group(first)).toHaveCount(0);
     await expect(group(second)).toHaveCount(1);
+    // Focus did not fall to <body> with the pressed button: it is on a
+    // neighboring group's Mark read, and the page says what happened.
+    await expect(page.locator('.notification-mark-read:focus')).toHaveCount(1);
+    await expect(page.locator('#notifications-live')).toHaveText(`Marked read: ${first}.`);
     // The bell, without a navigation: one fewer.
     await expect(toggle).toHaveAccessibleName(`Notifications: ${before - 1} unread`);
 
@@ -2143,6 +2147,8 @@ test.describe('a student', () => {
     await clickSettled(page, page.locator('#notifications-mark-all'));
     await expect(page.locator('.notification-group')).toHaveCount(0);
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
+    await expect(page.locator('#notifications-heading')).toBeFocused();
+    await expect(page.locator('#notifications-live')).toHaveText('All marked read.');
     await expect(toggle).toHaveAccessibleName('No unread notifications');
   });
 });
