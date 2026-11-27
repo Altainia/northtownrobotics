@@ -966,6 +966,13 @@ a.task-more-choice {
 
 // ── The save bar ───────────────────────────────────────────────────────────
 
+// Room under anything scrolled into view (a focused field, a jump to a
+// control) for the bar pinned over the bottom of the window, so focus is
+// never hidden behind it (WCAG 2.4.11).
+html:has(.task-save-bar) {
+  scroll-padding-bottom: 6rem;
+}
+
 .task-save-bar {
   position: sticky;
   bottom: 0;
