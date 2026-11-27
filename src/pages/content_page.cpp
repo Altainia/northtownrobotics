@@ -2,7 +2,9 @@
 
 #include <Wt/WText.h>
 
+#include "widgets/members_section.hpp"
 #include "widgets/section_renderers.hpp"
+#include "widgets/ui_text.hpp"
 
 content_page::content_page(const page_entry& page, const render_context& ctx, bool show_unpublished_banner)
 {
@@ -27,6 +29,13 @@ content_page::content_page(const page_entry& page, const render_context& ctx, bo
 	{
 		if(auto widget = render_section(section, ctx); widget)
 		{
+			// The members gate owns this page's heading while someone is
+			// signed in ("My account"), and changes it when they sign in or
+			// out here without a reload: it is still the one h1.
+			if(auto* const members = dynamic_cast<members_section*>(widget.get()); members != nullptr)
+			{
+				members->bind_page_heading(heading, page.title);
+			}
 			addWidget(std::move(widget));
 		}
 	}

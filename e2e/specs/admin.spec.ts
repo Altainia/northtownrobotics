@@ -533,7 +533,7 @@ test.describe('fixture accounts', () => {
   test('provisions a coach and a mentor through the accounts panel', async ({ page, context }) => {
     await claimAccount(page, readBootstrapClaimPath(), cmsAdminCredentials.password);
     await signIn(page, cmsAdminCredentials);
-    await expect(page.locator('.user-admin')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
 
     const claims: Record<string, string> = {};
     let previous = '';
@@ -553,7 +553,7 @@ test.describe('fixture accounts', () => {
       // claim link on screen is still the first account's. Reloading first means
       // there is no half-applied update to race, and it is also why the
       // claim-link element below is absent until this creation puts it there.
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, '/admin/accounts');
       await expect(page.locator('.claim-link')).toHaveCount(0);
 
       // The role select goes in the group with the text fields, not after them.
@@ -601,7 +601,7 @@ test.describe('fixture accounts', () => {
     const mentorContext = await context.browser()!.newContext();
     const mentorPage = await mentorContext.newPage();
     await signIn(mentorPage, mentorCredentials);
-    await expect(mentorPage.locator('.user-admin')).toHaveCount(0);
+    await expect(mentorPage.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
     await mentorContext.close();
 
     // The coach's session, saved once for every test below to reuse. The coach
@@ -612,7 +612,7 @@ test.describe('fixture accounts', () => {
     const coachContext = await context.browser()!.newContext();
     const coachPage = await coachContext.newPage();
     await signIn(coachPage, coachCredentials);
-    await expect(coachPage.locator('.user-admin')).toBeVisible();
+    await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
     await coachContext.storageState({ path: coachStateFile });
     await coachContext.close();
   });
@@ -727,7 +727,7 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     // silently created with the DEFAULT role would 404 out of /admin from the
     // very first navigation, and this test would then pass without ever
     // demoting anybody.
-    await gotoSettled(demoterPage, '/members');
+    await gotoSettled(demoterPage, '/admin/accounts');
     await expect(demoterPage.locator('.user-admin')).toBeVisible();
     await expect(demoterPage.locator('.claim-link')).toHaveCount(0);
     await submitForm(
@@ -774,7 +774,7 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     // rows carry no other stable per-account hook), and the numeric id is
     // then read back off it so the two controls this drives are the
     // documented `role-select-<user_id>` / `apply-role-<user_id>` pair.
-    await gotoSettled(demoterPage, '/members');
+    await gotoSettled(demoterPage, '/admin/accounts');
     const roleSelect = demoterPage.locator(`select[aria-label="Role for ${victim.username}"]`);
     await expect(roleSelect).toBeVisible();
     const selectId = (await roleSelect.getAttribute('id')) ?? '';
@@ -824,6 +824,7 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     // (that one is reserved for an account that no longer exists).
     await gotoSettled(victimPage, '/members');
     await expect(victimPage.locator('.account-panel')).toBeVisible();
+    await expect(victimPage.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
     await expect(victimPage.locator('.user-admin')).toHaveCount(0);
 
     await victimContext.close();

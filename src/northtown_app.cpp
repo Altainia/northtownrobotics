@@ -7,6 +7,7 @@
 #include <Wt/WText.h>
 
 #include <atomic>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 #include "widgets/contact_notice.hpp"
+#include "widgets/members_section.hpp"
 #include "widgets/nav_model.hpp"
 
 namespace
@@ -487,6 +489,14 @@ void northtown_app::populate_member_area()
 	}
 
 	m_shell->show_member_area(area->count() > 0);
+
+	// The main nav's link to the members page reads "My account" while
+	// signed in, whatever its admin-edited label, and its own label signed
+	// out. Here because this runs on every sign-in, sign-out and identity
+	// change, so the link follows a sign-in on /members without a reload.
+	m_shell->set_nav_label(std::string{paths::members_path.substr(1)},
+	                       m_session.logged_in ? std::optional<std::string>{members_section::signed_in_title}
+	                                           : std::nullopt);
 }
 
 void northtown_app::set_contact_max_per_hour(int max_per_hour)
@@ -648,6 +658,24 @@ bool northtown_app::try_admin_path(const std::string& path)
 	// Returning true rather than false matters: falling through would let a
 	// page slugged "admin" answer instead, and seed_loader.cpp reserves that
 	// slug precisely so no such page can exist.
+	// /admin/accounts is gated on manage_users, the capability the account
+	// list has always been shown for, rather than on administer_site. The
+	// same 404 for anyone else.
+	if(path == paths::accounts_path)
+	{
+		if(!auth::can(m_session.capabilities, auth::capability::manage_users))
+		{
+			show_not_found();
+			return true;
+		}
+		auto ctx = make_render_context();
+		setTitle("Accounts | Northtown Robotics");
+		setInternalPathValid(true);
+		m_shell->content()->addWidget(admin::render_accounts_screen(ctx));
+		m_shell->set_active("");
+		return true;
+	}
+
 	if(!auth::can(m_session.capabilities, auth::capability::administer_site))
 	{
 		show_not_found();

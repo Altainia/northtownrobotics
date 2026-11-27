@@ -12,6 +12,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "admin/accounts_view.hpp"
 #include "admin/attachment_review.hpp"
 #include "admin/dashboard_view.hpp"
 #include "admin/event_editor.hpp"
@@ -302,6 +303,11 @@ namespace admin
 	std::unique_ptr<Wt::WWidget> render_terminals_screen(const render_context& ctx)
 	{
 		return with_inbox_count(make_terminals_view(ctx), ctx);
+	}
+
+	std::unique_ptr<Wt::WWidget> render_accounts_screen(const render_context& ctx)
+	{
+		return with_inbox_count(make_accounts_view(ctx), ctx);
 	}
 
 	static std::unique_ptr<Wt::WWidget> with_inbox_count(std::unique_ptr<Wt::WWidget> screen,

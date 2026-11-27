@@ -1,11 +1,14 @@
 #pragma once
 
+#include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
 #include <Wt/WWidget.h>
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
@@ -15,14 +18,15 @@
 #include "tasks/task_db.hpp"
 #include "widgets/status_region.hpp"
 
-namespace attendance
-{
-	class attendance_db;
-}
-
-// The /members gate. Renders the sign-in form when signed out, the account
-// panel when signed in, and delegates to the admin panel when the session
-// holds manage_users.
+// The /members gate. Renders the sign-in form when signed out, and "My
+// account" when signed in: a header card (initials, name, who they are, Sign
+// out, and "Manage accounts" for manage_users), then three cards -- Signing
+// in, Dates and times, Task board notifications. The account list itself is
+// /admin/accounts.
+//
+// With JavaScript a select or checkbox saves the moment it changes and says
+// "Saved."; without it each card has its own Save (ui::scripted_slot decides
+// which, on the Ajax upgrade). The email controls keep their own buttons.
 //
 // Dependencies are taken individually rather than as a render_context: that
 // struct is a stack temporary owned by the page controller and is gone by the
@@ -48,8 +52,17 @@ public:
 	                tasks::task_db&                           tasks_store,
 	                mail::service&                            mail_service,
 	                std::string                               site_url,
-	                attendance::attendance_db*                attendance = nullptr,
 	                std::function<void()>                     on_display_prefs_saved = {});
+
+	// The page's own <h1> (content_page's), which reads "My account" while
+	// signed in and `signed_out_title` -- the CMS title -- otherwise, and
+	// follows a sign-in or sign-out on this page without a reload. Also sets
+	// the document title to match. Unbound (every unit test that does not
+	// ask), nothing outside this widget changes.
+	void bind_page_heading(Wt::WText* heading, std::string signed_out_title);
+
+	// The heading's text for this session: "My account" signed in.
+	static constexpr const char* signed_in_title = "My account";
 
 private:
 	// Tears down and rebuilds the body, so signing in or out swaps the whole
@@ -61,6 +74,15 @@ private:
 	// that cannot work is worse than no control.
 	void build_reset_form();
 	void build_account_panel();
+	// The header card: initials, name, "username · Role · password set ·
+	// address", Manage accounts, Sign out.
+	void build_header_card(Wt::WContainerWidget* panel);
+	// "Signing in": whether a password is set, then the email controls.
+	void build_signin_card(Wt::WContainerWidget* panel);
+	void update_page_heading();
+	// The digest select's times, in the clock the member chose: relabelled
+	// after a Dates and times save, so the two cards never disagree.
+	void label_digest_times();
 	// The board-preference checkboxes, appended to the account panel only for
 	// a session holding use_task_board — a real capability check, not a role
 	// comparison, since parent holds the role but nothing else here does
@@ -110,9 +132,6 @@ private:
 	// captured render_context, per this class's own header comment.
 	mail::service&                          m_mail;
 	std::string                             m_site_url;
-	// Null where attendance is not wired (most tests): the accounts panel
-	// then shows no number field at all.
-	attendance::attendance_db*              m_attendance{nullptr};
 	// True only while this widget instance's own most recent save attempt
 	// minted an address but could not hand a link to m_mail (mint_verification_token
 	// returned no value — a real failure, logged when it happens). Read
@@ -127,7 +146,15 @@ private:
 	// the bell. Empty in most tests.
 	std::function<void()>                   m_on_display_prefs_saved;
 	status_region                           m_display_status;
+	status_region                           m_task_status;
 	Wt::WContainerWidget*                   m_body{nullptr};
+	// content_page's <h1>, when bound; see bind_page_heading.
+	Wt::WText*                              m_page_heading{nullptr};
+	std::string                             m_signed_out_title;
+	// The digest select and its index-to-minutes table, null when it is not
+	// rendered. Reset by every rebuild, which destroys the select.
+	Wt::WComboBox*                          m_digest_select{nullptr};
+	std::vector<int>                        m_digest_offered;
 };
 
 std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&                    section,
@@ -143,5 +170,4 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
-                                                  attendance::attendance_db*              attendance = nullptr,
                                                   std::function<void()>                   on_display_prefs_saved = {});

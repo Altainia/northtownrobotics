@@ -23,6 +23,7 @@
 #include "tasks/new_task_form.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
+#include "widgets/initials.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
@@ -71,16 +72,6 @@ namespace tasks
 			return box;
 		}
 
-		// The bytes of the UTF-8 character `word` starts with.
-		std::string_view first_character(std::string_view word)
-		{
-			const auto lead = static_cast<unsigned char>(word.front());
-			const std::size_t length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3
-			                         : (lead >> 3) == 0x1E                   ? 4
-			                                                                 : 1;
-			return word.substr(0, std::min(length, word.size()));
-		}
-
 		std::chrono::year_month_day ymd(const Wt::WDate& d)
 		{
 			return std::chrono::year{d.year()} / std::chrono::month{static_cast<unsigned>(d.month())} /
@@ -101,41 +92,6 @@ namespace tasks
 			return out;
 		}
 	} // namespace
-
-	std::string initials_of(std::string_view display_name)
-	{
-		std::string out;
-		int         words = 0;
-		std::size_t i     = 0;
-		while(i < display_name.size() && words < 2)
-		{
-			while(i < display_name.size() && (display_name[i] == ' ' || display_name[i] == '\t'))
-			{
-				++i;
-			}
-			if(i >= display_name.size())
-			{
-				break;
-			}
-			const auto letter = first_character(display_name.substr(i));
-			// Only ASCII lower case is raised (text.hpp's rule: no locale);
-			// anything else is kept as it is.
-			if(letter.size() == 1 && letter[0] >= 'a' && letter[0] <= 'z')
-			{
-				out += static_cast<char>(letter[0] - 'a' + 'A');
-			}
-			else
-			{
-				out += letter;
-			}
-			++words;
-			while(i < display_name.size() && display_name[i] != ' ' && display_name[i] != '\t')
-			{
-				++i;
-			}
-		}
-		return out;
-	}
 
 	task_card_meta card_meta_for(const task_entry& task, std::chrono::year_month_day today,
 	                             std::optional<std::chrono::year_month_day> finished,
@@ -178,7 +134,7 @@ namespace tasks
 			}
 			if(meta.initials.size() < shown_initials)
 			{
-				meta.initials.push_back(initials_of(*name));
+				meta.initials.push_back(ui::initials_of(*name));
 			}
 			else
 			{
@@ -619,7 +575,17 @@ namespace tasks
 			faces->setAttributeValue("aria-hidden", "true");
 			for(const auto& initials: card.initials)
 			{
-				ui::add_text(faces, initials, "card-initial");
+				// A name with no letter to draw (an emoji, punctuation) gets
+				// the person icon rather than an empty circle.
+				if(initials.empty())
+				{
+					auto* const face = add_tag(faces, "span", "card-initial");
+					ui::add_icon(face, ui::icon::person);
+				}
+				else
+				{
+					ui::add_text(faces, initials, "card-initial");
+				}
 			}
 			if(card.more > 0)
 			{

@@ -98,7 +98,7 @@ test.describe('the door terminal endpoint', () => {
       // A student with a number: the admin grants themselves attendance
       // editing (the number field is drawn only for a holder), creates the
       // student, and gives them a number.
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, '/admin/accounts');
       await clickSettled(
         page,
         page.getByRole('button', {
@@ -223,7 +223,7 @@ test.describe('the door terminal endpoint', () => {
           await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
         }
       }
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, '/admin/accounts');
       // The student's number, entries and roster rows go with the account.
       if (studentCreated && (await row(page, STUDENT).count()) > 0) {
         await clickSettled(page, row(page, STUDENT).getByRole('button', { name: `Delete ${STUDENT}` }));

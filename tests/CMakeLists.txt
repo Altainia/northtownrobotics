@@ -163,6 +163,12 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
+  # /admin/accounts: the account list moved off /members, its record link
+  # (attendance::record_path) and the claim link's QR.
+  ${CMAKE_SOURCE_DIR}/src/admin/accounts_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -208,6 +214,13 @@ add_executable(test_text test_text.cpp)
 target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_text PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_text)
+
+# test_initials — ui::initials_of (src/widgets/initials.hpp), the letters in a
+# person's badge on the board and on My account. Header-only and Wt-free.
+add_executable(test_initials test_initials.cpp)
+target_include_directories(test_initials PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_initials PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_initials)
 
 # test_theme — the theme choice and the return-path guard in src/theme.hpp;
 # header-only, no Wt
@@ -801,13 +814,9 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
-  # The record link is attendance::record_path.
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
-  # The /members number field writes through attendance_db, which
-  # ${NTR_ADMIN_SCREEN_SRC} already links for /attendance/terminals.
+  # user_admin_widget.cpp, attendance_routes.cpp and the QR encoder come with
+  # ${NTR_ADMIN_SCREEN_SRC}, for /admin/accounts.
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
-  ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
@@ -927,7 +936,6 @@ add_executable(test_attendance_view test_attendance_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_attendance_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attendance_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -941,7 +949,6 @@ add_executable(test_student_record_view test_student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -956,7 +963,6 @@ add_executable(test_correct_day test_correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_correct_day PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_correct_day PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -967,7 +973,6 @@ catch_discover_tests(test_correct_day)
 add_executable(test_day_chart test_day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_day_chart PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_day_chart PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -986,7 +991,6 @@ catch_discover_tests(test_disclosure)
 add_executable(test_year_calendar test_year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_year_calendar PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_year_calendar PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)

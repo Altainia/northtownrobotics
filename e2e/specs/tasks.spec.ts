@@ -154,7 +154,7 @@ test.describe('fixture accounts', () => {
   }) => {
     await claimAccount(page, readTasksBootstrapClaimPath(), tasksAdminCredentials.password);
     await signIn(page, tasksAdminCredentials);
-    await expect(page.locator('.user-admin')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
 
     // Saved now, before this context goes on to create the coach and student
     // accounts below — none of THOSE actions touch the admin's own cookie, so
@@ -175,7 +175,7 @@ test.describe('fixture accounts', () => {
       // step records why: a create-then-rebuild response lands in pieces,
       // and typing the second username straight after the first account's
       // summary appears races that half-applied update.
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, '/admin/accounts');
       await expect(page.locator('.claim-link')).toHaveCount(0);
 
       await submitForm(
@@ -218,7 +218,7 @@ test.describe('fixture accounts', () => {
     await signIn(studentPage, studentCredentials);
     // A student is not a coach: no accounts panel, the same capability
     // boundary admin.spec.ts's mentor fixture pins for /admin.
-    await expect(studentPage.locator('.user-admin')).toHaveCount(0);
+    await expect(studentPage.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
     await studentContext.storageState({ path: studentStateFile });
     await studentContext.close();
 
@@ -229,7 +229,7 @@ test.describe('fixture accounts', () => {
     const coachContext = await context.browser()!.newContext();
     const coachPage = await coachContext.newPage();
     await signIn(coachPage, taskCoachCredentials);
-    await expect(coachPage.locator('.user-admin')).toBeVisible();
+    await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
     await coachContext.storageState({ path: taskCoachStateFile });
     await coachContext.close();
   });
@@ -462,7 +462,7 @@ test.describe('the board, signed in as a coach', () => {
     // real, assignable task-board member the moment it is created — the same
     // account-creation path group 2 used for the coach and student above.
     const purgeUsername = 'e2e-task-purge-target';
-    await gotoSettled(page, '/members');
+    await gotoSettled(page, '/admin/accounts');
     await submitForm(
       page,
       [
@@ -669,7 +669,7 @@ test.describe('the board, signed in as a coach', () => {
     await createTask('Temporarily shelved');
     await archiveTask(page);
 
-    await gotoSettled(page, '/members');
+    await gotoSettled(page, '/admin/accounts');
     await clickSettled(
       page,
       page.locator('.user-row', { hasText: purgeUsername }).locator('[id^="delete-user-"]'),

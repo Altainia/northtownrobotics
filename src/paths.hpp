@@ -32,6 +32,10 @@ namespace paths
 
 	inline constexpr std::string_view admin_path   = "/admin";
 	inline constexpr std::string_view admin_prefix = "/admin/";
+	// The account list and Create account, for manage_users. Under /admin,
+	// so no prefix of its own, but gated on manage_users rather than on
+	// administer_site (northtown_app::try_admin_path).
+	inline constexpr std::string_view accounts_path = "/admin/accounts";
 
 	inline constexpr std::string_view tasks_path   = "/tasks";
 	inline constexpr std::string_view tasks_prefix = "/tasks/";

@@ -482,16 +482,6 @@ namespace
 	std::chrono::year_month_day nov(unsigned d) { return std::chrono::year{2026} / 11 / d; }
 } // namespace
 
-TEST_CASE("initials are the first letter of up to the first two words, upper case")
-{
-	CHECK(tasks::initials_of("Ava Quill") == "AQ");
-	CHECK(tasks::initials_of("dev pell") == "DP");
-	CHECK(tasks::initials_of("Jun") == "J");
-	CHECK(tasks::initials_of("  Ben   Tarrow  Junior ") == "BT");
-	CHECK(tasks::initials_of("Zoë Ñúñez-Østergaard Abernathy") == "ZÑ");
-	CHECK(tasks::initials_of("") == "");
-}
-
 TEST_CASE("a card's due text: due, overdue, finished, or nothing")
 {
 	const display::date_format us{display::date_order::month_first};
@@ -571,6 +561,12 @@ TEST_CASE("a card shows up to three initials, then +N, and says who in words")
 	CHECK(removed.assigned_to == "Assigned to a removed member and Jun Lark");
 
 	CHECK(tasks::card_meta_for(task, nov(25), std::nullopt, {}, us).assigned_to.empty());
+
+	// A name with no letter keeps its place with empty initials, which the
+	// card draws as the person icon; "(Coach) Rivera" is never "(R".
+	const auto odd = tasks::card_meta_for(task, nov(25), std::nullopt,
+	                                      {std::string{"\xF0\x9F\x91\x8B"}, std::string{"(Coach) Rivera"}}, us);
+	CHECK(odd.initials == std::vector<std::string>{"", "R"});
 }
 
 TEST_CASE("the board no longer starts with a form; '+ New task' and each column's '+ Add' open the popup")

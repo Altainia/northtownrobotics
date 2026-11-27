@@ -6,7 +6,6 @@
 #include <Wt/WLineEdit.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
-#include <Wt/WTime.h>
 
 #include <algorithm>
 #include <array>
@@ -19,13 +18,20 @@
 #include <utility>
 #include <vector>
 
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+
+#include "display/date_format.hpp"
 #include "form_field.hpp"
 #include "mail/reset_mail.hpp"
 #include "paths.hpp"
-#include "user_admin_widget.hpp"
 
-#include "widgets/ui_text.hpp"
 #include "widgets/form_checkbox.hpp"
+#include "widgets/icons.hpp"
+#include "widgets/initials.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/scripted_slot.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace
 {
@@ -118,6 +124,40 @@ namespace
 		const auto at = value.find('@');
 		return at != std::string::npos && at > 0 && at + 1 < value.size();
 	}
+
+	// A card's way to save: with JavaScript, the sentence "Saved as you
+	// change it." (each control's changed() saves); without, a Save button
+	// running the same handler. scripted_slot builds the sentence on the Ajax
+	// upgrade, so a scripted visitor never has a Save that does nothing extra,
+	// and the button carries .script-needed so the moment between the
+	// plain-HTML response and the upgrade does not show it either.
+	void add_card_save(Wt::WContainerWidget* card, const std::string& button_id, const std::string& button_class,
+	                   std::function<void()> save)
+	{
+		card->addNew<ui::scripted_slot>(
+		  [](Wt::WContainerWidget* slot) { ui::add_paragraph(slot, "Saved as you change it.", "field-help card-saved-note"); },
+		  [button_id, button_class, save](Wt::WContainerWidget* slot) {
+			  auto* const button = slot->addNew<Wt::WPushButton>("Save");
+			  button->setId(button_id);
+			  button->setStyleClass("button " + button_class + " script-needed");
+			  button->clicked().connect(save);
+		  });
+	}
+
+	// "username · Role · password set · no email address": who this account
+	// is, in one line under the name. The address is the member's own, on
+	// their own page.
+	std::string account_summary(const auth::session_data& session, bool password_set,
+	                            const auth::email_state& email)
+	{
+		std::string address = "no email address";
+		if(!email.address.empty())
+		{
+			address = email.verified ? email.address : email.address + " (not confirmed)";
+		}
+		return session.username + " · " + std::string{auth::role_label(session.user_role)} + " · " +
+		       (password_set ? "password set" : "password not set") + " · " + address;
+	}
 } // namespace
 
 members_section::members_section(const section_entry&                    section,
@@ -133,7 +173,6 @@ members_section::members_section(const section_entry&                    section
                                  tasks::task_db&                         tasks_store,
                                  mail::service&                          mail_service,
                                  std::string                             site_url,
-                                 attendance::attendance_db*              attendance,
                                  std::function<void()>                   on_display_prefs_saved):
   m_heading{section.heading},
   m_users{users},
@@ -148,7 +187,6 @@ members_section::members_section(const section_entry&                    section
   m_tasks_store{tasks_store},
   m_mail{mail_service},
   m_site_url{std::move(site_url)},
-  m_attendance{attendance},
   m_on_display_prefs_saved{std::move(on_display_prefs_saved)}
 {
 	setHtmlTagName("section");
@@ -165,9 +203,35 @@ members_section::members_section(const section_entry&                    section
 	rebuild();
 }
 
+void members_section::bind_page_heading(Wt::WText* heading, std::string signed_out_title)
+{
+	m_page_heading     = heading;
+	m_signed_out_title = std::move(signed_out_title);
+	update_page_heading();
+}
+
+void members_section::update_page_heading()
+{
+	if(m_page_heading == nullptr)
+	{
+		return;
+	}
+	const std::string title = m_session.logged_in ? std::string{signed_in_title} : m_signed_out_title;
+	// Plain: the signed-out title is the CMS page title, which an editor typed.
+	ui::set_plain_text(m_page_heading, title);
+	if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+	{
+		app->setTitle(Wt::WString::fromUTF8(title + " | Northtown Robotics"));
+	}
+}
+
 void members_section::rebuild()
 {
+	// The select is about to be destroyed with the rest of the body.
+	m_digest_select = nullptr;
+	m_digest_offered.clear();
 	m_body->clear();
+	update_page_heading();
 
 	if(m_session.logged_in)
 	{
@@ -330,8 +394,7 @@ void members_section::build_reset_form()
 	// production (content/pages.json — the page's <h1> already says
 	// "Members"), so nothing renders an h2 above this one; an h3 skips a
 	// level, and this is the page the e2e suite renders SIGNED OUT under axe
-	// with zero exclusions. The same regression the account panel's
-	// "Sign-in methods" heading already carries a comment about.
+	// with zero exclusions.
 	heading->setHtmlTagName("h2");
 	ui::set_plain_text(heading, "Forgot your password?");
 
@@ -536,70 +599,103 @@ void members_section::build_account_panel()
 	auto* const panel = m_body->addNew<Wt::WContainerWidget>();
 	panel->setStyleClass("account-panel");
 
-	auto* const who = panel->addNew<Wt::WText>();
-	who->setInline(false);
-	who->setStyleClass("account-identity");
-	// Plain text, not XHTML: a display name is set by whoever provisioned the
-	// account and is the one string here that a person typed. Format must be
-	// set BEFORE text: setText() sanitises as XHTML while the format is still
-	// the default, so calling it first stores a markup-containing name rewritten.
-	ui::set_plain_text(who, m_session.display_name.empty() ? m_session.username : m_session.display_name);
+	build_header_card(panel);
 
-	auto* const role_text = panel->addNew<Wt::WText>();
-	role_text->setInline(false);
-	role_text->setStyleClass("account-role");
-	// Through set_plain_text like its sibling above. The label is a fixed
-	// string from a closed enum, so there is no live bug here — this closes
-	// the class rather than an instance, which is the direction the default
-	// should push.
-	ui::set_plain_text(role_text, auth::role_label(m_session.user_role));
+	auto* const cards = panel->addNew<Wt::WContainerWidget>();
+	cards->setStyleClass("account-cards");
+	build_signin_card(cards);
+	build_display_preferences(cards);
+	build_task_preferences(cards);
+}
+
+void members_section::build_header_card(Wt::WContainerWidget* panel)
+{
+	auto* const card = panel->addNew<Wt::WContainerWidget>();
+	card->setStyleClass("account-header");
+
+	const auto& name = m_session.display_name.empty() ? m_session.username : m_session.display_name;
+
+	auto* const who = card->addNew<Wt::WContainerWidget>();
+	who->setStyleClass("account-who");
+
+	// For the eye only: the name is the heading beside it. A name with no
+	// letter to draw gets the person icon rather than an empty circle.
+	auto* const badge = who->addNew<Wt::WContainerWidget>();
+	badge->setStyleClass("account-initials");
+	badge->setAttributeValue("aria-hidden", "true");
+	if(const auto letters = ui::initials_of(name); letters.empty())
+	{
+		ui::add_icon(badge, ui::icon::person);
+	}
+	else
+	{
+		ui::add_text(badge, letters);
+	}
+
+	auto* const words = who->addNew<Wt::WContainerWidget>();
+	words->setStyleClass("account-words");
+	// Plain text, never XHTML: a display name is the one string here that a
+	// person typed, and add_heading sets the format before the text.
+	ui::add_heading(words, "h2", name, "account-identity");
+	ui::add_paragraph(words,
+	                  account_summary(m_session, m_users.has_usable_credential(m_session.user_id),
+	                                  m_users.email_for(m_session.user_id)),
+	                  "account-summary");
+
+	auto* const actions = card->addNew<Wt::WContainerWidget>();
+	actions->setStyleClass("account-actions");
+
+	// m_session.capabilities, live: signing in rebuilds in place without
+	// reconstructing this widget. A capability check, never a role one.
+	if(auth::can(m_session.capabilities, auth::capability::manage_users))
+	{
+		auto* const manage =
+		  actions->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::accounts_path}), "Manage accounts");
+		manage->setStyleClass("button button-secondary account-manage");
+	}
+
+	auto* const sign_out = actions->addNew<Wt::WPushButton>("Sign out");
+	sign_out->setStyleClass("button account-sign-out");
+	sign_out->clicked().connect([this] {
+		m_on_signed_out();
+		m_session = auth::session_data{};
+		rebuild();
+	});
+}
+
+void members_section::build_signin_card(Wt::WContainerWidget* panel)
+{
+	auto* const card = panel->addNew<Wt::WContainerWidget>();
+	card->setHtmlTagName("section");
+	card->setStyleClass("account-card signin-card");
+	card->setId("signin-card");
+	auto* const heading = ui::add_heading(card, "h2", "Signing in");
+	heading->setId("signin-card-heading");
+	card->setAttributeValue("aria-labelledby", "signin-card-heading");
 
 	// A list of exactly one row today. It is a list because that is where
-	// "Remove password" and "Link Google account" go later — so that work adds
-	// a row rather than redesigning this panel.
-	auto* const methods_heading = panel->addNew<Wt::WText>("Sign-in methods");
-	methods_heading->setInline(false);
-	// h2, not h3: the members_gate section's own heading is always empty (see
-	// content/pages.json — the page's h1 "Members" already says this), so
-	// nothing renders an h2 above this. An h3 here would skip a level, which
-	// axe only ever caught once Task 17 started scanning the signed-in state;
-	// the signed-out gate has no heading below h1 at all, so this was
-	// invisible to every axe run before that.
-	methods_heading->setHtmlTagName("h2");
-
-	auto* const methods = panel->addNew<Wt::WContainerWidget>();
+	// "Remove password" and "Link Google account" go later -- so that work adds
+	// a row rather than redesigning this card. No "Change password": a
+	// password is set through a claim or reset link (docs/future-work.md).
+	auto* const methods = card->addNew<Wt::WContainerWidget>();
 	methods->setStyleClass("signin-methods");
 	methods->setHtmlTagName("ul");
 
 	auto* const password_row = methods->addNew<Wt::WContainerWidget>();
 	password_row->setHtmlTagName("li");
-	password_row->addNew<Wt::WText>("Password — set");
+	ui::add_text(password_row,
+	             m_users.has_usable_credential(m_session.user_id) ? "Password: set" : "Password: not set");
 
 	// Removal is offered only when it would leave the account another way to
 	// sign in. can_remove_credential() answers that, and today it always says
-	// no — so no button renders, and the call site does not have to know why.
+	// no -- so no button renders, and the call site does not have to know why.
 	if(m_users.can_remove_credential(m_session.user_id))
 	{
 		auto* const remove = password_row->addNew<Wt::WPushButton>("Remove password");
 		remove->setStyleClass("button remove-credential");
 	}
 
-	auto* const sign_out = panel->addNew<Wt::WPushButton>("Sign out");
-	sign_out->setStyleClass("button button-secondary");
-	sign_out->clicked().connect([this] {
-		m_on_signed_out();
-		m_session = auth::session_data{};
-		rebuild();
-	});
-
-	build_task_preferences(panel);
-	build_display_preferences(panel);
-	build_email_panel(panel);
-
-	if(auth::can(m_session.capabilities, auth::capability::manage_users))
-	{
-		panel->addWidget(make_user_admin_widget(m_users, m_session, m_site_url, m_attendance));
-	}
+	build_email_panel(card);
 }
 
 void members_section::build_task_preferences(Wt::WContainerWidget* panel)
@@ -608,29 +704,23 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	// assigns m_session and calls rebuild() in place, without reconstructing
 	// this widget, so a snapshot taken at construction would still read the
 	// signed-out capabilities (0) on the very same render that just signed
-	// someone in — exactly the manage_users check two lines above this
-	// method needs the live reference for, and for the same reason. Also a
-	// real capability check, not a role comparison: parent holds the role
-	// but not use_task_board, and nothing here special-cases roles by name.
+	// someone in. Also a real capability check, not a role comparison: parent
+	// holds the role but not use_task_board, and nothing here special-cases
+	// roles by name.
 	if(!auth::can(m_session.capabilities, auth::capability::use_task_board))
 	{
 		return;
 	}
 
 	auto* const section = panel->addNew<Wt::WContainerWidget>();
-	section->setStyleClass("task-preferences");
+	section->setHtmlTagName("section");
+	section->setStyleClass("account-card task-preferences");
+	section->setId("task-preferences");
+	auto* const heading = ui::add_heading(section, "h2", "Task board notifications");
+	heading->setId("task-preferences-heading");
+	section->setAttributeValue("aria-labelledby", "task-preferences-heading");
 
-	auto* const heading = section->addNew<Wt::WText>();
-	heading->setInline(false);
-	// Plain before setText: see the class comment on why every WText here
-	// carrying anything but a fixed string sets format first.
-	ui::set_plain_text(heading, "Task board notifications");
-	// h2, a sibling of "Sign-in methods" above: the members_gate section's
-	// own heading is always empty (see that heading's comment), so nothing
-	// renders an h2 above either one.
-	heading->setHtmlTagName("h2");
-
-	auto* const live = add_live_region(section);
+	m_task_status.attach(section, "task-prefs-summary");
 
 	const auto prefs = m_tasks_store.prefs_for(m_session.user_id);
 
@@ -658,138 +748,134 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	// checkboxes above are offered in every case: they drive the in-app
 	// notification list and the badge, which need no mail at all.
 	//
-	// Mail unconfigured site-wide — production today, and every development
-	// machine — renders NOTHING here, exactly as build_email_panel does below
-	// and for the same reason: no digest can ever be delivered, there is
-	// nothing this member can do about that, and an explanation would only
-	// puzzle somebody who was never offered the feature.
+	// Mail unconfigured site-wide -- production today, and every development
+	// machine -- renders NOTHING here, exactly as build_email_panel does and
+	// for the same reason: no digest can ever be delivered, and an
+	// explanation would only puzzle somebody who was never offered it.
 	//
 	// Mail configured but this member's address unconfirmed is the other
-	// case, and it gets the opposite treatment: the control IS offered, with
-	// a note saying what it still needs. That is something they can act on,
-	// and the panel that lets them act on it is the next one on this same
-	// page. The preference is stored faithfully either way and starts
-	// working the moment the address is confirmed — no digest goes out to an
-	// unproved address in the meantime, because tasks::digest_recipients
-	// resolves through verified_email() and treats unverified as absent.
+	// case: the control IS offered, with a note saying what it still needs.
+	// The preference is stored faithfully either way and starts working the
+	// moment the address is confirmed -- tasks::digest_recipients resolves
+	// through verified_email() and treats unverified as absent.
 	//
-	// digest_select stays null when nothing is rendered; the save handler
+	// m_digest_select stays null when nothing is rendered; the save handler
 	// below reads that and leaves the stored time alone.
-	Wt::WComboBox*   digest_select = nullptr;
-	std::vector<int> offered{-1};
 	if(m_mail.configured())
 	{
 		auto* const digest_row = section->addNew<Wt::WContainerWidget>();
 		digest_row->setStyleClass("task-preference-row");
-		// Label first here, control second — the reverse of the two checkboxes
-		// above, which read "[x] Notify me when...". A select reads as a
-		// sentence the other way round, and setBuddy() emits <label for=...>
-		// either way, which is what the accessibility gate on /members judges.
+		// Label first here, control second -- the reverse of the two
+		// checkboxes above. A select reads as a sentence the other way round.
 		auto* const digest_label = digest_row->addNew<Wt::WLabel>();
 		ui::set_plain_text(digest_label, "Email me a daily summary at");
 		digest_label->setWordWrap(true); // Wt otherwise inlines white-space:nowrap, which overflows a 320px viewport
-		digest_select = digest_row->addWidget(std::make_unique<Wt::WComboBox>());
-		digest_select->setId("task-pref-digest-at");
-		digest_label->setBuddy(digest_select);
+		m_digest_select = digest_row->addWidget(std::make_unique<Wt::WComboBox>());
+		m_digest_select->setId("task-pref-digest-at");
+		digest_label->setBuddy(m_digest_select);
 
 		// Quarter-hour steps, because the mail loop wakes every
 		// mail::tick_minutes (15) minutes and matches the stored value against
 		// the tick: a 07:03 offered here would be a time that silently never
 		// arrives. The stored value is minutes past midnight; -1 is off, and it
-		// is the FIRST option, so a member who has never touched this control —
-		// and prefs_for()'s default for everyone — lands on "no mail".
+		// is the FIRST option, so a member who has never touched this control
+		// lands on "no mail".
 		//
-		// offered[] is the index-to-value table: WComboBox has no per-option
-		// value of its own, so the position in this vector is the only thing
-		// tying the text a member reads to the number that gets saved.
-		digest_select->addItem("Don't email me");
+		// m_digest_offered is the index-to-value table: WComboBox has no
+		// per-option value of its own, so the position in this vector is the
+		// only thing tying the text a member reads to the number saved.
+		m_digest_offered = {-1};
 		for(int minutes = 0; minutes < 24 * 60; minutes += 15)
 		{
-			const Wt::WTime at{minutes / 60, minutes % 60};
-			digest_select->addItem(at.toString("HH:mm").toUTF8());
-			offered.push_back(minutes);
+			m_digest_offered.push_back(minutes);
 		}
-		const auto current = std::ranges::find(offered, prefs.digest_at_minutes);
+		label_digest_times();
+		const auto current = std::ranges::find(m_digest_offered, prefs.digest_at_minutes);
 		// An unrecognised stored value falls back to "off" rather than to some
 		// arbitrary nearby time: mail nobody asked for is the worse failure.
-		digest_select->setCurrentIndex(
-		  current == offered.end() ? 0 : static_cast<int>(std::ranges::distance(offered.begin(), current)));
+		m_digest_select->setCurrentIndex(current == m_digest_offered.end()
+		                                   ? 0
+		                                   : static_cast<int>(std::ranges::distance(m_digest_offered.begin(), current)));
 
 		if(!m_users.verified_email(m_session.user_id).has_value())
 		{
-			// A sibling of the row rather than a child of it:
-			// .task-preference-row is a flex line, and a note dropped inside
-			// would sit beside the select instead of under it.
-			//
+			// A sibling of the row rather than a child of it: the row is a
+			// flex line, and a note dropped inside would sit beside the select.
 			// Tied to the control by aria-describedby, never left as a
-			// floating sentence near it: prose that merely happens to be
-			// adjacent names nothing. A <div> (setInline(false)), not a
-			// heading: the panel's h2 is the only heading this section may
-			// contribute, and inserting another would skip a level.
-			//
-			// The evidence for that markup is tests/test_members_section.cpp,
-			// NOT the axe run. The standing e2e gate cannot see this control:
-			// it is gated on m_mail.configured() above, and
-			// e2e/playwright.config.ts starts the server with no
-			// NORTHTOWN_SMTP_HOST — the same blind spot the reset form has.
-			// To put it in front of axe, run the suite with a non-empty
-			// NORTHTOWN_SMTP_HOST; see docs/known-issues.md.
-			auto* const note = section->addNew<Wt::WText>();
+			// floating sentence near it.
+			auto* const note = ui::add_block(section,
+			                                 "Daily summaries need a confirmed email address. You can add "
+			                                 "one under Signing in.",
+			                                 "field-help");
 			note->setId("task-pref-digest-note");
-			note->setInline(false);
-			note->setStyleClass("field-help");
-			note->setTextFormat(Wt::TextFormat::Plain);
-			// Says what is missing and where the fix is, without implying an
-			// address is required — most members of this team are minors and
-			// most will never set one, which is the same line
-			// build_email_panel's own explanation walks.
-			note->setText("Daily summaries need a confirmed email address. You can add one below.");
-			digest_select->setAttributeValue("aria-describedby", "task-pref-digest-note");
+			m_digest_select->setAttributeValue("aria-describedby", "task-pref-digest-note");
 		}
 	}
 
-	auto* const save = section->addNew<Wt::WPushButton>("Save");
-	save->setStyleClass("button task-preferences-save");
 	// set_prefs() writes the WHOLE row, so every field of user_prefs_entry
 	// must be filled in from the screen here. A field left at its struct
-	// default is not "unchanged" — it is silently reset. Before this
-	// control existed the handler set only the two checkboxes, which would
-	// have turned a member's chosen digest back off on their next save.
-	// offered is captured BY VALUE: it is a local vector, gone by the time
-	// this runs.
-	save->clicked().connect([this, assign_box, create_box, digest_select, offered, live,
-	                         stored_digest_at = prefs.digest_at_minutes] {
+	// default is not "unchanged" -- it is silently reset. One handler for the
+	// scripted saves (each control's changed()) and the no-JavaScript Save.
+	const auto save = [this, assign_box, create_box, stored_digest_at = prefs.digest_at_minutes] {
 		tasks::user_prefs_entry next;
 		next.watch_on_assign = assign_box->isChecked();
 		next.watch_on_create = create_box->isChecked();
-		// `index < 0 ? 0 : index` is the same guard user_admin_widget.cpp
-		// applies at both its own combo boxes, for the same reason.
-		// WComboBox::setFormData takes whatever stoi() makes of the posted
-		// value and only corrects an index ABOVE count() - 1, or one that is
-		// exactly -1 — so a posted "-5" survives, casts to a huge size_t, and
-		// .at() throws out of this click handler, ending the member's session
-		// with an internal error. Index 0 is "Don't email me", which is the
-		// right landing spot for a nonsense value: mail nobody asked for is
-		// the worse failure, exactly as the setCurrentIndex fallback above says.
-		//
-		// And when the control was never rendered at all (mail unconfigured),
-		// the stored value is carried through unchanged rather than defaulted:
-		// set_prefs writes the whole row, so a member on a mail-less site
-		// ticking a watch checkbox would otherwise silently clear a digest
-		// time they set while mail was working — and it would come back
-		// wrong, as "off", the moment an operator configured SMTP.
-		if(digest_select == nullptr)
+		// When the control was never rendered (mail unconfigured), the stored
+		// value is carried through unchanged rather than defaulted: set_prefs
+		// writes the whole row, so ticking a watch checkbox on a mail-less
+		// site would otherwise silently clear a digest time set while mail
+		// was working.
+		if(m_digest_select == nullptr)
 		{
 			next.digest_at_minutes = stored_digest_at;
 		}
 		else
 		{
-			const auto chosen      = digest_select->currentIndex();
-			next.digest_at_minutes = offered.at(static_cast<std::size_t>(chosen < 0 ? 0 : chosen));
+			// `chosen < 0 ? 0 : chosen`, and bounded above too:
+			// WComboBox::setFormData takes whatever stoi() makes of the
+			// posted value and only corrects some out-of-range indexes, so a
+			// posted "-5" survives and would otherwise end the session with
+			// an internal error. Index 0 is "Don't email me", the right
+			// landing spot for a nonsense value.
+			const auto chosen = m_digest_select->currentIndex();
+			next.digest_at_minutes =
+			  chosen > 0 && chosen < static_cast<int>(m_digest_offered.size())
+			    ? m_digest_offered.at(static_cast<std::size_t>(chosen))
+			    : -1;
 		}
 		m_tasks_store.set_prefs(m_session.user_id, next);
-		live->setText("Preferences saved.");
-	});
+		m_task_status.announce("Saved.");
+	};
+
+	assign_box->changed().connect(save);
+	create_box->changed().connect(save);
+	if(m_digest_select != nullptr)
+	{
+		m_digest_select->changed().connect(save);
+	}
+	add_card_save(section, "task-prefs-save", "task-preferences-save", save);
+}
+
+void members_section::label_digest_times()
+{
+	if(m_digest_select == nullptr)
+	{
+		return;
+	}
+	// The clock alone, which needs no browser language: it is the member's
+	// own choice, or the 12-hour default.
+	const display::date_format format{.clock_24h = m_session.prefs.clock_24h};
+	const auto                 chosen = m_digest_select->currentIndex();
+	m_digest_select->clear();
+	for(const auto minutes: m_digest_offered)
+	{
+		m_digest_select->addItem(minutes < 0 ? std::string{"Don't email me"}
+		                                     : display::clock(std::chrono::minutes{minutes}, format));
+	}
+	if(chosen >= 0)
+	{
+		m_digest_select->setCurrentIndex(chosen);
+	}
 }
 
 void members_section::build_display_preferences(Wt::WContainerWidget* panel)
@@ -797,17 +883,19 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 	// Every signed-in member, parents included: the setting is about how this
 	// person reads a date, not about anything their role lets them do.
 	auto* const section = panel->addNew<Wt::WContainerWidget>();
-	section->setStyleClass("display-preferences");
+	section->setHtmlTagName("section");
+	section->setStyleClass("account-card display-preferences");
 	section->setId("display-preferences");
-
-	// h2, a sibling of "Task board notifications": see that heading's comment.
-	ui::add_heading(section, "h2", "Dates and times");
+	auto* const heading = ui::add_heading(section, "h2", "Dates and times");
+	heading->setId("display-preferences-heading");
+	section->setAttributeValue("aria-labelledby", "display-preferences-heading");
 
 	m_display_status.attach(section, "prefs-summary");
 
 	const auto& prefs = m_session.prefs;
 
-	// Label first, control second, as the digest row above reads.
+	// Label above, control below: "Month first (November 19, 2026)" is wider
+	// than a phone once a label sits beside it.
 	auto* const clock_row = section->addNew<Wt::WContainerWidget>();
 	clock_row->setStyleClass("display-preference-row");
 	auto* const clock_label = clock_row->addNew<Wt::WLabel>();
@@ -820,8 +908,8 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 	clock->addItem("24-hour (17:57)");
 	clock->setCurrentIndex(prefs.clock_24h ? 1 : 0);
 
-	// The index-to-value table, as the digest select's offered[] is:
-	// WComboBox has no per-option value of its own.
+	// The index-to-value table, as the digest select's is: WComboBox has no
+	// per-option value of its own.
 	static constexpr std::array orders{display::order_setting::browser, display::order_setting::month_first,
 	                                   display::order_setting::day_first, display::order_setting::year_first};
 
@@ -840,10 +928,7 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 	const auto current = std::ranges::find(orders, prefs.order);
 	order->setCurrentIndex(current == orders.end() ? 0 : static_cast<int>(std::ranges::distance(orders.begin(), current)));
 
-	auto* const save = section->addNew<Wt::WPushButton>("Save");
-	save->setId("prefs-save");
-	save->setStyleClass("button display-preferences-save");
-	save->clicked().connect([this, clock, order] {
+	const auto save = [this, clock, order] {
 		// An index outside the list -- a posted "-5" survives
 		// WComboBox::setFormData, as the digest select's comment says -- reads
 		// as the default rather than indexing out of range.
@@ -868,12 +953,18 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 		clock->setCurrentIndex(next.clock_24h ? 1 : 0);
 		const auto stored = std::ranges::find(orders, next.order);
 		order->setCurrentIndex(static_cast<int>(std::ranges::distance(orders.begin(), stored)));
+		// The digest's times follow the clock just chosen.
+		label_digest_times();
 		if(m_on_display_prefs_saved)
 		{
 			m_on_display_prefs_saved();
 		}
 		m_display_status.announce("Saved.");
-	});
+	};
+
+	clock->changed().connect(save);
+	order->changed().connect(save);
+	add_card_save(section, "prefs-save", "display-preferences-save", save);
 }
 
 void members_section::build_email_panel(Wt::WContainerWidget* panel)
@@ -894,18 +985,9 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	auto* const section = panel->addNew<Wt::WContainerWidget>();
 	section->setStyleClass("account-email");
 
-	auto* const heading = section->addNew<Wt::WText>();
-	heading->setInline(false);
-	ui::set_plain_text(heading, "Email address (optional)");
-	// h2, a sibling of "Sign-in methods" and "Task board notifications"
-	// above, for the identical reason build_task_preferences' own comment
-	// gives: the members_gate section's own heading is always empty in
-	// production, so nothing renders an h2 above this one either. An h3
-	// here would skip a level exactly the way the original regression did
-	// — see "the account panel's sign-in methods heading is an h2, not an
-	// h3" in tests/test_members_section.cpp, which pins that no <h3>
-	// appears anywhere in the signed-in render at all.
-	heading->setHtmlTagName("h2");
+	// h3, under the Signing in card's h2: the address is one of the ways
+	// this account signs in again (a reset link), not a card of its own.
+	ui::add_heading(section, "h3", "Email address (optional)");
 
 	auto* const explain = section->addNew<Wt::WText>();
 	explain->setInline(false);
@@ -1080,7 +1162,6 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
-                                                  attendance::attendance_db*              attendance,
                                                   std::function<void()>                   on_display_prefs_saved)
 {
 	return std::make_unique<members_section>(section,
@@ -1096,6 +1177,5 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         tasks_store,
 	                                         mail_service,
 	                                         std::move(site_url),
-	                                         attendance,
 	                                         std::move(on_display_prefs_saved));
 }

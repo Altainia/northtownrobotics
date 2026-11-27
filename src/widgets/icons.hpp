@@ -2,7 +2,7 @@
 
 // Icon drawings are Lucide's, lucide-static v0.460.0, copied verbatim from
 // https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
-// eye-off, bell, external-link, x, ellipsis). Only the drawing elements are taken; the
+// eye-off, bell, external-link, x, ellipsis, user). Only the drawing elements are taken; the
 // <svg> wrapper is ours, because it carries the accessibility attributes
 // below.
 //
@@ -76,6 +76,7 @@ namespace ui
 		external_link,
 		close, // Lucide "x"
 		ellipsis, // "⋯": a card's Move menu
+		person, // Lucide "user": a person with no letters to draw (ui::initials_of)
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -131,6 +132,11 @@ namespace ui
 			  R"(<circle cx="12" cy="12" r="1" />)"
 			  R"(<circle cx="19" cy="12" r="1" />)"
 			  R"(<circle cx="5" cy="12" r="1" />)"
+			  "</svg>";
+		case icon::person:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />)"
+			  R"(<circle cx="12" cy="7" r="4" />)"
 			  "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN

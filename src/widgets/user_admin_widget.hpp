@@ -18,7 +18,8 @@ namespace attendance
 }
 
 // Account administration, rendered only for a session holding manage_users.
-// The capability check lives in the caller (members_section); this widget
+// The capability check lives in the caller (/admin/accounts' routing, in
+// northtown_app::try_admin_path); this widget
 // assumes it has already passed, and user_db enforces every guard again
 // regardless — a UI that hides a control is a courtesy, not a boundary.
 class user_admin_widget: public Wt::WContainerWidget
@@ -50,8 +51,8 @@ private:
 	auth::session_data&   m_session;
 	attendance::attendance_db* m_attendance{nullptr};
 	// Copied, not held by reference: main.cpp's site_url outlives every
-	// session, but members_section (this widget's only caller) holds its own
-	// copy and this widget is rebuilt from it, so a copy keeps the ownership
+	// session, and render_context (this widget's only caller's source) is a
+	// stack temporary, so a copy keeps the ownership
 	// story local rather than adding a fourth lifetime to reason about.
 	std::string           m_site_url;
 	Wt::WContainerWidget* m_body{nullptr};
@@ -62,9 +63,9 @@ private:
 	// Read on every build(), not cleared by it: a rebuild triggered by some
 	// other control on this panel re-renders the link (and the QR) rather
 	// than dropping them mid-task. What actually ends the display is a fresh
-	// panel — this widget lives on /members, not /admin (members_section
-	// appends it to the signed-in account panel), and a navigation away and
-	// back constructs a new one with this empty — or a re-mint that failed,
+	// panel — this widget is /admin/accounts (admin/accounts_view.cpp), and a
+	// navigation away and back constructs a new one with this empty — or a
+	// re-mint that failed,
 	// which clears it here so a dead link cannot sit under a failure message.
 	// Whatever the lifetime is, the link text and the QR share it exactly,
 	// because both hang off this one member.

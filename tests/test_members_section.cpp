@@ -1,4 +1,5 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WCheckBox.h>
 #include <Wt/WComboBox.h>
@@ -198,6 +199,17 @@ namespace
 		button->clicked().emit(Wt::WMouseEvent{});
 	}
 
+	// A select or checkbox changed, as the browser reports it with
+	// JavaScript: each one's changed() saves its whole card. WTestEnvironment
+	// is Ajax by default, so this is the scripted path; a test of the
+	// no-JavaScript Save sets env.setAjax(false) and clicks it instead.
+	void change(Wt::WWidget* root, const std::string& id)
+	{
+		auto* const control = dynamic_cast<Wt::WFormWidget*>(find_by_id(root, id));
+		REQUIRE(control != nullptr);
+		control->changed().emit();
+	}
+
 	// Presses Enter in a field, exactly as a member does after typing their
 	// password. WFormWidget::enterPressed() is the signal a browser raises for
 	// that key; emitting it here is the same seam click() above uses for the
@@ -236,21 +248,39 @@ namespace
 	// is the time that gets stored, which is exactly what an index/value
 	// pairing drifting apart would break silently.
 	//
-	// -1 for anything that is not "HH:mm" — i.e. the "off" option.
+	// The time an option's text promises, in either clock the member may
+	// have chosen: "8:15 am" / "12:00 pm" (12-hour, the default) or "17:45"
+	// (24-hour). -1 for anything else -- i.e. the "off" option.
 	int minutes_of_option_text(const std::string& text)
 	{
-		if(text.size() != 5 || text[2] != ':')
+		const auto colon = text.find(':');
+		if(colon == std::string::npos || colon == 0 || colon > 2 || text.size() < colon + 3)
 		{
 			return -1;
 		}
-		for(const auto position: {0U, 1U, 3U, 4U})
+		for(std::size_t i = 0; i < colon + 3; ++i)
 		{
-			if(std::isdigit(static_cast<unsigned char>(text[position])) == 0)
+			if(i != colon && std::isdigit(static_cast<unsigned char>(text[i])) == 0)
 			{
 				return -1;
 			}
 		}
-		return (std::stoi(text.substr(0, 2)) * 60) + std::stoi(text.substr(3, 2));
+		int        hours   = std::stoi(text.substr(0, colon));
+		const int  minutes = std::stoi(text.substr(colon + 1, 2));
+		const auto rest    = text.substr(colon + 3);
+		if(rest == " am" || rest == " pm")
+		{
+			if(hours < 1 || hours > 12)
+			{
+				return -1;
+			}
+			hours = (hours % 12) + (rest == " pm" ? 12 : 0);
+		}
+		else if(!rest.empty())
+		{
+			return -1;
+		}
+		return (hours * 60) + minutes;
 	}
 
 	Wt::WComboBox* combo_box(Wt::WWidget* root, const std::string& id)
@@ -346,7 +376,7 @@ namespace
 			return make_members_section(members_gate_section(), db, session, ip_limiter,
 			                            username_limiter, email_limiter, reset_limiter,
 			                            "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store,
-			                            mail_service, "https://northtownrobotics.com", nullptr,
+			                            mail_service, "https://northtownrobotics.com",
 			                            std::move(on_display_prefs_saved));
 		}
 	};
@@ -631,7 +661,7 @@ TEST_CASE("removing a password is never offered while it is the only credential"
 	CHECK(find_by_style_class(widget.get(), "remove-credential") == nullptr);
 }
 
-TEST_CASE("the admin user list appears only for a session holding manage_users")
+TEST_CASE("only a session holding manage_users gets Manage accounts, and nobody gets the list")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -654,6 +684,7 @@ TEST_CASE("the admin user list appears only for a session holding manage_users")
 	const auto student_view = make_members_section(
 	  members_gate_section(), db, student, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
+	CHECK(find_by_style_class(student_view.get(), "account-manage") == nullptr);
 	CHECK(find_by_style_class(student_view.get(), "user-admin") == nullptr);
 
 	auth::session_data coach;
@@ -661,10 +692,16 @@ TEST_CASE("the admin user list appears only for a session holding manage_users")
 	const auto coach_view = make_members_section(
 	  members_gate_section(), db, coach, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
-	CHECK(find_by_style_class(coach_view.get(), "user-admin") != nullptr);
+	// The list is /admin/accounts now; My account only links to it.
+	CHECK(find_by_style_class(coach_view.get(), "user-admin") == nullptr);
+	auto* const manage = dynamic_cast<Wt::WAnchor*>(find_by_style_class(coach_view.get(), "account-manage"));
+	REQUIRE(manage != nullptr);
+	CHECK(manage->text().toUTF8() == "Manage accounts");
+	INFO(manage->link().url());
+	CHECK(manage->link().url().find("admin/accounts") != std::string::npos);
 }
 
-TEST_CASE("a mentor sees no admin user list")
+TEST_CASE("a mentor sees no Manage accounts link")
 {
 	// Mentors deliberately hold nothing. This is the rendering half of that
 	// decision — the capability table alone would not catch a widget that
@@ -689,10 +726,10 @@ TEST_CASE("a mentor sees no admin user list")
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
-	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
+	CHECK(find_by_style_class(widget.get(), "account-manage") == nullptr);
 }
 
-TEST_CASE("a session holding no capabilities sees no admin list, even with the coach role")
+TEST_CASE("a session holding no capabilities sees no Manage accounts link, even with the coach role")
 {
 	// The "the admin user list appears only for a session holding
 	// manage_users" case above proves nothing on its own: capabilities_for()
@@ -727,7 +764,7 @@ TEST_CASE("a session holding no capabilities sees no admin list, even with the c
 	  members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter, "203.0.113.10", [](const std::string&) {}, [] {},
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
-	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
+	CHECK(find_by_style_class(widget.get(), "account-manage") == nullptr);
 }
 
 TEST_CASE("the sign-in form has an error summary that starts hidden")
@@ -972,7 +1009,7 @@ TEST_CASE("signing out clears the session and returns the sign-in form")
 	  tasks_store, mail_service, "https://northtownrobotics.com");
 
 	REQUIRE(find_by_style_class(widget.get(), "account-panel") != nullptr);
-	click(widget.get(), "button-secondary");
+	click(widget.get(), "account-sign-out");
 
 	CHECK(signed_out_called);
 	CHECK_FALSE(session.logged_in);
@@ -1772,7 +1809,7 @@ TEST_CASE("saving a task preference persists it")
 	REQUIRE(assign_box != nullptr);
 	assign_box->setChecked(false);
 
-	click(widget.get(), "task-preferences-save");
+	change(widget.get(), "task-pref-watch-on-assign");
 
 	// Asserted through prefs_for(), not widget state: that is the only
 	// thing a save is for.
@@ -1785,7 +1822,7 @@ TEST_CASE("saving a task preference persists it")
 	auto* const create_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-create"));
 	REQUIRE(create_box != nullptr);
 	create_box->setChecked(false);
-	click(widget.get(), "task-preferences-save");
+	change(widget.get(), "task-pref-watch-on-create");
 
 	const auto saved_again = tasks_store.prefs_for(user_id);
 	CHECK_FALSE(saved_again.watch_on_assign);
@@ -1876,7 +1913,7 @@ TEST_CASE("choosing a time saves it")
 	const auto           widget = fixture.render();
 
 	select_minutes(widget.get(), "task-pref-digest-at", 8 * 60);
-	click(widget.get(), "task-preferences-save");
+	change(widget.get(), "task-pref-digest-at");
 
 	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == 480);
 }
@@ -1905,7 +1942,7 @@ TEST_CASE("a negative combo index saves \"off\", not a crash")
 	box->setCurrentIndex(-5);
 	REQUIRE(box->currentIndex() == -5); // the guard is guarding something real
 
-	CHECK_NOTHROW(click(widget.get(), "task-preferences-save"));
+	CHECK_NOTHROW(change(widget.get(), "task-pref-digest-at"));
 
 	// Index 0 is "Don't email me". A nonsense value must not turn a daily
 	// mail ON — the same reasoning the setCurrentIndex fallback in
@@ -1945,7 +1982,7 @@ TEST_CASE("turning the digest off saves that too")
 	REQUIRE(selected_minutes_of(widget.get(), "task-pref-digest-at") == 480);
 
 	select_minutes(widget.get(), "task-pref-digest-at", -1);
-	click(widget.get(), "task-preferences-save");
+	change(widget.get(), "task-pref-digest-at");
 
 	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == -1);
 }
@@ -1969,7 +2006,7 @@ TEST_CASE("saving a digest time does not reset the watch checkboxes")
 
 	const auto fresh = fixture.render();
 	select_minutes(fresh.get(), "task-pref-digest-at", 8 * 60);
-	click(fresh.get(), "task-preferences-save");
+	change(fresh.get(), "task-pref-digest-at");
 
 	const auto after = fixture.tasks_store.prefs_for(fixture.user_id);
 	CHECK(after.digest_at_minutes == 480);
@@ -1996,7 +2033,7 @@ TEST_CASE("saving the watch checkboxes does not reset a chosen digest time")
 	auto* const assign_box = dynamic_cast<Wt::WCheckBox*>(find_by_id(fresh.get(), "task-pref-watch-on-assign"));
 	REQUIRE(assign_box != nullptr);
 	assign_box->setChecked(false);
-	click(fresh.get(), "task-preferences-save");
+	change(fresh.get(), "task-pref-watch-on-assign");
 
 	const auto after = fixture.tasks_store.prefs_for(fixture.user_id);
 	CHECK(after.digest_at_minutes == 420);
@@ -2089,7 +2126,7 @@ TEST_CASE("with mail unconfigured, saving does not silently clear a stored diges
 	auto* const assign = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
 	REQUIRE(assign != nullptr);
 	assign->setChecked(false);
-	click(widget.get(), "task-preferences-save");
+	change(widget.get(), "task-pref-watch-on-assign");
 
 	const auto after = fixture.tasks_store.prefs_for(fixture.user_id);
 	CHECK_FALSE(after.watch_on_assign);
@@ -2125,8 +2162,11 @@ TEST_CASE("with mail configured but no confirmed address, the control carries a 
 	REQUIRE(control->label() != nullptr);
 	CHECK_FALSE(control->label()->text().toUTF8().empty());
 
-	// And the heading order is unchanged.
-	CHECK(render(*widget).find("<h3") == std::string::npos);
+	// And the heading order holds: the one h3 is the address controls',
+	// under the Signing in card's h2.
+	const auto html = render(*widget);
+	REQUIRE(html.find("<h3") != std::string::npos);
+	CHECK(html.find("<h3") > html.find("Signing in"));
 }
 
 TEST_CASE("with a confirmed address, the digest control carries no note")
@@ -2160,7 +2200,7 @@ TEST_CASE("an unconfirmed member may still choose a time, and it is stored")
 	const auto           widget = fixture.render();
 
 	select_minutes(widget.get(), "task-pref-digest-at", 8 * 60);
-	click(widget.get(), "task-preferences-save");
+	change(widget.get(), "task-pref-digest-at");
 
 	CHECK(fixture.tasks_store.prefs_for(fixture.user_id).digest_at_minutes == 480);
 }
@@ -3594,7 +3634,7 @@ TEST_CASE("saving Dates and times stores it, updates the session at once, and sa
 
 	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(1);
 	combo_box(widget.get(), "prefs-date-order")->setCurrentIndex(2);
-	click(widget.get(), "prefs-save");
+	change(widget.get(), "prefs-clock");
 
 	CHECK(saved_calls == 1);
 	CHECK(f.session.prefs.order == display::order_setting::day_first);
@@ -3620,10 +3660,226 @@ TEST_CASE("a nonsense posted index saves the defaults, not a crash")
 	const auto widget = f.render();
 	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(-5);
 	combo_box(widget.get(), "prefs-date-order")->setCurrentIndex(-5);
-	click(widget.get(), "prefs-save");
+	change(widget.get(), "prefs-clock");
 
 	auth::session_data fresh;
 	REQUIRE(f.db.load_session(f.user_id, fresh));
 	CHECK(fresh.prefs.order == display::order_setting::browser);
 	CHECK_FALSE(fresh.prefs.clock_24h);
+}
+
+// ── My account (layout overhaul, spec §5) ──────────────────────────────────
+
+namespace
+{
+	std::vector<Wt::WWidget*> all_with_style_class(Wt::WWidget* widget, const std::string& style_class)
+	{
+		std::vector<Wt::WWidget*> found;
+		if(widget->hasStyleClass(style_class))
+		{
+			found.push_back(widget);
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				const auto more = all_with_style_class(container->widget(i), style_class);
+				found.insert(found.end(), more.begin(), more.end());
+			}
+		}
+		return found;
+	}
+
+	std::string text_of(Wt::WWidget* root, const std::string& style_class)
+	{
+		auto* const text = dynamic_cast<Wt::WText*>(find_by_style_class(root, style_class));
+		REQUIRE(text != nullptr);
+		return text->text().toUTF8();
+	}
+} // namespace
+
+TEST_CASE("signed in, the header card says who this is: initials, name, and one line")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	const auto widget = f.render();
+
+	CHECK(text_of(widget.get(), "account-identity") == "Display Name");
+	CHECK(text_of(widget.get(), "account-summary") == "alice · Student · password set · no email address");
+
+	// Decorative: the name is the heading beside them.
+	auto* const badge = find_by_style_class(widget.get(), "account-initials");
+	REQUIRE(badge != nullptr);
+	CHECK(badge->attributeValue("aria-hidden") == "true");
+	CHECK(render(*badge).find(">DN<") != std::string::npos);
+
+	CHECK(find_by_style_class(widget.get(), "account-sign-out") != nullptr);
+}
+
+TEST_CASE("the header card names a confirmed address, and an unconfirmed one as such")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	board_member_fixture confirmed{digest_mail_state::confirmed};
+	CHECK(text_of(confirmed.render().get(), "account-summary") ==
+	      "alice · Student · password set · alice@example.org");
+
+	board_member_fixture unconfirmed{digest_mail_state::unconfirmed};
+	REQUIRE(unconfirmed.db.set_email(unconfirmed.user_id, "alice@example.net", unconfirmed.user_id) ==
+	        auth::email_error::none);
+	CHECK(text_of(unconfirmed.render().get(), "account-summary") ==
+	      "alice · Student · password set · alice@example.net (not confirmed)");
+}
+
+TEST_CASE("a name with no letter gets the person icon, not an empty or punctuation badge")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	const auto created = db.create_user("wave", "\xF0\x9F\x91\x8B", auth::role::student, 0);
+	REQUIRE(created.has_value());
+	REQUIRE(db.redeem_claim(created->claim_token, "a-fine-passphrase").error == auth::claim_error::none);
+	auth::session_data session;
+	REQUIRE(db.authenticate("wave", "a-fine-passphrase", session));
+
+	const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
+	                                         email_limiter, reset_limiter, "203.0.113.10",
+	                                         [](const std::string&) {}, [] {}, tasks_store, mail_service,
+	                                         "https://northtownrobotics.com");
+
+	auto* const badge = find_by_style_class(widget.get(), "account-initials");
+	REQUIRE(badge != nullptr);
+	CHECK(render(*badge).find("<svg") != std::string::npos);
+}
+
+TEST_CASE("a board member's My account has exactly three cards, and no account list")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+
+	const auto widget = f.render();
+	const auto cards  = all_with_style_class(widget.get(), "account-card");
+	REQUIRE(cards.size() == 3);
+	CHECK(cards[0]->id() == "signin-card");
+	CHECK(cards[1]->id() == "display-preferences");
+	CHECK(cards[2]->id() == "task-preferences");
+	// The Signing in card holds the address controls.
+	CHECK(find_by_id(cards[0], "email-address") != nullptr);
+	CHECK(find_by_style_class(widget.get(), "user-admin") == nullptr);
+}
+
+TEST_CASE("with JavaScript, a card has no Save: a change saves at once and says \"Saved.\"")
+{
+	Wt::Test::WTestEnvironment env; // Ajax by default
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+
+	const auto widget = f.render();
+	CHECK(find_by_id(widget.get(), "prefs-save") == nullptr);
+	CHECK(find_by_id(widget.get(), "task-prefs-save") == nullptr);
+	CHECK(count_by_style_class(widget.get(), "card-saved-note") == 2);
+
+	auto* const assign = dynamic_cast<Wt::WCheckBox*>(find_by_id(widget.get(), "task-pref-watch-on-assign"));
+	REQUIRE(assign != nullptr);
+	assign->setChecked(false);
+	change(widget.get(), "task-pref-watch-on-assign");
+	CHECK_FALSE(f.tasks_store.prefs_for(f.user_id).watch_on_assign);
+
+	const auto task_card = render(*find_by_id(widget.get(), "task-preferences"));
+	CHECK(task_card.find("Saved.") != std::string::npos);
+
+	combo_box(widget.get(), "prefs-date-order")->setCurrentIndex(3);
+	change(widget.get(), "prefs-date-order");
+	CHECK(f.session.prefs.order == display::order_setting::year_first);
+	CHECK(render(*find_by_id(widget.get(), "display-preferences")).find("Saved.") != std::string::npos);
+}
+
+TEST_CASE("without JavaScript, each card has its own Save, and it saves")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication     app{env};
+	board_member_fixture f;
+
+	const auto widget = f.render();
+	CHECK(count_by_style_class(widget.get(), "card-saved-note") == 0);
+	REQUIRE(find_by_id(widget.get(), "prefs-save") != nullptr);
+	REQUIRE(find_by_id(widget.get(), "task-prefs-save") != nullptr);
+	// The email controls keep their own button.
+	CHECK(find_by_id(widget.get(), "email-save") != nullptr);
+
+	select_minutes(widget.get(), "task-pref-digest-at", 18 * 60);
+	click(widget.get(), "task-prefs-save");
+	CHECK(f.tasks_store.prefs_for(f.user_id).digest_at_minutes == 18 * 60);
+
+	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(1);
+	click(widget.get(), "prefs-save");
+	CHECK(f.session.prefs.clock_24h);
+}
+
+TEST_CASE("the digest's times follow the member's clock, and change with it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+
+	const auto widget = f.render();
+	auto* const digest = combo_box(widget.get(), "task-pref-digest-at");
+	select_minutes(widget.get(), "task-pref-digest-at", 18 * 60);
+	CHECK(digest->currentText().toUTF8() == "6:00 pm");
+
+	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(1);
+	change(widget.get(), "prefs-clock");
+	// The same option, relabelled in place: the choice is not lost.
+	CHECK(digest->currentText().toUTF8() == "18:00");
+	CHECK(digest->itemText(0).toUTF8() == "Don't email me");
+}
+
+TEST_CASE("the page heading reads \"My account\" signed in and the page's title signed out, following a sign-in")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	Wt::WText          heading{"Members"};
+	auto               owned = make_members_section(
+    members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
+    "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+	auto* const members = dynamic_cast<members_section*>(owned.get());
+	REQUIRE(members != nullptr);
+	members->bind_page_heading(&heading, "Members");
+	CHECK(heading.text().toUTF8() == "Members");
+
+	type_into(owned.get(), "signin-username", "alice");
+	type_into(owned.get(), "signin-password", "a-fine-passphrase");
+	click(owned.get(), "button-primary");
+	REQUIRE(session.logged_in);
+	CHECK(heading.text().toUTF8() == "My account");
+	CHECK(app.title().toUTF8() == "My account | Northtown Robotics");
+
+	click(owned.get(), "account-sign-out");
+	CHECK(heading.text().toUTF8() == "Members");
 }

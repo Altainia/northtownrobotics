@@ -35,11 +35,6 @@ namespace tasks
 
 	// ── What a card says besides its title (pure; no Wt widgets) ─────────
 
-	// The first letter of each of the first two words, upper case: "Ava
-	// Quill" -> "AQ", "Jun" -> "J". A letter is a whole UTF-8 character, so
-	// "Ñúñez" gives "Ñ"; only ASCII is upper-cased (text.hpp's rule).
-	std::string initials_of(std::string_view display_name);
-
 	struct task_card_meta
 	{
 		// "Due Dec 4"; "Overdue · Nov 23" when the end date is past and the
@@ -47,7 +42,8 @@ namespace tasks
 		// into Done. Empty when there is nothing to say.
 		std::string              due;
 		bool                     overdue{false};
-		// Up to three people's initials, in assignment order; a removed
+		// Up to three people's initials (ui::initials_of), in assignment order;
+		// empty for a name with no letter, drawn as the person icon; a removed
 		// account shows none. `more` is how many further people there are.
 		std::vector<std::string> initials;
 		int                      more{0};

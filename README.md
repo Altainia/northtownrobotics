@@ -642,8 +642,8 @@ number at the time it was typed, and works out visits from the raw entries every
 them. Nothing about a visit is stored, so a late entry or a correction simply changes the next
 view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-zone)).
 
-- **Numbers** are assigned on `/members`, beside each student account, by a coach or admin
-  holding the per-person **attendance editing** grant (an admin gives it, on `/members`, to a
+- **Numbers** are assigned on `/admin/accounts`, beside each student account, by a coach or admin
+  holding the per-person **attendance editing** grant (an admin gives it, on `/admin/accounts`, to a
   coach or admin — admins do not hold it implicitly). Digits only, one to eight of them; a number
   already taken is refused, naming who holds it. Only student accounts get one.
 - **Coaches and admins** see the **Attendance** member link: a table of every student with

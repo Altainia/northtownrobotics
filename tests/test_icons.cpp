@@ -41,7 +41,8 @@ namespace
 	}
 
 	constexpr ui::icon all_icons[] = {ui::icon::envelope, ui::icon::eye, ui::icon::eye_off, ui::icon::bell,
-	                                   ui::icon::external_link, ui::icon::close, ui::icon::ellipsis};
+	                                   ui::icon::external_link, ui::icon::close, ui::icon::ellipsis,
+	                                   ui::icon::person};
 } // namespace
 
 TEST_CASE("every icon survives Wt's XHTML filter", "[icons]")

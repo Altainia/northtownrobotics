@@ -143,7 +143,7 @@ struct render_context
 	// bell. Empty-callable safe, like refresh_notifications.
 	std::function<void()>   on_display_prefs_saved;
 
-	// The attendance store, for the number field on /members. A pointer, and
+	// The attendance store, for the number field on /admin/accounts. A pointer, and
 	// last, so the contexts tests build field by field need not name it: null
 	// renders no number field.
 	attendance::attendance_db* attendance{nullptr};

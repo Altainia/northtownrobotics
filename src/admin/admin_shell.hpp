@@ -82,4 +82,9 @@ namespace admin
 	// as every /admin screen. Callers must already have checked the viewer is
 	// an admin by role; nullptr with no attendance store.
 	std::unique_ptr<Wt::WWidget> render_terminals_screen(const render_context& ctx);
+
+	// /admin/accounts: the account list and Create account, moved off
+	// /members unchanged, in the admin frame with the same Inbox count.
+	// Callers must already have checked manage_users.
+	std::unique_ptr<Wt::WWidget> render_accounts_screen(const render_context& ctx);
 } // namespace admin

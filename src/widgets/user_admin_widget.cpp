@@ -26,10 +26,7 @@ user_admin_widget::user_admin_widget(auth::user_db& users, auth::session_data& s
 
 	auto* const heading = addNew<Wt::WText>("Accounts");
 	heading->setInline(false);
-	// h2, a sibling of members_section's "Sign-in methods" heading, not a
-	// child of it: this widget is appended directly to the account panel, not
-	// nested under the sign-in methods list. See the comment on that heading
-	// for why h3 would skip a level.
+	// h2, under the admin frame's h1 on /admin/accounts.
 	heading->setHtmlTagName("h2");
 
 	// No live region: this panel has only failures to report, and

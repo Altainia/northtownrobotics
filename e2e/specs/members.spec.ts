@@ -13,6 +13,7 @@ import {
   reloadSettled,
   setForm,
   submitForm,
+  waitForDomQuiet,
 } from '../wt-helpers';
 import { claimAccount } from '../claim-flow';
 
@@ -252,8 +253,16 @@ test.describe('member accounts', () => {
     await expect(page.locator('main')).toContainText('no longer valid');
   });
 
-  test('signing in shows the account panel, and the admin list for an admin', async ({ page }) => {
+  // My account (layout overhaul spec §5): one h1, a header card, three cards,
+  // and "Manage accounts" rather than the list itself, which is
+  // /admin/accounts now. The heading and the main nav's item follow the
+  // sign-in without a reload.
+  test('signing in shows My account, with Manage accounts for an admin and no account list', async ({ page }) => {
     await gotoSettled(page, '/members');
+    const mainNav = page.getByRole('navigation', { name: 'Main' });
+    // Signed out: the page's own title and label, as today.
+    await expect(page.locator('h1')).toHaveText('Members');
+    await expect(mainNav.getByRole('link', { name: 'Members', exact: true })).toBeVisible();
     await submitForm(
       page,
       [
@@ -264,9 +273,29 @@ test.describe('member accounts', () => {
     );
 
     await expect(page.locator('.account-panel')).toBeVisible();
+    await expect(page.locator('h1')).toHaveCount(1);
+    await expect(page.locator('h1')).toHaveText('My account');
+    await expect(page).toHaveTitle('My account | Northtown Robotics');
+    await expect(mainNav.getByRole('link', { name: 'My account', exact: true })).toBeVisible();
+    await expect(mainNav.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
+
+    const header = page.locator('.account-header');
+    await expect(header.locator('.account-initials')).toHaveAttribute('aria-hidden', 'true');
+    await expect(header.locator('.account-summary')).toHaveText(
+      new RegExp(`^${adminCredentials.username.replace(/[.]/g, '\\.')} · Admin · password set · `),
+    );
+    await expect(header.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'Manage accounts' })).toHaveAttribute('href', /\/admin\/accounts$/);
+
+    await expect(page.locator('.account-card')).toHaveCount(3);
+    await expect(page.locator('.account-card h2')).toHaveText(['Signing in', 'Dates and times', 'Task board notifications']);
     await expect(page.locator('.signin-methods')).toBeVisible();
-    // The admin holds manage_users, so the accounts panel is present.
-    await expect(page.locator('.user-admin')).toBeVisible();
+    // With JavaScript the cards save as they change: no Save of their own.
+    await expect(page.locator('#prefs-save')).toHaveCount(0);
+    await expect(page.locator('#task-prefs-save')).toHaveCount(0);
+    await expect(page.locator('.card-saved-note')).toHaveCount(2);
+    // The account list has left this page.
+    await expect(page.locator('.user-admin')).toHaveCount(0);
     await expect(page.locator('#signin-username')).toHaveCount(0);
 
     // For the attendance-editor test below, which needs an admin and must not
@@ -285,7 +314,7 @@ test.describe('member accounts', () => {
     const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
     const admin = await adminContext.newPage();
     try {
-      await gotoSettled(admin, '/members');
+      await gotoSettled(admin, '/admin/accounts');
       await expect(admin.locator('.user-admin')).toBeVisible();
       await submitForm(
         admin,
@@ -311,7 +340,7 @@ test.describe('member accounts', () => {
       markUnscripted(unscripted);
       try {
         const page = await unscripted.newPage();
-        await gotoSettled(page, '/members');
+        await gotoSettled(page, '/admin/accounts');
         await expect(page.locator('.user-admin')).toBeVisible();
         await clickSettled(
           page,
@@ -324,7 +353,7 @@ test.describe('member accounts', () => {
       }
 
       // It stuck: a fresh load of the admin's own tab shows it too.
-      await gotoSettled(admin, '/members');
+      await gotoSettled(admin, '/admin/accounts');
       await expect(coachRow(admin).locator('.user-row-attendance')).toHaveText('Edits attendance');
       await expect(
         coachRow(admin).getByRole('button', { name: `Remove attendance editing for ${coach.username}` }),
@@ -345,6 +374,8 @@ test.describe('member accounts', () => {
           ],
           '.button-primary',
         );
+        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+        await gotoSettled(coachPage, '/admin/accounts');
         await expect(coachPage.locator('.user-admin')).toBeVisible();
         await expect(coachRow(coachPage)).toBeVisible();
         await expect(coachPage.locator('.attendance-editor')).toHaveCount(0);
@@ -354,7 +385,7 @@ test.describe('member accounts', () => {
       }
     } finally {
       // The account goes, whatever happened above.
-      await gotoSettled(admin, '/members');
+      await gotoSettled(admin, '/admin/accounts');
       if ((await coachRow(admin).count()) > 0) {
         await clickSettled(admin, coachRow(admin).getByRole('button', { name: `Delete ${coach.username}` }));
         await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${coach.username}'`);
@@ -379,7 +410,7 @@ test.describe('member accounts', () => {
     const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
     const admin = await adminContext.newPage();
     try {
-      await gotoSettled(admin, '/members');
+      await gotoSettled(admin, '/admin/accounts');
       for (const [username, role] of [
         [coach.username, 'Coach'],
         [student, 'Student'],
@@ -426,6 +457,8 @@ test.describe('member accounts', () => {
           ],
           '.button-primary',
         );
+        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+        await gotoSettled(coachPage, '/admin/accounts');
         await expect(coachPage.locator('.user-admin')).toBeVisible();
         // On the student's row, and on no other kind of row.
         await expect(row(coachPage, student).locator('input.attendance-number')).toHaveValue('');
@@ -438,7 +471,7 @@ test.describe('member accounts', () => {
         markUnscripted(unscripted);
         try {
           const page = await unscripted.newPage();
-          await gotoSettled(page, '/members');
+          await gotoSettled(page, '/admin/accounts');
           const fieldId = await row(page, student).locator('input.attendance-number').getAttribute('id');
           expect(fieldId).toMatch(/^attendance-number-\d+$/);
           await setForm(page, [[`#${fieldId}`, number]]);
@@ -455,7 +488,7 @@ test.describe('member accounts', () => {
         }
 
         // It stuck: the coach's own scripted tab, reloaded, shows it.
-        await gotoSettled(coachPage, '/members');
+        await gotoSettled(coachPage, '/admin/accounts');
         await expect(row(coachPage, student).locator('input.attendance-number')).toHaveValue(number);
       } finally {
         await coachContext.close();
@@ -463,7 +496,7 @@ test.describe('member accounts', () => {
     } finally {
       // Both accounts go, whatever happened above; the student's number and
       // roster rows go with the student (attendance_db::purge_user).
-      await gotoSettled(admin, '/members');
+      await gotoSettled(admin, '/admin/accounts');
       for (const username of [student, coach.username]) {
         if ((await row(admin, username).count()) > 0) {
           await clickSettled(admin, row(admin, username).getByRole('button', { name: `Delete ${username}` }));
@@ -487,7 +520,7 @@ test.describe('member accounts', () => {
     const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
     const admin = await adminContext.newPage();
     try {
-      await gotoSettled(admin, '/members');
+      await gotoSettled(admin, '/admin/accounts');
       await submitForm(
         admin,
         [
@@ -503,7 +536,7 @@ test.describe('member accounts', () => {
       markUnscripted(unscripted);
       try {
         const page = await unscripted.newPage();
-        await gotoSettled(page, '/members');
+        await gotoSettled(page, '/admin/accounts');
         await expect(page.locator('.claim-link')).toHaveCount(0);
         await clickSettled(page, row(page).getByRole('button', { name: `New claim link for ${member}` }));
         await expect(page.locator('#user-admin-summary')).toContainText(`New claim link for '${member}'`);
@@ -512,7 +545,7 @@ test.describe('member accounts', () => {
         await unscripted.close();
       }
     } finally {
-      await gotoSettled(admin, '/members');
+      await gotoSettled(admin, '/admin/accounts');
       if ((await row(admin).count()) > 0) {
         await clickSettled(admin, row(admin).getByRole('button', { name: `Delete ${member}` }));
         await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${member}'`);
@@ -575,6 +608,12 @@ test.describe('member accounts', () => {
     // Unlike the tier-2 renderers in known-issues.md, this state can exist in
     // CI: test accounts are not real people. So it gets scanned for real.
     await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions');
+
+    // The accounts list is /admin/accounts now, reached from My account.
+    await clickSettled(page, page.getByRole('link', { name: 'Manage accounts' }));
+    await expect(page).toHaveURL(/\/admin\/accounts$/);
+    await expect(page.locator('.user-admin')).toBeVisible();
+    await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions — /admin/accounts');
 
     // ...and again with a claim link and its QR on screen, which is a state no
     // other scan in this suite reaches. The accounts panel renders on every
@@ -642,6 +681,7 @@ test.describe('member accounts', () => {
       '.button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
+    await gotoSettled(page, '/admin/accounts');
 
     // The admin's own row, named rather than taken with .first(), and
     // clickSettled rather than a bare click — for the two reasons the axe
@@ -781,6 +821,11 @@ test.describe('member accounts', () => {
     // Genuinely gone, on the SAME page, with no reload in between.
     await expect(page.locator('#notification-toggle')).toHaveCount(0);
     await expect(memberArea(page)).toHaveCount(0);
+    // The heading and the main nav's item are the page's own again.
+    await expect(page.locator('h1')).toHaveText('Members');
+    await expect(
+      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Members', exact: true }),
+    ).toBeVisible();
   });
 
   // Review Focus 1: one tab, two people. The admin signs out and a student
@@ -801,6 +846,8 @@ test.describe('member accounts', () => {
       ],
       '.button-primary',
     );
+    await expect(page.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+    await gotoSettled(page, '/admin/accounts');
     await expect(page.locator('.user-admin')).toBeVisible();
 
     await submitForm(
@@ -826,7 +873,9 @@ test.describe('member accounts', () => {
     await claimAccount(await fresh.newPage(), studentClaim, memberStudentCredentials.password);
     await fresh.close();
 
-    // Back in the admin's tab, which still shows the admin's header.
+    // Back in the admin's tab, on My account, which still shows the admin's
+    // header. From here on the tab is never reloaded.
+    await gotoSettled(page, '/members');
     await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toBeVisible();
     await clickSettled(page, page.getByRole('button', { name: 'Sign out' }));
     await expect(page.locator('#signin-username')).toBeVisible();
@@ -870,6 +919,13 @@ test.describe('member accounts', () => {
     await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
     await expect(page.locator('#notification-toggle')).toBeVisible();
 
+    // No Manage accounts, and the screen it would open is the site's 404.
+    await expect(page.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
+    await gotoSettled(page, '/admin/accounts');
+    await expect(page).toHaveTitle('Page not found | Northtown Robotics');
+    await expect(page.locator('.user-admin')).toHaveCount(0);
+    await gotoSettled(page, '/members');
+
     // The link goes where it says, and the student is allowed there.
     await clickSettled(page, memberArea(page).getByRole('link', { name: 'Tasks', exact: true }));
     await expect(page).toHaveURL(/\/tasks$/);
@@ -902,12 +958,14 @@ test.describe('member accounts', () => {
     await expect(selected(clock)).toHaveText('12-hour (5:57 pm)');
     await expect(selected(order)).toHaveText('Match my browser');
 
+    // With JavaScript there is no Save: each select saves as it changes.
+    await expect(page.locator('#prefs-save')).toHaveCount(0);
     await setForm(page, [
       ['#prefs-clock', { option: '24-hour (17:57)' }],
       ['#prefs-date-order', { option: 'Day first (19 November 2026)' }],
     ]);
-    await clickSettled(page, '#prefs-save');
     await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+    await waitForDomQuiet(page);
     // The bell is still there, redrawn rather than dropped.
     await expect(page.locator('#notification-toggle')).toBeVisible();
 
@@ -950,6 +1008,35 @@ test.describe('member accounts', () => {
     await reloadSettled(page);
     await expect(selected(clock)).toHaveText('12-hour (5:57 pm)');
     await expect(selected(order)).toHaveText('Year first (2026 November 19)');
+  });
+
+  // A Task board notifications checkbox saves the moment it changes, with
+  // JavaScript, and says so in its own card.
+  test('a notification checkbox saves as it changes, and it persists', async ({ page }) => {
+    await gotoSettled(page, '/members');
+    await submitForm(
+      page,
+      [
+        ['#signin-username', memberStudentCredentials.username],
+        ['#signin-password', memberStudentCredentials.password],
+      ],
+      '.button-primary',
+    );
+    const box = page.locator('#task-pref-watch-on-create');
+    const status = page.locator('.task-preferences [role="status"]');
+    await expect(box).toBeChecked();
+    await clickSettled(page, box);
+    await expect(status).toHaveText('Saved.');
+    await waitForDomQuiet(page);
+    await reloadSettled(page);
+    await expect(box).not.toBeChecked();
+
+    // Put back, the same way.
+    await clickSettled(page, box);
+    await expect(status).toHaveText('Saved.');
+    await waitForDomQuiet(page);
+    await reloadSettled(page);
+    await expect(box).toBeChecked();
   });
 
   // The task digest's time <select> was about 367px wide on its own, so signed-in

@@ -272,7 +272,7 @@ function seasonOf(day: string): number {
 }
 
 async function plantAttendanceRecord(page: Page, username: string): Promise<PlantedRecord> {
-  await gotoSettled(page, '/members');
+  await gotoSettled(page, '/admin/accounts');
   await submitForm(
     page,
     [
@@ -332,7 +332,7 @@ async function saveNumber(page: Page, username: string, number: string) {
 }
 
 async function deleteAttendanceStudent(page: Page, username: string) {
-  await gotoSettled(page, '/members');
+  await gotoSettled(page, '/admin/accounts');
   const row = page.locator('.user-row', { hasText: username });
   if ((await row.count()) === 0) return;
   await clickSettled(page, row.getByRole('button', { name: `Delete ${username}` }));
@@ -359,7 +359,7 @@ const states: PageState[] = [
     name: 'members list with an attendance number field',
     session: 'admin',
     reach: async (page) => {
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, '/admin/accounts');
       await expect(page.locator('.user-admin')).toBeVisible();
     },
     present: [
@@ -377,7 +377,7 @@ const states: PageState[] = [
     reach: async (page, scheme) => {
       const holder = attendanceStudent('number-holder', scheme);
       const number = scheme === 'light' ? '91001' : '91002';
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, '/admin/accounts');
       await submitForm(
         page,
         [
@@ -407,7 +407,7 @@ const states: PageState[] = [
     name: 'members list with the attendance-editor control',
     session: 'admin',
     reach: async (page) => {
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, '/admin/accounts');
       await expect(page.locator('.user-admin')).toBeVisible();
     },
     present: [
@@ -1028,11 +1028,11 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/members');
       await expect(page.locator('.display-preferences')).toBeVisible();
+      // With JavaScript a select saves as it changes; there is no Save.
       await setForm(page, [
         ['#prefs-clock', { option: '12-hour (5:57 pm)' }],
         ['#prefs-date-order', { option: 'Match my browser' }],
       ]);
-      await clickSettled(page, '#prefs-save');
       await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
     },
     present: [
@@ -1041,10 +1041,61 @@ const states: PageState[] = [
       'label[for="prefs-clock"]',
       '#prefs-date-order',
       'label[for="prefs-date-order"]',
-      '#prefs-save',
+      '.display-preferences .card-saved-note',
       '.display-preferences [role="status"]',
     ],
   },
+  {
+    // A Task board notifications checkbox, changed: its card's "Saved." is
+    // empty until then. Put back afterwards, so the coach's preference is
+    // what every other state expects.
+    name: '/members, a Task board notifications checkbox after it saved',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await clickSettled(page, '#task-pref-watch-on-create');
+      await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+    },
+    undo: async (page) => {
+      await gotoSettled(page, '/members');
+      const box = page.locator('#task-pref-watch-on-create');
+      if (!(await box.isChecked())) {
+        await clickSettled(page, box);
+        await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+      }
+    },
+    present: [
+      '.task-preferences h2',
+      'label[for="task-pref-watch-on-create"]',
+      '.task-preferences .card-saved-note',
+      '.task-preferences [role="status"]',
+    ],
+  },
+  // My account as a coach sees it (layout overhaul spec §5): the header card
+  // with its initials, Manage accounts and Sign out, and the three cards, on
+  // a phone and on a desktop. At 390 the cards are one column.
+  ...([390, 1280] as const).map(
+    (width): PageState => ({
+      name: `/members signed in, My account at ${width}px`,
+      session: 'coach',
+      reach: async (page) => {
+        await page.setViewportSize({ width, height: 900 });
+        await gotoSettled(page, '/members');
+        await expect(page.locator('h1')).toHaveText('My account');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      },
+      present: [
+        '.account-header .account-initials[aria-hidden="true"]',
+        '.account-header h2.account-identity',
+        '.account-header .account-summary',
+        '.account-header a.account-manage',
+        '.account-header .account-sign-out',
+        '#signin-card h2',
+        '#display-preferences h2',
+        '#task-preferences h2',
+      ],
+    }),
+  ),
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by
     // configuration: the claim link and its QR exist only after somebody
@@ -1057,11 +1108,11 @@ const states: PageState[] = [
     // files hold single-use links of their own. This row's link was spent by
     // this file's own fixture, so re-minting it costs nothing anyone else is
     // holding.
-    name: '/members signed in as a coach, with a claim link minted and its QR on screen',
+    name: '/admin/accounts signed in as a coach, with a claim link minted and its QR on screen',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/members');
-      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/admin/accounts');
+      await expect(page.locator('.user-admin')).toBeVisible();
       await clickSettled(
         page,
         page
@@ -2626,6 +2677,7 @@ test.describe('a11y state fixtures', () => {
       spentAfterPendingIsClaimed: true,
     });
     await signIn(page, a11yAdminCredentials);
+    await gotoSettled(page, '/admin/accounts');
     await expect(page.locator('.user-admin')).toBeVisible();
 
     await submitForm(
@@ -2653,7 +2705,7 @@ test.describe('a11y state fixtures', () => {
       spentAfterPendingIsClaimed: true,
     });
     await signIn(coachPage, a11yCoachCredentials);
-    await expect(coachPage.locator('.user-admin')).toBeVisible();
+    await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
 
     // The task, created BY THE COACH — which is what makes the coach a
     // watcher of it (task_db::create's consider_auto_watch on create;
@@ -2701,7 +2753,7 @@ test.describe('a11y state fixtures', () => {
     // this admin holding edit_attendance — granted to themselves, the way an
     // admin grants it to anyone — so the field renders. The coach the other
     // states sign in as is left without it.
-    await gotoSettled(page, '/members');
+    await gotoSettled(page, '/admin/accounts');
     await submitForm(
       page,
       [

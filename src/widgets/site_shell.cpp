@@ -8,6 +8,8 @@
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
+#include "widgets/ui_text.hpp"
+
 namespace
 {
 	Wt::WContainerWidget* add_landmark(Wt::WContainerWidget* parent, const std::string& tag, const std::string& css)
@@ -128,6 +130,18 @@ void site_shell::set_active(const std::string& slug)
 			// value space. axe-core's aria-valid-attr-value rule flags it.
 			link->setAttributeValue("aria-current", "false");
 			link->removeStyleClass("is-active");
+		}
+	}
+}
+
+void site_shell::set_nav_label(const std::string& slug, const std::optional<std::string>& label)
+{
+	for(std::size_t i = 0; i < m_links.size() && i < m_items.size(); ++i)
+	{
+		if(m_items[i].slug == slug)
+		{
+			// Plain: the page table's label is whatever an editor typed.
+			ui::set_plain_text(m_links[i], label.value_or(m_items[i].label));
 		}
 	}
 }
