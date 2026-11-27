@@ -572,8 +572,8 @@ namespace tasks
 		{
 			// One tooltip for the whole group, naming everyone (the sentence
 			// itself), and one keyboard stop per card rather than one per
-			// badge. The letters are for the eye; the sentence beside them is
-			// what a screen reader gets, once, never the letters alone.
+			// badge. The letters are for the eye; the sentence is the group's
+			// name, what a screen reader gets, once, never the letters alone.
 			auto* const people = ui::add_tooltip_group(meta, card.assigned_to);
 			people->addStyleClass("card-people");
 			auto* const faces = add_tag(people, "span", "card-initials");
@@ -596,7 +596,6 @@ namespace tasks
 			{
 				ui::add_text(faces, "+" + std::to_string(card.more), "card-initial card-more");
 			}
-			ui::add_text(people, card.assigned_to, "visually-hidden");
 		}
 
 		// Last, and on a line of its own (_tasks.scss), on every card: beside

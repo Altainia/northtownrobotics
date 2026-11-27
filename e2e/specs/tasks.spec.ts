@@ -1816,6 +1816,9 @@ test.describe('the board, signed in as a coach', () => {
     });
     await page.keyboard.press('Tab');
     await expect(people).toBeFocused();
+    // Focus says who: an image named by the sentence, not a nameless span.
+    await expect(people).toHaveAttribute('role', 'img');
+    await expect(people).toHaveAccessibleName(sentence);
     await expect(tip).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(tip).toBeHidden();

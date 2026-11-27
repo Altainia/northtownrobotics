@@ -299,27 +299,35 @@ namespace ui
 		return span;
 	}
 
-	// Something drawn for the eye whose words a screen reader already gets
-	// from inside it — a task card's initials, beside the hidden "Assigned to
-	// …" — with those words as a tooltip for everyone else. One keyboard stop
-	// for the whole group (tabindex 0), however many badges it holds; shown
-	// on hover and keyboard focus, dismissed with Escape, no title
-	// attribute. Unlike add_tooltip_text the tooltip is not a description:
-	// the group's own text already says it, so it is heard once. The caller
-	// fills the returned span; the tooltip is its first child, positioned
-	// under it by the stylesheet (.tooltip-group).
-	inline Wt::WContainerWidget* add_tooltip_group(Wt::WContainerWidget* parent, const std::string& tooltip)
+	// Badges drawn for the eye — a task card's initials — named in words:
+	// `label` is the group's accessible name (role="img", labelled by a
+	// visually hidden copy of it, so focus announces it and browse mode reads
+	// it once, the badges inside being presentational) and its tooltip for
+	// everyone else. One keyboard stop for the whole group (tabindex 0),
+	// however many badges it holds; the tooltip is shown on hover and
+	// keyboard focus and dismissed with Escape, with no title attribute. The
+	// caller fills the returned span with the badges, which should be
+	// aria-hidden; the tooltip is positioned under it by the stylesheet
+	// (.tooltip-group).
+	inline Wt::WContainerWidget* add_tooltip_group(Wt::WContainerWidget* parent, const std::string& label)
 	{
 		auto* const span = parent->addNew<Wt::WContainerWidget>();
 		span->setHtmlTagName("span");
 		span->setStyleClass("tooltip-group");
 		span->setAttributeValue("tabindex", "0");
+		span->setAttributeValue("role", "img");
+		auto* const name = span->addNew<Wt::WText>();
+		name->setInline(true);
+		name->setStyleClass("visually-hidden");
+		name->setTextFormat(Wt::TextFormat::Plain);
+		name->setText(Wt::WString::fromUTF8(label));
+		span->setAttributeValue("aria-labelledby", name->id());
 		auto* const tip = span->addNew<Wt::WText>();
 		tip->setInline(true);
 		tip->setStyleClass("icon-tooltip");
 		tip->setAttributeValue("aria-hidden", "true");
 		tip->setTextFormat(Wt::TextFormat::Plain);
-		tip->setText(Wt::WString::fromUTF8(tooltip));
+		tip->setText(Wt::WString::fromUTF8(label));
 		detail::require_tooltip_script();
 		return span;
 	}
