@@ -278,6 +278,33 @@ test.describe('member accounts', () => {
     await expect(header.getByRole('link', { name: 'Site admin' })).toHaveAttribute('href', /\/admin$/);
     await expect(header.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
 
+    // Site admin is a link drawn as a button, and looks like the Sign out
+    // button beside it: never underlined, at rest, hovered or focused, in
+    // either palette; the same weight and height.
+    const siteAdmin = header.getByRole('link', { name: 'Site admin' });
+    const signOut = header.getByRole('button', { name: 'Sign out' });
+    const look = (locator: typeof siteAdmin) =>
+      locator.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          line: style.textDecorationLine,
+          weight: style.fontWeight,
+          height: Math.round(el.getBoundingClientRect().height),
+        };
+      });
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const button = await look(signOut);
+      await page.mouse.move(0, 0);
+      expect(await look(siteAdmin), `${scheme}, at rest`).toEqual({ ...button, line: 'none' });
+      await siteAdmin.hover();
+      expect((await look(siteAdmin)).line, `${scheme}, hovered`).toBe('none');
+      await page.mouse.move(0, 0);
+      await siteAdmin.focus();
+      expect((await look(siteAdmin)).line, `${scheme}, focused`).toBe('none');
+    }
+    await page.emulateMedia({ colorScheme: null });
+
     await expect(page.locator('.account-card')).toHaveCount(3);
     await expect(page.locator('.account-card h2')).toHaveText(['Signing in', 'Dates and times', 'Task board notifications']);
     await expect(page.locator('.signin-methods')).toBeVisible();

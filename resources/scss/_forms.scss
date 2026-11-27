@@ -211,6 +211,20 @@ label.field form > span:has(> iframe) {
   white-space: normal;
 }
 
+// A link drawn as a button (Site admin, a no-JavaScript "+ New task", a
+// confirming page's Delete): it looks like the buttons beside it, so never
+// underlined, hovered and focused included, and laid out as a box.
+a.button,
+a.button:hover,
+a.button:focus,
+a.button:focus-visible {
+  text-decoration: none;
+}
+
+a.button {
+  display: inline-block;
+}
+
 // The Show/Hide password toggle (form_field.cpp's add_password_field): an eye
 // icon button inside the input's right edge. The slot directly follows the
 // input and has no height of its own; the toggle is anchored to its top edge

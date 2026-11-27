@@ -79,13 +79,6 @@
   gap: v.$space-sm;
 }
 
-// A link that looks like the button beside it: same padding and border.
-a.account-manage {
-  display: inline-block;
-  font-weight: 600;
-  text-decoration: none;
-}
-
 .account-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
