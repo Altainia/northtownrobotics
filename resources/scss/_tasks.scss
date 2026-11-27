@@ -1712,13 +1712,40 @@ html:has(.task-save-bar) {
   padding: 0;
 }
 
-.notifications-view li {
+// One group per task: its title, its notifications, and its Mark read beside
+// them — to the side from 40rem, under them below, where a phone has no room.
+.notification-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: v.$space-xs v.$space-md;
   padding: v.$space-sm 0;
   border-bottom: 1px solid v.role(divider);
 }
 
-.notifications-view li:last-child {
+.notification-group:last-child {
   border-bottom: none;
+}
+
+@media (min-width: 40rem) {
+  .notification-group {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+}
+
+.notification-group-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.notification-task-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.notification-rows li + li {
+  margin-top: v.$space-xs;
 }
 
 .notification-task-link {
@@ -1731,7 +1758,7 @@ html:has(.task-save-bar) {
 }
 
 .notification-mark-read {
-  margin-top: v.$space-xs;
+  flex: 0 0 auto;
 }
 
 // ── The archive screen (archive_view.cpp) ─────────────────────────────────

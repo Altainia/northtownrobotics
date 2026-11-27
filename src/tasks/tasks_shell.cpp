@@ -235,7 +235,10 @@ namespace tasks
 			// use_task_board check this function's own caller already applies
 			// is all the gating this screen needs (tasks_screens' comment on
 			// requires_manage says the same: every board user has notifications).
-			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users);
+			// refresh_notifications: a mark here updates the bell's count and
+			// list in place, as the inbox's read marks do.
+			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users,
+			                                          ctx.refresh_notifications);
 			return shell;
 		}
 

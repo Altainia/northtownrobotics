@@ -1936,33 +1936,84 @@ test.describe('a student', () => {
     await expect(toggle).not.toHaveAccessibleName(/^\d+$/);
   });
 
-  // Last in this describe, deliberately: it clears the student's only
-  // watched task's unread items, which every test above this one depends on
-  // still being there. task_db::mark_read was already built and tested at
-  // the data layer, but nothing except "Mark all as read" reached it before
-  // this task wired a per-row control in — this is that control, exercised
-  // through a real click against the real app rather than task_db directly.
-  test("a row's Mark read button clears the list and updates the badge", async ({ page }) => {
+  // Last in this describe, deliberately: it clears the student's unread
+  // items, which every test above this one depends on still being there.
+  // Read state is per task (task_db::mark_read), so the list is one group
+  // per task with one Mark read beside each: marking one group must leave
+  // another task's group alone, and the bell must follow without a reload.
+  test("a group's Mark read clears that task only, and the bell follows at once", async ({ page, browser }) => {
+    const stamp = Date.now();
+    const first = `Notification group one ${stamp}`;
+    const second = `Notification group two ${stamp}`;
+
+    // The coach creates two tasks; the student watches both; the coach then
+    // comments on each, so the student has one unread item per task.
+    const coach = await browser.newContext({ storageState: taskCoachStateFile });
+    try {
+      const coachPage = await coach.newPage();
+      const paths: string[] = [];
+      for (const title of [first, second]) {
+        await gotoSettled(coachPage, '/tasks');
+        await openNewTaskPopup(coachPage);
+        await submitForm(coachPage, [['#task-title', title]], '#task-create-open');
+        await waitForDomQuiet(coachPage);
+        await expect(coachPage.locator('.task-editor')).toBeVisible();
+        paths.push(new URL(coachPage.url()).pathname);
+      }
+      for (const path of paths) {
+        await gotoSettled(page, path);
+        const watch = page.locator('#watch-toggle');
+        await expect(watch).toHaveText('Watch');
+        await clickSettled(page, watch);
+        await expect(watch).toHaveText('Watching ✓');
+      }
+      // Watching seeds a read mark at "now", to the second: a comment in the
+      // same second would read as already seen.
+      await page.waitForTimeout(1100);
+      for (const path of paths) {
+        await gotoSettled(coachPage, path);
+        await submitForm(coachPage, [['#comment-body', `A comment for the notification groups ${stamp}.`]], '#comment-post');
+        await expect(coachPage.locator('.comment-body', { hasText: `${stamp}.` })).toBeVisible();
+      }
+    } finally {
+      await coach.close();
+    }
+
     await gotoSettled(page, '/tasks/notifications');
-    await expect(page.locator('.notifications-view li')).not.toHaveCount(0);
+    const group = (title: string) => page.locator('.notification-group', { has: page.getByRole('heading', { name: title }) });
+    await expect(group(first)).toHaveCount(1);
+    await expect(group(second)).toHaveCount(1);
 
-    // Every row here belongs to the same task (the student watches only
-    // "Comment and notification fixture" — group 3's beforeAll comment on
-    // saveTaskEditor above explains why), so this button's accessible name
-    // is the same on every row and any one of them clears the whole list.
-    const markRead = page.locator('.notification-mark-read').first();
-    await expect(markRead).toHaveText('Mark read: Comment and notification fixture');
-    await markRead.click();
+    const toggle = page.locator('#notification-toggle');
+    const countOf = async () => {
+      const name = (await toggle.evaluate((el) => (el.textContent ?? '').trim())) ?? '';
+      const match = /Notifications: (\d+) unread/.exec(name);
+      return match ? Number(match[1]) : 0;
+    };
+    await expect(toggle).toHaveAccessibleName(/^Notifications: \d+ unread$/);
+    const before = await countOf();
 
-    await expect(page.locator('.notifications-view li')).toHaveCount(0);
+    // The visible words are short; the name says which task, and starts
+    // with them.
+    const markFirst = group(first).getByRole('button', { name: `Mark read: ${first}`, exact: true });
+    await expect(markFirst).toHaveText('Mark read');
+    // Beside the group on a wide screen, not under it.
+    const buttonBox = await markFirst.boundingBox();
+    const headingBox = await group(first).getByRole('heading', { name: first }).boundingBox();
+    expect(buttonBox!.x).toBeGreaterThan(headingBox!.x + headingBox!.width);
+    await clickSettled(page, markFirst);
+
+    await expect(group(first)).toHaveCount(0);
+    await expect(group(second)).toHaveCount(1);
+    // The bell, without a navigation: one fewer.
+    await expect(toggle).toHaveAccessibleName(`Notifications: ${before - 1} unread`);
+
+    await scanBothSchemes(page, "a group's Mark read clears that task only, and the bell follows at once");
+
+    await clickSettled(page, page.locator('#notifications-mark-all'));
+    await expect(page.locator('.notification-group')).toHaveCount(0);
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
-
-    // The badge agrees — same underlying count, read fresh rather than
-    // cached, exactly as notification_badge.cpp's own comments insist on.
-    await gotoSettled(page, '/tasks');
-    await expect(page.locator('#notification-toggle')).toHaveAccessibleName('No unread notifications');
-
-    await scanBothSchemes(page, 'a row\'s Mark read button clears the list and updates the badge');
+    await expect(toggle).toHaveAccessibleName('No unread notifications');
   });
 });
 

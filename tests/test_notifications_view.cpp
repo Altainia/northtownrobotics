@@ -162,14 +162,39 @@ TEST_CASE("Mark all as read empties the list", "[notifications_view]")
 	CHECK(find_by_id(&view, "notifications-mark-all") == nullptr);
 }
 
-TEST_CASE("a row's Mark read button clears only that task's unread items", "[notifications_view]")
+TEST_CASE("group_by_task keeps one group per task, ordered by its newest item, items newest first",
+          "[notifications_view]")
 {
-	// The per-task half of the spec's "the full list, per-task mark-read
-	// and mark-all-as-read" that the plan silently dropped: task_db::
-	// mark_read was already built and tested, reachable only through
-	// mark_all_read's own loop. Without a per-row control, a member using
-	// an unread item as a to-do marker could not clear ONE without
-	// clearing every other watched task too.
+	const auto at = [](int second) {
+		return Wt::WDateTime{Wt::WDate{2026, 11, 27}, Wt::WTime{10, 0, second}};
+	};
+	// unread_for's order: newest first, tasks interleaved.
+	const std::vector<tasks::notification_entry> unread = {
+	  {.task_id = 7, .task_title = "Chassis mount", .actor_id = 1, .kind = "commented", .occurred_at = at(30)},
+	  {.task_id = 9, .task_title = "Intake", .actor_id = 1, .kind = "moved", .occurred_at = at(20)},
+	  {.task_id = 7, .task_title = "Chassis mount", .actor_id = 2, .kind = "edited", .occurred_at = at(10)},
+	};
+
+	const auto groups = tasks::group_by_task(unread);
+	REQUIRE(groups.size() == 2);
+	CHECK(groups[0].task_id == 7);
+	CHECK(groups[0].task_title == "Chassis mount");
+	REQUIRE(groups[0].entries.size() == 2);
+	CHECK(groups[0].entries[0].kind == "commented");
+	CHECK(groups[0].entries[1].kind == "edited");
+	CHECK(groups[1].task_id == 9);
+	REQUIRE(groups[1].entries.size() == 1);
+	CHECK(groups[1].entries[0].kind == "moved");
+
+	CHECK(tasks::group_by_task({}).empty());
+}
+
+TEST_CASE("one Mark read per task, named for its task, clears only that task and refreshes the bell",
+          "[notifications_view]")
+{
+	// mark_read's watermark is per task, so a button per notification row
+	// cleared every row of that task at once: two buttons on two rows of
+	// one task did the same thing. One group per task, one button per group.
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
 
@@ -181,36 +206,99 @@ TEST_CASE("a row's Mark read button clears only that task's unread items", "[not
 	REQUIRE(actor.has_value());
 
 	const auto chassis = db.create_task(minimal_task("Chassis mount"), actor->user_id);
-	const auto intake   = db.create_task(minimal_task("Intake redesign"), actor->user_id);
+	const auto intake  = db.create_task(minimal_task("Intake redesign"), actor->user_id);
 	db.set_watching(99, chassis, true);
 	db.set_watching(99, intake, true);
-	// Intake's comment first, then a full second later chassis's: newest
-	// first is the render order this view guarantees, so chassis (posted
-	// last) is what lands at row index 0 below.
 	cross_a_second();
 	REQUIRE(db.post_comment(intake, actor->user_id, "parts ordered", {}) != 0);
 	cross_a_second();
 	REQUIRE(db.post_comment(chassis, actor->user_id, "started on this", {}) != 0);
-	REQUIRE(db.unread_count(99) == 2);
+	REQUIRE(db.post_comment(chassis, actor->user_id, "and the brackets", {}) != 0);
+	REQUIRE(db.unread_count(99) == 3);
 
-	tasks::notifications_view view{db, 99, users};
+	int refreshed = 0;
+	tasks::notifications_view view{db, 99, users, [&refreshed] { ++refreshed; }};
 
-	// The button names the task in its own text -- "Mark read" alone is
-	// ambiguous to a screen reader moving through several rows of this
-	// list.
+	// One button per task, not per row: three rows, two buttons.
+	std::vector<Wt::WPushButton*> buttons;
+	collect<Wt::WPushButton>(&view, buttons);
+	std::vector<Wt::WPushButton*> mark_buttons;
+	for(auto* const b: buttons)
+	{
+		if(b->hasStyleClass("notification-mark-read"))
+		{
+			mark_buttons.push_back(b);
+		}
+	}
+	CHECK(mark_buttons.size() == 2);
+
 	auto* const mark_chassis =
-	  dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notification-mark-read-0"));
+	  dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notification-mark-read-" + std::to_string(chassis)));
 	REQUIRE(mark_chassis != nullptr);
-	CHECK(mark_chassis->text().toUTF8() == "Mark read: Chassis mount");
+	// Short visible words; a name that starts with them and says which task.
+	CHECK(mark_chassis->text().toUTF8() == "Mark read");
+	CHECK(mark_chassis->attributeValue("aria-label").toUTF8() == "Mark read: Chassis mount");
+
+	// Both of chassis's rows sit in its own group.
+	auto* const group = find_by_id(&view, "notification-group-" + std::to_string(chassis));
+	REQUIRE(group != nullptr);
+	const auto group_html = render(*group);
+	CHECK(group_html.find("started on this") == std::string::npos); // sentences, not bodies
+	CHECK(group_html.find("Intake redesign") == std::string::npos);
+	std::size_t rows = 0;
+	for(auto at = group_html.find("notification-detail"); at != std::string::npos;
+	    at     = group_html.find("notification-detail", at + 1))
+	{
+		++rows;
+	}
+	CHECK(rows == 2);
 
 	mark_chassis->clicked().emit(Wt::WMouseEvent{});
 
-	// Chassis mount's unread item is gone; Intake redesign's is not.
 	CHECK(db.unread_count(99) == 1);
+	CHECK(refreshed == 1);
 	const auto html = render(view);
 	CHECK(html.find("Chassis mount") == std::string::npos);
 	CHECK(html.find("Intake redesign") != std::string::npos);
+	CHECK(find_by_id(&view, "notification-group-" + std::to_string(intake)) != nullptr);
 	CHECK(find_by_id(&view, "notifications-mark-all") != nullptr);
+
+	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
+	REQUIRE(mark_all != nullptr);
+	mark_all->clicked().emit(Wt::WMouseEvent{});
+	CHECK(db.unread_count(99) == 0);
+	CHECK(refreshed == 2);
+}
+
+TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"notifications-group-heading"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	const auto id = db.create_task(minimal_task("<b>Chassis</b> mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
+
+	tasks::notifications_view view{db, 99, users};
+	auto* const group = find_by_id(&view, "notification-group-" + std::to_string(id));
+	REQUIRE(group != nullptr);
+	const auto html = render(*group);
+	INFO(html);
+	CHECK(html.find("<h3") != std::string::npos);
+	// Person-typed, so plain text.
+	CHECK(html.find("&lt;b&gt;Chassis&lt;/b&gt; mount") != std::string::npos);
+	std::vector<Wt::WAnchor*> anchors;
+	collect<Wt::WAnchor>(group, anchors);
+	REQUIRE(anchors.size() == 1);
+	CHECK(anchors[0]->link().type() == Wt::LinkType::Url);
+	CHECK(anchors[0]->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(id)));
 }
 
 TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view]")

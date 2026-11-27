@@ -49,8 +49,8 @@ remaining admin screens (History, the inbox, attachment review) still print thei
 - Pages that scroll sideways on a phone: the timeline (also at 1,280 px), Team by day's chart,
   the attendance terminals table, and the admin pages' tables (except Accounts', which the
   overhaul put in a region of its own that scrolls inside the page).
-- Notifications: each item's large "Mark read: <task title>" button (screen-reader text shown on
-  screen), no read/unread styling, no grouping by task.
+- Notifications: no read/unread styling (the list shows only unread items; the grouping by task
+  and one short "Mark read" per task beside it have shipped).
 - The timeline: underline "bars", task names that are not links, no marker for today, a window
   size that needs a separate Apply.
 - Dark theme: the header stays bright lavender over a near-black page, and the footer is almost the
