@@ -170,6 +170,16 @@ namespace admin
 				// a tag Wt can create in an Ajax update. Refilled for Manage
 				// and for Create.
 				m_dialog = body()->addNew<ui::modal_dialog>("account-dialog", "Manage account");
+				// However it closes — Close, Escape, an outside click, Discard,
+				// or a server close() after a delete — nothing of the last use
+				// stays in the closed <dialog>'s markup. A claim link minted in
+				// Manage, or shown after Create, is a full account-takeover
+				// secret, and this screen is used on a shared shop laptop.
+				// closed() fires once per open and only on a real close (Keep
+				// editing never closes), every focus target lies outside the
+				// content, and a stale report for an earlier open is ignored by
+				// the dialog itself, so this cannot empty a popup now showing.
+				m_dialog->closed().connect([this] { m_dialog->content()->clear(); });
 
 				reload();
 				rebuild_rows();
@@ -406,16 +416,16 @@ namespace admin
 				on.gone = [this] {
 					refresh_table();
 					m_dialog->return_focus_to(*status().summary());
+					// close() empties the content (closed(), above).
 					m_dialog->close();
-					m_dialog->content()->clear();
 					report(account_gone);
 				};
 				on.deleted = [this](const std::string& message) {
 					refresh_table();
 					m_dialog->return_focus_to(*m_search);
+					// close() empties the content (closed(), above), so nothing
+					// of the deleted account stays in the closed popup.
 					m_dialog->close();
-					// Nothing of the deleted account stays in the closed popup.
-					m_dialog->content()->clear();
 					announce(message);
 				};
 				on.retitle = [this](const std::string& title) { m_dialog->set_title(title); };

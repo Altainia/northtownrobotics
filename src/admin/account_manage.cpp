@@ -849,15 +849,15 @@ namespace admin
 
 		if(!created.has_value())
 		{
-			// A failure leaves no earlier link on screen beside it.
+			// A failure leaves no earlier link beside it — removed, not
+			// hidden: a hidden link is still the token, in the page's markup.
 			m_last_claim_path.clear();
-			if(auto* const old = m_body->findById("claim-link"))
+			for(const char* const id: {"claim-link", "claim-qr"})
 			{
-				old->hide();
-			}
-			if(auto* const old = m_body->findById("claim-qr"))
-			{
-				old->hide();
+				if(auto* const old = m_body->findById(id))
+				{
+					m_body->removeWidget(old);
+				}
 			}
 			switch(created.error())
 			{

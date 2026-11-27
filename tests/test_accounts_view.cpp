@@ -470,3 +470,62 @@ TEST_CASE("an account deleted while its Manage popup is being built leaves the p
 	CHECK(text_of(*screen, "accounts-summary") == "That account no longer exists.");
 	CHECK_FALSE(has_row(*screen, f.ben_id));
 }
+
+// ── A closed popup keeps no claim token ────────────────────────────────────
+
+TEST_CASE("closing the Manage popup after a new claim link leaves no token anywhere in the screen")
+{
+	accounts_fixture f;
+	const auto screen = f.screen();
+	click(*screen, "manage-" + std::to_string(f.ava_id));
+	click(*screen, "new-claim-link-" + std::to_string(f.ava_id));
+	REQUIRE(find_by_id<Wt::WWidget>(*screen, "claim-link") != nullptr);
+	REQUIRE(render(*screen).find("/claim/") != std::string::npos);
+
+	SECTION("the browser closed it (Close, Escape, an outside click, Discard)")
+	{
+		auto* const dialog = dialog_of(*screen);
+		dialog->browser_closed().emit(dialog->open_serial());
+	}
+	SECTION("the server closed it")
+	{
+		dialog_of(*screen)->close();
+	}
+
+	CHECK_FALSE(dialog_of(*screen)->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*screen, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "claim-qr") == nullptr);
+	CHECK(render(*screen).find("/claim/") == std::string::npos);
+}
+
+TEST_CASE("closing the create popup after a created account leaves no token anywhere in the screen")
+{
+	accounts_fixture f;
+	const auto screen = f.screen();
+	click(*screen, "accounts-create");
+	type_into(*screen, "new-user-username", "cara.m");
+	click(*screen, "new-user-submit");
+	REQUIRE(find_by_id<Wt::WWidget>(*screen, "claim-link") != nullptr);
+
+	auto* const dialog = dialog_of(*screen);
+	dialog->browser_closed().emit(dialog->open_serial());
+
+	CHECK(find_by_id<Wt::WWidget>(*screen, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*screen, "claim-qr") == nullptr);
+	CHECK(render(*screen).find("/claim/") == std::string::npos);
+}
+
+TEST_CASE("a stale close report for an earlier open does not empty the popup now showing")
+{
+	accounts_fixture f;
+	const auto screen = f.screen();
+	click(*screen, "manage-" + std::to_string(f.ava_id));
+	auto* const dialog = dialog_of(*screen);
+	const auto first  = dialog->open_serial();
+	dialog->close();
+	click(*screen, "manage-" + std::to_string(f.ben_id));
+	dialog->browser_closed().emit(first);
+
+	CHECK(dialog->is_open());
+	CHECK(find_by_id<Wt::WWidget>(*screen, "new-claim-link-" + std::to_string(f.ben_id)) != nullptr);
+}

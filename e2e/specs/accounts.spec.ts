@@ -167,6 +167,50 @@ test.describe('accounts', () => {
     }
   });
 
+  // A claim link is a full account-takeover secret, and this screen is used
+  // on a shared shop laptop: once its popup is closed, by any route, the
+  // token is in neither the closed <dialog> nor anywhere else in the page.
+  test('a closed popup keeps no claim token in the page, after Close, Escape, or a create', async ({ browser }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}closed-popup`;
+    const tokenGone = async (path: string) => {
+      await expect(page.locator('dialog#account-dialog')).not.toHaveAttribute('open', /.*/);
+      await expect(page.locator('#account-dialog #claim-link')).toHaveCount(0);
+      await expect(page.locator('#account-dialog #claim-qr')).toHaveCount(0);
+      await expect.poll(async () => (await page.content()).includes(path)).toBe(false);
+    };
+    const mint = async () => {
+      // On THIS admin's own account, as the axe case below does.
+      await openManagePopup(page, accountsAdminCredentials.username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+      const text = await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText();
+      const found = text.match(CLAIM_LINK);
+      expect(found).not.toBeNull();
+      return found![0];
+    };
+    try {
+      const closedByButton = await mint();
+      await page.locator('#account-dialog-close').click();
+      await tokenGone(closedByButton);
+
+      const closedByEscape = await mint();
+      await page.keyboard.press('Escape');
+      await tokenGone(closedByEscape);
+
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator('#account-dialog-title')).toHaveText('Create account');
+      await submitForm(page, [['#new-user-username', username]], '#new-user-submit');
+      await expect(page.locator('#account-create-status')).toContainText(`Account created for '${username}'`);
+      const created = (await page.locator(`${ACCOUNT_DIALOG} #claim-link`).innerText()).match(CLAIM_LINK);
+      expect(created).not.toBeNull();
+      await page.locator('#account-dialog-close').click();
+      await tokenGone(created![0]);
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await context.close();
+    }
+  });
+
   test('search filters as you type, the chips carry it, and a search nobody matches says so', async ({ browser }) => {
     const { context, page } = await adminContext(browser);
     try {

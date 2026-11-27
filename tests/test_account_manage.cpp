@@ -1021,6 +1021,19 @@ TEST_CASE("a duplicate username is reported rather than silently ignored")
 	CHECK(render(*f.widget).find("That username is already taken.") != std::string::npos);
 }
 
+TEST_CASE("a failed creation after a successful one removes the earlier link, not only hides it")
+{
+	create_fixture f;
+	f.submit("alice", "Alice");
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-link") != nullptr);
+
+	f.submit("alice");
+	CHECK(create_failure(*f.widget) == "That username is already taken. Please choose another.");
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
+	CHECK(render(*f.widget).find("/claim/") == std::string::npos);
+}
+
 TEST_CASE("an account creation attempted by an actor demoted mid-session is refused and leaves no link")
 {
 	create_fixture f{auth::role::admin};
