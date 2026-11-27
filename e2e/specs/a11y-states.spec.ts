@@ -18,7 +18,7 @@ import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
 import { openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
-import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
 import {
   ACCOUNT_DIALOG,
   accountId,
@@ -141,6 +141,14 @@ interface PageState {
    * other state does.
    */
   palette?: Scheme;
+  /**
+   * false for a state only a browser WITHOUT JavaScript can reach: openFor
+   * builds its context with scripting off (and marks it so, for the waits in
+   * wt-helpers.ts), and runState scans a script-free snapshot of what it
+   * reached (scanUnscripted: axe cannot run in a page with scripting off).
+   * Omitted, the context runs scripts, as every other state's does.
+   */
+  scripted?: boolean;
 }
 
 // The stray files the orphan state below plants under <mediaDir>/tasks/, and
@@ -254,6 +262,24 @@ async function revokeTerminal(page: Page, name: string) {
 // row of theirs with them.
 function chicagoDay(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
+}
+
+// "HH:MM" on a 24-hour clock, in the team's time zone.
+function chicagoClock(at: Date): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Chicago',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(at);
+}
+
+// Inside 23:50 to 00:05 in the team's time zone, where "a minute ago" and
+// "a few seconds from now" may not both be today.
+function nearChicagoMidnight(at: Date): boolean {
+  const [hour, minute] = chicagoClock(at).split(':').map(Number);
+  const minutes = hour * 60 + minute;
+  return minutes >= 23 * 60 + 50 || minutes < 5;
 }
 
 function daysBefore(day: string, days: number): string {
@@ -607,27 +633,21 @@ const states: PageState[] = [
     // student and adds an arrival a minute ago; the coach looks.
     name: 'the record of a student with a forgotten sign-out and an open visit today',
     session: 'coach',
+    //
+    // The arrival is "a minute ago, today" as the server reckons it, so it
+    // is read off the clock AFTER the planting (an account and two
+    // corrections, tens of seconds under load), never before it: computed
+    // first, a midnight passing during the planting made it "yesterday
+    // 11:58 pm", which the server calls "never signed out". And the whole
+    // state is skipped near midnight in Chicago (23:50 to 00:05), so the
+    // seconds left after the arrival is read cannot cross it either.
     reach: async (page, scheme) => {
-      const today = chicagoDay(new Date());
-      const [hour, minute] = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'America/Chicago',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      })
-        .format(new Date(Date.now() - 60_000))
-        .split(':')
-        .map(Number);
-      // In the first minute after midnight, a minute ago was yesterday.
-      test.skip(chicagoDay(new Date(Date.now() - 60_000)) !== today, 'a minute ago was yesterday');
+      test.skip(nearChicagoMidnight(new Date()), 'too close to midnight in Chicago');
       const planted = await asAdmin(page, async (admin) => {
         const record = await plantAttendanceRecord(admin, attendanceStudent('here-now', scheme));
-        await addOnDayPage(
-          admin,
-          record.id,
-          today,
-          `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-        );
+        const now = new Date();
+        test.skip(nearChicagoMidnight(now), 'reached the midnight window while planting');
+        await addOnDayPage(admin, record.id, chicagoDay(now), chicagoClock(new Date(now.getTime() - 60_000)));
         await expect(admin.locator('#correct-now')).toContainText('still signed in');
         return record;
       });
@@ -1077,16 +1097,27 @@ const states: PageState[] = [
     // what every other state expects.
     name: '/members, a Task board notifications checkbox after it saved',
     session: 'coach',
+    // The card saves on change, and only once Wt has upgraded the page: a
+    // click in the plain-HTML window flips the native box with no listener
+    // wired, so nothing is sent and "Saved." never comes. "Saved as you
+    // change it." is built by scripted_slot ON the upgrade, in the same
+    // update that wires the box, so it is the marker to wait for.
     reach: async (page) => {
       await gotoSettled(page, '/members');
-      await clickSettled(page, '#task-pref-watch-on-create');
+      await expect(page.locator('.task-preferences .card-saved-note')).toBeVisible();
+      const box = page.locator('#task-pref-watch-on-create');
+      const before = await box.isChecked();
+      await clickSettled(page, box);
+      await expect(box).toBeChecked({ checked: !before });
       await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
     },
     undo: async (page) => {
       await gotoSettled(page, '/members');
+      await expect(page.locator('.task-preferences .card-saved-note')).toBeVisible();
       const box = page.locator('#task-pref-watch-on-create');
       if (!(await box.isChecked())) {
         await clickSettled(page, box);
+        await expect(box).toBeChecked();
         await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
       }
     },
@@ -1260,6 +1291,36 @@ const states: PageState[] = [
     present: [
       '#task-editor-assignees-matches button[aria-label^="Add "]',
       '#task-editor-assignees-match-count:not(:empty)',
+    ],
+  },
+  {
+    // Without JavaScript a card's "⋯" (a button that would post nothing) is
+    // "Move…", a link to the task page whose Status select moves it.
+    name: 'the board without JavaScript, with each card offering Move…',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('button.card-move')).toHaveCount(0);
+    },
+    present: ['.board-card a.card-title', '.board-card a.card-move-link[aria-label^="Move… "]'],
+  },
+  {
+    // Without JavaScript the assignees are a <details> of checkboxes, one
+    // per person, saved with the task (assignee_picker.cpp's unscripted
+    // side). Closed, its checkboxes are hidden and unscanned; this opens it.
+    name: "the task page's assignee list without JavaScript, opened",
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await expect(page.locator('.assignee-picker-group')).toHaveCount(0);
+      await page.locator('details.assignee-picker-list > summary').click();
+      await expect(page.locator('details.assignee-picker-list')).toHaveAttribute('open', /.*/);
+    },
+    present: [
+      '.assignee-picker-list[open] input[type=checkbox]',
+      '.assignee-picker-list label',
     ],
   },
   {
@@ -2749,86 +2810,154 @@ async function createTask(page: Page, title: string): Promise<string> {
 test.describe('a11y state fixtures', () => {
   test.describe.configure({ mode: 'serial', retries: 0 });
 
-  test('provisions a coach, a task, and an unread notification', async ({ page, context }) => {
+  test('provisions a coach, a task, and an unread notification', async ({ page, context }, testInfo) => {
     // A claim, an account create, a second claim, two sign-ins, a task and two
     // comments. The suite's 30s default was budgeted for "load a page, assert
     // an h1".
     test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    const recordErrors = (who: string, p: Page) => {
+      p.on('pageerror', (error) => pageErrors.push(`${who} pageerror: ${error.message}`));
+      p.on('console', (message) => {
+        if (message.type() === 'error') pageErrors.push(`${who} console: ${message.text()}`);
+      });
+    };
+    // When this fixture fails every state below fails with it, so its own
+    // failure must name its cause: a trace of each context, kept only on a
+    // failure, and every page error from both. (Started by hand: a
+    // test.use({ trace }) inside a describe would force a new worker.)
+    recordErrors('admin', page);
+    await context.tracing.start({ screenshots: true, snapshots: true });
+    let adminDone = false;
+    try {
+      // spentAfterPendingIsClaimed: this fixture is the suite's worst exposure
+      // to the claim race — two single-use claims, two contexts and a dozen Wt
+      // round trips, against one server shared with two other workers — and when
+      // it loses, all six accessibility sweeps below go down with it. It is
+      // provisioning, not a test of the claim screen. See ../claim-flow.ts.
+      await claimAccount(page, readBootstrapClaimPath(), a11yAdminCredentials.password, {
+        spentAfterPendingIsClaimed: true,
+      });
+      await signIn(page, a11yAdminCredentials);
+      const coachClaimPath = await createAccount(page, a11yCoachCredentials.username, a11yCoachCredentials.username, 'Coach');
 
-    // spentAfterPendingIsClaimed: this fixture is the suite's worst exposure
-    // to the claim race — two single-use claims, two contexts and a dozen Wt
-    // round trips, against one server shared with two other workers — and when
-    // it loses, all six accessibility sweeps below go down with it. It is
-    // provisioning, not a test of the claim screen. See ../claim-flow.ts.
-    await claimAccount(page, readBootstrapClaimPath(), a11yAdminCredentials.password, {
-      spentAfterPendingIsClaimed: true,
-    });
-    await signIn(page, a11yAdminCredentials);
-    const coachClaimPath = await createAccount(page, a11yCoachCredentials.username, a11yCoachCredentials.username, 'Coach');
+      // Claimed in its own context, signed out, exactly as a real member would.
+      const coachContext = await context.browser()!.newContext();
+      await coachContext.tracing.start({ screenshots: true, snapshots: true });
+      const coachPage = await coachContext.newPage();
+      recordErrors('coach', coachPage);
+      let coachDone = false;
+      let taskPath = '';
+      try {
+        await claimAccount(coachPage, coachClaimPath, a11yCoachCredentials.password, {
+          spentAfterPendingIsClaimed: true,
+        });
+        await signIn(coachPage, a11yCoachCredentials);
+        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
 
-    // Claimed in its own context, signed out, exactly as a real member would.
-    const coachContext = await context.browser()!.newContext();
-    const coachPage = await coachContext.newPage();
-    await claimAccount(coachPage, coachClaimPath, a11yCoachCredentials.password, {
-      spentAfterPendingIsClaimed: true,
-    });
-    await signIn(coachPage, a11yCoachCredentials);
-    await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+        // The task, created BY THE COACH — which is what makes the coach a
+        // watcher of it (task_db::create's consider_auto_watch on create;
+        // watch_on_create defaults true), and therefore what makes the admin's
+        // comment below land in the coach's notification panel.
+        await gotoSettled(coachPage, '/tasks');
+        await openNewTaskPopup(coachPage);
+        await submitForm(coachPage, [['#task-title', FIXTURE_TASK]], '#task-create-open');
+        // "Create and open" sets the internal path straight to the new task's own
+        // editor — a client-side path change applied over the existing session,
+        // not a navigation — so this waits for THAT rather than trusting the click.
+        await waitForDomQuiet(coachPage);
+        await expect(coachPage.locator('.task-editor')).toBeVisible();
+        taskPath = new URL(coachPage.url()).pathname;
 
-    // The task, created BY THE COACH — which is what makes the coach a
-    // watcher of it (task_db::create's consider_auto_watch on create;
-    // watch_on_create defaults true), and therefore what makes the admin's
-    // comment below land in the coach's notification panel.
-    await gotoSettled(coachPage, '/tasks');
-    await openNewTaskPopup(coachPage);
-    await submitForm(coachPage, [['#task-title', FIXTURE_TASK]], '#task-create-open');
-    // "Create and open" sets the internal path straight to the new task's own
-    // editor — a client-side path change applied over the existing session,
-    // not a navigation — so this waits for THAT rather than trusting the click.
-    await waitForDomQuiet(coachPage);
-    await expect(coachPage.locator('.task-editor')).toBeVisible();
-    const taskPath = new URL(coachPage.url()).pathname;
+        // The coach's own comment, so the thread is non-empty and carries an Edit
+        // button the state sweep can press.
+        //
+        // The assertion names the comment's OWN TEXT rather than checking the
+        // thread is non-empty, and that is a fix rather than a flourish: submitForm
+        // resolves when the click is dispatched, not when the server has answered
+        // it, and this hook goes on to close the context — which cancels whatever
+        // is still in flight. The first run of this fixture lost the admin's
+        // comment below exactly that way, and a "the thread has at least one row"
+        // assertion passed anyway, because the coach's comment was already in it.
+        //
+        // The post is sent only once the page can take it (readyToComment), and
+        // its acknowledgement is the server's own: post() rebuilds an EMPTY
+        // comment box only when the comment was stored.
+        await readyToComment(coachPage);
+        await submitForm(coachPage, [['#comment-body', COACH_COMMENT]], '#comment-post');
+        await expect(coachPage.locator('#comment-body')).toHaveValue('');
+        await expect(coachPage.getByText(COACH_COMMENT)).toBeVisible();
 
-    // The coach's own comment, so the thread is non-empty and carries an Edit
-    // button the state sweep can press.
-    //
-    // The assertion names the comment's OWN TEXT rather than checking the
-    // thread is non-empty, and that is a fix rather than a flourish: submitForm
-    // resolves when the click is dispatched, not when the server has answered
-    // it, and this hook goes on to close the context — which cancels whatever
-    // is still in flight. The first run of this fixture lost the admin's
-    // comment below exactly that way, and a "the thread has at least one row"
-    // assertion passed anyway, because the coach's comment was already in it.
-    await submitForm(coachPage, [['#comment-body', COACH_COMMENT]], '#comment-post');
-    await expect(coachPage.getByText(COACH_COMMENT)).toBeVisible();
+        // Saved AFTER the fixture work, so nothing below re-signs this account in
+        // — the per-username sign-in limiter caps attempts at ten, process-wide
+        // and outliving a session, and this file's sweep has six states to run.
+        await coachContext.storageState({ path: a11yCoachStateFile });
+        coachDone = true;
+      } finally {
+        if (coachDone) {
+          await coachContext.tracing.stop();
+        } else {
+          const tracePath = testInfo.outputPath('coach-trace.zip');
+          await coachContext.tracing.stop({ path: tracePath });
+          await testInfo.attach('coach-trace', { path: tracePath, contentType: 'application/zip' });
+        }
+        await coachContext.close();
+      }
 
-    // Saved AFTER the fixture work, so nothing below re-signs this account in
-    // — the per-username sign-in limiter caps attempts at ten, process-wide
-    // and outliving a session, and this file's sweep has six states to run.
-    await coachContext.storageState({ path: a11yCoachStateFile });
-    await coachContext.close();
+      // The admin comments on the coach's task: a DIFFERENT actor on a task the
+      // coach watches, which is the only way an unread notification exists for
+      // the coach at all (unread_for excludes a viewer's own actions).
+      await gotoSettled(page, taskPath);
+      await readyToComment(page);
+      await submitForm(page, [['#comment-body', ADMIN_COMMENT]], '#comment-post');
+      await expect(page.locator('#comment-body')).toHaveValue('');
+      // By its own text — see the coach's comment above for what a weaker
+      // assertion here cost.
+      await expect(page.getByText(ADMIN_COMMENT)).toBeVisible();
 
-    // The admin comments on the coach's task: a DIFFERENT actor on a task the
-    // coach watches, which is the only way an unread notification exists for
-    // the coach at all (unread_for excludes a viewer's own actions).
-    await gotoSettled(page, taskPath);
-    await submitForm(page, [['#comment-body', ADMIN_COMMENT]], '#comment-post');
-    // By its own text — see the coach's comment above for what a weaker
-    // assertion here cost.
-    await expect(page.getByText(ADMIN_COMMENT)).toBeVisible();
+      // For "members list with an attendance number field": a student row, and
+      // this admin holding edit_attendance — granted to themselves, the way an
+      // admin grants it to anyone — so the field renders. The coach the other
+      // states sign in as is left without it.
+      await createAccount(page, A11Y_STUDENT, A11Y_STUDENT, 'Student');
+      await allowAttendanceEditing(page, a11yAdminCredentials.username);
 
-    // For "members list with an attendance number field": a student row, and
-    // this admin holding edit_attendance — granted to themselves, the way an
-    // admin grants it to anyone — so the field renders. The coach the other
-    // states sign in as is left without it.
-    await createAccount(page, A11Y_STUDENT, A11Y_STUDENT, 'Student');
-    await allowAttendanceEditing(page, a11yAdminCredentials.username);
-
-    // Last, for the same reason the coach's is: nothing after this signs the
-    // admin in again.
-    await context.storageState({ path: a11yAdminStateFile });
+      // Last, for the same reason the coach's is: nothing after this signs the
+      // admin in again.
+      await context.storageState({ path: a11yAdminStateFile });
+      adminDone = true;
+    } finally {
+      if (adminDone) {
+        await context.tracing.stop();
+      } else {
+        const tracePath = testInfo.outputPath('admin-trace.zip');
+        await context.tracing.stop({ path: tracePath });
+        await testInfo.attach('admin-trace', { path: tracePath, contentType: 'application/zip' });
+      }
+      if (pageErrors.length > 0) {
+        await testInfo.attach('page errors', { body: pageErrors.join('\n'), contentType: 'text/plain' });
+      }
+    }
   });
 });
+
+// A task page that will take a comment: upgraded, with no popup still
+// closing over it, and holding still.
+//
+// A full load (the admin's gotoSettled) renders plain HTML first, and a post
+// clicked before Wt's upgrade has bound the button reaches nothing. The save
+// bar's Discard is built by ui::scripted_slot ON that upgrade, so its being
+// in the document says the page's handlers are bound. "Create and open" (the
+// coach's) closes the New task popup and changes the path in one response,
+// and the browser's report of that close is a second round trip after it:
+// so no dialog may still be open, and the document must have stopped moving.
+async function readyToComment(page: Page) {
+  await expect(page.locator('.task-editor')).toBeVisible();
+  await expect(page.locator('#task-discard')).toBeAttached();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#comment-post')).toBeEnabled();
+  await waitForDomQuiet(page);
+}
 
 // ── The sweep ────────────────────────────────────────────────────────────
 
@@ -2852,7 +2981,7 @@ test.describe('accessibility, by page state', () => {
 
       for (const state of states) {
         test(`${state.name} has no accessibility violations (${scheme})`, async ({ browser }) => {
-          const { context, page } = await openFor(browser, state.session, scheme);
+          const { context, page } = await openFor(browser, state.session, scheme, state.scripted ?? true);
 
           try {
             await runState(state, page, scheme);
@@ -2895,11 +3024,47 @@ async function runState(state: PageState, page: Page, scheme: Scheme) {
     ).toBeVisible();
   }
 
+  if (state.scripted === false) {
+    await scanUnscripted(page, state, scheme);
+    return;
+  }
   await expectScheme(page, state.palette ?? scheme);
   await scanPage(page, `${state.name} (${scheme})`);
 }
 
-async function openFor(browser: Browser, session: Session, scheme: Scheme = 'light') {
+// Axe runs IN the page, asynchronously, and a context with JavaScript off
+// never settles its promise ("Resulting promise was garbage collected"), so a
+// page that only an unscripted browser sees is scanned as a snapshot: the
+// document exactly as that browser holds it (a <details> it opened included),
+// with every <script> removed, loaded into a scripted page of the same size
+// and scheme under a <base> of the real address so its stylesheets and fonts
+// load. No script of the site's runs there, so nothing upgrades it and
+// html[data-scripted] is never set: what axe reads is what the visitor got.
+async function scanUnscripted(page: Page, state: PageState, scheme: Scheme) {
+  const html = (await page.content())
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<head([^>]*)>/i, `<head$1><base href="${page.url()}">`);
+  const viewer = await page.context().browser()!.newContext({
+    colorScheme: scheme,
+    viewport: page.viewportSize() ?? undefined,
+  });
+  try {
+    const snapshot = await viewer.newPage();
+    await snapshot.setContent(html, { waitUntil: 'load' });
+    for (const selector of state.present) {
+      await expect(
+        snapshot.locator(selector).first(),
+        `${state.name}: ${selector} is not visible in the snapshot, so scanning it proves nothing`,
+      ).toBeVisible();
+    }
+    await expectScheme(snapshot, state.palette ?? scheme);
+    await scanPage(snapshot, `${state.name} (${scheme})`);
+  } finally {
+    await viewer.close();
+  }
+}
+
+async function openFor(browser: Browser, session: Session, scheme: Scheme = 'light', scripted = true) {
   // The state file is written by the fixture test above, at the END of its
   // work. When that test fails, all six coach states fail here instead — and
   // they used to fail with an ENOENT raised from inside browser.newContext(),
@@ -2922,9 +3087,11 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
 
   const context = await browser.newContext({
     colorScheme: scheme,
+    javaScriptEnabled: scripted,
     ...(session === 'coach' ? { storageState: a11yCoachStateFile } : {}),
     ...(session === 'admin' ? { storageState: a11yAdminStateFile } : {}),
   });
+  if (!scripted) markUnscripted(context);
   return { context, page: await context.newPage() };
 }
 
