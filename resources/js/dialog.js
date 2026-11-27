@@ -185,10 +185,15 @@
     return target.tagName === 'INPUT' && (target.type || '').toLowerCase() === 'search' && target.value !== '';
   }
 
+  // Open means something in it AND on screen: assignee_picker.js hides its
+  // list (visibility) while the field is scrolled out of the popup's view,
+  // and a list nobody can see must not swallow the popup's own close.
   function nestedOpen(dialog) {
     var nested = dialog.querySelectorAll('[data-closes-first]');
     for (var i = 0; i < nested.length; ++i) {
-      if (nested[i].firstElementChild) return true;
+      if (!nested[i].firstElementChild) continue;
+      var style = getComputedStyle(nested[i]);
+      if (style.display !== 'none' && style.visibility !== 'hidden') return true;
     }
     return false;
   }

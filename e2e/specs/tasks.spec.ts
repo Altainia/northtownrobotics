@@ -1699,7 +1699,24 @@ test.describe('the board, signed in as a coach', () => {
     await expect(matches).toBeHidden();
     await search.scrollIntoViewIfNeeded();
     await expect(matches).toBeVisible();
-    await page.keyboard.press('Escape');
+
+    // Hidden like that, the list is not open as far as the popup is
+    // concerned: a press outside the popup closes the popup, rather than a
+    // list nobody can see.
+    await page.locator('#new-task-dialog').evaluate((d) => {
+      const field = document.querySelector('#task-assignees-search')!;
+      for (const top of [0, d.scrollHeight]) {
+        d.scrollTop = top;
+        const f = field.getBoundingClientRect();
+        const c = d.getBoundingClientRect();
+        if (f.bottom <= c.top || f.top >= c.bottom) return;
+      }
+    });
+    await expect(matches).toBeHidden();
+    await expect(matches.locator('button').first()).toBeAttached();
+    const box = (await page.locator('#new-task-dialog').boundingBox())!;
+    await page.mouse.click(box.x / 2, box.y + box.height / 2);
+    await expect(page.locator('#new-task-dialog')).toBeHidden();
   });
 
   test("the Type filter's select is in the page's font and as tall as Apply beside it", async ({ page }) => {
