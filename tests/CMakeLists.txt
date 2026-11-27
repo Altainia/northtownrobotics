@@ -1236,6 +1236,7 @@ add_executable(test_task_editor test_task_editor.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   # Task 15: comment_thread.cpp now calls tasks::accept_attachment for its
@@ -1266,6 +1267,7 @@ add_executable(test_blockers_section test_blockers_section.cpp
   ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
@@ -1287,6 +1289,7 @@ catch_discover_tests(test_blockers_section)
 # exercised rather than resolving through nothing.
 add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -1421,6 +1424,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   # Task 10: the fourth screen, /tasks/notifications.
@@ -1804,3 +1808,12 @@ add_executable(test_date_format test_date_format.cpp
 target_include_directories(test_date_format PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_date_format PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_date_format)
+
+# test_activity_feed — the task page's Activity: the merge of events,
+# comments and attachments into one time order, and each event in words.
+add_executable(test_activity_feed test_activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
+target_include_directories(test_activity_feed PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_activity_feed PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_activity_feed)

@@ -14,11 +14,14 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "auth/display_name.hpp"
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
 #include "png_fixtures.hpp"
+#include "tasks/activity_feed.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/comment_thread.hpp"
 #include "tasks_test_fixture.hpp"
@@ -197,7 +200,7 @@ TEST_CASE("a comment renders its author's display name as plain text", "[comment
 	tasks::comment_thread thread{db, task_id,
 	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
 
-	auto* const byline = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "comment-byline"));
+	auto* const byline = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "activity-who"));
 	REQUIRE(byline != nullptr);
 	CHECK(byline->text().toUTF8().find("<script>") != std::string::npos);
 }
@@ -662,6 +665,12 @@ TEST_CASE("clicking Delete soft-deletes the comment for an authorised actor", "[
 	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)));
 	REQUIRE(delete_button != nullptr);
 	delete_button->clicked().emit(Wt::WMouseEvent{});
+	// Delete asks first; the confirmation's own button deletes.
+	CHECK_FALSE(db.comments_for(task_id).front().is_deleted);
+	auto* const confirm =
+	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + std::to_string(comment_id)));
+	REQUIRE(confirm != nullptr);
+	confirm->clicked().emit(Wt::WMouseEvent{});
 
 	const auto comments = db.comments_for(task_id);
 	REQUIRE(comments.size() == 1);
@@ -1750,4 +1759,310 @@ TEST_CASE("an attachment upload driven past the missing form is refused on an ar
 	const auto refusal = thread.upload_attachment_for_test("drawing.png", valid_png(), "a drawing");
 	CHECK_FALSE(refusal.empty());
 	CHECK(db.attachments_for(task_id).empty());
+}
+
+// ── The Activity feed ──────────────────────────────────────────────────────
+
+namespace
+{
+	// Two writes a few milliseconds apart, so their order is the clock's and
+	// not the tie-break's.
+	void tick() { std::this_thread::sleep_for(std::chrono::milliseconds{5}); }
+
+	struct feed_fixture
+	{
+		temp_db        file;
+		tasks::task_db db{file.path()};
+		auth::user_db  users{file.path()};
+		long long      author_id{0};
+		long long      task_id{0};
+
+		explicit feed_fixture(const std::string& stem): file{stem}
+		{
+			const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+			REQUIRE(author.has_value());
+			author_id = author->user_id;
+			task_id   = db.create_task(minimal_task("Order parts"), author_id);
+			REQUIRE(task_id != 0);
+		}
+
+		tasks::comment_thread thread(display::date_format formats = {})
+		{
+			return tasks::comment_thread{db, task_id, auth::capabilities_for(auth::role::student), author_id, users,
+			                             std::filesystem::path{}, {}, formats};
+		}
+	};
+
+	std::size_t at_or_end(const std::string& html, const std::string& needle)
+	{
+		const auto at = html.find(needle);
+		return at == std::string::npos ? html.size() + 1 : at;
+	}
+} // namespace
+
+TEST_CASE("events, comments and attachments are one list, oldest first", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-order"};
+
+	tick();
+	REQUIRE(f.db.post_comment(f.task_id, f.author_id, "First thoughts on the parts", {}) != 0);
+	tick();
+	const tasks::accepted_attachment doc{"pdf", "fake-pdf-bytes", "parts-list.pdf"};
+	REQUIRE(f.db.add_attachment(f.task_id, f.author_id, doc, "") != 0);
+	tick();
+	const auto loaded = f.db.find_task(f.task_id).value();
+	REQUIRE(f.db.move_task(f.task_id, tasks::status::in_progress, 0, loaded.version, f.author_id).has_value());
+
+	auto       thread = f.thread();
+	const auto html   = render(thread);
+
+	const auto created  = at_or_end(html, "created this task");
+	const auto comment  = at_or_end(html, "First thoughts on the parts");
+	const auto attached = at_or_end(html, "parts-list.pdf");
+	const auto moved    = at_or_end(html, "moved this to In progress");
+	CHECK(created < comment);
+	CHECK(comment < attached);
+	CHECK(attached < moved);
+	CHECK(moved < html.size());
+	// One list holds them all.
+	CHECK(count_occurrences(html, "<ol") == 1);
+	CHECK(count_occurrences(html, "<ul") == 0);
+}
+
+TEST_CASE("an attachment is its own item: file name, caption, uploader and time", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-attachment"};
+
+	const tasks::accepted_attachment doc{"pdf", "fake-pdf-bytes", "drivetrain-notes.pdf"};
+	const auto                       id = f.db.add_attachment(f.task_id, f.author_id, doc, "");
+	REQUIRE(id != 0);
+
+	auto thread = f.thread();
+	auto* const item = dynamic_cast<Wt::WContainerWidget*>(find_by_id(&thread, "attachment-" + std::to_string(id)));
+	REQUIRE(item != nullptr);
+	const auto html = render(*item);
+	CHECK(html.find("drivetrain-notes.pdf") != std::string::npos);
+	CHECK(html.find("<figcaption") != std::string::npos);
+	CHECK(html.find("Alice Nguyen") != std::string::npos);
+	CHECK(html.find("attached a file") != std::string::npos);
+	const auto when = tasks::activity_time(f.db.attachments_for(f.task_id).front().created_at, {}, nullptr,
+	                                       tasks::current_year(nullptr));
+	CHECK(html.find(when) != std::string::npos);
+}
+
+TEST_CASE("there is no separate Attachments list", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-no-attachment-list"};
+
+	const tasks::accepted_attachment doc{"pdf", "fake-pdf-bytes", "drivetrain-notes.pdf"};
+	REQUIRE(f.db.add_attachment(f.task_id, f.author_id, doc, "") != 0);
+
+	auto       thread = f.thread();
+	const auto html   = render(thread);
+	CHECK(html.find(">Attachments<") == std::string::npos);
+	CHECK(html.find("attachment-list") == std::string::npos);
+	CHECK(count_occurrences(html, "drivetrain-notes.pdf") == 2); // the link and its caption, once each
+}
+
+TEST_CASE("Attach a file is inside the comment box", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-attach-in-box"};
+
+	auto        thread = f.thread();
+	auto* const box    = dynamic_cast<Wt::WContainerWidget*>(find_by_style_class(&thread, "comment-box"));
+	REQUIRE(box != nullptr);
+	CHECK(find_by_id(box, "comment-body") != nullptr);
+	CHECK(find_by_id(box, "attachment-file") != nullptr);
+	CHECK(find_by_id(box, "attachment-submit") != nullptr);
+	CHECK(find_by_id(box, "comment-post") != nullptr);
+	CHECK(render(*box).find("Attach a file") != std::string::npos);
+}
+
+TEST_CASE("a task with no activity says so", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-feed-empty"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	// Every task has its "created" event; a task with nothing at all is one
+	// whose rows are not there.
+	tasks::comment_thread thread{db, 999, auth::capabilities_for(auth::role::student), 1, users,
+	                             std::filesystem::path{}};
+	CHECK(render(thread).find("No activity yet.") != std::string::npos);
+}
+
+TEST_CASE("Edit and Delete are small, below the comment, and Delete is the danger style, set apart",
+          "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-controls"};
+
+	const auto comment_id = f.db.post_comment(f.task_id, f.author_id, "A plain comment", {});
+	REQUIRE(comment_id != 0);
+
+	auto        thread = f.thread();
+	auto* const edit   = find_by_id(&thread, "comment-edit-" + std::to_string(comment_id));
+	auto* const del    = find_by_id(&thread, "comment-delete-" + std::to_string(comment_id));
+	REQUIRE(edit != nullptr);
+	REQUIRE(del != nullptr);
+	CHECK(edit->hasStyleClass("activity-action"));
+	CHECK_FALSE(edit->hasStyleClass("button-primary"));
+	CHECK_FALSE(edit->hasStyleClass("button-danger"));
+	CHECK(del->hasStyleClass("activity-action"));
+	CHECK(del->hasStyleClass("button-danger"));
+	CHECK(del->hasStyleClass("activity-delete"));
+	CHECK_FALSE(del->hasStyleClass("button-primary"));
+	// After the comment's text, in a row of their own.
+	CHECK(edit->parent()->hasStyleClass("comment-actions"));
+	CHECK(del->parent() == edit->parent());
+	const auto html = render(thread);
+	CHECK(html.find("A plain comment") < html.find("comment-edit-" + std::to_string(comment_id)));
+}
+
+TEST_CASE("Delete asks first, naming what goes, and Keep comment leaves it", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-delete-confirm"};
+
+	const auto comment_id = f.db.post_comment(f.task_id, f.author_id, "Keep me", {});
+	REQUIRE(comment_id != 0);
+	const auto suffix = std::to_string(comment_id);
+
+	auto thread = f.thread();
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + suffix))->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK_FALSE(f.db.comments_for(f.task_id).front().is_deleted);
+	const auto asking = render(thread);
+	CHECK(asking.find("Delete this comment?") != std::string::npos);
+	auto* const keep = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-cancel-" + suffix));
+	auto* const sure = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix));
+	REQUIRE(keep != nullptr);
+	REQUIRE(sure != nullptr);
+	CHECK(sure->text().toUTF8() == "Delete comment");
+	CHECK(sure->hasStyleClass("button-danger"));
+	CHECK_FALSE(keep->hasStyleClass("button-danger"));
+
+	keep->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(f.db.comments_for(f.task_id).front().is_deleted);
+	CHECK(find_by_id(&thread, "comment-delete-confirm-" + suffix) == nullptr);
+	CHECK(find_by_id(&thread, "comment-delete-" + suffix) != nullptr);
+}
+
+TEST_CASE("times are in the reader's order and clock", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-formats"};
+
+	REQUIRE(f.db.post_comment(f.task_id, f.author_id, "Timed", {}) != 0);
+	const auto posted = f.db.comments_for(f.task_id).front().created_at;
+
+	const display::date_format month_12h{display::date_order::month_first, false};
+	const display::date_format day_24h{display::date_order::day_first, true};
+
+	auto twelve = f.thread(month_12h);
+	auto twenty = f.thread(day_24h);
+	const auto html_12 = render(twelve);
+	const auto html_24 = render(twenty);
+
+	const auto year = tasks::current_year(nullptr);
+	CHECK(html_12.find(tasks::activity_time(posted, month_12h, nullptr, year)) != std::string::npos);
+	CHECK(html_24.find(tasks::activity_time(posted, day_24h, nullptr, year)) != std::string::npos);
+	CHECK((html_12.find(" am<") != std::string::npos || html_12.find(" pm<") != std::string::npos));
+	CHECK(html_24.find(" am<") == std::string::npos);
+	CHECK(html_24.find(" pm<") == std::string::npos);
+}
+
+TEST_CASE("a removed account reads as a removed member, in comments and in events", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-feed-removed"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto admin = users.create_user("admin", "Admin Actor", auth::role::admin, 0);
+	const auto gone  = users.create_user("rchen", "Riley Chen", auth::role::student, admin->user_id);
+	REQUIRE(admin.has_value());
+	REQUIRE(gone.has_value());
+	const auto task_id = db.create_task(minimal_task("Solder the harness"), gone->user_id);
+	REQUIRE(db.post_comment(task_id, gone->user_id, "Started on it", {}) != 0);
+	REQUIRE(users.remove_user(gone->user_id, admin->user_id) == auth::admin_error::none);
+
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::admin), admin->user_id, users,
+	                             std::filesystem::path{}};
+	const auto html = render(thread);
+	CHECK(html.find("Riley Chen") == std::string::npos);
+	CHECK(count_occurrences(html, std::string{auth::removed_member_name}) >= 2);
+}
+
+TEST_CASE("refresh shows a new event and keeps what is typed", "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-refresh"};
+
+	const auto comment_id = f.db.post_comment(f.task_id, f.author_id, "Editable", {});
+	REQUIRE(comment_id != 0);
+
+	auto thread = f.thread();
+	dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-body"))->setText("Half a thought");
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+	auto* const edit = dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-edit-input-" + std::to_string(comment_id)));
+	REQUIRE(edit != nullptr);
+	edit->setText("Editable, and edited");
+
+	// Someone moves the task; the page that did it asks the feed to redraw.
+	const auto loaded = f.db.find_task(f.task_id).value();
+	REQUIRE(f.db.move_task(f.task_id, tasks::status::review, 0, loaded.version, f.author_id).has_value());
+	CHECK(render(thread).find("moved this to Review") == std::string::npos);
+	thread.refresh();
+
+	CHECK(render(thread).find("moved this to Review") != std::string::npos);
+	auto* const box = dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-body"));
+	REQUIRE(box != nullptr);
+	CHECK(box->text().toUTF8() == "Half a thought");
+	auto* const edit_after =
+	  dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-edit-input-" + std::to_string(comment_id)));
+	REQUIRE(edit_after != nullptr);
+	CHECK(edit_after->text().toUTF8() == "Editable, and edited");
+}
+
+TEST_CASE("opening, cancelling and deleting a comment keep a comment typed in the box",
+          "[comment_thread][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	feed_fixture               f{"comment-thread-feed-keep-draft"};
+
+	const auto comment_id = f.db.post_comment(f.task_id, f.author_id, "Old one", {});
+	const auto suffix     = std::to_string(comment_id);
+
+	auto thread = f.thread();
+	dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-body"))->setText("A draft");
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + suffix))->clicked().emit(Wt::WMouseEvent{});
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-cancel-" + suffix))->clicked().emit(Wt::WMouseEvent{});
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + suffix))->clicked().emit(Wt::WMouseEvent{});
+	dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-confirm-" + suffix))
+	  ->clicked()
+	  .emit(Wt::WMouseEvent{});
+
+	CHECK(f.db.comments_for(f.task_id).front().is_deleted);
+	CHECK(dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-body"))->text().toUTF8() == "A draft");
 }

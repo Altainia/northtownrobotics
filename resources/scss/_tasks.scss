@@ -1213,37 +1213,101 @@ html:has(.task-save-bar) {
   margin-bottom: 0;
 }
 
-// ── The comment thread and attachments (comment_thread.cpp) ────────────────
+// ── Activity: events, comments and attachments in one list, and the comment
+// box (comment_thread.cpp) ─────────────────────────────────────────────────
 
-.comment-thread {
-  margin-top: v.$space-xl;
-  max-width: 44rem;
-}
-
-// Both the comment list and .attachment-list are direct <ul> children of
-// .comment-thread — see comment_thread.cpp's rebuild(): only the attachment
-// list gets its own style class, so the reset here is a descendant selector
-// wide enough to reach both, and the item border below is the one visual
-// language they share.
-.comment-thread ul {
+.activity-list {
   list-style: none;
   margin: 0 0 v.$space-lg;
   padding: 0;
 }
 
-.comment-thread li {
-  padding: v.$space-md 0;
-  border-bottom: 1px solid v.role(divider);
-}
-
-.comment-thread li:last-child {
-  border-bottom: none;
-}
-
-.comment-byline {
-  font-weight: 600;
+.activity-empty {
   color: v.role(text-muted);
+}
+
+// An event is one quiet line; a comment or an attachment is an item of its
+// own, set off by a rule.
+.activity-event {
+  padding: v.$space-xs 0;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.activity-event .activity-who {
+  color: v.role(text);
+  font-weight: 600;
+}
+
+.activity-comment,
+.activity-attachment {
+  padding: v.$space-md 0;
+  border-top: 1px solid v.role(divider);
+}
+
+.activity-comment + .activity-event,
+.activity-attachment + .activity-event {
+  border-top: 1px solid v.role(divider);
+  padding-top: v.$space-sm;
+}
+
+.activity-byline {
   margin: 0 0 v.$space-xs;
+  overflow-wrap: anywhere;
+}
+
+.activity-comment .activity-byline,
+.activity-attachment .activity-byline {
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.activity-comment .activity-who,
+.activity-attachment .activity-who {
+  color: v.role(text);
+}
+
+// Edit and Delete: smaller than the comment they act on, in a row below it.
+// Delete keeps the danger style and stands apart from Edit.
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-top: v.$space-xs;
+}
+
+.activity-action {
+  padding: 2px v.$space-sm;
+  font-size: 0.875rem;
+}
+
+.activity-action.button-danger {
+  border-width: 2px;
+}
+
+.comment-actions .activity-delete {
+  margin-inline-start: v.$space-lg;
+}
+
+.comment-delete-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-top: v.$space-sm;
+  padding: v.$space-sm v.$space-md;
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+.comment-delete-question {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.comment-delete-confirm .activity-delete {
+  margin-inline-start: auto;
 }
 
 .comment-body {
@@ -1293,15 +1357,34 @@ html:has(.task-save-bar) {
   font-size: 0.875rem;
 }
 
-.attachment-form {
-  margin-bottom: v.$space-lg;
+// The comment box, with "Attach a file" inside it.
+.comment-box {
+  margin-top: v.$space-md;
   padding: v.$space-md;
-  border: 2px solid v.role(divider);
+  border: 2px solid v.role(border);
+  border-radius: 6px;
+}
+
+.comment-attach {
+  min-width: 0;
+  margin: 0 0 v.$space-md;
+  padding: v.$space-sm v.$space-md;
+  border: 1px dashed v.role(border);
   border-radius: 4px;
 }
 
-.comment-form {
-  margin-top: v.$space-lg;
+.comment-attach legend {
+  padding: 0 v.$space-xs;
+  font-weight: 600;
+}
+
+.comment-attach input[type="file"] {
+  max-width: 100%;
+}
+
+.comment-box-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 // ── The notification badge (notification_badge.cpp), in site_shell's

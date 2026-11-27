@@ -9,7 +9,6 @@
 #include <Wt/WTextArea.h>
 
 #include <algorithm>
-#include <charconv>
 #include <limits>
 #include <map>
 #include <optional>
@@ -37,21 +36,6 @@ namespace tasks
 			return d.isValid() ? d.toString("yyyy-MM-dd").toUTF8() : std::string{};
 		}
 
-		// Deliberately no exceptions: task_field_change.old_value/new_value
-		// are free text as far as the schema knows, even though update_task
-		// only ever writes digits into a type_id change. A row that somehow
-		// carries something else must not crash the history panel over it.
-		std::optional<long long> parse_id(const std::string& text)
-		{
-			long long  value  = 0;
-			const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-			if(result.ec != std::errc{} || result.ptr != text.data() + text.size())
-			{
-				return std::nullopt;
-			}
-			return value;
-		}
-
 		// The display layer's job, per Task 4's review carry-over: update_task
 		// records type changes as bare ids ("3" -> "5") because ids are this
 		// project's rule for audit rows — a renamed or deleted type must not
@@ -65,44 +49,6 @@ namespace tasks
 			}
 			const auto it = names.find(id);
 			return it == names.end() ? "a deleted type" : it->second;
-		}
-
-		std::string type_name_for(const std::string& id_text, const std::map<long long, std::string>& names)
-		{
-			const auto id = parse_id(id_text);
-			// An id that fails to parse is shown verbatim rather than
-			// invented — this branch of the schema is otherwise always
-			// digits, so a failure here means something unexpected wrote
-			// the row, and hiding that behind "a deleted type" would look
-			// identical to the ordinary case.
-			return id ? type_name_for(*id, names) : id_text;
-		}
-
-		// The comma-joined id text task_db's audit rows store for
-		// "assignees" ("3,5"), parsed back into ids. Deliberately no
-		// exceptions, for the same reason parse_id has none: a row this
-		// schema did not itself write must not crash the history panel over
-		// it. An empty string parses to an empty vector, matching
-		// ids_text("") == "" on the write side.
-		std::vector<long long> parse_ids_csv(const std::string& text)
-		{
-			std::vector<long long> ids;
-			std::size_t            start = 0;
-			while(start <= text.size())
-			{
-				const auto comma = text.find(',', start);
-				const auto piece = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-				if(const auto id = parse_id(piece); id.has_value())
-				{
-					ids.push_back(*id);
-				}
-				if(comma == std::string::npos)
-				{
-					break;
-				}
-				start = comma + 1;
-			}
-			return ids;
 		}
 
 		// Resolves every assignee id to a display name, at render time,
@@ -123,65 +69,6 @@ namespace tasks
 			                       [&users](long long id) { return auth::display_name_for(users, id); });
 		}
 
-		std::string status_display(const std::string& text)
-		{
-			if(const auto s = status_from_string(text); s)
-			{
-				return std::string{status_label(*s)};
-			}
-			return text;
-		}
-
-		std::string field_label(const std::string& field_name)
-		{
-			if(field_name == "title") return "Title";
-			if(field_name == "description") return "Description";
-			if(field_name == "type_id") return "Type";
-			if(field_name == "start_date") return "Start date";
-			if(field_name == "end_date") return "End date";
-			if(field_name == "assignees") return "Assignees";
-			if(field_name == "status") return "Status";
-			// remove_attachment's two: the display_name of the file that
-			// was taken down, and why. Both fall through to field_name
-			// without these, which reads as "attachment" rather than
-			// "Attachment" beside every other row's proper label.
-			if(field_name == "attachment") return "Attachment";
-			if(field_name == "reason") return "Reason";
-			// The blocking events' one field: the blocker's title, in
-			// new_value for blocker_added/blocked and old_value for
-			// blocker_removed/unblocked.
-			if(field_name == "blocker") return "Blocker";
-			return field_name;
-		}
-
-		// The same treatment field_label gives a field name, for the event
-		// type beside it. task_db writes these tokens itself and they are
-		// never person-typed, but "attachment_removed (actor 3)" is a database
-		// value on a screen a coach reads, not a sentence — and a takedown is
-		// the one event here somebody may have asked for and will be shown.
-		//
-		// Unlike notifications_view::verb_phrase, an unrecognised token falls
-		// through to ITSELF rather than to a generic "updated this task".
-		// This panel is the task's whole history, and a raw token is at least
-		// the truth about what happened; a generic label would quietly erase
-		// a distinction the history exists to preserve. Same fallback, and
-		// same reasoning, as field_label directly above.
-		std::string event_type_label(const std::string& event_type)
-		{
-			if(event_type == "created") return "Created";
-			if(event_type == "edited") return "Edited";
-			if(event_type == "moved") return "Moved";
-			if(event_type == "archived") return "Archived";
-			if(event_type == "unarchived") return "Restored from the archive";
-			if(event_type == "assignee_purged") return "Departed member removed from the assignees";
-			if(event_type == "attachment_removed") return "Attachment removed";
-			if(event_type == "blocker_added") return "Blocker added";
-			if(event_type == "blocker_removed") return "Blocker removed";
-			if(event_type == "blocked") return "Blocked";
-			if(event_type == "unblocked") return "Unblocked";
-			return event_type;
-		}
-
 		std::map<long long, std::string> current_type_names(task_db& db)
 		{
 			std::map<long long, std::string> names;
@@ -196,7 +83,7 @@ namespace tasks
 	task_editor::task_editor(task_db& db, long long task_id, permissions viewer_permissions,
 	                         auth::capability_set viewer_capabilities, long long viewer_id,
 	                         auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
-	                         display::date_format formats):
+	                         display::date_format formats, const std::chrono::time_zone* zone):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{std::move(viewer_permissions)},
@@ -205,7 +92,8 @@ namespace tasks
 	  m_users{users},
 	  m_media_dir{std::move(media_dir)},
 	  m_site_url{std::move(site_url)},
-	  m_formats{formats}
+	  m_formats{formats},
+	  m_zone{zone}
 	{
 		setStyleClass("task-editor");
 		rebuild();
@@ -254,7 +142,7 @@ namespace tasks
 		m_preview_panel     = nullptr;
 		m_preview           = nullptr;
 		m_activity_host     = nullptr;
-		m_history           = nullptr;
+		m_feed              = nullptr;
 		m_conflict_detail   = nullptr;
 		m_save_bar          = nullptr;
 		m_save              = nullptr;
@@ -328,7 +216,6 @@ namespace tasks
 		build_save_bar(m_body);
 
 		update_preview();
-		rebuild_history();
 		refresh_unsaved();
 	}
 
@@ -349,9 +236,8 @@ namespace tasks
 
 		build_description(main, loaded, editable);
 
-		// Activity: the slot the feed is built into, under its heading. The
-		// history list and the comment thread follow it until the feed
-		// replaces them.
+		// Activity: the task's events in words, its comments and its
+		// attachments in one list, then the comment box.
 		auto* const activity = main->addNew<Wt::WContainerWidget>();
 		activity->setHtmlTagName("section");
 		activity->setStyleClass("task-activity");
@@ -360,13 +246,18 @@ namespace tasks
 		m_activity_host = activity->addNew<Wt::WContainerWidget>();
 		m_activity_host->setStyleClass("task-activity-feed");
 
-		m_history = activity->addNew<Wt::WContainerWidget>();
-		m_history->setStyleClass("task-history");
-
 		// Every argument passed straight through from this widget's own
 		// members, never re-derived.
-		activity->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users, m_media_dir,
-		                                 m_site_url);
+		m_feed = m_activity_host->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users,
+		                                                 m_media_dir, m_site_url, m_formats, m_zone);
+	}
+
+	void task_editor::refresh_activity()
+	{
+		if(m_feed != nullptr)
+		{
+			m_feed->refresh();
+		}
 	}
 
 	void task_editor::build_description(Wt::WContainerWidget* parent, const task_entry& loaded, bool editable)
@@ -691,6 +582,9 @@ namespace tasks
 		m_loaded_assignee_ids = now.assignee_ids;
 		m_loaded_status       = now.task_status;
 		m_loaded_archived     = now.is_archived;
+		// Whatever this adopts was a write (ours, or the one that made ours
+		// stale), and the feed says what it was.
+		refresh_activity();
 	}
 
 	void task_editor::update_preview()
@@ -767,96 +661,6 @@ namespace tasks
 		{
 			add_row("Assignees", assignee_list_text(now->assignee_ids, m_users),
 			       assignee_list_text(yours_assignees, m_users));
-		}
-	}
-
-	void task_editor::rebuild_history()
-	{
-		m_history->clear();
-
-		ui::add_heading(m_history, "h3", "History");
-
-		const auto events = m_db.events_for(m_task_id);
-		if(events.empty())
-		{
-			auto* const empty = m_history->addNew<Wt::WText>();
-			empty->setInline(false);
-			ui::set_plain_text(empty, "No history yet.");
-			return;
-		}
-
-		// Resolved ONCE per render, not per change row: list_types() is one
-		// query, and every "type_id" change in this task's history shares
-		// the same current names.
-		const auto names = current_type_names(m_db);
-
-		auto* const list = m_history->addNew<Wt::WContainerWidget>();
-		list->setHtmlTagName("ul");
-
-		for(const auto& event: events)
-		{
-			auto* const item = list->addNew<Wt::WContainerWidget>();
-			item->setHtmlTagName("li");
-
-			auto* const summary = item->addNew<Wt::WText>();
-			summary->setInline(false);
-			summary->setTextFormat(Wt::TextFormat::Plain);
-			// event_type is one of a fixed set task_db writes itself — see
-			// event_type_label above for the current list, not restated
-			// here so this comment cannot fall out of step with that map
-			// the way it already had once — not person-typed, but a stored
-			// token all the same, so it goes through that map rather than
-			// being printed raw. actor_id names no one: matching auth_event
-			// and revision_record, history keeps ids, never a name, so a
-			// removed account still leaves a legible trail.
-			summary->setText(event_type_label(event.event_type) + " (actor " + std::to_string(event.actor_id) +
-			                 ") on " + event.occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
-
-			if(event.changes.empty())
-			{
-				continue;
-			}
-
-			auto* const changes = item->addNew<Wt::WContainerWidget>();
-			changes->setHtmlTagName("ul");
-
-			for(const auto& c: event.changes)
-			{
-				std::string old_display = c.old_value;
-				std::string new_display = c.new_value;
-				if(c.field_name == "type_id")
-				{
-					old_display = type_name_for(c.old_value, names);
-					new_display = type_name_for(c.new_value, names);
-				}
-				else if(c.field_name == "status")
-				{
-					old_display = status_display(c.old_value);
-					new_display = status_display(c.new_value);
-				}
-				else if(c.field_name == "assignees")
-				{
-					// Same ids-not-names discipline as type_id above,
-					// resolved to a name at render time only, never by
-					// changing what task_db stored. "a removed member" for
-					// an id that no longer resolves — see
-					// assignee_list_text's own comment.
-					old_display = assignee_list_text(parse_ids_csv(c.old_value), m_users);
-					new_display = assignee_list_text(parse_ids_csv(c.new_value), m_users);
-				}
-
-				// A <ul> must only directly contain <li> — axe's "list" rule,
-				// found scanning this screen populated for the first time in
-				// Task 11. WContainerWidget + setHtmlTagName("li") is the
-				// established pattern this function already uses for the
-				// outer event list a few lines up; a bare WText with
-				// setInline(false) renders as a <div>, which is what was
-				// failing here.
-				auto* const change_item = changes->addNew<Wt::WContainerWidget>();
-				change_item->setHtmlTagName("li");
-
-				ui::add_text(change_item, field_label(c.field_name) + ": " + old_display + " -> " + new_display);
-			}
 		}
 	}
 
@@ -1089,7 +893,6 @@ namespace tasks
 			  (moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
 			                        : std::string{"Saved."}) +
 			  status_note);
-			rebuild_history();
 			return;
 		}
 

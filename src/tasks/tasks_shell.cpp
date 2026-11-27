@@ -248,7 +248,7 @@ namespace tasks
 			// there is nothing more to add here.
 			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
 			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url,
-			                                   ctx.formats);
+			                                   ctx.formats, attendance::team_zone().value_or(nullptr));
 			return shell;
 		}
 

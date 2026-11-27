@@ -8,6 +8,7 @@
 #include <Wt/WText.h>
 #include <Wt/WTextArea.h>
 
+#include <chrono>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -31,6 +32,7 @@ namespace tasks
 {
 	class archive_form;
 	class assignee_picker;
+	class comment_thread;
 
 	// The task page at /tasks/<id> (layout overhaul, goal 3).
 	//
@@ -40,9 +42,9 @@ namespace tasks
 	// task…". Then two columns from 64rem up, stacked below (the side panel
 	// first, collapsed under "Details" on a phone):
 	//
-	// - main: Title, Description (Write / Preview), and the Activity slot
-	//   (activity_host(), filled by the Activity feed; today's history list
-	//   and comment thread sit after it until then);
+	// - main: Title, Description (Write / Preview), and Activity
+	//   (activity_host(), holding comment_thread: the task's events in words,
+	//   its comments and its attachments in one list, then the comment box);
 	// - side: Status (a select that moves the task at once, as the board's
 	//   Move does), Type, Start and End, Assignees (assignee_picker), Blocked
 	//   by, and Watchers.
@@ -68,10 +70,11 @@ namespace tasks
 		task_editor(task_db& db, long long task_id, permissions viewer_permissions,
 		           auth::capability_set viewer_capabilities, long long viewer_id, auth::user_db& users,
 		           std::filesystem::path media_dir = {}, std::string site_url = {},
-		           display::date_format formats = {});
+		           display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
 
-		// Where the Activity feed goes, in the main column: empty until it
-		// is built. Rebuilt with the page (an archive or unarchive).
+		// The Activity section's body, in the main column: the feed. Rebuilt
+		// with the page (an archive or unarchive), and redrawn after each of
+		// this page's own writes.
 		Wt::WContainerWidget* activity_host() const { return m_activity_host; }
 
 		// ── Test seams ────────────────────────────────────────────────────
@@ -152,6 +155,8 @@ namespace tasks
 		std::filesystem::path m_media_dir;
 		std::string           m_site_url; // for ui::render_markdown: which host is "ours"
 		display::date_format  m_formats;
+		// The team's zone, for the feed's times (UTC when null).
+		const std::chrono::time_zone* m_zone{nullptr};
 
 		// The row as this form last loaded it: construction, a successful
 		// write, or a stale refusal (adopt_current_state). NEVER re-read from
@@ -265,7 +270,7 @@ namespace tasks
 		// its content comes from content::markdown_to_html.
 		Wt::WText*             m_preview{nullptr};
 		Wt::WContainerWidget*  m_activity_host{nullptr};
-		Wt::WContainerWidget*  m_history{nullptr};
+		comment_thread*        m_feed{nullptr};
 		Wt::WContainerWidget*  m_conflict_detail{nullptr};
 		// Null when there is nothing a Save could do: neither edit_details
 		// nor any assignment toggle, or the task is archived. That IS
@@ -291,7 +296,9 @@ namespace tasks
 		void show_preview(bool preview);
 		void save();
 		void update_preview();
-		void rebuild_history();
+		// Redraws the feed after a write this page made (a move, a save, a
+		// stale refusal's adopt, a blocker), so its item shows at once.
+		void refresh_activity();
 		// The fields update_task would change, in words, in the order the
 		// page shows them; empty when nothing differs from the loaded row.
 		std::vector<std::string> unsaved_fields() const;

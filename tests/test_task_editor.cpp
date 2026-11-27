@@ -161,7 +161,7 @@ TEST_CASE("the conflict panel clears once the conflict is resolved")
 	CHECK_FALSE(editor.has_conflict_detail());
 }
 
-TEST_CASE("the history panel lists every event")
+TEST_CASE("the Activity lists every event")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -185,7 +185,7 @@ TEST_CASE("the history panel lists every event")
 	CHECK(html.find("Renamed") != std::string::npos);
 }
 
-TEST_CASE("the history panel names each event in words, never its stored token")
+TEST_CASE("the Activity names each event in words, never its stored token")
 {
 	// The timeline used to print event_type raw, so a takedown read
 	// "attachment_removed (actor 3)" — a database value on a screen a coach
@@ -211,10 +211,13 @@ TEST_CASE("the history panel names each event in words, never its stored token")
 	                          auth::capabilities_for(auth::role::coach), 1, users};
 
 	const auto html = render(editor);
-	CHECK(html.find("Attachment removed") != std::string::npos);
+	CHECK(html.find("removed the attachment photo.jpg") != std::string::npos);
 	CHECK(html.find("attachment_removed") == std::string::npos);
 	// And the events that were already there read as words too.
-	CHECK(html.find("Created") != std::string::npos);
+	CHECK(html.find("created this task") != std::string::npos);
+	// The old list is gone: no second History heading, no "(actor 1)".
+	CHECK(html.find(">History<") == std::string::npos);
+	CHECK(html.find("(actor ") == std::string::npos);
 }
 
 TEST_CASE("a member who may not edit details, and holds none of the assignment "
@@ -1441,8 +1444,7 @@ TEST_CASE("a member without edit_details or any assignment toggle sees the field
 	CHECK(render(editor).find("Add a person") == std::string::npos);
 }
 
-TEST_CASE("the main column leaves an empty Activity slot, and the comments still work beside it",
-          "[task_page]")
+TEST_CASE("the Activity slot holds the feed, and nothing follows it in the section", "[task_page]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1454,9 +1456,72 @@ TEST_CASE("the main column leaves an empty Activity slot, and the comments still
 
 	auto editor = make_coach_editor(db, users, id);
 	REQUIRE(editor.activity_host() != nullptr);
-	CHECK(editor.activity_host()->count() == 0);
-	CHECK(render(editor).find("comment-thread-heading") != std::string::npos);
+	CHECK(editor.activity_host()->count() == 1);
+	const auto feed = render(*editor.activity_host());
+	CHECK(feed.find("created this task") != std::string::npos);
+	CHECK(feed.find("id=\"comment-post\"") != std::string::npos);
+	CHECK(feed.find("id=\"attachment-file\"") != std::string::npos);
+	// The host is the section's last child: nothing of the old lists after it.
+	auto* const section = dynamic_cast<Wt::WContainerWidget*>(editor.activity_host()->parent());
+	REQUIRE(section != nullptr);
+	CHECK(section->widget(section->count() - 1) == editor.activity_host());
+	CHECK(render(editor).find("task-history") == std::string::npos);
 }
+
+TEST_CASE("a Status move shows in the Activity without a reload", "[task_page][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-activity-move"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	CHECK(render(*editor.activity_host()).find("moved this to Review") == std::string::npos);
+	editor.set_status_for_test(tasks::status::review);
+	CHECK(render(*editor.activity_host()).find("moved this to Review") != std::string::npos);
+}
+
+TEST_CASE("a save shows in the Activity without a reload", "[task_page][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-activity-save"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	editor.set_title_for_test("Renamed here");
+	editor.save_for_test();
+	REQUIRE(db.find_task(id)->title == "Renamed here");
+	CHECK(render(*editor.activity_host()).find("Renamed here\xE2\x80\x9D") != std::string::npos);
+}
+
+TEST_CASE("a stale save shows the other person's change in the Activity", "[task_page][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"page-activity-stale"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Original"), 1);
+
+	auto editor = make_coach_editor(db, users, id);
+	tasks::update_fields theirs;
+	theirs.title = "Their title";
+	REQUIRE(db.update_task(id, theirs, db.find_task(id)->version, 2).has_value());
+
+	editor.set_title_for_test("Mine");
+	editor.save_for_test(); // refused as stale; the page adopts their row
+	REQUIRE(db.find_task(id)->title == "Their title");
+	CHECK(render(*editor.activity_host()).find("Their title\xE2\x80\x9D") != std::string::npos);
+}
+
 
 TEST_CASE("the side panel's Details toggle opens and closes it", "[task_page]")
 {

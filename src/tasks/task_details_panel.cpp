@@ -500,6 +500,7 @@ namespace tasks
 		}
 
 		rebuild_blockers();
+		refresh_activity();
 		m_status.announce("Blocker added.");
 	}
 
@@ -520,6 +521,7 @@ namespace tasks
 		rebuild_blockers();
 		if(removed.has_value())
 		{
+			refresh_activity();
 			m_status.announce("Blocker removed.");
 			return;
 		}

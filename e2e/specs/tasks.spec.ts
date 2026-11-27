@@ -60,6 +60,12 @@ const FIXTURE_PNG = Buffer.from(
 
 type Credentials = { username: string; password: string };
 
+// Someone to mention: created with the other two but never claimed or signed
+// in, so no test counts their bell (a mention of the student would land in
+// the bell the student's notification tests count, and a self-mention is not
+// a mention at all).
+const mentionedCredentials: Credentials = { username: 'e2e-task-mentioned', password: '' };
+
 function readTasksBootstrapClaimPath(): string {
   const output = readFileSync(tasksAdminClaimLinkFile, 'utf8');
   const match = output.match(CLAIM_LINK);
@@ -163,6 +169,7 @@ test.describe('fixture accounts', () => {
     for (const [who, roleLabel] of [
       [taskCoachCredentials, 'Coach'],
       [studentCredentials, 'Student'],
+      [mentionedCredentials, 'Student'],
     ] as Array<[Credentials, string]>) {
       // A fresh load per account, deliberately — admin.spec.ts's identical
       // step records why: a create-then-rebuild response lands in pieces,
@@ -539,6 +546,8 @@ test.describe('the board, signed in as a coach', () => {
         .locator('.comment-thread li', { hasText: 'This comment will be deleted.' })
         .locator('[id^="comment-delete-"]'),
     );
+    // Delete asks first, in place.
+    await clickSettled(page, page.locator('[id^="comment-delete-confirm-"]'));
     // Wait for the delete's OWN round trip before navigating away. clickSettled
     // resolves once the click is dispatched, not once Wt's client has sent it,
     // and the hard navigation below cancels anything still unsent. Wt 4.15's
@@ -550,12 +559,15 @@ test.describe('the board, signed in as a coach', () => {
     // is perform_delete's own rebuild, so it only appears once the server has
     // handled the click. It is the readiness signal here, not the assertion:
     // the reload below still confirms from a server-rendered document.
-    await expect(page.locator('.comment-thread').getByText('Comment deleted')).toBeVisible();
+    // .comment-deleted, not the words: the confirmation's own question names
+    // "Comment deleted" too, and is on the page before the server has deleted
+    // anything.
+    await expect(page.locator('.comment-thread .comment-deleted')).toBeVisible();
     // A fresh reload to CONFIRM the delete, rather than trusting perform_delete's
     // own in-place rebuild() — see postComment's comment just above for why
     // that rebuild is exactly the unsafe one.
     await openTaskByTitle(page, 'Comment and notification fixture');
-    await expect(page.getByText('Comment deleted')).toBeVisible();
+    await expect(page.locator('.comment-thread .comment-deleted')).toBeVisible();
 
     // Two images — one WITH alt text, one WITHOUT, both required by this
     // task's brief, exercising comment_thread.cpp's unconditional
@@ -754,7 +766,7 @@ test.describe('the board, signed in as a coach', () => {
     await expect(
       page.locator('.comment-thread').getByText('Superseded by the new jig.'),
     ).toBeVisible();
-    await expect(page.locator('.comment-byline').first()).toContainText(
+    await expect(page.locator('.activity-comment .activity-byline').first()).toContainText(
       taskCoachCredentials.username,
     );
   });
@@ -984,9 +996,16 @@ test.describe('the board, signed in as a coach', () => {
     await expect(page.locator(`#comment-${id}`)).toContainText('Edited.');
     await expect(page.locator(`#comment-${id}`)).toBeFocused();
 
-    // Delete: to the comment's place in the thread, which now says so.
+    // Delete: asks first, with focus on the safe answer; Keep comment goes
+    // back to Delete.
     await clickSettled(page, page.locator(`#comment-delete-${id}`));
-    await expect(page.locator(`#comment-${id}`)).toContainText('Comment deleted');
+    await expect(page.locator(`#comment-delete-cancel-${id}`)).toBeFocused();
+    await clickSettled(page, page.locator(`#comment-delete-cancel-${id}`));
+    await expect(page.locator(`#comment-delete-${id}`)).toBeFocused();
+    // Delete comment: to the comment's place in the list, which now says so.
+    await clickSettled(page, page.locator(`#comment-delete-${id}`));
+    await clickSettled(page, page.locator(`#comment-delete-confirm-${id}`));
+    await expect(page.locator(`#comment-${id} .comment-deleted`)).toBeVisible();
     await expect(page.locator(`#comment-${id}`)).toBeFocused();
 
     // Add attachment: to the new attachment's row.
@@ -995,7 +1014,7 @@ test.describe('the board, signed in as a coach', () => {
       .locator('.attachment-form input[type="file"]')
       .setInputFiles({ name: filename, mimeType: 'text/plain', buffer: Buffer.from('focus check') });
     await clickSettled(page, '#attachment-submit');
-    const row = page.locator('.attachment-list > li', { hasText: filename });
+    const row = page.locator('.activity-list > li', { hasText: filename });
     await expect(row).toBeVisible({ timeout: 20_000 });
     await expect(row).toBeFocused();
   });
@@ -1432,6 +1451,81 @@ test.describe('the board, signed in as a coach', () => {
     await archiveTask(page, 'Shelved by the task page test.');
     await expect(page.locator('#task-archived-notice')).toBeVisible();
     await expect(page.locator('.comment-thread')).toContainText('Shelved by the task page test.');
+  });
+
+  test('Activity: a Status move, a comment with a mention and a file, in one list in time order', async ({
+    page,
+  }) => {
+    const path = await freshTask(page, 'Task page activity fixture');
+    const items = page.locator('.task-activity .activity-list > li');
+    await expect(items.first()).toContainText('created this task');
+
+    // The move shows at once, without a reload.
+    await page.selectOption('#task-status', { label: 'Review' });
+    await expect(page.locator('.task-page [role="status"]')).toHaveText('Moved to Review.');
+    await expect(page.locator('.task-activity')).toContainText('moved this to Review');
+
+    const body = `@${mentionedCredentials.username} the drawings are attached.`;
+    await submitForm(page, [['#comment-body', body]], '#comment-post');
+    const comment = page.locator('.activity-comment', { hasText: 'the drawings are attached.' });
+    await expect(comment).toBeVisible();
+    await expect(comment).toContainText(`Mentioned: ${mentionedCredentials.username}`);
+
+    // "Attach a file" is inside the comment box.
+    const box = page.locator('.comment-box');
+    await expect(box.locator('legend')).toHaveText('Attach a file');
+    const filename = `activity-${Date.now()}.txt`;
+    await box.locator('input[type="file"]').setInputFiles({
+      name: filename,
+      mimeType: 'text/plain',
+      buffer: Buffer.from('activity'),
+    });
+    await clickSettled(page, '#attachment-submit');
+    await expect(page.locator('.activity-attachment', { hasText: filename })).toBeVisible({ timeout: 20_000 });
+
+    // A full load: the same order, from the server, and no second list.
+    await gotoSettled(page, path);
+    const texts = await items.allInnerTexts();
+    const at = (needle: string) => texts.findIndex((t) => t.includes(needle));
+    expect(at('created this task')).toBe(0);
+    expect(at('moved this to Review')).toBeGreaterThan(at('created this task'));
+    expect(at('the drawings are attached.')).toBeGreaterThan(at('moved this to Review'));
+    expect(at(filename)).toBeGreaterThan(at('the drawings are attached.'));
+    expect(texts[at(filename)]).toContain('attached a file');
+    await expect(page.getByRole('heading', { name: 'Attachments' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'History' })).toHaveCount(0);
+    await expect(page.locator('.task-activity ol')).toHaveCount(1);
+  });
+
+  test('without JavaScript, a comment is posted, edited and deleted (with its confirmation)', async ({ browser }) => {
+    const scripted = await browser.newPage({ storageState: taskCoachStateFile });
+    const path = await freshTask(scripted, 'Task page comments without JavaScript');
+    await scripted.close();
+
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const page = await plain.newPage();
+      await gotoSettled(page, path);
+      await page.locator('#comment-body').fill('Posted without JavaScript.');
+      await page.locator('#comment-post').click();
+      const item = page.locator('.activity-comment', { hasText: 'Posted without JavaScript.' });
+      await expect(item).toBeVisible();
+      const id = (await item.getAttribute('id'))!.replace('comment-', '');
+
+      await page.locator(`#comment-edit-${id}`).click();
+      await page.locator(`#comment-edit-input-${id}`).fill('Posted, and edited, without JavaScript.');
+      await page.locator(`#comment-save-${id}`).click();
+      await expect(page.locator(`#comment-${id}`)).toContainText('Posted, and edited, without JavaScript.');
+
+      await page.locator(`#comment-delete-${id}`).click();
+      await expect(page.locator(`#comment-${id}`)).toContainText('Delete this comment?');
+      await page.locator(`#comment-delete-confirm-${id}`).click();
+      await gotoSettled(page, path);
+      await expect(page.locator(`#comment-${id} .comment-deleted`)).toBeVisible();
+    } finally {
+      await plain.close();
+    }
   });
 
   test('the task page fits a 390px screen, with Details collapsed', async ({ page }) => {

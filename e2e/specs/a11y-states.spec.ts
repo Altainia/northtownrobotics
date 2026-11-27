@@ -1339,17 +1339,9 @@ const states: PageState[] = [
     present: ['.board-no-match-text', '.board-no-match-link', '.board-filter-chip[aria-current="page"]'],
   },
   {
-    // A comment thread with its EDIT form open.
-    //
-    // Worth stating plainly, because the brief for this work asked for the
-    // thread's "delete-confirm step": comment_thread.cpp HAS NO CONFIRM STEP.
-    // Delete is wired straight to perform_delete() — there is no warning box,
-    // no reason field and no second button to scan. The confirm-box shape that
-    // does exist is the attachment takedown on /admin/media/tasks, which
-    // admin.spec.ts already scans in both its states (blind spot 5 of the
-    // five). What the thread does have that no scan had ever reached is the
-    // edit form: a textarea, its own <label for>, and two more buttons, none
-    // of which exist until somebody presses Edit.
+    // A comment in the task page's Activity with its EDIT form open: a
+    // textarea, its own <label for>, and two more buttons, none of which
+    // exist until somebody presses Edit.
     name: 'a comment thread with its edit form open',
     session: 'coach',
     reach: async (page) => {
@@ -1368,6 +1360,24 @@ const states: PageState[] = [
       'label[for^="comment-edit-input-"]',
       'button[id^="comment-save-"]',
       'button[id^="comment-cancel-"]',
+    ],
+  },
+  {
+    // The same Activity with a comment's Delete pressed: the in-place
+    // confirmation (a question naming what goes, Keep comment and Delete
+    // comment), which exists only after the press. Nothing is deleted.
+    name: 'a comment asking to confirm its deletion',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await expect(page.locator('.comment-actions .activity-delete')).not.toHaveCount(0);
+      await clickSettled(page, page.locator('.comment-actions .activity-delete').first());
+      await expect(page.locator('button[id^="comment-delete-confirm-"]')).toBeVisible();
+    },
+    present: [
+      '[id^="comment-delete-question-"]',
+      'button[id^="comment-delete-cancel-"]',
+      'button[id^="comment-delete-confirm-"]',
     ],
   },
   {

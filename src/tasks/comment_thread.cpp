@@ -14,6 +14,7 @@
 #include <system_error>
 #include <utility>
 
+#include "tasks/activity_feed.hpp"
 #include "widgets/external_links.hpp"
 
 #include "text.hpp"
@@ -55,20 +56,34 @@ namespace tasks
 
 	comment_thread::comment_thread(task_db& db, long long task_id,
 	                               auth::capability_set viewer_capabilities, long long viewer_id,
-	                               auth::user_db& users, std::filesystem::path media_dir, std::string site_url):
+	                               auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
+	                               display::date_format formats, const std::chrono::time_zone* zone):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_viewer_capabilities{viewer_capabilities},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_media_dir{std::move(media_dir)},
-	  m_site_url{std::move(site_url)}
+	  m_site_url{std::move(site_url)},
+	  m_formats{formats},
+	  m_zone{zone}
 	{
-		setHtmlTagName("section");
-		setStyleClass("comment-thread");
-		setAttributeValue("aria-labelledby", "comment-thread-heading");
+		// Not a <section> of its own: it sits inside the task page's
+		// "Activity" section, under that heading.
+		setStyleClass("comment-thread activity-feed");
 
 		rebuild();
+	}
+
+	void comment_thread::refresh()
+	{
+		// What is typed in an open edit survives the redraw, the way the
+		// box's text does by not being redrawn at all.
+		if(m_editing_id.has_value() && m_edit_input != nullptr && !m_pending_edit_body.has_value())
+		{
+			m_pending_edit_body = m_edit_input->text().toUTF8();
+		}
+		rebuild_feed();
 	}
 
 	void comment_thread::perform_edit_for_test(long long comment_id, const std::string& body,
@@ -122,14 +137,19 @@ namespace tasks
 		return out;
 	}
 
-	std::string comment_thread::byline_text(const comment_entry& c) const
+	std::string comment_thread::time_text(const Wt::WDateTime& at) const
 	{
-		return resolve_name(c.author_id) + " · " + c.created_at.toString("d MMM yyyy, HH:mm").toUTF8();
+		return activity_time(at, m_formats, m_zone, current_year(m_zone));
 	}
 
 	void comment_thread::rebuild()
 	{
 		clear();
+		m_feed                = nullptr;
+		m_edit_input          = nullptr;
+		m_body_input          = nullptr;
+		m_attachment_error    = nullptr;
+		m_attachment_upload   = nullptr;
 
 		// Read fresh on every rebuild, never cached from construction: this
 		// widget outlives the request that built it, and a task archived by
@@ -138,47 +158,10 @@ namespace tasks
 		const auto task = m_db.find_task(m_task_id);
 		m_archived      = task.has_value() && task->is_archived;
 
-		auto* const heading = addNew<Wt::WText>();
-		heading->setInline(false);
-		heading->setHtmlTagName("h2");
-		heading->setId("comment-thread-heading");
-		// A fixed, English heading — never person-typed — but Plain before
-		// setText anyway, matching this file's own byline discipline below:
-		// there is exactly one ordering to get right, everywhere.
-		ui::set_plain_text(heading, "Comments");
+		rebuild_feed();
 
-		m_list = addNew<Wt::WContainerWidget>();
-		m_list->setHtmlTagName("ul");
-
-		for(const auto& c: m_db.comments_for(m_task_id))
-		{
-			auto* const item = m_list->addNew<Wt::WContainerWidget>();
-			item->setHtmlTagName("li");
-			item->setId("comment-" + std::to_string(c.id));
-
-			build_comment_row(item, c);
-		}
-
-		auto* const attachments_heading = addNew<Wt::WText>();
-		attachments_heading->setInline(false);
-		attachments_heading->setHtmlTagName("h3");
-		ui::set_plain_text(attachments_heading, "Attachments");
-
-		m_attachment_list = addNew<Wt::WContainerWidget>();
-		m_attachment_list->setHtmlTagName("ul");
-		m_attachment_list->setStyleClass("attachment-list");
-
-		for(const auto& a: m_db.attachments_for(m_task_id))
-		{
-			auto* const item = m_attachment_list->addNew<Wt::WContainerWidget>();
-			item->setHtmlTagName("li");
-			item->setId("attachment-" + std::to_string(a.id));
-
-			build_attachment_row(item, a);
-		}
-
-		// Neither form on an archived task. The thread above still renders in
-		// full — frozen is not hidden; the conversation is exactly what
+		// No comment box on an archived task. The list above still renders
+		// in full — frozen is not hidden; the conversation is exactly what
 		// someone reading an archived task most needs.
 		if(m_archived)
 		{
@@ -191,18 +174,83 @@ namespace tasks
 			return;
 		}
 
-		build_attachment_form();
-
 		build_post_form();
 	}
 
-	void comment_thread::rebuild_focusing(const std::string& widget_id)
+	void comment_thread::rebuild_feed()
 	{
-		rebuild();
+		// A NEW container each time, not the old one cleared: a subtree under
+		// a new element goes to the browser as one piece of HTML.
+		m_edit_input = nullptr;
+		if(m_feed != nullptr)
+		{
+			removeWidget(m_feed);
+		}
+		m_feed = insertWidget(0, std::make_unique<Wt::WContainerWidget>());
+		m_feed->setStyleClass("activity-feed-list");
+
+		const auto events      = m_db.events_for(m_task_id);
+		const auto comments    = m_db.comments_for(m_task_id);
+		const auto attachments = m_db.attachments_for(m_task_id);
+		const auto items       = build_activity(events, comments, attachments);
+
+		if(items.empty())
+		{
+			ui::add_paragraph(m_feed, "No activity yet.", "activity-empty")->setId("activity-list");
+			return;
+		}
+
+		// Resolved once per draw: every type change shares today's names.
+		std::map<long long, std::string> type_names;
+		for(const auto& t: m_db.list_types())
+		{
+			type_names.emplace(t.id, t.name);
+		}
+
+		auto* const list = m_feed->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("ol");
+		list->setId("activity-list");
+		list->setStyleClass("activity-list");
+
+		for(const auto& item: items)
+		{
+			auto* const li = list->addNew<Wt::WContainerWidget>();
+			li->setHtmlTagName("li");
+			switch(item.kind)
+			{
+			case activity_item::event:
+				li->setId("event-" + std::to_string(events[item.index].id));
+				li->setStyleClass("activity-item activity-event");
+				build_event_row(li, events[item.index], type_names);
+				break;
+			case activity_item::comment:
+				li->setId("comment-" + std::to_string(comments[item.index].id));
+				li->setStyleClass("activity-item activity-comment");
+				build_comment_row(li, comments[item.index]);
+				break;
+			case activity_item::attachment:
+				li->setId("attachment-" + std::to_string(attachments[item.index].id));
+				li->setStyleClass("activity-item activity-attachment");
+				build_attachment_row(li, attachments[item.index]);
+				break;
+			}
+		}
+	}
+
+	void comment_thread::rebuild_focusing(const std::string& widget_id, bool whole)
+	{
+		if(whole)
+		{
+			rebuild();
+		}
+		else
+		{
+			rebuild_feed();
+		}
 		auto* target = findById(widget_id);
 		if(target == nullptr)
 		{
-			target = findById("comment-thread-heading");
+			target = findById("activity-list");
 		}
 		if(target == nullptr)
 		{
@@ -215,23 +263,47 @@ namespace tasks
 		target->setFocus(true);
 	}
 
+	void comment_thread::build_byline(Wt::WContainerWidget* item, long long actor_id, const std::string& what,
+	                                  const Wt::WDateTime& at)
+	{
+		auto* const line = item->addNew<Wt::WContainerWidget>();
+		line->setHtmlTagName("p");
+		line->setStyleClass("activity-byline");
+		// Plain before text, always (ui::add_tagged): a display name is
+		// person-typed, and so is a title inside `what`.
+		ui::add_tagged(line, "strong", activity_actor(actor_id, [this](long long id) { return resolve_name(id); }),
+		               "activity-who");
+		ui::add_text(line, (what.empty() ? std::string{} : " " + what) + " \xC2\xB7 ");
+		auto* const when = ui::add_tagged(line, "time", time_text(at), "activity-when");
+		if(at.isValid())
+		{
+			when->setAttributeValue("datetime", at.toString("yyyy-MM-ddThh:mm:ss").toUTF8() + "Z");
+		}
+	}
+
+	void comment_thread::build_event_row(Wt::WContainerWidget* item, const task_event_entry& e,
+	                                     const std::map<long long, std::string>& type_names)
+	{
+		const auto type_name = [&type_names](long long id) -> std::string {
+			if(id == 0)
+			{
+				return "No type";
+			}
+			const auto found = type_names.find(id);
+			return found == type_names.end() ? std::string{"a deleted type"} : found->second;
+		};
+		build_byline(item, e.actor_id,
+		             describe_event(e, [this](long long id) { return resolve_name(id); }, m_formats, type_name),
+		             e.occurred_at);
+	}
+
 	void comment_thread::build_comment_row(Wt::WContainerWidget* item, const comment_entry& c)
 	{
-		auto* const byline = item->addNew<Wt::WText>();
-		byline->setInline(false);
-		byline->setHtmlTagName("p");
-		byline->setStyleClass("comment-byline");
-		// Plain BEFORE setText, always: a display name is person-typed data,
-		// and the reverse order runs the composed string through Wt's XSS
-		// filter while still in XHTML mode, silently dropping flagged
-		// content from the STORED text, not merely the render. This branch
-		// has shipped the wrong order four times already in this
-		// repository.
-		ui::set_plain_text(byline, byline_text(c));
+		build_byline(item, c.author_id, {}, c.created_at);
 
 		if(c.is_deleted)
 		{
-			ui::add_block(item, "Comment deleted", "comment-body");
+			ui::add_block(item, "Comment deleted", "comment-body comment-deleted");
 			return; // no body, no Mentioned line, no Edit/Delete
 		}
 
@@ -264,29 +336,74 @@ namespace tasks
 
 		// The freeze outranks moderation authority: an archived task's
 		// comments do not change, not even for the coach who wrote them.
-		if(!m_archived && may_moderate(c.author_id))
+		if(m_archived || !may_moderate(c.author_id))
 		{
-			auto* const edit_btn = item->addNew<Wt::WPushButton>("Edit");
-			edit_btn->setId("comment-edit-" + std::to_string(c.id));
-			edit_btn->setStyleClass("button");
-			const long long comment_id = c.id;
-			edit_btn->clicked().connect([this, comment_id] {
-				m_editing_id = comment_id;
-				// A fresh open, not a reopen after a refusal: nothing
-				// pending should carry in from editing some OTHER comment
-				// (only one edit form is ever open at a time, but this
-				// keeps that invariant explicit rather than relying on it
-				// having already been consumed).
-				m_pending_edit_body.reset();
-				m_pending_edit_error.reset();
-				rebuild_focusing("comment-edit-input-" + std::to_string(comment_id));
-			});
-
-			auto* const delete_btn = item->addNew<Wt::WPushButton>("Delete");
-			delete_btn->setId("comment-delete-" + std::to_string(c.id));
-			delete_btn->setStyleClass("button button-danger");
-			delete_btn->clicked().connect([this, comment_id] { perform_delete(comment_id); });
+			return;
 		}
+
+		if(m_confirming_delete_id.has_value() && *m_confirming_delete_id == c.id)
+		{
+			build_delete_confirm(item, c);
+			return;
+		}
+
+		// Small and quiet, below the comment: the comment is what the item
+		// is about. Delete is the danger style, at the far end.
+		auto* const actions = item->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("comment-actions");
+
+		const long long comment_id = c.id;
+		auto* const     edit_btn   = actions->addNew<Wt::WPushButton>("Edit");
+		edit_btn->setId("comment-edit-" + std::to_string(c.id));
+		edit_btn->setStyleClass("button activity-action");
+		edit_btn->clicked().connect([this, comment_id] {
+			m_editing_id = comment_id;
+			m_confirming_delete_id.reset();
+			// A fresh open, not a reopen after a refusal: nothing pending
+			// should carry in from editing some OTHER comment.
+			m_pending_edit_body.reset();
+			m_pending_edit_error.reset();
+			rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
+		});
+
+		auto* const delete_btn = actions->addNew<Wt::WPushButton>("Delete");
+		delete_btn->setId("comment-delete-" + std::to_string(c.id));
+		delete_btn->setStyleClass("button button-danger activity-action activity-delete");
+		delete_btn->clicked().connect([this, comment_id] {
+			m_confirming_delete_id = comment_id;
+			rebuild_focusing("comment-delete-cancel-" + std::to_string(comment_id), false);
+		});
+	}
+
+	void comment_thread::build_delete_confirm(Wt::WContainerWidget* item, const comment_entry& c)
+	{
+		// In place, not a popup: the same two buttons work with and without
+		// JavaScript, and the comment being asked about is right above.
+		auto* const confirm = item->addNew<Wt::WContainerWidget>();
+		confirm->setStyleClass("comment-delete-confirm");
+		confirm->setAttributeValue("role", "group");
+		confirm->setAttributeValue("aria-labelledby", "comment-delete-question-" + std::to_string(c.id));
+
+		ui::add_paragraph(confirm,
+		                  "Delete this comment? Its text is removed for everyone, and \xE2\x80\x9C"
+		                  "Comment deleted\xE2\x80\x9D stays in its place.",
+		                  "comment-delete-question")
+		  ->setId("comment-delete-question-" + std::to_string(c.id));
+
+		const long long comment_id = c.id;
+		// The safe answer first, and the one focus lands on.
+		auto* const keep = confirm->addNew<Wt::WPushButton>("Keep comment");
+		keep->setId("comment-delete-cancel-" + std::to_string(c.id));
+		keep->setStyleClass("button activity-action");
+		keep->clicked().connect([this, comment_id] {
+			m_confirming_delete_id.reset();
+			rebuild_focusing("comment-delete-" + std::to_string(comment_id), false);
+		});
+
+		auto* const destroy = confirm->addNew<Wt::WPushButton>("Delete comment");
+		destroy->setId("comment-delete-confirm-" + std::to_string(c.id));
+		destroy->setStyleClass("button button-danger activity-action activity-delete");
+		destroy->clicked().connect([this, comment_id] { perform_delete(comment_id); });
 	}
 
 	void comment_thread::build_edit_form(Wt::WContainerWidget* item, const comment_entry& c)
@@ -294,6 +411,7 @@ namespace tasks
 		auto field = add_form_field(item, "comment-edit-input-" + std::to_string(c.id), "Edit comment",
 		                            std::make_unique<Wt::WTextArea>(), false);
 		auto* const input = dynamic_cast<Wt::WTextArea*>(field.control);
+		m_edit_input      = input;
 		// A pending refusal (stale write, or a blank body) re-shows exactly
 		// what the member typed rather than reverting to the stored body —
 		// see m_pending_edit_body's own comment for why perform_edit leaves
@@ -307,7 +425,9 @@ namespace tasks
 		m_pending_edit_body.reset();
 		m_pending_edit_error.reset();
 
-		auto* const save_btn = item->addNew<Wt::WPushButton>("Save edit");
+		auto* const actions = item->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("comment-actions");
+		auto* const save_btn = actions->addNew<Wt::WPushButton>("Save edit");
 		save_btn->setId("comment-save-" + std::to_string(c.id));
 		save_btn->setStyleClass("button button-primary");
 		const long long comment_id = c.id;
@@ -325,19 +445,21 @@ namespace tasks
 			perform_edit(comment_id, input->text().toUTF8(), expected_version);
 		});
 
-		auto* const cancel_btn = item->addNew<Wt::WPushButton>("Cancel");
+		auto* const cancel_btn = actions->addNew<Wt::WPushButton>("Cancel");
 		cancel_btn->setId("comment-cancel-" + std::to_string(c.id));
-		cancel_btn->setStyleClass("button");
+		cancel_btn->setStyleClass("button activity-action");
 		cancel_btn->clicked().connect([this, comment_id] {
 			m_editing_id.reset();
 			m_pending_edit_body.reset();
 			m_pending_edit_error.reset();
-			rebuild_focusing("comment-edit-" + std::to_string(comment_id));
+			rebuild_focusing("comment-edit-" + std::to_string(comment_id), false);
 		});
 	}
 
 	void comment_thread::build_attachment_row(Wt::WContainerWidget* item, const attachment_entry& a)
 	{
+		build_byline(item, a.uploader_id, "attached a file", a.created_at);
+
 		auto* const figure = item->addNew<Wt::WContainerWidget>();
 		figure->setHtmlTagName("figure");
 		figure->setStyleClass("attachment");
@@ -393,17 +515,14 @@ namespace tasks
 		caption->setHtmlTagName("figcaption");
 		// NOT optional, ever — this is what makes alt="" honest rather
 		// than a loophole, and what a member who cannot see the image
-		// gets in its place: the filename, size, uploader and date.
-		// Plain before setText: display_name is member-supplied.
-		ui::set_plain_text(caption,
-		                   std::format("{} · {} · {} · {}",
-		                               a.display_name,
-		                               text::human_size(static_cast<std::uintmax_t>(a.byte_size)),
-		                               resolve_name(a.uploader_id),
-		                               a.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+		// gets in its place: the file's name and size (who and when are
+		// the byline above). Plain before setText: display_name is
+		// member-supplied.
+		ui::set_plain_text(caption, std::format("{} \u00B7 {}", a.display_name,
+		                                        text::human_size(static_cast<std::uintmax_t>(a.byte_size))));
 	}
 
-	void comment_thread::build_attachment_form()
+	void comment_thread::build_attachment_form(Wt::WContainerWidget* parent)
 	{
 		// Deliberately NOT setHtmlTagName("form"). See build_post_form()
 		// just below for the two OTHER, distinct reasons a WContainerWidget
@@ -441,8 +560,12 @@ namespace tasks
 		// reached via a full page load in this project's own e2e coverage
 		// (gotoSettled, never a clicked internal link) — the ajax-active
 		// bulk-insert path this bug needs never runs there.
-		auto* const form = addNew<Wt::WContainerWidget>();
-		form->setStyleClass("attachment-form");
+		// "Attach a file", inside the comment box: a fieldset of its own,
+		// because it has its own submit and posts nothing typed above it.
+		auto* const form = parent->addNew<Wt::WContainerWidget>();
+		form->setHtmlTagName("fieldset");
+		form->setStyleClass("attachment-form comment-attach");
+		ui::add_tagged(form, "legend", "Attach a file");
 
 		m_attachment_error = add_error_summary(form, "attachment-error");
 
@@ -568,7 +691,14 @@ namespace tasks
 		// list, and the alt-text field/file control are fresh, empty
 		// controls rather than ones still holding what was typed/selected.
 		// Focus goes to the new attachment's row, which is what changed.
+		// A comment typed in the box above is not part of the upload, and is
+		// kept.
+		const auto draft = m_body_input != nullptr ? m_body_input->text() : Wt::WString{};
 		rebuild_focusing("attachment-" + std::to_string(m_stored_attachment_id));
+		if(m_body_input != nullptr)
+		{
+			m_body_input->setText(draft);
+		}
 	}
 
 	std::string comment_thread::store_attachment(const std::string& client_filename, const std::string& bytes,
@@ -718,12 +848,17 @@ namespace tasks
 		// comment describes is the one thing standing between that test and
 		// a green run.
 		auto* const form = addNew<Wt::WContainerWidget>();
-		form->setStyleClass("comment-form");
+		form->setStyleClass("comment-form comment-box");
 
 		m_body_field = add_form_field(form, "comment-body", "Add a comment", std::make_unique<Wt::WTextArea>(), false);
 		m_body_input = dynamic_cast<Wt::WTextArea*>(m_body_field.control);
+		m_body_input->setPlaceholderText("Type @ and a name to mention someone");
 
-		auto* const post_btn = form->addNew<Wt::WPushButton>("Post comment");
+		build_attachment_form(form);
+
+		auto* const actions = form->addNew<Wt::WContainerWidget>();
+		actions->setStyleClass("comment-box-actions");
+		auto* const post_btn = actions->addNew<Wt::WPushButton>("Post comment");
 		post_btn->setId("comment-post");
 		post_btn->setStyleClass("button button-primary");
 		post_btn->clicked().connect(this, &comment_thread::post);
@@ -780,7 +915,7 @@ namespace tasks
 			m_editing_id.reset();
 			m_pending_edit_body.reset();
 			m_pending_edit_error.reset();
-			rebuild_focusing("comment-" + std::to_string(comment_id));
+			rebuild_focusing("comment-" + std::to_string(comment_id), false);
 			return;
 		}
 
@@ -807,7 +942,7 @@ namespace tasks
 					    ? "A comment can't be empty."
 					    : "Someone else edited this comment first. Your change was not saved — "
 					      "review what it says now and edit again if it still applies.";
-					rebuild_focusing("comment-edit-input-" + std::to_string(comment_id));
+					rebuild_focusing("comment-edit-input-" + std::to_string(comment_id), false);
 					return;
 				default:
 					// not_found (deleted out from under this edit) or
@@ -822,17 +957,19 @@ namespace tasks
 		m_editing_id.reset();
 		m_pending_edit_body.reset();
 		m_pending_edit_error.reset();
-		rebuild_focusing("comment-" + std::to_string(comment_id));
+		rebuild_focusing("comment-" + std::to_string(comment_id), false);
 	}
 
 	void comment_thread::perform_delete(long long comment_id)
 	{
+		m_confirming_delete_id.reset();
 		const auto current = find_comment(comment_id);
 		if(!current.has_value() || current->is_deleted || !may_moderate(current->author_id))
 		{
+			rebuild_focusing("comment-" + std::to_string(comment_id), false);
 			return;
 		}
 		m_db.delete_comment(comment_id, m_viewer_id);
-		rebuild_focusing("comment-" + std::to_string(comment_id));
+		rebuild_focusing("comment-" + std::to_string(comment_id), false);
 	}
 } // namespace tasks
