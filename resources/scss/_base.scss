@@ -45,6 +45,14 @@ img {
   height: auto;
 }
 
+// Wt's own stylesheet sets `td { vertical-align: top }` and nothing for th, so
+// a row header (a terminal's name, an account's name) sat in the middle of its
+// row while the cells beside it sat at the top. Both at the top, everywhere.
+th,
+td {
+  vertical-align: top;
+}
+
 // Focus indicators must reach 3:1 against adjacent colors. The outline is
 // never removed — only restyled.
 :focus-visible {

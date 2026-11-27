@@ -110,6 +110,12 @@ test.describe('accounts', () => {
       await expect(page.locator('table.accounts-table thead [title]')).toHaveCount(0);
 
       const cara = accountRow(page, `${PREFIX}cara`);
+      // A row header sits at the top of its row like the cells beside it
+      // (Wt's stylesheet tops a td and leaves a th in the middle).
+      for (const cell of [cara.locator('th').first(), cara.locator('td').first()]) {
+        await expect(cell).toHaveCSS('vertical-align', 'top');
+      }
+      await expect(page.locator('table.accounts-table thead th').first()).toHaveCSS('vertical-align', 'top');
       await expect(cara.locator('.account-name')).toHaveText('Cara Moss');
       await expect(cara.locator('.role-badge')).toHaveText('Student');
       await expect(cara.locator('.account-set-up')).toHaveText(/^Not yet: link created \S+ \d+$/);
