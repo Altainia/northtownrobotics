@@ -21,6 +21,7 @@ import {
   waitForDomQuiet,
   type FormEntry,
 } from '../wt-helpers';
+import { accountId, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
@@ -175,29 +176,7 @@ test.describe('fixture accounts', () => {
       // step records why: a create-then-rebuild response lands in pieces,
       // and typing the second username straight after the first account's
       // summary appears races that half-applied update.
-      await gotoSettled(page, '/admin/accounts');
-      await expect(page.locator('.claim-link')).toHaveCount(0);
-
-      await submitForm(
-        page,
-        [
-          ['#new-user-username', who.username],
-          ['#new-user-display-name', who.username],
-          ['#new-user-role', { option: roleLabel }],
-        ],
-        '.create-user-submit',
-      );
-
-      await expect(page.locator('#user-admin-summary')).toContainText(
-        `Account created for '${who.username}'`,
-      );
-
-      // The raw token is shown once and only here — the database holds its
-      // hash.
-      const link = page.locator('.claim-link');
-      await expect(link).toBeVisible();
-      const path = ((await link.textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-      expect(path, `no claim link shown for ${who.username}`).toMatch(CLAIM_LINK);
+      const path = await createAccount(page, who.username, who.username, roleLabel);
       expect(path, 'each account must get its own claim link').not.toBe(previous);
       claims[who.username] = path;
       previous = path;
@@ -462,19 +441,7 @@ test.describe('the board, signed in as a coach', () => {
     // real, assignable task-board member the moment it is created — the same
     // account-creation path group 2 used for the coach and student above.
     const purgeUsername = 'e2e-task-purge-target';
-    await gotoSettled(page, '/admin/accounts');
-    await submitForm(
-      page,
-      [
-        ['#new-user-username', purgeUsername],
-        ['#new-user-display-name', purgeUsername],
-        ['#new-user-role', { option: 'Student' }],
-      ],
-      '.create-user-submit',
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `Account created for '${purgeUsername}'`,
-    );
+    await createAccount(page, purgeUsername, purgeUsername, 'Student');
 
     // The assignee change and the date both go in ONE save: two SEPARATE
     // saveTaskEditor calls on the same loaded editor, with nothing between
@@ -669,15 +636,8 @@ test.describe('the board, signed in as a coach', () => {
     await createTask('Temporarily shelved');
     await archiveTask(page);
 
-    await gotoSettled(page, '/admin/accounts');
-    await clickSettled(
-      page,
-      page.locator('.user-row', { hasText: purgeUsername }).locator('[id^="delete-user-"]'),
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `Deleted the account '${purgeUsername}'`,
-    );
-    await expect(page.locator('.user-row', { hasText: purgeUsername })).toHaveCount(0);
+    await deleteAccountIfPresent(page, purgeUsername);
+    expect(await accountId(page, purgeUsername)).toBeNull();
 
     await page.close();
   });

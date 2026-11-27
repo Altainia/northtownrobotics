@@ -2,10 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import { scanBothSchemes } from '../axe-scan';
-import jsQR from 'jsqr';
-import { PNG } from 'pngjs';
 
-import { adminCredentials, claimLinkFile, membersAdminStateFile } from '../playwright.config';
+import { adminCredentials, claimLinkFile } from '../playwright.config';
 import {
   clickSettled,
   gotoSettled,
@@ -15,6 +13,7 @@ import {
   submitForm,
   waitForDomQuiet,
 } from '../wt-helpers';
+import { createAccount } from '../accounts';
 import { claimAccount } from '../claim-flow';
 
 // Every navigation and every form submission here goes through the shared Wt
@@ -52,17 +51,6 @@ function readClaimPath(): string {
   return match[0];
 }
 
-// Decodes a PNG buffer with jsQR and returns the text, or null when it finds
-// no code. jsQR wants raw RGBA plus dimensions; pngjs is here only to get
-// from Chrome's PNG bytes to that array. Both are e2e devDependencies and
-// neither ships to the site: the encoder on the server stays ours, and the
-// page's CSP is untouched, because no decoding happens in the page.
-function decodeQrPng(png: Buffer): string | null {
-  const image = PNG.sync.read(png);
-  const found = jsQR(new Uint8ClampedArray(image.data), image.width, image.height);
-  return found === null ? null : found.data;
-}
-
 // Claiming is single-use, so it must happen exactly once for the whole run and
 // every later test reuses the resulting password. serial mode is what
 // guarantees that ordering rather than hoping for it.
@@ -98,7 +86,7 @@ test.describe('member accounts', () => {
     await expect(page.locator('#signin-username')).toBeVisible();
     await expect(page.locator('#signin-password')).toHaveAttribute('type', 'password');
     await expect(page.locator('.account-panel')).toHaveCount(0);
-    await expect(page.locator('.user-admin')).toHaveCount(0);
+    await expect(page.locator('table.accounts-table')).toHaveCount(0);
   });
 
   test('the password toggle is an eye named by its action, inside the field, and its tooltip fits at 320px', async ({ page }) => {
@@ -295,264 +283,13 @@ test.describe('member accounts', () => {
     await expect(page.locator('#task-prefs-save')).toHaveCount(0);
     await expect(page.locator('.card-saved-note')).toHaveCount(2);
     // The account list has left this page.
-    await expect(page.locator('.user-admin')).toHaveCount(0);
+    await expect(page.locator('table.accounts-table')).toHaveCount(0);
     await expect(page.locator('#signin-username')).toHaveCount(0);
-
-    // For the attendance-editor test below, which needs an admin and must not
-    // spend an eleventh sign-in of this account: see membersAdminStateFile.
-    await page.context().storageState({ path: membersAdminStateFile });
   });
 
-  // The edit_attendance grant (attendance spec §1): admin-only, on coach and
-  // admin rows only, and pressed here with JavaScript OFF, because a coach's
-  // school laptop may have it off and the control must still work.
-  test('an admin grants a coach attendance editing, and a coach sees no grant control', async ({ browser }) => {
-    test.setTimeout(90_000);
-    const coach = { username: 'e2e-members-coach', password: 'northtown-members-coach' };
-    const coachRow = (page: Page) => page.locator('.user-row', { hasText: coach.username });
-
-    const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
-    const admin = await adminContext.newPage();
-    try {
-      await gotoSettled(admin, '/admin/accounts');
-      await expect(admin.locator('.user-admin')).toBeVisible();
-      await submitForm(
-        admin,
-        [
-          ['#new-user-username', coach.username],
-          ['#new-user-display-name', coach.username],
-          ['#new-user-role', { option: 'Coach' }],
-        ],
-        '.create-user-submit',
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${coach.username}'`);
-      const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
-      expect(claim, 'no claim link shown for the coach').toMatch(/\/claim\/[0-9a-f]{64}/);
-
-      // Not yet granted, and the control is on the coach's row.
-      await expect(coachRow(admin).locator('.user-row-attendance')).toHaveText('Does not edit attendance');
-      await expect(
-        coachRow(admin).getByRole('button', { name: `Allow attendance editing for ${coach.username}` }),
-      ).toBeVisible();
-
-      // Granted from a browser with scripting off: a plain form post.
-      const unscripted = await browser.newContext({ javaScriptEnabled: false, storageState: membersAdminStateFile });
-      markUnscripted(unscripted);
-      try {
-        const page = await unscripted.newPage();
-        await gotoSettled(page, '/admin/accounts');
-        await expect(page.locator('.user-admin')).toBeVisible();
-        await clickSettled(
-          page,
-          coachRow(page).getByRole('button', { name: `Allow attendance editing for ${coach.username}` }),
-        );
-        await expect(page.locator('#user-admin-summary')).toContainText(`'${coach.username}' can now edit attendance.`);
-        await expect(coachRow(page).locator('.user-row-attendance')).toHaveText('Edits attendance');
-      } finally {
-        await unscripted.close();
-      }
-
-      // It stuck: a fresh load of the admin's own tab shows it too.
-      await gotoSettled(admin, '/admin/accounts');
-      await expect(coachRow(admin).locator('.user-row-attendance')).toHaveText('Edits attendance');
-      await expect(
-        coachRow(admin).getByRole('button', { name: `Remove attendance editing for ${coach.username}` }),
-      ).toBeVisible();
-
-      // The coach holds manage_users and sees the accounts list, but not the
-      // grant control on any row — not even their own, granted, one.
-      const coachContext = await browser.newContext();
-      try {
-        const coachPage = await coachContext.newPage();
-        await claimAccount(coachPage, claim, coach.password);
-        await gotoSettled(coachPage, '/members');
-        await submitForm(
-          coachPage,
-          [
-            ['#signin-username', coach.username],
-            ['#signin-password', coach.password],
-          ],
-          '.button-primary',
-        );
-        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
-        await gotoSettled(coachPage, '/admin/accounts');
-        await expect(coachPage.locator('.user-admin')).toBeVisible();
-        await expect(coachRow(coachPage)).toBeVisible();
-        await expect(coachPage.locator('.attendance-editor')).toHaveCount(0);
-        await expect(coachPage.locator('.user-row-attendance')).toHaveCount(0);
-      } finally {
-        await coachContext.close();
-      }
-    } finally {
-      // The account goes, whatever happened above.
-      await gotoSettled(admin, '/admin/accounts');
-      if ((await coachRow(admin).count()) > 0) {
-        await clickSettled(admin, coachRow(admin).getByRole('button', { name: `Delete ${coach.username}` }));
-        await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${coach.username}'`);
-      }
-      await adminContext.close();
-    }
-  });
-
-  // The attendance number (attendance spec §1-2): a coach holding
-  // edit_attendance sets one on a student's row — with JavaScript off, as a
-  // school laptop may have it — and the admin, who has not granted it to
-  // themselves, sees no number field at all.
-  test('an attendance editor assigns a number to a student, and someone without the grant sees no number field', async ({
-    browser,
-  }) => {
-    test.setTimeout(90_000);
-    const coach = { username: 'e2e-members-number-coach', password: 'northtown-number-coach' };
-    const student = 'e2e-members-numbered';
-    const number = '40417';
-    const row = (page: Page, who: string) => page.locator('.user-row', { hasText: who });
-
-    const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
-    const admin = await adminContext.newPage();
-    try {
-      await gotoSettled(admin, '/admin/accounts');
-      for (const [username, role] of [
-        [coach.username, 'Coach'],
-        [student, 'Student'],
-      ] as const) {
-        await submitForm(
-          admin,
-          [
-            ['#new-user-username', username],
-            ['#new-user-display-name', username],
-            ['#new-user-role', { option: role }],
-          ],
-          '.create-user-submit',
-        );
-        await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
-      }
-      const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
-      // The link on screen is the student's, minted last; the coach needs one.
-      await clickSettled(admin, row(admin, coach.username).getByRole('button', { name: `New claim link for ${coach.username}` }));
-      await expect(admin.locator('#user-admin-summary')).toContainText(`New claim link for '${coach.username}'`);
-      const coachClaim =
-        ((await admin.locator('.claim-link').textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
-      expect(coachClaim, 'no claim link shown for the coach').toMatch(/\/claim\/[0-9a-f]{64}/);
-      expect(coachClaim).not.toBe(claim);
-      await clickSettled(
-        admin,
-        row(admin, coach.username).getByRole('button', { name: `Allow attendance editing for ${coach.username}` }),
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`'${coach.username}' can now edit attendance.`);
-
-      // The admin holds no grant of their own: no number field on any row.
-      await expect(row(admin, student)).toBeVisible();
-      await expect(admin.locator('.attendance-number')).toHaveCount(0);
-
-      const coachContext = await browser.newContext();
-      try {
-        const coachPage = await coachContext.newPage();
-        await claimAccount(coachPage, coachClaim, coach.password);
-        await gotoSettled(coachPage, '/members');
-        await submitForm(
-          coachPage,
-          [
-            ['#signin-username', coach.username],
-            ['#signin-password', coach.password],
-          ],
-          '.button-primary',
-        );
-        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
-        await gotoSettled(coachPage, '/admin/accounts');
-        await expect(coachPage.locator('.user-admin')).toBeVisible();
-        // On the student's row, and on no other kind of row.
-        await expect(row(coachPage, student).locator('input.attendance-number')).toHaveValue('');
-        await expect(row(coachPage, coach.username).locator('.attendance-number')).toHaveCount(0);
-
-        const unscripted = await browser.newContext({
-          javaScriptEnabled: false,
-          storageState: await coachContext.storageState(),
-        });
-        markUnscripted(unscripted);
-        try {
-          const page = await unscripted.newPage();
-          await gotoSettled(page, '/admin/accounts');
-          const fieldId = await row(page, student).locator('input.attendance-number').getAttribute('id');
-          expect(fieldId).toMatch(/^attendance-number-\d+$/);
-          await setForm(page, [[`#${fieldId}`, number]]);
-          await clickSettled(
-            page,
-            row(page, student).getByRole('button', { name: `Save attendance number for ${student}` }),
-          );
-          await expect(page.locator('#user-admin-summary')).toContainText(
-            `'${student}' now has attendance number ${number}.`,
-          );
-          await expect(row(page, student).locator('input.attendance-number')).toHaveValue(number);
-        } finally {
-          await unscripted.close();
-        }
-
-        // It stuck: the coach's own scripted tab, reloaded, shows it.
-        await gotoSettled(coachPage, '/admin/accounts');
-        await expect(row(coachPage, student).locator('input.attendance-number')).toHaveValue(number);
-      } finally {
-        await coachContext.close();
-      }
-    } finally {
-      // Both accounts go, whatever happened above; the student's number and
-      // roster rows go with the student (attendance_db::purge_user).
-      await gotoSettled(admin, '/admin/accounts');
-      for (const username of [student, coach.username]) {
-        if ((await row(admin, username).count()) > 0) {
-          await clickSettled(admin, row(admin, username).getByRole('button', { name: `Delete ${username}` }));
-          await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${username}'`);
-        }
-      }
-      await adminContext.close();
-    }
-  });
-
-  // The rest of a row's buttons, without JavaScript. The panel is one form
-  // holding the create form's required Username, so a row button without
-  // formnovalidate was a post the browser refused: the press did nothing. New
-  // claim link stands in for Change role and Delete, which carry the same
-  // attribute (pinned for all of them in test_user_admin_widget.cpp).
-  test('a row button on the accounts list works with JavaScript disabled', async ({ browser }) => {
-    test.setTimeout(60_000);
-    const member = 'e2e-members-nojs-row';
-    const row = (page: Page) => page.locator('.user-row', { hasText: member });
-
-    const adminContext = await browser.newContext({ storageState: membersAdminStateFile });
-    const admin = await adminContext.newPage();
-    try {
-      await gotoSettled(admin, '/admin/accounts');
-      await submitForm(
-        admin,
-        [
-          ['#new-user-username', member],
-          ['#new-user-display-name', member],
-          ['#new-user-role', { option: 'Mentor' }],
-        ],
-        '.create-user-submit',
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${member}'`);
-
-      const unscripted = await browser.newContext({ javaScriptEnabled: false, storageState: membersAdminStateFile });
-      markUnscripted(unscripted);
-      try {
-        const page = await unscripted.newPage();
-        await gotoSettled(page, '/admin/accounts');
-        await expect(page.locator('.claim-link')).toHaveCount(0);
-        await clickSettled(page, row(page).getByRole('button', { name: `New claim link for ${member}` }));
-        await expect(page.locator('#user-admin-summary')).toContainText(`New claim link for '${member}'`);
-        await expect(page.locator('.claim-link')).toContainText(/\/claim\/[0-9a-f]{64}/);
-      } finally {
-        await unscripted.close();
-      }
-    } finally {
-      await gotoSettled(admin, '/admin/accounts');
-      if ((await row(admin).count()) > 0) {
-        await clickSettled(admin, row(admin).getByRole('button', { name: `Delete ${member}` }));
-        await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${member}'`);
-      }
-      await adminContext.close();
-    }
-  });
+  // The account list's own cases (the attendance-editing grant, attendance
+  // numbers, Manage without JavaScript, the claim link's QR and its decoder
+  // round-trip) moved with it to accounts.spec.ts.
 
   // Session fixation: a Wt session id obtained before sign-in must not carry
   // the member's identity after it. northtown_app's on_signed_in calls
@@ -609,144 +346,11 @@ test.describe('member accounts', () => {
     // CI: test accounts are not real people. So it gets scanned for real.
     await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions');
 
-    // The accounts list is /admin/accounts now, reached from My account.
+    // The accounts table is /admin/accounts, reached from My account; it is
+    // scanned, with and without a claim link and its QR, in accounts.spec.ts.
     await clickSettled(page, page.getByRole('link', { name: 'Manage accounts' }));
     await expect(page).toHaveURL(/\/admin\/accounts$/);
-    await expect(page.locator('.user-admin')).toBeVisible();
-    await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions — /admin/accounts');
-
-    // ...and again with a claim link and its QR on screen, which is a state no
-    // other scan in this suite reaches. The accounts panel renders on every
-    // visit; the claim link and the QR beside it appear only after a mint, so
-    // a scan of the panel as loaded above says nothing at all about them —
-    // exactly the "a scan of an empty table proves close to nothing" trap
-    // admin.spec.ts already records against its own route sweep.
-    //
-    // Minted on THIS admin's own row, named explicitly rather than taken with
-    // .first(). Re-issuing replaces any live link for the account it names,
-    // specs run in parallel workers against one shared server, and other specs
-    // hold single-use links of their own — so the only safe row to press is
-    // the one whose link this file already spent in the claim test above.
-    // Minting touches no password, so the session and credentials survive it.
-    // clickSettled, not a bare .click(): this button sits in the tree Wt is
-    // still swapping in after the submitForm above, which is the exact race
-    // this file's header records being measured under load. A lost click here
-    // means .claim-link never appears and the QR's only e2e coverage goes red
-    // — and this group runs with retries: 0, so that is a hard failure rather
-    // than a retry.
-    await clickSettled(
-      page,
-      page.locator('.user-row', { hasText: adminCredentials.username }).locator('.new-claim-link'),
-    );
-    await expect(page.locator('.claim-link')).toBeVisible();
-
-    // The QR is an inline <svg> with role="img" and an accessible name, and
-    // the link text it duplicates comes first in the DOM. Asserted here as
-    // well as scanned: axe reports nothing about an element that is not on the
-    // page, so "no violations" alone would pass just as happily over a QR that
-    // failed to render at all.
-    const qr = page.locator('#claim-qr svg');
-    await expect(qr).toHaveAttribute('role', 'img');
-    await expect(qr).toHaveAttribute('aria-label', 'QR code for this claim link');
-
-    await scanBothSchemes(page, 'the signed-in states pass axe with no exclusions — with a claim link and its QR');
-  });
-
-  // The gate that matters, and the only one in the project that is not our
-  // own reading of ISO 18004 checking itself. The known-answer vectors, the
-  // per-rule mask-penalty mutations and the widget test that compares the
-  // rendered markup against qr::svg_for's own output all share one premise:
-  // that we read the specification correctly. Every one of them would still
-  // pass if we had not. This test hands the pixels a real browser painted to
-  // a decoder that never saw src/qr/, and asks it what the code says.
-  //
-  // The chain is deliberately end-to-end and shares nothing with the
-  // encoder: Chrome rasterises the inline <svg> (an element screenshot),
-  // pngjs turns those PNG bytes into raw RGBA, and jsQR reads them. Building
-  // the pixel grid ourselves from the <rect> elements would have been less
-  // code and would have proved much less — it would re-use our own idea of
-  // what the SVG means, which is the thing under test. jsQR and pngjs are
-  // devDependencies of e2e/ only; nothing decodes in the page, so the site's
-  // CSP is untouched and no decoder ships.
-  test('the rendered QR decodes, through a decoder that never read our encoder', async ({
-    page,
-  }) => {
-    await gotoSettled(page, '/members');
-    await submitForm(
-      page,
-      [
-        ['#signin-username', adminCredentials.username],
-        ['#signin-password', adminCredentials.password],
-      ],
-      '.button-primary',
-    );
-    await expect(page.locator('.account-panel')).toBeVisible();
-    await gotoSettled(page, '/admin/accounts');
-
-    // The admin's own row, named rather than taken with .first(), and
-    // clickSettled rather than a bare click — for the two reasons the axe
-    // test above spells out: other specs hold single-use links of their own,
-    // and this group runs with retries: 0.
-    await clickSettled(
-      page,
-      page.locator('.user-row', { hasText: adminCredentials.username }).locator('.new-claim-link'),
-    );
-    await expect(page.locator('.claim-link')).toBeVisible();
-
-    // Lifted out of the visible sentence, not rebuilt here from the token.
-    // That makes this an assertion about the two things that must agree —
-    // what a coach reads off the screen and what a phone scans off it —
-    // rather than two restatements of one constant in this file.
-    const linkText = (await page.locator('.claim-link').innerText()).trim();
-    const shown = linkText.match(/https?:\/\/\S+\/claim\/[0-9a-f]{64}/);
-    expect(shown, `no claim URL in the link text: ${JSON.stringify(linkText)}`).not.toBeNull();
-    const claimUrl = shown![0];
-
-    const qr = page.locator('#claim-qr svg');
-    await expect(qr).toBeVisible();
-    const painted = await qr.screenshot();
-
-    const decoded = decodeQrPng(painted);
-    // "expected X, got null" is not enough to debug an encoder: a decode
-    // that returns the WRONG string and a decode that finds no code at all
-    // are different bugs, in different stages, and the message has to say
-    // which happened.
-    expect(
-      decoded,
-      `QR round-trip failed. Expected ${JSON.stringify(claimUrl)}; jsQR returned ` +
-        (decoded === null ? 'no code found' : JSON.stringify(decoded)),
-    ).toBe(claimUrl);
-
-    // ...and the same code under a dark scheme. The QR is literal black on
-    // white in BOTH themes (src/qr/svg.cpp's fill attributes, and nothing in
-    // the stylesheet may override them): a dark palette inherited onto it
-    // would invert the code, and many scanners reject an inverted code.
-    //
-    // In this test rather than one of its own because e2e-admin is near the
-    // per-username sign-in limiter's cap of ten for this file, and a test of
-    // its own would need one more sign-in. The switch is the device scheme
-    // changing with the page open, which Auto follows without a reload
-    // (theme-auto.spec.ts), so the minted link is still on screen.
-    //
-    // Checked by what the browser computes for every rect — the attributes
-    // alone would still read #000/#fff under a CSS fill rule that repaints
-    // them — and then by decoding what is actually painted.
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await expect
-      .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
-      .toBe('dark');
-    const fills = await qr.evaluate((svg) => {
-      const rects = Array.from(svg.querySelectorAll('rect'));
-      return {
-        ground: getComputedStyle(rects[0]).fill,
-        modules: [...new Set(rects.slice(1).map((r) => getComputedStyle(r).fill))],
-        count: rects.length,
-      };
-    });
-    expect(fills.count, JSON.stringify(fills)).toBeGreaterThan(1);
-    expect(fills.ground, JSON.stringify(fills)).toBe('rgb(255, 255, 255)');
-    expect(fills.modules, JSON.stringify(fills)).toEqual(['rgb(0, 0, 0)']);
-    expect(decodeQrPng(await qr.screenshot()), 'the QR does not decode under dark').toBe(claimUrl);
+    await expect(page.locator('table.accounts-table')).toBeVisible();
   });
 
   test('the session survives a reload and ends at sign-out', async ({ page }) => {
@@ -847,27 +451,12 @@ test.describe('member accounts', () => {
       '.button-primary',
     );
     await expect(page.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
-    await gotoSettled(page, '/admin/accounts');
-    await expect(page.locator('.user-admin')).toBeVisible();
-
-    await submitForm(
+    const studentClaim = await createAccount(
       page,
-      [
-        ['#new-user-username', memberStudentCredentials.username],
-        ['#new-user-display-name', memberStudentCredentials.username],
-        ['#new-user-role', { option: 'Student' }],
-      ],
-      '.create-user-submit',
+      memberStudentCredentials.username,
+      memberStudentCredentials.username,
+      'Student',
     );
-    // The action's own on-screen result, before anything else happens: see
-    // docs/known-issues.md on a click followed by a navigation.
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `Account created for '${memberStudentCredentials.username}'`,
-    );
-    const link = page.locator('.claim-link');
-    await expect(link).toBeVisible();
-    const studentClaim = ((await link.textContent()) ?? '').match(/\/claim\/[0-9a-f]{64}/)?.[0] ?? '';
-    expect(studentClaim, 'no claim link shown for the student').toMatch(/\/claim\/[0-9a-f]{64}/);
 
     const fresh = await context.browser()!.newContext();
     await claimAccount(await fresh.newPage(), studentClaim, memberStudentCredentials.password);
@@ -889,7 +478,7 @@ test.describe('member accounts', () => {
       '.button-primary',
     );
     await expect(page.locator('.account-panel')).toBeVisible();
-    await expect(page.locator('.user-admin')).toHaveCount(0);
+    await expect(page.locator('table.accounts-table')).toHaveCount(0);
 
     await expect(memberArea(page).getByRole('link', { name: 'Tasks', exact: true })).toBeVisible();
     await expect(memberArea(page).getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
@@ -923,7 +512,7 @@ test.describe('member accounts', () => {
     await expect(page.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
     await gotoSettled(page, '/admin/accounts');
     await expect(page).toHaveTitle('Page not found | Northtown Robotics');
-    await expect(page.locator('.user-admin')).toHaveCount(0);
+    await expect(page.locator('table.accounts-table')).toHaveCount(0);
     await gotoSettled(page, '/members');
 
     // The link goes where it says, and the student is allowed there.

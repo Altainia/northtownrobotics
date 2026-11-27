@@ -93,6 +93,7 @@ namespace admin
 		auto* const heading = addNew<Wt::WText>(Wt::WString::fromUTF8(title), Wt::TextFormat::Plain);
 		heading->setHtmlTagName("h1");
 		heading->setStyleClass("admin-title");
+		m_heading = heading;
 
 		auto* const navigation = addNew<Wt::WContainerWidget>();
 		navigation->setHtmlTagName("nav");
@@ -283,6 +284,23 @@ namespace admin
 		}
 	}
 
+	Wt::WContainerWidget* admin_shell::heading_actions()
+	{
+		if(m_heading_actions == nullptr)
+		{
+			// The <h1> moves into a row with the actions after it, so the two
+			// sit opposite each other and wrap under each other on a phone.
+			// Still the first thing in the frame, still the only <h1>.
+			auto row = std::make_unique<Wt::WContainerWidget>();
+			row->setStyleClass("admin-heading");
+			row->addWidget(removeWidget(m_heading));
+			m_heading_actions = row->addNew<Wt::WContainerWidget>();
+			m_heading_actions->setStyleClass("admin-heading-actions");
+			insertWidget(0, std::move(row));
+		}
+		return m_heading_actions;
+	}
+
 	void admin_shell::set_inbox_unhandled(std::size_t unhandled)
 	{
 		if(m_inbox_link != nullptr)
@@ -305,9 +323,9 @@ namespace admin
 		return with_inbox_count(make_terminals_view(ctx), ctx);
 	}
 
-	std::unique_ptr<Wt::WWidget> render_accounts_screen(const render_context& ctx)
+	std::unique_ptr<Wt::WWidget> render_accounts_screen(const std::string& path, const render_context& ctx)
 	{
-		return with_inbox_count(make_accounts_view(ctx), ctx);
+		return with_inbox_count(make_accounts_screen(path, ctx), ctx);
 	}
 
 	static std::unique_ptr<Wt::WWidget> with_inbox_count(std::unique_ptr<Wt::WWidget> screen,

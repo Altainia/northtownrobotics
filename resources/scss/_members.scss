@@ -137,43 +137,6 @@ a.account-manage {
   font-weight: 700;
 }
 
-.user-admin {
-  margin-top: v.$space-lg;
-  padding-top: v.$space-md;
-  border-top: 2px solid v.role(divider);
-}
-
-.user-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.user-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-  align-items: baseline;
-  padding: v.$space-sm 0;
-  border-bottom: 1px solid v.role(divider);
-}
-
-.user-row-name {
-  font-weight: 600;
-}
-
-.user-row-role,
-.user-row-pending {
-  color: v.role(text-muted);
-}
-
-// At most eight digits (attendance_db's rule), so the field is sized for that
-// rather than stretching across the row.
-.user-row .attendance-number {
-  width: 10ch;
-  max-width: 100%;
-}
-
 // The one string on the page that cannot be recovered if it is missed, so it
 // is given weight and allowed to wrap rather than being truncated.
 .claim-link {
@@ -187,7 +150,7 @@ a.account-manage {
 }
 
 // The QR beside the claim link, rendered only where the raw token already is
-// (user_admin_widget's mint result). Sized deliberately rather than left to
+// (account_manage.cpp's add_claim_link). Sized deliberately rather than left to
 // the browser: an inline <svg> carrying only a viewBox has no intrinsic size,
 // so it falls back to the 300x150 default replaced-element box and letterboxes
 // the square code down to 150px — roughly three CSS pixels per module on a

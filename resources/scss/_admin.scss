@@ -255,3 +255,223 @@
 .terminal-register {
   margin-bottom: v.$space-lg;
 }
+
+// A screen's heading with its primary action opposite it
+// (admin_shell::heading_actions). Wraps under the heading on a phone.
+.admin-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-lg;
+}
+
+.admin-heading .admin-title {
+  margin-bottom: 0;
+}
+
+// ── /admin/accounts (accounts_view.cpp, account_manage.cpp) ──────────────
+//
+// Every colour below is an existing pair: link on raised and footer-text on
+// footer-bg (the chips, as the task board's), text on pale and on surface
+// and footer-text on footer-bg (the role badges), text-muted on page-bg and
+// on raised (the username and the notes, in the table and in the popup).
+
+.accounts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
+}
+
+.accounts-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+.accounts-search input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.accounts-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accounts-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+  min-height: 44px;
+  padding: 0 v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+  background: v.role(raised);
+  color: v.role(link);
+  text-decoration: none;
+}
+
+.accounts-chip:hover {
+  text-decoration: underline;
+}
+
+.accounts-chip.is-current {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  font-weight: 700;
+}
+
+.accounts-chip-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts-matches:empty {
+  display: none;
+}
+
+// The table scrolls sideways inside this box on a phone; the page never
+// does. Focusable (tabindex in the markup), so a keyboard can scroll it.
+// Positioned, so the visually hidden "Actions" header and caption (absolute)
+// are clipped with the table rather than placed against the page, where the
+// last column's hidden header alone made a 390px page scroll sideways.
+.accounts-table-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.accounts-table {
+  min-width: 40rem;
+}
+
+.accounts-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.accounts-table .account-name {
+  font-weight: 600;
+}
+
+.accounts-table .account-username {
+  font-weight: 400;
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.accounts-table .account-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts-table .account-actions {
+  text-align: right;
+}
+
+// The role, in words; the fill only reinforces it.
+.role-badge {
+  display: inline-block;
+  padding: 0 v.$space-sm;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: v.role(surface);
+  color: v.role(text);
+}
+
+.role-badge-coach {
+  background: v.role(pale);
+  color: v.role(text);
+}
+
+.role-badge-admin {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+}
+
+.account-manage-meta {
+  margin-top: 0;
+  color: v.role(text-muted);
+}
+
+.account-manage-controls {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-md;
+  margin-bottom: v.$space-md;
+}
+
+// A field with its own button at the end of the row, wrapping on a phone.
+.account-manage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm v.$space-md;
+}
+
+.account-manage-field {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  flex: 1 1 12rem;
+}
+
+.account-manage-field label {
+  font-weight: 600;
+}
+
+.account-manage-field .attendance-number {
+  max-width: 10ch;
+}
+
+.account-manage-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  padding-top: v.$space-md;
+  border-top: 1px solid v.role(divider);
+}
+
+// Set apart at the bottom, its sentence first: never the loudest thing here.
+.account-manage-delete {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-top: v.$space-lg;
+  padding-top: v.$space-md;
+  border-top: 1px solid v.role(divider);
+}
+
+.account-manage-delete-note {
+  margin: 0;
+  flex: 1 1 16rem;
+  color: v.role(text-muted);
+}
+
+.account-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+.accounts-back {
+  display: inline-block;
+  margin-top: v.$space-lg;
+}

@@ -163,10 +163,10 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
-  # /admin/accounts: the account list moved off /members, its record link
-  # (attendance::record_path) and the claim link's QR.
+  # /admin/accounts: the table and its Manage and Create bodies, the record
+  # link (attendance::record_path) and the claim link's QR.
   ${CMAKE_SOURCE_DIR}/src/admin/accounts_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
@@ -585,10 +585,7 @@ catch_discover_tests(test_user_db)
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
-  # The record link is attendance::record_path.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
-  # The /members number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -611,17 +608,15 @@ target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_members_section)
 
-# test_user_admin_widget — attribute-presence facts (per-row aria-label) that
-# axe found only by rendering a real logged-in roster. Deliberately NOT
-# test_members_section's list: this widget has no rate-limiter dependency of
-# its own and holds no mail::service&, so contact_guard.cpp, ${NTR_MAIL_SRC}
-# and reset_mail.cpp are all absent. The two groups it does use it uses whole;
-# what it does not fit, it does not take.
-add_executable(test_user_admin_widget test_user_admin_widget.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+# test_account_manage — /admin/accounts' Manage and Create bodies: every rule
+# the account list enforced, moved with it. No render_context, so none of the
+# admin screens: the auth and attendance stores, the QR encoder, and the
+# date formatter (in ${NTR_AUTH_SRC}) for "link sent <date>".
+add_executable(test_account_manage test_account_manage.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
   # The record link is attendance::record_path.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
-  # The /members number field writes through attendance_db.
+  # The number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -629,9 +624,18 @@ add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
-target_include_directories(test_user_admin_widget PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_user_admin_widget PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
-catch_discover_tests(test_user_admin_widget)
+target_include_directories(test_account_manage PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_account_manage PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_account_manage)
+
+# test_accounts_view — /admin/accounts itself: the table, search, role chips,
+# the popup, and the pages that stand in for it without JavaScript. A real
+# render_context, so the admin screen list.
+add_executable(test_accounts_view test_accounts_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_accounts_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_accounts_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+catch_discover_tests(test_accounts_view)
 
 # test_claim_page — the page's three states, each of which must carry exactly
 # one <h1>. The e2e axe sweep can only reach a live token, so the states that
@@ -814,7 +818,7 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
-  # user_admin_widget.cpp, attendance_routes.cpp and the QR encoder come with
+  # account_manage.cpp, attendance_routes.cpp and the QR encoder come with
   # ${NTR_ADMIN_SCREEN_SRC}, for /admin/accounts.
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp

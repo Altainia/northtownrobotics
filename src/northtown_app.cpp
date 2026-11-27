@@ -658,20 +658,27 @@ bool northtown_app::try_admin_path(const std::string& path)
 	// Returning true rather than false matters: falling through would let a
 	// page slugged "admin" answer instead, and seed_loader.cpp reserves that
 	// slug precisely so no such page can exist.
-	// /admin/accounts is gated on manage_users, the capability the account
-	// list has always been shown for, rather than on administer_site. The
-	// same 404 for anyone else.
-	if(path == paths::accounts_path)
+	// /admin/accounts and everything under it is gated on manage_users, the
+	// capability the account list has always been shown for, rather than on
+	// administer_site. The same 404 for anyone else, and for a path under it
+	// that no accounts screen answers.
+	if(path == paths::accounts_path || path.starts_with(std::string{paths::accounts_path} + "/"))
 	{
 		if(!auth::can(m_session.capabilities, auth::capability::manage_users))
 		{
 			show_not_found();
 			return true;
 		}
-		auto ctx = make_render_context();
+		auto ctx    = make_render_context();
+		auto screen = admin::render_accounts_screen(path, ctx);
+		if(!screen)
+		{
+			show_not_found();
+			return true;
+		}
 		setTitle("Accounts | Northtown Robotics");
 		setInternalPathValid(true);
-		m_shell->content()->addWidget(admin::render_accounts_screen(ctx));
+		m_shell->content()->addWidget(std::move(screen));
 		m_shell->set_active("");
 		return true;
 	}

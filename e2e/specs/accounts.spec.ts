@@ -1,0 +1,524 @@
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import jsQR from 'jsqr';
+import { PNG } from 'pngjs';
+
+import { scanBothSchemes } from '../axe-scan';
+import {
+  accountsAdminClaimLinkFile,
+  accountsAdminCredentials,
+  accountsAdminStateFile,
+} from '../playwright.config';
+import {
+  ACCOUNT_DIALOG,
+  CLAIM_LINK,
+  accountId,
+  accountRow,
+  createAccount,
+  deleteAccountIfPresent,
+  manageStatus,
+  openManagePage,
+  openManagePopup,
+} from '../accounts';
+import { claimAccount } from '../claim-flow';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm } from '../wt-helpers';
+
+// /admin/accounts: the table, its search and role chips, the Manage and
+// Create popups, and the pages that stand in for them without JavaScript.
+// The account-list cases members.spec.ts used to hold (the attendance grant,
+// numbers, a button without JavaScript, the QR and its decoder round-trip)
+// live here now, with the screen they belong to.
+//
+// Serial, retries 0: the first test spends this file's own single-use claim
+// link, and a retry of the group would find it spent.
+test.describe.configure({ mode: 'serial', retries: 0 });
+
+// Every account this file makes starts with this, under no other spec's
+// usernames: specs run in parallel workers against one server.
+const PREFIX = 'e2e-acct-';
+
+function decodeQrPng(png: Buffer): string | null {
+  const image = PNG.sync.read(png);
+  const found = jsQR(new Uint8ClampedArray(image.data), image.width, image.height);
+  return found === null ? null : found.data;
+}
+
+// A link's address as the browser resolves it: bookmarkUrl writes a
+// relative one.
+async function hrefOf(link: Locator) {
+  return link.evaluate((a) => (a as HTMLAnchorElement).href);
+}
+
+async function signIn(page: Page, who: { username: string; password: string }) {
+  await gotoSettled(page, '/members');
+  await submitForm(
+    page,
+    [
+      ['#signin-username', who.username],
+      ['#signin-password', who.password],
+    ],
+    '.button-primary',
+  );
+  await expect(page.locator('.account-panel')).toBeVisible();
+}
+
+async function adminContext(browser: Browser, javaScriptEnabled = true) {
+  const context = await browser.newContext({ storageState: accountsAdminStateFile, javaScriptEnabled });
+  if (!javaScriptEnabled) markUnscripted(context);
+  return { context, page: await context.newPage() };
+}
+
+test.describe('accounts', () => {
+  test('the accounts admin claims the account and signs in', async ({ page }) => {
+    const claim = readFileSync(accountsAdminClaimLinkFile, 'utf8').match(CLAIM_LINK)?.[0] ?? '';
+    expect(claim, 'no claim link in the --create-admin output').toMatch(CLAIM_LINK);
+    await claimAccount(page, claim, accountsAdminCredentials.password, { spentAfterPendingIsClaimed: true });
+    await signIn(page, accountsAdminCredentials);
+    await page.context().storageState({ path: accountsAdminStateFile });
+  });
+
+  test('a page load of /admin/accounts: one heading, the columns, the Accounts tab, and no sideways scroll', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    try {
+      await createAccount(page, `${PREFIX}cara`, 'Cara Moss', 'Student');
+      await gotoSettled(page, '/admin/accounts');
+
+      await expect(page.locator('h1')).toHaveCount(1);
+      await expect(page.locator('h1')).toHaveText('Accounts');
+      await expect(page.getByRole('heading', { level: 2, name: 'Accounts' })).toHaveCount(0);
+      const tab = page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]');
+      await expect(tab).toHaveCount(1);
+      await expect(tab).toHaveText('Accounts');
+
+      const headers = await page.locator('table.accounts-table thead th').allTextContents();
+      expect(headers.map((h) => h.trim())).toEqual(['Name', 'Role', 'Attendance no.', 'Attendance', 'Signed in', 'Actions']);
+
+      const cara = accountRow(page, `${PREFIX}cara`);
+      await expect(cara.locator('.account-name')).toHaveText('Cara Moss');
+      await expect(cara.locator('.role-badge')).toHaveText('Student');
+      await expect(cara.locator('.account-signed-in')).toHaveText(/^Not yet: link sent \S+ \d+$/);
+      const me = accountRow(page, accountsAdminCredentials.username);
+      await expect(me.locator('.account-signed-in')).toHaveText('Yes');
+      await expect(me.locator('.account-attendance')).toHaveText('View only');
+      await expect(page.locator('#accounts-chip-all')).toHaveAttribute('aria-current', 'page');
+
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        // Measured once the new width has laid out; what sticks out is named
+        // by its classes, so a failure says what caused it.
+        await page.waitForFunction((w) => window.innerWidth === w, width);
+        const layout = await page.evaluate(() => ({
+          scroll: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+          wide: Array.from(document.querySelectorAll('body *'))
+            .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5)
+            // The first to stick out: its parent does not.
+            .filter((e) => !e.parentElement || e.parentElement.getBoundingClientRect().right <= window.innerWidth + 0.5)
+            .slice(0, 8)
+            .map(
+              (e) =>
+                `${e.tagName.toLowerCase()}.${e.className} ${Math.round(e.getBoundingClientRect().right)} in ` +
+                `${e.parentElement?.className} (${e.parentElement ? getComputedStyle(e.parentElement).overflowX : ''})`,
+            ),
+        }));
+        expect(layout.scroll, `the page scrolls sideways at ${width}px: ${layout.wide.join(', ')}`).toBeLessThanOrEqual(
+          layout.inner,
+        );
+      }
+    } finally {
+      await deleteAccountIfPresent(page, `${PREFIX}cara`);
+      await context.close();
+    }
+  });
+
+  test('+ Create account opens a popup that shows the claim link and its QR, and the row appears behind it', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}popup-made`;
+    try {
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await expect(page.locator('#account-dialog-title')).toHaveText('Create account');
+      await expect(page.locator('#new-user-username')).toBeFocused();
+
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', 'Popup Made'],
+          ['#new-user-role', { option: 'Mentor' }],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator('#account-create-status')).toContainText(`Account created for '${username}'`);
+      await expect(page.locator(`${ACCOUNT_DIALOG} .claim-link`)).toContainText(CLAIM_LINK);
+      await expect(page.locator(`${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`)).toBeVisible();
+      await expect(accountRow(page, username)).toHaveCount(1);
+      await expect(accountRow(page, username).locator('.role-badge')).toHaveText('Mentor');
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await context.close();
+    }
+  });
+
+  test('search filters as you type, the chips carry it, and a search nobody matches says so', async ({ browser }) => {
+    const { context, page } = await adminContext(browser);
+    try {
+      await createAccount(page, `${PREFIX}dev`, 'Dev Pell', 'Student');
+      await createAccount(page, `${PREFIX}lena`, 'Lena Vale', 'Coach');
+
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      // No button with JavaScript: typing filters, which changes no context.
+      await expect(page.locator('#accounts-search-submit')).toHaveCount(0);
+      await page.locator('#accounts-search').pressSequentially('PELL');
+      await expect(accountRow(page, `${PREFIX}dev`)).toBeVisible();
+      await expect(accountRow(page, `${PREFIX}lena`)).toHaveCount(0);
+      expect(await hrefOf(page.locator('#accounts-chip-coach'))).toMatch(/\/admin\/accounts\/role\/coach\/find\/PELL$/);
+
+      await page.locator('#accounts-search').fill('');
+      await page.locator('#accounts-search').pressSequentially('nobody-by-this-name');
+      await expect(page.locator('#accounts-matches')).toHaveText('No accounts match.');
+      await expect(page.locator('table.accounts-table')).toHaveCount(0);
+
+      // A chip is a bookmarkable address, and the search goes with it.
+      await gotoSettled(page, '/admin/accounts/role/coach/find/e2e-acct-');
+      await expect(page.locator('#accounts-search')).toHaveValue('e2e-acct-');
+      await expect(page.locator('#accounts-chip-coach')).toHaveAttribute('aria-current', 'page');
+      await expect(accountRow(page, `${PREFIX}lena`)).toBeVisible();
+      await expect(accountRow(page, `${PREFIX}dev`)).toHaveCount(0);
+      expect(await hrefOf(page.locator('#accounts-chip-coach'))).not.toContain('wtd=');
+    } finally {
+      await deleteAccountIfPresent(page, `${PREFIX}dev`);
+      await deleteAccountIfPresent(page, `${PREFIX}lena`);
+      await context.close();
+    }
+  });
+
+  test('Manage changes a role in the popup, and Delete account… confirms, removes the row and returns focus', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const username = `${PREFIX}ben`;
+    try {
+      await createAccount(page, username, 'Ben Tarrow', 'Student');
+      await openManagePopup(page, username);
+      await expect(page.locator('#account-dialog-title')).toHaveText('Ben Tarrow');
+      await expect(page.locator('#account-delete-sentence')).toHaveText(
+        'Removes the account, its sign-in, its task assignments and its attendance record.',
+      );
+
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+      await setForm(page, [[`#role-select-${id}`, { option: 'Mentor' }]]);
+      await clickSettled(page, `#apply-role-${id}`);
+      await expect(manageStatus(page)).toContainText(`Changed the role for '${username}' to Mentor.`);
+      await expect(accountRow(page, username).locator('.role-badge')).toHaveText('Mentor');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+
+      await clickSettled(page, `#delete-user-${id}`);
+      await expect(page.locator('#account-dialog-title')).toHaveText('Delete this account?');
+      await expect(page.locator('#account-delete-confirm-text')).toContainText(`Delete Ben Tarrow (${username})?`);
+      await expect(page.locator('#account-delete-cancel')).toBeFocused();
+      await clickSettled(page, '#account-delete-confirm');
+
+      await expect(page.locator(ACCOUNT_DIALOG)).toHaveCount(0);
+      await expect(page.locator('#accounts-live')).toHaveText(`Deleted the account '${username}'.`);
+      await expect(accountRow(page, username)).toHaveCount(0);
+      await expect(page.locator('#accounts-search')).toBeFocused();
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await context.close();
+    }
+  });
+
+  test('acting on an account someone else deleted says so, refreshes the table and focuses the status', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    const other = await adminContext(browser);
+    const username = `${PREFIX}gone`;
+    try {
+      await createAccount(page, username, 'Gone Soon', 'Student');
+      await openManagePopup(page, username);
+      const id = (await accountRow(page, username).getAttribute('id'))!.slice('account-row-'.length);
+
+      await deleteAccountIfPresent(other.page, username);
+
+      await clickSettled(page, `#new-claim-link-${id}`);
+      await expect(page.locator('#accounts-summary')).toHaveText('That account no longer exists.');
+      await expect(page.locator(ACCOUNT_DIALOG)).toHaveCount(0);
+      await expect(accountRow(page, username)).toHaveCount(0);
+      await expect(page.locator('#accounts-summary')).toBeFocused();
+    } finally {
+      await deleteAccountIfPresent(page, username);
+      await other.context.close();
+      await context.close();
+    }
+  });
+
+  // The edit_attendance grant (attendance spec §1): admin-only, for coaches
+  // and admins only, and pressed here with JavaScript OFF too, because a
+  // coach's school laptop may have it off and the control must still work.
+  test('an admin grants a coach attendance editing, with and without JavaScript, and a coach sees no grant control', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const coach = { username: `${PREFIX}coach`, password: 'northtown-accounts-coach' };
+    const { context, page: admin } = await adminContext(browser);
+    try {
+      const claim = await createAccount(admin, coach.username, coach.username, 'Coach');
+
+      // In the popup: not yet granted, and the control is there.
+      await openManagePopup(admin, coach.username);
+      await expect(admin.locator(`${ACCOUNT_DIALOG} .account-manage-grant-state`)).toHaveText('Does not edit attendance');
+      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveText('Allow attendance editing');
+      await expect(accountRow(admin, coach.username).locator('.account-attendance')).toHaveText('View only');
+
+      // Granted from a browser with scripting off: the Manage page.
+      const plain = await adminContext(browser, false);
+      try {
+        const id = await openManagePage(plain.page, coach.username);
+        await clickSettled(plain.page, `#attendance-editor-${id}`);
+        await expect(manageStatus(plain.page)).toContainText(`'${coach.username}' can now edit attendance.`);
+        await expect(plain.page.locator(`#attendance-editor-state-${id}`)).toHaveText('Edits attendance');
+      } finally {
+        await plain.context.close();
+      }
+
+      // It stuck: the table says so, and the popup offers removal.
+      await gotoSettled(admin, `/admin/accounts/find/${coach.username}`);
+      await expect(accountRow(admin, coach.username).locator('.account-attendance')).toHaveText('Can correct');
+      await openManagePopup(admin, coach.username);
+      await expect(admin.locator(`${ACCOUNT_DIALOG} button.attendance-editor`)).toHaveText('Remove attendance editing');
+
+      // The coach holds manage_users and sees the table, but no grant control
+      // in any Manage — not even their own, granted, one.
+      const coachContext = await browser.newContext();
+      try {
+        const coachPage = await coachContext.newPage();
+        await claimAccount(coachPage, claim, coach.password);
+        await signIn(coachPage, coach);
+        await expect(coachPage.getByRole('link', { name: 'Manage accounts' })).toBeVisible();
+        await openManagePopup(coachPage, coach.username);
+        await expect(coachPage.locator('.attendance-editor')).toHaveCount(0);
+        await expect(coachPage.locator('.account-manage-grant-state')).toHaveCount(0);
+      } finally {
+        await coachContext.close();
+      }
+    } finally {
+      await deleteAccountIfPresent(admin, coach.username);
+      await context.close();
+    }
+  });
+
+  // The attendance number (attendance spec §1-2): a coach holding
+  // edit_attendance sets one in a student's Manage — with JavaScript off, as
+  // a school laptop may have it — and the admin, who has not granted it to
+  // themselves, sees no number field at all.
+  test('an attendance editor assigns a number to a student, and someone without the grant sees no number field', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const coach = { username: `${PREFIX}number-coach`, password: 'northtown-accounts-number' };
+    const student = `${PREFIX}numbered`;
+    const number = '40418';
+    const { context, page: admin } = await adminContext(browser);
+    try {
+      const coachClaim = await createAccount(admin, coach.username, coach.username, 'Coach');
+      await createAccount(admin, student, student, 'Student');
+      const coachId = await openManagePage(admin, coach.username);
+      await clickSettled(admin, `#attendance-editor-${coachId}`);
+      await expect(manageStatus(admin)).toContainText(`'${coach.username}' can now edit attendance.`);
+
+      // The admin holds no grant of their own: no number field.
+      await openManagePopup(admin, student);
+      await expect(admin.locator('.attendance-number')).toHaveCount(0);
+
+      const coachContext = await browser.newContext();
+      try {
+        const coachPage = await coachContext.newPage();
+        await claimAccount(coachPage, coachClaim, coach.password);
+        await signIn(coachPage, coach);
+        // For the student, and for no other kind of account.
+        await openManagePopup(coachPage, student);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} input.attendance-number`)).toHaveValue('');
+        await openManagePopup(coachPage, coach.username);
+        await expect(coachPage.locator('.attendance-number')).toHaveCount(0);
+
+        const unscripted = await browser.newContext({
+          javaScriptEnabled: false,
+          storageState: await coachContext.storageState(),
+        });
+        markUnscripted(unscripted);
+        try {
+          const page = await unscripted.newPage();
+          const id = await openManagePage(page, student);
+          await page.locator(`#attendance-number-${id}`).fill(number);
+          await clickSettled(page, `#attendance-number-save-${id}`);
+          await expect(manageStatus(page)).toContainText(`'${student}' now has attendance number ${number}.`);
+          await expect(page.locator(`#attendance-number-${id}`)).toHaveValue(number);
+        } finally {
+          await unscripted.close();
+        }
+
+        // It stuck, in the popup and in the table.
+        await openManagePopup(coachPage, student);
+        await expect(coachPage.locator(`${ACCOUNT_DIALOG} input.attendance-number`)).toHaveValue(number);
+        await expect(accountRow(coachPage, student).locator('.account-number')).toHaveText(number);
+      } finally {
+        await coachContext.close();
+      }
+    } finally {
+      // The student's number and roster rows go with the student
+      // (attendance_db::purge_user).
+      await deleteAccountIfPresent(admin, student);
+      await deleteAccountIfPresent(admin, coach.username);
+      await context.close();
+    }
+  });
+
+  test('without JavaScript: search, chips, Manage, a new claim link, create and delete are pages', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000);
+    const member = `${PREFIX}nojs-member`;
+    const made = `${PREFIX}nojs-made`;
+    const { context, page } = await adminContext(browser, false);
+    try {
+      // Create, as a page.
+      await gotoSettled(page, '/admin/accounts');
+      expect(await hrefOf(page.locator('#accounts-create'))).toMatch(/\/admin\/accounts\/new$/);
+      await clickSettled(page, '#accounts-create');
+      await expect(page).toHaveURL(/\/admin\/accounts\/new$/);
+      await createAccount(page, member, 'No Script', 'Mentor');
+
+      // Search with its button: the address names the search.
+      await gotoSettled(page, '/admin/accounts');
+      await page.locator('#accounts-search').fill('nojs-member');
+      await clickSettled(page, '#accounts-search-submit');
+      await expect(page).toHaveURL(/\/admin\/accounts\/find\/nojs-member$/);
+      expect(page.url()).not.toContain('wtd=');
+      await expect(accountRow(page, member)).toBeVisible();
+      await expect(page.locator('#accounts-search')).toHaveValue('nojs-member');
+
+      // A chip carries it.
+      await clickSettled(page, '#accounts-chip-mentor');
+      await expect(page).toHaveURL(/\/admin\/accounts\/role\/mentor\/find\/nojs-member$/);
+      await expect(accountRow(page, member)).toBeVisible();
+
+      // Manage is a link to the account's page, with the same sections.
+      const manage = accountRow(page, member).locator('a.account-manage-button');
+      expect(await hrefOf(manage)).toMatch(/\/admin\/accounts\/\d+$/);
+      await clickSettled(page, manage);
+      await expect(page.locator('#account-manage-heading')).toHaveText('No Script');
+      const id = (page.url().match(/\/admin\/accounts\/(\d+)$/) ?? [])[1];
+      expect(id).toMatch(/^\d+$/);
+      await expect(page.locator('.claim-link')).toHaveCount(0);
+      await clickSettled(page, `#new-claim-link-${id}`);
+      await expect(manageStatus(page)).toContainText(`New claim link for '${member}'`);
+      await expect(page.locator('.claim-link')).toContainText(CLAIM_LINK);
+      await expect(page.locator('#claim-qr svg')).toBeVisible();
+
+      // Delete account… is a page that asks first.
+      await clickSettled(page, `#delete-user-${id}`);
+      await expect(page).toHaveURL(new RegExp(`/admin/accounts/${id}/delete$`));
+      await expect(page.locator('#account-manage-heading')).toHaveText('Delete this account?');
+      expect(await hrefOf(page.locator('#account-delete-cancel'))).toMatch(new RegExp(`/admin/accounts/${id}$`));
+      await clickSettled(page, '#account-delete-confirm');
+      await expect(manageStatus(page)).toContainText(`Deleted the account '${member}'.`);
+      expect(await accountId(page, member)).toBeNull();
+
+      // Create page, then the created account's page reached afterwards.
+      await createAccount(page, made, made, 'Student');
+      await expect(page.locator('#account-create-back')).toBeVisible();
+    } finally {
+      await deleteAccountIfPresent(page, member);
+      await deleteAccountIfPresent(page, made);
+      await context.close();
+    }
+  });
+
+  test('the table, a Manage popup with a claim link and its QR, and a Manage page pass axe', async ({ browser }) => {
+    const { context, page } = await adminContext(browser);
+    try {
+      await gotoSettled(page, '/admin/accounts');
+      await expect(page.locator('table.accounts-table')).toBeVisible();
+      await scanBothSchemes(page, '/admin/accounts');
+
+      // Minted on THIS admin's own account: re-issuing replaces any live
+      // link for the account it names, and this one's was spent above.
+      await openManagePopup(page, accountsAdminCredentials.username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+      await expect(page.locator('.claim-link')).toBeVisible();
+      const qr = page.locator('#claim-qr svg');
+      await expect(qr).toHaveAttribute('role', 'img');
+      await expect(qr).toHaveAttribute('aria-label', 'QR code for this claim link');
+      await scanBothSchemes(page, '/admin/accounts, Manage with a claim link and its QR');
+
+      await openManagePage(page, accountsAdminCredentials.username);
+      await scanBothSchemes(page, '/admin/accounts/<id>');
+    } finally {
+      await context.close();
+    }
+  });
+
+  // The gate that matters, and the only one that is not our own reading of
+  // ISO 18004 checking itself: the pixels a real browser painted, handed to a
+  // decoder that never saw src/qr/. jsQR and pngjs are e2e devDependencies
+  // only; nothing decodes in the page, so the site's CSP is untouched.
+  test('the rendered QR decodes, through a decoder that never read our encoder, in both palettes', async ({
+    browser,
+  }) => {
+    const { context, page } = await adminContext(browser);
+    try {
+      await openManagePopup(page, accountsAdminCredentials.username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
+      await expect(page.locator('.claim-link')).toBeVisible();
+
+      // Lifted out of the visible sentence, not rebuilt from the token: an
+      // assertion about the two things that must agree.
+      const linkText = (await page.locator('.claim-link').innerText()).trim();
+      const shown = linkText.match(/https?:\/\/\S+\/claim\/[0-9a-f]{64}/);
+      expect(shown, `no claim URL in the link text: ${JSON.stringify(linkText)}`).not.toBeNull();
+      const claimUrl = shown![0];
+
+      const qr = page.locator('#claim-qr svg');
+      await expect(qr).toBeVisible();
+      const decoded = decodeQrPng(await qr.screenshot());
+      expect(
+        decoded,
+        `QR round-trip failed. Expected ${JSON.stringify(claimUrl)}; jsQR returned ` +
+          (decoded === null ? 'no code found' : JSON.stringify(decoded)),
+      ).toBe(claimUrl);
+
+      // Literal black on white under a dark scheme too: a dark palette
+      // inherited onto it would invert the code, and many scanners reject
+      // an inverted code. Checked by what the browser computes for every
+      // rect, then by decoding what is painted.
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect
+        .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme))
+        .toBe('dark');
+      const fills = await qr.evaluate((svg) => {
+        const rects = Array.from(svg.querySelectorAll('rect'));
+        return {
+          ground: getComputedStyle(rects[0]).fill,
+          modules: [...new Set(rects.slice(1).map((r) => getComputedStyle(r).fill))],
+          count: rects.length,
+        };
+      });
+      expect(fills.count, JSON.stringify(fills)).toBeGreaterThan(1);
+      expect(fills.ground, JSON.stringify(fills)).toBe('rgb(255, 255, 255)');
+      expect(fills.modules, JSON.stringify(fills)).toEqual(['rgb(0, 0, 0)']);
+      expect(decodeQrPng(await qr.screenshot()), 'the QR does not decode under dark').toBe(claimUrl);
+    } finally {
+      await context.close();
+    }
+  });
+});

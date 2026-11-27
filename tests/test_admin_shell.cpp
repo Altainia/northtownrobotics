@@ -175,7 +175,7 @@ TEST_CASE("the people screen answers on its exact path and nowhere else")
 	CHECK(admin::render_admin_screen("/admin/media/tasks/anything", ctx) == nullptr);
 }
 
-TEST_CASE("/admin/accounts is the account list, in the admin frame, and render_admin_screen does not answer it")
+TEST_CASE("/admin/accounts is the account table, in the admin frame, and render_admin_screen does not answer it")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -184,18 +184,20 @@ TEST_CASE("/admin/accounts is the account list, in the admin frame, and render_a
 	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
 	auto ctx = fixture.context();
 
-	const auto screen = admin::render_accounts_screen(ctx);
+	const auto screen = admin::render_accounts_screen(std::string{paths::accounts_path}, ctx);
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
-	CHECK(html.find("user-admin") != std::string::npos);
-	CHECK(html.find("new-user-username") != std::string::npos);
-	// One h1, the frame's.
+	CHECK(html.find("accounts-table") != std::string::npos);
+	CHECK(html.find("accounts-create") != std::string::npos);
+	// One h1, the frame's, and no h2 repeating it.
 	CHECK(html.find("<h1") == html.rfind("<h1"));
 	CHECK(html.find(">Accounts</h1>") != std::string::npos);
+	CHECK(html.find(">Accounts</h2>") == std::string::npos);
 
 	// Routing gates it on manage_users before render_admin_screen, which
 	// never answers it (so administer_site alone cannot reach it).
 	CHECK(admin::render_admin_screen(std::string{paths::accounts_path}, ctx) == nullptr);
+	CHECK(admin::render_accounts_screen("/admin/accounts/nope", ctx) == nullptr);
 }
 
 TEST_CASE("the inbox answers on its own paths and nowhere else")

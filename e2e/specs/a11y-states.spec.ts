@@ -19,6 +19,16 @@ import { openSeededRobotEditor } from '../robot-editor';
 import { openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import {
+  ACCOUNT_DIALOG,
+  accountId,
+  accountRow,
+  allowAttendanceEditing,
+  createAccount,
+  deleteAccountIfPresent,
+  openManagePopup,
+  setAttendanceNumber,
+} from '../accounts';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
 // answer to a gap that shipped five times.
@@ -272,22 +282,8 @@ function seasonOf(day: string): number {
 }
 
 async function plantAttendanceRecord(page: Page, username: string): Promise<PlantedRecord> {
-  await gotoSettled(page, '/admin/accounts');
-  await submitForm(
-    page,
-    [
-      ['#new-user-username', username],
-      ['#new-user-display-name', username],
-      ['#new-user-role', { option: 'Student' }],
-    ],
-    '.create-user-submit',
-  );
-  await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
-  const claim = ((await page.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-  const linkId =
-    (await page.locator('.user-row', { hasText: username }).locator('a.attendance-record-link').getAttribute('id')) ??
-    '';
-  const id = linkId.replace('attendance-record-', '');
+  const claim = await createAccount(page, username, username, 'Student');
+  const id = (await accountId(page, username)) ?? '';
   expect(id).toMatch(/^\d+$/);
 
   const today = chicagoDay(new Date());
@@ -324,19 +320,8 @@ async function openCorrection(page: Page, planted: PlantedRecord, day: string) {
 
 const CORRECT_DIALOG = 'dialog#correct-dialog[open][aria-labelledby="correct-dialog-title"]';
 
-// Types a number into a student's field on /members and presses its Save.
-async function saveNumber(page: Page, username: string, number: string) {
-  const field = `.user-row input.attendance-number[aria-label="Attendance number for ${username}"]`;
-  await setForm(page, [[field, number]]);
-  await clickSettled(page, page.getByRole('button', { name: `Save attendance number for ${username}`, exact: true }));
-}
-
 async function deleteAttendanceStudent(page: Page, username: string) {
-  await gotoSettled(page, '/admin/accounts');
-  const row = page.locator('.user-row', { hasText: username });
-  if ((await row.count()) === 0) return;
-  await clickSettled(page, row.getByRole('button', { name: `Delete ${username}` }));
-  await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${username}'`);
+  await deleteAccountIfPresent(page, username);
 }
 
 // For the coach's states: the admin plants, in a context of its own, what the
@@ -352,68 +337,109 @@ async function asAdmin<T>(page: Page, work: (admin: Page) => Promise<T>): Promis
 
 const states: PageState[] = [
   {
-    // The attendance number field on a student's row (attendance spec §1-2),
-    // drawn only for a viewer holding edit_attendance: the fixture's admin
-    // grants it to themselves and creates the student. Not saved: the field
-    // and its button are the state.
-    name: 'members list with an attendance number field',
+    // The attendance number field in a student's Manage popup (attendance
+    // spec §1-2), drawn only for a viewer holding edit_attendance: the
+    // fixture's admin grants it to themselves and creates the student. Not
+    // saved: the field and its button are the state.
+    name: '/admin/accounts, the Manage popup with an attendance number field',
     session: 'admin',
-    reach: async (page) => {
-      await gotoSettled(page, '/admin/accounts');
-      await expect(page.locator('.user-admin')).toBeVisible();
-    },
+    reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
-      `.user-row input.attendance-number[aria-label="Attendance number for ${A11Y_STUDENT}"]`,
-      `.user-row button.attendance-number-save[aria-label="Save attendance number for ${A11Y_STUDENT}"]`,
-      '.user-row label.attendance-number-label',
+      `${ACCOUNT_DIALOG} input.attendance-number`,
+      `${ACCOUNT_DIALOG} button.attendance-number-save`,
+      `${ACCOUNT_DIALOG} label.attendance-number-label`,
+      `${ACCOUNT_DIALOG} #account-delete-sentence`,
     ],
   },
   {
-    // A number refused on /members because another student holds it: the
+    // A number refused in the popup because another student holds it: the
     // summary's alert exists only after the Save. The holder is made and
     // numbered here; the fixture student's number is never changed.
-    name: 'members list with a number refused as already held',
+    name: '/admin/accounts, the Manage popup with a number refused as already held',
     session: 'admin',
     reach: async (page, scheme) => {
       const holder = attendanceStudent('number-holder', scheme);
       const number = scheme === 'light' ? '91001' : '91002';
-      await gotoSettled(page, '/admin/accounts');
-      await submitForm(
-        page,
-        [
-          ['#new-user-username', holder],
-          ['#new-user-display-name', holder],
-          ['#new-user-role', { option: 'Student' }],
-        ],
-        '.create-user-submit',
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${holder}'`);
-      await saveNumber(page, holder, number);
-      await expect(page.locator('#user-admin-summary')).toContainText(`'${holder}' now has attendance number ${number}.`);
-      await saveNumber(page, A11Y_STUDENT, number);
-      await expect(page.locator('#user-admin-summary')).toContainText(`That number already belongs to ${holder}.`);
+      await createAccount(page, holder, holder, 'Student');
+      await setAttendanceNumber(page, holder, number);
+      await openManagePopup(page, A11Y_STUDENT);
+      await setForm(page, [[`${ACCOUNT_DIALOG} input.attendance-number`, number]]);
+      await clickSettled(page, `${ACCOUNT_DIALOG} button.attendance-number-save`);
+      await expect(page.locator('#account-manage-summary')).toContainText(`That number already belongs to ${holder}.`);
     },
-    present: [
-      '#user-admin-summary',
-      `.user-row input.attendance-number[aria-label="Attendance number for ${A11Y_STUDENT}"]`,
-    ],
+    present: ['#account-manage-summary', `${ACCOUNT_DIALOG} input.attendance-number`],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('number-holder', scheme)),
   },
   {
     // The edit_attendance grant control (attendance spec §1). Admin-only, and
-    // only on coach and admin rows, so the coach session every other /members
+    // only for coaches and admins, so the coach session every other accounts
     // state uses never renders it. Not pressed: granting would change what
     // the shared coach fixture may do for every later state.
-    name: 'members list with the attendance-editor control',
+    name: '/admin/accounts, the Manage popup with the attendance-editor control',
     session: 'admin',
+    reach: async (page) => openManagePopup(page, a11yCoachCredentials.username),
+    present: [`${ACCOUNT_DIALOG} button.attendance-editor`, `${ACCOUNT_DIALOG} .account-manage-grant-state`],
+  },
+  {
+    // Delete account… pressed: the confirmation in place of the sections.
+    // Never confirmed.
+    name: '/admin/accounts, the Manage popup asking to confirm a deletion',
+    session: 'coach',
     reach: async (page) => {
+      await openManagePopup(page, A11Y_STUDENT);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .button-destructive`);
+      await expect(page.locator('#account-delete-confirm')).toBeVisible();
+    },
+    present: [`${ACCOUNT_DIALOG} #account-delete-confirm-text`, '#account-delete-cancel', '#account-delete-confirm'],
+  },
+  {
+    // + Create account, submitted: the claim link and its QR in the popup.
+    name: '/admin/accounts, the create popup with its claim link and QR',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('created', scheme);
       await gotoSettled(page, '/admin/accounts');
-      await expect(page.locator('.user-admin')).toBeVisible();
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', username],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator(`${ACCOUNT_DIALOG} .claim-link`)).toBeVisible();
     },
     present: [
-      `.user-row button.attendance-editor[aria-label="Allow attendance editing for ${a11yCoachCredentials.username}"]`,
-      '.user-row .user-row-attendance',
+      `${ACCOUNT_DIALOG} .claim-link`,
+      `${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`,
+      `${ACCOUNT_DIALOG} #claim-qr svg[aria-label="QR code for this claim link"]`,
     ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('created', scheme)),
+  },
+  {
+    // The table narrowed by a role chip (its own address) and by typing.
+    name: '/admin/accounts filtered to students and searched',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/accounts/role/student');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#accounts-search').pressSequentially(A11Y_STUDENT.slice(0, 8));
+      await expect(accountRow(page, A11Y_STUDENT)).toBeVisible();
+    },
+    present: ['#accounts-chip-student.is-current', 'table.accounts-table', '#accounts-search'],
+  },
+  {
+    // A search nobody matches: the table goes and says so.
+    name: '/admin/accounts with a search that matches nobody',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/accounts/find/nobody-by-this-name');
+      await expect(page.locator('#accounts-matches')).toHaveText('No accounts match.');
+    },
+    present: ['#accounts-matches', '#accounts-chip-all'],
   },
   {
     // /attendance/terminals right after Register terminal: the one-time key
@@ -1102,7 +1128,7 @@ const states: PageState[] = [
     // presses "New claim link". Every scan of the accounts panel ran with
     // m_last_claim_path empty.
     //
-    // Minted on the coach's OWN row, named explicitly rather than taken with
+    // Minted on the coach's OWN account, named explicitly rather than taken with
     // .first(): re-issuing replaces any live link for the account it names,
     // spec files run in parallel workers against one shared server, and other
     // files hold single-use links of their own. This row's link was spent by
@@ -1111,14 +1137,8 @@ const states: PageState[] = [
     name: '/admin/accounts signed in as a coach, with a claim link minted and its QR on screen',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin/accounts');
-      await expect(page.locator('.user-admin')).toBeVisible();
-      await clickSettled(
-        page,
-        page
-          .locator('.user-row', { hasText: a11yCoachCredentials.username })
-          .locator('.new-claim-link'),
-      );
+      await openManagePopup(page, a11yCoachCredentials.username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
       await expect(page.locator('.claim-link')).toBeVisible();
     },
     present: [
@@ -2677,26 +2697,7 @@ test.describe('a11y state fixtures', () => {
       spentAfterPendingIsClaimed: true,
     });
     await signIn(page, a11yAdminCredentials);
-    await gotoSettled(page, '/admin/accounts');
-    await expect(page.locator('.user-admin')).toBeVisible();
-
-    await submitForm(
-      page,
-      [
-        ['#new-user-username', a11yCoachCredentials.username],
-        ['#new-user-display-name', a11yCoachCredentials.username],
-        ['#new-user-role', { option: 'Coach' }],
-      ],
-      '.create-user-submit',
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `Account created for '${a11yCoachCredentials.username}'`,
-    );
-
-    const link = page.locator('.claim-link');
-    await expect(link).toBeVisible();
-    const coachClaimPath = ((await link.textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-    expect(coachClaimPath, 'no claim link shown for the coach').toMatch(CLAIM_LINK);
+    const coachClaimPath = await createAccount(page, a11yCoachCredentials.username, a11yCoachCredentials.username, 'Coach');
 
     // Claimed in its own context, signed out, exactly as a real member would.
     const coachContext = await context.browser()!.newContext();
@@ -2753,24 +2754,8 @@ test.describe('a11y state fixtures', () => {
     // this admin holding edit_attendance — granted to themselves, the way an
     // admin grants it to anyone — so the field renders. The coach the other
     // states sign in as is left without it.
-    await gotoSettled(page, '/admin/accounts');
-    await submitForm(
-      page,
-      [
-        ['#new-user-username', A11Y_STUDENT],
-        ['#new-user-display-name', A11Y_STUDENT],
-        ['#new-user-role', { option: 'Student' }],
-      ],
-      '.create-user-submit',
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${A11Y_STUDENT}'`);
-    await clickSettled(
-      page,
-      page.getByRole('button', { name: `Allow attendance editing for ${a11yAdminCredentials.username}`, exact: true }),
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `'${a11yAdminCredentials.username}' can now edit attendance.`,
-    );
+    await createAccount(page, A11Y_STUDENT, A11Y_STUDENT, 'Student');
+    await allowAttendanceEditing(page, a11yAdminCredentials.username);
 
     // Last, for the same reason the coach's is: nothing after this signs the
     // admin in again.

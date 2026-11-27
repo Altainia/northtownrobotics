@@ -2,6 +2,7 @@
 
 #include <Wt/WAnchor.h>
 #include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
 
 #include <cstddef>
 #include <memory>
@@ -44,6 +45,11 @@ namespace admin
 		// exists.
 		void set_inbox_unhandled(std::size_t unhandled);
 
+		// A container beside the <h1>, opposite it at the end of the row,
+		// for a screen's primary action ("+ Create account"). Made on first
+		// use, so a screen that asks for none renders exactly as before.
+		Wt::WContainerWidget* heading_actions();
+
 	protected:
 		// The screen's error summary and live region, created as the first
 		// children of body() — the order every screen already used when each
@@ -66,6 +72,8 @@ namespace admin
 
 	private:
 		Wt::WContainerWidget* m_body{nullptr};
+		Wt::WText*            m_heading{nullptr};
+		Wt::WContainerWidget* m_heading_actions{nullptr};
 		Wt::WAnchor*          m_inbox_link{nullptr};
 		status_region         m_status;
 	};
@@ -83,8 +91,9 @@ namespace admin
 	// an admin by role; nullptr with no attendance store.
 	std::unique_ptr<Wt::WWidget> render_terminals_screen(const render_context& ctx);
 
-	// /admin/accounts: the account list and Create account, moved off
-	// /members unchanged, in the admin frame with the same Inbox count.
-	// Callers must already have checked manage_users.
-	std::unique_ptr<Wt::WWidget> render_accounts_screen(const render_context& ctx);
+	// /admin/accounts and everything under it (admin/accounts_view.hpp's
+	// make_accounts_screen), in the admin frame with the same Inbox count;
+	// nullptr for a path no accounts screen answers. Callers must already
+	// have checked manage_users.
+	std::unique_ptr<Wt::WWidget> render_accounts_screen(const std::string& path, const render_context& ctx);
 } // namespace admin

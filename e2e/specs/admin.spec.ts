@@ -22,6 +22,7 @@ import {
   waitForDomQuiet,
   type FormEntry,
 } from '../wt-helpers';
+import { createAccount, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
@@ -542,45 +543,12 @@ test.describe('fixture accounts', () => {
       [coachCredentials, 'Coach'],
       [mentorCredentials, 'Mentor'],
     ] as Array<[Credentials, string]>) {
-      // A fresh load per account, deliberately.
-      //
-      // Creating one account reports and then rebuilds the whole panel, and Wt
-      // sends both in a single response that the browser applies in pieces. The
-      // second account's username, typed straight after the first one's summary
-      // appeared, therefore lands in a field the rest of that same response is
-      // still about to replace — the submit then posts an EMPTY username, the
-      // panel answers "a username may contain lowercase letters...", and the
-      // claim link on screen is still the first account's. Reloading first means
-      // there is no half-applied update to race, and it is also why the
-      // claim-link element below is absent until this creation puts it there.
-      await gotoSettled(page, '/admin/accounts');
-      await expect(page.locator('.claim-link')).toHaveCount(0);
-
-      // The role select goes in the group with the text fields, not after them.
-      // A select reset by a tree swap is the same defect as a cleared text field
-      // and is worse to diagnose: the form still submits, an account is still
-      // created, and it silently gets the DEFAULT role — so the mentor fixture
-      // would be a member, and the /admin 404 assertion it exists for would pass
-      // for entirely the wrong reason.
-      await submitForm(
-        page,
-        [
-          ['#new-user-username', who.username],
-          ['#new-user-display-name', who.username],
-          ['#new-user-role', { option: roleLabel }],
-        ],
-        '.create-user-submit',
-      );
-
-      await expect(page.locator('#user-admin-summary')).toContainText(
-        `Account created for '${who.username}'`,
-      );
-
-      // The raw token is shown once and only here — the database holds its hash.
-      const link = page.locator('.claim-link');
-      await expect(link).toBeVisible();
-      const path = ((await link.textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-      expect(path, `no claim link shown for ${who.username}`).toMatch(CLAIM_LINK);
+      // A fresh load of /admin/accounts/new per account (createAccount), and
+      // the role in the same submitForm group as the text fields: a select
+      // reset by a tree swap silently gives the DEFAULT role, so the mentor
+      // fixture would be a member and the /admin 404 assertion it exists for
+      // would pass for the wrong reason.
+      const path = await createAccount(page, who.username, who.username, roleLabel);
       expect(path, 'each account must get its own claim link').not.toBe(previous);
       claims[who.username] = path;
       previous = path;
@@ -727,24 +695,7 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     // silently created with the DEFAULT role would 404 out of /admin from the
     // very first navigation, and this test would then pass without ever
     // demoting anybody.
-    await gotoSettled(demoterPage, '/admin/accounts');
-    await expect(demoterPage.locator('.user-admin')).toBeVisible();
-    await expect(demoterPage.locator('.claim-link')).toHaveCount(0);
-    await submitForm(
-      demoterPage,
-      [
-        ['#new-user-username', victim.username],
-        ['#new-user-display-name', victim.username],
-        ['#new-user-role', { option: 'Coach' }],
-      ],
-      '.create-user-submit',
-    );
-    await expect(demoterPage.locator('#user-admin-summary')).toContainText(
-      `Account created for '${victim.username}'`,
-    );
-    const claimPath =
-      ((await demoterPage.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-    expect(claimPath, `no claim link shown for ${victim.username}`).toMatch(CLAIM_LINK);
+    const claimPath = await createAccount(demoterPage, victim.username, victim.username, 'Coach');
 
     // ── The victim claims, signs in, and opens the admin surface for real.
     const victimContext = await browser.newContext();
@@ -768,18 +719,9 @@ test.describe('the authorization boundary, revoked mid-session', () => {
       (window as unknown as { __sessionSentinel?: string }).__sessionSentinel = 'live';
     });
 
-    // ── The demotion, through the ids every row of the accounts panel gives.
-    //
-    // The row is found by the aria-label the panel puts on the select (the
-    // rows carry no other stable per-account hook), and the numeric id is
-    // then read back off it so the two controls this drives are the
+    // ── The demotion, through the account's own Manage page and the
     // documented `role-select-<user_id>` / `apply-role-<user_id>` pair.
-    await gotoSettled(demoterPage, '/admin/accounts');
-    const roleSelect = demoterPage.locator(`select[aria-label="Role for ${victim.username}"]`);
-    await expect(roleSelect).toBeVisible();
-    const selectId = (await roleSelect.getAttribute('id')) ?? '';
-    expect(selectId, 'the role select must carry its account id').toMatch(/^role-select-\d+$/);
-    const userId = selectId.slice('role-select-'.length);
+    const userId = await openManagePage(demoterPage, victim.username);
 
     // Mentor, not Parent: mentor keeps use_task_board, so what this removes
     // is administer_site alone rather than every capability at once. A victim
@@ -790,7 +732,7 @@ test.describe('the authorization boundary, revoked mid-session', () => {
       [[`#role-select-${userId}`, { option: 'Mentor' }]],
       `#apply-role-${userId}`,
     );
-    await expect(demoterPage.locator('#user-admin-summary')).toContainText(
+    await expect(manageStatus(demoterPage)).toContainText(
       `Changed the role for '${victim.username}' to Mentor.`,
     );
 
@@ -825,7 +767,6 @@ test.describe('the authorization boundary, revoked mid-session', () => {
     await gotoSettled(victimPage, '/members');
     await expect(victimPage.locator('.account-panel')).toBeVisible();
     await expect(victimPage.getByRole('link', { name: 'Manage accounts' })).toHaveCount(0);
-    await expect(victimPage.locator('.user-admin')).toHaveCount(0);
 
     await victimContext.close();
     await demoter.close();

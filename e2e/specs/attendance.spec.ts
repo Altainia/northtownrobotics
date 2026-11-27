@@ -12,6 +12,14 @@ import { readFileSync } from 'node:fs';
 import { attendanceViewsAdminClaimLinkFile, attendanceViewsAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import {
+  accountId,
+  accountRow,
+  allowAttendanceEditing,
+  createAccount,
+  deleteAccountIfPresent,
+  setAttendanceNumber,
+} from '../accounts';
 
 // The attendance screens (attendance spec §5), end to end: entries posted
 // through the terminal endpoint show in the coach table and on the student's
@@ -129,7 +137,6 @@ async function signIn(page: Page, who: { username: string; password: string }) {
   await expect(page.locator('.account-panel')).toBeVisible();
 }
 
-const row = (page: Page, who: string) => page.locator('.user-row', { hasText: who });
 
 const DIALOG = 'dialog#correct-dialog';
 
@@ -173,19 +180,7 @@ async function createAndClaim(
   password: string,
   contextOptions: BrowserContextOptions = {},
 ) {
-  await gotoSettled(admin, '/admin/accounts');
-  await submitForm(
-    admin,
-    [
-      ['#new-user-username', username],
-      ['#new-user-display-name', displayName],
-      ['#new-user-role', { option: role }],
-    ],
-    '.create-user-submit',
-  );
-  await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
-  const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-  expect(claim, `no claim link shown for ${username}`).toMatch(CLAIM_LINK);
+  const claim = await createAccount(admin, username, displayName, role);
 
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
@@ -220,29 +215,15 @@ test.describe('the attendance screens', () => {
       // A coach who may correct attendance, granted by the admin.
       const coach = await createAndClaim(browser, page, COACH, COACH_NAME, 'Coach', COACH_PASSWORD);
       contexts.push(coach.context);
-      await gotoSettled(page, '/admin/accounts');
-      await clickSettled(
-        page,
-        page.getByRole('button', { name: `Allow attendance editing for ${COACH}`, exact: true }),
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(`'${COACH}' can now edit attendance.`);
+      await allowAttendanceEditing(page, COACH);
 
       // A student, claimed and signed in, with a number the coach assigns.
       const student = await createAndClaim(browser, page, STUDENT, STUDENT_NAME, 'Student', STUDENT_PASSWORD);
       contexts.push(student.context);
-      await gotoSettled(page, '/admin/accounts');
-      const recordLinkId = await row(page, STUDENT).locator('a.attendance-record-link').getAttribute('id');
-      const studentId = (recordLinkId ?? '').replace('attendance-record-', '');
+      const studentId = (await accountId(page, STUDENT)) ?? '';
       expect(studentId).toMatch(/^\d+$/);
 
-      await gotoSettled(coach.page, '/admin/accounts');
-      const fieldId = await row(coach.page, STUDENT).locator('input.attendance-number').getAttribute('id');
-      await setForm(coach.page, [[`#${fieldId}`, NUMBER]]);
-      await clickSettled(
-        coach.page,
-        row(coach.page, STUDENT).getByRole('button', { name: `Save attendance number for ${STUDENT}` }),
-      );
-      await expect(coach.page.locator('#user-admin-summary')).toContainText(`now has attendance number ${NUMBER}.`);
+      await setAttendanceNumber(coach.page, STUDENT, NUMBER);
 
       // A terminal, and a visit through it: in now, out 90 seconds later.
       await gotoSettled(page, '/attendance/terminals');
@@ -549,12 +530,7 @@ test.describe('the attendance screens', () => {
       await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('never signed out');
       await expect(plainPage.locator('#correction-log')).toContainText('Typed on the wrong day');
 
-      await gotoSettled(plainPage, '/admin/accounts');
-      await plainPage.locator(`input.attendance-number[aria-label="Attendance number for ${STUDENT}"]`).fill(PLAIN_NUMBER);
-      await plainPage.getByRole('button', { name: `Save attendance number for ${STUDENT}`, exact: true }).click();
-      await expect(plainPage.locator('#user-admin-summary')).toContainText(
-        `'${STUDENT}' now has attendance number ${PLAIN_NUMBER}.`,
-      );
+      await setAttendanceNumber(plainPage, STUDENT, PLAIN_NUMBER);
 
       const plainAdmin = await browser.newContext({
         javaScriptEnabled: false,
@@ -594,11 +570,7 @@ test.describe('the attendance screens', () => {
       // The student's number, entries, corrections and roster rows go with
       // the account.
       for (const who of [STUDENT, COACH]) {
-        await gotoSettled(page, '/admin/accounts');
-        if ((await row(page, who).count()) > 0) {
-          await clickSettled(page, row(page, who).getByRole('button', { name: `Delete ${who}` }));
-          await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
-        }
+        await deleteAccountIfPresent(page, who);
       }
     }
   });
@@ -627,22 +599,8 @@ test.describe('the attendance screens', () => {
     try {
       const coach = await createAndClaim(browser, admin, popupCoach, 'E2E Popup Coach', 'Coach', 'northtown-fixture-ten');
       contexts.push(coach.context);
-      await gotoSettled(admin, '/admin/accounts');
-      await clickSettled(
-        admin,
-        admin.getByRole('button', { name: `Allow attendance editing for ${popupCoach}`, exact: true }),
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`'${popupCoach}' can now edit attendance.`);
-      await submitForm(
-        admin,
-        [
-          ['#new-user-username', popupStudent],
-          ['#new-user-display-name', 'E2E Popup Student'],
-          ['#new-user-role', { option: 'Student' }],
-        ],
-        '.create-user-submit',
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${popupStudent}'`);
+      await allowAttendanceEditing(admin, popupCoach);
+      await createAccount(admin, popupStudent, 'E2E Popup Student', 'Student');
 
       // Any script error (a tag Wt cannot create in an update throws, and
       // the rest of that update is silently lost) fails the test.
@@ -652,9 +610,11 @@ test.describe('the attendance screens', () => {
 
       // To the record from /members with JavaScript: an update, not a page
       // load, so the popup is built inside one.
-      await gotoSettled(page, '/admin/accounts');
+      await gotoSettled(page, `/admin/accounts/find/${popupStudent}`);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, row(page, popupStudent).locator('a.attendance-record-link'));
+      await clickSettled(page, accountRow(page, popupStudent).locator('.account-manage-button'));
+      await expect(page.locator('dialog#account-dialog[open]')).toBeVisible();
+      await clickSettled(page, page.locator('dialog#account-dialog a.attendance-record-link'));
       await expect(page.getByRole('heading', { level: 2, name: 'E2E Popup Student' })).toBeVisible();
       const dialog = page.locator(DIALOG);
       const correct = page.locator(`#correct-${day}`);
@@ -787,11 +747,7 @@ test.describe('the attendance screens', () => {
     } finally {
       for (const context of contexts) await context.close();
       for (const who of [popupStudent, popupCoach]) {
-        await gotoSettled(admin, '/admin/accounts');
-        if ((await row(admin, who).count()) > 0) {
-          await clickSettled(admin, row(admin, who).getByRole('button', { name: `Delete ${who}`, exact: true }));
-          await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
-        }
+        await deleteAccountIfPresent(admin, who);
       }
     }
   });
@@ -822,21 +778,14 @@ test.describe('the attendance screens', () => {
     try {
       const coach = await createAndClaim(browser, admin, wideCoach, 'E2E Wide Coach', 'Coach', 'northtown-fixture-eleven');
       contexts.push(coach.context);
-      await gotoSettled(admin, '/admin/accounts');
-      await clickSettled(
-        admin,
-        admin.getByRole('button', { name: `Allow attendance editing for ${wideCoach}`, exact: true }),
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`'${wideCoach}' can now edit attendance.`);
+      await allowAttendanceEditing(admin, wideCoach);
       // The student's own browser sends Accept-Language: en-GB, and they never
       // touch Dates and times: "Match my browser" is day first for them.
       const student = await createAndClaim(browser, admin, wideStudent, longName, 'Student', widePassword, {
         locale: 'en-GB',
       });
       contexts.push(student.context);
-      await gotoSettled(admin, '/admin/accounts');
-      const recordLinkId = await row(admin, wideStudent).locator('a.attendance-record-link').getAttribute('id');
-      const studentId = (recordLinkId ?? '').replace('attendance-record-', '');
+      const studentId = (await accountId(admin, wideStudent)) ?? '';
       expect(studentId).toMatch(/^\d+$/);
 
       // The corrector, at 390 px: a forgotten sign-out added yesterday, then
@@ -932,26 +881,10 @@ test.describe('the attendance screens', () => {
     try {
       const coach = await createAndClaim(browser, page, sortCoach, 'E2E Sort Coach', 'Coach', 'northtown-fixture-nine');
       contexts.push(coach.context);
-      await gotoSettled(page, '/admin/accounts');
-      await clickSettled(
-        page,
-        page.getByRole('button', { name: `Allow attendance editing for ${sortCoach}`, exact: true }),
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(`'${sortCoach}' can now edit attendance.`);
+      await allowAttendanceEditing(page, sortCoach);
       for (const student of students) {
-        await gotoSettled(page, '/admin/accounts');
-        await submitForm(
-          page,
-          [
-            ['#new-user-username', student.username],
-            ['#new-user-display-name', student.name],
-            ['#new-user-role', { option: 'Student' }],
-          ],
-          '.create-user-submit',
-        );
-        await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${student.username}'`);
-        const linkId = (await row(page, student.username).locator('a.attendance-record-link').getAttribute('id')) ?? '';
-        ids[student.username] = linkId.replace('attendance-record-', '');
+        await createAccount(page, student.username, student.name, 'Student');
+        ids[student.username] = (await accountId(page, student.username)) ?? '';
         expect(ids[student.username]).toMatch(/^\d+$/);
         await gotoSettled(coach.page, `/attendance/student/${ids[student.username]}/day/${day}`);
         for (const time of ['15:00', student.until]) {
@@ -1055,11 +988,7 @@ test.describe('the attendance screens', () => {
       for (const context of contexts) await context.close();
       page = admin;
       for (const student of [...students, { username: sortCoach }]) {
-        await gotoSettled(page, '/admin/accounts');
-        if ((await row(page, student.username).count()) > 0) {
-          await clickSettled(page, row(page, student.username).getByRole('button', { name: `Delete ${student.username}`, exact: true }));
-          await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${student.username}'`);
-        }
+        await deleteAccountIfPresent(page, student.username);
       }
     }
   });

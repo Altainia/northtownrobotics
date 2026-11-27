@@ -18,6 +18,7 @@ namespace admin
 		media,
 		inbox,
 		history,
+		accounts,
 	};
 
 	struct screen_info
@@ -32,12 +33,16 @@ namespace admin
 		bool             implemented;
 	};
 
-	inline constexpr std::array<screen_info, 8> admin_screens{{
+	inline constexpr std::array<screen_info, 9> admin_screens{{
 	  {screen::dashboard, "/admin", "Overview", true},
 	  {screen::pages, "/admin/pages", "Pages", true},
 	  {screen::robots, "/admin/robots", "Robots", true},
 	  {screen::sponsors, "/admin/sponsors", "Sponsors", true},
 	  {screen::events, "/admin/events", "Events", true},
+	  // Gated on manage_users rather than administer_site, and routed by
+	  // northtown_app ahead of render_admin_screen (admin/accounts_view.cpp);
+	  // every role that reaches the admin frame holds both.
+	  {screen::accounts, paths::accounts_path, "Accounts", true},
 	  {screen::history, "/admin/history", "History", true},
 	  {screen::media, "/admin/media", "Media", true},
 	  {screen::inbox, "/admin/inbox", "Inbox", true},
