@@ -1592,6 +1592,22 @@ test.describe('the board, signed in as a coach', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
+    // Two Escapes in quick succession, faster than the server answers the
+    // first: the first closes the list, the second the popup. The list is
+    // marked closed in the browser at the first press, so the second is not
+    // swallowed while the server's empty list is still on its way.
+    await openNewTaskPopup(page);
+    await open();
+    await page.route(/\?wtd=/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.continue();
+    });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await page.unroute(/\?wtd=/);
+    await waitForDomQuiet(page);
+
     // With work typed: Escape with the list open still closes only the list,
     // never asking; Escape again asks whether to discard.
     await openNewTaskPopup(page);

@@ -109,11 +109,46 @@
       var wrap = target && target.closest ? target.closest('.assignee-picker-field') : null;
       if (!wrap) return;
       var list = wrap.querySelector('.assignee-matches');
-      if (!list || !list.firstElementChild) return;
+      if (!isOpen(list)) return;
       event.preventDefault();
+      closing(list);
     },
     true,
   );
+
+  // A list whose close has been asked for counts as closed at once, though
+  // the server's emptying of it is still on its way: a second Escape, or a
+  // second press outside a popup, in that gap is the popup's (dialog.js
+  // honours data-closing too). Typing again, which the server answers by
+  // filling the list, clears it.
+  function isOpen(list) {
+    return !!list && !!list.firstElementChild && !list.hasAttribute('data-closing');
+  }
+
+  function closing(list) {
+    list.setAttribute('data-closing', '');
+  }
+
+  // A press outside a field whose list is open, or focus moving outside it:
+  // the closes ui::outside_press sends to the server (assignee_picker.cpp).
+  function leaving(event) {
+    var lists = document.querySelectorAll('.assignee-picker-field .assignee-matches');
+    for (var i = 0; i < lists.length; ++i) {
+      var wrap = lists[i].closest('.assignee-picker-field');
+      if (isOpen(lists[i]) && !(event.target && wrap.contains(event.target))) closing(lists[i]);
+    }
+  }
+  // Bubbling, after dialog.js's own pointerdown has seen the list as open
+  // (a first press outside a popup closes only the list).
+  document.addEventListener('pointerup', leaving);
+  document.addEventListener('focusin', leaving);
+  document.addEventListener('input', function (event) {
+    var target = event.target;
+    if (!target || !target.matches || !target.matches('.assignee-picker-search')) return;
+    var wrap = target.closest('.assignee-picker-field');
+    var list = wrap && wrap.querySelector('.assignee-matches');
+    if (list) list.removeAttribute('data-closing');
+  });
 
   document.addEventListener('focusin', fromEvent);
   document.addEventListener('input', fromEvent);

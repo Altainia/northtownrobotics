@@ -191,7 +191,8 @@
   function nestedOpen(dialog) {
     var nested = dialog.querySelectorAll('[data-closes-first]');
     for (var i = 0; i < nested.length; ++i) {
-      if (!nested[i].firstElementChild) continue;
+      // data-closing: its close is asked for and on its way (assignee_picker.js).
+      if (!nested[i].firstElementChild || nested[i].hasAttribute('data-closing')) continue;
       var style = getComputedStyle(nested[i]);
       if (style.display !== 'none' && style.visibility !== 'hidden') return true;
     }
