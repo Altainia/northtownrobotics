@@ -21,57 +21,70 @@ namespace ui
 {
 	namespace initials_detail
 	{
-		// One decoded code point and how many bytes it took. Malformed UTF-8
-		// decodes to U+FFFD over one byte, which is not a letter, so a broken
-		// name skips the bad byte rather than emitting it.
+		// One decoded code point and how many bytes it took. Decoding is
+		// strict: an overlong form, a surrogate, anything above U+10FFFF, a
+		// bad continuation byte or a truncated sequence is `valid == false`
+		// over one byte. An invalid unit is never a letter and never joins a
+		// cluster, so a broken name skips the bad byte and the badge is always
+		// valid UTF-8.
 		struct decoded
 		{
 			char32_t    code{0};
 			std::size_t length{1};
+			bool        valid{true};
 		};
 
 		inline decoded decode(std::string_view text, std::size_t at)
 		{
-			const auto lead = static_cast<unsigned char>(text[at]);
+			constexpr decoded invalid{0xFFFD, 1, false};
+			const auto        lead = static_cast<unsigned char>(text[at]);
 			if(lead < 0x80)
 			{
-				return {lead, 1};
+				return {lead, 1, true};
 			}
-			std::size_t length = 0;
-			char32_t    code   = 0;
+			std::size_t length   = 0;
+			char32_t    code     = 0;
+			char32_t    smallest = 0;
 			if((lead >> 5) == 0x6)
 			{
-				length = 2;
-				code   = lead & 0x1FU;
+				length   = 2;
+				code     = lead & 0x1FU;
+				smallest = 0x80;
 			}
 			else if((lead >> 4) == 0xE)
 			{
-				length = 3;
-				code   = lead & 0x0FU;
+				length   = 3;
+				code     = lead & 0x0FU;
+				smallest = 0x800;
 			}
 			else if((lead >> 3) == 0x1E)
 			{
-				length = 4;
-				code   = lead & 0x07U;
+				length   = 4;
+				code     = lead & 0x07U;
+				smallest = 0x10000;
 			}
 			else
 			{
-				return {0xFFFD, 1};
+				return invalid;
 			}
 			if(at + length > text.size())
 			{
-				return {0xFFFD, 1};
+				return invalid;
 			}
 			for(std::size_t i = 1; i < length; ++i)
 			{
 				const auto next = static_cast<unsigned char>(text[at + i]);
 				if((next >> 6) != 0x2)
 				{
-					return {0xFFFD, 1};
+					return invalid;
 				}
 				code = (code << 6) | (next & 0x3FU);
 			}
-			return {code, length};
+			if(code < smallest || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
+			{
+				return invalid;
+			}
+			return {code, length, true};
 		}
 
 		inline bool is_space(char32_t c)
@@ -85,8 +98,9 @@ namespace ui
 		// No ICU in this tree (and no new dependency for one badge), so this
 		// is the subset of UAX #29 those scripts need, from compact tables: a
 		// base character plus every combining mark (Mn, Mc, Me), variation
-		// selector, emoji modifier and tag after it; ZWJ and the character
-		// after it; a regional-indicator pair; a Hangul L+V+T jamo sequence;
+		// selector, emoji modifier and tag after it; ZWJ and the emoji or
+		// pictograph after it (anything else after a ZWJ ends the cluster,
+		// and the ZWJ is skipped); a regional-indicator pair; a Hangul L+V+T jamo sequence;
 		// and an Indic conjunct (consonant + virama + consonant) kept whole,
 		// as Unicode 15.1's rule does. A script whose clusters this cannot
 		// find reliably (Sinhala, say) is left out of is_letter rather than
@@ -146,8 +160,7 @@ namespace ui
 			       (c >= 0x3099 && c <= 0x309A) || (c >= 0xFE20 && c <= 0xFE2F) ||  // more combining marks
 			       (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF) || // variation selectors
 			       (c >= 0x1F3FB && c <= 0x1F3FF) ||                                 // emoji modifiers
-			       (c >= 0xE0020 && c <= 0xE007F) ||                                 // emoji tags
-			       c == 0x200D;                                                      // ZWJ (and see below)
+			       (c >= 0xE0020 && c <= 0xE007F);                                   // emoji tags
 		}
 
 		inline bool is_regional_indicator(char32_t c)
@@ -205,6 +218,17 @@ namespace ui
 			return false;
 		}
 
+		// What a ZWJ may join: an emoji or pictograph (an approximation of
+		// Extended_Pictographic from its blocks), and nothing else -- never a
+		// letter, a space, a control or an invalid byte.
+		inline bool is_pictographic(char32_t c)
+		{
+			return c == 0x00A9 || c == 0x00AE || c == 0x203C || c == 0x2049 || c == 0x2122 || c == 0x2139 ||
+			       (c >= 0x2194 && c <= 0x21AA) || (c >= 0x231A && c <= 0x23FF) || (c >= 0x24C2 && c <= 0x25FF) ||
+			       (c >= 0x2600 && c <= 0x27BF) || (c >= 0x2934 && c <= 0x2935) || (c >= 0x2B05 && c <= 0x2B55) ||
+			       c == 0x3030 || c == 0x303D || c == 0x3297 || c == 0x3299 || (c >= 0x1F000 && c <= 0x1FAFF);
+		}
+
 		// Where the grapheme cluster starting at `at` ends.
 		inline std::size_t cluster_end(std::string_view text, std::size_t at)
 		{
@@ -225,9 +249,32 @@ namespace ui
 
 			while(end < text.size())
 			{
-				const auto next      = decode(text, end);
+				const auto next = decode(text, end);
+				if(!next.valid)
+				{
+					break; // an invalid byte never joins
+				}
+				// ZWJ, and the emoji after it, join together or not at all: a
+				// ZWJ followed by anything else ends the cluster before it, and
+				// is then skipped on its own as a non-letter.
+				if(next.code == 0x200D)
+				{
+					if(end + next.length >= text.size())
+					{
+						break;
+					}
+					const auto joined = decode(text, end + next.length);
+					if(!joined.valid || !is_pictographic(joined.code))
+					{
+						break;
+					}
+					end += next.length + joined.length;
+					prev   = joined.code;
+					hangul = jamo::none;
+					continue;
+				}
 				const auto next_jamo = jamo_of(next.code);
-				const bool joins     = is_extending(next.code) || prev == 0x200D ||
+				const bool joins     = is_extending(next.code) ||
 				                   (is_indic_virama(prev) && is_indic_consonant(next.code) &&
 				                    (prev & ~0x7FU) == (next.code & ~0x7FU)) ||
 				                   jamo_continues(hangul, next_jamo);
@@ -333,7 +380,7 @@ namespace ui
 					i = end;
 					continue;
 				}
-				if(aside > 0 || word_taken || !is_letter(d.code))
+				if(aside > 0 || word_taken || !d.valid || !is_letter(d.code))
 				{
 					i = end;
 					continue;

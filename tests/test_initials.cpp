@@ -115,3 +115,102 @@ TEST_CASE("flags and emoji sequences are skipped whole, never split", "[initials
 	// A ZWJ sequence whose last part is followed by a letter in the same word.
 	CHECK(ui::initials_of("\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x92\xBB Ann") == "A");
 }
+
+// Fix round 2: the output is always valid UTF-8, and a ZWJ joins only an
+// emoji to an emoji.
+
+namespace
+{
+	// A strict UTF-8 validator of the test's own: no overlong forms, no
+	// surrogates, nothing above U+10FFFF, nothing truncated.
+	bool valid_utf8(const std::string& s)
+	{
+		std::size_t i = 0;
+		while(i < s.size())
+		{
+			const auto  b = static_cast<unsigned char>(s[i]);
+			std::size_t n = 0;
+			char32_t    c = 0;
+			char32_t    min = 0;
+			if(b < 0x80)
+			{
+				++i;
+				continue;
+			}
+			if(b >= 0xC2 && b <= 0xDF)
+			{
+				n = 2, c = b & 0x1FU, min = 0x80;
+			}
+			else if(b >= 0xE0 && b <= 0xEF)
+			{
+				n = 3, c = b & 0x0FU, min = 0x800;
+			}
+			else if(b >= 0xF0 && b <= 0xF4)
+			{
+				n = 4, c = b & 0x07U, min = 0x10000;
+			}
+			else
+			{
+				return false;
+			}
+			if(i + n > s.size())
+			{
+				return false;
+			}
+			for(std::size_t k = 1; k < n; ++k)
+			{
+				const auto t = static_cast<unsigned char>(s[i + k]);
+				if((t & 0xC0U) != 0x80U)
+				{
+					return false;
+				}
+				c = (c << 6) | (t & 0x3FU);
+			}
+			if(c < min || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+			{
+				return false;
+			}
+			i += n;
+		}
+		return true;
+	}
+} // namespace
+
+TEST_CASE("a ZWJ never joins a malformed byte or a space to a letter", "[initials]")
+{
+	CHECK(ui::initials_of("A\xE2\x80\x8D\xFF Bo") == "AB");
+	CHECK(ui::initials_of("A\xE2\x80\x8D Bob Lee") == "AB");
+	// ...but an emoji ZWJ sequence is still one cluster, skipped whole.
+	CHECK(ui::initials_of("\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x92\xBB Ann") == "A");
+}
+
+TEST_CASE("an overlong encoding is never copied into the badge", "[initials]")
+{
+	// C1 81 is an overlong "A": skipped like any other non-letter at the start
+	// of a word, so the word's first letter is "n".
+	CHECK(ui::initials_of("\xC1\x81na Bell") == "NB");
+}
+
+TEST_CASE("every output for malformed input is valid UTF-8", "[initials]")
+{
+	const std::string inputs[] = {
+	  "A\xE2\x80\x8D\xFF Bo",
+	  "A\xE2\x80\x8D Bob Lee",
+	  "\xC1\x81na Bell",
+	  "\xE0\x80\x80 Cy",               // overlong NUL
+	  "\xED\xA0\x80x Dee",             // a surrogate
+	  "\xF4\x90\x80\x80 Eve",          // above U+10FFFF
+	  "\xF5\x80\x80\x80 Fay",          // invalid lead byte
+	  "e\xCC",                         // a truncated mark after a letter
+	  "G\xE2\x80",                     // a truncated ZWJ
+	  "H\xCC\x81\xFF\xCC\x81 Ian",     // a mark after a stray byte
+	  "J\xE2\x80\x8D\x01 Kim",         // a ZWJ then a control
+	  "\xE0\xA4\x95\xE2\x80\x8D\xC0\x80", // Devanagari, ZWJ, overlong
+	};
+	for(const auto& input: inputs)
+	{
+		const auto out = ui::initials_of(input);
+		INFO("output bytes: " << out.size());
+		CHECK(valid_utf8(out));
+	}
+}
