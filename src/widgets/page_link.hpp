@@ -51,8 +51,17 @@ namespace ui
 	// follow the href. Focus returns to the anchor (by its id, so give it a
 	// stable one) after the update, or to `focus_fallback`'s element when the
 	// update removed the anchor.
+	//
+	// A path the server would refuse (is_in_session_path: a search typed with
+	// '?' or a backslash ends up in a chip's path) is left unmarked, so the
+	// click is the page link's own, encoded href rather than a press the
+	// script swallows and the server ignores.
 	inline void in_session(Wt::WAnchor* anchor, const std::string& path, const std::string& focus_fallback = {})
 	{
+		if(!is_in_session_path(path))
+		{
+			return;
+		}
 		anchor->setAttributeValue("data-in-session", Wt::WString::fromUTF8(path));
 		if(!focus_fallback.empty())
 		{

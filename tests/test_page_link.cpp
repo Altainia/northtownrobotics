@@ -55,3 +55,26 @@ TEST_CASE("in_session marks a page link with its path and focus fallback; in_pla
 	CHECK(html.find(R"(data-in-session="/admin/accounts/role/coach")") != std::string::npos);
 	CHECK(html.find("data-in-place") != std::string::npos);
 }
+
+TEST_CASE("in_session leaves a path it cannot send unmarked, so the click follows the href", "[page_link]")
+{
+	// A search typed with '?' or '\\' reaches a chip's path. The server
+	// refuses such a path, so a marked link would swallow the click and do
+	// nothing; unmarked, the page link's encoded href still works.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	Wt::WContainerWidget       c;
+
+	for(const auto* const path: {"/admin/accounts/role/student/find/O?Brien", "/admin/accounts/find/a\\b",
+	                             "/admin/accounts/find/a#b"})
+	{
+		INFO(path);
+		auto* const link = c.addNew<Wt::WAnchor>(ui::page_link(path));
+		ui::in_session(link, path, "somewhere");
+		CHECK(link->attributeValue("data-in-session").toUTF8().empty());
+		CHECK(link->attributeValue("data-in-session-focus").toUTF8().empty());
+	}
+	std::stringstream out;
+	c.htmlText(out);
+	CHECK(out.str().find("data-in-session") == std::string::npos);
+}

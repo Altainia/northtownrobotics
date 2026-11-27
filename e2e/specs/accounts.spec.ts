@@ -239,6 +239,19 @@ test.describe('accounts', () => {
       await waitForDomQuiet(page);
       expect(page.url()).toBe(here);
       await expect(page.locator('#accounts-chip-coach')).not.toHaveAttribute('aria-current', 'page');
+
+      // A search with '?' in it reaches the chips' paths. The server will not
+      // take such a path in session, so the chip is a plain page link then,
+      // and the filter still applies (a page load, at the chip's address).
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#accounts-search').pressSequentially('O?Brien');
+      await expect(page.locator('#accounts-matches')).toHaveText('No accounts match.');
+      await clickSettled(page, '#accounts-chip-student');
+      await expect(page.locator('#accounts-chip-student')).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('#accounts-search')).toHaveValue('O?Brien');
+      await expect(page.locator('#accounts-matches')).toHaveText('No accounts match.');
+      await expect(page.locator('#accounts-chip-student')).not.toHaveAttribute('data-in-session');
     } finally {
       for (const who of ['chipa', 'chipb', 'chipc']) {
         await deleteAccountIfPresent(page, `${PREFIX}${who}`);
