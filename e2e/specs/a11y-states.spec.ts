@@ -1141,7 +1141,7 @@ const states: PageState[] = [
     ],
   },
   // My account as a coach sees it (layout overhaul spec §5): the header card
-  // with its initials, Manage accounts and Sign out, and the three cards, on
+  // with its initials, Site admin and Sign out, and the three cards, on
   // a phone and on a desktop. At 390 the cards are one column.
   ...([390, 1280] as const).map(
     (width): PageState => ({
@@ -1157,7 +1157,7 @@ const states: PageState[] = [
         '.account-header .account-initials[aria-hidden="true"]',
         '.account-header h2.account-identity',
         '.account-header .account-summary',
-        '.account-header a.account-manage',
+        '.account-header a.account-site-admin',
         '.account-header .account-sign-out',
         '#signin-card h2',
         '#display-preferences h2',
