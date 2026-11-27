@@ -1,4 +1,6 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+
+import { clickSettled, waitForDomQuiet } from './wt-helpers';
 
 // How far a press moved the page, for the tests that check a control keeps
 // the reader's place.
@@ -52,4 +54,26 @@ export async function furthestScroll(page: Page): Promise<number> {
 // internal-path link's jump to the top (Wt.scrollHistory).
 export async function letScrollSettle(page: Page) {
   await page.waitForTimeout(400);
+}
+
+// A tab press from a scrolled page, as a reader makes it: `tab` placed 24 px
+// below the top of the window, the scroll left to settle, then pressed. The
+// page must not have moved at any moment, its address must be `url`, the
+// pressed tab (its successor, same id) marked current and focused.
+export async function expectTabKeepsPlace(page: Page, tab: string, url: RegExp) {
+  const y = await page.evaluate((selector) => {
+    const element = document.querySelector(selector)!;
+    window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - 24);
+    return window.scrollY;
+  }, tab);
+  expect(y, `the page does not scroll far enough to test keeping its place at ${tab}`).toBeGreaterThan(20);
+  await letScrollSettle(page);
+  await watchScroll(page);
+  await clickSettled(page, tab);
+  await expect(page).toHaveURL(url);
+  await expect(page.locator(tab)).toHaveAttribute('aria-current', 'page');
+  await waitForDomQuiet(page);
+  expect(await furthestScroll(page), `furthest the page moved for ${tab}`).toBeLessThanOrEqual(4);
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - y), `scroll after ${tab}`).toBeLessThanOrEqual(4);
+  await expect(page.locator(tab)).toBeFocused();
 }

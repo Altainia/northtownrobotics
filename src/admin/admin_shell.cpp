@@ -27,6 +27,7 @@
 #include "admin/terminals_view.hpp"
 #include "admin/worklist_pages.hpp"
 #include "auth/role.hpp"
+#include "text.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -125,6 +126,13 @@ namespace admin
 			// person opens in a new tab, and an InternalPath link carries this
 			// tab's ?wtd= in a session without cookies (widgets/page_link.hpp).
 			auto* const link = li->addNew<Wt::WAnchor>(ui::page_link(std::string{info.path}));
+			// A plain click changes the screen in this session, in place,
+			// keeping the page's scroll and focus on this tab (its id is
+			// stable, so the rebuilt bar's copy is the one focused);
+			// a modified click and a visitor without JavaScript follow the
+			// href (ui::in_session).
+			link->setId("admin-tab-" + text::to_lower(info.label));
+			ui::in_session(link, std::string{info.path});
 			add_tab_label(link, std::string{info.label});
 
 			if(info.id == screen::inbox)

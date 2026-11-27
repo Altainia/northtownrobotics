@@ -25,6 +25,7 @@ import { accountId, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
 import { addAssignee, archiveTask, openNewTaskPopup, openTaskMenu, unarchiveTask } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
+import { expectTabKeepsPlace } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 
 // NOTE ON STRUCTURE, following admin.spec.ts's own header comment: this file
@@ -641,6 +642,51 @@ test.describe('the board, signed in as a coach', () => {
     expect(await accountId(page, purgeUsername)).toBeNull();
 
     await page.close();
+  });
+
+  test('a task board tab changes the screen in place: the page keeps its place, focus stays on the tab', async ({
+    page,
+    browser,
+  }) => {
+    // As the partner reached it: the member area's Tasks link, then the
+    // sub-nav, from a scrolled page.
+    await page.setViewportSize({ width: 1024, height: 360 });
+    await gotoSettled(page, '/');
+    await clickSettled(page, 'nav.member-area a[href="/tasks"]');
+    await expect(page.locator('#tasks-tab-board')).toHaveAttribute('aria-current', 'page');
+    for (const [tab, url] of [
+      ['#tasks-tab-timeline', /\/tasks\/timeline$/],
+      ['#tasks-tab-board', /\/tasks$/],
+      ['#tasks-tab-settings', /\/tasks\/settings$/],
+      ['#tasks-tab-board', /\/tasks$/],
+    ] as const) {
+      await expectTabKeepsPlace(page, tab, url);
+    }
+
+    // A Ctrl-click is the browser's: a new tab at the tab's address.
+    const here = page.url();
+    const [opened] = await Promise.all([
+      page.context().waitForEvent('page'),
+      page.locator('#tasks-tab-archive').click({ modifiers: ['Control'] }),
+    ]);
+    await opened.waitForURL(/\/tasks\/archive$/);
+    expect(opened.url()).not.toContain('wtd=');
+    await opened.close();
+    await page.waitForTimeout(500);
+    expect(page.url()).toBe(here);
+
+    // Without JavaScript each is a page link that works.
+    const plain = await browser.newContext({ javaScriptEnabled: false, storageState: taskCoachStateFile });
+    markUnscripted(plain);
+    try {
+      const plainPage = await plain.newPage();
+      await gotoSettled(plainPage, '/tasks');
+      await plainPage.locator('#tasks-tab-timeline').click();
+      await expect(plainPage).toHaveURL(/\/tasks\/timeline$/);
+      await expect(plainPage.locator('#tasks-tab-timeline')).toHaveAttribute('aria-current', 'page');
+    } finally {
+      await plain.close();
+    }
   });
 
   test('hovering any task board tab leaves every other tab\'s bounding box unchanged', async ({ page }) => {

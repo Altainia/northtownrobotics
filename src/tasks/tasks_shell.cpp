@@ -18,6 +18,7 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/timeline_view.hpp"
 
+#include "text.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -76,6 +77,13 @@ namespace tasks
 			// cookies that carries this tab's ?wtd=, and a tab opened from it
 			// is refused (403). The admin tab bar's rule.
 			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(std::string{info.path}), label);
+			// A plain click changes the screen in this session, in place,
+			// keeping the page's scroll and focus on this tab (its id is
+			// stable, so the rebuilt nav's copy is the one focused);
+			// a modified click and a visitor without JavaScript follow the
+			// href (ui::in_session).
+			link->setId("tasks-tab-" + text::to_lower(info.label));
+			ui::in_session(link, std::string{info.path});
 			// The same string as the link's text: _tasks.scss reserves the
 			// bold width with a hidden ::after copying it, so a tab bolding
 			// on hover does not push its neighbours along.

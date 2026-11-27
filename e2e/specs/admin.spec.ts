@@ -28,6 +28,7 @@ import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
 import { openNewTaskPopup } from '../task-board';
 import { expectTabsKeepTheirBoxesOnHover } from '../tab-hover';
+import { expectTabKeepsPlace } from '../scroll-watch';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
 import {
   ALUMNUS_KEEPS_PHOTO_SCRIPTED,
@@ -1093,6 +1094,54 @@ test.describe('the editing cycle', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     } finally {
       await coach.close();
+    }
+  });
+
+  test('an admin tab changes the screen in place: the page keeps its place, focus stays on the tab', async ({
+    browser,
+  }) => {
+    const { context: coach, page } = await coachBrowser(browser);
+    try {
+      // As the partner reached it: the member area's Admin link, then the
+      // bar, from a scrolled page.
+      await page.setViewportSize({ width: 1024, height: 360 });
+      await gotoSettled(page, '/');
+      await clickSettled(page, 'nav.member-area a[href="/admin"]');
+      await expect(page.locator('#admin-tab-overview')).toHaveAttribute('aria-current', 'page');
+      for (const [tab, url] of [
+        ['#admin-tab-pages', /\/admin\/pages$/],
+        ['#admin-tab-history', /\/admin\/history$/],
+        ['#admin-tab-overview', /\/admin$/],
+      ] as const) {
+        await expectTabKeepsPlace(page, tab, url);
+      }
+
+      // A Ctrl-click is the browser's: a new tab at the tab's address, no
+      // session id in it, and this tab as it was.
+      const here = page.url();
+      const [opened] = await Promise.all([
+        coach.waitForEvent('page'),
+        page.locator('#admin-tab-media').click({ modifiers: ['Control'] }),
+      ]);
+      await opened.waitForURL(/\/admin\/media$/);
+      expect(opened.url()).not.toContain('wtd=');
+      await opened.close();
+      await page.waitForTimeout(500);
+      expect(page.url()).toBe(here);
+    } finally {
+      await coach.close();
+    }
+  });
+
+  test('without JavaScript the admin tabs are page links that work', async ({ browser }) => {
+    const { context: plain, page } = await coachBrowser(browser, { javaScriptEnabled: false });
+    try {
+      await gotoSettled(page, '/admin');
+      await page.locator('#admin-tab-pages').click();
+      await expect(page).toHaveURL(/\/admin\/pages$/);
+      await expect(page.locator('#admin-tab-pages')).toHaveAttribute('aria-current', 'page');
+    } finally {
+      await plain.close();
     }
   });
 
