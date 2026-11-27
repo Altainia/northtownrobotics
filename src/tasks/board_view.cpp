@@ -477,42 +477,40 @@ namespace tasks
 		auto* const head = add_tag(item, "div", "card-head");
 
 		// A real link, not a click handler on a div: it works with JS off and
-		// it is middle-clickable.
-		auto* const title =
-		  head->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(task.id)));
+		// it is middle-clickable. A page link, never an InternalPath one:
+		// without cookies that carries this tab's ?wtd= session id, and a
+		// card opened in a new tab is then refused with a 403.
+		auto* const title = head->addNew<Wt::WAnchor>(ui::page_link(task_path(task.id)));
 		// Format before text: a task title is person-typed, and WAnchor's
 		// default TextFormat is XHTML.
 		ui::set_plain_text(title, task.title);
 		title->setStyleClass("card-title");
 
-		Wt::WContainerWidget* menu = nullptr;
-		Wt::WPushButton*      move = nullptr;
 		if(m_permissions.move_cards)
 		{
-			// "⋯", named for its card: "Move" repeated on every card is a
-			// list of identical controls to anyone navigating by control.
-			// The tooltip says only "Move"; the card says which.
-			move = ui::add_icon_button(head, ui::icon::ellipsis, "Move " + task.title, "Move");
-			move->addStyleClass("card-move");
-			move->setAttributeValue("aria-expanded", "false");
-			m_move_button_ids[task.id] = move->id();
-			m_move_buttons[task.id]    = move;
-
-			menu = add_tag(item, "ul", "card-move-menu");
-			menu->hide();
-			for(const auto destination: all_statuses)
-			{
-				if(destination == task.task_status)
-				{
-					continue;
-				}
-				auto* const entry  = add_tag(menu, "li", "");
-				auto* const choice = entry->addNew<Wt::WPushButton>(std::string{status_label(destination)});
-				choice->setStyleClass("card-move-choice");
-				const auto task_id = task.id;
-				choice->clicked().connect([this, task_id, destination] { perform_move(task_id, destination); });
-			}
-			move->setAttributeValue("aria-controls", menu->id());
+			// The "⋯" and its menu need JavaScript: a type="button" posts
+			// nothing. Without it the card offers "Move…", a link to the task
+			// page, whose Status select moves the task without JavaScript.
+			// Built on the Ajax upgrade for a scripted visitor (progressive
+			// bootstrap renders plain HTML first), so everything the builder
+			// captures is by value: it may run after this function returns.
+			const auto task_id     = task.id;
+			const auto task_title  = task.title;
+			const auto task_status = task.task_status;
+			head->addNew<ui::scripted_slot>(
+			      [this, item, task_id, task_title, task_status](Wt::WContainerWidget* slot) {
+				      build_move_menu(slot, item, task_id, task_title, task_status);
+			      },
+			      [task_id, task_title](Wt::WContainerWidget* slot) {
+				      auto* const link = slot->addNew<Wt::WAnchor>(ui::page_link(task_path(task_id)));
+				      ui::set_plain_text(link, "Move…");
+				      // .script-needed: a scripted visitor never sees it before the upgrade.
+				      link->setStyleClass("card-move-link script-needed");
+				      // The accessible name starts with the visible words
+				      // (WCAG 2.5.3), then says which card.
+				      link->setAttributeValue("aria-label", Wt::WString::fromUTF8("Move… " + task_title));
+			      })
+			  ->setStyleClass("card-move-slot");
 		}
 
 		auto* const meta = add_tag(item, "div", "card-meta");
@@ -593,11 +591,36 @@ namespace tasks
 			}
 			ui::add_text(people, card.assigned_to, "visually-hidden");
 		}
+	}
 
-		if(move == nullptr)
+	void board_view::build_move_menu(Wt::WContainerWidget* slot, Wt::WContainerWidget* item, long long task_id,
+	                                 const std::string& task_title, status task_status)
+	{
+		// "⋯", named for its card: "Move" repeated on every card is a list of
+		// identical controls to anyone navigating by control. The tooltip
+		// says only "Move"; the card says which.
+		auto* const move = ui::add_icon_button(slot, ui::icon::ellipsis, "Move " + task_title, "Move");
+		move->addStyleClass("card-move");
+		move->setAttributeValue("aria-expanded", "false");
+		m_move_button_ids[task_id] = move->id();
+		m_move_buttons[task_id]    = move;
+
+		// Absolutely positioned against the card (.board-card), so its place
+		// in the slot does not move it.
+		auto* const menu = add_tag(slot, "ul", "card-move-menu");
+		menu->hide();
+		for(const auto destination: all_statuses)
 		{
-			return;
+			if(destination == task_status)
+			{
+				continue;
+			}
+			auto* const entry  = add_tag(menu, "li", "");
+			auto* const choice = entry->addNew<Wt::WPushButton>(std::string{status_label(destination)});
+			choice->setStyleClass("card-move-choice");
+			choice->clicked().connect([this, task_id, destination] { perform_move(task_id, destination); });
 		}
+		move->setAttributeValue("aria-controls", menu->id());
 
 		move->clicked().connect([menu, move] {
 			const bool opening = menu->isHidden();

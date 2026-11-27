@@ -241,7 +241,8 @@ TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view
 	bool found = false;
 	for(auto* const a: anchors)
 	{
-		if(a->link().internalPath() == "/tasks/" + std::to_string(id))
+		// A page link, never this tab's session: it opens in a new tab.
+		if(a->link().type() == Wt::LinkType::Url && a->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(id)))
 		{
 			found = true;
 		}

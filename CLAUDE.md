@@ -483,7 +483,8 @@ weekday names stay English.
 `WLink(LinkType::Url, bookmarkUrl(path))`: a document load that works in a new tab, bookmarked and
 without JavaScript, and never carries this tab's `?wtd=` (see the `bookmarkUrl` hazard above). An
 `InternalPath` link does carry it in a session without cookies, which is what the board's filter
-chips and "+ Add" links shipped with. The admin tabs, the board's links, the task page's
+chips and "+ Add" links shipped with. The admin tabs, the board's links (card titles and the no-JavaScript
+"Move…" included), the task sub-nav, the notification list's task links, the task page's
 breadcrumb and blockers, the settings and Accounts no-JS links and the worklist tiles use it. **Use
 it for any in-app link a person may open, share or follow without scripts**; an `InternalPath`
 link is for a navigation that must stay inside this session's Ajax update (the member area's Admin

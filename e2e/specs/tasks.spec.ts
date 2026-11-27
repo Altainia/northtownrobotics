@@ -888,7 +888,9 @@ test.describe('the board, signed in as a coach', () => {
     await expect(renamed).toContainText('E2E Settings Renamed');
     await expect(renamed.locator('.settings-type-chip')).toHaveAttribute('style', /--card-type-color: #d68a1f/);
 
-    // Delete… asks first; Cancel keeps it.
+    // Delete… asks first; Cancel keeps it. Its name starts with the words
+    // on it (WCAG 2.5.3).
+    await expect(page.locator(`#tasks-settings-delete-${id}`)).toHaveAccessibleName('Delete… E2E Settings Renamed');
     await clickSettled(page, `#tasks-settings-delete-${id}`);
     await expect(dialog.locator('#type-dialog-title')).toHaveText('Delete this type?');
     await expect(page.locator('#type-delete-sentence')).toHaveText(
@@ -983,6 +985,10 @@ test.describe('the board, signed in as a coach', () => {
 
   test('a card can be moved by keyboard alone, and focus follows it', async ({ page }) => {
     await gotoSettled(page, '/tasks');
+    // After a page load the upgrade replaces each card's "Move…" link with
+    // the "⋯" (progressive bootstrap renders plain HTML first).
+    await expect(page.locator('.board-card').first().locator('.card-move')).toBeVisible();
+    await expect(page.locator('a.card-move-link')).toHaveCount(0);
 
     const card = page.locator('.board-card').first();
     const title = await card.locator('.card-title').innerText();
@@ -1400,7 +1406,7 @@ test.describe('the board, signed in as a coach', () => {
       await expect(page.locator('a#board-new-task')).toHaveAttribute('href', /(^|\/)tasks\/new$/);
       await expect(page.locator('a#board-add-done')).toHaveAttribute('href', /(^|\/)tasks\/new\/done$/);
       for (const href of await page
-        .locator('a#board-new-task, a.board-add, a.board-filter-chip')
+        .locator('a#board-new-task, a.board-add, a.board-filter-chip, a.card-title, a.card-move-link')
         .evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''))) {
         expect(href).not.toContain('wtd=');
       }
@@ -1433,9 +1439,25 @@ test.describe('the board, signed in as a coach', () => {
       await expect(page.locator('.task-editor')).toBeVisible();
 
       await gotoSettled(page, '/tasks');
-      await expect(
-        page.locator('.board-column').nth(2).locator('.board-card', { hasText: 'Created without JavaScript' }),
-      ).toBeVisible();
+      const created = page
+        .locator('.board-column')
+        .nth(2)
+        .locator('.board-card', { hasText: 'Created without JavaScript' })
+        .first();
+      await expect(created).toBeVisible();
+
+      // No "⋯" that cannot work: "Move…", a page link to the task, whose
+      // Status select moves it without JavaScript.
+      await expect(page.locator('button.card-move, .card-move-menu')).toHaveCount(0);
+      const moveLink = created.locator('a.card-move-link');
+      await expect(moveLink).toHaveText('Move…');
+      await expect(moveLink).toHaveAccessibleName('Move… Created without JavaScript');
+      expect(await moveLink.getAttribute('href')).not.toContain('wtd=');
+      await moveLink.click();
+      await expect(page).toHaveURL(/\/tasks\/\d+$/);
+      await expect(page.locator('h1')).toHaveText('Created without JavaScript');
+      await expect(page.locator('#task-status')).toBeVisible();
+      await gotoSettled(page, '/tasks');
 
       // The type filter without JavaScript: the select, then Apply.
       await page.selectOption('#board-type-filter', { label: 'Mechanical' });

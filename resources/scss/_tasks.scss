@@ -381,6 +381,21 @@
   border: 2px solid v.role(warning-ink);
 }
 
+// Holds the "⋯" with JavaScript, or "Move…" without it (ui::scripted_slot).
+// Not positioned: .card-move-menu inside it sits against .board-card.
+.card-move-slot {
+  flex: none;
+}
+
+// Without JavaScript: a link to the task page, whose Status select moves it.
+.card-move-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 v.$space-xs;
+  color: v.role(link);
+}
+
 // "⋯": an icon button (_icons.scss gives the 44px target and the tooltip).
 .card-move {
   flex: none;

@@ -18,6 +18,7 @@
 #include "tasks/task_editor.hpp"
 #include "tasks/timeline_view.hpp"
 
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -71,8 +72,10 @@ namespace tasks
 				label += " (" + std::to_string(unread_notifications) + " unread)";
 			}
 
-			auto* const link =
-			  item->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, std::string{info.path}), label);
+			// A page link, never an InternalPath one: in a session without
+			// cookies that carries this tab's ?wtd=, and a tab opened from it
+			// is refused (403). The admin tab bar's rule.
+			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(std::string{info.path}), label);
 			// The same string as the link's text: _tasks.scss reserves the
 			// bold width with a hidden ::after copying it, so a tab bolding
 			// on hover does not push its neighbours along.

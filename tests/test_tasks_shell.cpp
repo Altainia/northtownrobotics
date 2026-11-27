@@ -1,4 +1,5 @@
 #include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
 #include <Wt/WApplication.h>
 #include <Wt/WWidget.h>
 
@@ -7,10 +8,12 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "admin_test_fixture.hpp"
 #include "auth/role.hpp"
 #include "tasks/archive_form.hpp"
+#include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 
 // render_tasks_screen's own coverage: routing (which /tasks paths answer,
@@ -100,6 +103,65 @@ TEST_CASE("the sub-nav carries the unread count as real text")
 	// Real text, not a bare numeral and not a styled dot: a screen reader
 	// must announce something a numeral alone cannot say.
 	CHECK(render(*widget).find("Notifications (1 unread)") != std::string::npos);
+}
+
+namespace
+{
+	void collect_anchors(Wt::WWidget& root, std::vector<Wt::WAnchor*>& out)
+	{
+		if(auto* const a = dynamic_cast<Wt::WAnchor*>(&root))
+		{
+			out.push_back(a);
+		}
+		for(auto* const child: root.children())
+		{
+			if(child != nullptr)
+			{
+				collect_anchors(*child, out);
+			}
+		}
+	}
+} // namespace
+
+TEST_CASE("the sub-nav's links are page links, never this tab's session")
+{
+	// Without cookies an InternalPath link carries ?wtd=, and the tab a
+	// person opens it in is refused with a 403.
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	editor_fixture fx{"tasks-shell-page-links"};
+	fx.session.logged_in    = true;
+	fx.session.user_id      = 1;
+	fx.session.capabilities = auth::capabilities_for(auth::role::coach);
+
+	const auto widget = tasks::render_tasks_screen("/tasks", fx.context());
+	REQUIRE(widget != nullptr);
+	std::vector<Wt::WAnchor*> anchors;
+	collect_anchors(*widget, anchors);
+
+	int checked = 0;
+	for(const auto& info: tasks::tasks_screens)
+	{
+		const std::string path{info.path};
+		CAPTURE(path);
+		for(auto* const a: anchors)
+		{
+			if(a->attributeValue("data-label").empty())
+			{
+				continue; // not a sub-nav tab
+			}
+			if(a->link().internalPath() == path ||
+			   (a->link().type() == Wt::LinkType::Url && a->link().url() == app.bookmarkUrl(path)))
+			{
+				CHECK(a->link().type() == Wt::LinkType::Url);
+				CHECK(a->link().url() == app.bookmarkUrl(path));
+				++checked;
+			}
+		}
+	}
+	CHECK(checked >= 3);
 }
 
 TEST_CASE("the settings screen resolves for a viewer who holds manage_tasks")

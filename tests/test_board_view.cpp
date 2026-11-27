@@ -95,7 +95,12 @@ namespace
 		const auto path = "/tasks/" + std::to_string(task_id);
 		for(auto* const a: anchors)
 		{
-			if(a->link().internalPath() == path)
+			// The title is a page link (a bookmark URL) since the board's
+			// links stopped carrying this tab's session.
+			const bool names_it = a->link().internalPath() == path ||
+			                      (a->link().type() == Wt::LinkType::Url && a->hasStyleClass("card-title") &&
+			                       a->link().url() == Wt::WApplication::instance()->bookmarkUrl(path));
+			if(names_it)
 			{
 				// Up to the <li>: the title sits in the card's head row.
 				for(auto* w = a->parent(); w != nullptr; w = w->parent())
@@ -203,7 +208,10 @@ TEST_CASE("a card title is a real link to its editor")
 		if(a->text().toUTF8() == "Mount the chassis")
 		{
 			found = true;
-			CHECK(a->link().internalPath() == "/tasks/" + std::to_string(id));
+			// A page link, so a card opened in a new tab is never refused
+			// for carrying this tab's ?wtd= session id.
+			CHECK(a->link().type() == Wt::LinkType::Url);
+			CHECK(a->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(id)));
 		}
 	}
 	CHECK(found);
@@ -717,6 +725,64 @@ TEST_CASE("Move is an icon button named for its card")
 	CHECK(move->attributeValue("aria-expanded") == "false");
 }
 
+TEST_CASE("without JavaScript, a card offers Move… as a link to its task page, never a dead button")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication app{env};
+
+	temp_db        file{"board-move-nojs"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+
+	std::vector<Wt::WPushButton*> buttons;
+	collect<Wt::WPushButton>(&board, buttons);
+	for(auto* const b: buttons)
+	{
+		CHECK_FALSE(b->hasStyleClass("card-move"));
+		CHECK_FALSE(b->hasStyleClass("card-move-choice"));
+	}
+	CHECK(board.move_button_id_for(id).empty());
+	CHECK(find_descendant_with_class(&board, "card-move-menu") == nullptr);
+
+	auto* const card = find_card_for(&board, id);
+	REQUIRE(card != nullptr);
+	std::vector<Wt::WAnchor*> anchors;
+	collect<Wt::WAnchor>(card, anchors);
+	Wt::WAnchor* move = nullptr;
+	for(auto* const a: anchors)
+	{
+		if(a->hasStyleClass("card-move-link"))
+		{
+			move = a;
+		}
+	}
+	REQUIRE(move != nullptr);
+	CHECK(move->text().toUTF8() == "Move…");
+	// The accessible name starts with the visible words (WCAG 2.5.3).
+	CHECK(move->attributeValue("aria-label").toUTF8() == "Move… Chassis mount");
+	CHECK(move->link().type() == Wt::LinkType::Url);
+	CHECK(move->link().url() == app.bookmarkUrl("/tasks/" + std::to_string(id)));
+}
+
+TEST_CASE("with JavaScript, a card has the move button and no Move… link")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-move-js"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	CHECK(button_with_id(board, board.move_button_id_for(id)) != nullptr);
+	CHECK(find_descendant_with_class(&board, "card-move-link") == nullptr);
+}
+
 TEST_CASE("Create closes the popup, adds the card in the chosen column and announces it")
 {
 	Wt::Test::WTestEnvironment env;
@@ -1109,12 +1175,17 @@ TEST_CASE("the board's own links are page links, never this tab's session")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
+	auto mine         = minimal_task("Mine");
+	mine.assignee_ids = {1};
+	const auto card   = db.create_task(mine, 1);
+
 	tasks::board_options options;
 	options.filter = {tasks::board_filter::mine, std::nullopt};
 	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
 	                        options};
 
-	for(const std::string path: {"/tasks", "/tasks/mine", "/tasks/unassigned", "/tasks/new", "/tasks/new/done"})
+	for(const std::string& path: std::vector<std::string>{"/tasks", "/tasks/mine", "/tasks/unassigned", "/tasks/new",
+	                                                      "/tasks/new/done", "/tasks/" + std::to_string(card)})
 	{
 		CAPTURE(path);
 		auto* const link = anchor_to(board, path);

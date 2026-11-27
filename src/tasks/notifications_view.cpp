@@ -7,6 +7,8 @@
 
 #include <format>
 
+#include "tasks/tasks_routes.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -161,9 +163,9 @@ namespace tasks
 
 			// A real link, not a click-handler <div> — it works with JS off
 			// and it is middle-clickable, the same rule board_view's cards
-			// follow (board_view.cpp:190's comment).
-			auto* const link =
-			  item->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(entry.task_id)));
+			// follow — and, like theirs, a page link, so it carries no ?wtd=
+			// and opens in a new tab.
+			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(task_path(entry.task_id)));
 			// Format before text: a task title is person-typed. WAnchor's
 			// default TextFormat is XHTML, which would let a title
 			// containing markup render as that markup instead of literal

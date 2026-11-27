@@ -165,6 +165,10 @@ namespace tasks
 		void open_new_task(std::optional<status> column);
 		void created(long long id, bool open);
 		void perform_move(long long task_id, status destination);
+		// The card's "⋯" and its menu, for a scripted visitor only (built
+		// through ui::scripted_slot by build_card).
+		void build_move_menu(Wt::WContainerWidget* slot, Wt::WContainerWidget* item, long long task_id,
+		                     const std::string& task_title, status task_status);
 
 		// Settings are re-read fresh; capabilities come from the session this
 		// widget was built with, which northtown_app rebuilds per request. A
