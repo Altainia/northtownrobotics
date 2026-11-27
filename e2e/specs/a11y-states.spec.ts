@@ -2227,10 +2227,10 @@ const states: PageState[] = [
     present: [PICKER_DIALOG, '#picker-tab-choose', '#picker-tab-add', '.picker-tile'],
   },
   {
-    // The envelope tooltip (icons.hpp). It is display:none until the link is
-    // hovered or keyboard-focused, so the route sweep of /frc scans the page
-    // with every tooltip hidden and never sees its colours or its box.
-    name: '/frc with a staff email\'s tooltip showing',
+    // A coach card's "Email <name>" link keyboard-focused: its ring is drawn
+    // on the card's surface, which the route sweep of /frc, scanning with
+    // nothing focused, never shows axe.
+    name: '/frc with a staff email link focused',
     session: 'signed out',
     reach: async (page) => {
       await gotoSettled(page, '/frc');
@@ -2238,7 +2238,7 @@ const states: PageState[] = [
       // focus() from script is not always :focus-visible; a key press makes it so.
       await page.keyboard.press('Shift');
     },
-    present: ['.staff-email:focus-visible .icon-tooltip'],
+    present: ['.staff-email:focus-visible'],
   },
   {
     // A person row whose photo nothing else uses: "Also delete their photo",
@@ -2928,13 +2928,16 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
   return { context, page: await context.newPage() };
 }
 
-// Review Focus 3: a long address in the envelope's tooltip must wrap inside a
-// 320px viewport, not run off it. The bounding box is what matters — a
-// max-width rule can be satisfied by a box that is still positioned off-screen.
-test('a staff email tooltip stays inside a 320px viewport', async ({ page }) => {
+// Review Focus 3: a tooltip must stay inside a 320px viewport, not run off
+// it. The bounding box is what matters — a max-width rule can be satisfied by
+// a box that is still positioned off-screen. (This was the staff envelope's,
+// until the coach cards' email became a visible text link with no tooltip.)
+const TOOLTIP_LINK = 'a.external-link[href="https://www.firstinspires.org/"]';
+
+test('an external link tooltip stays inside a 320px viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await gotoSettled(page, '/frc');
-  const link = page.locator('.staff-email').first();
+  await gotoSettled(page, '/resources');
+  const link = page.locator(TOOLTIP_LINK).first();
   await link.focus();
   await page.keyboard.press('Shift');
   const tip = link.locator('.icon-tooltip');
@@ -2995,9 +2998,9 @@ async function expectForcedColoursSafe(page: Page, control: string) {
   expect(paint.stroke, JSON.stringify(paint)).not.toBe(paint.bg);
 }
 
-test('under forced colours the staff email tooltip has a border and its icon contrasts with Canvas', async ({ page }) => {
-  await gotoSettled(page, '/frc');
-  await expectForcedColoursSafe(page, '.staff-email');
+test('under forced colours an external link tooltip has a border and its icon contrasts with Canvas', async ({ page }) => {
+  await gotoSettled(page, '/resources');
+  await expectForcedColoursSafe(page, TOOLTIP_LINK);
 });
 
 test('under forced colours the bell tooltip has a border and its icon contrasts with Canvas', async ({ browser }) => {
@@ -3017,8 +3020,8 @@ test('under forced colours the bell tooltip has a border and its icon contrasts 
 // Not a `states` entry: a dismissed tooltip is an absence, and axe has
 // nothing to say about an element that is not shown.
 test('Escape dismisses a keyboard-focused tooltip until focus leaves the control', async ({ page }) => {
-  await gotoSettled(page, '/frc');
-  const link = page.locator('.staff-email').first();
+  await gotoSettled(page, '/resources');
+  const link = page.locator(TOOLTIP_LINK).first();
   const tip = link.locator('.icon-tooltip');
   await link.focus();
   await page.keyboard.press('Shift');
@@ -3046,11 +3049,11 @@ test('Escape dismisses a keyboard-focused tooltip until focus leaves the control
 
 // The reviewer's repro. A mouse click focuses the bell WITHOUT :focus-visible,
 // so the bell's tooltip is hidden once the pointer moves off it, while the
-// hovered envelope's is the one on screen. Escape must hide the envelope's.
+// hovered external link's is the one on screen. Escape must hide that one.
 test('Escape dismisses the hovered tooltip, not the hidden one of the focused control', async ({ browser }) => {
   const { context, page } = await openFor(browser, 'coach');
   try {
-    await gotoSettled(page, '/frc');
+    await gotoSettled(page, '/resources');
     const bell = page.locator('#notification-toggle');
     const panel = page.locator('#notification-panel');
     await clickSettled(page, bell);
@@ -3059,7 +3062,7 @@ test('Escape dismisses the hovered tooltip, not the hidden one of the focused co
     await expect(panel).toBeHidden();
     await expect(bell).toBeFocused();
 
-    const link = page.locator('.staff-email').first();
+    const link = page.locator(TOOLTIP_LINK).first();
     const tip = link.locator('.icon-tooltip');
     await link.hover();
     await expect(tip).toBeVisible();
@@ -3069,7 +3072,7 @@ test('Escape dismisses the hovered tooltip, not the hidden one of the focused co
     await expect(tip).toBeHidden();
     await expect(bell).toBeFocused();
 
-    // Pointer off and back on: a new visit for the envelope.
+    // Pointer off and back on: a new visit for the link.
     await page.mouse.move(0, 0);
     await link.hover();
     await expect(tip).toBeVisible();
@@ -3079,11 +3082,11 @@ test('Escape dismisses the hovered tooltip, not the hidden one of the focused co
 });
 
 // The contrast gate checks DECLARED pairs, not what an element is painted
-// with: an envelope drawn in $text-link (the pair computed for white) on the
+// with: an email link drawn in $text-link (the pair computed for white) on the
 // staff card's $surface passes the gate and is still the wrong pair. Pin the
 // painted colours to $pair-link-surface's, resolved through the same custom
 // properties the gate reads.
-test('the staff envelope is painted with the link pair computed for its card', async ({ page }) => {
+test('the staff email link is painted with the link pair computed for its card', async ({ page }) => {
   await gotoSettled(page, '/frc');
   const paint = await page.locator('.staff-email').first().evaluate((el) => {
     const resolve = (prop: 'color' | 'backgroundColor', value: string) => {

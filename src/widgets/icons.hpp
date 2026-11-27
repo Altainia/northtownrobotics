@@ -243,7 +243,7 @@ namespace ui
 
 	// An icon-only link. `label` is the accessible name; `tooltip` is what a
 	// sighted pointer or keyboard user sees, and may say something different
-	// — an envelope named "Email Ann" whose tooltip is the address itself.
+	// — a name that says which item, and a shorter tooltip beside it.
 	inline Wt::WAnchor* add_icon_link(Wt::WContainerWidget* parent,
 	                                  Wt::WLink             link,
 	                                  icon                  i,

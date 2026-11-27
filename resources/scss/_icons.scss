@@ -149,28 +149,3 @@
     border: 1px solid CanvasText;
   }
 }
-
-// A tooltip centred on its control can still leave the viewport when the
-// control sits near an edge at 320px wide: max-width bounds its size, not its
-// position. In a card, the card is the containing block instead, so the
-// tooltip spans the card's width and can never be wider or further out than
-// the card itself, which is inside the viewport.
-.staff-card {
-  position: relative;
-}
-
-// The card is $surface, not white, so the envelope takes the link colour the
-// contrast gate checked against $surface ($pair-link-surface). `.icon-link`
-// alone would paint $text-link, the colour computed for white.
-.staff-card .icon-link {
-  position: static;
-  color: v.role(link-surface);
-}
-
-.staff-card .icon-link .icon-tooltip {
-  left: 0;
-  right: 0;
-  transform: none;
-  width: auto;
-  max-width: none;
-}

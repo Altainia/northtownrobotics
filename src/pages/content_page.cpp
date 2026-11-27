@@ -8,6 +8,10 @@
 
 content_page::content_page(const page_entry& page, const render_context& ctx, bool show_unpublished_banner)
 {
+	// The class the stylesheet centers the title by, in the same column as
+	// the sections (_sections.scss).
+	setStyleClass("content-page");
+
 	// Before the h1: a p, not a heading, or a banner promoted to a heading
 	// would put an h2 above the page's only h1 and break heading order.
 	if(show_unpublished_banner)

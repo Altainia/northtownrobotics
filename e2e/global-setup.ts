@@ -68,6 +68,13 @@ export const ALUMNUS_WITH_SHARED_PHOTO = 'Shared Photo Graduate';
 // Each test owns its row, so nothing else in the suite names any of them; a
 // staff row is consumed by its test's Delete, and global setup writes it again
 // on the next run. Appended last, so no other test's row index moves.
+// A coach whose photo is a PORTRAIT (2x5), beside STAFF_WITH_PHOTO's square
+// one, so public.spec.ts can show that every coach photo fills the same 4:5
+// frame whatever shape was uploaded. Nothing writes to either row. Appended
+// last among the staff, for the reason the four rows below are.
+export const STAFF_WITH_PORTRAIT = 'Fixture Portrait Coach';
+export const STAFF_PORTRAIT_KEY = 'fixture.staff-portrait';
+
 export const STAFF_KEEPS_PHOTO_UNSCRIPTED = 'Fixture Keeper Unscripted';
 export const STAFF_KEEPS_PHOTO_SCRIPTED = 'Fixture Keeper Scripted';
 export const ALUMNUS_KEEPS_PHOTO_UNSCRIPTED = 'Fixture Changer Unscripted';
@@ -168,6 +175,14 @@ export default function globalSetup() {
     },
     { name: STAFF_KEEPS_PHOTO_UNSCRIPTED, role: 'Mentor', email: 'keeper1@example.invalid', ordinal: 4, published: true },
     { name: STAFF_KEEPS_PHOTO_SCRIPTED, role: 'Mentor', email: 'keeper2@example.invalid', ordinal: 5, published: true },
+    {
+      name: STAFF_WITH_PORTRAIT,
+      role: 'Mentor, business',
+      email: 'portrait@example.invalid',
+      asset_key: STAFF_PORTRAIT_KEY,
+      ordinal: 6,
+      published: true,
+    },
   ];
   const alumni = [
     { name: 'Fixture Graduate', grad_year: 2020, team_role: 'Driver', note: 'Studying engineering.', asset_key: '', published: true },
@@ -232,6 +247,19 @@ export default function globalSetup() {
     alt: 'A fixture photograph of an assistant coach',
     width: 1,
     height: 1,
+  });
+
+  // A 2x5 PNG: taller than the 4:5 frame it is shown in.
+  writeFileSync(
+    join(mediaScratch, 'img/fixture-staff-portrait.png'),
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAAFCAIAAADg0arLAAAAEElEQVR4nGNoSDgARAx4KAAaEhBBYmj1UwAAAABJRU5ErkJggg==', 'base64'),
+  );
+  assets.push({
+    key: STAFF_PORTRAIT_KEY,
+    file: 'img/fixture-staff-portrait.png',
+    alt: 'A fixture photograph of a mentor',
+    width: 2,
+    height: 5,
   });
 
   writeFileSync(join(mediaScratch, UNLISTED_PHOTO), pixel);

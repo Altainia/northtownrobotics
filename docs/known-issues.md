@@ -3022,18 +3022,17 @@ bounding-box test (`a11y-states.spec.ts`, and two in `members.spec.ts`). A new i
 that can sit at a screen edge needs a fourth rule and a fourth such test; the existing ones say
 nothing about it, and neither does axe, which does not measure position.
 
-**A touch-only visitor cannot see a coach's address without long-pressing the envelope.** The
-address is the envelope's tooltip, and a tooltip needs hover or keyboard focus; a tap follows
-the `mailto:` link instead. The long-press menu every major mobile browser offers on a link
-("Copy email address") is the route, and the design accepts it: the partner chose the icon over
-a wrapped visible address, which was the overflow this replaced.
+**A coach's address is never shown as text, to anyone.** A coach card's email is a visible
+"Email <name>" link with the envelope beside it (the layout overhaul's coach cards); the address
+is only the `mailto:` target, so a visitor with no mail program set up has to long-press or
+right-click the link ("Copy email address") to get it. It was the envelope's tooltip before, and
+a wrapped visible address before that, which ran past a card on a narrow screen.
 
 **The tooltip is not hoverable, against WCAG 1.4.13's "hoverable" clause.** `.icon-tooltip` has
 `pointer-events: none`, so moving the pointer from the control onto its tooltip hides the
 tooltip. Deliberate: the tooltip sits below its control, often over the next control or the open
 notifications panel, and a hoverable one would swallow the click meant for whatever is beneath
-it. Every tooltip here repeats the control's accessible name (or, for the envelope, an address
-also reachable from the link), so nothing is *only* readable in the tooltip; the 1.4.13
+it. Every tooltip here repeats the control's accessible name, so nothing is *only* readable in the tooltip; the 1.4.13
 "dismissible" and "persistent" clauses do hold (Escape, via `tooltip.js`, tested in
 `a11y-states.spec.ts`). Not done: a hover-bridge delay, which is the usual way to make a
 tooltip hoverable without making it a click trap.

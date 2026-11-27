@@ -287,6 +287,146 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 	CHECK(html.substr(tag_start, 2) == "<p");
 }
 
+namespace
+{
+	// The class attribute of the first <section> whose class list holds
+	// `type_class` ("section-text"), or "" when there is none.
+	std::string section_classes(const std::string& html, const std::string& type_class)
+	{
+		for(auto at = html.find("<section"); at != std::string::npos; at = html.find("<section", at + 1))
+		{
+			const auto open_end = html.find('>', at);
+			const auto tag      = html.substr(at, open_end - at);
+			const auto cls      = tag.find("class=\"");
+			if(cls == std::string::npos)
+			{
+				continue;
+			}
+			const auto value = tag.substr(cls + 7, tag.find('"', cls + 7) - (cls + 7));
+			if((" " + value + " ").find(" " + type_class + " ") != std::string::npos)
+			{
+				return value;
+			}
+		}
+		return {};
+	}
+
+	bool has_class(const std::string& classes, const std::string& name)
+	{
+		return (" " + classes + " ").find(" " + name + " ") != std::string::npos;
+	}
+
+	// One page holding one section, rendered.
+	std::string render_one_section(editor_fixture& fixture, const section_entry& section)
+	{
+		page_entry page;
+		page.slug      = "layout-" + std::to_string(fixture.content.load_pages(false).size());
+		page.title     = "Layout";
+		page.published = true;
+		page.id        = fixture.content.add_page(page);
+
+		auto placed    = section;
+		placed.page_id = page.id;
+		placed.ordinal = 1;
+		fixture.content.add_section(placed);
+
+		auto         ctx = fixture.context();
+		content_page view{page, ctx, false};
+		return render(view);
+	}
+} // namespace
+
+TEST_CASE("a content page's title sits in the page's centered column", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	section_entry  text;
+	text.type = "text";
+	text.body = "Some words.";
+	const auto html = render_one_section(fixture, text);
+
+	// The page itself carries the class the stylesheet centers its title by.
+	CHECK(html.find("content-page") != std::string::npos);
+	CHECK(html.find("page-title") != std::string::npos);
+}
+
+TEST_CASE("a section with body text and exactly one image is laid out side by side", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+
+	section_entry split;
+	split.type      = "text";
+	split.heading   = "Sting-R";
+	split.body      = "Our team builds robots.";
+	split.asset_key = "frc.about.photo";
+	const auto with_image = section_classes(render_one_section(fixture, split), "section-text");
+	INFO(with_image);
+	CHECK(has_class(with_image, "section-split"));
+
+	// No image: one column.
+	auto text_only      = split;
+	text_only.asset_key = "";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, text_only), "section-text"), "section-split"));
+
+	// An image and no body text: nothing to set beside it.
+	auto image_only = split;
+	image_only.body = "";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, image_only), "section-text"), "section-split"));
+
+	// A second image, in the body: not exactly one.
+	auto two_images = split;
+	two_images.body = "Our team.\n\n![A robot](/asset/img/robot.png)";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, two_images), "section-text"), "section-split"));
+
+	// The hero follows the same rule.
+	auto hero = split;
+	hero.type = "hero";
+	CHECK(has_class(section_classes(render_one_section(fixture, hero), "section-hero"), "section-split"));
+
+	// A gallery never does, whatever its album holds.
+	section_entry gallery;
+	gallery.type      = "gallery";
+	gallery.heading   = "2025";
+	gallery.body      = "A season in photos.";
+	gallery.asset_key = "2025";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, gallery), "section-gallery"), "section-split"));
+
+	// Nor do cards with an image.
+	section_entry cards;
+	cards.type      = "cards";
+	cards.body      = "- **One**\n\n  Words.\n";
+	cards.asset_key = "resources.hero";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, cards), "section-cards"), "section-split"));
+}
+
+TEST_CASE("a cards section that is only a list of links is a compact link list", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+
+	section_entry robots;
+	robots.type    = "cards";
+	robots.heading = "Our Robots";
+	robots.body    = "- [Unnamed Robot (2025)](/robots/unnamed-robot-2025)\n- [Tim V2 (2019)](/robots/tim-v2-2019)\n";
+	const auto html = render_one_section(fixture, robots);
+	CHECK(has_class(section_classes(html, "section-cards"), "section-links"));
+	// Still links, each with its name and year.
+	CHECK(html.find(R"(href="/robots/unnamed-robot-2025")") != std::string::npos);
+	CHECK(html.find("Unnamed Robot (2025)") != std::string::npos);
+
+	section_entry resources;
+	resources.type = "cards";
+	resources.body = "- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, resources), "section-cards"), "section-links"));
+}
+
 // ── The dashboard ────────────────────────────────────────────────────────────
 
 namespace

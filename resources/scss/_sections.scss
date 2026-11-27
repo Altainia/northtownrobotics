@@ -1,9 +1,107 @@
 @use 'variables' as v;
 
+// The public content is one centered column (content_page.cpp): the page's
+// title and every section share the wide container, and inside it headings,
+// text and forms keep to a centered reading width while grids and galleries
+// use the whole container.
+$content-width: 70rem;
+// About 62 characters of body text. In rem, not ch: ch is the font of the
+// element it is set on, so 62ch on an h2 is far wider than on the prose
+// beneath it, and the two would not share a column.
+$reading-width: 35rem;
+
 .section {
   padding: v.$space-xl v.$space-lg;
-  max-width: 70rem;
+  max-width: $content-width;
   margin: 0 auto;
+}
+
+// The title sits in the sections' container, with their side padding, so its
+// left edge is theirs on a wide screen and never the screen's on a phone.
+.content-page > .page-title,
+.content-page > .draft-banner {
+  max-width: $content-width;
+  margin-inline: auto;
+}
+
+.content-page > .page-title {
+  padding: v.$space-xl v.$space-lg 0;
+  margin-bottom: 0;
+}
+
+.content-page > .draft-banner {
+  margin-top: v.$space-lg;
+}
+
+// Headings, text and forms at the reading width, centered. Not the members
+// gate: My account lays out its own panels (_members.scss).
+.content-page .section:not(.section-members) > :is(h2, .prose, .event-list, .contact-form, .empty-state),
+.section-text:not(.section-split) > *,
+.section-schedule > *,
+.section-contact > * {
+  max-width: $reading-width;
+  margin-inline: auto;
+}
+
+// An image under a text section's words, in the same column.
+.section-text:not(.section-split) > :is(img, .asset-placeholder) {
+  display: block;
+}
+
+// Above a grid, a heading is centered over it rather than left of a narrow
+// column, as the coaches' and robots' headings are in the mockup.
+:is(.section-staff, .section-cards, .section-gallery, .section-alumni, .section-sponsors) > h2 {
+  text-align: center;
+}
+
+// Body text and exactly one image (section_renderers.cpp's is_split, decided
+// on the server): side by side at 64rem and wider, text 7/12 and image 5/12,
+// and stacked, text first, below that, both at the reading width.
+.section-split {
+  display: grid;
+  gap: v.$space-lg;
+  align-items: center;
+}
+
+.section-split-text,
+.section-split-media {
+  min-width: 0;
+  width: 100%;
+  max-width: $reading-width;
+  margin-inline: auto;
+}
+
+.section-split-text > :last-child {
+  margin-bottom: 0;
+}
+
+.section-split-media :is(img, .asset-placeholder) {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media (min-width: 64rem) {
+  .section-split {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+
+  .section-split-text,
+  .section-split-media {
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  .section-split-text > * {
+    max-width: $reading-width;
+  }
+}
+
+// A hero is a full-width band; a split hero keeps the band and puts its two
+// columns in the content container inside it, its text read from the start.
+.section-hero.section-split {
+  padding-inline: max(v.$space-lg, calc((100% - #{$content-width}) / 2 + #{v.$space-lg}));
+  text-align: start;
 }
 
 .section + .section {
@@ -22,7 +120,7 @@
 }
 
 .prose {
-  max-width: 42rem;
+  max-width: $reading-width;
 }
 
 .section-hero .prose {
@@ -39,7 +137,10 @@
   padding: 0;
 }
 
+// overflow-wrap: a card whose link text is a bare URL (/resources) ran 16px
+// past a 320px screen.
 .card-grid li {
+  overflow-wrap: anywhere;
   padding: v.$space-lg;
   background: v.role(surface);
   color: v.role(surface-text);
@@ -52,6 +153,40 @@
 // color-contrast rule caught this on the FRC and home page card links.
 .card-grid li a {
   color: v.role(link-surface);
+}
+
+// "Our robots": a cards section whose body is only a list of links
+// (content::is_link_list, decided on the server) is a compact list, each link
+// its own row-sized box, in a narrower centered block.
+.section-links .card-grid {
+  max-width: 47.5rem;
+  margin-inline: auto;
+}
+
+.section-links .card-grid ul {
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: v.$space-sm;
+}
+
+.section-links .card-grid li {
+  padding: 0;
+  border-top: 0;
+  border-radius: 0.5rem;
+}
+
+.section-links .card-grid li p {
+  margin: 0;
+}
+
+.section-links .card-grid li a {
+  display: block;
+  padding: v.$space-sm v.$space-md;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.section-links .card-grid li a:hover {
+  text-decoration: underline;
 }
 
 .gallery-grid figure {
@@ -122,11 +257,81 @@
   font-size: 0.9375rem;
 }
 
-// The envelope's colour is set with the rest of the icon link's rules, in
-// _icons.scss: a colour here would lose to `.icon-link`'s, which has the same
-// specificity and comes later.
+// Coaches (staff_section.cpp): a centered grid of even cards. Every photo
+// fills the same 4:5 frame, cropped from the top, where faces are, whatever
+// shape was uploaded; a card with no photo holds an empty frame the same size,
+// so the names and roles of a row line up.
+.staff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 240px));
+  justify-content: center;
+  gap: v.$space-lg;
+}
+
+.staff-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: v.$space-xs;
+  padding-bottom: v.$space-md;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-top: 4px solid v.role(brand);
+}
+
+.staff-card > :not(.staff-photo) {
+  margin: 0 v.$space-md;
+}
+
+.staff-card h3 {
+  margin-top: v.$space-sm;
+}
+
+.staff-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: top;
+}
+
+.staff-card .asset-placeholder.staff-photo {
+  min-height: 0;
+}
+
+.staff-photo-none {
+  background: v.role(divider);
+}
+
+.staff-role {
+  color: v.role(text-muted);
+  font-size: 0.9375rem;
+}
+
+// A text link on the card's $surface, so it takes the link colour the
+// contrast gate checked against $surface ($pair-link-surface).
 .staff-email {
   margin-top: v.$space-xs;
+  color: v.role(link-surface);
+  font-size: 0.9375rem;
+}
+
+// Inline, so a long name wraps with the envelope still before its first word
+// rather than the envelope standing alone beside a two-line block.
+.staff-email .icon {
+  display: inline-block;
+  margin-inline-end: v.$space-xs;
+  vertical-align: -0.15em;
+}
+
+.staff-email .icon,
+.staff-email .icon svg {
+  width: 1rem;
+  height: 1rem;
 }
 
 // A sponsor's name sits on a line of its own under its logo: sponsors_section.cpp
@@ -191,4 +396,10 @@
   height: 100%;
   min-height: 0;
   background: v.role(plaque);
+}
+
+// The title already has the section's top padding above it; the first
+// section below it needs less. A hero is a band and keeps its own.
+.content-page > .page-title + .section:not(.section-hero) {
+  padding-top: v.$space-lg;
 }
