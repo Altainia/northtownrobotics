@@ -654,9 +654,11 @@ namespace tasks
 			const auto edit_id = "tasks-settings-edit-" + std::to_string(id);
 			const auto del_id  = "tasks-settings-delete-" + std::to_string(id);
 			// The accessible names say WHICH type: a column of identical
-			// "Edit" buttons is useless to anyone moving by control.
+			// "Edit" buttons is useless to anyone moving by control. Each
+			// starts with the visible words exactly (WCAG 2.5.3), so a
+			// person saying "Delete…" to speech input reaches it.
 			const auto edit_name = Wt::WString::fromUTF8("Edit " + type.name);
-			const auto del_name  = Wt::WString::fromUTF8("Delete " + type.name + "…");
+			const auto del_name  = Wt::WString::fromUTF8("Delete… " + type.name);
 
 			actions->addNew<ui::scripted_slot>(
 			  [this, id, edit_id, edit_name](Wt::WContainerWidget* slot) {

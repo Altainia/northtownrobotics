@@ -301,6 +301,15 @@ TEST_CASE("the types table: chip, how many tasks use it, Edit and Delete…")
 	CHECK(has(buttons, "+ Add a type"));
 	CHECK(std::ranges::count(buttons, std::string{"Edit"}) == 3);
 	CHECK(std::ranges::count(buttons, std::string{"Delete…"}) == 3);
+
+	// The accessible name starts with the visible "Delete…" (WCAG 2.5.3),
+	// then says which type, as "Edit Mechanical" does.
+	std::vector<Wt::WPushButton*> pushes;
+	collect<Wt::WPushButton>(&view, pushes);
+	const auto named = std::ranges::find_if(
+	  pushes, [&](auto* b) { return b->id() == "tasks-settings-delete-" + std::to_string(*mech); });
+	REQUIRE(named != pushes.end());
+	CHECK((*named)->attributeValue("aria-label").toUTF8() == "Delete… Mechanical");
 }
 
 TEST_CASE("without JavaScript, Add, Edit and Delete… are links to their pages")
@@ -327,6 +336,7 @@ TEST_CASE("without JavaScript, Add, Edit and Delete… are links to their pages"
 	auto* const remove = anchor_to(view, "/tasks/settings/types/" + std::to_string(*mech) + "/delete");
 	REQUIRE(remove != nullptr);
 	CHECK(remove->text().toUTF8() == "Delete…");
+	CHECK(remove->attributeValue("aria-label").toUTF8() == "Delete… Mechanical");
 	// Words, never a button that cannot work.
 	CHECK_FALSE(has(button_texts(view), "+ Add a type"));
 	CHECK_FALSE(has(button_texts(view), "Edit"));
