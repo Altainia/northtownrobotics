@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <string>
 
+#include "admin/account_manage.hpp"
 #include "admin/accounts_view.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin_test_fixture.hpp"
@@ -34,6 +35,8 @@ namespace
 	{
 		return find_by_id<Wt::WWidget>(root, "account-row-" + std::to_string(id)) != nullptr;
 	}
+
+	std::string app_path() { return Wt::WApplication::instance()->internalPath(); }
 
 	ui::modal_dialog* dialog_of(Wt::WWidget& root) { return find_by_id<ui::modal_dialog>(root, "account-dialog"); }
 
@@ -247,6 +250,12 @@ TEST_CASE("with JavaScript, typing filters the table in place, and nothing match
 	// The chips now carry what was typed.
 	CHECK(find_by_id<Wt::WAnchor>(*screen, "accounts-chip-coach")->link().url().ends_with("/role/coach/find/tarrow"));
 
+	// The address follows when the field is left (or Enter is pressed), not
+	// on each keystroke.
+	CHECK(app_path() != "/admin/accounts/find/tarrow");
+	find_by_id<Wt::WLineEdit>(*screen, "accounts-search")->blurred().emit();
+	CHECK(app_path() == "/admin/accounts/find/tarrow");
+
 	type_search(*screen, "nobody-by-this-name");
 	CHECK(text_of(*screen, "accounts-matches") == "No accounts match.");
 	CHECK(render(*screen).find("<table") == std::string::npos);
@@ -435,4 +444,29 @@ TEST_CASE("the admin frame names Accounts as the current tab here")
 	const auto close = html.find('>', current);
 	REQUIRE(open != std::string::npos);
 	CHECK(html.substr(open, close - open).find("data-label=\"Accounts\"") != std::string::npos);
+}
+
+TEST_CASE("an account deleted while its Manage popup is being built leaves the popup whole")
+{
+	// Another admin's delete landing between Manage's read of the account and
+	// its first build. The popup's gone hook clears the dialog, so firing it
+	// from inside the constructor would destroy the holder the new body is
+	// still being added to.
+	accounts_fixture f;
+	const auto screen = f.screen();
+	admin::account_manage::after_read_for_test = [&] {
+		admin::account_manage::after_read_for_test = {};
+		f.fixture.remove_account(f.ben_id);
+	};
+	click(*screen, "manage-" + std::to_string(f.ben_id));
+	admin::account_manage::after_read_for_test = {};
+
+	// The popup opened on what was read; the next press finds it gone and
+	// says so on the screen, the ordinary deleted-meanwhile path.
+	REQUIRE(dialog_of(*screen)->is_open());
+	CHECK(render(*screen).find("account-manage-body") != std::string::npos);
+	click(*screen, "apply-role-" + std::to_string(f.ben_id));
+	CHECK_FALSE(dialog_of(*screen)->is_open());
+	CHECK(text_of(*screen, "accounts-summary") == "That account no longer exists.");
+	CHECK_FALSE(has_row(*screen, f.ben_id));
 }

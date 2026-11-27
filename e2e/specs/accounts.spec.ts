@@ -182,6 +182,25 @@ test.describe('accounts', () => {
       await expect(accountRow(page, `${PREFIX}lena`)).toHaveCount(0);
       expect(await hrefOf(page.locator('#accounts-chip-coach'))).toMatch(/\/admin\/accounts\/role\/coach\/find\/PELL$/);
 
+      // The address follows on Enter (not per keystroke), so a reload keeps
+      // the search; a chip then carries it too.
+      expect(page.url()).toMatch(/\/admin\/accounts$/);
+      await page.locator('#accounts-search').press('Enter');
+      await expect(page).toHaveURL(/\/admin\/accounts\/find\/PELL$/);
+      expect(page.url()).not.toContain('wtd=');
+      await page.reload();
+      await expect(page.locator('#accounts-search')).toHaveValue('PELL');
+      await expect(accountRow(page, `${PREFIX}lena`)).toHaveCount(0);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#accounts-search').fill('');
+      await page.locator('#accounts-search').pressSequentially('Vale');
+      await page.locator('#accounts-search').blur();
+      await expect(page).toHaveURL(/\/admin\/accounts\/find\/Vale$/);
+      await clickSettled(page, '#accounts-chip-coach');
+      await expect(page).toHaveURL(/\/admin\/accounts\/role\/coach\/find\/Vale$/);
+      await expect(accountRow(page, `${PREFIX}lena`)).toBeVisible();
+
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       await page.locator('#accounts-search').fill('');
       await page.locator('#accounts-search').pressSequentially('nobody-by-this-name');
       await expect(page.locator('#accounts-matches')).toHaveText('No accounts match.');

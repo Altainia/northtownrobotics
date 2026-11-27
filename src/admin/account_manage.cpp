@@ -205,6 +205,10 @@ namespace admin
 
 		const auto user = m_deps.users.find_user_by_id(m_user_id);
 		m_found         = user.has_value();
+		if(after_read_for_test)
+		{
+			after_read_for_test();
+		}
 
 		if(m_mode == account_mode::page)
 		{
@@ -229,13 +233,15 @@ namespace admin
 			}
 			return;
 		}
-		m_label = user->username;
-		build();
+		// From the entry already read, never a second read: an account
+		// deleted between two reads would fire the popup's gone hook from
+		// inside this constructor, and that hook clears the dialog this
+		// widget is still being added to. The next press finds it gone.
+		build_from(*user);
 	}
 
 	bool account_manage::build()
 	{
-		m_body->clear();
 		const auto user = m_deps.users.find_user_by_id(m_user_id);
 		if(!user.has_value())
 		{
@@ -243,7 +249,15 @@ namespace admin
 			account_vanished();
 			return false;
 		}
-		m_label = user->username;
+		build_from(*user);
+		return true;
+	}
+
+	void account_manage::build_from(const auth::user_entry& entry)
+	{
+		m_body->clear();
+		const auto* const user = &entry;
+		m_label                = user->username;
 
 		if(m_on.retitle)
 		{
@@ -268,7 +282,6 @@ namespace admin
 		{
 			add_back_link(m_body, "account-manage-back");
 		}
-		return true;
 	}
 
 	void account_manage::build_header(const auth::user_entry& user)

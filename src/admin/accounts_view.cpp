@@ -193,6 +193,13 @@ namespace admin
 				// With JavaScript the table filters as you type, in place: not
 				// a change of context, and nothing to submit.
 				m_search->textInput().connect(this, [this] { query_typed(); });
+				// ...and the address follows on Enter and when the field loses
+				// focus, so a bookmark, a reload or a copied URL keeps the
+				// search. Not on every keystroke: Wt has no history replace,
+				// so each write is a history entry, and one per letter would
+				// bury the page before it under Back presses.
+				m_search->enterPressed().connect(this, [this] { write_address(); });
+				m_search->blurred().connect(this, [this] { write_address(); });
 
 				// Without JavaScript, a submit that goes to the filter's own
 				// address. Nothing for a scripted visitor: typing already
@@ -440,6 +447,18 @@ namespace admin
 			{
 				m_filter.query = m_search->text().toUTF8();
 				rebuild_rows();
+			}
+
+			// The filter in force into the address bar, without a change
+			// signal: the table is already showing it.
+			void write_address()
+			{
+				auto* const app  = Wt::WApplication::instance();
+				const auto  path = accounts_list_path(m_filter);
+				if(app->internalPath() != path)
+				{
+					app->setInternalPath(path, false);
+				}
 			}
 
 			void search_submitted() { go_to(accounts_list_path({m_filter.role, m_search->text().toUTF8()})); }

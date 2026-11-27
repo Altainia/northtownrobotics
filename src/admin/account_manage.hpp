@@ -106,10 +106,17 @@ namespace admin
 
 		status_region& status() { return m_status; }
 
+		// Test seam: run once by the constructor straight after it reads the
+		// account, standing in for another admin deleting it at that moment.
+		static inline std::function<void()> after_read_for_test;
+
 	private:
 		// False when the account has gone, after account_vanished (which may
 		// have destroyed this widget: the caller returns at once).
 		bool build();
+		// The sections for an entry already read; never reads it again, so
+		// it never finds the account gone.
+		void build_from(const auth::user_entry& entry);
 		void build_header(const auth::user_entry& user);
 		void build_role(Wt::WContainerWidget* parent, const auth::user_entry& user);
 		void build_number(Wt::WContainerWidget* parent, const auth::user_entry& user);
