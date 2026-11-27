@@ -1571,7 +1571,9 @@ const states: PageState[] = [
       await people.hover();
       await expect(people.locator('.icon-tooltip')).toBeVisible();
     },
-    present: ['.card-people.tooltip-group[tabindex="0"]', '.card-people .icon-tooltip', '.card-initial'],
+    // :hover, so `present` names the hovered card's tooltip, not another
+    // card's hidden one (the other scheme's run leaves its card behind).
+    present: ['.card-people.tooltip-group[tabindex="0"]:hover', '.card-people:hover .icon-tooltip', '.card-initial'],
   },
   {
     // A card's "⋯" pressed: the move menu open, in its new place on the card.
