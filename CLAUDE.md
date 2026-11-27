@@ -511,10 +511,15 @@ pressed control again by its id, or `focus_fallback` when the update removed it.
 middle click, or no JavaScript, follows the href. An `InternalPath` link or a page load would put
 the reader at the top (`Wt.scrollHistory()` answers an internal-path click's history push with
 `scrollTo(0, 0)` once Wt has recorded the page's scroll, 100 ms after scrolling stops — a test that
-presses sooner misses it). Accounts' role chips, the attendance tabs and "Show this school year" use
-it. `ui::in_place(anchor)` is for a link a server handler answers in place (the attendance sort
-headers): the script stops only the plain click's page load, and the handler ignores a modified
-click (`WMouseEvent::modifiers()`), so Ctrl-click opens a tab.
+presses sooner misses it). Accounts' role chips, the attendance tabs, "Show this school year", the
+admin tab bar and the task sub-nav use it. `ui::in_place(anchor)` is for a link a server handler
+answers in place (the attendance sort headers): the script stops only the plain click's page load,
+and the handler ignores a modified click (`WMouseEvent::modifiers()`), so Ctrl-click opens a tab.
+**A control rebuilt under the focus is refocused with `ui::focus_in_place({id, …})`, never
+`setFocus`**: when the focused element is removed, Wt.js focuses the last element of its own focus
+history still on the page (a link at the top pressed to get there), and `setFocus` arrives after
+that jump. Measure a jump in a test with `e2e/scroll-watch.ts`, which also catches one put back
+within a frame.
 
 **`src/widgets/initials.hpp` — the letters in a person's badge.** `ui::initials_of(name)`, pure
 and header-only: the first letter of each of the first two words that have one, upper case.
