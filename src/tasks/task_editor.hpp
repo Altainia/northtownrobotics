@@ -259,6 +259,9 @@ namespace tasks
 		void perform_remove_blocker(long long blocker_id);
 
 		Wt::WContainerWidget* m_blockers_section{nullptr};
+		// Header marks ("N blockers", "Holding up N tasks"), refreshed with the list.
+		Wt::WContainerWidget* m_block_marks{nullptr};
+		void                  refresh_block_marks();
 		// add_form_field's return: control is the same WComboBox
 		// m_blocker_picker points at, error is the picker's field-error
 		// element -- the one add_blocker/remove_blocker refusals now land

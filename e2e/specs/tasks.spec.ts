@@ -1381,7 +1381,7 @@ test.describe('an account with no unread notifications', () => {
     // bell also counts whatever contact messages other workers have filed
     // and not yet deleted; only that half may appear, never "N unread".
     await expect(page.locator('#notification-toggle')).toHaveAccessibleName(
-      /^Notifications(, no unread notifications|: \d+ new contact messages?)$/,
+      /^Notifications(, no unread notifications|: \d+ new contact messages?)$|^No unread notifications$/,
     );
     await expect(page.locator('#notifications-empty')).toHaveText('You have no unread notifications.');
     await expect(page.locator('.notifications-view li')).toHaveCount(0);

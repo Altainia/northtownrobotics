@@ -493,3 +493,59 @@ TEST_CASE("removing a blocker is refused if edit_details is revoked after the fo
 	CHECK(rows.size() == 1);
 	CHECK(editor.find("task-editor-blocker-remove-" + std::to_string(blocker)) == nullptr);
 }
+
+TEST_CASE("the header's blocker mark follows an add and a remove", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-header-mark"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("This task"), 1);
+	const auto one     = db.create_task(minimal_task("First candidate"), 1);
+	const auto two     = db.create_task(minimal_task("Second candidate"), 1);
+	// A task this one holds up, so the other mark exists to be kept.
+	const auto later = db.create_task(minimal_task("Later task"), 1);
+	REQUIRE(db.add_blocker(later, blocked, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	std::vector<Wt::WWidget*> marks;
+	collect_by_style_class(&editor, "task-blocked-mark", marks);
+	CHECK(marks.empty());
+	CHECK(render(editor).find("Holding up 1 task") != std::string::npos);
+
+	const auto add_first_candidate = [&]
+	{
+		auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+		REQUIRE(picker != nullptr);
+		picker->setCurrentIndex(0);
+		auto* const submit = find_by_id<Wt::WPushButton>(editor, "blocker-add-submit");
+		REQUIRE(submit != nullptr);
+		submit->clicked().emit(Wt::WMouseEvent{});
+	};
+
+	add_first_candidate();
+	CHECK(render(editor).find("1 blocker") != std::string::npos);
+	add_first_candidate();
+	CHECK(render(editor).find("2 blockers") != std::string::npos);
+	CHECK(render(editor).find("Holding up 1 task") != std::string::npos);
+
+	auto* const remove = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(one)));
+	REQUIRE(remove != nullptr);
+	remove->clicked().emit(Wt::WMouseEvent{});
+	CHECK(render(editor).find("2 blockers") == std::string::npos);
+	CHECK(render(editor).find("1 blocker") != std::string::npos);
+
+	auto* const remove_two = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(two)));
+	REQUIRE(remove_two != nullptr);
+	remove_two->clicked().emit(Wt::WMouseEvent{});
+	collect_by_style_class(&editor, "task-blocked-mark", marks);
+	CHECK(marks.empty());
+}

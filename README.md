@@ -568,8 +568,8 @@ archived they stay visible but disabled, the same freeze that greys out the rest
 (the assignee checkboxes included) rather than hiding it. **Blocking is advisory, not
 enforcement**: a blocked
 task can still be moved, edited, assigned and archived like any other — nothing on the board
-refuses a move because a card is blocked. A blocked card shows a "Blocked by N" badge and a
-warning-coloured border; **the badge clears on its own** once every blocker on it reaches Done or
+refuses a move because a card is blocked. A blocked card shows an "N blockers" badge and a
+warning-coloured border, and a card holding others up shows "Holding up N tasks"; **the badge clears on its own** once every blocker on it reaches Done or
 is archived, with no action needed on the blocked task itself, and it reappears if a blocker is
 reopened. Whoever is watching a task is told, through the ordinary notification path, both when
 it becomes blocked and when it becomes unblocked.

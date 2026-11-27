@@ -269,26 +269,10 @@ namespace tasks
 		// Plain BEFORE setText, always: a task title is person-typed.
 		ui::set_plain_text(m_heading, loaded->title);
 
-		// The two blocking marks, in words, under the heading. Same rule as
-		// the board's: live_blockers() / holding_up(), so they agree with it.
-		{
-			const auto blocked = m_db.live_blockers();
-			const auto holding = m_db.holding_up();
-			const auto b       = blocked.find(m_task_id);
-			const auto h       = holding.find(m_task_id);
-			if(b != blocked.end())
-			{
-				auto* const mark = addNew<Wt::WContainerWidget>();
-				mark->setStyleClass("task-blocked-mark");
-				ui::add_text(mark, blocker_mark(static_cast<int>(b->second.size())));
-			}
-			if(h != holding.end())
-			{
-				auto* const mark = addNew<Wt::WContainerWidget>();
-				mark->setStyleClass("task-holding-up");
-				ui::add_text(mark, holding_up_mark(h->second));
-			}
-		}
+		// The two blocking marks live in their own container so
+		// rebuild_blockers() can refresh them when the list changes.
+		m_block_marks = addNew<Wt::WContainerWidget>();
+		refresh_block_marks();
 
 		m_watch = addNew<Wt::WPushButton>();
 		m_watch->setId("watch-toggle");
@@ -588,8 +572,30 @@ namespace tasks
 		rebuild_blockers();
 	}
 
+	void task_editor::refresh_block_marks()
+	{
+		// The two blocking marks, in words, under the heading. Same rule as
+		// the board's: live_blockers() / holding_up(), so they agree with it.
+		m_block_marks->clear();
+		const auto blocked = m_db.live_blockers();
+		const auto holding = m_db.holding_up();
+		if(const auto b = blocked.find(m_task_id); b != blocked.end())
+		{
+			auto* const mark = m_block_marks->addNew<Wt::WContainerWidget>();
+			mark->setStyleClass("task-blocked-mark");
+			ui::add_text(mark, blocker_mark(static_cast<int>(b->second.size())));
+		}
+		if(const auto h = holding.find(m_task_id); h != holding.end())
+		{
+			auto* const mark = m_block_marks->addNew<Wt::WContainerWidget>();
+			mark->setStyleClass("task-holding-up");
+			ui::add_text(mark, holding_up_mark(h->second));
+		}
+	}
+
 	void task_editor::rebuild_blockers()
 	{
+		refresh_block_marks();
 		// Everything but the legend, which is the first child and must
 		// survive: a fieldset that loses its legend loses the accessible
 		// name for every control inside it.

@@ -47,7 +47,7 @@ namespace tasks
 		// An up arrow on a bar: the holding-up badge's own shape, so the two
 		// marks differ by more than colour. Same rules as the icon above.
 		constexpr std::string_view holding_up_icon_svg =
-		  R"(<svg class="card-blocked-icon" viewBox="0 0 16 16" width="14" height="14" )"
+		  R"(<svg class="card-holding-up-icon" viewBox="0 0 16 16" width="14" height="14" )"
 		  R"(aria-hidden="true" focusable="false"><line x1="8" y1="14" x2="8" y2="3" )"
 		  R"(stroke="currentColor" stroke-width="2"/><polyline points="3.5,7.5 8,3 12.5,7.5" )"
 		  R"(fill="none" stroke="currentColor" stroke-width="2"/></svg>)";
