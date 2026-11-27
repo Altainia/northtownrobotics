@@ -294,7 +294,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twenty headers (and two stylesheet entries, last) hold rules that used to exist, or would
+Twenty-one headers (and two stylesheet entries, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -306,8 +306,9 @@ and schedule dates do not grow their own. The eighteenth to twentieth, `page_lin
 `assignee_picker`, and the `.button-destructive` rule, came with the layout overhaul: `page_link`
 after the board's own links shipped carrying `?wtd=`, `initials` when a second screen (My account)
 wanted the board's badge letters, and the picker and the button so that the task page and the New
-task form, and every new confirming delete, ask and look the same. Adding another
-copy of any of these is the specific mistake they exist to prevent.
+task form, and every new confirming delete, ask and look the same. The twenty-first,
+`outside_press`, was factored out of the notification bell when the board's "⋯" menu needed the
+same close. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -403,6 +404,15 @@ carrying the open's sequence number, so a stale report for an earlier open is ig
 opener unless `return_focus_to()` names another target — which a handler must, when the row the
 opener sat in is being removed. A hand-rolled overlay gets none of that, and the focus rule is
 the part that drifts. One dialog per screen, cleared and refilled per use.
+
+**`src/widgets/outside_press.hpp` — a press outside an open panel or menu closes it.**
+`ui::outside_press` is one capture-phase `pointerdown` listener on the document, sent with
+`doJavaScript` by `arm(inside)` when the thing opens and removed by `disarm()` on every other close
+route and by its destructor; a press inside `inside` is ignored, any other removes the listener and
+emits `pressed()` (a `JSignal`, so the server keeps the open/closed state) once. Focus stays where
+the press put it. One `window_key` per kind of thing that opens: the bell (`ntNotifOutside`) and the
+board's move menus (`ntMoveOutside`, one open at a time). A hand-written copy is the one that
+forgets the disarm on some close route.
 
 **`src/widgets/scripted_slot.hpp` — a control that only works with JavaScript.** `ui::scripted_slot`
 holds the control for a visitor whose browser runs scripts and a sentence saying what to do

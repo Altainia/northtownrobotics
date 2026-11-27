@@ -14,6 +14,7 @@
 #include "tasks/task_db.hpp"
 #include "widgets/attendance_notice.hpp"
 #include "widgets/contact_notice.hpp"
+#include "widgets/outside_press.hpp"
 
 namespace tasks
 {
@@ -85,7 +86,7 @@ namespace tasks
 		// cannot see the JavaScript that was queued.
 		bool outside_listener_armed() const
 		{
-			return m_listener_armed;
+			return m_outside.armed();
 		}
 
 		// Emitted by the browser when a pointerdown lands outside this
@@ -94,7 +95,7 @@ namespace tasks
 		// person clicked).
 		Wt::JSignal<>& outside_click()
 		{
-			return m_outside_click;
+			return m_outside.pressed();
 		}
 
 		// Recomputes the unread count and the panel's contents from
@@ -147,11 +148,7 @@ namespace tasks
 		// Escape, outside click, refresh(), set_authorized(false)) and by the
 		// destructor — populate_member_area destroys and rebuilds this widget,
 		// and a listener outliving it must not fire into a dead widget.
-		Wt::JSignal<> m_outside_click{this, "outsideClick"};
-		bool          m_listener_armed{false};
-
-		void arm_outside_listener();
-		void disarm_outside_listener();
+		ui::outside_press m_outside{this, "outsideClick", "ntNotifOutside"};
 
 		// Applies one already-computed, uncapped, newest-first unread list to
 		// both halves of the widget: the toggle's count (entries.size()) and

@@ -725,6 +725,53 @@ TEST_CASE("Move is an icon button named for its card")
 	CHECK(move->attributeValue("aria-expanded") == "false");
 }
 
+TEST_CASE("a press outside the open move menu closes it, and opening another card's closes the first")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-move-outside"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     first  = db.create_task(minimal_task("Chassis mount"), 1);
+	const auto     second = db.create_task(minimal_task("Intake"), 1);
+
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	auto* const move_first  = button_with_id(board, board.move_button_id_for(first));
+	auto* const move_second = button_with_id(board, board.move_button_id_for(second));
+	REQUIRE(move_first != nullptr);
+	REQUIRE(move_second != nullptr);
+
+	CHECK_FALSE(board.move_outside_armed_for_test());
+	move_first->clicked().emit(Wt::WMouseEvent{});
+	CHECK(board.move_menu_open_for_test(first));
+	CHECK(move_first->attributeValue("aria-expanded") == "true");
+	CHECK(board.move_outside_armed_for_test());
+
+	// The browser reports a press outside: closed, and nothing still armed.
+	board.move_outside_press_for_test().emit();
+	CHECK_FALSE(board.move_menu_open_for_test(first));
+	CHECK(move_first->attributeValue("aria-expanded") == "false");
+	CHECK_FALSE(board.move_outside_armed_for_test());
+	// A stale report for a menu already closed is harmless.
+	board.move_outside_press_for_test().emit();
+	CHECK_FALSE(board.move_menu_open_for_test(first));
+
+	// Opening a second card's menu closes the first, by keyboard too (no
+	// press outside reaches the server for an Enter).
+	move_first->clicked().emit(Wt::WMouseEvent{});
+	move_second->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(board.move_menu_open_for_test(first));
+	CHECK(move_first->attributeValue("aria-expanded") == "false");
+	CHECK(board.move_menu_open_for_test(second));
+	CHECK(move_second->attributeValue("aria-expanded") == "true");
+
+	// Its own button closes it again, and disarms.
+	move_second->clicked().emit(Wt::WMouseEvent{});
+	CHECK_FALSE(board.move_menu_open_for_test(second));
+	CHECK_FALSE(board.move_outside_armed_for_test());
+}
+
 TEST_CASE("without JavaScript, a card offers Move… as a link to its task page, never a dead button")
 {
 	Wt::Test::WTestEnvironment env;

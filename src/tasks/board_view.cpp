@@ -25,6 +25,7 @@
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/outside_press.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
@@ -177,6 +178,10 @@ namespace tasks
 		{
 			m_dialog = addNew<ui::modal_dialog>("new-task-dialog", "New task");
 		}
+
+		// A press outside the open "⋯" menu closes it, leaving focus where
+		// the press put it.
+		m_move_outside.pressed().connect([this] { close_move_menu(false); });
 
 		rebuild();
 	}
@@ -376,6 +381,10 @@ namespace tasks
 	{
 		m_columns->clear();
 		m_no_match->clear();
+		// The cards are rebuilt, so no menu is open any more.
+		m_move_outside.disarm();
+		m_open_move.reset();
+		m_move_menus.clear();
 		m_move_button_ids.clear();
 		m_move_buttons.clear();
 		m_add_buttons.clear();
@@ -621,25 +630,80 @@ namespace tasks
 			choice->clicked().connect([this, task_id, destination] { perform_move(task_id, destination); });
 		}
 		move->setAttributeValue("aria-controls", menu->id());
+		m_move_menus[task_id] = {slot, menu};
 
-		move->clicked().connect([menu, move] {
-			const bool opening = menu->isHidden();
-			menu->setHidden(!opening);
-			move->setAttributeValue("aria-expanded", opening ? "true" : "false");
+		move->clicked().connect([this, task_id] {
+			if(m_open_move == task_id)
+			{
+				close_move_menu(false);
+			}
+			else
+			{
+				open_move_menu(task_id);
+			}
 		});
 
 		// Escape closes the menu and returns focus to the "⋯" that opened it.
 		// Bound on `item`, not `menu`: immediately after the click that opens
 		// it, focus is still on the button (a sibling of menu, not a
 		// descendant), and keydown bubbles to `item` either way.
-		item->keyWentDown().connect([menu, move](const Wt::WKeyEvent& event) {
-			if(event.key() == Wt::Key::Escape && !menu->isHidden())
+		item->keyWentDown().connect([this, task_id](const Wt::WKeyEvent& event) {
+			if(event.key() == Wt::Key::Escape && m_open_move == task_id)
 			{
-				menu->hide();
-				move->setAttributeValue("aria-expanded", "false");
-				move->setFocus(true);
+				close_move_menu(true);
 			}
 		});
+	}
+
+	void board_view::open_move_menu(long long task_id)
+	{
+		const auto found = m_move_menus.find(task_id);
+		if(found == m_move_menus.end())
+		{
+			return;
+		}
+		// One menu open at a time: opening another card's closes this one,
+		// by keyboard as well as by the press outside that a pointer makes.
+		close_move_menu(false);
+		found->second.menu->show();
+		if(const auto button = m_move_buttons.find(task_id); button != m_move_buttons.end())
+		{
+			button->second->setAttributeValue("aria-expanded", "true");
+		}
+		m_open_move = task_id;
+		// A press anywhere outside the "⋯" and its menu closes it.
+		m_move_outside.arm(*found->second.slot);
+	}
+
+	void board_view::close_move_menu(bool focus_button)
+	{
+		m_move_outside.disarm();
+		if(!m_open_move.has_value())
+		{
+			return;
+		}
+		const auto task_id = *m_open_move;
+		m_open_move.reset();
+		if(const auto found = m_move_menus.find(task_id); found != m_move_menus.end())
+		{
+			found->second.menu->hide();
+		}
+		if(const auto button = m_move_buttons.find(task_id); button != m_move_buttons.end())
+		{
+			button->second->setAttributeValue("aria-expanded", "false");
+			// Escape returns focus to the "⋯"; a press outside leaves it
+			// where that press put it.
+			if(focus_button)
+			{
+				button->second->setFocus(true);
+			}
+		}
+	}
+
+	bool board_view::move_menu_open_for_test(long long task_id) const
+	{
+		const auto found = m_move_menus.find(task_id);
+		return found != m_move_menus.end() && !found->second.menu->isHidden() && m_open_move == task_id;
 	}
 
 	void board_view::open_new_task(std::optional<status> column)

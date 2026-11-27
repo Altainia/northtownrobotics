@@ -17,6 +17,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_db.hpp"
 #include "tasks/tasks_routes.hpp"
+#include "widgets/outside_press.hpp"
 #include "widgets/status_region.hpp"
 
 namespace auth
@@ -100,6 +101,11 @@ namespace tasks
 		// As pressing "+ New task" (nullopt) or a column's "+ Add".
 		void           open_new_task_for_test(std::optional<status> column) { open_new_task(column); }
 		bool           dialog_open_for_test() const;
+		// The "⋯" menu: whether it is open, and the press outside it that
+		// the browser would report (a test stands in for the browser).
+		bool           move_menu_open_for_test(long long task_id) const;
+		Wt::JSignal<>& move_outside_press_for_test() { return m_move_outside.pressed(); }
+		bool           move_outside_armed_for_test() const { return m_move_outside.armed(); }
 		new_task_form* new_task_form_for_test() const { return m_form; }
 
 	private:
@@ -127,6 +133,20 @@ namespace tasks
 		// there is no API to look a widget up by its DOM id — so the pointer
 		// is what perform_move() actually calls setFocus() on.
 		std::map<long long, Wt::WPushButton*> m_move_buttons;
+		// Task id -> its "⋯" slot (the button and the menu, what a press
+		// must land outside of) and the menu, rebuilt alongside the maps
+		// above; and the one menu that is open, if any.
+		struct move_menu
+		{
+			Wt::WContainerWidget* slot{nullptr};
+			Wt::WContainerWidget* menu{nullptr};
+		};
+		std::map<long long, move_menu> m_move_menus;
+		std::optional<long long>       m_open_move;
+		// One listener for the whole board: only one menu is open at a time.
+		ui::outside_press m_move_outside{this, "moveOutside", "ntMoveOutside"};
+		void open_move_menu(long long task_id);
+		void close_move_menu(bool focus_button);
 
 		// Refreshed once per rebuild(), never per card: each is one or two
 		// queries for the whole board, and asking per card would be hundreds.

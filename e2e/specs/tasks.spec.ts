@@ -1031,6 +1031,61 @@ test.describe('the board, signed in as a coach', () => {
     await expect(move).toBeFocused();
   });
 
+  test("the move menu closes on a press outside it, and never covers another card's ⋯", async ({ page }) => {
+    await gotoSettled(page, '/tasks');
+    // Two cards one above the other: the upper one's open menu is what used
+    // to sit over the lower one's "⋯".
+    const columns = page.locator('.board-column');
+    let column = columns.first();
+    let found = false;
+    for (let i = 0; i < (await columns.count()); ++i) {
+      if ((await columns.nth(i).locator('.board-card').count()) >= 2) {
+        column = columns.nth(i);
+        found = true;
+        break;
+      }
+    }
+    expect(found, 'a column with two cards').toBe(true);
+    const upperCard = column.locator('.board-card').nth(0);
+    const lowerCard = column.locator('.board-card').nth(1);
+    const upper = upperCard.locator('.card-move');
+    const lower = lowerCard.locator('.card-move');
+    await expect(upper).toBeVisible();
+
+    // A press outside closes it, and focus stays where the press put it.
+    await clickSettled(page, upper);
+    await expect(upper).toHaveAttribute('aria-expanded', 'true');
+    await expect(upperCard.locator('.card-move-menu')).toBeVisible();
+    await page.locator('h1').click();
+    await expect(upperCard.locator('.card-move-menu')).toBeHidden();
+    await expect(upper).toHaveAttribute('aria-expanded', 'false');
+    await expect(upper).not.toBeFocused();
+
+    // Open again: the lower card's "⋯" is still what a press there reaches,
+    // and pressing it closes the first menu and opens its own.
+    await clickSettled(page, upper);
+    await expect(upperCard.locator('.card-move-menu')).toBeVisible();
+    const box = (await lower.boundingBox())!;
+    const reached = await page.evaluate(
+      ([x, y]) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit?.closest('.card-move')?.id ?? hit?.className ?? '';
+      },
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    expect(reached).toBe(await lower.getAttribute('id'));
+    await clickSettled(page, lower);
+    await expect(upperCard.locator('.card-move-menu')).toBeHidden();
+    await expect(upper).toHaveAttribute('aria-expanded', 'false');
+    await expect(lowerCard.locator('.card-move-menu')).toBeVisible();
+    await expect(lower).toHaveAttribute('aria-expanded', 'true');
+
+    // Escape still returns focus to the "⋯".
+    await page.keyboard.press('Escape');
+    await expect(lowerCard.locator('.card-move-menu')).toBeHidden();
+    await expect(lower).toBeFocused();
+  });
+
   test('a populated comment thread has no accessibility violations, and renders every fixture state', async ({
     page,
   }) => {

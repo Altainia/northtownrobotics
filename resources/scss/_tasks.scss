@@ -410,11 +410,15 @@
 // Absolutely positioned against .board-card, not the column: the menu must
 // track the card that opened it regardless of where that card sits in a
 // column that may itself scroll or reflow under $bp-mobile.
+//
+// Beside the "⋯", to its left, rather than under it: dropped below, it sat
+// over the next card's "⋯", so a press there chose a destination instead.
+// The "⋯" column stays clear; a press anywhere outside closes the menu.
 .card-move-menu {
   position: absolute;
   z-index: 20;
-  top: 3rem;
-  right: v.$space-sm;
+  top: v.$space-sm;
+  right: calc(#{v.$space-sm} + 44px + #{v.$space-xs});
   min-width: 10rem;
   margin: 0;
   padding: v.$space-xs 0;
