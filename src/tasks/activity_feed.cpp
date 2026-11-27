@@ -245,11 +245,6 @@ namespace tasks
 		{
 			return std::chrono::sys_seconds{std::chrono::seconds{at.toTime_t()}};
 		}
-
-		std::chrono::local_seconds local(std::chrono::sys_seconds t, const std::chrono::time_zone* zone)
-		{
-			return zone != nullptr ? zone->to_local(t) : std::chrono::local_seconds{t.time_since_epoch()};
-		}
 	} // namespace
 
 	std::vector<activity_item> build_activity(const std::vector<task_event_entry>& events,
@@ -335,21 +330,6 @@ namespace tasks
 	std::string activity_time(const Wt::WDateTime& at, const display::date_format& formats,
 	                          const std::chrono::time_zone* zone, std::chrono::year this_year)
 	{
-		if(!at.isValid())
-		{
-			return {};
-		}
-		const auto local_time = local(instant(at), zone);
-		const auto day_start  = std::chrono::floor<std::chrono::days>(local_time);
-		const std::chrono::year_month_day day{day_start};
-		const auto since_midnight = std::chrono::duration_cast<std::chrono::seconds>(local_time - day_start);
-		return display::short_date(day, formats, day.year() != this_year) + ", " +
-		       display::clock(since_midnight, formats);
-	}
-
-	std::chrono::year current_year(const std::chrono::time_zone* zone)
-	{
-		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-		return std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(local(now, zone))}.year();
+		return at.isValid() ? display::short_date_time(instant(at), formats, zone, this_year) : std::string{};
 	}
 } // namespace tasks

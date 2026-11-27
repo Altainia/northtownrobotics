@@ -71,29 +71,16 @@ namespace admin
 
 		// "Nov 24, 7:12 pm" in the reader's order and clock, in the team's
 		// time zone (UTC when none is configured); the year too when it is
-		// not this one. Recent changes' times, as the task page's activity.
+		// not this one. The one rule is display::short_date_time.
 		std::string change_time(const Wt::WDateTime& at, const display::date_format& formats)
 		{
 			if(!at.isValid())
 			{
 				return {};
 			}
-			const auto* const zone    = attendance::team_zone().value_or(nullptr);
-			const auto        instant = std::chrono::sys_seconds{std::chrono::seconds{at.toTime_t()}};
-			const auto        local   = zone != nullptr ? zone->to_local(instant)
-			                                            : std::chrono::local_seconds{instant.time_since_epoch()};
-			const auto        day_start = std::chrono::floor<std::chrono::days>(local);
-			const std::chrono::year_month_day day{day_start};
-
-			const auto now_local = zone != nullptr
-			                         ? zone->to_local(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()))
-			                         : std::chrono::local_seconds{std::chrono::floor<std::chrono::seconds>(
-			                             std::chrono::system_clock::now())
-			                                                        .time_since_epoch()};
-			const std::chrono::year_month_day today{std::chrono::floor<std::chrono::days>(now_local)};
-
-			return display::short_date(day, formats, day.year() != today.year()) + ", " +
-			       display::clock(std::chrono::duration_cast<std::chrono::seconds>(local - day_start), formats);
+			const auto* const zone = attendance::team_zone().value_or(nullptr);
+			return display::short_date_time(std::chrono::sys_seconds{std::chrono::seconds{at.toTime_t()}}, formats,
+			                                zone, display::current_year(zone));
 		}
 
 		// The row a popup step's buttons sit in (_dialog.scss), as the review

@@ -183,4 +183,28 @@ namespace display
 	{
 		return plain_date(d, f) + ", " + clock(since_midnight, f);
 	}
+
+	namespace
+	{
+		std::chrono::local_seconds in_zone(std::chrono::sys_seconds t, const std::chrono::time_zone* zone)
+		{
+			return zone != nullptr ? zone->to_local(t) : std::chrono::local_seconds{t.time_since_epoch()};
+		}
+	} // namespace
+
+	std::string short_date_time(std::chrono::sys_seconds at, const date_format& f,
+	                            const std::chrono::time_zone* zone, std::chrono::year this_year)
+	{
+		const auto local_time = in_zone(at, zone);
+		const auto day_start  = std::chrono::floor<std::chrono::days>(local_time);
+		const std::chrono::year_month_day day{day_start};
+		const auto since_midnight = std::chrono::duration_cast<std::chrono::seconds>(local_time - day_start);
+		return short_date(day, f, day.year() != this_year) + ", " + clock(since_midnight, f);
+	}
+
+	std::chrono::year current_year(const std::chrono::time_zone* zone)
+	{
+		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		return std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(in_zone(now, zone))}.year();
+	}
 }

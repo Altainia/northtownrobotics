@@ -61,10 +61,12 @@ namespace tasks
 
 	// When, in the reader's order and clock, in `zone` (UTC when null): "Nov
 	// 19, 12:20 pm" / "19 Nov, 12:20", with the year when it is not
-	// `this_year`.
+	// `this_year`. display::short_date_time for a stored Wt time; "" when it
+	// is not valid.
 	std::string activity_time(const Wt::WDateTime& at, const display::date_format& formats,
 	                          const std::chrono::time_zone* zone, std::chrono::year this_year);
 
 	// The year it is now in `zone` (UTC when null): activity_time's this_year.
-	std::chrono::year current_year(const std::chrono::time_zone* zone);
+	// display's, so there is one rule (display/date_format.hpp).
+	using display::current_year;
 } // namespace tasks

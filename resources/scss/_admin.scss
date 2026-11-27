@@ -19,7 +19,6 @@
 // touched here.
 
 .admin {
-  min-width: 0;
   padding: v.$space-lg;
   max-width: 60rem;
   margin: 0 auto;
@@ -43,18 +42,16 @@
   border-radius: 4px;
   overflow-x: auto;
   white-space: nowrap;
+  // The containing block of every absolutely positioned thing inside a tab —
+  // the Inbox tab's visually-hidden " unhandled" above all. A scroll
+  // container clips only what it contains: without this, those spans' box
+  // is the page's, they sit at the tab's unscrolled position (x = 825 for an
+  // admin at 390px), and the whole document scrolls sideways to reach them.
+  position: relative;
 }
 
 .admin-nav li {
   flex: none;
-}
-
-// The row's natural width (every tab side by side) must never become the
-// page's: inline-size containment gives the bar no intrinsic width of its
-// own, so it is always as wide as the frame and scrolls inside it.
-.admin-nav {
-  contain: inline-size;
-  min-width: 0;
 }
 
 // The label, and the Inbox tab's count beside it, in one row.
