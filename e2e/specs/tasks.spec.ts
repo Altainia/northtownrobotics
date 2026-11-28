@@ -1920,9 +1920,18 @@ test.describe('the board, signed in as a coach', () => {
     const select = page.locator('#board-type-filter');
     // A marker on the live board: a redraw would replace this element.
     await page.locator('.board-columns').evaluate((el) => el.setAttribute('data-e2e-marker', 'kept'));
+    // Down to Mechanical, back one, and onto it again, counted from where
+    // Mechanical is rather than assuming it is the first type or the last:
+    // the list is sorted by name and holds whatever types the specs running
+    // alongside this one have made at that moment (a11y-states.spec.ts's,
+    // no-sideways-scroll.spec.ts's "E2E overflow type"). A fixed Down, Down,
+    // Up, Down ended on "E2E overflow type" with two of them before it.
+    const labels = await select.locator('option').allTextContents();
+    const at = labels.indexOf('Mechanical');
+    expect(at, 'Mechanical is a type, after "All types"').toBeGreaterThan(0);
+    expect(await select.evaluate((el) => (el as HTMLSelectElement).selectedIndex)).toBe(0);
     await select.focus();
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    for (let i = 0; i < at; ++i) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowDown');
     await waitForDomQuiet(page);
