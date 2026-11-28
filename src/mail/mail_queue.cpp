@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "db/collect.hpp"
+#include "db/immediate_transaction.hpp"
 #include "db/migrator.hpp"
 #include "db/open.hpp"
 
@@ -45,7 +46,9 @@ namespace mail
 
 	queue::queue(const std::string& db_path)
 	{
-		db::open_domain(m_dbo, db_path, "email", [](Wt::Dbo::Session& session) {
+		auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+		m_conn    = conn.get();
+		db::open_domain(m_dbo, std::move(conn), "email", [](Wt::Dbo::Session& session) {
 			session.mapClass<email_message_record>("email_message");
 			session.mapClass<digest_watermark_record>("email_digest_watermark");
 		});
@@ -88,7 +91,7 @@ namespace mail
 
 	void queue::mark_sent(long long id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
 		auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
 		if(row)
 		{
@@ -99,7 +102,7 @@ namespace mail
 
 	void queue::mark_attempt_failed(long long id, const std::string& error)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
 		auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
 		if(row)
 		{
@@ -111,7 +114,7 @@ namespace mail
 
 	void queue::mark_permanently_failed(long long id, const std::string& error)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
 		auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
 		if(row)
 		{
@@ -152,7 +155,7 @@ namespace mail
 
 	void queue::set_digest_watermark(const std::string& recipient, const Wt::WDateTime& when)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
 		auto                 row =
 		  m_dbo.find<digest_watermark_record>().where("recipient = ?").bind(recipient).resultValue();
 		if(!row)

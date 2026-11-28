@@ -1861,11 +1861,10 @@ test's next expectation times out. The server's stderr in the Playwright output 
   `test_contact_db.cpp` and `test_media_db.cpp` reproduce the lock error without the fix
   (`tests/held_write.hpp` holds the other session's write). `attendance_db` was already clear:
   its read-then-writes open with BEGIN IMMEDIATE and its other write (`mark_seen`) writes first;
-  `auth::user_db` and `revision_db` open their writes IMMEDIATE. **Not fixed:**
-  `mail::queue`'s `mark_sent`, `mark_attempt_failed`, `mark_permanently_failed` and
-  `set_digest_watermark` (`src/mail/mail_queue.cpp`) find a row and then write it under a deferred
-  BEGIN. They run on the mail-sending thread, not in a Wt session, so a lock error there ends no
-  session, but it does throw out of that send.
+  `auth::user_db` and `revision_db` open their writes IMMEDIATE. `mail::queue`'s `mark_sent`,
+  `mark_attempt_failed`, `mark_permanently_failed` and `set_digest_watermark` use it too
+  (`test_mail_queue.cpp`): a `mark_sent` that failed after the SMTP send left the row pending, and
+  the next tick sent the mail again.
 - **A lock is waited for 5 s, not 1.** Wt's `Sqlite3` sets `busy_timeout` to 1000 ms
   (`Sqlite3.C`, `init()`), which a BEGIN IMMEDIATE waiting correctly could still outlast under a
   full run's load, and the throw is just as fatal to the session. Every connection is a

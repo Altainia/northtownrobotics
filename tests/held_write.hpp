@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Wt/Dbo/Call.h>
 #include <Wt/Dbo/Session.h>
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>

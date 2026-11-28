@@ -4,8 +4,12 @@
 #include <Wt/WDateTime.h>
 #include <Wt/WTime.h>
 
+#include <filesystem>
 #include <string>
 
+#include <unistd.h>
+
+#include "held_write.hpp"
 #include "mail/mail_queue.hpp"
 
 namespace
@@ -115,4 +119,74 @@ TEST_CASE("a digest watermark round-trips and advances")
 
 	// Per recipient, not global.
 	CHECK_FALSE(q.digest_watermark("someone-else@example.org").has_value());
+}
+
+// mark_sent, mark_attempt_failed, mark_permanently_failed and
+// set_digest_watermark each find a row and then write it. Under a deferred
+// BEGIN, with another connection writing (a Wt session enqueuing a reset mail,
+// say), the write got SQLITE_BUSY at once (tests/held_write.hpp). A mark_sent
+// that threw after the SMTP send had succeeded left the row pending, and the
+// next tick sent the mail again. They take the write lock first.
+TEST_CASE("the outbox's find-then-writes wait for another connection's write")
+{
+	// Each on a database of its own, so one write's failure cannot leave
+	// state behind for the next.
+	const auto fresh = [](const std::string& stem) {
+		const auto path =
+		  (std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")).string();
+		std::filesystem::remove(path);
+		return path;
+	};
+
+	SECTION("mark_sent")
+	{
+		const auto  path = fresh("ntr-test-mail-held-sent");
+		mail::queue q{path};
+		const auto  id      = q.enqueue(make_message("a@example.org", "Sent"));
+		const auto  outcome = run_under_held_write(path, [&] { q.mark_sent(id); });
+		INFO(outcome.what);
+		CHECK_FALSE(outcome.threw);
+		CHECK(q.pending(10).empty());
+		std::filesystem::remove(path);
+	}
+	SECTION("mark_attempt_failed")
+	{
+		const auto  path = fresh("ntr-test-mail-held-attempt");
+		mail::queue q{path};
+		const auto  id      = q.enqueue(make_message("b@example.org", "Retried"));
+		const auto  outcome = run_under_held_write(path, [&] { q.mark_attempt_failed(id, "timed out"); });
+		INFO(outcome.what);
+		CHECK_FALSE(outcome.threw);
+		const auto pending = q.pending(10);
+		REQUIRE(pending.size() == 1);
+		CHECK(pending.front().attempts == 1);
+		std::filesystem::remove(path);
+	}
+	SECTION("mark_permanently_failed")
+	{
+		const auto  path = fresh("ntr-test-mail-held-abandon");
+		mail::queue q{path};
+		const auto  id      = q.enqueue(make_message("c@example.org", "Abandoned"));
+		const auto  outcome = run_under_held_write(path, [&] { q.mark_permanently_failed(id, "550"); });
+		INFO(outcome.what);
+		CHECK_FALSE(outcome.threw);
+		REQUIRE(q.failures().size() == 1);
+		CHECK(q.failures().front().id == id);
+		std::filesystem::remove(path);
+	}
+	SECTION("set_digest_watermark, first and again")
+	{
+		const auto  path = fresh("ntr-test-mail-held-watermark");
+		mail::queue q{path};
+		const auto  first  = Wt::WDateTime{Wt::WDate{2026, 11, 27}, Wt::WTime{7, 0}};
+		const auto  second = Wt::WDateTime{Wt::WDate{2026, 11, 28}, Wt::WTime{7, 0}};
+		const auto  insert = run_under_held_write(path, [&] { q.set_digest_watermark("team@example.org", first); });
+		INFO("insert: " << insert.what);
+		CHECK_FALSE(insert.threw);
+		const auto update = run_under_held_write(path, [&] { q.set_digest_watermark("team@example.org", second); });
+		INFO("update: " << update.what);
+		CHECK_FALSE(update.threw);
+		CHECK(q.digest_watermark("team@example.org") == second);
+		std::filesystem::remove(path);
+	}
 }
