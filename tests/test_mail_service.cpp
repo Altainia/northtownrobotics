@@ -953,3 +953,130 @@ TEST_CASE("a throwing task digest source costs the digest, not the drain")
 
 	std::filesystem::remove(db_path);
 }
+
+namespace
+{
+	// Makes every write to email_digest_watermark fail, the way a lock wait
+	// past busy_timeout or a full disk would fail it: a trigger that aborts
+	// the statement. Installed after the tables exist; removed by
+	// allow_watermark_writes. A failure injected in the database rather than
+	// through a hook in mail::queue, so the code under test is the shipped
+	// code.
+	void refuse_watermark_writes(const std::filesystem::path& db_path)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("create trigger refuse_watermark_insert before insert on email_digest_watermark "
+		                "begin select raise(abort, 'injected watermark failure'); end");
+		session.execute("create trigger refuse_watermark_update before update on email_digest_watermark "
+		                "begin select raise(abort, 'injected watermark failure'); end");
+		t.commit();
+	}
+
+	void allow_watermark_writes(const std::filesystem::path& db_path)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		Wt::Dbo::Transaction t{session};
+		session.execute("drop trigger refuse_watermark_insert");
+		session.execute("drop trigger refuse_watermark_update");
+		t.commit();
+	}
+
+	std::size_t outbox_size(const std::filesystem::path& db_path)
+	{
+		mail::queue check{db_path.string()};
+		return check.pending(100).size() + check.failures().size();
+	}
+} // namespace
+
+// A digest's row and its watermark are one write. As two, a failure between
+// them (a crash, a lock wait over busy_timeout) left the digest queued with
+// the watermark unmoved, and the next tick queued the same digest again.
+TEST_CASE("a task digest whose watermark cannot be written is not queued, and is queued once later")
+{
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-atomic");
+	std::filesystem::remove(db_path);
+	// A watermark row that exists and is due, so the failed write is an
+	// UPDATE of a row the service's session has loaded: the case where
+	// Wt::Dbo keeps the refused value queued for the next flush (a failed
+	// INSERT of a new row is simply dropped).
+	const auto previous_watermark = Wt::WDateTime::currentDateTime().addDays(-2);
+	{
+		mail::queue seed{db_path.string()};
+		seed.set_digest_watermark("task:ada@example.org", previous_watermark);
+	}
+	refuse_watermark_writes(db_path);
+
+	auto cfg            = configured_digest_cfg("");
+	cfg.digest_timezone = morning_zone();
+
+	mail::service service{cfg, db_path.string(), "https://northtownrobotics.com"};
+	service.set_task_digest_source([](const mail::digest_due_predicate&) {
+		return std::vector<mail::task_digest_recipient>{due_recipient("ada@example.org")};
+	});
+
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	service.tick_now();
+	std::cerr.rdbuf(old_buf);
+
+	// Neither half: no digest without the watermark that says it went.
+	CHECK(queued_for(db_path, "ada@example.org").empty());
+	{
+		mail::queue check{db_path.string()};
+		CHECK(check.digest_watermark("task:ada@example.org") == previous_watermark);
+	}
+
+	// Once the write can succeed, the next ticks queue it exactly once.
+	allow_watermark_writes(db_path);
+	service.tick_now();
+	service.tick_now();
+	CHECK(queued_for(db_path, "ada@example.org").size() == 1);
+	mail::queue check{db_path.string()};
+	REQUIRE(check.digest_watermark("task:ada@example.org").has_value());
+	CHECK(*check.digest_watermark("task:ada@example.org") > previous_watermark);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("a contact digest whose watermark cannot be written is not queued, and is queued once later")
+{
+	const auto db_path = unique_temp_db_path("ntr-test-mail-service-contact-digest-atomic");
+	std::filesystem::remove(db_path);
+
+	const auto previous_watermark = Wt::WDateTime::currentDateTime().addDays(-2);
+	{
+		contact_db seed{db_path.string()};
+		seed.record(make_submission("grace", previous_watermark.addSecs(3600)));
+	}
+	{
+		mail::queue seed{db_path.string()};
+		seed.set_digest_watermark("team@example.org", previous_watermark);
+	}
+	refuse_watermark_writes(db_path);
+
+	mail::service service{configured_digest_cfg(), db_path.string(), "https://northtownrobotics.com"};
+
+	std::ostringstream captured;
+	auto* const        old_buf = std::cerr.rdbuf(captured.rdbuf());
+	service.tick_now();
+	std::cerr.rdbuf(old_buf);
+
+	CHECK(outbox_size(db_path) == 0);
+	{
+		mail::queue check{db_path.string()};
+		CHECK(check.digest_watermark("team@example.org") == previous_watermark);
+	}
+
+	allow_watermark_writes(db_path);
+	service.tick_now();
+	service.tick_now();
+	CHECK(outbox_size(db_path) == 1);
+	mail::queue check{db_path.string()};
+	REQUIRE(check.digest_watermark("team@example.org").has_value());
+	CHECK(*check.digest_watermark("team@example.org") > previous_watermark);
+
+	std::filesystem::remove(db_path);
+}

@@ -2773,38 +2773,49 @@ test.describe('the editing cycle', () => {
       // wrongly-handled Escape would show the strip rather than just close.
       await setForm(page, [['#review-adopt-key-select', { option: 'Another key…' }]]);
       await expect(page.locator('#review-adopt-key-other')).toBeVisible();
+      // Choosing "Another key…" focuses the revealed field, and Wt sends
+      // that focus in a setTimeout of its own (WWebWidget's BIT_GOT_FOCUS),
+      // which can run after the field is visible. Focusing the select before
+      // it has run lost the select's focus to the field in Firefox, so the
+      // Escape below was the field's — a close request, rightly answered
+      // with the strip. Wait for it, then move focus back.
+      await expect(page.locator('#review-adopt-key-other')).toBeFocused();
       await select.focus();
+      await expect(select).toBeFocused();
 
-      // Open the native list. Headless Chromium has no list to see, so ask
-      // for it the two ways a browser offers; whichever opens it, the
-      // select reports :open.
+      // Open the native list with the select's own key. Both browsers then
+      // report it :open; without that the Escape below would test nothing.
+      const listOpen = () =>
+        select.evaluate((el) => {
+          try {
+            return el.matches(':open');
+          } catch {
+            return false;
+          }
+        });
       await page.keyboard.press('Alt+ArrowDown');
-      let opened = await select.evaluate((el) => {
-        try {
-          return el.matches(':open');
-        } catch {
-          return false;
-        }
-      });
-      if (!opened) {
-        opened = await select
-          .evaluate((el) => {
-            try {
-              (el as HTMLSelectElement).showPicker();
-              return el.matches(':open');
-            } catch {
-              return false;
-            }
-          })
-          .catch(() => false);
-      }
-      test.info().annotations.push({ type: 'select-list-opened', description: String(opened) });
+      await expect.poll(listOpen).toBe(true);
 
+      await expect(select).toBeFocused();
       await page.keyboard.press('Escape');
       // The first Escape was the select's own: the popup is still there and
-      // is not asking.
+      // is not asking. Only Firefox exercises dialog.js here: its keydown
+      // reaches the page with the list still :open, dialog.js's :open check
+      // (escapeBelongsToControl) is what keeps the popup, and an unhandled
+      // one closes a <dialog> outright. Chromium's open list consumes the
+      // Escape itself and the page never sees a keydown, so in Chromium this
+      // checks only that the browser does that, not dialog.js's :open branch.
       await expect(dialog).toBeVisible();
       await expect(page.locator('#review-dialog-confirm')).toBeHidden();
+
+      // Firefox's list is drawn by the browser's parent process, and
+      // Playwright's key events go to the page only, so its Escape never
+      // reaches the list and the list stays open (a plain page with no
+      // dialog at all does the same). Chromium's closed. Close it with the
+      // select's other closing key, which changes no value, so the next
+      // Escape is pressed with the list shut in both browsers.
+      if (await listOpen()) await page.keyboard.press('Alt+ArrowUp');
+      await expect.poll(listOpen).toBe(false);
 
       // With the list closed, Escape is a close request again, and the popup
       // is dirty, so it asks.

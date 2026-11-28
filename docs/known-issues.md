@@ -1862,9 +1862,10 @@ test's next expectation times out. The server's stderr in the Playwright output 
   (`tests/held_write.hpp` holds the other session's write). `attendance_db` was already clear:
   its read-then-writes open with BEGIN IMMEDIATE and its other write (`mark_seen`) writes first;
   `auth::user_db` and `revision_db` open their writes IMMEDIATE. `mail::queue`'s `mark_sent`,
-  `mark_attempt_failed`, `mark_permanently_failed` and `set_digest_watermark` use it too
-  (`test_mail_queue.cpp`): a `mark_sent` that failed after the SMTP send left the row pending, and
-  the next tick sent the mail again.
+  `mark_attempt_failed`, `mark_permanently_failed`, `set_digest_watermark` and `enqueue_digest`
+  use it too (`test_mail_queue.cpp`): a `mark_sent` that failed after the SMTP send left the row
+  pending, and the next tick sent the mail again. A digest is queued once for the same reason —
+  see "A digest and its watermark are one write" under Part D.
 - **A lock is waited for 5 s, not 1.** Wt's `Sqlite3` sets `busy_timeout` to 1000 ms
   (`Sqlite3.C`, `init()`), which a BEGIN IMMEDIATE waiting correctly could still outlast under a
   full run's load, and the throw is just as fatal to the session. Every connection is a
@@ -2320,6 +2321,26 @@ still not sent. A failing delivery is retried on later ticks up to the sender's 
 body** (see Part A above). Nothing tells the member their summary was dropped, and nothing on
 `/members` reports whether the last one went out — the only trace is the redacted outbox row
 and a line in the log.
+
+**A digest and its watermark are one write.** Both digests — the contact digest and each
+member's task digest — queue through `queue::enqueue_digest`, which adds the outbox row and
+moves the watermark in one `db::read_then_write`, so a throw leaves neither. They used to be
+`enqueue` then `set_digest_watermark`, two transactions: a crash or a lock wait past the 5 s
+`busy_timeout` between them left the digest queued with the watermark unmoved, and the next tick
+queued the same digest again. A second trap sat under the first, and it is not the digest's
+alone: when a write on a long-lived `Wt::Dbo::Session` throws and the caller catches it, the
+rollback leaves every modified or removed, already-persisted row on that session's to-flush list
+still holding the refused change (`MetaDbo::doTransactionDone`), and the session's next
+transaction writes it unasked. In the mail service's `queue` that would have moved a watermark for
+a digest that was never queued (dropping it silently), counted a failed attempt twice, or
+deleted or redacted an outbox row during some later, unrelated write. Every `queue` write that
+reads first — `enqueue_digest`, `set_digest_watermark`, `mark_sent`, `mark_attempt_failed`,
+`mark_permanently_failed` — rereads the session before rethrowing
+(`forget_rolled_back_writes`). `test_mail_queue.cpp` and `test_mail_service.cpp` inject the
+failures with triggers that abort the write. Any other domain object that keeps one session
+across a caught write failure has the same trap. What remains is the outbox's own at-least-once:
+a `mark_sent` that fails (or a crash) after the SMTP send leaves the row pending, and the message
+is sent twice.
 
 **The watermark bounds how often a digest goes out, not what is in one.** This is the entry most
 worth reading before changing anything here, because the plan that produced Part D described it

@@ -190,3 +190,150 @@ TEST_CASE("the outbox's find-then-writes wait for another connection's write")
 		std::filesystem::remove(path);
 	}
 }
+
+namespace
+{
+	std::string fresh_db(const std::string& stem)
+	{
+		const auto path =
+		  (std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")).string();
+		std::filesystem::remove(path);
+		return path;
+	}
+
+	// An injected failure on the watermark half: every update of a watermark
+	// row aborts, as a lock wait past busy_timeout would.
+	void set_watermark_updates_refused(const std::string& path, bool refused)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{session};
+		session.execute(refused ? "create trigger refuse_watermark before update on email_digest_watermark "
+		                          "begin select raise(abort, 'injected watermark failure'); end"
+		                        : "drop trigger refuse_watermark");
+		t.commit();
+	}
+} // namespace
+
+TEST_CASE("enqueue_digest queues the message and moves the watermark together")
+{
+	const auto  path = fresh_db("ntr-test-mail-digest-both");
+	mail::queue q{path};
+	const auto  when = Wt::WDateTime{Wt::WDate{2026, 11, 28}, Wt::WTime{7, 0}};
+
+	const auto outcome = run_under_held_write(path, [&] { q.enqueue_digest(make_message("a@example.org", "Digest"), "task:a@example.org", when); });
+	INFO(outcome.what);
+	CHECK_FALSE(outcome.threw);
+
+	mail::queue check{path};
+	REQUIRE(check.pending(10).size() == 1);
+	CHECK(check.pending(10).front().msg.subject == "Digest");
+	CHECK(check.digest_watermark("task:a@example.org") == when);
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("an enqueue_digest whose watermark fails leaves neither half, now or at the next write")
+{
+	const auto  path   = fresh_db("ntr-test-mail-digest-neither");
+	mail::queue q{path};
+	const auto  before = Wt::WDateTime{Wt::WDate{2026, 11, 27}, Wt::WTime{7, 0}};
+	const auto  after  = Wt::WDateTime{Wt::WDate{2026, 11, 28}, Wt::WTime{7, 0}};
+	q.set_digest_watermark("team@example.org", before);
+	(void)q.digest_watermark("team@example.org"); // the row is now in q's session
+
+	set_watermark_updates_refused(path, true);
+	CHECK_THROWS(q.enqueue_digest(make_message("team@example.org", "Digest"), "team@example.org", after));
+	set_watermark_updates_refused(path, false);
+
+	// The same session's next transaction must not write the refused value
+	// back on its own: Wt::Dbo keeps a rolled-back modification queued.
+	CHECK(q.pending(10).empty());
+	q.enqueue(make_message("someone@example.org", "Unrelated"));
+
+	mail::queue check{path};
+	CHECK(check.pending(10).size() == 1);
+	CHECK(check.digest_watermark("team@example.org") == before);
+	CHECK(q.digest_watermark("team@example.org") == before);
+	std::filesystem::remove(path);
+}
+
+namespace
+{
+	// An injected failure on the outbox row: every update and delete of one
+	// aborts, as a lock wait past busy_timeout would.
+	void set_outbox_writes_refused(const std::string& path, bool refused)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{session};
+		if(refused)
+		{
+			session.execute("create trigger refuse_outbox_update before update on email_message "
+			                "begin select raise(abort, 'injected outbox failure'); end");
+			session.execute("create trigger refuse_outbox_delete before delete on email_message "
+			                "begin select raise(abort, 'injected outbox failure'); end");
+		}
+		else
+		{
+			session.execute("drop trigger refuse_outbox_update");
+			session.execute("drop trigger refuse_outbox_delete");
+		}
+		t.commit();
+	}
+} // namespace
+
+// Wt::Dbo's rollback leaves a modified or removed row queued for the
+// session's next flush, so a failed mark_* that was caught would be written
+// by the next, unrelated write on the same long-lived queue.
+TEST_CASE("a failed mark_* is not written later by the same queue's next write")
+{
+	const auto path = fresh_db("ntr-test-mail-mark-rollback");
+
+	SECTION("mark_attempt_failed")
+	{
+		mail::queue q{path};
+		const auto  id = q.enqueue(make_message("a@example.org", "Retried"));
+		set_outbox_writes_refused(path, true);
+		CHECK_THROWS(q.mark_attempt_failed(id, "timed out"));
+		set_outbox_writes_refused(path, false);
+		q.enqueue(make_message("someone@example.org", "Unrelated"));
+
+		mail::queue check{path};
+		const auto  pending = check.pending(10);
+		REQUIRE(pending.size() == 2);
+		CHECK(pending.front().attempts == 0);
+		CHECK(pending.front().last_error.empty());
+	}
+	SECTION("mark_permanently_failed")
+	{
+		mail::queue q{path};
+		const auto  id = q.enqueue(make_message("b@example.org", "Abandoned"));
+		set_outbox_writes_refused(path, true);
+		CHECK_THROWS(q.mark_permanently_failed(id, "550"));
+		set_outbox_writes_refused(path, false);
+		q.enqueue(make_message("someone@example.org", "Unrelated"));
+
+		mail::queue check{path};
+		CHECK(check.failures().empty());
+		const auto pending = check.pending(10);
+		REQUIRE(pending.size() == 2);
+		CHECK(pending.front().msg.body == "Body text.");
+	}
+	SECTION("mark_sent")
+	{
+		mail::queue q{path};
+		const auto  id = q.enqueue(make_message("c@example.org", "Sent"));
+		set_outbox_writes_refused(path, true);
+		CHECK_THROWS(q.mark_sent(id));
+		set_outbox_writes_refused(path, false);
+		q.enqueue(make_message("someone@example.org", "Unrelated"));
+
+		// Still pending, as the failed mark_sent left it: the outbox's
+		// at-least-once, not a delete some later write made on its behalf.
+		mail::queue check{path};
+		const auto  pending = check.pending(10);
+		REQUIRE(pending.size() == 2);
+		CHECK(pending.front().id == id);
+	}
+	std::filesystem::remove(path);
+}

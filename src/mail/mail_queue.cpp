@@ -56,22 +56,69 @@ namespace mail
 
 	int queue::schema_version() { return db::migrator::current_version(m_dbo, "email"); }
 
+	long long queue::add_message(const message& m)
+	{
+		auto r       = std::make_unique<email_message_record>();
+		r->recipient = m.to;
+		r->subject   = m.subject;
+		r->body      = m.body;
+		r->kind      = to_token(m.kind);
+		r->queued_at = Wt::WDateTime::currentDateTime();
+		auto added   = m_dbo.add(std::move(r));
+		m_dbo.flush();
+		return added.id();
+	}
+
+	void queue::write_watermark(const std::string& recipient, const Wt::WDateTime& when)
+	{
+		auto row = m_dbo.find<digest_watermark_record>().where("recipient = ?").bind(recipient).resultValue();
+		if(!row)
+		{
+			auto fresh       = std::make_unique<digest_watermark_record>();
+			fresh->recipient = recipient;
+			row              = m_dbo.add(std::move(fresh));
+		}
+		row.modify()->sent_through = when;
+		m_dbo.flush();
+	}
+
+	void queue::forget_rolled_back_writes()
+	{
+		// Wt::Dbo's rollback puts a modified or removed row that was already
+		// persisted back on the session's to-flush list, still holding the
+		// change that was refused (MetaDbo::doTransactionDone). The next
+		// transaction on this long-lived session would write it without being
+		// asked: a watermark advanced for a digest that was never queued
+		// (which silently drops it), an attempt counted twice, a row deleted
+		// or redacted by some later, unrelated write. Every write here that
+		// can throw calls this before rethrowing. Rereading discards those
+		// changes; a new row was pruned already.
+		m_dbo.rereadAll();
+	}
+
 	long long queue::enqueue(const message& m)
 	{
 		Wt::Dbo::Transaction t{m_dbo};
-
-		auto r        = std::make_unique<email_message_record>();
-		r->recipient  = m.to;
-		r->subject    = m.subject;
-		r->body       = m.body;
-		r->kind       = to_token(m.kind);
-		r->queued_at  = Wt::WDateTime::currentDateTime();
-		auto added    = m_dbo.add(std::move(r));
-		m_dbo.flush();
-		const long long id = added.id();
-
+		const long long      id = add_message(m);
 		t.commit();
 		return id;
+	}
+
+	long long queue::enqueue_digest(const message& m, const std::string& watermark_key, const Wt::WDateTime& when)
+	{
+		try
+		{
+			db::read_then_write t{*m_conn, m_dbo}; // the watermark is a find, then a write
+			const long long     id = add_message(m);
+			write_watermark(watermark_key, when);
+			t.commit();
+			return id;
+		}
+		catch(...)
+		{
+			forget_rolled_back_writes();
+			throw;
+		}
 	}
 
 	std::vector<queued_message> queue::pending(int limit)
@@ -91,41 +138,65 @@ namespace mail
 
 	void queue::mark_sent(long long id)
 	{
-		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
-		auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
-		if(row)
+		try
 		{
-			row.remove();
+			db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
+			auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
+			if(row)
+			{
+				row.remove();
+			}
+			t.commit();
 		}
-		t.commit();
+		catch(...)
+		{
+			forget_rolled_back_writes();
+			throw;
+		}
 	}
 
 	void queue::mark_attempt_failed(long long id, const std::string& error)
 	{
-		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
-		auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
-		if(row)
+		try
 		{
-			row.modify()->attempts   = row->attempts + 1;
-			row.modify()->last_error = error;
+			db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
+			auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
+			if(row)
+			{
+				row.modify()->attempts   = row->attempts + 1;
+				row.modify()->last_error = error;
+			}
+			t.commit();
 		}
-		t.commit();
+		catch(...)
+		{
+			forget_rolled_back_writes();
+			throw;
+		}
 	}
 
 	void queue::mark_permanently_failed(long long id, const std::string& error)
 	{
-		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
-		auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
-		if(row)
+		try
 		{
-			row.modify()->attempts   = row->attempts + 1;
-			row.modify()->last_error = error;
-			row.modify()->failed     = true;
-			// The redaction. What stays is enough to say "mail to this address
-			// is not working"; what goes is whatever the message carried.
-			row.modify()->body       = "";
+			db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
+			auto row = m_dbo.find<email_message_record>().where("id = ?").bind(id).resultValue();
+			if(row)
+			{
+				row.modify()->attempts   = row->attempts + 1;
+				row.modify()->last_error = error;
+				row.modify()->failed     = true;
+				// The redaction. What stays is enough to say "mail to this address
+				// is not working"; what goes is whatever the message carried.
+				row.modify()->body       = "";
+			}
+			t.commit();
 		}
-		t.commit();
+		catch(...)
+		{
+			forget_rolled_back_writes();
+			throw;
+		}
 	}
 
 	std::vector<queued_message> queue::failures()
@@ -155,16 +226,16 @@ namespace mail
 
 	void queue::set_digest_watermark(const std::string& recipient, const Wt::WDateTime& when)
 	{
-		db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
-		auto                 row =
-		  m_dbo.find<digest_watermark_record>().where("recipient = ?").bind(recipient).resultValue();
-		if(!row)
+		try
 		{
-			auto fresh      = std::make_unique<digest_watermark_record>();
-			fresh->recipient = recipient;
-			row              = m_dbo.add(std::move(fresh));
+			db::read_then_write t{*m_conn, m_dbo}; // find, then write: the write lock first
+			write_watermark(recipient, when);
+			t.commit();
 		}
-		row.modify()->sent_through = when;
-		t.commit();
+		catch(...)
+		{
+			forget_rolled_back_writes();
+			throw;
+		}
 	}
 } // namespace mail

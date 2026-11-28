@@ -100,13 +100,26 @@ namespace mail
 		std::optional<Wt::WDateTime> digest_watermark(const std::string& recipient);
 		void set_digest_watermark(const std::string& recipient, const Wt::WDateTime& when);
 
+		// A digest and the watermark that says it was sent, in ONE
+		// transaction: both, or (on a throw) neither. As two, a failure
+		// between them (a crash, a lock wait past busy_timeout) left the
+		// digest queued with its watermark unmoved, and the next tick queued
+		// the same digest again. Every digest that is queued goes through
+		// this; enqueue() is for a message with no watermark.
+		long long enqueue_digest(const message& m, const std::string& watermark_key, const Wt::WDateTime& when);
+
 		int schema_version();
 
 	private:
+		// The halves, inside a transaction the caller holds.
+		long long add_message(const message& m);
+		void      write_watermark(const std::string& recipient, const Wt::WDateTime& when);
+		void      forget_rolled_back_writes();
+
 		Wt::Dbo::Session m_dbo;
 		// Non-owning: m_dbo owns it. mark_sent, mark_attempt_failed,
-		// mark_permanently_failed and set_digest_watermark find a row and then
-		// write it, so each takes the write lock first (db::read_then_write):
+		// mark_permanently_failed, set_digest_watermark and enqueue_digest
+		// find a row and then write it, so each takes the write lock first (db::read_then_write):
 		// under a deferred BEGIN a connection writing meanwhile (a session
 		// enqueuing a reset mail) made the write fail at once, and a mark_sent
 		// that failed after the SMTP send left the row to be sent again.
