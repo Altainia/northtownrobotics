@@ -1840,58 +1840,38 @@ test's next expectation times out. The server's stderr in the Playwright output 
   insert, Wt ended the session, and the browser came back to a fresh board at `/tasks` showing the
   new card. Reproduced with four browser contexts at 4x CPU throttling doing Create and open in a
   loop (4 of 32 failed, every one logging `insert into "task_watch" ... database is locked`).
-  After the fix the same loop ran 80 times with no failure and no lock error. `task_db`'s three check-then-insert writes — `set_watching_seeded`, `mark_read` and
-  `set_prefs` — now take the write lock first through `task_db::check_then_write`;
-  `test_task_concurrency.cpp` holds another session's write open across each and checks it waits
-  instead of throwing. `task_db`'s guarded writes (`update_task`, `move_task` and the rest) were
-  already IMMEDIATE.
-- **And on `content_db`.** A later full run lost a session on `delete from "section" ...
-  database is locked` under `admin.spec.ts`'s re-point test: a `content_db::transaction_scope`
-  (an editor's save, a re-point, a revert) reads and then writes. `content_db` now runs on a
-  `db::immediate_sqlite3` and every scope opens with BEGIN IMMEDIATE; its single-call writes keep
-  the deferred BEGIN. `test_content_writes.cpp` reproduces the lock error without the fix.
-  `contact_db`, `media`'s stores and `attendance_db`'s unguarded writes are still unaudited.
-
-**The attendance bell checks self-skip on 1 and 2 August.** The forgotten sign-out notice covers
-this season only (1 August onwards; see "The bell's Attendance notice is this season's only"), and
-the e2e tests plant their forgotten day yesterday (`attendance.spec.ts`) or a day or two back
-(`a11y-states.spec.ts`'s "bell with an Attendance notice"). On 1 August, and on 2 August for the
-a11y state, that day is last season's, so there is no notice to reach: `attendance.spec.ts` skips
-its bell assertions and the a11y state calls `test.skip`. A run on those days is green with the
-bell's Attendance group unscanned. Run the suite with the clock moved, or on another day, before
-trusting a bell change made then.
-
-**An e2e test that opens a robot's editor must use `openSeededRobotEditor`
-(`e2e/robot-editor.ts`), never the first robot link on `/admin/robots`.** The list is newest year
-first, and admin.spec.ts's adopt test creates a robot dated this year — so it lists first — and
-deletes it. A test that opened "the first robot" while that one existed opened a robot being
-deleted under it. The failure restarted the Playwright worker, which re-ran global-setup and
-re-published `e2e/.media` (removing `media/tasks/`) under every media test still in flight, so
-one race showed up as half a dozen unrelated failures. The helper opens the last, oldest seeded
-robot, which no test creates or deletes.
-
----
-
-## Content owed by the team
-
-**35 `NEEDS-INPUT` markers in `content/`.** Each records something the live site does not
-publish, rather than something invented to fill the gap. Mostly robot specifications and
-awards; `/robbie-14` sits behind a member login so its description could not be read; seven
-pages have no meta description. `grep -rn NEEDS-INPUT content/` lists them.
-
-**One marker records a bug on the existing site, not a gap in this one.** The sponsors page
-links "Harrah's Charitable Fund Foundation" to a US Navy recruiting URL. It was neither
-propagated nor silently corrected — the team should supply the right URL.
-
-**`content/events.json` is empty**, because the live site had no future events to transcribe.
-Both `/upcoming-events` and `/schedule` render their empty states until events are added.
-
----
-
-## Deferred technical debt
-
-Small, none urgent, roughly in order of how likely they are to matter.
-
+  After the fix the same loop ran 80 times with no failure and no lock error.
+  `task_db`'s three check-then-insert writes — `set_watching_seeded`, `mark_read` and
+  `set_prefs` — were fixed first; a review then found the same shape in `post_comment`,
+  `delete_comment`, `add_attachment`, `delete_attachment`, `remove_attachment`, `create_type`,
+  `update_type` and `purge_assignments_for_user`. All eleven now take the write lock first through
+  `db::read_then_write` (`src/db/immediate_transaction.hpp`; `task_db::check_then_write` is its
+  name there). `test_task_concurrency.cpp` holds another session's write open across each and
+  checks it waits instead of throwing; every one of the eight added cases threw before. The rest
+  of `task_db` is clear: its other writes either already opened with BEGIN IMMEDIATE
+  (`update_task`, `move_task`, `archive_task`, `delete_type`, the blocker writes,
+  `update_settings`, `edit_comment`) or write before they read (`create_task`, the constructor's
+  indexes).
+- **And on `content_db`, `contact_db` and `media_db`.** A later full run lost a session on
+  `delete from "section" ... database is locked` under `admin.spec.ts`'s re-point test: a
+  `content_db::transaction_scope` (an editor's save, a re-point, a revert) reads and then writes.
+  Every scope now opens with BEGIN IMMEDIATE. The same audit found `contact_db::set_handled` and
+  `remove_submission` (find, then write) and `media_db`'s four upserts and four prunes (find or
+  list, then write); each now uses `db::read_then_write`. `test_content_writes.cpp`,
+  `test_contact_db.cpp` and `test_media_db.cpp` reproduce the lock error without the fix
+  (`tests/held_write.hpp` holds the other session's write). `attendance_db` was already clear:
+  its read-then-writes open with BEGIN IMMEDIATE and its other write (`mark_seen`) writes first;
+  `auth::user_db` and `revision_db` open their writes IMMEDIATE. **Not fixed:**
+  `mail::queue`'s `mark_sent`, `mark_attempt_failed`, `mark_permanently_failed` and
+  `set_digest_watermark` (`src/mail/mail_queue.cpp`) find a row and then write it under a deferred
+  BEGIN. They run on the mail-sending thread, not in a Wt session, so a lock error there ends no
+  session, but it does throw out of that send.
+- **A lock is waited for 5 s, not 1.** Wt's `Sqlite3` sets `busy_timeout` to 1000 ms
+  (`Sqlite3.C`, `init()`), which a BEGIN IMMEDIATE waiting correctly could still outlast under a
+  full run's load, and the throw is just as fatal to the session. Every connection is a
+  `db::immediate_sqlite3` (`db::open_domain` makes one for a path), whose constructor sets
+  `db::busy_timeout_ms` (5000); `test_media_db.cpp` reads it back from both. A write that waits
+  longer than that still ends the session.
 - ~~A deleted page, robot, sponsor or event cannot be un-deleted.~~ **CLOSED. Deleting content
   is no longer permanent.** `content_db` grew the insert-with-a-given-id the old note said was
   needed — `restore_page`/`restore_robot`/`restore_sponsor`/`restore_event` — so `revert_to`

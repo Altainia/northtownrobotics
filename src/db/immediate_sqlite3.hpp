@@ -2,6 +2,8 @@
 
 #include <Wt/Dbo/backend/Sqlite3.h>
 
+#include <string>
+
 // A Wt::Dbo::backend::Sqlite3 connection that can be told, for exactly the
 // next transaction it opens, to issue "BEGIN IMMEDIATE" instead of Wt::Dbo's
 // default deferred BEGIN.
@@ -58,10 +60,23 @@
 // unlinked, permanently) that window is the whole correctness argument.
 namespace db
 {
+	// How long a connection waits for another's write lock before SQLite
+	// gives up with SQLITE_BUSY ("database is locked"). Wt's Sqlite3 sets
+	// 1000 ms (Sqlite3.C, init()), which a full e2e run's load can outlast
+	// even for a BEGIN IMMEDIATE that is waiting correctly; an exception
+	// there is fatal to the Wt session. Every connection this site opens
+	// is an immediate_sqlite3 (db::open_domain makes one for a path), so
+	// this constructor is the one place it is set.
+	inline constexpr int busy_timeout_ms = 5000;
+
 	class immediate_sqlite3 final : public Wt::Dbo::backend::Sqlite3
 	{
 	public:
-		using Wt::Dbo::backend::Sqlite3::Sqlite3;
+		explicit immediate_sqlite3(const std::string& db):
+		  Wt::Dbo::backend::Sqlite3(db)
+		{
+			executeSql("pragma busy_timeout = " + std::to_string(busy_timeout_ms));
+		}
 
 		void startTransaction() override
 		{

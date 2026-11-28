@@ -618,11 +618,12 @@ namespace tasks
 			return std::unexpected{task_type_error::invalid_color};
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 
-		// Checked inside the transaction so this read and the insert below
-		// see a consistent snapshot; not BEGIN IMMEDIATE — see the header
-		// comment on why a race here is cosmetic, not corrupting.
+		// Checked inside the transaction, which holds the write lock from its
+		// start (check_then_write): a deferred read here could not promote
+		// to the insert while another session wrote, and SQLite's immediate
+		// SQLITE_BUSY ended the session.
 		auto existing = m_dbo.find<task_type_record>().resultList();
 		for(const auto& row: existing)
 		{
@@ -665,7 +666,7 @@ namespace tasks
 			return std::unexpected{task_type_error::invalid_color};
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 		auto                 row = m_dbo.find<task_type_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
@@ -718,7 +719,7 @@ namespace tasks
 
 	std::size_t task_db::purge_assignments_for_user(long long user_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 		auto        rows    = m_dbo.find<task_assignee_record>().where("user_id = ?").bind(user_id).resultList();
 		std::size_t removed = 0;
 		for(auto row: rows)

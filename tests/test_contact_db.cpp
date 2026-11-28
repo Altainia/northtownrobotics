@@ -12,6 +12,7 @@
 #include <string>
 
 #include "contact/contact_db.hpp"
+#include "held_write.hpp"
 #include "db/migrator.hpp"
 
 namespace
@@ -397,4 +398,40 @@ TEST_CASE("a fresh contact database is created at version 2 with contact_read", 
 	               "select count(*) from sqlite_master where type = 'table' and name = 'contact_read'") == 1);
 	CHECK(count_of(file.path(), "select count(*) from sqlite_master where type = 'index' "
 	                            "and name = 'idx_contact_read_user_submission'") == 1);
+}
+
+// set_handled and remove_submission find the row and then write it. Under a
+// deferred BEGIN, with another session's write in progress, the write got
+// SQLITE_BUSY at once (tests/held_write.hpp); they take the lock first.
+TEST_CASE("handling or deleting a message waits for another session's write", "[contact_db]")
+{
+	temp_db file{"ntr-test-contact-held-write"};
+	long long handled_id = 0;
+	long long removed_id = 0;
+	{
+		contact_db seed{file.path()};
+		contact_submission_entry entry;
+		entry.name        = "Waiting";
+		entry.email       = "w@example.com";
+		entry.subject     = "Held";
+		entry.body        = "body";
+		entry.received_at = Wt::WDateTime{Wt::WDate{2026, 4, 1}, Wt::WTime{9, 0}};
+		handled_id        = seed.record(entry);
+		removed_id        = seed.record(entry);
+	}
+
+	contact_db store{file.path()};
+	bool       handled = false;
+	const auto first   = run_under_held_write(file.path(), [&] { handled = store.set_handled(handled_id, true); });
+	INFO("set_handled: " << first.what);
+	CHECK_FALSE(first.threw);
+	CHECK(handled);
+	CHECK(store.find(handled_id)->handled);
+
+	bool       removed = false;
+	const auto second  = run_under_held_write(file.path(), [&] { removed = store.remove_submission(removed_id); });
+	INFO("remove_submission: " << second.what);
+	CHECK_FALSE(second.threw);
+	CHECK(removed);
+	CHECK_FALSE(store.find(removed_id).has_value());
 }

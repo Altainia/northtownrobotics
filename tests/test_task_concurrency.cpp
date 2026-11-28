@@ -1021,31 +1021,56 @@ TEST_CASE("unarchiving takes no note parameter at all")
 	CHECK(db.comments_for(id).empty());
 }
 
-// The three check-then-insert writes — a watch, a read mark, a member's
-// preferences — read a row and then insert or update it. Under a deferred
-// BEGIN that read holds a SHARED lock, and the write that follows must
-// promote it while another session's write may hold RESERVED: SQLite then
-// answers SQLITE_BUSY ("database is locked") at once rather than wait, since
-// waiting could deadlock. In the app that exception escaped the event handler
-// and Wt killed the session: "Create and open" created the task, its
-// auto-watch (consider_auto_watch, after the create's commit) hit the lock
-// with three other sessions writing, and the browser came back to a fresh
-// board with no popup and no editor (e2e a11y-states' fixture, once in a full
-// run). BEGIN IMMEDIATE takes the write lock before the read, so the call
-// waits for the other writer instead of failing.
-TEST_CASE("a watch, a read mark and preferences written while another session holds the write lock wait for it")
+// Every task_db write that reads before it writes — the three check-then-
+// inserts (a watch, a read mark, a member's preferences), a comment posted or
+// deleted, an attachment added or removed, a type created or renamed, an
+// account's assignments purged — takes the write lock first
+// (task_db::check_then_write). Under a deferred BEGIN the read holds a SHARED
+// lock, and the write after it must promote that lock while another session
+// may hold the write lock: SQLite then answers SQLITE_BUSY ("database is
+// locked") at once rather than wait, since waiting could deadlock. In the app
+// that exception escaped the event handler and Wt ended the session: "Create
+// and open" created the task, its auto-watch hit the lock with three other
+// sessions writing, and the browser came back to a fresh board (e2e
+// a11y-states' fixture, once in a full run). With the lock taken first the
+// call waits for the other writer instead of failing.
+//
+// The worker thread only records what happened; every assertion is made
+// here, after join(): Catch2's assertions are not thread-safe.
+TEST_CASE("every read-then-write waits for another session's held write lock instead of failing")
 {
 	struct write_case
 	{
-		const char*                                                 name;
-		std::function<void(tasks::task_db&, long long task_id)>     write;
-		std::function<bool(tasks::task_db&, long long task_id, const std::string& path)> landed;
+		const char* name;
+		// Run before the other session takes the lock; returns an id the
+		// write needs (a comment, an attachment, a type), or 0.
+		std::function<long long(tasks::task_db&, long long task_id)> seed;
+		// The write under test; true when it reported success.
+		std::function<bool(tasks::task_db&, long long task_id, long long seeded)> write;
+		// Whether its effect is in the database afterwards.
+		std::function<bool(tasks::task_db&, long long task_id, long long seeded, const std::string& path)> landed;
+	};
+	const auto no_seed = [](tasks::task_db&, long long) { return 0LL; };
+	const auto attachment_seed = [](tasks::task_db& db, long long id) {
+		tasks::accepted_attachment accepted;
+		accepted.display_name = "drawing.png";
+		accepted.kind         = "png";
+		accepted.bytes        = "fake png bytes";
+		return db.add_attachment(id, 1, accepted, "a drawing");
 	};
 	const std::vector<write_case> cases{
-	  {"set_watching", [](tasks::task_db& db, long long id) { db.set_watching(7, id, true); },
-	   [](tasks::task_db& db, long long id, const std::string&) { return db.watch_for(7, id).watching(); }},
-	  {"mark_read", [](tasks::task_db& db, long long id) { db.mark_read(7, id); },
-	   [](tasks::task_db&, long long id, const std::string& path) {
+	  {"set_watching", no_seed,
+	   [](tasks::task_db& db, long long id, long long) {
+		   db.set_watching(7, id, true);
+		   return true;
+	   },
+	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.watch_for(7, id).watching(); }},
+	  {"mark_read", no_seed,
+	   [](tasks::task_db& db, long long id, long long) {
+		   db.mark_read(7, id);
+		   return true;
+	   },
+	   [](tasks::task_db&, long long id, long long, const std::string& path) {
 		   // No accessor for a read mark: the row itself.
 		   Wt::Dbo::Session look;
 		   look.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
@@ -1058,25 +1083,68 @@ TEST_CASE("a watch, a read mark and preferences written while another session ho
 		                        .resultValue();
 		   return count == 1;
 	   }},
-	  {"set_prefs",
-	   [](tasks::task_db& db, long long) {
+	  {"set_prefs", no_seed,
+	   [](tasks::task_db& db, long long, long long) {
 		   tasks::user_prefs_entry prefs;
 		   prefs.watch_on_create = false;
 		   db.set_prefs(7, prefs);
+		   return true;
 	   },
-	   [](tasks::task_db& db, long long, const std::string&) { return !db.prefs_for(7).watch_on_create; }},
+	   [](tasks::task_db& db, long long, long long, const std::string&) { return !db.prefs_for(7).watch_on_create; }},
+	  {"post_comment", no_seed,
+	   [](tasks::task_db& db, long long id, long long) { return db.post_comment(id, 1, "Held up", {}) != 0; },
+	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.comments_for(id).size() == 1; }},
+	  {"delete_comment", [](tasks::task_db& db, long long id) { return db.post_comment(id, 1, "Going", {}); },
+	   [](tasks::task_db& db, long long, long long comment) { return db.delete_comment(comment, 1); },
+	   [](tasks::task_db& db, long long id, long long, const std::string&) {
+		   const auto all = db.comments_for(id);
+		   return all.size() == 1 && all.front().is_deleted;
+	   }},
+	  {"add_attachment", no_seed,
+	   [attachment_seed](tasks::task_db& db, long long id, long long) { return attachment_seed(db, id) != 0; },
+	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.attachments_for(id).size() == 1; }},
+	  {"delete_attachment", attachment_seed,
+	   [](tasks::task_db& db, long long, long long attachment) { return db.delete_attachment(attachment, 1, {}); },
+	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.attachments_for(id).empty(); }},
+	  {"remove_attachment", attachment_seed,
+	   [](tasks::task_db& db, long long, long long attachment) {
+		   return db.remove_attachment(attachment, 1, "", false, {}).row_removed;
+	   },
+	   [](tasks::task_db& db, long long id, long long, const std::string&) { return db.attachments_for(id).empty(); }},
+	  {"create_type", no_seed,
+	   [](tasks::task_db& db, long long, long long) { return db.create_type("Held", "#336699").has_value(); },
+	   [](tasks::task_db& db, long long, long long, const std::string&) { return db.list_types().size() == 1; }},
+	  {"update_type",
+	   [](tasks::task_db& db, long long) { return db.create_type("Before", "#336699").value(); },
+	   [](tasks::task_db& db, long long, long long type) { return db.update_type(type, "After", "#336699").has_value(); },
+	   [](tasks::task_db& db, long long, long long, const std::string&) {
+		   const auto types = db.list_types();
+		   return types.size() == 1 && types.front().name == "After";
+	   }},
+	  {"purge_assignments_for_user",
+	   [](tasks::task_db& db, long long) {
+		   auto fields         = minimal_task("Assigned");
+		   fields.assignee_ids = {7};
+		   return db.create_task(fields, 1);
+	   },
+	   [](tasks::task_db& db, long long, long long) { return db.purge_assignments_for_user(7) == 1; },
+	   [](tasks::task_db& db, long long, long long assigned, const std::string&) {
+		   return db.find_task(assigned)->assignee_ids.empty();
+	   }},
 	};
 
 	for(const auto& c: cases)
 	{
 		INFO(c.name);
-		const auto db_path = unique_temp_db_path("ntr-test-task-concurrency-check-then-insert");
+		const auto db_path = unique_temp_db_path("ntr-test-task-concurrency-read-then-write");
 		std::filesystem::remove(db_path);
 
-		long long id = 0;
+		long long id     = 0;
+		long long seeded = 0;
 		{
 			tasks::task_db seed{db_path.string()};
-			id = seed.create_task(minimal_task("Watched"), 1);
+			id     = seed.create_task(minimal_task("Watched"), 1);
+			seeded = c.seed(seed, id);
 		}
 
 		// Another session mid-write: the write lock held, not yet committed.
@@ -1091,13 +1159,14 @@ TEST_CASE("a watch, a read mark and preferences written while another session ho
 
 		tasks::task_db    db{db_path.string()};
 		std::atomic<bool> started{false};
-		bool              threw = false;
+		bool              threw     = false;
+		bool              succeeded = false;
 		std::string       what;
 		std::thread       writer{[&] {
 			started.store(true, std::memory_order_release);
 			try
 			{
-				c.write(db, id);
+				succeeded = c.write(db, id, seeded);
 			}
 			catch(const std::exception& e)
 			{
@@ -1110,15 +1179,16 @@ TEST_CASE("a watch, a read mark and preferences written while another session ho
 			std::this_thread::yield();
 		}
 		// Long enough for a deferred read to have taken SHARED under the
-		// held write, well inside the 1 s busy timeout.
+		// held write, well inside the busy timeout.
 		std::this_thread::sleep_for(std::chrono::milliseconds(200));
 		t_other.commit();
 		writer.join();
 
 		INFO("threw=" << threw << " what=\"" << what << "\"");
 		CHECK_FALSE(threw);
+		CHECK(succeeded);
 		CHECK(db.last_transaction_was_immediate());
-		CHECK(c.landed(db, id, db_path.string()));
+		CHECK(c.landed(db, id, seeded, db_path.string()));
 		std::filesystem::remove(db_path);
 	}
 }

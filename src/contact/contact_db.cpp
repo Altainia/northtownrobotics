@@ -1,5 +1,7 @@
 #include "contact_db.hpp"
 
+#include "db/immediate_transaction.hpp"
+
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 
@@ -73,8 +75,10 @@ namespace
 
 contact_db::contact_db(const std::string& db_path)
 {
+	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+	m_conn    = conn.get();
 	db::open_domain(
-	  m_dbo, db_path, "contact",
+	  m_dbo, std::move(conn), "contact",
 	  [](Wt::Dbo::Session& session) {
 		  session.mapClass<contact_submission_record>("contact_submission");
 		  session.mapClass<contact_read_record>("contact_read");
@@ -169,7 +173,7 @@ std::size_t contact_db::unhandled_count()
 
 bool contact_db::set_handled(long long id, bool handled)
 {
-	Wt::Dbo::Transaction transaction{m_dbo};
+	db::read_then_write transaction{*m_conn, m_dbo}; // find, then write: the write lock first
 
 	Wt::Dbo::ptr<contact_submission_record> row = m_dbo.find<contact_submission_record>().where("id = ?").bind(id);
 	if(!row)
@@ -182,7 +186,7 @@ bool contact_db::set_handled(long long id, bool handled)
 
 bool contact_db::remove_submission(long long id)
 {
-	Wt::Dbo::Transaction transaction{m_dbo};
+	db::read_then_write transaction{*m_conn, m_dbo}; // find, then write: the write lock first
 
 	Wt::Dbo::ptr<contact_submission_record> row = m_dbo.find<contact_submission_record>().where("id = ?").bind(id);
 	if(!row)

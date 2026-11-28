@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "db/immediate_sqlite3.hpp"
 #include "db/migrator.hpp"
 
 // Opening a domain's database: connect, map, migrate — in that order.
@@ -57,6 +58,8 @@ namespace db
 	                 Map                                     map,
 	                 const std::vector<migrator::migration>& migrations = {})
 	{
-		open_domain(session, std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path), domain, map, migrations);
+		// An immediate_sqlite3 like every other connection here, for its
+		// busy timeout (db::busy_timeout_ms) as much as its BEGIN IMMEDIATE.
+		open_domain(session, std::make_unique<immediate_sqlite3>(db_path), domain, map, migrations);
 	}
 } // namespace db

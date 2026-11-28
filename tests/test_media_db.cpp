@@ -11,6 +11,8 @@
 
 #include "db/migrator.hpp"
 #include "media/media_db.hpp"
+#include "db/open.hpp"
+#include "held_write.hpp"
 
 namespace
 {
@@ -428,4 +430,53 @@ TEST_CASE("a staff photo key is stored and loaded", "[media_db]")
 	coach.asset_key.clear();
 	db.upsert_staff(coach);
 	CHECK(db.load_staff(false)[0].asset_key.empty());
+}
+
+// Every upsert finds by identity and then inserts or updates, and every
+// prune reads all rows and then removes some. Under a deferred BEGIN, with
+// another session's write in progress, the write got SQLITE_BUSY at once
+// (tests/held_write.hpp); they take the lock first.
+TEST_CASE("an upsert and a prune wait for another session's write")
+{
+	const auto path = (std::filesystem::temp_directory_path() /
+	                   ("ntr-test-media-held-write-" + std::to_string(::getpid()) + ".sqlite3"))
+	                    .string();
+	std::filesystem::remove(path);
+	{
+		media_db seed{path};
+		seed.upsert_staff(make_staff("A. Person", "Head Coach", true));
+		seed.upsert_staff(make_staff("B. Person", "Mentor", true));
+	}
+
+	media_db   db{path};
+	const auto upsert = run_under_held_write(path, [&] { db.upsert_staff(make_staff("A. Person", "Head Coach", false)); });
+	INFO("upsert_staff: " << upsert.what);
+	CHECK_FALSE(upsert.threw);
+
+	int        removed = 0;
+	const auto prune   = run_under_held_write(path, [&] { removed = db.prune_staff({{"A. Person", "Head Coach"}}); });
+	INFO("prune_staff: " << prune.what);
+	CHECK_FALSE(prune.threw);
+	CHECK(removed == 1);
+	const auto staff = db.load_staff(false);
+	REQUIRE(staff.size() == 1);
+	CHECK_FALSE(staff.front().published);
+	std::filesystem::remove(path);
+}
+
+// Wt's Sqlite3 waits 1000 ms for a lock; a full e2e run's load outlasted
+// that. Every connection here is a db::immediate_sqlite3, which waits
+// db::busy_timeout_ms, and db::open_domain makes one for a path.
+TEST_CASE("every connection waits db::busy_timeout_ms for a lock")
+{
+	Wt::Dbo::Session direct;
+	direct.setConnection(std::make_unique<db::immediate_sqlite3>(":memory:"));
+	Wt::Dbo::Transaction t{direct};
+	CHECK(direct.query<int>("select timeout from pragma_busy_timeout").resultValue() == db::busy_timeout_ms);
+	CHECK(db::busy_timeout_ms >= 5000);
+
+	Wt::Dbo::Session opened;
+	db::open_domain(opened, std::string{":memory:"}, "probe", [](Wt::Dbo::Session&) {});
+	Wt::Dbo::Transaction t2{opened};
+	CHECK(opened.query<int>("select timeout from pragma_busy_timeout").resultValue() == db::busy_timeout_ms);
 }

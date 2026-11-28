@@ -450,13 +450,16 @@ TEST_CASE("a transaction_scope opened while another session holds the write lock
 	content_db        db{path.string()};
 	std::atomic<bool> started{false};
 	bool              threw = false;
+	std::size_t       seen  = 0;
 	std::string       what;
-	std::thread       editor{[&] {
+	// Records only; every assertion is made after join() (Catch2's
+	// assertions are not thread-safe).
+	std::thread editor{[&] {
 		started.store(true, std::memory_order_release);
 		try
 		{
 			content_db::transaction_scope scope{db};
-			REQUIRE(db.load_sections(page_id).size() == 1);
+			seen = db.load_sections(page_id).size();
 			db.delete_section(section_id);
 			scope.commit();
 		}
@@ -476,6 +479,7 @@ TEST_CASE("a transaction_scope opened while another session holds the write lock
 
 	INFO("threw=" << threw << " what=\"" << what << "\"");
 	CHECK_FALSE(threw);
+	CHECK(seen == 1);
 	CHECK(db.load_sections(page_id).empty());
 	std::filesystem::remove(path);
 }

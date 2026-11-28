@@ -180,7 +180,7 @@ namespace tasks
 		// Declared above the transaction so it is still in scope after
 		// t.commit() closes it, for the engagement below.
 		posted_comment       posted;
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 
 		posted = post_comment_locked(task_id, author_id, body, roster);
 		if(posted.id == 0)
@@ -286,7 +286,7 @@ namespace tasks
 
 	bool task_db::delete_comment(long long comment_id, long long actor_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 		auto row = m_dbo.find<task_comment_record>().where("id = ?").bind(comment_id).resultValue();
 		if(!row || row->is_deleted)
 		{
@@ -325,7 +325,7 @@ namespace tasks
 	long long task_db::add_attachment(long long task_id, long long uploader_id,
 	                                  const accepted_attachment& accepted, const std::string& alt_text)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 
 		// Same existence check post_comment makes, for the same reason: an
 		// attachment on nothing is a row attachments_for() would never
@@ -448,7 +448,7 @@ namespace tasks
 
 	bool task_db::delete_attachment(long long id, long long /*actor_id*/, const std::filesystem::path& media_dir)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{
@@ -487,7 +487,7 @@ namespace tasks
 	{
 		takedown_result out;
 
-		Wt::Dbo::Transaction t{m_dbo};
+		check_then_write t{*m_conn, m_dbo}; // the write lock first: see check_then_write
 		auto row = m_dbo.find<task_attachment_record>().where("id = ?").bind(id).resultValue();
 		if(!row)
 		{

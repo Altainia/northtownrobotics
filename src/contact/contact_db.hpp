@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "contact.hpp"
+#include "db/immediate_sqlite3.hpp"
 #include "widgets/contact_notice.hpp"
 
 // Submissions are stored here and read by the admin inbox
@@ -71,4 +72,8 @@ public:
 
 private:
 	Wt::Dbo::Session m_dbo;
+	// Non-owning: m_dbo owns it. set_handled and remove_submission find a
+	// row and then write it, so each takes the write lock first
+	// (db::read_then_write).
+	db::immediate_sqlite3* m_conn{nullptr};
 };
