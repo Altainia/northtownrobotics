@@ -1872,6 +1872,47 @@ test's next expectation times out. The server's stderr in the Playwright output 
   `db::immediate_sqlite3` (`db::open_domain` makes one for a path), whose constructor sets
   `db::busy_timeout_ms` (5000); `test_media_db.cpp` reads it back from both. A write that waits
   longer than that still ends the session.
+
+**The attendance bell checks self-skip on 1 and 2 August.** The forgotten sign-out notice covers
+this season only (1 August onwards; see "The bell's Attendance notice is this season's only"), and
+the e2e tests plant their forgotten day yesterday (`attendance.spec.ts`) or a day or two back
+(`a11y-states.spec.ts`'s "bell with an Attendance notice"). On 1 August, and on 2 August for the
+a11y state, that day is last season's, so there is no notice to reach: `attendance.spec.ts` skips
+its bell assertions and the a11y state calls `test.skip`. A run on those days is green with the
+bell's Attendance group unscanned. Run the suite with the clock moved, or on another day, before
+trusting a bell change made then.
+
+**An e2e test that opens a robot's editor must use `openSeededRobotEditor`
+(`e2e/robot-editor.ts`), never the first robot link on `/admin/robots`.** The list is newest year
+first, and admin.spec.ts's adopt test creates a robot dated this year — so it lists first — and
+deletes it. A test that opened "the first robot" while that one existed opened a robot being
+deleted under it. The failure restarted the Playwright worker, which re-ran global-setup and
+re-published `e2e/.media` (removing `media/tasks/`) under every media test still in flight, so
+one race showed up as half a dozen unrelated failures. The helper opens the last, oldest seeded
+robot, which no test creates or deletes.
+
+---
+
+## Content owed by the team
+
+**35 `NEEDS-INPUT` markers in `content/`.** Each records something the live site does not
+publish, rather than something invented to fill the gap. Mostly robot specifications and
+awards; `/robbie-14` sits behind a member login so its description could not be read; seven
+pages have no meta description. `grep -rn NEEDS-INPUT content/` lists them.
+
+**One marker records a bug on the existing site, not a gap in this one.** The sponsors page
+links "Harrah's Charitable Fund Foundation" to a US Navy recruiting URL. It was neither
+propagated nor silently corrected — the team should supply the right URL.
+
+**`content/events.json` is empty**, because the live site had no future events to transcribe.
+Both `/upcoming-events` and `/schedule` render their empty states until events are added.
+
+---
+
+## Deferred technical debt
+
+Small, none urgent, roughly in order of how likely they are to matter.
+
 - ~~A deleted page, robot, sponsor or event cannot be un-deleted.~~ **CLOSED. Deleting content
   is no longer permanent.** `content_db` grew the insert-with-a-given-id the old note said was
   needed — `restore_page`/`restore_robot`/`restore_sponsor`/`restore_event` — so `revert_to`
