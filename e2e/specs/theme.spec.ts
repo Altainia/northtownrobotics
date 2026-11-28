@@ -36,14 +36,22 @@ test.describe('/theme/<choice>', () => {
     expect(cookie).not.toMatch(/Secure/i);
   });
 
-  test('the query string of return survives', async ({ request }) => {
-    const res = await request.get(
-      `/theme/light?return=${encodeURIComponent('/tasks?filter=mine&x=1')}`,
-      noFollow,
-    );
-    expect(res.status()).toBe(303);
-    expect(res.headers()['location']).toBe('/tasks?filter=mine&x=1');
-  });
+  // return is the internal path the switch was pressed on, and this site
+  // keeps no state in a query string: a '?' in it is part of the path, and
+  // goes back encoded (raw, /admin/accounts/find/O?Brien came back as a
+  // search for "O"), as does a space, a '\\' or a '%'.
+  for (const [path, location] of [
+    ['/admin/accounts/find/O?Brien', '/admin/accounts/find/O%3FBrien'],
+    ['/admin/accounts/find/a\\b', '/admin/accounts/find/a%5Cb'],
+    ['/admin/accounts/find/Ann Lee', '/admin/accounts/find/Ann%20Lee'],
+    ['/admin/accounts/find/100%', '/admin/accounts/find/100%25'],
+  ]) {
+    test(`return=${path} comes back as that path`, async ({ request }) => {
+      const res = await request.get(`/theme/light?return=${encodeURIComponent(path)}`, noFollow);
+      expect(res.status()).toBe(303);
+      expect(res.headers()['location']).toBe(location);
+    });
+  }
 
   test('auto expires the cookie', async ({ request }) => {
     const res = await request.get('/theme/auto?return=/sponsors', noFollow);
