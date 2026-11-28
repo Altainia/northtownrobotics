@@ -53,6 +53,26 @@ function isoDay(at: Date): string {
   return at.toISOString().slice(0, 10);
 }
 
+// The calendar date in the team's zone, YYYY-MM-DD: what an attendance
+// day's address names.
+function chicagoDay(at: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
+}
+
+// The number at the end of the first link on this page whose path starts
+// with `prefix` and continues with digits: an entity's id, read off its list.
+async function firstIdUnder(page: Page, prefix: string): Promise<string> {
+  const id = await page.evaluate((p) => {
+    for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+      const m = new URL((a as HTMLAnchorElement).href).pathname.match(new RegExp(`^${p}(\\d+)$`));
+      if (m) return m[1];
+    }
+    return '';
+  }, prefix);
+  expect(id, `no link to ${prefix}<id>`).not.toBe('');
+  return id;
+}
+
 // What sticks out: every element whose box reaches past the viewport's right
 // edge and has no ancestor that clips or scrolls it, deepest first.
 async function overflow(page: Page) {
@@ -145,6 +165,12 @@ test.describe.serial('no page scrolls sideways', () => {
   let studentId = '';
   let taskId = '';
   let key = '';
+  let robotId = '';
+  let sponsorId = '';
+  let eventId = '';
+  let typeId = '';
+  let entryDay = '';
+  let rangeFrom = '';
 
   test('fixture: an admin, a student with door entries, a terminal and a dated task', async ({ page }) => {
     test.setTimeout(90_000);
@@ -180,6 +206,26 @@ test.describe.serial('no page scrolls sideways', () => {
       }),
     });
     expect(reply.status()).toBe(200);
+    entryDay = chicagoDay(arrived);
+    rangeFrom = chicagoDay(new Date(arrived.getTime() - 400 * 86_400_000));
+
+    // A task type, for the board's type filter and the type's own pages.
+    await gotoSettled(page, '/tasks/settings');
+    await clickSettled(page, page.getByRole('button', { name: '+ Add a type' }));
+    await submitForm(page, [['#type-form-name', 'E2E overflow type']], '#type-form-save');
+    const typeRow = page.locator('tr[id^="tasks-settings-type-"]', { hasText: 'E2E overflow type' });
+    await expect(typeRow).toHaveCount(1);
+    typeId = ((await typeRow.getAttribute('id')) ?? '').replace('tasks-settings-type-', '');
+
+    // An existing robot, sponsor and event, read off their lists.
+    for (const [list, set] of [
+      ['/admin/robots', (id: string) => (robotId = id)],
+      ['/admin/sponsors', (id: string) => (sponsorId = id)],
+      ['/admin/events', (id: string) => (eventId = id)],
+    ] as const) {
+      await gotoSettled(page, list);
+      set(await firstIdUnder(page, `${list}/`));
+    }
 
     const now = new Date();
     await gotoSettled(page, '/tasks/new');
@@ -206,18 +252,26 @@ test.describe.serial('no page scrolls sideways', () => {
     '/tasks/archive',
     '/tasks/settings',
     '/tasks/settings/types/new',
+    `/tasks/settings/types/${typeId}`,
+    `/tasks/settings/types/${typeId}/delete`,
+    `/tasks/type/${typeId}`,
+    `/tasks/mine/type/${typeId}`,
     '/admin',
     '/admin/pages',
     '/admin/pages/frc',
     '/admin/robots',
+    `/admin/robots/${robotId}`,
     '/admin/sponsors',
+    `/admin/sponsors/${sponsorId}`,
     '/admin/events',
+    `/admin/events/${eventId}`,
     '/admin/media',
     '/admin/media/people',
     '/admin/media/tasks',
     '/admin/accounts',
     '/admin/accounts/new',
     `/admin/accounts/${studentId}`,
+    `/admin/accounts/${studentId}/delete`,
     '/admin/history',
     '/admin/inbox',
     '/admin/inbox/all',
@@ -233,6 +287,12 @@ test.describe.serial('no page scrolls sideways', () => {
     `/attendance/student/${studentId}`,
     `/attendance/student/${studentId}/days`,
     `/attendance/student/${studentId}/day`,
+    `/attendance/student/${studentId}/day/${entryDay}`,
+    `/attendance/range/${rangeFrom}/${entryDay}`,
+    `/attendance/by-day/range/${rangeFrom}/${entryDay}`,
+    `/attendance/by-day/range/${rangeFrom}/${entryDay}/days`,
+    `/attendance/student/${studentId}/range/${rangeFrom}/${entryDay}`,
+    `/attendance/student/${studentId}/range/${rangeFrom}/${entryDay}/days`,
   ];
 
   for (const viewport of VIEWPORTS) {
@@ -268,9 +328,15 @@ test.describe.serial('no page scrolls sideways', () => {
     });
   }
 
-  test('cleanup: the student and the terminal go', async ({ page }) => {
+  test('cleanup: the student, the type and the terminal go', async ({ page }) => {
     await signIn(page);
     await deleteAccountIfPresent(page, STUDENT);
+    if (typeId !== '') {
+      await gotoSettled(page, `/tasks/settings/types/${typeId}/delete`);
+      if ((await page.locator('#type-delete-confirm').count()) > 0) {
+        await clickSettled(page, '#type-delete-confirm');
+      }
+    }
     // A terminal still live is revoked: there is no deleting one.
     if (key !== '') {
       await gotoSettled(page, '/attendance/terminals');
