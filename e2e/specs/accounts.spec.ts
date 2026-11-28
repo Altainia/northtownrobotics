@@ -146,6 +146,23 @@ test.describe('accounts', () => {
         expect(layout.scroll, `the page scrolls sideways at ${width}px: ${layout.wide.join(', ')}`).toBeLessThanOrEqual(
           layout.inner,
         );
+
+        // Every cell of a row ends where the row does, so the rule under it
+        // is one line: the Manage cell's sat a few px above the rest.
+        for (const row of [cara, me]) {
+          const cells = await row.evaluate((tr) =>
+            Array.from(tr.children).map((cell) => ({
+              what: `${cell.tagName.toLowerCase()}.${cell.className}`,
+              bottom: cell.getBoundingClientRect().bottom,
+              display: getComputedStyle(cell).display,
+            })),
+          );
+          const rowBottom = Math.max(...cells.map((c) => c.bottom));
+          for (const cell of cells) {
+            expect(Math.abs(cell.bottom - rowBottom), `${cell.what} at ${width}px: ${JSON.stringify(cells)}`)
+              .toBeLessThanOrEqual(1);
+          }
+        }
       }
     } finally {
       await deleteAccountIfPresent(page, `${PREFIX}cara`);

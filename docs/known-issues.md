@@ -3708,6 +3708,12 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
   a chip and by Enter, then reloads and opens a copied address. The wrapper depends on Wt passing
   the raw path as the history state's `state` and on `gentleURIEncode`'s exact output; a Wt
   upgrade that changes either leaves the push as Wt made it (the bug back), not a broken page.
+- **Class names are global, and two screens once shared `account-actions`.** My account's row of
+  buttons (`_members.scss`, `display: flex`) and the Accounts table's Manage cell had the same
+  class, so the cell became a flex box instead of a table cell and ended a few px (at 390, 57 px)
+  above its row, its bottom rule visibly short. The cell is `account-manage-cell` now;
+  `accounts.spec.ts` checks every cell of a row ends with the row at 390 and 1280. A rule written
+  for one screen under an unqualified class reaches every element that happens to share it.
 - **My account's navigation label depends on the members page's slug.**
   `northtown_app::populate_member_area` relabels the main navigation's link whose slug is
   `paths::members_path` without its slash ("members") to "My account" while someone is signed in.

@@ -342,7 +342,10 @@ namespace admin
 
 				ui::add_cell(row, set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone), "account-set-up");
 
-				auto* const actions = ui::add_data_cell(row, "account-actions");
+				// Not "account-actions": that is My account's row of buttons
+				// (_members.scss, display: flex), and a <td> taking it stops
+				// being a table cell, so it ended short of its row.
+				auto* const actions = ui::add_data_cell(row, "account-manage-cell");
 				const auto  button_id = "manage-" + id;
 				// Its name says whose account: a column of identical "Manage"
 				// is useless to anyone moving by control. Starts with the
