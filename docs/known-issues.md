@@ -2327,14 +2327,20 @@ member's task digest — queue through `queue::enqueue_digest`, which adds the o
 moves the watermark in one `db::read_then_write`, so a throw leaves neither. They used to be
 `enqueue` then `set_digest_watermark`, two transactions: a crash or a lock wait past the 5 s
 `busy_timeout` between them left the digest queued with the watermark unmoved, and the next tick
-queued the same digest again. A second trap sat under the first: Wt::Dbo's rollback leaves a
-modified, already-persisted row on the session's to-flush list still holding the refused value
-(`MetaDbo::doTransactionDone`), so the service's long-lived `queue` would write the watermark on
-its next transaction unasked — moving it for a digest that was never queued, which drops that
-digest silently. `enqueue_digest` and `set_digest_watermark` reread the session after a failure
+queued the same digest again. A second trap sat under the first, and it is not the digest's
+alone: when a write on a long-lived `Wt::Dbo::Session` throws and the caller catches it, the
+rollback leaves every modified or removed, already-persisted row on that session's to-flush list
+still holding the refused change (`MetaDbo::doTransactionDone`), and the session's next
+transaction writes it unasked. In the mail service's `queue` that would have moved a watermark for
+a digest that was never queued (dropping it silently), counted a failed attempt twice, or
+deleted or redacted an outbox row during some later, unrelated write. Every `queue` write that
+reads first — `enqueue_digest`, `set_digest_watermark`, `mark_sent`, `mark_attempt_failed`,
+`mark_permanently_failed` — rereads the session before rethrowing
 (`forget_rolled_back_writes`). `test_mail_queue.cpp` and `test_mail_service.cpp` inject the
-failure with a trigger that aborts the watermark write. What remains is the outbox's own
-at-least-once: a crash after the SMTP send and before `mark_sent` still sends a message twice.
+failures with triggers that abort the write. Any other domain object that keeps one session
+across a caught write failure has the same trap. What remains is the outbox's own at-least-once:
+a `mark_sent` that fails (or a crash) after the SMTP send leaves the row pending, and the message
+is sent twice.
 
 **The watermark bounds how often a digest goes out, not what is in one.** This is the entry most
 worth reading before changing anything here, because the plan that produced Part D described it
