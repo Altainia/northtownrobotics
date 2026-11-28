@@ -3025,3 +3025,61 @@ TEST_CASE("change_password refuses inside an open transaction")
 	CHECK(db.authenticate("alice", "a-fine-passphrase", s));
 	CHECK(count_events(db, id, "password_changed") == 0);
 }
+
+TEST_CASE("change_password on an account with no password is no_password")
+{
+	auth::user_db db{":memory:"};
+	const auto    created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+
+	const auto r = db.change_password(created->user_id, "", "anything", "another-fine-passphrase");
+	CHECK(r.error == auth::change_password_error::no_password);
+	CHECK_FALSE(db.has_usable_credential(created->user_id));
+}
+
+TEST_CASE("change_password with a corrupt stored hash is wrong_current and does not throw")
+{
+	const auto db_path = std::filesystem::temp_directory_path() / "ntr-test-user-db-change-corrupt.sqlite3";
+	std::filesystem::remove(db_path);
+
+	long long id = 0;
+	{
+		auth::user_db db{db_path.string()};
+		id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	}
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		session.mapClass<user_record>("auth_user");
+		Wt::Dbo::Transaction t{session};
+		auto                 row = session.find<user_record>().where("id = ?").bind(id).resultValue();
+		REQUIRE(row);
+		row.modify()->password_hash = "not-a-real-bcrypt-hash";
+		t.commit();
+	}
+
+	auth::user_db db{db_path.string()};
+	auth::change_password_result r;
+	CHECK_NOTHROW(r = db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase"));
+	CHECK(r.error == auth::change_password_error::wrong_current);
+
+	std::filesystem::remove(db_path);
+}
+
+TEST_CASE("change_password accepts a replacement equal to the current password")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	CHECK(db.change_password(id, "", "a-fine-passphrase", "a-fine-passphrase").error ==
+	      auth::change_password_error::none);
+	auth::session_data s;
+	CHECK(db.authenticate("alice", "a-fine-passphrase", s));
+}
+
+TEST_CASE("change_password for an unknown account is busy, not wrong_current")
+{
+	auth::user_db db{":memory:"};
+	CHECK(db.change_password(9999, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+	      auth::change_password_error::busy);
+}

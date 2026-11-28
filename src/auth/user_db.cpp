@@ -82,6 +82,29 @@ namespace
 		return hash;
 	}
 
+	// bcrypt verify of `password` against a stored hash, false (never a throw)
+	// for one it cannot parse: a hand-edited or truncated hash is a real
+	// possibility (docs/known-issues.md), and verify() throws on it. When it
+	// does, `*error` (if given) receives the reason, for the caller to log.
+	// One place, so authenticate, pay_authentication_cost and change_password
+	// cost and fail alike.
+	bool verify_stored_hash(const std::string& password, const std::string& stored_hash, std::string* error = nullptr)
+	{
+		const Wt::Auth::BCryptHashFunction bcrypt{12};
+		try
+		{
+			return bcrypt.verify(password, "", stored_hash);
+		}
+		catch(const Wt::WException& e)
+		{
+			if(error != nullptr)
+			{
+				*error = e.what();
+			}
+			return false;
+		}
+	}
+
 	// Declared BEFORE a function's transaction guard, so it is destroyed
 	// AFTER it: when a removal or role-change hook throws, the guard rolls
 	// the database back first, and this then throws away what the session's
@@ -816,7 +839,10 @@ namespace auth
 			const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
 			if(!user)
 			{
-				return change_password_result{change_password_error::wrong_current, password_problem::none};
+				// Not wrong_current: the caller is signed in as this id, so a
+				// missing row is the account being removed underneath, not a
+				// bad guess.
+				return change_password_result{change_password_error::busy, password_problem::none};
 			}
 			// Before the current password is checked: a reply that depends on
 			// the guess would tell a wrong guesser nothing and a right one
@@ -833,16 +859,8 @@ namespace auth
 				(void)bcrypt.verify(current, "", dummy_password_hash());
 				return change_password_result{change_password_error::no_password, password_problem::none};
 			}
-			bool matches = false;
-			try
-			{
-				matches = bcrypt.verify(current, "", user->password_hash);
-			}
-			catch(const Wt::WException&)
-			{
-				// A corrupted stored hash: nothing can match it.
-			}
-			if(!matches)
+			// A corrupted stored hash matches nothing: wrong_current, no throw.
+			if(!verify_stored_hash(current, user->password_hash))
 			{
 				return change_password_result{change_password_error::wrong_current, password_problem::none};
 			}
@@ -850,6 +868,8 @@ namespace auth
 		}
 		const auto new_hash = hash_password(replacement);
 
+		// A busy after a right guess has cost two bcrypt runs (verify, hash).
+		// Accepted: forcing it needs the password already.
 		auto guard = db::begin_immediate(*m_conn, m_dbo);
 		if(!guard)
 		{
@@ -1300,17 +1320,14 @@ namespace auth
 		// promises callers a bool and an untouched `out` on failure; this is
 		// what keeps that promise for every stored hash, not only well-formed
 		// ones.
-		try
+		std::string verify_error;
+		if(!verify_stored_hash(password, user->password_hash, &verify_error))
 		{
-			if(!bcrypt.verify(password, "", user->password_hash))
+			if(!verify_error.empty())
 			{
-				return false;
+				std::cerr << "auth: bcrypt verify threw for user '" << username
+				          << "' (password_hash is likely corrupted): " << verify_error << '\n';
 			}
-		}
-		catch(const Wt::WException& e)
-		{
-			std::cerr << "auth: bcrypt verify threw for user '" << username
-			          << "' (password_hash is likely corrupted): " << e.what() << '\n';
 			return false;
 		}
 
@@ -1391,16 +1408,8 @@ namespace auth
 			return;
 		}
 
-		try
-		{
-			(void)bcrypt.verify(password, "", user->password_hash);
-		}
-		catch(const Wt::WException&)
-		{
-			// The same corrupted-hash possibility authenticate() guards
-			// against. Nothing to report here: this call's result is never
-			// looked at, only its cost.
-		}
+		// Only the cost matters; a corrupted hash is handled inside.
+		(void)verify_stored_hash(password, user->password_hash);
 	}
 
 	std::string user_db::create_session_token(long long user_id, int lifetime_days)
