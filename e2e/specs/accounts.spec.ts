@@ -247,6 +247,9 @@ test.describe('accounts', () => {
         context.waitForEvent('page'),
         page.locator('#accounts-chip-coach').click({ modifiers: ['Control'] }),
       ]);
+      // See attendance.spec.ts: the 'page' event can come before the tab's
+      // own address, while url() is still ''.
+      await expect.poll(() => opened.url()).toMatch(/^http/);
       await opened.waitForLoadState();
       expect(new URL(opened.url()).pathname).toMatch(/^\/admin\/accounts\/role\/coach/);
       await opened.close();
