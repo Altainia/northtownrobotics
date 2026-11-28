@@ -239,6 +239,34 @@ test.describe('sign out elsewhere', () => {
     }
   });
 
+  test('redeeming a link in a browser signed in as someone else signs that tab out', async ({ browser }) => {
+    const username = `${PREFIX}other-${Date.now().toString(36)}`;
+    created.push(username);
+    // Its own sign-in: the claim below ends it (an explicit Sign out), and the
+    // file's shared admin state must survive.
+    const admin = { context: await newContext(browser), page: undefined as unknown as Page };
+    admin.page = await admin.context.newPage();
+    try {
+      await signIn(admin.page, signOutAdminCredentials);
+      await expect(admin.page.locator('.account-panel')).toBeVisible();
+      const claim = await createAccount(admin.page, username, 'Member other', 'Student');
+      await gotoSettled(admin.page, '/members');
+      await expect(admin.page.locator('.account-panel')).toBeVisible();
+
+      await claimAccount(admin.page, claim, FIRST_PASSWORD);
+      await expect(admin.page.locator('main')).toContainText(
+        'Any other browser signed in to this account has been signed out.',
+      );
+      // Still on the done state, and signed out in the header.
+      await expect(admin.page.locator('a', { hasText: /^My account$/ })).toHaveCount(0);
+      await expect(admin.page.locator('a', { hasText: /^Admin$/ })).toHaveCount(0);
+      await gotoSettled(admin.page, '/members');
+      await expect(admin.page.locator('#signin-username')).toBeVisible();
+    } finally {
+      await admin.context.close();
+    }
+  });
+
   test('a reset elsewhere does the same', async ({ browser }) => {
     const member = await freshMember(browser, 'reset');
     const address = `${member.username}@example.invalid`;

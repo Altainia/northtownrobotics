@@ -2,6 +2,7 @@
 
 #include <Wt/WContainerWidget.h>
 
+#include <functional>
 #include <string>
 
 #include "auth/user_db.hpp"
@@ -15,7 +16,10 @@
 class claim_page: public Wt::WContainerWidget
 {
 public:
-	claim_page(const std::string& raw_token, auth::user_db& users);
+	// on_redeemed runs after a successful redeem_claim, before the done state is
+	// built: the app signs this tab out of whatever account it shows, since the
+	// claimed account's other sign-ins have just been ended.
+	claim_page(const std::string& raw_token, auth::user_db& users, std::function<void()> on_redeemed);
 
 private:
 	// Every one of the three states below opens with this and nothing else
@@ -31,4 +35,5 @@ private:
 
 	std::string    m_raw_token;
 	auth::user_db& m_users;
+	std::function<void()> m_on_redeemed;
 };

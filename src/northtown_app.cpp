@@ -797,7 +797,14 @@ bool northtown_app::try_claim_path(const std::string& path)
 	// nothing wrong and a 404 would read as "this site is broken".
 	setInternalPathValid(true);
 	m_shell->set_active("");
-	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users);
+	m_shell->content()->addNew<claim_page>(path.substr(paths::claim_prefix.size()), *m_users, [this] {
+		// The claimed account's token is already gone; any other account
+		// this tab showed is signed out as an explicit Sign out.
+		if(m_session.logged_in)
+		{
+			forget_session();
+		}
+	});
 	return true;
 }
 
