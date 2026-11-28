@@ -213,6 +213,17 @@ editing and Discard did nothing after a page load until they moved to `data-dial
 answered by one document listener in `resources/js/dialog.js`. Mark the element and delegate from
 a required script. Tests reached by an Ajax link never see this: test after a `page.goto` too.
 
+**`resources/js/history_path.js` wraps `history.pushState` on every page, and leans on Wt.js
+internals.** Wt's history push encodes only `%`, `+`, space and `&` of an internal path
+(`gentleURIEncode`), so a `?`, `#` or `\` in one (an Accounts search) cut the address bar short;
+the wrapper finds Wt's gently encoded copy inside the pushed URL, using the raw path Wt passes as
+the history state's `state` (`{state: path}`), and swaps in one with every segment encoded. **On
+any Wt upgrade, re-check both**: `gentleURIEncode`'s exact output and the `{state}` shape. If
+either changes the wrapper silently stops matching and the bug is back (pages still work);
+`accounts.spec.ts`'s search test, which reloads and opens a copied link, is what notices.
+`theme::safe_return` encodes a returned path's segments the same way for the no-JavaScript theme
+switch.
+
 **Links a person may open in a new tab use `bookmarkUrl(path)`, never `url(path)`.** `url()`
 adds this tab's `?wtd=` session id, which another tab is refused with a 403.
 
