@@ -494,10 +494,13 @@ its `WDateTime` adapter), the board settings' change log and the admin overview'
 **A stored UTC `Wt::WDateTime` reaches it through `src/widgets/date_text.hpp`**: `ui::short_when(at,
 format, zone)` (short_date_time with this year) and `ui::full_when` (date_time, the inbox message's
 "Received"), empty for an invalid time; a screen passes `attendance::team_zone().value_or(nullptr)`,
-never the raw UTC value. Every date and time a person reads goes through it: attendance, the task
-board's cards, the task page, board settings, the timeline, notifications and the bell, My account,
-every admin screen, the public schedule (an event's `starts_at` is the wall time its editor typed:
-its date as is, no zone) and both mail digests. A mail has no browser: the task digest uses its
+never the raw UTC value. `display::` (directly, or through that adapter) formats every date and time
+a person reads: attendance, the task board's cards, the task page, board settings, the timeline,
+notifications and the bell, My account, the admin screens, the public schedule (an event's
+`starts_at` is the wall time its editor typed: its date as is, no zone) and both mail digests.
+**One deliberate exception:** the admin Events list's Starts and Ends columns
+(`event_editor.cpp`'s `format_datetime`) print `2026-03-12T08:30`, the same text the editor's
+Starts and Ends fields take, so what is listed can be typed back as is. A mail has no browser: the task digest uses its
 recipient's saved setting (`user_db::display_prefs_of`, carried as `task_digest_recipient::formats`)
 and the contact digest, sent to a team address rather than one account, the default
 (`display::date_format{}`, month first, 12-hour). Machine-readable values stay ISO: `datetime`
