@@ -279,3 +279,40 @@ path exists) or something that does not; then reusing this design's return-to-pa
 - The exact wording of errors and of the notice, within the meaning above (American spelling).
 - How the task board's screens are given the re-check (an injected function in their context, as
   `on_signed_out` already is, is the expected shape).
+
+## Addendum, 2026-11-28 — one sign-in per browser
+
+**Why.** The final review found the design's premise false: "one cookie, one token row per
+browser" holds only until two tabs of one browser each sign in through the form, which is exactly
+what the signed-out notice asks every open tab to do after a claim or reset. A browser then holds
+two token rows; a password change keeps only the changing tab's row (the other tab is signed out,
+and the browser's cookie may be the deleted one, so a reload signs the member out), and Sign out
+in one tab leaves the other signed in. The partner chose to fix it in this branch.
+
+**Design (my calls, approved in principle by the partner).**
+- **A browser id cookie**, `northtown_browser`: 32 random hex bytes, HttpOnly, SameSite=Lax,
+  Secure when the connection is, a long lifetime (400 days, the browser maximum), path `/`. Set in
+  the first response of any session whose initial request does not carry a well-formed one, signed
+  in or not. It is not a credential and grants nothing; it only groups token rows.
+- **Each Wt session reads it once**, from its initial request (`env.getCookie`), or keeps the one
+  it just set. A tab opened before any tab had the cookie mints its own; the next page load in
+  that browser converges on whichever the browser kept. Documented, not fixed.
+- **Token rows carry it**: `auth_session_token.browser_id` (text, default empty), auth migration
+  version 5, guarded on `pragma_table_info` like versions 3 and 4. `create_session_token` records
+  the session's browser id; existing rows have an empty one.
+- **`session_data` gains `browser_id`**, set wherever `token_hash` is set.
+- **A password change keeps every row of the account whose `browser_id` equals this session's**
+  (non-empty), plus this session's own row by hash, and deletes the rest. An empty id never
+  matches another empty id.
+- **Sign out deletes every row with this browser's id** (non-empty), whatever account they belong
+  to — signing out signs this browser out — plus this session's own row by hash. Other tabs of the
+  browser are then signed out at their next navigation or press, as designed.
+- **A claim or reset is unchanged** (every row of the account goes).
+- **The stale-tab rule is unchanged**: a tab that finds its sign-in ended keeps the cookie.
+
+**Tests.** Unit: the migration on a version-4 database (column added, rows kept, re-run safe);
+`change_password` keeps two same-browser rows and deletes a different-browser and an empty-id row;
+sign-out deletes every same-browser row and leaves another browser's; the cookie is minted only
+when absent or malformed. e2e: two tabs of one browser each sign in after a claim; a change in tab
+1 leaves tab 2 signed in, and a reload stays signed in; Sign out in tab 1 signs tab 2 out at its
+next navigation; a second browser context is unaffected by the first's Sign out.
