@@ -2463,8 +2463,9 @@ TEST_CASE("a granted account's session carries edit_attendance; a revoked one do
 
 	REQUIRE(db.set_attendance_editor(admin, coach, true));
 
-	// Every path that builds a session: verify_session_token (a restored cookie),
-	// verify_session_token, and refresh_session on an already-open tab.
+	// Every path that builds a session: a sign-in (sign_in_for_test),
+	// verify_session_token (a restored cookie), and refresh_session on an
+	// already-open tab.
 	auth::session_data loaded;
 	REQUIRE(sign_in_for_test(db, coach, loaded));
 	CHECK(auth::can(loaded.capabilities, auth::capability::edit_attendance));

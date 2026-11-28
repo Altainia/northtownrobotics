@@ -78,8 +78,17 @@ struct render_context
 	// that keeps them constructible in a test without a live WApplication.
 	std::function<void(const std::string& raw_session_token)> on_signed_in;
 
-	// Called on sign-out, so the application can clear the cookie.
+	// Called when a re-check finds this tab's sign-in has ended or its account
+	// is gone (admin::refresh_actor's on_signed_out). The application ends the
+	// session and moves the tab to /members with a notice, at once: the
+	// screen that called it has been retired by the time this returns, so a
+	// handler calls it (through refresh_actor) and then returns. See
+	// northtown_app::end_sign_in.
 	std::function<void()> on_signed_out;
+
+	// The members gate's own Sign out button: ends this browser's sign-in,
+	// clears the cookie, and leaves the visitor where they are.
+	std::function<void()> sign_out;
 
 	// The tier-2 store. media/manifest.json stays authoritative — media::scan
 	// reconciles the database against it on every start, which is what makes a
@@ -142,6 +151,13 @@ struct render_context
 	// the new choice: the application recomputes `formats` and redraws the
 	// bell. Empty-callable safe, like refresh_notifications.
 	std::function<void()>   on_display_prefs_saved;
+
+	// Shown above /members' sign-in form when non-empty: why this tab is
+	// looking at the sign-in page ("You've been signed out. Sign in
+	// again.", or that the account no longer exists). Set by
+	// northtown_app::end_sign_in; cleared once a sign-in succeeds or the
+	// visitor navigates elsewhere.
+	std::string             sign_in_notice;
 
 	// The attendance store, for the number field on /admin/accounts. A pointer, and
 	// last, so the contexts tests build field by field need not name it: null

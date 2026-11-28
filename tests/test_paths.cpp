@@ -129,3 +129,27 @@ TEST_CASE("attendance is a claimed prefix, so no page can take that slug")
 	CHECK(paths::attendance_terminals_path.starts_with(paths::attendance_prefix));
 	CHECK(paths::attendance_terminal_path != paths::attendance_terminals_path);
 }
+
+TEST_CASE("is_return_path accepts the site's own paths and refuses the sign-in and claim pages")
+{
+	CHECK(paths::is_return_path("/tasks/12"));
+	CHECK(paths::is_return_path("/admin/inbox"));
+	CHECK(paths::is_return_path("/"));
+	CHECK_FALSE(paths::is_return_path("/members"));
+	CHECK_FALSE(paths::is_return_path("/members/"));
+	CHECK_FALSE(paths::is_return_path("/claim/abc"));
+	CHECK_FALSE(paths::is_return_path("/verify/abc"));
+	CHECK_FALSE(paths::is_return_path("//evil.org/x"));
+	CHECK_FALSE(paths::is_return_path("https://evil.org/"));
+	CHECK_FALSE(paths::is_return_path("/tasks?x=1"));
+	CHECK_FALSE(paths::is_return_path(""));
+}
+
+TEST_CASE("is_site_path is the in-session rule: one leading slash, no query, fragment or control character")
+{
+	CHECK(paths::is_site_path("/attendance/"));
+	CHECK_FALSE(paths::is_site_path("tasks"));
+	CHECK_FALSE(paths::is_site_path("/a#b"));
+	CHECK_FALSE(paths::is_site_path("/a\\b"));
+	CHECK_FALSE(paths::is_site_path("/a\nb"));
+}

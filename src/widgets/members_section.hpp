@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
 #include <Wt/WContainerWidget.h>
 #include <Wt/WText.h>
@@ -49,11 +50,12 @@ public:
 	                contact::rate_limiter&                    reset_limiter,
 	                std::string                               source_ip,
 	                std::function<void(const std::string&)>   on_signed_in,
-	                std::function<void()>                     on_signed_out,
+	                std::function<void()>                     on_sign_out,
 	                tasks::task_db&                           tasks_store,
 	                mail::service&                            mail_service,
 	                std::string                               site_url,
-	                std::function<void()>                     on_display_prefs_saved = {});
+	                std::function<void()>                     on_display_prefs_saved = {},
+	                std::string                               sign_in_notice = {});
 
 	// The page's own <h1> (content_page's), which reads "My account" while
 	// signed in and `signed_out_title` -- the CMS title -- otherwise, and
@@ -81,6 +83,11 @@ private:
 	// "Signing in": whether a password is set, then the email controls.
 	void build_signin_card(Wt::WContainerWidget* panel);
 	void update_page_heading();
+	// Whether this widget is still in the application's page, rather than
+	// retired by a navigation that ran inside one of its own handlers. The
+	// document title is the application's, so a retired widget must not set
+	// it over the page that replaced it.
+	bool on_page(const Wt::WApplication& app) const;
 	// The digest select's times, in the clock the member chose: relabelled
 	// after a Dates and times save, so the two cards never disagree.
 	void label_digest_times();
@@ -127,7 +134,7 @@ private:
 	contact::rate_limiter&                  m_reset_limiter;
 	std::string                             m_source_ip;
 	std::function<void(const std::string&)> m_on_signed_in;
-	std::function<void()>                   m_on_signed_out;
+	std::function<void()>                   m_on_sign_out;
 	tasks::task_db&                         m_tasks_store;
 	// Taken and stored by reference, exactly as m_tasks_store is — never a
 	// captured render_context, per this class's own header comment.
@@ -146,6 +153,9 @@ private:
 	// choice: the application recomputes its date_format from it and redraws
 	// the bell. Empty in most tests.
 	std::function<void()>                   m_on_display_prefs_saved;
+	// Shown above the sign-in form while non-empty (render_context's
+	// sign_in_notice). Cleared here once a sign-in succeeds.
+	std::string                             m_sign_in_notice;
 	status_region                           m_display_status;
 	status_region                           m_task_status;
 	Wt::WContainerWidget*                   m_body{nullptr};
@@ -167,8 +177,9 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   contact::rate_limiter&                  reset_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
-                                                  std::function<void()>                   on_signed_out,
+                                                  std::function<void()>                   on_sign_out,
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
-                                                  std::function<void()>                   on_display_prefs_saved = {});
+                                                  std::function<void()>                   on_display_prefs_saved = {},
+                                                  std::string                             sign_in_notice = {});

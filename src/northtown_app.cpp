@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -101,6 +102,10 @@ namespace
 		static contact::rate_limiter limiter{5};
 		return limiter;
 	}
+
+	// What /members says to a tab end_sign_in moved there.
+	constexpr std::string_view signed_out_notice   = "You've been signed out. Sign in again.";
+	constexpr std::string_view account_gone_notice = "This account no longer exists, so you've been signed out.";
 } // namespace
 
 northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
@@ -208,6 +213,72 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	handle_path(internalPath());
 }
 
+void northtown_app::notify(const Wt::WEvent& event)
+{
+	// Before the base call, which dispatches this event and renders its
+	// response: no handler of an earlier event is on the stack here, so the
+	// screens retired during it can go.
+	m_retired.clear();
+	Wt::WApplication::notify(event);
+}
+
+void northtown_app::retire_content()
+{
+	auto* const content = m_shell->content();
+	while(content->count() > 0)
+	{
+		m_retired.push_back(content->removeWidget(content->widget(content->count() - 1)));
+	}
+}
+
+void northtown_app::end_sign_in()
+{
+	// m_session still holds the account: refresh_actor calls this before it
+	// clears the session. Present means another browser ended this sign-in
+	// (a claim, a reset, a Sign out); absent means the account was removed.
+	const bool        sign_in_ended = m_session.logged_in && m_users->find_user_by_id(m_session.user_id).has_value();
+	const std::string from          = internalPath();
+	if(sign_in_ended)
+	{
+		// For a navigation this is the path being navigated to: handle_path
+		// runs after the internal path has changed.
+		m_return_path    = paths::is_return_path(from) ? from : std::string{};
+		m_sign_in_notice = std::string{signed_out_notice};
+	}
+	else
+	{
+		m_return_path.clear();
+		m_sign_in_notice = std::string{account_gone_notice};
+	}
+	forget_session(!sign_in_ended);
+
+	// Renders /members now, in this response. setInternalPath does nothing for
+	// the path the tab is already on, so /members itself is redrawn directly.
+	if(from == paths::members_path)
+	{
+		handle_path(from);
+	}
+	else
+	{
+		navigate_now(std::string{paths::members_path});
+	}
+}
+
+void northtown_app::navigate_now(const std::string& path)
+{
+	// Not setInternalPath(path, true): that records `path` as already rendered
+	// as well as new, and without JavaScript Wt redirects the browser only
+	// when the two differ, so the address bar kept the page the visitor left
+	// (measured: /tasks after a sign-out found on a link to it, /members after
+	// a sign-in that returned to the board). Marking it new but not rendered
+	// makes the no-JavaScript answer a 302 to `path`; with JavaScript the
+	// history entry is pushed either way. The emit is the change notice
+	// setInternalPath(path, true) would have sent: handle_path, and the
+	// theme switch's return path.
+	setInternalPath(path, false);
+	internalPathChanged().emit(internalPath());
+}
+
 void northtown_app::define_in_session()
 {
 	doJavaScript("window.ntrInSession=function(p,f,b){" + m_in_session.createCall({"p", "f", "b"}) + "};");
@@ -282,7 +353,26 @@ void northtown_app::handle_path(const std::string& path)
 	// deletion is a no-op in the ordinary case and the correct thing to
 	// attempt in every other — an unparseable role_name reaches here with the
 	// row still present.
-	admin::refresh_actor(*m_users, m_session, [this] { forget_session(); });
+	//
+	// The notice and the return path belong to the /members visit end_sign_in
+	// sent this tab on; going anywhere else drops both.
+	if(path != paths::members_path)
+	{
+		m_sign_in_notice.clear();
+		m_return_path.clear();
+	}
+	bool signed_out_here = false;
+	admin::refresh_actor(*m_users, m_session, [this, &signed_out_here] {
+		signed_out_here = true;
+		end_sign_in();
+	});
+	if(signed_out_here)
+	{
+		// end_sign_in has already drawn /members, through a nested
+		// handle_path (badge, member area and all); nothing of this path's
+		// is left to draw.
+		return;
+	}
 	// A refresh that signed the session out reset its prefs with it.
 	recompute_formats();
 
@@ -321,7 +411,9 @@ void northtown_app::handle_path(const std::string& path)
 		m_notification_badge->set_authorized(authorized);
 	}
 
-	m_shell->content()->clear();
+	// Retired, not destroyed: this may be running inside a handler of a widget
+	// on the screen being replaced. See m_retired.
+	retire_content();
 
 	if(try_claim_path(path))
 	{
@@ -422,13 +514,16 @@ contact::rate_limiter& northtown_app::shared_reset_limiter()
 	return shared_reset_limiter_impl();
 }
 
-void northtown_app::forget_session()
+void northtown_app::forget_session(bool remove_cookie)
 {
 	// Delete the row, not just the browser's copy: a cookie that has been
 	// copied must stop working at sign-out rather than at expiry.
 	m_users->delete_session_token(m_session_token);
 	m_session_token.clear();
-	removeCookie(auth::make_removal_cookie());
+	if(remove_cookie)
+	{
+		removeCookie(auth::make_removal_cookie());
+	}
 	// Immediately, not left for handle_path's next call: sign-out does not
 	// itself change the internal path (the visitor stays on /members), so
 	// nothing would otherwise re-check this until the next navigation --
@@ -590,8 +685,19 @@ render_context northtown_app::make_render_context()
 		                      // follows it before anything is drawn.
 		                      recompute_formats();
 		                      populate_member_area();
+		                      // Back to the page this tab was on when its last sign-in
+		                      // ended, now, in this response. That retires the members
+		                      // section whose handler is running, which then rebuilds
+		                      // harmlessly off the page.
+		                      m_sign_in_notice.clear();
+		                      if(!m_return_path.empty())
+		                      {
+		                      	const auto target = std::exchange(m_return_path, std::string{});
+		                      	navigate_now(target);
+		                      }
 	                      },
-	                      .on_signed_out = [this] { forget_session(); },
+	                      .on_signed_out = [this] { end_sign_in(); },
+	                      .sign_out = [this] { forget_session(); },
 	                      .manifest = m_manifest,
 	                      .media_dir = m_media_dir,
 	                      .tasks_store = *m_tasks,
@@ -619,6 +725,7 @@ render_context northtown_app::make_render_context()
 		                      recompute_formats();
 		                      refresh_badge();
 	                      },
+	                      .sign_in_notice = m_sign_in_notice,
 	                      .attendance = m_attendance.get()};
 }
 

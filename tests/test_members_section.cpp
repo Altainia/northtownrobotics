@@ -3385,18 +3385,197 @@ TEST_CASE("the page heading reads \"My account\" signed in and the page's title 
 	auto               owned = make_members_section(
     members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
     "203.0.113.10", [](const std::string&) {}, [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+	// On the page, as northtown_app puts it: a widget off the page leaves
+	// the document title alone (the next test).
 	auto* const members = dynamic_cast<members_section*>(owned.get());
+	app.root()->addWidget(std::move(owned));
 	REQUIRE(members != nullptr);
 	members->bind_page_heading(&heading, "Members");
 	CHECK(heading.text().toUTF8() == "Members");
 
-	type_into(owned.get(), "signin-username", "alice");
-	type_into(owned.get(), "signin-password", "a-fine-passphrase");
-	click(owned.get(), "button-primary");
+	type_into(members, "signin-username", "alice");
+	type_into(members, "signin-password", "a-fine-passphrase");
+	click(members, "button-primary");
 	REQUIRE(session.logged_in);
 	CHECK(heading.text().toUTF8() == "My account");
 	CHECK(app.title().toUTF8() == "My account | Northtown Robotics");
 
-	click(owned.get(), "account-sign-out");
+	click(members, "account-sign-out");
 	CHECK(heading.text().toUTF8() == "Members");
+}
+
+TEST_CASE("a sign-in that moves the tab elsewhere leaves that page's title alone")
+{
+	// northtown_app's on_signed_in may navigate to the page the tab was on
+	// when its last sign-in ended. That retires this widget (moves it off
+	// the page) inside its own handler, and the rebuild that follows must
+	// not put "My account" over the new page's title.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data           session;
+	Wt::WText                    heading{"Members"};
+	std::unique_ptr<Wt::WWidget> retired;
+	members_section*             members = nullptr;
+	auto                         owned   = make_members_section(
+    members_gate_section(), db, session, ip_limiter, username_limiter, email_limiter, reset_limiter,
+    "203.0.113.10",
+    [&](const std::string&) {
+	    retired = app.root()->removeWidget(members);
+	    app.setTitle("Task board | Northtown Robotics");
+    },
+    [] {}, tasks_store, mail_service, "https://northtownrobotics.com");
+	members = dynamic_cast<members_section*>(owned.get());
+	app.root()->addWidget(std::move(owned));
+	REQUIRE(members != nullptr);
+	members->bind_page_heading(&heading, "Members");
+
+	type_into(members, "signin-username", "alice");
+	type_into(members, "signin-password", "a-fine-passphrase");
+	click(members, "button-primary");
+
+	REQUIRE(retired != nullptr);
+	REQUIRE(session.logged_in);
+	CHECK(app.title().toUTF8() == "Task board | Northtown Robotics");
+}
+
+namespace
+{
+	// The text of every polite live region under `root`.
+	void collect_live_text(Wt::WWidget* widget, std::vector<std::string>& out)
+	{
+		if(auto* const text = dynamic_cast<Wt::WText*>(widget);
+		   text != nullptr && text->attributeValue("aria-live") == "polite")
+		{
+			out.push_back(text->text().toUTF8());
+		}
+		if(auto* const container = dynamic_cast<Wt::WContainerWidget*>(widget))
+		{
+			for(int i = 0; i < container->count(); ++i)
+			{
+				collect_live_text(container->widget(i), out);
+			}
+		}
+	}
+
+	bool live_region_says(Wt::WWidget* root, const std::string& text)
+	{
+		std::vector<std::string> said;
+		collect_live_text(root, said);
+		return std::any_of(said.begin(), said.end(), [&](const std::string& s) { return s.find(text) != std::string::npos; });
+	}
+
+	constexpr const char* signed_out_notice = "You've been signed out. Sign in again.";
+} // namespace
+
+TEST_CASE("the sign-in form shows the signed-out notice it is given")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	auth::session_data    session;
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+
+	SECTION("given the notice, the polite live region says it, above the form")
+	{
+		const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
+		                                         email_limiter, reset_limiter, "203.0.113.10",
+		                                         [](const std::string&) {}, [] {}, tasks_store, mail_service,
+		                                         "https://northtownrobotics.com", {}, signed_out_notice);
+		CHECK(live_region_says(widget.get(), signed_out_notice));
+		const auto html = render(*widget);
+		const auto notice_at = html.find(signed_out_notice);
+		REQUIRE(notice_at != std::string::npos);
+		CHECK(notice_at < html.find("signin-username"));
+	}
+
+	SECTION("without it, nothing")
+	{
+		const auto widget = make_members_section(members_gate_section(), db, session, ip_limiter, username_limiter,
+		                                         email_limiter, reset_limiter, "203.0.113.10",
+		                                         [](const std::string&) {}, [] {}, tasks_store, mail_service,
+		                                         "https://northtownrobotics.com");
+		CHECK_FALSE(live_region_says(widget.get(), signed_out_notice));
+		CHECK(render(*widget).find(signed_out_notice) == std::string::npos);
+	}
+}
+
+TEST_CASE("signing in through the form gives the session a sign-in that refresh_session recognises")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                                 username_limiter, email_limiter, reset_limiter, "203.0.113.10",
+	                                                 [](const std::string&) {}, [] {}, tasks_store, mail_service,
+	                                                 "https://northtownrobotics.com");
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+
+	REQUIRE(session.logged_in);
+	CHECK_FALSE(session.token_hash.empty());
+	CHECK(db.refresh_session(session) == auth::refresh_result::refreshed);
+}
+
+TEST_CASE("a signed-out notice is gone once the member signs in, and not shown again after they sign out")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	auth::user_db         db{":memory:"};
+	contact::rate_limiter ip_limiter{100};
+	contact::rate_limiter username_limiter{10};
+	contact::rate_limiter email_limiter{5};
+	contact::rate_limiter reset_limiter{5};
+	tasks::task_db        tasks_store{":memory:"};
+	mail::config          mail_cfg;
+	mail::service         mail_service{mail_cfg, ":memory:", "https://northtownrobotics.com"};
+	make_signed_up_user(db, "alice", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data session;
+	const auto         widget = make_members_section(members_gate_section(), db, session, ip_limiter,
+	                                                 username_limiter, email_limiter, reset_limiter, "203.0.113.10",
+	                                                 [](const std::string&) {}, [] {}, tasks_store, mail_service,
+	                                                 "https://northtownrobotics.com", {}, signed_out_notice);
+	REQUIRE(live_region_says(widget.get(), signed_out_notice));
+
+	type_into(widget.get(), "signin-username", "alice");
+	type_into(widget.get(), "signin-password", "a-fine-passphrase");
+	click(widget.get(), "button-primary");
+	REQUIRE(session.logged_in);
+	CHECK_FALSE(live_region_says(widget.get(), signed_out_notice));
+
+	click(widget.get(), "account-sign-out");
+	REQUIRE(find_by_id(widget.get(), "signin-username") != nullptr);
+	CHECK_FALSE(live_region_says(widget.get(), signed_out_notice));
 }

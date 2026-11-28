@@ -233,11 +233,12 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		                            ctx.reset_limiter,
 		                            ctx.source_ip,
 		                            ctx.on_signed_in,
-		                            ctx.on_signed_out,
+		                            ctx.sign_out,
 		                            ctx.tasks_store,
 		                            ctx.mail,
 		                            ctx.site_url,
-		                            ctx.on_display_prefs_saved);
+		                            ctx.on_display_prefs_saved,
+		                            ctx.sign_in_notice);
 	}
 
 	// Unreachable: the registry check above already rejected anything with

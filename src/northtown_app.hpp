@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "admin/revision_db.hpp"
 #include "attendance/attendance_db.hpp"
@@ -30,6 +31,11 @@ class northtown_app: public Wt::WApplication
 public:
 	northtown_app(const Wt::WEnvironment& env, const std::string& db_path, media::manifest_writer& manifest,
 	              std::filesystem::path media_dir, mail::service& mail_service, std::string site_url);
+
+protected:
+	// Destroys the screens handle_path retired during the previous event, then
+	// handles this one. See m_retired.
+	void notify(const Wt::WEvent& event) override;
 
 private:
 	std::unique_ptr<content_db>         m_content;
@@ -109,6 +115,15 @@ private:
 	std::string                         m_session_token;
 	bool                                m_secure_connection{false};
 	theme::choice                       m_theme{theme::choice::auto_};
+	// Where a sign-in on /members returns this tab: the path it was on (or
+	// navigating to) when end_sign_in found its sign-in had ended. Empty for
+	// a plain visit to /members, and cleared by a sign-in and by any
+	// navigation elsewhere. Only ever a path this app was itself showing
+	// (paths::is_return_path), never one taken from a URL or a post.
+	std::string                         m_return_path;
+	// render_context::sign_in_notice: why this tab is on the sign-in page.
+	// Cleared on the same occasions as m_return_path.
+	std::string                         m_sign_in_notice;
 
 	// Sign-in attempts, capped per-IP and per-username with two different
 	// thresholds (see render_context.hpp for why). Shared across sessions
@@ -144,7 +159,34 @@ private:
 	// the member area, so the area is rebuilt for nobody; both callers
 	// (members_section's sign-out and admin::refresh_actor) reset it again
 	// afterwards, which is harmless — every caller's session is this one.
-	void forget_session();
+	//
+	// remove_cookie is false only for end_sign_in's "this sign-in ended"
+	// case: the browser's cookie may by then hold a newer, valid sign-in made
+	// in another tab of this browser, and removing it would sign that tab out
+	// too. A cookie that really is dead is cleared at the next page load by
+	// the constructor's restore. The explicit Sign out, and an account that
+	// is gone, remove it.
+	void forget_session(bool remove_cookie = true);
+
+	// The on_signed_out every screen is given, and the one handle_path hands
+	// admin::refresh_actor: a re-check found this tab's sign-in ended
+	// (another browser claimed, reset or signed out) or its account gone.
+	// Called while m_session still holds the account (refresh_actor clears it
+	// afterwards), which is how the cause is told apart: the account row
+	// present means only the sign-in ended. Remembers the return path and
+	// the notice, ends the session, and moves the tab to /members at once:
+	// navigate_now, or a direct handle_path when it is already there. The
+	// screen that called it is retired by that, not destroyed, so its
+	// handler may return normally; it must not rely on its widgets meaning
+	// anything afterwards.
+	void end_sign_in();
+
+	// Moves this session to `path` and draws it now, in this response, with
+	// the browser's address bar following it with JavaScript or without.
+	void navigate_now(const std::string& path);
+
+	// Moves every widget out of the content area into m_retired.
+	void retire_content();
 
 	// Clears the header's member area and rebuilds it for the CURRENT
 	// session: "Tasks" (use_task_board), "Admin" (administer_site — the exact
@@ -193,4 +235,14 @@ private:
 	bool try_admin_path(const std::string& path);
 	bool try_tasks_path(const std::string& path);
 	bool try_attendance_path(const std::string& path);
+
+	// The screens handle_path replaced during the current event, kept alive
+	// until the next one (notify). A press handler that signs the tab out
+	// (end_sign_in), or members_section calling rebuild() after on_signed_in
+	// navigated, may still touch its own widgets after the navigation: a
+	// retired widget absorbs that harmlessly, since Wt sends no update for a
+	// widget outside the page, where a destroyed one would be a
+	// use-after-free. Declared last, so it is destroyed first, while
+	// everything those widgets refer to still exists.
+	std::vector<std::unique_ptr<Wt::WWidget>> m_retired;
 };

@@ -26,6 +26,8 @@ import {
   allowAttendanceEditing,
   createAccount,
   deleteAccountIfPresent,
+  manageStatus,
+  openManagePage,
   openManagePopup,
   setAttendanceNumber,
 } from '../accounts';
@@ -345,6 +347,25 @@ async function openCorrection(page: Page, planted: PlantedRecord, day: string) {
 }
 
 const CORRECT_DIALOG = 'dialog#correct-dialog[open][aria-labelledby="correct-dialog-title"]';
+
+// The students the signed-out-notice states sign in as, one per state and
+// scheme.
+function signedOutStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-soe-${what}-${scheme}`;
+}
+
+const A11Y_SIGNED_OUT_SECOND_PASSWORD = 'northtown-a11y-second-secret';
+
+// A student the admin makes for this state, claimed and signed in on this
+// (unscripted) page, which is left on My account.
+async function signedInOnMembers(page: Page, username: string) {
+  const claim = await asAdmin(page, async (admin) => {
+    await deleteAccountIfPresent(admin, username);
+    return createAccount(admin, username, username, 'Student');
+  });
+  await claimAccount(page, claim, A11Y_BELL_STUDENT_PASSWORD, { spentAfterPendingIsClaimed: true });
+  await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
+}
 
 async function deleteAttendanceStudent(page: Page, username: string) {
   await deleteAccountIfPresent(page, username);
@@ -956,6 +977,70 @@ const states: PageState[] = [
     ],
     undo: async (page, scheme) =>
       asAdmin(page, (admin) => deleteAttendanceStudent(admin, attendanceStudent('bell', scheme))),
+  },
+  {
+    // /members as a tab whose sign-in ended elsewhere reaches it: "You've been
+    // signed out. Sign in again." above the sign-in form. A student is signed
+    // in on My account, an admin mints a new claim link and another browser
+    // redeems it, and the tab's next navigation lands here. Only an
+    // in-session navigation gets here (a page load is a new session, which a
+    // dead cookie simply leaves signed out): the header's Tasks link, from My
+    // account.
+    name: '/members with the signed-out notice',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = signedOutStudent('ended', scheme);
+      await signedInOnMembers(page, username);
+      const claim = await asAdmin(page, async (admin) => {
+        const id = await openManagePage(admin, username);
+        await clickSettled(admin, `#new-claim-link-${id}`);
+        await expect(manageStatus(admin)).toContainText(`New claim link for '${username}'`);
+        return ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
+      });
+      expect(claim).toMatch(CLAIM_LINK);
+      const elsewhere = await page.context().browser()!.newContext();
+      try {
+        await claimAccount(await elsewhere.newPage(), claim, A11Y_SIGNED_OUT_SECOND_PASSWORD);
+      } finally {
+        await elsewhere.close();
+      }
+      await clickSettled(page, page.locator('nav.member-area a', { hasText: /^Tasks$/ }));
+      await expect(
+        page.locator('.section-members [role="status"]', { hasText: "You've been signed out. Sign in again." }),
+      ).toBeVisible();
+    },
+    present: [
+      '.section-members [role="status"][aria-live="polite"]',
+      'label[for="signin-username"]',
+      '#signin-username',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, signedOutStudent('ended', scheme))),
+  },
+  {
+    // The same page when the account itself was deleted while the tab was
+    // open: the notice says so instead.
+    name: '/members with the account-gone notice',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = signedOutStudent('gone', scheme);
+      await signedInOnMembers(page, username);
+      await asAdmin(page, (admin) => deleteAccountIfPresent(admin, username));
+      await clickSettled(page, page.locator('nav.member-area a', { hasText: /^Tasks$/ }));
+
+      await expect(
+        page.locator('.section-members [role="status"]', {
+          hasText: "This account no longer exists, so you've been signed out.",
+        }),
+      ).toBeVisible();
+    },
+    present: [
+      '.section-members [role="status"][aria-live="polite"]',
+      'label[for="signin-username"]',
+      '#signin-username',
+    ],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, signedOutStudent('gone', scheme))),
   },
   {
     // The preview beside an image-key field (admin/image_picker.cpp), for a key

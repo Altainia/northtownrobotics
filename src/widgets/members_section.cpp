@@ -169,11 +169,12 @@ members_section::members_section(const section_entry&                    section
                                  contact::rate_limiter&                  reset_limiter,
                                  std::string                             source_ip,
                                  std::function<void(const std::string&)> on_signed_in,
-                                 std::function<void()>                   on_signed_out,
+                                 std::function<void()>                   on_sign_out,
                                  tasks::task_db&                         tasks_store,
                                  mail::service&                          mail_service,
                                  std::string                             site_url,
-                                 std::function<void()>                   on_display_prefs_saved):
+                                 std::function<void()>                   on_display_prefs_saved,
+                                 std::string                             sign_in_notice):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -183,11 +184,12 @@ members_section::members_section(const section_entry&                    section
   m_reset_limiter{reset_limiter},
   m_source_ip{std::move(source_ip)},
   m_on_signed_in{std::move(on_signed_in)},
-  m_on_signed_out{std::move(on_signed_out)},
+  m_on_sign_out{std::move(on_sign_out)},
   m_tasks_store{tasks_store},
   m_mail{mail_service},
   m_site_url{std::move(site_url)},
-  m_on_display_prefs_saved{std::move(on_display_prefs_saved)}
+  m_on_display_prefs_saved{std::move(on_display_prefs_saved)},
+  m_sign_in_notice{std::move(sign_in_notice)}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -219,10 +221,25 @@ void members_section::update_page_heading()
 	const std::string title = m_session.logged_in ? std::string{signed_in_title} : m_signed_out_title;
 	// Plain: the signed-out title is the CMS page title, which an editor typed.
 	ui::set_plain_text(m_page_heading, title);
-	if(auto* const app = Wt::WApplication::instance(); app != nullptr)
+	if(auto* const app = Wt::WApplication::instance(); app != nullptr && on_page(*app))
 	{
 		app->setTitle(Wt::WString::fromUTF8(title + " | Northtown Robotics"));
 	}
+}
+
+bool members_section::on_page(const Wt::WApplication& app) const
+{
+	// A widget northtown_app has retired (moved out of the content area after
+	// a sign-in navigated elsewhere) has no ancestor that is the
+	// application's root.
+	for(const Wt::WWidget* at = this; at != nullptr; at = at->parent())
+	{
+		if(at == app.root())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void members_section::rebuild()
@@ -246,6 +263,17 @@ void members_section::rebuild()
 
 void members_section::build_signin_form()
 {
+	// Why this tab is on the sign-in page, when the application says: its
+	// sign-in ended elsewhere, or its account is gone. Above the form, in a
+	// polite live region (status_region's announcement), so it is read
+	// before the fields rather than interrupting them.
+	if(!m_sign_in_notice.empty())
+	{
+		status_region notice;
+		notice.attach(m_body, "signin-notice-summary");
+		notice.announce(m_sign_in_notice);
+	}
+
 	// Deliberately NOT a <form> element: Wt's progressive-bootstrap fallback
 	// already wraps the page body in one, and HTML forbids nesting them. See
 	// the long comment in contact_form_section.cpp for what breaks.
@@ -350,6 +378,14 @@ void members_section::build_signin_form()
 		}
 
 		m_session = candidate;
+		// The notice was for the sign-in that ended; a later Sign out on this
+		// page must not repeat it.
+		m_sign_in_notice.clear();
+		// on_signed_in may move the tab to the page it was on when its last
+		// sign-in ended (northtown_app's on_signed_in). That retires this
+		// widget rather than destroying it, so the rebuild below is still
+		// safe; update_page_heading leaves the document title alone once
+		// this widget is off the page.
 		m_on_signed_in(m_users.create_session_token(m_session));
 		rebuild();
 	};
@@ -666,7 +702,7 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	auto* const sign_out = actions->addNew<Wt::WPushButton>("Sign out");
 	sign_out->setStyleClass("button account-sign-out");
 	sign_out->clicked().connect([this] {
-		m_on_signed_out();
+		m_on_sign_out();
 		m_session = auth::session_data{};
 		rebuild();
 	});
@@ -1167,11 +1203,12 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   contact::rate_limiter&                  reset_limiter,
                                                   std::string                             source_ip,
                                                   std::function<void(const std::string&)> on_signed_in,
-                                                  std::function<void()>                   on_signed_out,
+                                                  std::function<void()>                   on_sign_out,
                                                   tasks::task_db&                         tasks_store,
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
-                                                  std::function<void()>                   on_display_prefs_saved)
+                                                  std::function<void()>                   on_display_prefs_saved,
+                                                  std::string                             sign_in_notice)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1182,9 +1219,10 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         reset_limiter,
 	                                         std::move(source_ip),
 	                                         std::move(on_signed_in),
-	                                         std::move(on_signed_out),
+	                                         std::move(on_sign_out),
 	                                         tasks_store,
 	                                         mail_service,
 	                                         std::move(site_url),
-	                                         std::move(on_display_prefs_saved));
+	                                         std::move(on_display_prefs_saved),
+	                                         std::move(sign_in_notice));
 }

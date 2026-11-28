@@ -150,4 +150,45 @@ namespace paths
 	// bytes should not have to include a header about URL paths to ask a
 	// question about strings.
 	inline std::string slugify(std::string_view value) { return text::slugify(value); }
+
+	// Whether `path` is one of this site's own paths and nothing else: it
+	// starts with one "/", and carries no scheme, host, query, fragment,
+	// backslash or control character. ui::is_in_session_path is this rule
+	// (the browser sends that path, so northtown_app checks it before
+	// setInternalPath); it lives here, free of Wt, so is_return_path below
+	// can ask the same question without a second copy.
+	inline bool is_site_path(std::string_view path)
+	{
+		if(path.empty() || path.front() != '/' || path.starts_with("//"))
+		{
+			return false;
+		}
+		for(const char c: path)
+		{
+			const auto u = static_cast<unsigned char>(c);
+			if(u < 0x20 || u == 0x7f || c == '\\' || c == '?' || c == '#')
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Whether a tab that found its sign-in ended may be sent back to `path`
+	// once it signs in again on /members: one of the site's own paths
+	// (is_site_path), and never /members itself (signing in there IS the
+	// return), a claim link or a verify link (single-use pages that a
+	// successful sign-in must not replay).
+	inline bool is_return_path(std::string_view path)
+	{
+		if(!is_site_path(path))
+		{
+			return false;
+		}
+		if(path == members_path || path.starts_with(std::string{members_path} + "/"))
+		{
+			return false;
+		}
+		return !path.starts_with(claim_prefix) && !path.starts_with(verify_prefix);
+	}
 } // namespace paths
