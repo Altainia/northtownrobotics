@@ -95,6 +95,10 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	m_theme_switch  = footer->addWidget(ui::make_theme_switch(theme_choice, app->internalPath()));
 	app->internalPathChanged().connect(this, [this, app] { ui::set_theme_return(m_theme_switch, app->internalPath()); });
 
+	// First, before anything can set an internal path: Wt's history push
+	// leaves a '?', '#' or '\' of one unencoded in the address bar
+	// (resources/js/history_path.js has the detail).
+	app->require("/js/history_path.js?v=" BUILD_VERSION);
 	app->require("/js/nav.js?v=" BUILD_VERSION);
 	app->require("/js/theme.js?v=" BUILD_VERSION);
 	// ui::modal_dialog's browser half. modal_dialog requires it too; loaded

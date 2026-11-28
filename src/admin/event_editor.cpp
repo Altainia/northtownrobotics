@@ -19,6 +19,7 @@
 #include "admin/revocation.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -110,7 +111,7 @@ namespace admin
 			create->setStyleClass("button button-primary");
 			create->clicked().connect([this] { create_event(); });
 
-			auto* const rows = add_table(m_body, "All events", {"Title", "Starts", "Ends", "Season", "Kind"});
+			auto* const rows = ui::add_scrolling_table(m_body, "All events", {"Title", "Starts", "Ends", "Season", "Kind"});
 
 			// load_events_all(), never load_upcoming_events(). /upcoming-events
 			// filters to the future; an editor that did the same would make an

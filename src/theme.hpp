@@ -179,19 +179,53 @@ namespace theme
 		}
 	} // namespace detail
 
-	// Where /theme/<choice> sends the visitor afterwards. The value is judged
-	// after one percent-decode (so /%5Cevil.org and /%2F%2Fevil.org are
-	// caught) AND as written (so a header-splitting or whitespace-bearing
-	// value never reaches the Location header); the text returned is the one
-	// as written, query string included. Anything that is not a path on this
-	// site is "/".
+	// Where /theme/<choice> sends the visitor afterwards: the page the switch
+	// was pressed on, which is an internal path (theme_switch writes
+	// app->internalPath(), and this site keeps no state in a query string).
+	//
+	// Off the site is "/": anything not starting with one '/', a second
+	// character that a browser reads as another slash ('/' or '\'), or a
+	// "://", judged as written AND after one percent-decode (so /%5Cevil.org
+	// and /%2F%2Fevil.org are caught).
+	//
+	// Anything else is this site's path, and goes back into Location with
+	// every segment encoded the way encodeURIComponent does (everything but
+	// A-Z a-z 0-9 and -_.!~*'() as %XX), as resources/js/history_path.js
+	// writes the address bar. Written raw, a '?' in the path became a query
+	// string (the no-JavaScript switch on /admin/accounts/find/O?Brien landed
+	// on a search for "O"), and a space or a '\' sent the visitor home; and
+	// a CR or LF can never split the header.
 	inline std::string safe_return(std::string_view raw)
 	{
-		const auto decoded = detail::percent_decode(raw);
-		if(!decoded.has_value() || !detail::is_local_path(raw) || !detail::is_local_path(*decoded))
+		const auto off_site = [](std::string_view s) {
+			return s.empty() || s.front() != '/' || (s.size() > 1 && (s[1] == '/' || s[1] == '\\')) ||
+			       s.find("://") != std::string_view::npos;
+		};
+		if(off_site(raw))
 		{
 			return "/";
 		}
-		return std::string{raw};
+		if(const auto decoded = detail::percent_decode(raw); decoded.has_value() && off_site(*decoded))
+		{
+			return "/";
+		}
+
+		constexpr std::string_view hex              = "0123456789ABCDEF";
+		constexpr std::string_view unreserved_marks = "-_.!~*'()";
+		std::string                out;
+		out.reserve(raw.size());
+		for(const char ch: raw)
+		{
+			const auto u = static_cast<unsigned char>(ch);
+			if(ch == '/' || text::is_ascii_alnum(ch) || unreserved_marks.find(ch) != std::string_view::npos)
+			{
+				out.push_back(ch);
+				continue;
+			}
+			out.push_back('%');
+			out.push_back(hex[u >> 4]);
+			out.push_back(hex[u & 0x0f]);
+		}
+		return out;
 	}
 } // namespace theme

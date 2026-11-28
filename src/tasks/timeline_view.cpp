@@ -11,6 +11,7 @@
 
 #include "widgets/form_field.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace tasks
 {
@@ -140,7 +141,10 @@ namespace tasks
 		// the day columns. The day columns are appended after, because their
 		// count and their labels both depend on the window.
 		Wt::WContainerWidget* header_row = nullptr;
-		auto* const           tbody      = ui::add_table(m_region,
+		// One column per day: wider than a phone at any window, and than a
+		// laptop at thirty days. It scrolls inside its own region, never the
+		// page (a <table>'s own overflow-x does nothing).
+		auto* const           tbody      = ui::add_scrolling_table(m_region,
                                                 "Timeline, " + m_window_start.toString("d MMMM yyyy").toUTF8() +
                                                   " to " + window_end.toString("d MMMM yyyy").toUTF8(),
                                                 &header_row,

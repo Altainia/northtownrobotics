@@ -90,11 +90,16 @@ TEST_CASE("a filter has one address, and the address reads back as the filter")
 	CHECK(admin::accounts_list_path({auth::role::student, ""}) == "/admin/accounts/role/student");
 	CHECK(admin::accounts_list_path({std::nullopt, "  ava  "}) == "/admin/accounts/find/ava");
 	CHECK(admin::accounts_list_path({auth::role::coach, "Coach R"}) == "/admin/accounts/role/coach/find/Coach R");
-	// '#' would end the path in a browser, so it is not carried.
-	CHECK(admin::accounts_list_path({std::nullopt, "#"}) == "/admin/accounts");
+	// Every character is carried: the links' and the address bar's encoding
+	// is what keeps a '#' or a '?' from ending the path in a browser.
+	CHECK(admin::accounts_list_path({std::nullopt, "a#b"}) == "/admin/accounts/find/a#b");
+	CHECK(admin::accounts_list_path({auth::role::coach, "O?Brien"}) == "/admin/accounts/role/coach/find/O?Brien");
 
-	for(const account_filter f: {account_filter{}, account_filter{auth::role::admin, ""},
-	                             account_filter{std::nullopt, "a/b"}, account_filter{auth::role::parent, "Ö x"}})
+	for(const account_filter f:
+	    {account_filter{}, account_filter{auth::role::admin, ""}, account_filter{std::nullopt, "a/b"},
+	     account_filter{auth::role::parent, "Ö x"}, account_filter{std::nullopt, "O?Brien"},
+	     account_filter{std::nullopt, "#"}, account_filter{auth::role::student, "a#b"},
+	     account_filter{std::nullopt, "100%"}, account_filter{std::nullopt, "a\\b"}})
 	{
 		const auto path = admin::accounts_list_path(f);
 		INFO(path);
@@ -242,6 +247,21 @@ TEST_CASE("a search in the address filters, and the chips carry it")
 	        ->link()
 	        .url()
 	        .ends_with("admin/accounts/role/student/find/QUILL"));
+}
+
+// bookmarkUrl encodes '?' but leaves '#', which would end the chip's address
+// there in a browser: a chip carrying "a#b" must say %23 (Wt writes its own escapes in lower case).
+TEST_CASE("a chip's address encodes a '#' or a '?' in the search it carries")
+{
+	accounts_fixture f;
+	const auto screen = f.screen("/admin/accounts/find/a#b?c");
+	REQUIRE(screen != nullptr);
+	CHECK(find_by_id<Wt::WLineEdit>(*screen, "accounts-search")->text().toUTF8() == "a#b?c");
+	const auto url = find_by_id<Wt::WAnchor>(*screen, "accounts-chip-student")->link().url();
+	INFO(url);
+	CHECK(url.ends_with("admin/accounts/role/student/find/a%23b%3fc"));
+	CHECK(url.find('#') == std::string::npos);
+	CHECK(url.find('?') == std::string::npos);
 }
 
 TEST_CASE("with JavaScript, typing filters the table in place, and nothing matching says so")

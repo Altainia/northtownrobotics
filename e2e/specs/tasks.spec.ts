@@ -20,6 +20,7 @@ import {
   submitForm,
   waitForDomQuiet,
   type FormEntry,
+  expectTabAt,
 } from '../wt-helpers';
 import { accountId, createAccount, deleteAccountIfPresent } from '../accounts';
 import { claimAccount } from '../claim-flow';
@@ -669,8 +670,7 @@ test.describe('the board, signed in as a coach', () => {
       page.context().waitForEvent('page'),
       page.locator('#tasks-tab-archive').click({ modifiers: ['Control'] }),
     ]);
-    await opened.waitForURL(/\/tasks\/archive$/);
-    expect(opened.url()).not.toContain('wtd=');
+    await expectTabAt(opened, /\/tasks\/archive$/);
     await opened.close();
     await page.waitForTimeout(500);
     expect(page.url()).toBe(here);

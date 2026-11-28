@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -57,6 +58,8 @@ namespace attendance
 	// to `href_for(bar)` (each with its label as hidden name and tooltip,
 	// ui::add_tooltip_link), the month names, in a box that scrolls sideways
 	// on a narrow screen (the page never does), then the legend in words.
-	void add_day_chart(Wt::WContainerWidget* parent, const day_chart& chart,
+	// The scrolling box is a region named by the element whose id is
+	// `labelled_by` (the chart's heading).
+	void add_day_chart(Wt::WContainerWidget* parent, std::string_view labelled_by, const day_chart& chart,
 	                   const std::function<std::string(const chart_bar&)>& href_for);
 } // namespace attendance

@@ -12,6 +12,7 @@
 #include "display/date_format.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace attendance
 {
@@ -200,24 +201,35 @@ namespace attendance
 		       " with unknown hours.";
 	}
 
-	void add_calendar(Wt::WContainerWidget* parent, const std::vector<calendar_year>& years,
+	void add_calendar(Wt::WContainerWidget* parent, std::string_view labelled_by,
+	                  const std::vector<calendar_year>& years,
 	                  const std::function<std::string(const calendar_year&)>& range_for,
 	                  const std::function<std::string(year_month_day)>&        href_for)
 	{
-		for(const auto& year: years)
+		for(std::size_t index = 0; index < years.size(); ++index)
 		{
+			const auto& year   = years[index];
 			auto* const holder = add_box(parent, "div", "cal-year");
+			auto        label  = std::string{labelled_by};
 			if(years.size() > 1)
 			{
-				ui::add_heading(holder, "h4", year.name, "cal-year-name");
+				const auto year_heading = label + "-year-" + std::to_string(index);
+				ui::add_heading(holder, "h4", year.name, "cal-year-name")->setId(year_heading);
+				label += " " + year_heading;
 			}
 			// The tooltips are placed against this frame, outside the box
 			// that scrolls, so they are never clipped by it.
 			auto* const frame  = add_box(holder, "div", "cal-frame");
-			auto* const scroll = add_box(frame, "div", "cal-scroll");
+			// Named by the heading(s) AND the calendar's own sentence (the
+			// group's aria-label, which aria-labelledby reads): the section
+			// the heading names is a region too, and two regions of one name
+			// are one landmark twice (axe: landmark-unique).
+			const auto  group_id = std::string{labelled_by} + "-cal-" + std::to_string(index);
+			auto* const scroll   = ui::add_scroll_region(frame, label + " " + group_id, "cal-scroll");
 			// A group, not an image: its squares are links, and an image's
 			// children are presentational (axe: nested-interactive).
 			auto* const calendar = add_box(scroll, "div", "cal");
+			calendar->setId(group_id);
 			calendar->setAttributeValue("role", "group");
 			calendar->setAttributeValue(
 			  "aria-label",

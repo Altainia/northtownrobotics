@@ -227,9 +227,25 @@ TEST_CASE("the calendar draws a link for each day in the list, and hides every o
 	Wt::WContainerWidget       root;
 	const auto years = november({counted(2026y / November / 19, 2h + 2min), set_aside_only(2026y / November / 24)});
 	attendance::add_calendar(
-	  &root, years, [](const calendar_year&) { return std::string{"November 2026"}; },
+	  &root, "record-calendar-heading", years, [](const calendar_year&) { return std::string{"November 2026"}; },
 	  [](year_month_day day) { return "/attendance/student/7/days#day-" + attendance::iso_day(day); });
 	const auto html = render(root);
+
+	// It scrolls sideways in a region of its own, which a keyboard reaches
+	// before the squares and which is named by the section's heading.
+	{
+		const auto scroll = html.find(R"(class="scroll-region cal-scroll")");
+		REQUIRE(scroll != std::string::npos);
+		const auto tag = html.substr(html.rfind('<', scroll), html.find('>', scroll) - html.rfind('<', scroll));
+		CHECK(tag.find(R"(role="region")") != std::string::npos);
+		CHECK(tag.find(R"(tabindex="0")") != std::string::npos);
+		// The heading and the calendar's own sentence: the section the
+		// heading names is a region of that name already (axe:
+		// landmark-unique).
+		CHECK(tag.find(R"(aria-labelledby="record-calendar-heading record-calendar-heading-cal-0")") !=
+		      std::string::npos);
+		CHECK(html.find(R"(id="record-calendar-heading-cal-0")") != std::string::npos);
+	}
 
 	// One group, described in one sentence, instead of 35 unnamed squares.
 	CHECK(html.find(R"(role="group")") != std::string::npos);

@@ -213,6 +213,17 @@ editing and Discard did nothing after a page load until they moved to `data-dial
 answered by one document listener in `resources/js/dialog.js`. Mark the element and delegate from
 a required script. Tests reached by an Ajax link never see this: test after a `page.goto` too.
 
+**`resources/js/history_path.js` wraps `history.pushState` on every page, and leans on Wt.js
+internals.** Wt's history push encodes only `%`, `+`, space and `&` of an internal path
+(`gentleURIEncode`), so a `?`, `#` or `\` in one (an Accounts search) cut the address bar short;
+the wrapper finds Wt's gently encoded copy inside the pushed URL, using the raw path Wt passes as
+the history state's `state` (`{state: path}`), and swaps in one with every segment encoded. **On
+any Wt upgrade, re-check both**: `gentleURIEncode`'s exact output and the `{state}` shape. If
+either changes the wrapper silently stops matching and the bug is back (pages still work);
+`accounts.spec.ts`'s search test, which reloads and opens a copied link, is what notices.
+`theme::safe_return` encodes a returned path's segments the same way for the no-JavaScript theme
+switch.
+
 **Links a person may open in a new tab use `bookmarkUrl(path)`, never `url(path)`.** `url()`
 adds this tab's `?wtd=` session id, which another tab is refused with a 403.
 
@@ -294,7 +305,7 @@ it against something that did not.
 
 ## Shared utilities — reach for these before writing a second copy
 
-Twenty-one headers (and two stylesheet entries, last) hold rules that used to exist, or would
+Twenty-two headers (and two stylesheet entries, last) hold rules that used to exist, or would
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
@@ -308,7 +319,8 @@ after the board's own links shipped carrying `?wtd=`, `initials` when a second s
 wanted the board's badge letters, and the picker and the button so that the task page and the New
 task form, and every new confirming delete, ask and look the same. The twenty-first,
 `outside_press`, was factored out of the notification bell when the board's "⋯" menu needed the
-same close. Adding another copy of any of these is the specific mistake they exist to prevent.
+same close. The twenty-second, `scroll_region`, replaced five scrolling boxes that each had a
+different subset of what one needs. Adding another copy of any of these is the specific mistake they exist to prevent.
 
 **`src/widgets/ui_text.hpp` — every widget that carries text.** `ui::set_plain_text` sets
 `TextFormat::Plain` **before** `setText()`, which is the ordering this branch has shipped
@@ -491,7 +503,8 @@ weekday names stay English.
 words that are not a link or control (a column header, Accounts' "Set up") is `ui::add_tooltip_text`.
 
 **`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
-`WLink(LinkType::Url, bookmarkUrl(path))`: a document load that works in a new tab, bookmarked and
+`WLink(LinkType::Url, ui::bookmark_url(path))`, which is `bookmarkUrl` with a `#` encoded too (Wt
+leaves it, and it would end the path): a document load that works in a new tab, bookmarked and
 without JavaScript, and never carries this tab's `?wtd=` (see the `bookmarkUrl` hazard above). An
 `InternalPath` link does carry it in a session without cookies, which is what the board's filter
 chips and "+ Add" links shipped with. The admin tabs, the board's links (card titles and the no-JavaScript
@@ -539,6 +552,20 @@ only: each `assignee_option::may_change` comes from its host's permission rules,
 re-checks them at the press**, because a forged post can tick a disabled box. A removed member is
 kept as `auth::removed_member_name` so a save cannot drop them silently. A second assignee field
 is the copy that asks the question differently.
+
+**`src/widgets/scroll_region.hpp` — wide content that scrolls sideways.** `ui::add_scroll_region(parent,
+labelled_by, style)` and `ui::add_scrolling_table(...)` (add_table's two forms, in a region named
+by the table's caption): `role="region"`, `tabindex="0"` (axe's scrollable-region-focusable) and
+`aria-labelledby` naming visible text, with `.scroll-region` (`_base.scss`) giving `overflow-x:
+auto` and **`position: relative`**, so a `.visually-hidden` caption or header cell inside is
+clipped with the content rather than placed against the page at its unscrolled x — the trap that
+made the admin tabs and Accounts scroll the whole page sideways. **A `<table>`'s own `overflow-x`
+does nothing**; the timeline and every admin listing table relied on it. The calendar and Team by
+day's chart are the exception that stays static (their tooltips are placed against a frame outside
+the box), and pin the hidden names inside to that frame's corner instead.
+`e2e/specs/no-sideways-scroll.spec.ts` visits every signed-in route at 390 and 1280 and fails on
+any page that scrolls sideways or any box that scrolls outside a named region; a new signed-in
+route goes in its list.
 
 **`.button-destructive` (`resources/scss/_forms.scss`) — the red button that carries out a delete.**
 Red words and a red 2px outline on the raised fill, never a red slab, so it is never the most

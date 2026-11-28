@@ -118,18 +118,18 @@ test.describe('Auto under a light device', () => {
   });
 });
 
-// The focus ring of the two controls drawn straight onto the header's purple
-// (the home link and the Menu button). The global ring is the dark focus
-// colour, 1.99:1 on the brand purple, so these take on-purple instead —
-// the colour $pair-dark-focus-on-purple holds at 3:1. Axe does not judge
-// outlines, so this reads what the browser actually paints. The member area,
-// also in the header, keeps the global ring on its own band and is not
+// The focus ring of the two controls drawn straight onto the header (the home
+// link and the Menu button). The global ring is the dark focus colour, which
+// is not measured against the header's fill, so these take header-text
+// instead — the colour $pair-dark-focus-header holds at 3:1. Axe does not
+// judge outlines, so this reads what the browser actually paints. The member
+// area, also in the header, keeps the global ring on its own band and is not
 // checked here (its pair is focus-member).
 test.describe('the header ring on a dark device', () => {
   test.use({ colorScheme: 'dark', viewport: { width: 390, height: 844 } });
 
   for (const control of ['.site-brand', '.nav-toggle']) {
-    test(`${control} rings in the on-purple pair's colour, not the page's`, async ({ page }) => {
+    test(`${control} rings in the header pair's colour, not the page's`, async ({ page }) => {
       await gotoSettled(page, '/');
       const el = page.locator(control);
       await expect(el).toBeVisible();
@@ -149,10 +149,10 @@ test.describe('the header ring on a dark device', () => {
           focusVisible: node.matches(':focus-visible'),
           style: cs.outlineStyle,
           color: cs.outlineColor,
-          paired: resolve('var(--pair-dark-focus-on-purple-fg)'),
+          paired: resolve('var(--pair-dark-focus-header-fg)'),
           pageRing: resolve('var(--pair-dark-focus-fg)'),
           header: getComputedStyle(node.closest('.site-header')!).backgroundColor,
-          headerPair: resolve('var(--pair-dark-focus-on-purple-bg)'),
+          headerPair: resolve('var(--pair-dark-focus-header-bg)'),
         };
       });
       expect(ring.focusVisible, JSON.stringify(ring)).toBe(true);
@@ -164,3 +164,82 @@ test.describe('the header ring on a dark device', () => {
     });
   }
 });
+
+// The header and footer are where a page begins and ends. In dark the header
+// used to stay the bright brand purple over a near-black page, and the footer
+// was 1.1:1 from the page, so the page had no visible end. Each is now a fill
+// a visible step from the page (1.3:1 by luminance or more), the header keeps
+// a brand-purple accent along its bottom, and the footer a rule along its top
+// that is 3:1 against the footer's own fill. Read from what the browser
+// paints, at both widths, against the light palette, which must not change.
+function luminanceOf(rgb: string): number {
+  const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(rgb);
+  if (!m) throw new Error(`cannot read colour ${rgb}`);
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(Number(m[1])) + 0.7152 * lin(Number(m[2])) + 0.0722 * lin(Number(m[3]));
+}
+function ratioOf(a: string, b: string): number {
+  const [hi, lo] = [luminanceOf(a), luminanceOf(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+async function chrome(page: Page) {
+  return page.evaluate(() => {
+    const header = getComputedStyle(document.querySelector('.site-header')!);
+    const footer = getComputedStyle(document.querySelector('.site-footer')!);
+    // "inset 0 -4px 0 rgb(...)" or "rgb(...) 0px -4px 0px 0px inset"
+    const shadowColour = (shadow: string) => /rgba?\([^)]*\)/.exec(shadow)?.[0] ?? shadow;
+    return {
+      body: getComputedStyle(document.body).backgroundColor,
+      header: header.backgroundColor,
+      headerText: getComputedStyle(document.querySelector('.site-nav a')!).color,
+      headerEdge: shadowColour(header.boxShadow),
+      headerShadow: header.boxShadow,
+      footer: footer.backgroundColor,
+      footerEdge: shadowColour(footer.boxShadow),
+      footerShadow: footer.boxShadow,
+      brand: (() => {
+        const probe = document.createElement('div');
+        probe.style.color = 'var(--pair-dark-large-purple-fg)';
+        document.body.appendChild(probe);
+        const c = getComputedStyle(probe).color;
+        probe.remove();
+        return c;
+      })(),
+    };
+  });
+}
+
+for (const width of [1280, 390]) {
+  test.describe(`the header and footer at ${width}px`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
+    test('on a dark device, both stand a visible step apart from the page, with edges', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await gotoSettled(page, '/members');
+      const c = await chrome(page);
+      const why = JSON.stringify(c);
+      expect(ratioOf(c.header, c.body), why).toBeGreaterThanOrEqual(1.3);
+      expect(ratioOf(c.footer, c.body), why).toBeGreaterThanOrEqual(1.3);
+      // Clearly darker than the brand purple, not the brand purple itself.
+      expect(luminanceOf(c.header), why).toBeLessThan(luminanceOf(c.brand) / 2);
+      // The header still reads as the team's: a brand-purple accent along its bottom.
+      expect(c.headerEdge, why).toBe(c.brand);
+      expect(ratioOf(c.headerText, c.header), why).toBeGreaterThanOrEqual(4.5);
+      // The footer's top rule is 3:1 against the footer's own fill.
+      expect(ratioOf(c.footerEdge, c.footer), why).toBeGreaterThanOrEqual(3);
+    });
+
+    test('on a light device, the header is the brand purple and the footer ink, as before', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await gotoSettled(page, '/members');
+      const c = await chrome(page);
+      expect(c.header, JSON.stringify(c)).toBe('rgb(149, 122, 204)');
+      expect(c.footer, JSON.stringify(c)).toBe('rgb(22, 22, 22)');
+      expect(c.headerText, JSON.stringify(c)).toBe('rgb(22, 22, 22)');
+    });
+  });
+}

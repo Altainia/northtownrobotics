@@ -12,16 +12,21 @@
   align-items: center;
   gap: v.$space-md;
   padding: v.$space-md v.$space-lg;
-  background: v.role(brand);
-  color: v.role(on-purple);
+  background: v.role(header-bg);
+  color: v.role(header-text);
+  // The brand rule along the bottom. Inset, so it costs no layout: in light
+  // header-edge is the fill itself and the header is unchanged to the pixel;
+  // in dark it is the brand purple under the deep header-bg.
+  box-shadow: inset 0 -4px 0 v.role(header-edge);
 }
 
-// Text on the brand purple is ink, never white: white is 3.54:1 and fails AA.
+// Text on the header is header-text: ink on the brand purple in light (never
+// white: 3.54:1 fails AA), light on the deep purple in dark ($pair-header).
 .site-brand {
   font-family: v.$font-heading;
   font-size: v.$size-large;
   font-weight: 700;
-  color: v.role(on-purple);
+  color: v.role(header-text);
   text-decoration: none;
 }
 
@@ -35,7 +40,7 @@
 }
 
 .site-nav a {
-  color: v.role(on-purple);
+  color: v.role(header-text);
   text-decoration: none;
   padding: v.$space-xs 0;
   border-bottom: 2px solid transparent;
@@ -43,23 +48,23 @@
 
 .site-nav a:hover,
 .site-nav a.is-active {
-  border-bottom-color: v.role(on-purple);
+  border-bottom-color: v.role(header-text);
 }
 
 .site-nav :focus-visible {
-  outline-color: v.role(on-purple);
+  outline-color: v.role(header-text);
 }
 
-// The other two controls drawn straight onto the header's purple: the home
-// link and the Menu button. The global ring (role focus) is #cbb9f5 in dark,
-// 1.99:1 on the brand purple, so these ring in on-purple too
-// ($pair-focus-on-purple / $pair-dark-focus-on-purple). Named one by one, not
+// The other two controls drawn straight onto the header: the home link and
+// the Menu button. The global ring (role focus) is ink in light and #cbb9f5 in
+// dark, neither measured against header-bg, so these ring in header-text
+// ($pair-focus-header / $pair-dark-focus-header). Named one by one, not
 // `.site-header :focus-visible`: the member area inside the header has its own
 // band, and the global ring is the one paired against that
 // ($pair-focus-member).
 .site-brand:focus-visible,
 .nav-toggle:focus-visible {
-  outline-color: v.role(on-purple);
+  outline-color: v.role(header-text);
 }
 
 // The signed-in area: a lighter tint with a vertical divider on its leading
@@ -124,20 +129,21 @@
   outline: none;
 }
 
-// The footer is set apart from the page by its fill in light (ink under
-// white). On dark the two fills are both near-black, so footer-edge draws a
-// rule along its top as well; it is transparent in light. Inset, so it costs
-// no layout and the light footer is unchanged to the pixel.
+// The footer is set apart from the page by its fill: ink under white in light,
+// and in dark a fill 1.33:1 from the page with a brand-purple rule along its
+// top, 3:1 against the fill ($pair-dark-ui-footer-edge), so the page visibly
+// ends. In light footer-edge is the fill itself. Inset, so it costs no layout
+// and the light footer is unchanged to the pixel.
 .site-footer {
   padding: v.$space-lg;
-  background: v.role(footer-bg);
+  background: v.role(site-footer-bg);
   color: v.role(footer-text);
-  box-shadow: inset 0 1px 0 v.role(footer-edge);
+  box-shadow: inset 0 2px 0 v.role(footer-edge);
 }
 
 // The Dark · Auto · Light switch (widgets/theme_switch.cpp). Footer-text on
-// footer-bg for the links and for their ring: the global ring is ink in light,
-// 1:1 on the ink footer ($pair-focus-footer / $pair-dark-focus-footer).
+// site-footer-bg for the links and for their ring: the global ring is ink in
+// light, 1:1 on the ink footer ($pair-focus-site-footer and its dark twin).
 .theme-switch {
   display: flex;
   flex-wrap: wrap;

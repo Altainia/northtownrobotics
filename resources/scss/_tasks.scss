@@ -1151,12 +1151,10 @@ html:has(.task-save-bar) {
   margin-bottom: 0;
 }
 
-// A real <table>, scrolled on its own box under a narrow viewport — the same
-// technique _admin.scss's .admin-table uses, for the identical reason: there
-// is no wrapper <div> to scroll instead.
+// A real <table>, one column per day: it scrolls inside the region
+// ui::add_scrolling_table puts it in, never the page.
 .timeline-table {
   width: 100%;
-  overflow-x: auto;
   border-collapse: collapse;
 }
 

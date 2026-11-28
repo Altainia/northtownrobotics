@@ -22,7 +22,7 @@ import {
   openManagePopup,
 } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet, expectTabAt } from '../wt-helpers';
 
 // /admin/accounts: the table, its search and role chips, the Manage and
 // Create popups, and the pages that stand in for them without JavaScript.
@@ -146,6 +146,23 @@ test.describe('accounts', () => {
         expect(layout.scroll, `the page scrolls sideways at ${width}px: ${layout.wide.join(', ')}`).toBeLessThanOrEqual(
           layout.inner,
         );
+
+        // Every cell of a row ends where the row does, so the rule under it
+        // is one line: the Manage cell's sat a few px above the rest.
+        for (const row of [cara, me]) {
+          const cells = await row.evaluate((tr) =>
+            Array.from(tr.children).map((cell) => ({
+              what: `${cell.tagName.toLowerCase()}.${cell.className}`,
+              bottom: cell.getBoundingClientRect().bottom,
+              display: getComputedStyle(cell).display,
+            })),
+          );
+          const rowBottom = Math.max(...cells.map((c) => c.bottom));
+          for (const cell of cells) {
+            expect(Math.abs(cell.bottom - rowBottom), `${cell.what} at ${width}px: ${JSON.stringify(cells)}`)
+              .toBeLessThanOrEqual(1);
+          }
+        }
       }
     } finally {
       await deleteAccountIfPresent(page, `${PREFIX}cara`);
@@ -230,8 +247,7 @@ test.describe('accounts', () => {
         context.waitForEvent('page'),
         page.locator('#accounts-chip-coach').click({ modifiers: ['Control'] }),
       ]);
-      await opened.waitForLoadState();
-      expect(new URL(opened.url()).pathname).toMatch(/^\/admin\/accounts\/role\/coach/);
+      await expectTabAt(opened, /^https?:\/\/[^/]+\/admin\/accounts\/role\/coach/);
       await opened.close();
       // Long enough for a server answer to have come back, had this tab
       // followed the chip too.
@@ -386,6 +402,99 @@ test.describe('accounts', () => {
     } finally {
       await deleteAccountIfPresent(page, `${PREFIX}dev`);
       await deleteAccountIfPresent(page, `${PREFIX}lena`);
+      await context.close();
+    }
+  });
+
+  // A search is part of the address, so a character a URL gives a meaning
+  // to must survive it: '?' starts a query string, '#' a fragment, '%' an
+  // escape, '/' a segment, and a browser turns '\\' into '/'. Wt's own
+  // history push encodes only '%', '+', ' ' and '&' (Wt.js gentleURIEncode),
+  // so '?' or '#' in the internal path cut the address short: a reload or a
+  // copied link filtered on "O" for "O?Brien". Each is applied both ways the
+  // table offers (a role chip, and Enter in the search), then reloaded and
+  // opened from a copied address in a new tab.
+  test('a search with ? # % / \\, spaces or non-ASCII survives a chip, Enter, a reload and a copied link', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const { context, page } = await adminContext(browser);
+    const queries = ['O?Brien', 'a#b', '100%', '50%25', 'a/b', 'a\\b', 'Ann Lee', 'Zoë Ñúñez'];
+    const decodedPath = (url: string) => decodeURIComponent(new URL(url).pathname);
+    const expectFilter = async (on: Page, query: string, role: string | null, how: string) => {
+      const why = `${how}: ${query}`;
+      await expect(on.locator('#accounts-search'), why).toHaveValue(query);
+      const chip = role === null ? '#accounts-chip-all' : `#accounts-chip-${role}`;
+      await expect(on.locator(chip), why).toHaveAttribute('aria-current', 'page');
+      // The address names the whole query, in the path: nothing of it has
+      // become a query string or a fragment.
+      await expect
+        .poll(() => decodedPath(on.url()), { message: why })
+        .toBe(`/admin/accounts${role === null ? '' : `/role/${role}`}/find/${query}`);
+      const url = new URL(on.url());
+      expect(url.search, why).toBe('');
+      expect(url.hash, why).toBe('');
+    };
+    try {
+      for (const query of queries) {
+        // Applied by a chip.
+        await gotoSettled(page, '/admin/accounts');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await page.locator('#accounts-search').pressSequentially(query);
+        // The chips carry the search once the server has the keystrokes.
+        await expect
+          .poll(async () => decodedPath(await hrefOf(page.locator('#accounts-chip-student'))))
+          .toBe(`/admin/accounts/role/student/find/${query}`);
+        await clickSettled(page, '#accounts-chip-student');
+        await waitForDomQuiet(page);
+        await expectFilter(page, query, 'student', 'after the chip');
+        await page.reload();
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await waitForDomQuiet(page);
+        await expectFilter(page, query, 'student', 'after a reload');
+
+        // A copied link, in a tab of its own.
+        const copied = await context.newPage();
+        await gotoSettled(copied, page.url());
+        await waitForDomQuiet(copied);
+        await expectFilter(copied, query, 'student', 'from a copied link');
+        await copied.close();
+
+        // Applied by Enter in the search.
+        await gotoSettled(page, '/admin/accounts');
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await page.locator('#accounts-search').pressSequentially(query);
+        await page.locator('#accounts-search').press('Enter');
+        await waitForDomQuiet(page);
+        await expectFilter(page, query, null, 'after Enter');
+        await page.reload();
+        await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await waitForDomQuiet(page);
+        await expectFilter(page, query, null, 'after Enter and a reload');
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  // Without JavaScript the footer's theme switch is a link through
+  // /theme/<choice>?return=<this page>; its redirect used to write the path
+  // back raw, so on a search for "O?Brien" it landed on a search for "O",
+  // and a '\\' or a space sent the visitor home.
+  test('without JavaScript, the theme switch comes back to the same search', async ({ browser }) => {
+    const { context, page } = await adminContext(browser, false);
+    try {
+      for (const query of ['O?Brien', 'a\\b', 'Ann Lee']) {
+        await gotoSettled(page, `/admin/accounts/find/${encodeURIComponent(query)}`);
+        await expect(page.locator('#accounts-search')).toHaveValue(query);
+        await page.locator('.theme-switch [data-theme-choice="dark"]').click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        expect(decodeURIComponent(new URL(page.url()).pathname), query).toBe(`/admin/accounts/find/${query}`);
+        expect(new URL(page.url()).search, query).toBe('');
+        await expect(page.locator('#accounts-search')).toHaveValue(query);
+        await page.locator('.theme-switch [data-theme-choice="auto"]').click();
+      }
+    } finally {
       await context.close();
     }
   });

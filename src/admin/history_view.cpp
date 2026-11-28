@@ -13,6 +13,7 @@
 #include "admin/entity_snapshot.hpp"
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -328,7 +329,7 @@ namespace admin
 			}
 
 			auto* const rows =
-			  add_table(m_body, "Recent changes", {"When", "Kind", "Entity", "Who", "What changed", "Restore"});
+			  ui::add_scrolling_table(m_body, "Recent changes", {"When", "Kind", "Entity", "Who", "What changed", "Restore"});
 
 			// One lookup per distinct actor rather than one per row: a hundred
 			// rows are usually a handful of coaches, and find_user_by_id opens

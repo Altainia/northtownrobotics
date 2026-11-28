@@ -105,7 +105,9 @@ namespace
 
 content_db::content_db(const std::string& db_path)
 {
-	db::open_domain(m_dbo, db_path, "content", [](Wt::Dbo::Session& session) {
+	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+	m_conn    = conn.get();
+	db::open_domain(m_dbo, std::move(conn), "content", [](Wt::Dbo::Session& session) {
 		session.mapClass<page_record>("page");
 		session.mapClass<section_record>("section");
 		session.mapClass<robot_record>("robot");
@@ -603,6 +605,17 @@ std::unique_ptr<Wt::Dbo::Transaction> content_db::transaction_scope::open_on(con
 		                       "transaction_scope does not nest"};
 	}
 
+	// The write lock at the start, not at the first write. A scope reads and
+	// then writes (an editor's save, a re-point, a revert); under a deferred
+	// BEGIN its read holds a SHARED lock that its first write must promote
+	// while another session may hold the write lock, and SQLite answers that
+	// with SQLITE_BUSY ("database is locked") at once instead of waiting,
+	// because waiting could deadlock — an exception Wt treats as fatal to the
+	// session. BEGIN IMMEDIATE waits out the busy timeout like any writer:
+	// db::busy_timeout_ms (5 s), after which it too throws.
+	// Refused only inside a transaction some other call left open, which no
+	// caller does; the scope then runs deferred as it always did.
+	db.m_conn->request_immediate_next_transaction();
 	auto transaction = std::make_unique<Wt::Dbo::Transaction>(db.m_dbo);
 	// Forced open immediately. Wt::Dbo opens the backend transaction lazily,
 	// on the first statement, so a freshly constructed Transaction has not

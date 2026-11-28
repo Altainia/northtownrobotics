@@ -467,9 +467,19 @@ TEST_CASE("the coach table lists each student with entries in range: total hours
 	// Wider than a 390 px phone with a long name: the table scrolls inside
 	// its own box (a <table>'s own overflow-x does nothing), never the page.
 	// Its sort buttons and name links are what a keyboard reaches it by.
-	const auto scroll = html.find(R"(class="attendance-table-scroll")");
+	// It is a region a keyboard can reach even before its links (tabindex)
+	// and a screen reader names by the table's caption.
+	const auto scroll = html.find(R"(class="scroll-region attendance-table-scroll")");
 	REQUIRE(scroll != std::string::npos);
 	CHECK(scroll < html.find("<table"));
+	const auto tag = html.substr(html.rfind('<', scroll), html.find('>', scroll) - html.rfind('<', scroll));
+	CHECK(tag.find(R"(role="region")") != std::string::npos);
+	CHECK(tag.find(R"(tabindex="0")") != std::string::npos);
+	const auto label_at = tag.find(R"(aria-labelledby=")");
+	REQUIRE(label_at != std::string::npos);
+	const auto label_id = tag.substr(label_at + 17, tag.find('"', label_at + 17) - (label_at + 17));
+	REQUIRE_FALSE(label_id.empty());
+	CHECK(html.find(R"(<caption id=")" + label_id + '"') != std::string::npos);
 }
 
 TEST_CASE("the coach table sorts by each column through links", "[attendance_view]")

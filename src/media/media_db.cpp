@@ -1,5 +1,7 @@
 #include "media_db.hpp"
 
+#include "db/immediate_transaction.hpp"
+
 #include <Wt/Dbo/Transaction.h>
 #include <Wt/Dbo/backend/Sqlite3.h>
 
@@ -17,9 +19,11 @@ namespace
 	// plain vector first and removed in a second pass, so the removal never
 	// runs against a still-open query result.
 	template<class Record, class Keep>
-	int prune(Wt::Dbo::Session& dbo, Keep&& keep)
+	int prune(db::immediate_sqlite3& conn, Wt::Dbo::Session& dbo, Keep&& keep)
 	{
-		Wt::Dbo::Transaction t{dbo};
+		// Reads every row, then removes some: the write lock first (see
+		// db::read_then_write).
+		db::read_then_write t{conn, dbo};
 
 		std::vector<Wt::Dbo::ptr<Record>> all;
 		for(const auto& r: dbo.find<Record>().resultList())
@@ -113,8 +117,10 @@ namespace
 
 media_db::media_db(const std::string& db_path)
 {
+	auto conn = std::make_unique<db::immediate_sqlite3>(db_path);
+	m_conn    = conn.get();
 	db::open_domain(
-	  m_dbo, db_path, "media",
+	  m_dbo, std::move(conn), "media",
 	  [](Wt::Dbo::Session& session) {
 		  session.mapClass<asset_record>("asset");
 		  session.mapClass<media_item_record>("media_item");
@@ -126,7 +132,7 @@ media_db::media_db(const std::string& db_path)
 
 void media_db::upsert_asset(const asset_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
 	auto                 existing = m_dbo.find<asset_record>().where("key = ?").bind(e.key).resultValue();
 	if(!existing)
 	{
@@ -143,7 +149,7 @@ void media_db::upsert_asset(const asset_entry& e)
 
 void media_db::upsert_media_item(const media_item_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
 	auto                 existing = m_dbo.find<media_item_record>()
 	                  .where("asset_key = ? and album = ?")
 	                  .bind(e.asset_key)
@@ -167,7 +173,7 @@ void media_db::upsert_media_item(const media_item_entry& e)
 
 void media_db::upsert_alumni(const alumni_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
 	auto                 existing =
 	  m_dbo.find<alumni_record>().where("name = ? and grad_year = ?").bind(e.name).bind(e.grad_year).resultValue();
 	if(!existing)
@@ -185,7 +191,7 @@ void media_db::upsert_alumni(const alumni_entry& e)
 
 void media_db::upsert_staff(const staff_entry& e)
 {
-	Wt::Dbo::Transaction t{m_dbo};
+	db::read_then_write t{*m_conn, m_dbo}; // find, then insert or update: the write lock first
 	auto                 existing =
 	  m_dbo.find<staff_record>().where("name = ? and role = ?").bind(e.name).bind(e.role).resultValue();
 	if(!existing)
@@ -204,28 +210,28 @@ void media_db::upsert_staff(const staff_entry& e)
 int media_db::prune_assets(const std::vector<std::string>& keep_keys)
 {
 	const std::unordered_set<std::string> keep{keep_keys.begin(), keep_keys.end()};
-	return prune<asset_record>(m_dbo, [&](const Wt::Dbo::ptr<asset_record>& r) { return keep.contains(r->key); });
+	return prune<asset_record>(*m_conn, m_dbo, [&](const Wt::Dbo::ptr<asset_record>& r) { return keep.contains(r->key); });
 }
 
 int media_db::prune_staff(const std::vector<std::pair<std::string, std::string>>& keep_name_role)
 {
 	const std::set<std::pair<std::string, std::string>> keep{keep_name_role.begin(), keep_name_role.end()};
 	return prune<staff_record>(
-	  m_dbo, [&](const Wt::Dbo::ptr<staff_record>& r) { return keep.contains({r->name, r->role}); });
+	  *m_conn, m_dbo, [&](const Wt::Dbo::ptr<staff_record>& r) { return keep.contains({r->name, r->role}); });
 }
 
 int media_db::prune_alumni(const std::vector<std::pair<std::string, int>>& keep_name_year)
 {
 	const std::set<std::pair<std::string, int>> keep{keep_name_year.begin(), keep_name_year.end()};
 	return prune<alumni_record>(
-	  m_dbo, [&](const Wt::Dbo::ptr<alumni_record>& r) { return keep.contains({r->name, r->grad_year}); });
+	  *m_conn, m_dbo, [&](const Wt::Dbo::ptr<alumni_record>& r) { return keep.contains({r->name, r->grad_year}); });
 }
 
 int media_db::prune_media_items(const std::vector<std::pair<std::string, std::string>>& keep_asset_key_album)
 {
 	const std::set<std::pair<std::string, std::string>> keep{keep_asset_key_album.begin(), keep_asset_key_album.end()};
 	return prune<media_item_record>(
-	  m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) { return keep.contains({r->asset_key, r->album}); });
+	  *m_conn, m_dbo, [&](const Wt::Dbo::ptr<media_item_record>& r) { return keep.contains({r->asset_key, r->album}); });
 }
 
 std::optional<asset_entry> media_db::find_asset(const std::string& key)

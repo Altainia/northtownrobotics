@@ -1833,6 +1833,44 @@ test's next expectation times out. The server's stderr in the Playwright output 
   stores' write paths (`task_db`, `contact_db`, and the rest) were not audited for the same
   read-then-write shape. Read the server log for this line before calling a lost click a test
   race.
+- **"Create and open" was the same thing, on `task_db`.** `a11y-states.spec.ts`'s fixture once
+  saw "Create and open" create the task and leave a board with no popup and no editor. The task
+  was committed; then its auto-watch (`consider_auto_watch` → `set_watching_seeded`, after the
+  create's commit) read the watch row under a deferred BEGIN and hit `database is locked` on the
+  insert, Wt ended the session, and the browser came back to a fresh board at `/tasks` showing the
+  new card. Reproduced with four browser contexts at 4x CPU throttling doing Create and open in a
+  loop (4 of 32 failed, every one logging `insert into "task_watch" ... database is locked`).
+  After the fix the same loop ran 80 times with no failure and no lock error.
+  `task_db`'s three check-then-insert writes — `set_watching_seeded`, `mark_read` and
+  `set_prefs` — were fixed first; a review then found the same shape in `post_comment`,
+  `delete_comment`, `add_attachment`, `delete_attachment`, `remove_attachment`, `create_type`,
+  `update_type` and `purge_assignments_for_user`. All eleven now take the write lock first through
+  `db::read_then_write` (`src/db/immediate_transaction.hpp`; `task_db::check_then_write` is its
+  name there). `test_task_concurrency.cpp` holds another session's write open across each and
+  checks it waits instead of throwing; every one of the eight added cases threw before. The rest
+  of `task_db` is clear: its other writes either already opened with BEGIN IMMEDIATE
+  (`update_task`, `move_task`, `archive_task`, `delete_type`, the blocker writes,
+  `update_settings`, `edit_comment`) or write before they read (`create_task`, the constructor's
+  indexes).
+- **And on `content_db`, `contact_db` and `media_db`.** A later full run lost a session on
+  `delete from "section" ... database is locked` under `admin.spec.ts`'s re-point test: a
+  `content_db::transaction_scope` (an editor's save, a re-point, a revert) reads and then writes.
+  Every scope now opens with BEGIN IMMEDIATE. The same audit found `contact_db::set_handled` and
+  `remove_submission` (find, then write) and `media_db`'s four upserts and four prunes (find or
+  list, then write); each now uses `db::read_then_write`. `test_content_writes.cpp`,
+  `test_contact_db.cpp` and `test_media_db.cpp` reproduce the lock error without the fix
+  (`tests/held_write.hpp` holds the other session's write). `attendance_db` was already clear:
+  its read-then-writes open with BEGIN IMMEDIATE and its other write (`mark_seen`) writes first;
+  `auth::user_db` and `revision_db` open their writes IMMEDIATE. `mail::queue`'s `mark_sent`,
+  `mark_attempt_failed`, `mark_permanently_failed` and `set_digest_watermark` use it too
+  (`test_mail_queue.cpp`): a `mark_sent` that failed after the SMTP send left the row pending, and
+  the next tick sent the mail again.
+- **A lock is waited for 5 s, not 1.** Wt's `Sqlite3` sets `busy_timeout` to 1000 ms
+  (`Sqlite3.C`, `init()`), which a BEGIN IMMEDIATE waiting correctly could still outlast under a
+  full run's load, and the throw is just as fatal to the session. Every connection is a
+  `db::immediate_sqlite3` (`db::open_domain` makes one for a path), whose constructor sets
+  `db::busy_timeout_ms` (5000); `test_media_db.cpp` reads it back from both. A write that waits
+  longer than that still ends the session.
 
 **The attendance bell checks self-skip on 1 and 2 August.** The forgotten sign-out notice covers
 this season only (1 August onwards; see "The bell's Attendance notice is this season's only"), and
@@ -3182,10 +3220,22 @@ anything else here. It is now `surface` with `surface-text` and the ordinary bor
 `ui-border-surface` pair, both palettes). In light this moves the fill from the browser's
 #efefef to #f7f7f7, the one visible light change of the theme work besides the sponsor grid.
 
-**The header stays the brand purple in dark.** The fill is #957acc in both palettes: it is the
-colour the team is recognised by, and ink on it is 5.11:1 either way. On a dark page it is a
-bright band, which is a taste call the partner has seen and not overruled; darkening it would
-mean a second on-purple pair and a different look for the brand on every screen.
+**In dark, the header is a deep purple and the footer has a fill and a rule of its own.** The
+header used to stay the brand purple (#957acc) in dark, a bright band over a near-black page,
+and the footer (#231e30) was 1.11:1 from the page, so the page had no visible end; the partner
+asked for both to change. Dark's header is now #3b2d63 (1.49:1 from the page) with a 4px
+brand-purple rule along its bottom, and light text that is also the ring of the controls on it
+(`header-bg`, `header-text`, `header-edge`; pairs `header`, `focus-header`, `ui-header-edge`).
+Dark's footer is #312b40 (1.33:1 from the page) with a 2px brand-purple rule along its top, 3.83:1
+against the footer's fill (`site-footer-bg`, `footer-edge`; pairs `site-footer`,
+`focus-site-footer`, `ui-footer-edge`). Both rules are inset box-shadows and in light are the
+fill's own colour, so light is unchanged to the pixel. The footer has a role of its own rather
+than moving `footer-bg`, which tooltips, chips and badges also paint with and which keeps its
+dark value. The two "edge" pairs measure different things in the two palettes on purpose: in
+light the edge *is* the fill, so what must show is the fill against the page; in dark it is a
+rule drawn on the fill. `e2e/specs/theme-auto.spec.ts` measures the painted step and the rules at
+1280 and 390. The member area keeps its own band (#2e2742) inside the dark header, 1.17:1 from
+it, set apart by its 2px border as before.
 
 **Disabled fields look like enabled ones, in both themes.** A frozen (archived) task's editor
 disables its fields, and only the browser's own disabled styling (on the `<select>`) marks it;
@@ -3660,10 +3710,48 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
   content, so a span near the end of a long row (the Inbox tab's " unhandled") extends the
   document's own scroll width. At 390px `/admin` scrolled sideways to 729px for that reason, while
   the tab bar itself scrolled correctly; `contain: inline-size` on the bar did not help. **The fix
-  is `position: relative` on the scrolling box** (`.admin-nav ul`, and the Accounts table's scroll
-  region), which makes it the containing block. A new sideways-scrolling row or table holding
-  hidden text needs the same, and the 390px checks measure `document.documentElement.scrollWidth`,
-  never only the box, because the box looked fine.
+  is `position: relative` on the scrolling box** (`.admin-nav ul`, and every `.scroll-region`:
+  `ui::add_scroll_region` / `add_scrolling_table` give it), which makes it the containing block.
+  The calendar's and the chart's boxes cannot be positioned (their tooltips are placed against a
+  frame outside them), so the hidden names inside are pinned to that frame's corner instead
+  (`_attendance_graphs.scss`); neither overflowed in the sweep's data, where every linked day sits
+  near the start of the box, but a visit in July would have. The 390px checks measure
+  `document.documentElement.scrollWidth`, never only the box, because the box looked fine.
+- **Every signed-in screen fits 390 and 1280 px across, and is swept for it.**
+  `e2e/specs/no-sideways-scroll.spec.ts` visits every signed-in route the suite knows (its own
+  admin, a student with door entries, a terminal and a dated task, the timeline at thirty days
+  too) and fails on a page whose document scrolls sideways, naming the elements and text runs that
+  reach past the edge, and on any box that does scroll sideways without being a named, focusable
+  region (the admin tabs, links in a `nav`, are exempt). Wide tables (the admin listing tables,
+  the timeline, the terminals' two, the coach table, the corrections log, History, the inbox)
+  scroll in a region named by their caption rather than reflowing: each has four or more columns
+  and none fits 326px of content width at any padding. A focusable region is a tab stop at 1280px
+  too, where it does not scroll; that is the price of reaching it from the keyboard without
+  JavaScript, and Accounts already paid it. Two things reflowed instead: the dashboard worklist's
+  Review button (its slot could shrink under the button) and the terminals screen's opening
+  paragraph (the endpoint's address may now break anywhere). Routes the sweep does not know are
+  not checked: a new signed-in route goes in its list.
+- **A search holding `?`, `#` or `\` keeps its whole self in the address, through two fixes.**
+  Wt's history push (Wt.js `navigate` → `gentleURIEncode`) encodes only `%`, `+`, space and `&`
+  of an internal path, and the progressive bootstrap's upgrade pushes the page's internal path
+  about 30 ms after every load: a chip followed to `/admin/accounts/role/student/find/O%3FBrien`
+  had its address rewritten to `…/find/O?Brien` at once, so a reload or a copied link searched for
+  "O". `resources/js/history_path.js` (required first, with the page) wraps `history.pushState`
+  and re-encodes each segment of a pushed path that holds `?`, `#` or `\`; every other push is
+  untouched. And `bookmarkUrl` encodes `?` but leaves `#`, so the chips' hrefs ended at a `#` and
+  the search box dropped `#` altogether: `ui::bookmark_url` (`page_link.hpp`, under
+  `ui::page_link`) encodes it, and the search keeps it. A chip carrying one of the three is still
+  a page load rather than an in-place update (`ui::is_in_session_path` refuses them), so the page
+  goes to the top for it; `accounts.spec.ts` applies each of `? # % / \`, a space and non-ASCII by
+  a chip and by Enter, then reloads and opens a copied address. The wrapper depends on Wt passing
+  the raw path as the history state's `state` and on `gentleURIEncode`'s exact output; a Wt
+  upgrade that changes either leaves the push as Wt made it (the bug back), not a broken page.
+- **Class names are global, and two screens once shared `account-actions`.** My account's row of
+  buttons (`_members.scss`, `display: flex`) and the Accounts table's Manage cell had the same
+  class, so the cell became a flex box instead of a table cell and ended a few px (at 390, 57 px)
+  above its row, its bottom rule visibly short. The cell is `account-manage-cell` now;
+  `accounts.spec.ts` checks every cell of a row ends with the row at 390 and 1280. A rule written
+  for one screen under an unqualified class reaches every element that happens to share it.
 - **My account's navigation label depends on the members page's slug.**
   `northtown_app::populate_member_area` relabels the main navigation's link whose slug is
   `paths::members_path` without its slash ("members") to "My account" while someone is signed in.

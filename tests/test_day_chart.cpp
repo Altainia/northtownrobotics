@@ -116,7 +116,7 @@ TEST_CASE("the chart draws a link for each bar, named and tooltipped in words, i
 	Wt::WApplication           app{environment};
 	Wt::WContainerWidget       root;
 	const auto chart = attendance::build_day_chart({{2026y / November / 20, 1}, {2026y / November / 21, 10}}, {});
-	attendance::add_day_chart(&root, chart,
+	attendance::add_day_chart(&root, "by-day-chart-heading", chart,
 	                          [](const chart_bar& bar) { return "/attendance/by-day/days#" + bar.anchor; });
 	const auto html = render(root);
 
@@ -138,8 +138,17 @@ TEST_CASE("the chart draws a link for each bar, named and tooltipped in words, i
 	// The legend, in words.
 	CHECK(html.find("weeknight practice") != std::string::npos);
 	CHECK(html.find("Saturday or Sunday") != std::string::npos);
-	// Its own scrolling box.
-	CHECK(html.find("chart-scroll") != std::string::npos);
+	// Its own scrolling box: a region a keyboard reaches before the bars,
+	// named by the heading it was given.
+	const auto scroll = html.find(R"(class="scroll-region chart-scroll")");
+	REQUIRE(scroll != std::string::npos);
+	const auto tag = html.substr(html.rfind('<', scroll), html.find('>', scroll) - html.rfind('<', scroll));
+	CHECK(tag.find(R"(role="region")") != std::string::npos);
+	CHECK(tag.find(R"(tabindex="0")") != std::string::npos);
+	// The heading and the chart's own sentence: the section the heading
+	// names is a region of that name already (axe: landmark-unique).
+	CHECK(tag.find(R"(aria-labelledby="by-day-chart-heading by-day-chart-heading-graph")") != std::string::npos);
+	CHECK(html.find(R"(id="by-day-chart-heading-graph")") != std::string::npos);
 }
 
 TEST_CASE("each bar's height is its count against the axis, and each month's name spans its bars", "[day_chart]")
@@ -151,7 +160,7 @@ TEST_CASE("each bar's height is its count against the axis, and each month's nam
 	const auto chart = attendance::build_day_chart(
 	  {{2026y / October / 30, 1}, {2026y / November / 2, 10}, {2026y / November / 3, 5}}, {});
 	REQUIRE(chart.axis_max == 12);
-	attendance::add_day_chart(&root, chart, [](const chart_bar& bar) { return "#" + bar.anchor; });
+	attendance::add_day_chart(&root, "chart-heading", chart, [](const chart_bar& bar) { return "#" + bar.anchor; });
 	const auto html = render(root);
 
 	CHECK(html.find("height: 8.333%") != std::string::npos);

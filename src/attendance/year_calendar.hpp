@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -94,7 +95,11 @@ namespace attendance
 	// with its label as hidden name and tooltip (ui::add_tooltip_link);
 	// every other square is decoration, hidden and not focusable.
 	// `range_for(year)` names what each calendar covers, for its description.
-	void add_calendar(Wt::WContainerWidget* parent, const std::vector<calendar_year>& years,
+	// Each year's scrolling box is a region named by the element whose id is
+	// `labelled_by` (the section's heading), and by the year's own heading
+	// when there are several.
+	void add_calendar(Wt::WContainerWidget* parent, std::string_view labelled_by,
+	                  const std::vector<calendar_year>& years,
 	                  const std::function<std::string(const calendar_year&)>& range_for,
 	                  const std::function<std::string(year_month_day)>&        href_for);
 } // namespace attendance

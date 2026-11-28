@@ -34,6 +34,7 @@
 #include "media/media_store.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/scripted_slot.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -173,7 +174,7 @@ namespace admin
 			create->setStyleClass("button button-primary");
 			create->clicked().connect([this] { create_page(); });
 
-			auto* const rows = add_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
+			auto* const rows = ui::add_scrolling_table(m_body, "All pages", {"Slug", "Title", "Navigation order", "State"});
 
 			for(const auto& page: m_content.load_pages(false))
 			{

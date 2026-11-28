@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "db/immediate_sqlite3.hpp"
 #include "mail/message.hpp"
 
 namespace mail
@@ -103,5 +104,12 @@ namespace mail
 
 	private:
 		Wt::Dbo::Session m_dbo;
+		// Non-owning: m_dbo owns it. mark_sent, mark_attempt_failed,
+		// mark_permanently_failed and set_digest_watermark find a row and then
+		// write it, so each takes the write lock first (db::read_then_write):
+		// under a deferred BEGIN a connection writing meanwhile (a session
+		// enqueuing a reset mail) made the write fail at once, and a mark_sent
+		// that failed after the SMTP send left the row to be sent again.
+		db::immediate_sqlite3* m_conn{nullptr};
 	};
 } // namespace mail

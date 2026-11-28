@@ -86,9 +86,12 @@
 
 // A row's Review button, at the end of the row. Without JavaScript the slot
 // holds a sentence instead, which wraps under the details at phone widths.
+// min-content, not 0: at 0 the slot shrank under its own button at 390px and
+// "Review" ran out of the button and past the page's edge. The sentence still
+// wraps, down to its longest word; the details beside it give way instead.
 .worklist-action {
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: min-content;
   margin-left: auto;
 }
 

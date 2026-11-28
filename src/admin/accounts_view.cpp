@@ -25,6 +25,7 @@
 #include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -33,14 +34,11 @@ namespace admin
 		constexpr std::string_view role_segment = "/role/";
 		constexpr std::string_view find_segment = "/find/";
 
-		// Trimmed, and without '#': bookmarkUrl leaves '#' unencoded, so one in
-		// a path would end the path there and the rest would be a fragment.
-		std::string clean_query(std::string_view query)
-		{
-			std::string out{text::trim(query)};
-			std::erase(out, '#');
-			return std::string{text::trim(out)};
-		}
+		// Trimmed. Every other character is kept: ui::bookmark_url encodes a
+		// '#' that bookmarkUrl would leave as the start of a fragment, and
+		// resources/js/history_path.js the '?', '#' and '\\' Wt's history push
+		// would leave in the address bar.
+		std::string clean_query(std::string_view query) { return std::string{text::trim(query)}; }
 
 		bool contains_folded(std::string_view haystack, std::string_view needle)
 		{
@@ -97,7 +95,7 @@ namespace admin
 				return;
 			}
 			// Absolute: bookmarkUrl is relative to this page.
-			app->redirect(app->makeAbsoluteUrl(app->bookmarkUrl(path)));
+			app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 		}
 
 		// The roles with a chip: All, Students, Coaches, Admins always, and
@@ -289,15 +287,11 @@ namespace admin
 				}
 				ui::set_plain_text(m_matches, "");
 
-				// Scrolls sideways inside itself on a phone, never the page.
-				// Focusable and named, so a keyboard can scroll it too.
-				auto* const wrap = add_tag(m_rows_host, "div", "accounts-table-wrap");
-				wrap->setAttributeValue("role", "region");
-				wrap->setAttributeValue("aria-label", "Accounts table");
-				wrap->setAttributeValue("tabindex", "0");
-
+				// Scrolls sideways inside its own region on a phone, never the
+				// page; focusable and named by the table's caption.
 				Wt::WContainerWidget* header = nullptr;
-				auto* const rows = ui::add_table(wrap, "Accounts", &header, "admin-table accounts-table");
+				auto* const           rows =
+				  ui::add_scrolling_table(m_rows_host, "Accounts", &header, "admin-table accounts-table");
 				ui::add_header_cell(header, "Name");
 				ui::add_header_cell(header, "Role");
 				ui::add_header_cell(header, "Attendance no.");
@@ -348,7 +342,10 @@ namespace admin
 
 				ui::add_cell(row, set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone), "account-set-up");
 
-				auto* const actions = ui::add_data_cell(row, "account-actions");
+				// Not "account-actions": that is My account's row of buttons
+				// (_members.scss, display: flex), and a <td> taking it stops
+				// being a table cell, so it ended short of its row.
+				auto* const actions = ui::add_data_cell(row, "account-manage-cell");
 				const auto  button_id = "manage-" + id;
 				// Its name says whose account: a column of identical "Manage"
 				// is useless to anyone moving by control. Starts with the

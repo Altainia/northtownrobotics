@@ -20,10 +20,32 @@ namespace ui
 	// InternalPath link or url(): in a session without cookies those carry
 	// this tab's ?wtd= session id, which another tab is refused (403). The
 	// rule attendance_view.cpp's sort links follow.
-	inline Wt::WLink page_link(const std::string& path)
+	//
+	// bookmarkUrl encodes every character of the path a URL gives a meaning
+	// to but '#' (Wt keeps it for fragment-style internal paths, which this
+	// site does not use), so one in a path would end the path there and the
+	// rest would be a fragment. bookmark_url encodes that one too: no path
+	// handed to it carries a fragment, which callers append to its result.
+	inline std::string bookmark_url(const std::string& path)
 	{
-		return Wt::WLink{Wt::LinkType::Url, Wt::WApplication::instance()->bookmarkUrl(path)};
+		auto        url = Wt::WApplication::instance()->bookmarkUrl(path);
+		std::string out;
+		out.reserve(url.size());
+		for(const char c: url)
+		{
+			if(c == '#')
+			{
+				out += "%23";
+			}
+			else
+			{
+				out += c;
+			}
+		}
+		return out;
 	}
+
+	inline Wt::WLink page_link(const std::string& path) { return Wt::WLink{Wt::LinkType::Url, bookmark_url(path)}; }
 
 	// Whether `path` may be navigated to in session: one of this site's own
 	// paths and nothing else — it starts with one "/", and carries no scheme,

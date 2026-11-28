@@ -157,11 +157,13 @@ namespace tasks
 	{
 		setStyleClass("board");
 
-		// role="status" + aria-live="polite", already correct in the shared
-		// helper. Created once and never rebuilt: a live region replaced
-		// wholesale is a NEW element as far as the accessibility tree is
-		// concerned, and its content is then not announced at all.
-		m_live = add_live_region(this);
+		// role="status" + aria-live="polite", through status_region, whose
+		// announce() makes the same words twice (two cards of one title moved
+		// in a row) a change the browser still sends. Created once and never
+		// rebuilt: a live region replaced wholesale is a NEW element as far as
+		// the accessibility tree is concerned, and its content is then not
+		// announced at all.
+		m_status.attach(this, "board-summary");
 
 		build_create_control(m_options.header_actions != nullptr ? m_options.header_actions : this);
 		build_filters();
@@ -186,7 +188,7 @@ namespace tasks
 		rebuild();
 	}
 
-	std::string board_view::live_message() const { return m_live->text().toUTF8(); }
+	std::string board_view::live_message() const { return m_status.live()->text().toUTF8(); }
 
 	std::string board_view::focus_target_id() const { return m_focus_target_id; }
 
@@ -765,7 +767,7 @@ namespace tasks
 		m_dialog->close();
 
 		const auto task = m_db.find_task(id);
-		m_live->setText(task.has_value() && !matches(*task) ? "Created. The current filters hide it." : "Created.");
+		m_status.announce(task.has_value() && !matches(*task) ? "Created. The current filters hide it." : "Created.");
 	}
 
 	void board_view::perform_move(long long task_id, status destination)
@@ -776,7 +778,7 @@ namespace tasks
 		const auto fresh = permissions_for_current();
 		if(!fresh.move_cards)
 		{
-			m_live->setText("You are no longer permitted to move cards.");
+			m_status.announce("You are no longer permitted to move cards.");
 			rebuild();
 			return;
 		}
@@ -787,7 +789,7 @@ namespace tasks
 		const auto before_it = m_rendered.find(task_id);
 		if(before_it == m_rendered.end())
 		{
-			m_live->setText("That task no longer exists. The board has been updated.");
+			m_status.announce("That task no longer exists. The board has been updated.");
 			rebuild();
 			return;
 		}
@@ -806,25 +808,25 @@ namespace tasks
 				// never invent a destination the card never left.
 				if(now->task_status != before.task_status)
 				{
-					m_live->setText(before.title + " was not moved: someone else moved it to " +
+					m_status.announce(before.title + " was not moved: someone else moved it to " +
 					                std::string{status_label(now->task_status)} + ". The board has been updated.");
 				}
 				else
 				{
-					m_live->setText(before.title +
+					m_status.announce(before.title +
 					                " was not moved: someone else changed it while you were "
 					                "looking. The board has been updated.");
 				}
 			}
 			else
 			{
-				m_live->setText(before.title + " could not be moved. The board has been updated.");
+				m_status.announce(before.title + " could not be moved. The board has been updated.");
 			}
 			rebuild();
 			return;
 		}
 
-		m_live->setText(result->title + " moved to " + std::string{status_label(destination)} + ".");
+		m_status.announce(result->title + " moved to " + std::string{status_label(destination)} + ".");
 
 		rebuild();
 

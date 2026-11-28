@@ -22,6 +22,7 @@
 #include "paths.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/scroll_region.hpp"
 
 namespace admin
 {
@@ -131,7 +132,7 @@ namespace admin
 			create->setStyleClass("button button-primary");
 			create->clicked().connect([this] { create_robot(); });
 
-			auto* const rows = add_table(m_body, "All robots", {"Name", "Year", "Slug", "Season"});
+			auto* const rows = ui::add_scrolling_table(m_body, "All robots", {"Name", "Year", "Slug", "Season"});
 
 			for(const auto& robot: m_content.load_robots())
 			{

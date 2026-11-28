@@ -322,6 +322,39 @@ TEST_CASE("moving a card announces the destination and restores focus")
 	REQUIRE(button_with_id(board, board.focus_target_id()) != nullptr);
 }
 
+// The board's announcements go through ui's status_region, whose announce()
+// makes a repeat of the same words a change the browser sends: text set to
+// what it already holds sends nothing, so a screen reader heard the first
+// "Chassis mount moved to In progress." and never the second, identical one
+// (two cards with one title, moved one after the other).
+TEST_CASE("an identical second move is announced again")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"board-move-twice"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+	const auto     first  = db.create_task(minimal_task("Chassis mount"), 1);
+	const auto     second = db.create_task(minimal_task("Chassis mount"), 1);
+
+	tasks::board_view board{db, users,
+	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                        auth::capabilities_for(auth::role::coach),
+	                        1};
+
+	board.move_for_test(first, tasks::status::in_progress);
+	const auto once = board.live_message();
+	CHECK(once == "Chassis mount moved to In progress.");
+
+	board.move_for_test(second, tasks::status::in_progress);
+	const auto twice = board.live_message();
+	CHECK(twice != once);
+	CHECK(twice.starts_with(once));
+	CHECK(twice.substr(once.size()) == "\u00a0");
+	CHECK(db.find_task(second)->task_status == tasks::status::in_progress);
+}
+
 TEST_CASE("a stale move is refused and announces where the card actually is")
 {
 	Wt::Test::WTestEnvironment env;

@@ -1,5 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <Wt/Dbo/Session.h>
+#include <Wt/Dbo/Transaction.h>
+#include <Wt/Dbo/backend/Sqlite3.h>
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <thread>
+
 #include <stdexcept>
 #include <string>
 
@@ -402,4 +411,75 @@ TEST_CASE("an ordinary content_db call does not read as an open scope")
 
 	CHECK_FALSE(db.in_transaction());
 	CHECK_NOTHROW(content_db::transaction_scope{db});
+}
+
+// A scope reads, then writes (an editor's save: find, compare, delete and
+// re-add sections). Under a deferred BEGIN its first read takes a SHARED
+// lock, and its first write must promote it while another session may hold
+// the write lock: SQLite then answers SQLITE_BUSY ("database is locked") at
+// once rather than wait, since waiting could deadlock, and Wt ended the
+// session (a full e2e run: "delete from section ... database is locked"
+// under the re-point test). The scope takes the write lock at its start
+// instead, so it waits for the other writer like any other.
+TEST_CASE("a transaction_scope opened while another session holds the write lock waits for it")
+{
+	const auto path = std::filesystem::temp_directory_path() / "ntr-test-content-scope-lock.db";
+	std::filesystem::remove(path);
+
+	long long section_id = 0;
+	long long page_id    = 0;
+	{
+		content_db seed{path.string()};
+		page_entry p;
+		p.slug  = "frc";
+		p.title = "FRC";
+		page_id = seed.add_page(p);
+		section_entry s;
+		s.page_id  = page_id;
+		s.ordinal  = 1;
+		s.type     = "text";
+		section_id = seed.add_section(s);
+	}
+
+	// Another session mid-write: the write lock held, not yet committed.
+	Wt::Dbo::Session other;
+	other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path.string()));
+	Wt::Dbo::Transaction t_other{other};
+	other.execute("update page set title = 'Elsewhere' where id = ?").bind(page_id);
+
+	content_db        db{path.string()};
+	std::atomic<bool> started{false};
+	bool              threw = false;
+	std::size_t       seen  = 0;
+	std::string       what;
+	// Records only; every assertion is made after join() (Catch2's
+	// assertions are not thread-safe).
+	std::thread editor{[&] {
+		started.store(true, std::memory_order_release);
+		try
+		{
+			content_db::transaction_scope scope{db};
+			seen = db.load_sections(page_id).size();
+			db.delete_section(section_id);
+			scope.commit();
+		}
+		catch(const std::exception& e)
+		{
+			threw = true;
+			what  = e.what();
+		}
+	}};
+	while(!started.load(std::memory_order_acquire))
+	{
+		std::this_thread::yield();
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	t_other.commit();
+	editor.join();
+
+	INFO("threw=" << threw << " what=\"" << what << "\"");
+	CHECK_FALSE(threw);
+	CHECK(seen == 1);
+	CHECK(db.load_sections(page_id).empty());
+	std::filesystem::remove(path);
 }

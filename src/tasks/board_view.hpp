@@ -116,7 +116,8 @@ namespace tasks
 		long long            m_viewer_id{0};
 		board_options        m_options;
 
-		Wt::WText*            m_live{nullptr};
+		// The board's announcements: a move, a refusal, a create.
+		status_region         m_status;
 		Wt::WContainerWidget* m_no_match{nullptr};
 		Wt::WContainerWidget* m_columns{nullptr};
 		std::string           m_focus_target_id;

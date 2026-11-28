@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "asset.hpp"
+#include "db/immediate_sqlite3.hpp"
 
 class media_db
 {
@@ -59,4 +60,7 @@ public:
 
 private:
 	Wt::Dbo::Session m_dbo;
+	// Non-owning: m_dbo owns it. Every upsert and prune reads before it
+	// writes, so each takes the write lock first (db::read_then_write).
+	db::immediate_sqlite3* m_conn{nullptr};
 };

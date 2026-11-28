@@ -14,6 +14,7 @@
 
 #include "attachment_guard.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/immediate_transaction.hpp"
 #include "mentions.hpp"
 #include "task.hpp"
 
@@ -219,12 +220,11 @@ namespace tasks
 		// Rejects an empty/whitespace-only or duplicate (case-insensitive)
 		// name, and a colour that is not is_valid_type_color() — see
 		// task_type_error and task.hpp's comment on is_valid_type_color for
-		// why. Neither check needs BEGIN IMMEDIATE: the worst a race can do
-		// is let two callers both pass the duplicate-name check for the same
-		// name in the same instant, which produces a cosmetic duplicate an
-		// admin can rename, not a corrupted row — unlike delete_type() and
-		// update_settings(), which use it to protect an invariant a race
-		// could actually break.
+		// why. Both read and then write, so both take the write lock first
+		// (check_then_write): not for the duplicate-name check, whose worst
+		// race is a cosmetic duplicate, but because a deferred read cannot be
+		// promoted to the write while another session writes, and SQLite's
+		// immediate SQLITE_BUSY ended the session.
 		std::expected<long long, task_type_error> create_type(const std::string& name,
 		                                                      const std::string& color);
 		std::expected<void, task_type_error>      update_type(long long          id,
@@ -779,6 +779,16 @@ namespace tasks
 		                         long long                    task_id,
 		                         bool                          watching,
 		                         std::optional<Wt::WDateTime> seed_at);
+
+		// The transaction of every write here that reads first and has no
+		// refusal of its own for an open transaction: a watch, a read mark,
+		// preferences, a comment, an attachment, a type, a purge.
+		// db::read_then_write (immediate_transaction.hpp) has the why: a
+		// deferred read could not be promoted to the write while another
+		// session wrote, and the SQLITE_BUSY that followed ended the session
+		// ("Create and open" once came back to a fresh board that way). It
+		// waits up to db::busy_timeout_ms (5 s) for the lock, then throws.
+		using check_then_write = db::read_then_write;
 	};
 
 	// Deletes every task_assignee row for this user, as raw SQL against

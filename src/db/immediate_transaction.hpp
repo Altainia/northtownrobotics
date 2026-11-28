@@ -85,4 +85,42 @@ namespace db
 		// optional's converting constructor would need a move.
 		return std::optional<immediate_transaction>{std::in_place, immediate_transaction::passkey{}, session};
 	}
+
+	// The transaction of a write that reads first and has no refusal of its
+	// own to give when a transaction is already open (an upsert, a
+	// check-then-insert, a find-then-delete). Under a deferred BEGIN the read
+	// takes a SHARED lock, and the write after it must promote that lock
+	// while another session may hold the write lock; SQLite answers that with
+	// SQLITE_BUSY ("database is locked") at once instead of waiting, because
+	// waiting could deadlock, and the exception is fatal to the Wt session.
+	// This takes the write lock first (BEGIN IMMEDIATE), so the call waits
+	// out busy_timeout_ms like any writer. Inside a caller's own transaction
+	// it rides that one, as a nested Wt::Dbo::Transaction always has. Built
+	// in place: an immediate_transaction cannot be moved.
+	struct read_then_write
+	{
+		read_then_write(immediate_sqlite3& connection, Wt::Dbo::Session& session):
+		  immediate{begin_immediate(connection, session)}
+		{
+			if(!immediate)
+			{
+				nested.emplace(session);
+			}
+		}
+
+		void commit()
+		{
+			if(immediate)
+			{
+				immediate->commit();
+			}
+			else
+			{
+				nested->commit();
+			}
+		}
+
+		std::optional<immediate_transaction> immediate;
+		std::optional<Wt::Dbo::Transaction>  nested;
+	};
 } // namespace db
