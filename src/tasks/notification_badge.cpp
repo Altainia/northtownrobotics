@@ -228,6 +228,7 @@ namespace tasks
 
 	void notification_badge::build_contact_group(const std::vector<contact_notice>& contacts)
 	{
+		const auto* const zone = attendance::team_zone().value_or(nullptr);
 		// A labelled group rather than a heading: the panel sits in the site
 		// header, before the page's own <h1>, and a heading here would start
 		// every page's outline with the bell.
@@ -264,7 +265,7 @@ namespace tasks
 
 			auto* const when = ui::add_text(item,
 			                                ui::short_when(notice.received_at, m_formats,
-			                                               attendance::team_zone().value_or(nullptr)),
+			                                               zone),
 			                                "notification-contact-time");
 			when->setHtmlTagName("time");
 			// received_at is UTC, so the machine-readable form says so.

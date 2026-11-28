@@ -12,8 +12,8 @@
 #include <utility>
 
 #include "attendance/team_clock.hpp"
-#include "widgets/date_text.hpp"
 #include "tasks/tasks_routes.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -182,6 +182,8 @@ namespace tasks
 		list->setHtmlTagName("ul");
 		list->setStyleClass("notification-groups");
 
+		// Once per build, not per row: team_zone() locks and looks the zone up.
+		const auto* const zone = attendance::team_zone().value_or(nullptr);
 		for(const auto& group: group_by_task(unread))
 		{
 			auto* const item = list->addNew<Wt::WContainerWidget>();
@@ -221,7 +223,7 @@ namespace tasks
 				                   std::format("{} {}",
 				                               sentence_for(entry),
 				                               ui::short_when(entry.occurred_at, m_formats,
-				                                              attendance::team_zone().value_or(nullptr))));
+				                                              zone)));
 			}
 
 			// Beside the group on a wide screen (_tasks.scss). The visible

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "contact/contact.hpp"
+#include "display/date_format.hpp"
 #include "mail/contact_digest.hpp"
 
 namespace
@@ -51,7 +52,7 @@ TEST_CASE("nothing new composes no message at all")
 	// Not an empty message. A digest that arrives every morning saying
 	// 'nothing happened' is the fastest way to teach someone to filter this
 	// sender to trash.
-	CHECK_FALSE(mail::compose_contact_digest({}, "team@example.org", "https://northtownrobotics.com", "UTC").has_value());
+	CHECK_FALSE(mail::compose_contact_digest({}, "team@example.org", "https://northtownrobotics.com", "UTC", display::date_format{}).has_value());
 }
 
 TEST_CASE("a digest names who wrote in, counts them, and links to the inbox")
@@ -59,7 +60,7 @@ TEST_CASE("a digest names who wrote in, counts them, and links to the inbox")
 	const std::vector<contact_submission_entry> since{make_submission(1, "ada", 1),
 	                                                  make_submission(2, "grace", 2)};
 
-	const auto composed = mail::compose_contact_digest(since, "team@example.org", "https://northtownrobotics.com", "UTC");
+	const auto composed = mail::compose_contact_digest(since, "team@example.org", "https://northtownrobotics.com", "UTC", display::date_format{});
 
 	REQUIRE(composed.has_value());
 	CHECK(composed->to == "team@example.org");
@@ -79,7 +80,7 @@ TEST_CASE("a digest never carries a submission's body or address")
 	// into mail spreads it to every inbox that address forwards to.
 	const std::vector<contact_submission_entry> since{make_submission(1, "ada", 1)};
 
-	const auto composed = mail::compose_contact_digest(since, "team@example.org", "https://northtownrobotics.com", "UTC");
+	const auto composed = mail::compose_contact_digest(since, "team@example.org", "https://northtownrobotics.com", "UTC", display::date_format{});
 
 	REQUIRE(composed.has_value());
 	CHECK(composed->body.find("Please tell me about the robot") == std::string::npos);
@@ -91,7 +92,7 @@ TEST_CASE("one submission reads as one, not as '1 submissions'")
 {
 	const std::vector<contact_submission_entry> since{make_submission(1, "ada", 1)};
 
-	const auto composed = mail::compose_contact_digest(since, "team@example.org", "https://northtownrobotics.com", "UTC");
+	const auto composed = mail::compose_contact_digest(since, "team@example.org", "https://northtownrobotics.com", "UTC", display::date_format{});
 
 	REQUIRE(composed.has_value());
 	CHECK(composed->subject.find("submissions") == std::string::npos);
@@ -105,7 +106,8 @@ TEST_CASE("a digest's times are in the site's default format and the display zon
 	evening.received_at = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{1, 30}};
 
 	const auto composed =
-	  mail::compose_contact_digest({evening}, "team@example.org", "https://northtownrobotics.com", "America/Chicago");
+	  mail::compose_contact_digest({evening}, "team@example.org", "https://northtownrobotics.com", "America/Chicago",
+	                                display::date_format{});
 
 	REQUIRE(composed.has_value());
 	CHECK(composed->body.find("  - ada, Nov 19") != std::string::npos);

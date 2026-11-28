@@ -7,6 +7,8 @@
 #include <optional>
 #include <ranges>
 
+#include "widgets/date_text.hpp"
+
 namespace tasks
 {
 	namespace
@@ -98,9 +100,7 @@ namespace tasks
 			{
 				return std::nullopt;
 			}
-			return std::chrono::year_month_day{std::chrono::year{d.year()},
-			                                   std::chrono::month{static_cast<unsigned>(d.month())},
-			                                   std::chrono::day{static_cast<unsigned>(d.day())}};
+			return ui::calendar_day(d);
 		}
 
 		std::string day_words(const std::string& stored, const display::date_format& f, std::chrono::year event_year)

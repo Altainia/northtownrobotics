@@ -8,16 +8,16 @@
 #include <string>
 #include <vector>
 
-#include "widgets/date_text.hpp"
-#include "attendance/team_clock.hpp"
-#include "display/date_format.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
+#include "attendance/team_clock.hpp"
+#include "display/date_format.hpp"
 #include "paths.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
-#include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace admin
 {
@@ -120,12 +120,14 @@ namespace admin
 			auto* const rows =
 			  ui::add_scrolling_table(m_rows_host, "Contact submissions", {"Received", "From", "Subject", "Status", "Actions"});
 
+			// Once per build, not per row: team_zone() locks and looks the zone up.
+			const auto* const zone = attendance::team_zone().value_or(nullptr);
 			for(const auto& submission: submissions)
 			{
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
 
-				add_cell(row, ui::short_when(submission.received_at, m_formats, attendance::team_zone().value_or(nullptr)));
+				add_cell(row, ui::short_when(submission.received_at, m_formats, zone));
 				// Every one of these is person-typed and hostile by assumption.
 				// add_cell routes through set_plain_text; nothing here may
 				// bypass it.
