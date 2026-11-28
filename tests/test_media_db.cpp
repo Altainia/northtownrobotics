@@ -11,6 +11,7 @@
 
 #include "db/migrator.hpp"
 #include "media/media_db.hpp"
+#include "db/immediate_transaction.hpp"
 #include "db/open.hpp"
 #include "held_write.hpp"
 
@@ -479,4 +480,60 @@ TEST_CASE("every connection waits db::busy_timeout_ms for a lock")
 	db::open_domain(opened, std::string{":memory:"}, "probe", [](Wt::Dbo::Session&) {});
 	Wt::Dbo::Transaction t2{opened};
 	CHECK(opened.query<int>("select timeout from pragma_busy_timeout").resultValue() == db::busy_timeout_ms);
+}
+
+// db::read_then_write on its own: with no transaction open it takes the write
+// lock first (BEGIN IMMEDIATE); inside a caller's transaction it rides that
+// one, so its commit is the caller's to make and a rollback of the outer
+// transaction undoes what it wrote.
+TEST_CASE("read_then_write opens IMMEDIATE alone and rides a caller's transaction")
+{
+	const auto path = (std::filesystem::temp_directory_path() /
+	                   ("ntr-test-read-then-write-" + std::to_string(::getpid()) + ".sqlite3"))
+	                    .string();
+	std::filesystem::remove(path);
+
+	auto conn = std::make_unique<db::immediate_sqlite3>(path);
+	auto* const raw = conn.get();
+	Wt::Dbo::Session session;
+	session.setConnection(std::move(conn));
+	{
+		Wt::Dbo::Transaction t{session};
+		session.execute("create table probe (x integer)");
+		t.commit();
+	}
+	const auto count = [&] {
+		Wt::Dbo::Transaction t{session};
+		const auto n = session.query<int>("select count(1) from probe").resultValue();
+		t.commit();
+		return n;
+	};
+
+	// Alone: IMMEDIATE, and its commit is a commit.
+	{
+		db::read_then_write t{*raw, session};
+		CHECK(t.immediate.has_value());
+		CHECK_FALSE(t.nested.has_value());
+		session.execute("insert into probe (x) values (1)");
+		t.commit();
+	}
+	CHECK(raw->last_transaction_was_immediate());
+	CHECK(count() == 1);
+
+	// Inside a caller's transaction: nested, and the caller's rollback wins.
+	{
+		Wt::Dbo::Transaction outer{session};
+		session.query<int>("select count(1) from probe").resultValue(); // opens it
+		{
+			db::read_then_write t{*raw, session};
+			CHECK_FALSE(t.immediate.has_value());
+			CHECK(t.nested.has_value());
+			session.execute("insert into probe (x) values (2)");
+			t.commit();
+		}
+		CHECK(raw->in_transaction());
+		outer.rollback();
+	}
+	CHECK(count() == 1);
+	std::filesystem::remove(path);
 }
