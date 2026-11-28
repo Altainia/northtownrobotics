@@ -1,10 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
+#include <regex>
 #include <string>
 
 #include "admin/admin_shell.hpp"
 #include "admin/history_view.hpp"
 #include "admin_test_fixture.hpp"
+#include "widgets/date_text.hpp"
+#include "zone_scope.hpp"
 
 // What this file is for.
 //
@@ -630,4 +634,28 @@ TEST_CASE("a deleted robot is restored the same way a deleted page is")
 	REQUIRE(restored.has_value());
 	CHECK(restored->slug == "tim-2016");
 	CHECK(restored->name == "Tim");
+}
+
+TEST_CASE("a revision's time is in the reader's format and the team's zone")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	team_zone_in_scope         zone{"America/Chicago"};
+
+	editor_fixture fx;
+	fx.formats         = display::date_format{display::date_order::day_first, true};
+	const auto page_id = fx.add_page("frc", true);
+	fx.revisions.record(admin::entity_kind::page, page_id, "{}", 0, "Changed the title");
+	const auto recorded = fx.revisions.history_for(admin::entity_kind::page, page_id);
+	REQUIRE(recorded.size() == 1);
+
+	auto       ctx  = fx.context();
+	auto       view = admin::make_history_view(ctx);
+	const auto html = render(*view);
+
+	const auto expected =
+	  ui::short_when(recorded.front().created_at, fx.formats, std::chrono::locate_zone("America/Chicago"));
+	REQUIRE(!expected.empty());
+	CHECK(html.find(">" + expected + "<") != std::string::npos);
+	CHECK(!std::regex_search(html, std::regex{R"(>\d{4}-\d{2}-\d{2} \d{2}:\d{2}<)"}));
 }

@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 
+#include "widgets/date_text.hpp"
+#include "attendance/team_clock.hpp"
+#include "display/date_format.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
@@ -281,6 +284,9 @@ namespace admin
 			revision_db&        m_revisions;
 			auth::user_db&      m_users;
 			auth::session_data& m_session;
+			// The reader's Dates and times: render_context::formats refers to
+			// northtown_app's live value, which outlives this screen.
+			const display::date_format& m_formats;
 
 			Wt::WContainerWidget* m_body{nullptr};
 		};
@@ -290,7 +296,8 @@ namespace admin
 		  m_content{ctx.content},
 		  m_revisions{ctx.revisions},
 		  m_users{ctx.users},
-		  m_session{ctx.session}
+		  m_session{ctx.session},
+		  m_formats{ctx.formats}
 		{
 			// Both live outside m_body, which build() clears: a message about
 			// what a revert just did — or refused to do — must survive the
@@ -341,7 +348,8 @@ namespace admin
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
 
-				add_cell(row, revision.created_at.toString("yyyy-MM-dd HH:mm").toUTF8(), "revision-when");
+				add_cell(row, ui::short_when(revision.created_at, m_formats, attendance::team_zone().value_or(nullptr)),
+				         "revision-when");
 				add_cell(row, kind_word(revision.kind), "revision-kind");
 
 				const auto entity = entity_label(m_content, revision.kind, revision.entity_id);

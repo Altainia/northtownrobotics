@@ -13,6 +13,9 @@
 #include <optional>
 #include <string>
 
+#include "widgets/date_text.hpp"
+#include "attendance/team_clock.hpp"
+#include "display/date_format.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
@@ -58,6 +61,9 @@ namespace admin
 			std::string uploader_name(long long user_id) const;
 
 			tasks::task_db&       m_db;
+			// The reader's Dates and times: render_context::formats refers to
+			// northtown_app's live value, which outlives this screen.
+			const display::date_format& m_formats;
 			auth::user_db&        m_users;
 			std::filesystem::path m_media_dir;
 			// render_context's own sign-out callback, copied by value the way
@@ -117,6 +123,7 @@ namespace admin
 		attachment_review_screen::attachment_review_screen(const render_context& ctx):
 		  admin_shell{screen::media, "Task attachments"},
 		  m_db{ctx.tasks_store},
+		  m_formats{ctx.formats},
 		  m_users{ctx.users},
 		  m_media_dir{ctx.media_dir},
 		  m_on_signed_out{ctx.on_signed_out},
@@ -416,7 +423,7 @@ namespace admin
 			                           entry.display_name,
 			                           text::human_size(static_cast<std::uintmax_t>(entry.byte_size)),
 			                           uploader_name(entry.uploader_id),
-			                           entry.created_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+			                           ui::short_when(entry.created_at, m_formats, attendance::team_zone().value_or(nullptr))));
 
 			// The alt text in full, on its own line, because it is one of the
 			// two person-identifying fields a reviewer is reading this screen

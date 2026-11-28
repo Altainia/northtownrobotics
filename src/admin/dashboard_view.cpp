@@ -666,7 +666,7 @@ namespace admin
 			// Plain text: a filename read off disk is not this code's own
 			// string.
 			add_text(details, file.relative_path, "worklist-key");
-			add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified), "worklist-meta");
+			add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified, m_ctx.formats, attendance::team_zone().value_or(nullptr)), "worklist-meta");
 
 			add_review_slot(m_unlisted, row, file.relative_path,
 			                "Reviewing " + file.relative_path +

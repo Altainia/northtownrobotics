@@ -8,6 +8,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "display/date_format.hpp"
 #include "admin/admin_routes.hpp"
 #include "content/section_types.hpp"
 #include "paths.hpp"
@@ -259,13 +260,15 @@ namespace admin
 		return out;
 	}
 
-	std::string format_modified(std::filesystem::file_time_type modified)
+	std::string format_modified(std::filesystem::file_time_type modified, const display::date_format& formats,
+	                            const std::chrono::time_zone* zone)
 	{
 		if(modified == std::filesystem::file_time_type{})
 		{
 			return "date unknown";
 		}
 		const auto system = std::chrono::clock_cast<std::chrono::system_clock>(modified);
-		return std::format("{:%Y-%m-%d %H:%M} UTC", std::chrono::floor<std::chrono::minutes>(system));
+		const auto at = std::chrono::floor<std::chrono::seconds>(system);
+		return display::short_date_time(at, formats, zone, display::current_year(zone));
 	}
 } // namespace admin

@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -848,4 +849,20 @@ TEST_CASE("a person's photo is used only by them when exactly one reference name
 		CHECK_FALSE(admin::photo_used_only_by_its_person(
 		  {ref(admin::reference_kind::robot, "other.key", "Robot: Tim (2025)")}, "person.photo"));
 	}
+}
+
+TEST_CASE("a file's last change is in the reader's format and the zone", "[worklist]")
+{
+	using namespace std::chrono;
+	const auto at = sys_days{year{2026} / 11 / 20} + hours{1} + minutes{30};
+	const auto modified =
+	  clock_cast<std::filesystem::file_time_type::clock>(time_point_cast<std::filesystem::file_time_type::duration>(at));
+
+	const auto text = admin::format_modified(modified, display::date_format{display::date_order::day_first, true},
+	                                         locate_zone("America/Chicago"));
+	CHECK(text.find("19 Nov") != std::string::npos);
+	CHECK(text.find("19:30") != std::string::npos);
+	CHECK(!text.ends_with("UTC"));
+
+	CHECK(admin::format_modified(std::filesystem::file_time_type{}, display::date_format{}, nullptr) == "date unknown");
 }

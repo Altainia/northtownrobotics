@@ -6,6 +6,8 @@
 
 #include "admin/inbox_view.hpp"
 #include "admin_test_fixture.hpp"
+#include "widgets/date_text.hpp"
+#include "zone_scope.hpp"
 
 // EVERY fixture here signs in as a real administrator, and that is not
 // decoration. The contact-submission delete re-reads the actor's row immediately
@@ -253,4 +255,37 @@ TEST_CASE("marking handled, unhandled and deleting each ask the bell to refresh,
 	click(*widget, "inbox-delete");
 	REQUIRE_FALSE(fixture.contact_store.find(id).has_value());
 	CHECK(fixture.notification_refreshes == after_open + 3);
+}
+
+TEST_CASE("a submission's time is in the reader's format and the team's zone", "[inbox]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	team_zone_in_scope         zone{"America/Chicago"};
+
+	editor_fixture fixture{"inbox-time"};
+	fixture.sign_in_as(auth::role::admin);
+	fixture.formats = display::date_format{display::date_order::day_first, true};
+
+	// 01:30 UTC on the 20th is 19:30 on the 19th in Chicago.
+	contact_submission_entry entry;
+	entry.name        = "Late sender";
+	entry.email       = "sender@example.com";
+	entry.subject     = "Evening";
+	entry.body        = "Body";
+	entry.received_at = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{1, 30}};
+	entry.source_ip   = "203.0.113.7";
+	const auto id     = fixture.contact_store.record(entry);
+
+	auto       ctx  = fixture.context();
+	auto       list = admin::make_inbox_list(ctx);
+	const auto list_html = render(*list);
+	CHECK(list_html.find("19 Nov") != std::string::npos);
+	CHECK(list_html.find("19:30") != std::string::npos);
+	CHECK(list_html.find("2026-11-20") == std::string::npos);
+
+	auto       detail = admin::make_inbox_detail(id, ctx);
+	REQUIRE(detail != nullptr);
+	const auto detail_html = render(*detail);
+	CHECK(detail_html.find(">19 November 2026, 19:30<") != std::string::npos);
 }
