@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "display/date_format.hpp"
 #include "mail/message.hpp"
 
 namespace mail
@@ -55,6 +56,10 @@ namespace mail
 		std::string              address;
 		int                      digest_at_minutes{0};
 		std::vector<digest_item> items;
+		// The member's saved Dates and times; display::date_format{} (month
+		// first, 12-hour) for one who never chose, since an email has no
+		// browser to take an order from.
+		display::date_format     formats{};
 	};
 
 	// "Is this member owed a digest right now?", asked of the caller that owns
@@ -98,5 +103,6 @@ namespace mail
 	std::optional<message> compose_task_digest(const std::vector<digest_item>& items,
 	                                            const std::string&              to,
 	                                            const std::string&              site_url,
-	                                            const std::string&              display_zone);
+	                                            const std::string&              display_zone,
+	                                            const display::date_format&     formats);
 } // namespace mail

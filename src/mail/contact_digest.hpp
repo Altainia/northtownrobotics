@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "display/date_format.hpp"
 #include "contact/contact.hpp"
 #include "mail/message.hpp"
 
@@ -35,5 +36,6 @@ namespace mail
 	std::optional<message> compose_contact_digest(const std::vector<contact_submission_entry>& since,
 	                                              const std::string&                          to,
 	                                              const std::string&                          site_url,
-	                                              const std::string&                          display_zone);
+	                                              const std::string&                          display_zone,
+	                                              const display::date_format&                 formats = {});
 } // namespace mail

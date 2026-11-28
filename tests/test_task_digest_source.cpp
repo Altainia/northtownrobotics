@@ -416,3 +416,37 @@ TEST_CASE("a throwing predicate costs one member their digest, not the list",
 	CHECK(recipients[0].address == "bob@example.org");
 	CHECK(captured.str().find("task digest") != std::string::npos);
 }
+
+TEST_CASE("a recipient's digest is in their own Dates and times setting", "[task_digest_source]")
+{
+	temp_db        file{"tasks-digest-source-formats"};
+	auth::user_db  users{file.path()};
+	tasks::task_db board{file.path()};
+
+	const auto admin = make_admin(users);
+	const auto ada   = make_member(users, "ada", "Ada", auth::role::student, admin);
+	const auto grace = make_member(users, "grace", "Grace", auth::role::student, admin);
+	verify_address(users, ada, "ada@example.org");
+	verify_address(users, grace, "grace@example.org");
+	REQUIRE(users.set_display_prefs(ada, auth::display_prefs{.order = display::order_setting::year_first, .clock_24h = true}));
+	opt_in_with_unread(board, ada, admin);
+	opt_in_with_unread(board, grace, admin);
+
+	const auto recipients = tasks::digest_recipients(board, users, always_due);
+	REQUIRE(recipients.size() == 2);
+	for(const auto& r: recipients)
+	{
+		if(r.address == "ada@example.org")
+		{
+			CHECK(r.formats.order == display::date_order::year_first);
+			CHECK(r.formats.clock_24h);
+		}
+		else
+		{
+			// Never chose one, and an email has no browser to ask: the site's
+			// default, month first and the 12-hour clock.
+			CHECK(r.formats.order == display::date_order::month_first);
+			CHECK_FALSE(r.formats.clock_24h);
+		}
+	}
+}

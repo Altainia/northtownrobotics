@@ -97,3 +97,18 @@ TEST_CASE("one submission reads as one, not as '1 submissions'")
 	CHECK(composed->subject.find("submissions") == std::string::npos);
 	CHECK(composed->subject.find("submission") != std::string::npos);
 }
+
+TEST_CASE("a digest's times are in the site's default format and the display zone")
+{
+	auto evening        = make_submission(1, "ada", 1);
+	// 01:30 UTC on the 20th is 7:30 pm on the 19th in Chicago.
+	evening.received_at = Wt::WDateTime{Wt::WDate{2026, 11, 20}, Wt::WTime{1, 30}};
+
+	const auto composed =
+	  mail::compose_contact_digest({evening}, "team@example.org", "https://northtownrobotics.com", "America/Chicago");
+
+	REQUIRE(composed.has_value());
+	CHECK(composed->body.find("  - ada, Nov 19") != std::string::npos);
+	CHECK(composed->body.find("7:30 pm\n") != std::string::npos);
+	CHECK(composed->body.find("2026-11-19 19:30") == std::string::npos);
+}

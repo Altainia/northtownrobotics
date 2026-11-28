@@ -1657,6 +1657,7 @@ catch_discover_tests(test_mail_scheduler)
 # A stored submission is person-identifying data the team chose to keep in
 # one place, and mail spreads it to every inbox that address forwards to.
 add_executable(test_contact_digest test_contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp)
 target_include_directories(test_contact_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1667,6 +1668,7 @@ catch_discover_tests(test_contact_digest)
 # does not: a title, an actor's name, what happened and a link, never a
 # comment's thread content, which stays behind the members gate.
 add_executable(test_task_digest test_task_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp)
 target_include_directories(test_task_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1689,6 +1691,7 @@ catch_discover_tests(test_smtp_transport)
 # path: no thread, no error, nothing to guard. That is the state today's
 # deployment and every dev machine are in, so it has to be uneventful.
 add_executable(test_mail_service test_mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${NTR_MAIL_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
