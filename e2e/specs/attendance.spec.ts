@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 
 import { attendanceViewsAdminClaimLinkFile, attendanceViewsAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet, expectTabAt } from '../wt-helpers';
 import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
 import {
   accountId,
@@ -1012,12 +1012,7 @@ test.describe('the attendance screens', () => {
         page.context().waitForEvent('page'),
         page.locator('#sort-days').click({ modifiers: ['Control'] }),
       ]);
-      // The new tab's address, waited for: its 'page' event can arrive while
-      // its first document is still the empty one, whose load waitForLoadState
-      // accepts and whose url() is '' (a full run once failed on new URL('')).
-      await expect.poll(() => opened.url()).toMatch(/^http/);
-      await opened.waitForLoadState();
-      expect(new URL(opened.url()).pathname).toBe(`${table}/sort/days-desc`);
+      await expectTabAt(opened, new RegExp(`^https?://[^/]+${table}/sort/days-desc$`));
       await opened.close();
       // Long enough for a server answer to have come back, had this tab
       // sorted too.

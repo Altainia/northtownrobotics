@@ -21,6 +21,7 @@ import {
   submitForm,
   waitForDomQuiet,
   type FormEntry,
+  expectTabAt,
 } from '../wt-helpers';
 import { createAccount, manageStatus, openManagePage } from '../accounts';
 import { claimAccount } from '../claim-flow';
@@ -1123,8 +1124,7 @@ test.describe('the editing cycle', () => {
         coach.waitForEvent('page'),
         page.locator('#admin-tab-media').click({ modifiers: ['Control'] }),
       ]);
-      await opened.waitForURL(/\/admin\/media$/);
-      expect(opened.url()).not.toContain('wtd=');
+      await expectTabAt(opened, /\/admin\/media$/);
       await opened.close();
       await page.waitForTimeout(500);
       expect(page.url()).toBe(here);

@@ -22,7 +22,7 @@ import {
   openManagePopup,
 } from '../accounts';
 import { claimAccount } from '../claim-flow';
-import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet, expectTabAt } from '../wt-helpers';
 
 // /admin/accounts: the table, its search and role chips, the Manage and
 // Create popups, and the pages that stand in for them without JavaScript.
@@ -247,11 +247,7 @@ test.describe('accounts', () => {
         context.waitForEvent('page'),
         page.locator('#accounts-chip-coach').click({ modifiers: ['Control'] }),
       ]);
-      // See attendance.spec.ts: the 'page' event can come before the tab's
-      // own address, while url() is still ''.
-      await expect.poll(() => opened.url()).toMatch(/^http/);
-      await opened.waitForLoadState();
-      expect(new URL(opened.url()).pathname).toMatch(/^\/admin\/accounts\/role\/coach/);
+      await expectTabAt(opened, /^https?:\/\/[^/]+\/admin\/accounts\/role\/coach/);
       await opened.close();
       // Long enough for a server answer to have come back, had this tab
       // followed the chip too.

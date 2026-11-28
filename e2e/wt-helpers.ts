@@ -252,3 +252,15 @@ export async function submitForm(page: Page, entries: FormEntry[], submitSelecto
   await setForm(page, entries);
   await page.locator(submitSelector).click();
 }
+
+// Where a tab opened by a Ctrl-click is, as its own document says. Not
+// tab.url() or waitForURL: under a full run's load a background tab's
+// navigation could go unrecorded for the whole timeout — url() stayed '' and
+// waitForURL waited for a load it never reported — although the server had
+// answered the tab's request at once (three specs, three full runs). The
+// document's own location is what the browser actually opened.
+export async function expectTabAt(tab: Page, url: RegExp, timeout = 30_000) {
+  await expect
+    .poll(() => tab.evaluate(() => location.href).catch(() => ''), { timeout, message: 'the new tab' })
+    .toMatch(url);
+}
