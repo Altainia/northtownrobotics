@@ -120,16 +120,6 @@
   border: 2px solid v.role(brand);
 }
 
-// Deliberately not red. Red as the only signal fails WCAG 1.4.1, and a new
-// hue would need its own contrast pair; the weight and border carry it, and
-// the button's text says "Delete".
-.button-danger {
-  background: v.role(raised);
-  color: v.role(text);
-  border: 3px solid v.role(border);
-  font-weight: 700;
-}
-
 // The one string on the page that cannot be recovered if it is missed, so it
 // is given weight and allowed to wrap rather than being truncated.
 .claim-link {

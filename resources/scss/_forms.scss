@@ -261,9 +261,10 @@ a.button {
   color: v.role(on-purple);
 }
 
-// A destructive button that confirms what a sentence beside it already said
-// ("Delete type"): red words and a red outline on the raised fill, never a
-// red slab. $pair-danger-raised in both palettes; the word carries it too.
+// Every button that deletes, removes or revokes, and the one that opens its
+// confirmation: red words and a red outline on the raised fill, never a red
+// slab, so it is never the loudest control near it. $pair-danger-raised in
+// both palettes; the word carries it too.
 .button-destructive {
   background: v.role(raised);
   color: v.role(danger);

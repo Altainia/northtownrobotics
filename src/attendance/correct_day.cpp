@@ -18,6 +18,7 @@
 #include "attendance/student_record_view.hpp"
 #include "auth/user_db.hpp"
 #include "text.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace attendance
@@ -711,9 +712,7 @@ namespace attendance
 
 				// Back to the record at that day: its /days form, so the
 				// list is open, anchored to the day.
-				auto* const app  = Wt::WApplication::instance();
-				const auto  path = m_day.has_value() ? record_days_path(m_student) : record_path(m_student);
-				auto        url  = app->bookmarkUrl(path);
+				auto url = ui::bookmark_url(m_day.has_value() ? record_days_path(m_student) : record_path(m_student));
 				if(m_day.has_value())
 				{
 					url += "#" + day_anchor(*m_day);

@@ -495,7 +495,7 @@ namespace admin
 
 			auto* const remove = actions->addNew<Wt::WPushButton>("Remove");
 			remove->setId("attachment-remove-" + id_text);
-			remove->setStyleClass("button button-danger");
+			remove->setStyleClass("button button-destructive");
 			// Opens the confirm step and nothing else. This press must never
 			// reach remove_attachment — see the header's rule about the undo
 			// that does not exist.
@@ -567,7 +567,7 @@ namespace admin
 
 			auto* const confirm = actions->addNew<Wt::WPushButton>("Confirm removal");
 			confirm->setId("attachment-remove-confirm-" + id_text);
-			confirm->setStyleClass("button button-danger");
+			confirm->setStyleClass("button button-destructive");
 			confirm->clicked().connect([this, id = entry.id] { remove_now(id); });
 
 			auto* const cancel = actions->addNew<Wt::WPushButton>("Cancel");

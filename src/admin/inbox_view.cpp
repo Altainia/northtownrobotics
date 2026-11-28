@@ -285,7 +285,7 @@ namespace admin
 
 			auto* const destroy = actions->addNew<Wt::WPushButton>("Delete this message permanently");
 			destroy->setId("inbox-delete");
-			destroy->setStyleClass("button button-danger");
+			destroy->setStyleClass("button button-destructive");
 			destroy->clicked().connect([this] { remove(); });
 		}
 

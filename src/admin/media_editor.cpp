@@ -470,7 +470,7 @@ namespace admin
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("asset-delete-" + key);
-				delete_button->setStyleClass("button button-danger");
+				delete_button->setStyleClass("button button-destructive");
 				delete_button->clicked().connect([this, key] { delete_asset(key); });
 			}
 		}
@@ -534,7 +534,7 @@ namespace admin
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("item-delete-" + suffix);
-				delete_button->setStyleClass("button button-danger");
+				delete_button->setStyleClass("button button-destructive");
 				delete_button->clicked().connect([this, asset_key, album] { delete_item(asset_key, album); });
 			}
 		}

@@ -293,7 +293,7 @@ namespace admin
 
 			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete event");
 			delete_button->setId("delete-event");
-			delete_button->setStyleClass("button button-danger");
+			delete_button->setStyleClass("button button-destructive");
 			delete_button->clicked().connect([this] { remove_event(); });
 		}
 

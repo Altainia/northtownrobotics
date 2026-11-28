@@ -309,8 +309,8 @@ Twenty-two headers (and two stylesheet entries, last) hold rules that used to ex
 otherwise exist, in two to twelve places each. The first eight were consolidated *because a copy
 had already drifted*; the four after them were written once, for sub-project 9, and `clean_svg`
 and `key_chooser` once for sub-project 10 (eight, four, two: fourteen), so that no second copy
-gets written — `resolve_within` aside, whose two older copies in `media_resource` and
-`attachment_resource` predate it. The fifteenth, `form_checkbox` (sub-project 12), replaced a bug
+gets written (`resolve_within` had two older copies, in `media_resource` and
+`attachment_resource`, which now call it). The fifteenth, `form_checkbox` (sub-project 12), replaced a bug
 every copy shared. The sixteenth and seventeenth, `date_format` and `disclosure` (the attendance
 display follow-up), were written once for the attendance screens so that the tasks, admin, mail
 and schedule dates do not grow their own. The eighteenth to twentieth, `page_link`, `initials` and
@@ -434,13 +434,15 @@ is built on the Ajax upgrade; checking `environment().ajax()` once at constructi
 builds the sentence for everyone. Give the sentence `.script-needed` so `html[data-scripted]`
 hides it.
 
-**`media::resolve_within` (`src/media/media_store.hpp`) — containment for a file no entry names.**
+**`media::resolve_within` (`src/media/resolve_within.hpp`) — containment for a path from outside.**
 The canonical file a relative path names, only when it lies strictly inside `media/<subdir>`
-after every symlink and `..` is resolved. `/unlisted/`, and the dashboard's delete and adopt, use
-it; a delete removes a symlink itself, never what it points at. `media_resource` and
-`attachment_resource` still carry their own older copies — the next thing that serves, rewrites
-or deletes an unnamed file uses this, not a fourth copy. (A file an entry names needs only
-`store_file`'s lexical rule, because `validate_manifest` already holds.)
+after every symlink and `..` is resolved. `/unlisted/`, the dashboard's delete and adopt, and the
+`safe_resolve` of `media_resource` (`img`) and `attachment_resource` (`tasks`) use it; a delete
+removes a symlink itself, never what it points at. It has its own file so a resource that only
+serves links it without `media_store.cpp`'s manifest writer; `media_store.hpp` includes it. The
+next thing that serves, rewrites or deletes a file by a path it was handed uses this, not a second
+copy. (A file an entry names needs only `store_file`'s lexical rule, because `validate_manifest`
+already holds.)
 
 **`src/admin/key_chooser.hpp` — the key an image is added under.** A `<select>` of every missing
 key (labelled with where it is used, via `admin::describe_uses`), "Choose a key…" first and
@@ -524,8 +526,9 @@ chips and "+ Add" links shipped with. The admin tabs, the board's links (card ti
 breadcrumb and blockers, the settings and Accounts no-JS links and the worklist tiles use it. **Use
 it for any in-app link a person may open, share or follow without scripts**; an `InternalPath`
 link is for a navigation that must stay inside this session's Ajax update (the member area's Admin
-link, which `admin.spec.ts`'s mid-session demotion test relies on). `attendance_view.cpp`'s sort
-links predate it and build the same link by hand.
+link, which `admin.spec.ts`'s mid-session demotion test relies on). A link that appends a
+fragment (the attendance sort headers, the calendar's and chart's day links, "Back to …'s record")
+builds on `ui::bookmark_url(path)` and adds `#…` to its result, never on a bare `bookmarkUrl`.
 **A page link that changes only what is below it keeps the scroll with `ui::in_session(anchor,
 path, focus_fallback)`** (same header): it marks the anchor `data-in-session`, and
 `resources/js/in_session.js` answers a plain unmodified primary click by emitting the app's
@@ -579,15 +582,14 @@ the box), and pin the hidden names inside to that frame's corner instead.
 any page that scrolls sideways or any box that scrolls outside a named region; a new signed-in
 route goes in its list.
 
-**`.button-destructive` (`resources/scss/_forms.scss`) — the red button that carries out a delete.**
+**`.button-destructive` (`resources/scss/_forms.scss`) — every button that deletes.**
 Red words and a red 2px outline on the raised fill, never a red slab, so it is never the most
 prominent control near it; `$pair-danger-raised` holds in both palettes, the fill being the
-dialog's raised one too. Today it is board settings' "Delete type" and Accounts' "Delete account…"
-and "Delete account", each after a sentence naming what goes. The older `.button-danger`
-(`_members.scss`: ink words, a heavy ink border) is still on the admin editors, the inbox, the
-terminals screen and a comment's Delete; a screen the overhaul did not touch keeps it until it is
-reworked. **A new destructive confirmation takes `.button-destructive`** rather than a third style
-or a new red.
+dialog's raised one too. It is on every delete, remove and revoke on the site, and on the button
+that opens its confirmation: board settings, Accounts, the admin editors, the inbox, attachment
+review, the terminals screen and a comment's Delete. The older `.button-danger` (ink words, a
+heavy ink border) is gone. **A new destructive button takes `.button-destructive`** rather than a
+second style or a new red.
 
 **`resources/scss/_variables.scss` — colour roles, `v.role(name)`.** Every colour a
 component paints is a role (`v.role(text)`, `v.role(surface)`, `v.role(plaque)`), which is a

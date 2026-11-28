@@ -25,6 +25,7 @@
 #include "text.hpp"
 #include "widgets/disclosure.hpp"
 #include "widgets/modal_dialog.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"
@@ -281,10 +282,7 @@ namespace attendance
 					                               : short_day(year.first, m_formats) + " to " +
 					                                   short_day(year.last, m_formats);
 				};
-				auto* const app      = Wt::WApplication::instance();
-				const auto  days_url = [app, path = record_days_path(m_student, range.carried)] {
-					return app->bookmarkUrl(path);
-				}();
+				const auto days_url = ui::bookmark_url(record_days_path(m_student, range.carried));
 				add_calendar(section, "record-calendar-heading", years, range_for,
 				             [&days_url](year_month_day day) { return days_url + "#" + day_anchor(day); });
 				if(!days.empty())
@@ -295,7 +293,7 @@ namespace attendance
 					              "record-calendar-hint");
 					// With JavaScript, a square opens the list where it is
 					// instead of loading the page again.
-					app->require("/js/calendar.js?v=" BUILD_VERSION);
+					Wt::WApplication::instance()->require("/js/calendar.js?v=" BUILD_VERSION);
 				}
 			}
 
