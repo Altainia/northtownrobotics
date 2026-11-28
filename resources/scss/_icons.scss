@@ -162,8 +162,8 @@
   cursor: help;
 }
 
-// Badges whose words are already inside them for a screen reader
-// (ui::add_tooltip_group): a task card's initials. No underline (they are
+// Badges named for a screen reader by aria-labelledby on their role="img"
+// group (ui::add_tooltip_group): a task card's initials. No underline (they are
 // not words), just the anchor for the tooltip under them.
 .tooltip-group {
   position: relative;

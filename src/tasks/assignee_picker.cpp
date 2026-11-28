@@ -149,6 +149,9 @@ namespace tasks
 			// While it lists anyone, a press outside a popup the picker sits
 			// in closes this list and not the popup (dialog.js).
 			m_matches->setAttributeValue("data-closes-first", "");
+			// Firefox puts a scrolling list in the tab order; Tab from the field
+			// goes to the first match instead.
+			m_matches->setAttributeValue("tabindex", "-1");
 			// Escape on a match, or on the list itself (Firefox puts a list
 			// that scrolls in the tab order), closes it too, and puts the
 			// reader back in the field: what had focus is gone or empty.

@@ -131,17 +131,21 @@
 
   // A press outside a field whose list is open, or focus moving outside it:
   // the closes ui::outside_press sends to the server (assignee_picker.cpp).
-  function leaving(event) {
+  function leaving(target) {
     var lists = document.querySelectorAll('.assignee-picker-field .assignee-matches');
     for (var i = 0; i < lists.length; ++i) {
       var wrap = lists[i].closest('.assignee-picker-field');
-      if (isOpen(lists[i]) && !(event.target && wrap.contains(event.target))) closing(lists[i]);
+      if (isOpen(lists[i]) && !(target && wrap.contains(target))) closing(lists[i]);
     }
   }
-  // Bubbling, after dialog.js's own pointerdown has seen the list as open
-  // (a first press outside a popup closes only the list).
-  document.addEventListener('pointerup', leaving);
-  document.addEventListener('focusin', leaving);
+  // A press is judged where it began, as the server's pointerdown listener
+  // judges it: a selection dragged out of the field and released outside is
+  // not a close. Marked on pointerup, after dialog.js's own pointerdown has
+  // seen the list as open (a first press outside a popup closes only the list).
+  var pressedOn = null;
+  document.addEventListener('pointerdown', function (event) { pressedOn = event.target; }, true);
+  document.addEventListener('pointerup', function () { leaving(pressedOn); pressedOn = null; });
+  document.addEventListener('focusin', function (event) { leaving(event.target); });
   document.addEventListener('input', function (event) {
     var target = event.target;
     if (!target || !target.matches || !target.matches('.assignee-picker-search')) return;

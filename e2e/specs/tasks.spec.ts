@@ -1576,14 +1576,14 @@ test.describe('the board, signed in as a coach', () => {
     await expect(dialog).toBeVisible();
     await expect(search).toBeFocused();
     // From the list, the same: the list closes and focus is back in the
-    // field. Tab reaches the first match, or in Firefox the list itself
-    // first (it scrolls, so Firefox puts it in the tab order).
+    // field. Tab reaches the first match, in Firefox too (the list scrolls,
+    // and its tabindex="-1" keeps Firefox from making the list a stop).
     await search.pressSequentially('d');
     await expect(matches.locator('button').first()).toBeVisible();
     // The list drawn for the last letter, not one replaced under the Tab.
     await waitForDomQuiet(page);
     await page.keyboard.press('Tab');
-    expect(await matches.evaluate((list) => list.contains(document.activeElement))).toBe(true);
+    await expect(matches.locator('button').first()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(matches).toBeHidden();
     await expect(search).toBeFocused();
