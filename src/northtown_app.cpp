@@ -22,6 +22,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "pages/claim_page.hpp"
+#include "widgets/change_password_form.hpp"
 #include "pages/verify_page.hpp"
 #include "pages/content_page.hpp"
 #include "pages/not_found_page.hpp"
@@ -439,6 +440,11 @@ void northtown_app::handle_path(const std::string& path)
 	}
 
 	if(try_tasks_path(path))
+	{
+		return;
+	}
+
+	if(try_account_path(path))
 	{
 		return;
 	}
@@ -930,6 +936,28 @@ bool northtown_app::try_tasks_path(const std::string& path)
 	}
 
 	show_not_found();
+	return true;
+}
+
+bool northtown_app::try_account_path(const std::string& path)
+{
+	if(!path.starts_with(paths::account_prefix))
+	{
+		return false;
+	}
+
+	// Signed out, the ordinary 404: never a sign-in prompt, the rule /tasks
+	// and /admin follow. True either way, so no page can answer here.
+	if(!m_session.logged_in || path != paths::change_password_path)
+	{
+		show_not_found();
+		return true;
+	}
+
+	setTitle("Change password | Northtown Robotics");
+	setInternalPathValid(true);
+	m_shell->set_active("");
+	m_shell->content()->addWidget(ui::make_change_password_page(make_render_context()));
 	return true;
 }
 

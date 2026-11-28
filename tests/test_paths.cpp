@@ -93,7 +93,7 @@ TEST_CASE("the tasks prefix reserves its slug")
 	// The reservation is derived, not hand-written. If someone adds a prefix
 	// to claimed_prefixes and this count is not updated, that is the reminder
 	// that seed_loader's refusal list just changed.
-	CHECK(paths::claimed_prefixes.size() == 14);
+	CHECK(paths::claimed_prefixes.size() == 15);
 }
 
 TEST_CASE("the attachment prefix reserves its slug")
@@ -114,7 +114,7 @@ TEST_CASE("verify is a reserved prefix, so no page can take that slug")
 	// these, and /verify/<token> is dispatched before page lookup — so a page
 	// at that slug would be unreachable in a way nobody would diagnose
 	// quickly.
-	CHECK(paths::claimed_prefixes.size() == 14);
+	CHECK(paths::claimed_prefixes.size() == 15);
 	CHECK(paths::reserved_slugs().contains("verify"));
 }
 
@@ -152,4 +152,12 @@ TEST_CASE("is_site_path is the in-session rule: one leading slash, no query, fra
 	CHECK_FALSE(paths::is_site_path("/a#b"));
 	CHECK_FALSE(paths::is_site_path("/a\\b"));
 	CHECK_FALSE(paths::is_site_path("/a\nb"));
+}
+
+TEST_CASE("account is a claimed prefix, so no page can take that slug")
+{
+	// /account/password is routed ahead of page lookup: a page slugged
+	// "account" would be unreachable.
+	CHECK(paths::reserved_slugs().contains("account"));
+	CHECK(paths::change_password_path.starts_with(paths::account_prefix));
 }

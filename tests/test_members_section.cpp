@@ -33,7 +33,9 @@
 #include "mail/mail_queue.hpp"
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/change_password_form.hpp"
 #include "widgets/members_section.hpp"
+#include "widgets/modal_dialog.hpp"
 
 namespace
 {
@@ -3649,4 +3651,60 @@ TEST_CASE("a Dates and times save after the sign-in ended writes nothing and tou
 	CHECK_FALSE(f.session.logged_in);
 	CHECK_FALSE(f.db.display_prefs_of(f.user_id).clock_24h);
 	CHECK(render(*widget).find("Saved.") == std::string::npos);
+}
+
+TEST_CASE("the Signing in card offers Change password, as a link to its own page without JavaScript")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+
+	auto* const card = find_by_id(widget.get(), "signin-card");
+	REQUIRE(card != nullptr);
+	CHECK(render(*card).find("Password: set") != std::string::npos);
+	// No scripts, so the slot holds the link.
+	CHECK(find_by_id(widget.get(), "change-password-open") == nullptr);
+	auto* const link = dynamic_cast<Wt::WAnchor*>(find_by_id(widget.get(), "change-password-link"));
+	REQUIRE(link != nullptr);
+	INFO(link->link().url());
+	CHECK(link->link().url().find("account/password") != std::string::npos);
+	CHECK(link->text().toUTF8() == "Change password…");
+	// The popup is built with the account panel, and starts closed and empty.
+	auto* const dialog = find_by_id(widget.get(), "change-password-dialog");
+	REQUIRE(dialog != nullptr);
+	CHECK(render(*dialog).find("change-password-current") == std::string::npos);
+}
+
+TEST_CASE("with JavaScript, Change password opens the popup, and a change is confirmed on the card once it closes")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f;
+	const auto                 widget = f.render();
+	const auto                 other  = f.db.create_session_token(f.user_id);
+
+	CHECK(find_by_id(widget.get(), "change-password-link") == nullptr);
+	click(widget.get(), "change-password-open");
+	auto* const dialog = dynamic_cast<ui::modal_dialog*>(find_by_id(widget.get(), "change-password-dialog"));
+	REQUIRE(dialog != nullptr);
+	CHECK(dialog->is_open());
+
+	type_into(widget.get(), "change-password-current", "a-fine-passphrase");
+	type_into(widget.get(), "change-password-new", "another-fine-passphrase");
+	type_into(widget.get(), "change-password-again", "another-fine-passphrase");
+	click(widget.get(), "change-password-submit");
+
+	CHECK_FALSE(dialog->is_open());
+	// Emptied on close: nothing typed stays in the closed popup.
+	CHECK(find_by_id(widget.get(), "change-password-current") == nullptr);
+	auto* const status = dynamic_cast<Wt::WText*>(find_by_id(widget.get(), "signin-card-status"));
+	REQUIRE(status != nullptr);
+	CHECK(status->text().toUTF8() == ui::change_password_form::success_message);
+
+	auth::session_data check;
+	CHECK(f.db.authenticate("alice", "another-fine-passphrase", check));
+	CHECK(f.db.verify_session_token(f.raw_token, check));
+	CHECK_FALSE(f.db.verify_session_token(other, check));
 }

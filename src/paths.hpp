@@ -69,12 +69,18 @@ namespace paths
 	inline constexpr std::string_view attendance_terminal_path  = "/attendance/terminal";
 	inline constexpr std::string_view attendance_terminals_path = "/attendance/terminals";
 
+	// A signed-in member's own account pages beyond /members. Routed by
+	// northtown_app ahead of page lookup: signed in, the page; otherwise the
+	// site's ordinary 404, as /tasks.
+	inline constexpr std::string_view account_prefix       = "/account/";
+	inline constexpr std::string_view change_password_path = "/account/password";
+
 	// Every path prefix something other than a content page answers on.
 	//
-	// Two sources, one list. The first ten are mounted or routed by the
+	// Two sources, one list. The first eleven are mounted or routed by the
 	// application (the media resource, claim links, robot pages, the admin
 	// surface, tasks, task attachments, the theme switch, the unlisted-file
-	// preview, attendance); the last four are served straight from the docroot
+	// preview, attendance, the account pages); the last four are served straight from the docroot
 	// allow-list README.md documents. Both kinds fail the same way: Wt's
 	// built-in httpd answers under a mounted resource's or a static
 	// directory's prefix before the request reaches the application, so a
@@ -86,7 +92,7 @@ namespace paths
 	// of sync twice — once with paths::media_prefix, once by omitting
 	// wt-resources until a final review caught it. Adding a static prefix or
 	// mounting a resource means adding one line here and nothing else.
-	inline constexpr std::array<std::string_view, 14> claimed_prefixes{
+	inline constexpr std::array<std::string_view, 15> claimed_prefixes{
 	  media_prefix,      // "/asset/"
 	  claim_prefix,      // "/claim/"
 	  verify_prefix,     // "/verify/"
@@ -97,6 +103,7 @@ namespace paths
 	  theme_prefix,      // "/theme/"
 	  unlisted_prefix,   // "/unlisted/"
 	  attendance_prefix, // "/attendance/"
+	  account_prefix,    // "/account/"
 	  "/css/",
 	  "/js/",
 	  "/fonts/",

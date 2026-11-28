@@ -239,6 +239,9 @@ private:
 	bool try_verify_path(const std::string& path);
 	bool try_admin_path(const std::string& path);
 	bool try_tasks_path(const std::string& path);
+	// /account/password: a signed-in member's change-password page, the
+	// popup's no-JavaScript twin. Anyone else gets the ordinary 404.
+	bool try_account_path(const std::string& path);
 	bool try_attendance_path(const std::string& path);
 
 	// The screens handle_path replaced during the current event, and the

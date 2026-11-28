@@ -26,6 +26,7 @@
 #include "mail/reset_mail.hpp"
 #include "paths.hpp"
 
+#include "widgets/change_password_form.hpp"
 #include "widgets/form_checkbox.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
@@ -246,8 +247,10 @@ bool members_section::on_page(const Wt::WApplication& app) const
 
 void members_section::rebuild()
 {
-	// The select is about to be destroyed with the rest of the body.
-	m_digest_select = nullptr;
+	// The select and the popup are about to be destroyed with the rest of the
+	// body.
+	m_digest_select   = nullptr;
+	m_password_dialog = nullptr;
 	m_digest_offered.clear();
 	m_body->clear();
 	update_page_heading();
@@ -650,6 +653,14 @@ void members_section::build_account_panel()
 	build_signin_card(cards);
 	build_display_preferences(cards);
 	build_task_preferences(cards);
+
+	// Change password's popup: see m_password_dialog. Inside the panel, which
+	// is itself new on every rebuild, so even a sign-in on this page writes
+	// the <dialog> as part of a new subtree's HTML rather than creating it
+	// on its own in an Ajax update. However it closes, nothing typed stays in
+	// the closed <dialog>'s markup, and the next open starts empty.
+	m_password_dialog = panel->addNew<ui::modal_dialog>("change-password-dialog", "Change password");
+	m_password_dialog->closed().connect([this] { m_password_dialog->content()->clear(); });
 }
 
 void members_section::build_header_card(Wt::WContainerWidget* panel)
@@ -726,18 +737,46 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	heading->setId("signin-card-heading");
 	card->setAttributeValue("aria-labelledby", "signin-card-heading");
 
+	// The card's status first, so a password change's confirmation is read
+	// where the button that opened the popup is.
+	m_signin_status.attach(card, "signin-card-summary");
+	m_signin_status.live()->setId("signin-card-status");
+
 	// A list of exactly one row today. It is a list because that is where
 	// "Remove password" and "Link Google account" go later -- so that work adds
-	// a row rather than redesigning this card. No "Change password": a
-	// password is set through a claim or reset link (docs/future-work.md).
+	// a row rather than redesigning this card.
 	auto* const methods = card->addNew<Wt::WContainerWidget>();
 	methods->setStyleClass("signin-methods");
 	methods->setHtmlTagName("ul");
 
 	auto* const password_row = methods->addNew<Wt::WContainerWidget>();
 	password_row->setHtmlTagName("li");
-	ui::add_text(password_row,
-	             m_users.has_usable_credential(m_session.user_id) ? "Password: set" : "Password: not set");
+	password_row->setStyleClass("signin-password-row");
+	const bool password_set = m_users.has_usable_credential(m_session.user_id);
+	ui::add_text(password_row, password_set ? "Password: set" : "Password: not set");
+
+	// Change password: the popup with JavaScript, its own page without. An
+	// account with no password cannot have signed in, so there is nothing
+	// to change and no control.
+	if(password_set)
+	{
+		password_row->addNew<ui::scripted_slot>(
+		  [this](Wt::WContainerWidget* slot) {
+			  auto* const open = slot->addNew<Wt::WPushButton>();
+			  ui::set_plain_text(open, "Change password…");
+			  open->setId("change-password-open");
+			  open->setStyleClass("button button-secondary change-password-open");
+			  open->clicked().connect(this, &members_section::open_change_password);
+		  },
+		  [](Wt::WContainerWidget* slot) {
+			  auto* const link =
+			    slot->addNew<Wt::WAnchor>(ui::page_link(std::string{paths::change_password_path}));
+			  ui::set_plain_text(link, "Change password…");
+			  link->setId("change-password-link");
+			  link->setStyleClass("button button-secondary change-password-open script-needed");
+		  })
+		  ->setStyleClass("change-password-slot");
+	}
 
 	// Removal is offered only when it would leave the account another way to
 	// sign in. can_remove_credential() answers that, and today it always says
@@ -749,6 +788,37 @@ void members_section::build_signin_card(Wt::WContainerWidget* panel)
 	}
 
 	build_email_panel(card);
+}
+
+void members_section::open_change_password()
+{
+	// Opening builds an empty form and fetches nothing, so it does not re-check
+	// the sign-in (the spec's goal 4); the form's own press does.
+	m_signin_status.clear();
+	auto* const content = m_password_dialog->content();
+	content->clear();
+	// One new div, so everything below it is written as HTML.
+	auto* const holder = content->addNew<Wt::WContainerWidget>();
+	holder->addNew<ui::change_password_form>(
+	  ui::change_password_deps{.users                  = m_users,
+	                           .session                = m_session,
+	                           .login_ip_limiter       = m_login_ip_limiter,
+	                           .login_username_limiter = m_login_username_limiter,
+	                           .source_ip              = m_source_ip,
+	                           .mail                   = m_mail,
+	                           .check                  = m_check},
+	  ui::change_password_mode::popup, [this] {
+		  // The form's press is still running: close() empties the content
+		  // (closed(), above), so this is the press's last act. Focus goes
+		  // back to Change password…, beside the confirmation.
+		  m_password_dialog->close();
+		  m_signin_status.announce(ui::change_password_form::success_message);
+	  });
+	m_password_dialog->open();
+	if(auto* const first = holder->findById("change-password-current"))
+	{
+		first->setFocus();
+	}
 }
 
 void members_section::build_task_preferences(Wt::WContainerWidget* panel)

@@ -367,6 +367,26 @@ async function signedInOnMembers(page: Page, username: string) {
   await signIn(page, { username, password: A11Y_BELL_STUDENT_PASSWORD });
 }
 
+// My account's Change password popup, opened from the Signing in card. The
+// button is built on the Ajax upgrade, so it is what to wait for.
+async function openChangePassword(page: Page) {
+  if (!page.url().endsWith('/members')) {
+    await gotoSettled(page, '/members');
+  }
+  await expect(page.locator('#change-password-open')).toBeVisible();
+  await clickSettled(page, '#change-password-open');
+  await expect(page.locator('dialog#change-password-dialog[open]')).toBeVisible();
+}
+
+const CHANGE_PASSWORD_DIALOG =
+  'dialog#change-password-dialog[open][aria-labelledby="change-password-dialog-title"]';
+const CHANGE_PASSWORD_DONE =
+  "Password changed. You've been signed out everywhere else; tabs in this browser stay signed in.";
+
+function changePasswordStudent(what: string, scheme: Scheme): string {
+  return `e2e-a11y-cpw-${what}-${scheme}`;
+}
+
 async function deleteAttendanceStudent(page: Page, username: string) {
   await deleteAccountIfPresent(page, username);
 }
@@ -1250,6 +1270,109 @@ const states: PageState[] = [
       ],
     }),
   ),
+  // My account's Change password (the change-password spec, goal 1): the
+  // popup exists only after its button is pressed, its error only after a
+  // refused press, and its confirmation only after a change. The popup's
+  // refusal is the mismatch, which is checked before anything else and
+  // spends no sign-in attempt, so the coach's account is untouched.
+  {
+    name: '/members, the Change password popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await openChangePassword(page);
+    },
+    present: [
+      CHANGE_PASSWORD_DIALOG,
+      '#change-password-dialog-title',
+      'label[for="change-password-current"]',
+      '#change-password-current[autocomplete="current-password"]',
+      'label[for="change-password-new"]',
+      '#change-password-new[autocomplete="new-password"]',
+      'label[for="change-password-again"]',
+      '#change-password-submit',
+      '#change-password-cancel',
+    ],
+  },
+  {
+    name: '/members, the Change password popup refusing new passwords that do not match',
+    session: 'coach',
+    reach: async (page) => {
+      await openChangePassword(page);
+      await page.locator('#change-password-current').fill('not-checked-before-the-match');
+      await page.locator('#change-password-new').fill('northtown-a11y-one-phrase');
+      await page.locator('#change-password-again').fill('northtown-a11y-another-phrase');
+      await clickSettled(page, '#change-password-submit');
+      await expect(page.locator('#change-password-summary')).toHaveText("The new passwords don't match.");
+    },
+    present: [
+      CHANGE_PASSWORD_DIALOG,
+      '#change-password-summary',
+      '#change-password-again[aria-invalid="true"]',
+      '#change-password-again-error',
+    ],
+  },
+  {
+    // A student of its own, since a change signs out every other browser.
+    name: '/members after a password change, the popup closed and the change confirmed',
+    session: 'signed out',
+    reach: async (page, scheme) => {
+      const username = changePasswordStudent('popup', scheme);
+      await signedInOnMembers(page, username);
+      await openChangePassword(page);
+      await page.locator('#change-password-current').fill(A11Y_BELL_STUDENT_PASSWORD);
+      await page.locator('#change-password-new').fill(A11Y_SIGNED_OUT_SECOND_PASSWORD);
+      await page.locator('#change-password-again').fill(A11Y_SIGNED_OUT_SECOND_PASSWORD);
+      await clickSettled(page, '#change-password-submit');
+      await expect(page.locator('dialog#change-password-dialog')).toBeHidden();
+      await expect(page.locator('#signin-card-status')).toHaveText(CHANGE_PASSWORD_DONE);
+    },
+    present: ['#signin-card-status[aria-live="polite"]', '#change-password-open'],
+    undo: async (page, scheme) =>
+      asAdmin(page, (admin) => deleteAccountIfPresent(admin, changePasswordStudent('popup', scheme))),
+  },
+  {
+    // Without JavaScript the card links to /account/password instead.
+    name: '/account/password without JavaScript',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await page.locator('#change-password-link').click();
+      await expect(page).toHaveURL(/\/account\/password$/);
+      await expect(page.locator('h1')).toHaveText('Change password');
+    },
+    present: [
+      '.change-password-page h1',
+      'label[for="change-password-current"]',
+      'label[for="change-password-new"]',
+      'label[for="change-password-again"]',
+      '#change-password-submit',
+      '#change-password-back',
+    ],
+  },
+  {
+    // The page's refusal, reached WITH scripts although the page is the
+    // no-JavaScript twin: a plain-HTML answer within an existing Wt session
+    // carries Wt's own <meta http-equiv="refresh" content="200"> (Plain.html,
+    // site-wide and older than this page), which axe calls a critical
+    // meta-refresh violation. Same server markup for the error either way.
+    name: '/account/password, refusing new passwords that do not match',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/account/password');
+      await submitForm(
+        page,
+        [
+          ['#change-password-current', 'not-checked-before-the-match'],
+          ['#change-password-new', 'northtown-a11y-one-phrase'],
+          ['#change-password-again', 'northtown-a11y-another-phrase'],
+        ],
+        '#change-password-submit',
+      );
+      await expect(page.locator('#change-password-summary')).toHaveText("The new passwords don't match.");
+    },
+    present: ['#change-password-summary', '#change-password-again[aria-invalid="true"]', '#change-password-again-error'],
+  },
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by
     // configuration: the claim link and its QR exist only after somebody

@@ -18,6 +18,7 @@
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/actor_check.hpp"
+#include "widgets/modal_dialog.hpp"
 #include "widgets/status_region.hpp"
 
 // The /members gate. Renders the sign-in form when signed out, and "My
@@ -82,8 +83,11 @@ private:
 	// The header card: initials, name, "username · Role · password set ·
 	// address", Site admin or Manage accounts, Sign out.
 	void build_header_card(Wt::WContainerWidget* panel);
-	// "Signing in": whether a password is set, then the email controls.
+	// "Signing in": whether a password is set, Change password…, then the
+	// email controls.
 	void build_signin_card(Wt::WContainerWidget* panel);
+	// Refills m_password_dialog with a change_password_form and opens it.
+	void open_change_password();
 	void update_page_heading();
 	// Whether this widget is still in the application's page, rather than
 	// retired by a navigation that ran inside one of its own handlers. The
@@ -163,9 +167,16 @@ private:
 	// on_signed_out. Sign in, Email me a link and Sign out do not run it:
 	// a signed-out visitor has no sign-in to check.
 	ui::actor_check                         m_check;
+	// The Signing in card's own status: a password change announces here,
+	// outside the popup, so the confirmation survives the popup closing.
+	status_region                           m_signin_status;
 	status_region                           m_display_status;
 	status_region                           m_task_status;
 	Wt::WContainerWidget*                   m_body{nullptr};
+	// The screen's one popup, Change password, signed in only. Built with
+	// the account panel (see build_account_panel for why that is safe in an
+	// Ajax update) and reset by every rebuild, which destroys it.
+	ui::modal_dialog*                       m_password_dialog{nullptr};
 	// content_page's <h1>, when bound; see bind_page_heading.
 	Wt::WText*                              m_page_heading{nullptr};
 	std::string                             m_signed_out_title;

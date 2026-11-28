@@ -160,6 +160,28 @@
   color: v.role(text-muted);
 }
 
+// The password row: "Password: set" and Change password… beside it, wrapping
+// under it on a narrow card.
+.signin-password-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm;
+}
+
+// Change password, in My account's popup and on /account/password.
+.change-password-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  margin-top: v.$space-md;
+}
+
+.change-password-page .members-form {
+  margin-top: v.$space-md;
+}
+
 .claim-page .members-form {
   margin-top: v.$space-md;
 }

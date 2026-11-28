@@ -28,6 +28,7 @@ const GONE_NOTICE = "This account no longer exists, so you've been signed out.";
 // that contains the account's own username).
 const FIRST_PASSWORD = 'northtown-first-secret';
 const SECOND_PASSWORD = 'northtown-second-secret';
+const CHANGED = "Password changed. You've been signed out everywhere else; tabs in this browser stay signed in.";
 
 async function signIn(page: Page, who: { username: string; password: string }) {
   await gotoSettled(page, '/members');
@@ -172,11 +173,30 @@ async function expectSignedOutNotice(page: Page) {
   await expect(page.locator('[role="status"][aria-live="polite"]', { hasText: NOTICE })).toBeVisible();
 }
 
+// In a browser of its own: the old password no longer signs in, the new one
+// does.
+async function expectOnlyPasswordSignsIn(browser: Browser, username: string, old: string, current: string) {
+  const c = await newContext(browser);
+  try {
+    const page = await c.newPage();
+    await signIn(page, { username, password: old });
+    await expect(page.locator('#signin-summary')).toBeVisible();
+    await expect(page.locator('.account-panel')).toHaveCount(0);
+    await signInHere(page, { username, password: current });
+    await expect(page.locator('.account-panel')).toBeVisible();
+  } finally {
+    await c.close();
+  }
+}
+
 test.describe('sign out elsewhere', () => {
   test.afterAll(async ({ browser }) => {
     if (created.length === 0) {
       return;
     }
+    // A few seconds per account through Manage's delete, and this file makes
+    // over a dozen: the default hook timeout is not enough.
+    test.setTimeout(30_000 + created.length * 8_000);
     const admin = await adminPage(browser);
     try {
       for (const username of created) {
@@ -557,6 +577,130 @@ test.describe('sign out elsewhere', () => {
     } finally {
       await a.close();
     }
+  });
+
+  // A password change in My account (the spec's goals 1-2): this browser's
+  // tabs keep their sign-in, every other browser's ends.
+  test("changing the password keeps this browser's tabs and signs out other browsers", async ({ browser }) => {
+    const member = await freshMember(browser, 'change');
+    const a = await newContext(browser);
+    const b = await newContext(browser);
+    try {
+      const a1 = await a.newPage();
+      const scriptErrors: string[] = [];
+      a1.on('pageerror', (error) => scriptErrors.push(error.message));
+      await signIn(a1, member);
+      await expect(a1.locator('.account-panel')).toBeVisible();
+      const a2 = await a.newPage();
+      await gotoSettled(a2, '/tasks');
+      await expect(archiveTab(a2)).toBeVisible();
+      await a2.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      const b1 = await b.newPage();
+      await signIn(b1, member);
+      await expect(b1.locator('.account-panel')).toBeVisible();
+      await gotoSettled(b1, '/tasks');
+      await b1.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      // The popup, from the Signing in card (built on the Ajax upgrade).
+      await gotoSettled(a1, '/members');
+      await expect(a1.locator('#signin-card')).toContainText('Password: set');
+      await clickSettled(a1, '#change-password-open');
+      const dialog = a1.locator('dialog#change-password-dialog[open]');
+      await expect(dialog).toBeVisible();
+      await expect(a1.locator('#change-password-dialog-title')).toHaveText('Change password');
+      await expect(a1.locator('#change-password-current')).toBeFocused();
+      await a1.locator('#change-password-current').fill(member.password);
+      await a1.locator('#change-password-new').fill(SECOND_PASSWORD);
+      await a1.locator('#change-password-again').fill(SECOND_PASSWORD);
+      await clickSettled(a1, '#change-password-submit');
+      await expect(dialog).toHaveCount(0);
+      await expect(a1.locator('#signin-card-status')).toHaveText(CHANGED);
+      await expect(a1.locator('#change-password-open')).toBeFocused();
+      // Nothing typed stays in the closed popup's markup.
+      await expect(a1.locator('#change-password-current')).toHaveCount(0);
+
+      // This browser's other tab is still signed in...
+      await clickSettled(a2, archiveTab(a2));
+      await expect(a2).toHaveURL(/\/tasks\/archive$/);
+      await expect(archiveTab(a2)).toHaveAttribute('aria-current', 'page');
+      // ...and the other browser is not.
+      await clickSettled(b1, archiveTab(b1));
+      await expectSignedOutNotice(b1);
+
+      await expectOnlyPasswordSignsIn(browser, member.username, member.password, SECOND_PASSWORD);
+      expect(scriptErrors).toEqual([]);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  test('without JavaScript, the change page works', async ({ browser }) => {
+    const member = await freshMember(browser, 'change-nojs');
+    const a = await newContext(browser, false);
+    const b = await newContext(browser);
+    try {
+      const a1 = await a.newPage();
+      await signIn(a1, member);
+      await expect(a1.locator('.account-panel')).toBeVisible();
+      const b1 = await b.newPage();
+      await signIn(b1, member);
+      await expect(b1.locator('.account-panel')).toBeVisible();
+      await gotoSettled(b1, '/tasks');
+      await b1.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+
+      // No popup without scripts: the card links to the page instead.
+      await expect(a1.locator('#change-password-open')).toHaveCount(0);
+      await a1.locator('#change-password-link').click();
+      await expect(a1).toHaveURL(/\/account\/password$/);
+      await expect(a1.locator('h1')).toHaveText('Change password');
+      await expect(a1).toHaveTitle(/^Change password \| Northtown Robotics$/);
+
+      // A refusal first: it names the field and changes nothing.
+      await submitForm(
+        a1,
+        [
+          ['#change-password-current', member.password],
+          ['#change-password-new', SECOND_PASSWORD],
+          ['#change-password-again', `${SECOND_PASSWORD}x`],
+        ],
+        '#change-password-submit',
+      );
+      await expect(a1.locator('#change-password-summary')).toHaveText("The new passwords don't match.");
+      await expect(a1.locator('#change-password-again')).toHaveAttribute('aria-invalid', 'true');
+
+      await submitForm(
+        a1,
+        [
+          ['#change-password-current', member.password],
+          ['#change-password-new', SECOND_PASSWORD],
+          ['#change-password-again', SECOND_PASSWORD],
+        ],
+        '#change-password-submit',
+      );
+      await expect(a1.locator('.change-password-page [role="status"]')).toHaveText(CHANGED);
+      await expect(a1.locator('#change-password-summary')).toBeHidden();
+      const back = a1.locator('#change-password-done-back');
+      await expect(back).toHaveText('Back to My account');
+      await back.click();
+      await expect(a1).toHaveURL(/\/members$/);
+      await expect(a1.locator('.account-panel')).toBeVisible();
+
+      await clickSettled(b1, archiveTab(b1));
+      await expectSignedOutNotice(b1);
+
+      await expectOnlyPasswordSignsIn(browser, member.username, member.password, SECOND_PASSWORD);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  test('a signed-out visitor to /account/password gets the 404', async ({ page }) => {
+    const response = await gotoSettled(page, '/account/password');
+    expect(response?.status()).toBe(404);
+    await expect(page.locator('h1')).toHaveText('Page not found');
+    await expect(page.locator('#change-password-current')).toHaveCount(0);
   });
 
   test("signing out in one tab signs out the browser's other tabs at their next navigation", async ({ browser }) => {
