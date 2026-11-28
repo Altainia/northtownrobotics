@@ -59,11 +59,25 @@ $holding-up-tint: #dcecf4; // on this pale blue. Never hue alone: the badge is d
 //   pale/member-bg  #ded7f0    #2e2742    member-text on it
 //                                                      (dark-member-area) 11.63:1
 //   member-text     #161616    #ece6fa
-//   footer-bg       #161616    #231e30    footer-text on it (dark-footer) 11.60:1
+//   footer-bg       #161616    #231e30    footer-text on it (dark-footer) 11.60:1;
+//                                         tooltips, chips and badges, not the footer
 //   footer-text     #ded7f0    #ded7f0    also the footer's focus ring
 //                                         (dark-focus-footer)          11.60:1
-//   footer-edge     transparent #4a4160   the footer's top rule: 1.11:1 by tone
-//                                         alone was not separation enough
+//   site-footer-bg  #161616    #312b40    the page's footer: 1.33:1 from the page,
+//                                         so the page visibly ends; footer-text on
+//                                         it (dark-site-footer)          9.73:1
+//   footer-edge     #161616    #957acc    the footer's top rule, 2px: the fill
+//                                         itself in light (ui-footer-edge, against
+//                                         the page, 18.10:1); against the footer's
+//                                         fill in dark (dark-ui-footer-edge) 3.83:1
+//   header-bg       #957acc    #3b2d63    1.49:1 from the dark page: a deep purple,
+//                                         not the bright brand band over near-black
+//   header-text     #161616    #ecebf0    on header-bg, also its ring
+//                                         (header 5.11:1, dark-header)  10.17:1
+//   header-edge     #957acc    #957acc    a 4px brand rule along the header's
+//                                         bottom (ui-header-edge, against the
+//                                         page: 3.54:1 light, 5.08:1 dark); in
+//                                         light it is the fill itself
 //   warning-ink     #8a5300    #d99a3a    on page-bg                       7.39:1
 //   warning-tint    #fbe8c8    #3a2b12
 //   warning-text    #8a5300    #f0c27c    on warning-tint (dark-warning)   8.29:1
@@ -76,18 +90,18 @@ $holding-up-tint: #dcecf4; // on this pale blue. Never hue alone: the badge is d
 //                                         on surface   (dark-focus-surface) 9.14:1
 //                                         on raised    (dark-focus-raised)  8.15:1
 //                                         on member-bg (dark-focus-member)  7.94:1
-//                                         on brand     NEVER: 1.99:1, so the
-//                                         header's controls ring in on-purple
-//   on-purple ring  #161616    #161616    on brand     (dark-focus-on-purple) 5.11:1
+//                                         on header-bg never: the header's
+//                                         controls ring in header-text
 //   shadow          rgba(0,0,0,.2) transparent — a shadow on a dark page is
 //                                         invisible; the raised tone and the
 //                                         2px border every popover already has
 //                                         carry the elevation instead
 //   grid-line       rgba(0,0,0,.08) rgba(255,255,255,.08)
 //
-// The brand fill stays #957acc in both, so the header is the same purple: it
-// is the one colour visitors recognise the team by, and ink on it is 5.11:1
-// either way. Purple TEXT is where the two palettes mirror each other: on white
+// The brand fill stays #957acc in both. The header is that purple in light;
+// in dark it was a bright band over a near-black page, so it is a deep purple
+// there with the brand purple as a rule along its bottom (header-bg,
+// header-edge). Purple TEXT is where the two palettes mirror each other: on white
 // it must be the darker $brand-ink, on the dark ground the lighter #b8a3e8.
 
 $dark-page:         #17161c;
@@ -102,7 +116,11 @@ $dark-pale:         #2e2742; // the member band and pale fills
 $dark-pale-text:    #ece6fa;
 $dark-footer:       #231e30;
 $dark-footer-text:  $purple-pale;
-$dark-footer-edge:  #4a4160;
+$dark-footer-edge:  $brand-purple;
+$dark-site-footer:  #312b40;
+$dark-header:       #3b2d63;
+$dark-header-text:  $dark-text;
+$dark-header-edge:  $brand-purple;
 $dark-warning-ink:  #d99a3a;
 $dark-warning-tint: #3a2b12;
 $dark-warning-text: #f0c27c;
@@ -248,8 +266,20 @@ $pair-ui-border-raised: contrast.ensure-contrast($size-large, false, $ink, $whit
 $pair-body-pale:       contrast.ensure-contrast($size-body, false, $ink, $purple-pale);
 $pair-focus-raised:    contrast.ensure-contrast($size-large, false, $ink, $white);
 $pair-focus-member:    contrast.ensure-contrast($size-large, false, $ink, $purple-pale);
-// The header's home link and Menu button: their ring is on-purple, on brand.
-$pair-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
+// The header (header-bg): its text and links, and the ring of the controls
+// drawn straight onto it (the home link, the nav links, the Menu button).
+$pair-header:          contrast.ensure-contrast($size-body, false, $ink, $brand-purple);
+$pair-focus-header:    contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
+// The header's bottom rule against the page under it. In light it is the
+// header's own fill, so this is simply the header's edge.
+$pair-ui-header-edge:  contrast.ensure-contrast($size-large, false, $brand-purple, $white);
+// The page's footer (site-footer-bg): its text, and the theme switch's ring.
+$pair-site-footer:       contrast.ensure-contrast($size-body, false, $purple-pale, $ink);
+$pair-focus-site-footer: contrast.ensure-contrast($size-large, false, $purple-pale, $ink);
+// Where the footer begins. In light the edge is the footer's own ink fill, so
+// what must show is that fill against the page; in dark it is a rule drawn on
+// the footer, measured against the footer's fill (its dark twin).
+$pair-ui-footer-edge:    contrast.ensure-contrast($size-large, false, $ink, $white);
 // The footer's theme switch: its ring is footer-text, because the global ring
 // (ink) is 1:1 on the ink footer.
 $pair-focus-footer:    contrast.ensure-contrast($size-large, false, $purple-pale, $ink);
@@ -299,9 +329,14 @@ $pair-dark-ui-border-raised: contrast.ensure-contrast($size-large, false, $dark-
 $pair-dark-body-pale:       contrast.ensure-contrast($size-body, false, $dark-text, $dark-pale);
 $pair-dark-focus-raised:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-raised);
 $pair-dark-focus-member:    contrast.ensure-contrast($size-large, false, $dark-focus, $dark-pale);
-// #cbb9f5 (the dark ring) on the brand purple is 1.99:1, so the header's own
-// controls take on-purple for their ring in both palettes (_layout.scss).
-$pair-dark-focus-on-purple: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
+// The header's text is also the ring of the controls on it, in both palettes:
+// the page ring (#cbb9f5 dark, ink light) is one more colour to measure there.
+$pair-dark-header:          contrast.ensure-contrast($size-body, false, $dark-header-text, $dark-header);
+$pair-dark-focus-header:    contrast.ensure-contrast($size-large, false, $dark-header-text, $dark-header);
+$pair-dark-ui-header-edge:  contrast.ensure-contrast($size-large, false, $dark-header-edge, $dark-page);
+$pair-dark-site-footer:       contrast.ensure-contrast($size-body, false, $dark-footer-text, $dark-site-footer);
+$pair-dark-focus-site-footer: contrast.ensure-contrast($size-large, false, $dark-footer-text, $dark-site-footer);
+$pair-dark-ui-footer-edge:    contrast.ensure-contrast($size-large, false, $dark-footer-edge, $dark-site-footer);
 $pair-dark-focus-footer:    contrast.ensure-contrast($size-large, false, $dark-footer-text, $dark-footer);
 $pair-dark-ui-cal-step-2:        contrast.ensure-contrast($size-large, false, $dark-cal-step-2, $dark-page);
 $pair-dark-ui-cal-step-3:        contrast.ensure-contrast($size-large, false, $dark-cal-step-3, $dark-page);
@@ -354,13 +389,17 @@ $roles-light: (
   'border':       $color-ui-border,    // strong borders, rules, form controls
   'divider':      $purple-pale,        // hairlines and quiet borders
   'brand':        shared-fg('brand', $pair-large-purple, $pair-ui-brand-raised), // brand fill, accent borders
-  'on-purple':    shared-fg('on-purple', $pair-on-purple, $pair-focus-on-purple), // text and ring on purple
+  'on-purple':    list.nth($pair-on-purple, 1), // text on a brand-purple fill (.button-primary)
+  'header-bg':    list.nth($pair-header, 2),     // the site header
+  'header-text':  shared-fg('header-text', $pair-header, $pair-focus-header), // text, links and ring on header-bg
+  'header-edge':  list.nth($pair-ui-header-edge, 1), // the header's bottom rule (the fill itself in light)
   'pale':         $purple-pale,        // pale purple fill
   'member-bg':    $bg-member-area,     // the member area's band
   'member-text':  $text-member-area,   // text on member-bg and pale
-  'footer-bg':    $ink,                // footer and tooltip background
-  'footer-text':  shared-fg('footer-text', $pair-footer, $pair-focus-footer), // text and ring on footer-bg
-  'footer-edge':  transparent,         // the footer's top rule (dark only)
+  'footer-bg':    $ink,                // tooltip, chip and badge background
+  'footer-text':  shared-fg('footer-text', $pair-footer, $pair-focus-footer, $pair-site-footer, $pair-focus-site-footer), // text and ring on footer-bg and site-footer-bg
+  'site-footer-bg': list.nth($pair-site-footer, 2), // the page's footer
+  'footer-edge':  list.nth($pair-ui-footer-edge, 1), // the footer's top rule (the fill itself in light)
   'warning-ink':  $warning-ink,        // warning borders
   'warning-tint': $bg-warning,         // warning surface
   'warning-text': $text-warning,       // text on warning-tint
@@ -409,13 +448,17 @@ $roles-dark: (
   'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface, $pair-dark-ui-border-raised),
   'divider':      $dark-divider,
   'brand':        shared-fg('dark brand', $pair-dark-large-purple, $pair-dark-ui-brand-raised),
-  'on-purple':    shared-fg('dark on-purple', $pair-dark-on-purple, $pair-dark-focus-on-purple),
+  'on-purple':    list.nth($pair-dark-on-purple, 1),
+  'header-bg':    list.nth($pair-dark-header, 2),
+  'header-text':  shared-fg('dark header-text', $pair-dark-header, $pair-dark-focus-header),
+  'header-edge':  list.nth($pair-dark-ui-header-edge, 1),
   'pale':         list.nth($pair-dark-member-area, 2),
   'member-bg':    list.nth($pair-dark-member-area, 2),
   'member-text':  list.nth($pair-dark-member-area, 1),
   'footer-bg':    list.nth($pair-dark-footer, 2),
-  'footer-text':  shared-fg('dark footer-text', $pair-dark-footer, $pair-dark-focus-footer),
-  'footer-edge':  $dark-footer-edge,
+  'footer-text':  shared-fg('dark footer-text', $pair-dark-footer, $pair-dark-focus-footer, $pair-dark-site-footer, $pair-dark-focus-site-footer),
+  'site-footer-bg': list.nth($pair-dark-site-footer, 2),
+  'footer-edge':  list.nth($pair-dark-ui-footer-edge, 1),
   'warning-ink':  $dark-warning-ink,
   'warning-tint': list.nth($pair-dark-warning, 2),
   'warning-text': list.nth($pair-dark-warning, 1),
@@ -520,7 +563,12 @@ $contrast-pairs: (
   'body-pale':         $pair-body-pale,
   'focus-raised':      $pair-focus-raised,
   'focus-member':      $pair-focus-member,
-  'focus-on-purple':   $pair-focus-on-purple,
+  'header':            $pair-header,
+  'focus-header':      $pair-focus-header,
+  'ui-header-edge':    $pair-ui-header-edge,
+  'site-footer':       $pair-site-footer,
+  'focus-site-footer': $pair-focus-site-footer,
+  'ui-footer-edge':    $pair-ui-footer-edge,
   'focus-footer':      $pair-focus-footer,
   'ui-cal-step-2':     $pair-ui-cal-step-2,
   'ui-cal-step-3':     $pair-ui-cal-step-3,
@@ -559,7 +607,12 @@ $contrast-pairs: (
   'dark-body-pale':    $pair-dark-body-pale,
   'dark-focus-raised': $pair-dark-focus-raised,
   'dark-focus-member': $pair-dark-focus-member,
-  'dark-focus-on-purple': $pair-dark-focus-on-purple,
+  'dark-header':       $pair-dark-header,
+  'dark-focus-header': $pair-dark-focus-header,
+  'dark-ui-header-edge': $pair-dark-ui-header-edge,
+  'dark-site-footer':  $pair-dark-site-footer,
+  'dark-focus-site-footer': $pair-dark-focus-site-footer,
+  'dark-ui-footer-edge': $pair-dark-ui-footer-edge,
   'dark-focus-footer': $pair-dark-focus-footer,
   'dark-ui-cal-step-2': $pair-dark-ui-cal-step-2,
   'dark-ui-cal-step-3': $pair-dark-ui-cal-step-3,

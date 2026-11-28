@@ -53,8 +53,6 @@ remaining admin screens (History, the inbox, attachment review) still print thei
   and one short "Mark read" per task beside it have shipped).
 - The timeline: underline "bars", task names that are not links, no marker for today, a window
   size that needs a separate Apply.
-- Dark theme: the header stays bright lavender over a near-black page, and the footer is almost the
-  page's own color, so the page has no visible end.
 - Public pages: sections whose whole body is a NEEDS-INPUT marker show that text to visitors;
   a missing image shows as an empty dashed frame; the media page shows year headings with nothing
   under them; section headings that repeat the page title ("Sponsors" / "Our Sponsors").

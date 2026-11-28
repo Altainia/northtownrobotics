@@ -3182,10 +3182,22 @@ anything else here. It is now `surface` with `surface-text` and the ordinary bor
 `ui-border-surface` pair, both palettes). In light this moves the fill from the browser's
 #efefef to #f7f7f7, the one visible light change of the theme work besides the sponsor grid.
 
-**The header stays the brand purple in dark.** The fill is #957acc in both palettes: it is the
-colour the team is recognised by, and ink on it is 5.11:1 either way. On a dark page it is a
-bright band, which is a taste call the partner has seen and not overruled; darkening it would
-mean a second on-purple pair and a different look for the brand on every screen.
+**In dark, the header is a deep purple and the footer has a fill and a rule of its own.** The
+header used to stay the brand purple (#957acc) in dark, a bright band over a near-black page,
+and the footer (#231e30) was 1.11:1 from the page, so the page had no visible end; the partner
+asked for both to change. Dark's header is now #3b2d63 (1.49:1 from the page) with a 4px
+brand-purple rule along its bottom, and light text that is also the ring of the controls on it
+(`header-bg`, `header-text`, `header-edge`; pairs `header`, `focus-header`, `ui-header-edge`).
+Dark's footer is #312b40 (1.33:1 from the page) with a 2px brand-purple rule along its top, 3.83:1
+against the footer's fill (`site-footer-bg`, `footer-edge`; pairs `site-footer`,
+`focus-site-footer`, `ui-footer-edge`). Both rules are inset box-shadows and in light are the
+fill's own colour, so light is unchanged to the pixel. The footer has a role of its own rather
+than moving `footer-bg`, which tooltips, chips and badges also paint with and which keeps its
+dark value. The two "edge" pairs measure different things in the two palettes on purpose: in
+light the edge *is* the fill, so what must show is the fill against the page; in dark it is a
+rule drawn on the fill. `e2e/specs/theme-auto.spec.ts` measures the painted step and the rules at
+1280 and 390. The member area keeps its own band (#2e2742) inside the dark header, 1.17:1 from
+it, set apart by its 2px border as before.
 
 **Disabled fields look like enabled ones, in both themes.** A frozen (archived) task's editor
 disables its fields, and only the browser's own disabled styling (on the `<select>`) marks it;

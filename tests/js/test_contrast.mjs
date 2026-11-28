@@ -42,16 +42,25 @@ const LIGHT_PAIRS = [
   'muted-surface',
   // The focus ring against every fill it is drawn on: the page, a surface,
   // a raised fill (links inside the notification panel and task cards), the
-  // member area's band, and the brand purple of the header (the home link
-  // and the Menu button, whose ring is on-purple, not the global one), and
-  // the footer (the theme switch, whose ring is footer-text: the global ring
+  // member area's band, the header (the home link, the nav links and the
+  // Menu button, whose ring is header-text, not the global one), and the
+  // footer (the theme switch, whose ring is footer-text: the global ring
   // is ink in light, 1:1 on the ink footer).
   'focus',
   'focus-surface',
   'focus-raised',
   'focus-member',
-  'focus-on-purple',
+  'focus-header',
   'focus-footer',
+  'focus-site-footer',
+  // The header's and the page footer's text, and where each meets the page:
+  // the header's bottom rule against the page, and the footer's top edge
+  // (its own ink fill against the page in light, a rule against the
+  // footer's fill in dark).
+  'header',
+  'ui-header-edge',
+  'site-footer',
+  'ui-footer-edge',
   // A form control's border against the page (WCAG 1.4.11, non-text).
   'ui-border',
   // ...and a plain .button's border against its own surface fill.
