@@ -1320,12 +1320,6 @@ namespace auth
 		}
 	}
 
-	bool user_db::load_session(long long user_id, session_data& out)
-	{
-		Wt::Dbo::Transaction t{m_dbo};
-		return fill_session_locked(user_id, out);
-	}
-
 	std::string user_db::create_session_token(long long user_id, int lifetime_days)
 	{
 		write_transaction t{*m_conn, m_dbo};
@@ -1338,6 +1332,13 @@ namespace auth
 		m_dbo.add(std::move(token));
 
 		t.commit();
+		return raw;
+	}
+
+	std::string user_db::create_session_token(session_data& out, int lifetime_days)
+	{
+		auto raw       = create_session_token(out.user_id, lifetime_days);
+		out.token_hash = sha256_hex(raw);
 		return raw;
 	}
 
@@ -1357,7 +1358,12 @@ namespace auth
 			return false;
 		}
 
-		return fill_session_locked(row->user_id, out);
+		if(!fill_session_locked(row->user_id, out))
+		{
+			return false;
+		}
+		out.token_hash = row->token_hash;
+		return true;
 	}
 
 	refresh_result user_db::refresh_session(session_data& out)
@@ -1378,9 +1384,22 @@ namespace auth
 			return refresh_result::account_gone;
 		}
 
+		// Checked after the account, so a removed account stays account_gone.
+		// An empty hash is a session nobody signed in with, not a case to
+		// exempt: it ends like any other.
+		if(out.token_hash.empty())
+		{
+			return refresh_result::sign_in_ended;
+		}
+		const auto token = m_dbo.find<session_token_record>().where("token_hash = ?").bind(out.token_hash).resultValue();
+		if(!token || token->user_id != out.user_id || token->expires_at < Wt::WDateTime::currentDateTime())
+		{
+			return refresh_result::sign_in_ended;
+		}
+
 		// Authority and the display preferences, and nothing else — see the
 		// declaration for why identity is deliberately left where
-		// load_session() put it.
+		// verify_session_token() put it.
 		out.user_role = entry->user_role;
 		// Derived, never stored, exactly as fill_session_locked derives it —
 		// the same function, so a revoked attendance grant leaves an open tab

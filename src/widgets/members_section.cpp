@@ -350,7 +350,7 @@ void members_section::build_signin_form()
 		}
 
 		m_session = candidate;
-		m_on_signed_in(m_users.create_session_token(candidate.user_id));
+		m_on_signed_in(m_users.create_session_token(m_session));
 		rebuild();
 	};
 

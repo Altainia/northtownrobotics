@@ -22,6 +22,7 @@
 #include "admin/account_manage.hpp"
 #include "attendance/attendance_db.hpp"
 #include "auth/user_db.hpp"
+#include "sign_in_fixture.hpp"
 #include "qr/qr.hpp"
 
 namespace
@@ -147,7 +148,7 @@ namespace
 		{
 			coach_id  = db.create_user("coach", "Coach", auth::role::coach, 0)->user_id;
 			member_id = db.create_user("ada", "Ada Quill", auth::role::student, 0)->user_id;
-			REQUIRE(db.load_session(coach_id, session));
+			REQUIRE(sign_in_for_test(db, coach_id, session));
 			open(member_id);
 		}
 
@@ -341,7 +342,7 @@ TEST_CASE("a role change attempted by an actor demoted mid-session is refused an
 	const auto alice_id  = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
 	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
 	auth::session_data session;
-	REQUIRE(db.load_session(mallory, session));
+	REQUIRE(sign_in_for_test(db, mallory, session));
 
 	admin::account_manage widget{deps_for(db, session), alice_id, admin::account_mode::popup};
 	auto* const picker = find_by_id<Wt::WComboBox>(widget, "role-select-" + std::to_string(alice_id));
@@ -377,7 +378,7 @@ TEST_CASE("minting a new claim link surfaces a working link and invalidates the 
 	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
 	REQUIRE(created.has_value());
 	auth::session_data session;
-	REQUIRE(db.load_session(coach, session));
+	REQUIRE(sign_in_for_test(db, coach, session));
 
 	admin::account_manage widget{deps_for(db, session), created->user_id, admin::account_mode::popup};
 	REQUIRE(find_by_id<Wt::WText>(widget, "claim-link") == nullptr);
@@ -403,7 +404,7 @@ TEST_CASE("minting a new claim link is refused for an actor demoted mid-session"
 	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
 	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
 	auth::session_data session;
-	REQUIRE(db.load_session(mallory, session));
+	REQUIRE(sign_in_for_test(db, mallory, session));
 
 	admin::account_manage widget{deps_for(db, session), keeper_id, admin::account_mode::popup};
 	REQUIRE(db.change_role(mallory, auth::role::mentor, keeper_id) == auth::admin_error::none);
@@ -664,7 +665,7 @@ namespace
 		void view(long long viewer, long long target)
 		{
 			session = auth::session_data{};
-			REQUIRE(db.load_session(viewer, session));
+			REQUIRE(sign_in_for_test(db, viewer, session));
 			widget =
 			  std::make_unique<admin::account_manage>(deps_for(db, session), target, admin::account_mode::popup);
 		}
@@ -777,7 +778,7 @@ namespace
 		void view(long long viewer, long long target, attendance::attendance_db* attendance)
 		{
 			session = auth::session_data{};
-			REQUIRE(db.load_session(viewer, session));
+			REQUIRE(sign_in_for_test(db, viewer, session));
 			widget = std::make_unique<admin::account_manage>(deps_for(db, session, attendance), target,
 			                                                 admin::account_mode::popup);
 		}
@@ -956,7 +957,7 @@ namespace
 		explicit create_fixture(auth::role viewer_role = auth::role::coach)
 		{
 			const auto viewer = db.create_user("coach", "Coach", viewer_role, 0)->user_id;
-			REQUIRE(db.load_session(viewer, session));
+			REQUIRE(sign_in_for_test(db, viewer, session));
 			open();
 		}
 
@@ -1077,7 +1078,7 @@ TEST_CASE("without JavaScript the attendance record link is a page link")
 	const auto         coach   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
 	const auto         student = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
 	auth::session_data session;
-	REQUIRE(db.load_session(coach, session));
+	REQUIRE(sign_in_for_test(db, coach, session));
 
 	admin::account_manage widget{deps_for(db, session), student, admin::account_mode::page};
 	auto* const link = find_by_id<Wt::WAnchor>(widget, "attendance-record-" + std::to_string(student));

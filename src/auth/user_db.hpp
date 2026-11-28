@@ -76,6 +76,11 @@ namespace auth
 		// to, and everything else the session still believes it may do is
 		// equally unbacked.
 		account_gone,
+		// The account is fine but THIS browser's sign-in is not: its token
+		// row is gone (a password change or a redeemed claim link ended
+		// every sign-in), belongs to someone else, or has expired. The
+		// caller signs the session out exactly as for account_gone.
+		sign_in_ended,
 	};
 
 	enum class claim_error
@@ -361,15 +366,16 @@ namespace auth
 		// attacker can read to learn exactly when to resume guessing.
 		void pay_authentication_cost(const std::string& username, const std::string& password);
 
-		// Fill a session for an already-authenticated user — the path a restored
-		// cookie takes. False if the user is gone.
-		bool load_session(long long user_id, session_data& out);
-
 		// ── Sessions ──────────────────────────────────────────────────────────
 		// Returns the raw token to put in the cookie; stores only its SHA-256.
 		// `lifetime_days` exists for the same testing reason as above.
 		std::string create_session_token(long long user_id, int lifetime_days = session_lifetime_days);
 
+		// For a session that has just signed in: mints a token for
+		// `out.user_id`, sets `out.token_hash` to match, returns the raw token.
+		std::string create_session_token(session_data& out, int lifetime_days = session_lifetime_days);
+
+		// Sets `out.token_hash` on success.
 		bool verify_session_token(const std::string& raw_token, session_data& out);
 
 		// "What may this person do RIGHT NOW?" — re-reads the actor's row by
@@ -396,7 +402,7 @@ namespace auth
 		//
 		// A signed-out session is left completely alone — see
 		// refresh_result::not_signed_in. So are `username`, `display_name`
-		// and `user_id`: identity is load_session()'s business, and a second
+		// and `user_id`: identity is verify_session_token()'s business, and a second
 		// path that quietly rewrote it would be a second answer to who is
 		// signed in.
 		refresh_result refresh_session(session_data& out);

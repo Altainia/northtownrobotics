@@ -30,5 +30,9 @@ namespace auth
 		// Read from the account with the rest by fill_session_locked, and
 		// updated in place by the /members save, so a change shows at once.
 		display_prefs  prefs;
+		// SHA-256 hex of this browser's raw sign-in token; empty when signed
+		// out. It is what lets refresh_session tell a live sign-in from one
+		// that has ended (password change, claim redeemed) while the tab stays open.
+		std::string    token_hash;
 	};
 } // namespace auth

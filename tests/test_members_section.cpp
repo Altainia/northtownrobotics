@@ -27,6 +27,7 @@
 
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
+#include "sign_in_fixture.hpp"
 #include "display/date_format.hpp"
 #include "mail/config.hpp"
 #include "mail/mail_queue.hpp"
@@ -3077,7 +3078,7 @@ TEST_CASE("the Dates and times section shows the member's saved choice")
 	board_member_fixture       f{digest_mail_state::unconfigured};
 	REQUIRE(f.db.set_display_prefs(f.user_id, auth::display_prefs{.order     = display::order_setting::year_first,
 	                                                                .clock_24h = true}));
-	REQUIRE(f.db.load_session(f.user_id, f.session));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, f.session));
 
 	const auto widget = f.render();
 	CHECK(combo_box(widget.get(), "prefs-clock")->currentIndex() == 1);
@@ -3157,7 +3158,7 @@ TEST_CASE("saving Dates and times stores it, updates the session at once, and sa
 	CHECK(f.session.prefs.clock_24h);
 
 	auth::session_data fresh;
-	REQUIRE(f.db.load_session(f.user_id, fresh));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, fresh));
 	CHECK(fresh.prefs.order == display::order_setting::day_first);
 	CHECK(fresh.prefs.clock_24h);
 
@@ -3171,7 +3172,7 @@ TEST_CASE("a nonsense posted index saves the defaults, not a crash")
 	board_member_fixture       f{digest_mail_state::unconfigured};
 	REQUIRE(f.db.set_display_prefs(f.user_id, auth::display_prefs{.order     = display::order_setting::day_first,
 	                                                                .clock_24h = true}));
-	REQUIRE(f.db.load_session(f.user_id, f.session));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, f.session));
 
 	const auto widget = f.render();
 	combo_box(widget.get(), "prefs-clock")->setCurrentIndex(-5);
@@ -3179,7 +3180,7 @@ TEST_CASE("a nonsense posted index saves the defaults, not a crash")
 	change(widget.get(), "prefs-clock");
 
 	auth::session_data fresh;
-	REQUIRE(f.db.load_session(f.user_id, fresh));
+	REQUIRE(sign_in_for_test(f.db, f.user_id, fresh));
 	CHECK(fresh.prefs.order == display::order_setting::browser);
 	CHECK_FALSE(fresh.prefs.clock_24h);
 }

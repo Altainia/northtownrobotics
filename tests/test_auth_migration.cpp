@@ -20,6 +20,7 @@
 #include "auth/session_token.hpp"
 #include "auth/verification_token.hpp"
 #include "auth/user_db.hpp"
+#include "sign_in_fixture.hpp"
 #include "db/migrator.hpp"
 #include "display/date_format.hpp"
 
@@ -470,7 +471,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 		const auto ada = db.find_user("ada");
 		REQUIRE(ada.has_value());
 		auth::session_data out;
-		REQUIRE(db.load_session(ada->id, out));
+		REQUIRE(sign_in_for_test(db, ada->id, out));
 		CHECK(out.prefs.order == display::order_setting::browser);
 		CHECK_FALSE(out.prefs.clock_24h);
 
@@ -478,7 +479,7 @@ TEST_CASE("migration 4 adds the display preference columns to a version-3 databa
 		REQUIRE(db.set_display_prefs(ada->id, auth::display_prefs{.order = display::order_setting::year_first,
 		                                                           .clock_24h = true}));
 		auth::session_data after;
-		REQUIRE(db.load_session(ada->id, after));
+		REQUIRE(sign_in_for_test(db, ada->id, after));
 		CHECK(after.prefs.order == display::order_setting::year_first);
 		CHECK(after.prefs.clock_24h);
 	}

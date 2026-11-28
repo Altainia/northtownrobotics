@@ -21,6 +21,7 @@
 #include "auth/auth_event.hpp"
 #include "auth/user.hpp"
 #include "auth/user_db.hpp"
+#include "sign_in_fixture.hpp"
 #include "contact/contact_db.hpp"
 #include "display/date_format.hpp"
 
@@ -666,7 +667,7 @@ TEST_CASE("display preferences default to browser and 12-hour, and round-trip")
 	// And back to the defaults.
 	REQUIRE(db.set_display_prefs(id, auth::display_prefs{}));
 	auth::session_data again;
-	REQUIRE(db.load_session(id, again));
+	REQUIRE(sign_in_for_test(db, id, again));
 	CHECK(again.prefs.order == display::order_setting::browser);
 	CHECK_FALSE(again.prefs.clock_24h);
 
@@ -694,7 +695,7 @@ TEST_CASE("an unknown stored date order reads as the browser's")
 	{
 		auth::user_db      db{path.string()};
 		auth::session_data out;
-		REQUIRE(db.load_session(id, out));
+		REQUIRE(sign_in_for_test(db, id, out));
 		CHECK(out.prefs.order == display::order_setting::browser);
 		// Anything but 1 is the default 12-hour clock.
 		CHECK_FALSE(out.prefs.clock_24h);
@@ -791,7 +792,7 @@ TEST_CASE("pay_authentication_cost takes comparable time to a failed authenticat
 	CHECK(paid_elapsed * 2 >= authenticate_elapsed);
 }
 
-TEST_CASE("load_session fills a session without checking a password")
+TEST_CASE("sign_in_for_test fills a session without checking a password")
 {
 	// The path a restored cookie takes: the token was already verified, so
 	// there is no password to check.
@@ -799,19 +800,19 @@ TEST_CASE("load_session fills a session without checking a password")
 	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::mentor, "a-fine-passphrase");
 
 	auth::session_data session;
-	REQUIRE(db.load_session(id, session));
+	REQUIRE(sign_in_for_test(db, id, session));
 	CHECK(session.logged_in);
 	CHECK(session.username == "alice");
 	CHECK(session.user_role == auth::role::mentor);
 	CHECK_FALSE(auth::can(session.capabilities, auth::capability::manage_users));
 }
 
-TEST_CASE("load_session fails for a user that no longer exists")
+TEST_CASE("sign_in_for_test fails for a user that no longer exists")
 {
 	auth::user_db db{":memory:"};
 
 	auth::session_data session;
-	CHECK_FALSE(db.load_session(4242, session));
+	CHECK_FALSE(sign_in_for_test(db, 4242, session));
 	CHECK_FALSE(session.logged_in);
 }
 
@@ -1015,7 +1016,7 @@ TEST_CASE("changing a role changes what the next session can do")
 	CHECK(db.change_role(id, auth::role::coach, admin_id) == auth::admin_error::none);
 
 	auth::session_data session;
-	REQUIRE(db.load_session(id, session));
+	REQUIRE(sign_in_for_test(db, id, session));
 	CHECK(session.user_role == auth::role::coach);
 	CHECK(auth::can(session.capabilities, auth::capability::manage_users));
 }
@@ -2210,7 +2211,7 @@ TEST_CASE("refreshing a session re-reads the actor's role and its capabilities")
 	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
 
 	auth::session_data session;
-	REQUIRE(db.load_session(coach_id, session));
+	REQUIRE(sign_in_for_test(db, coach_id, session));
 	REQUIRE(auth::can(session.capabilities, auth::capability::administer_site));
 
 	REQUIRE(db.change_role(coach_id, auth::role::student, admin_id) == auth::admin_error::none);
@@ -2238,7 +2239,7 @@ TEST_CASE("refreshing a removed account's session says the account is gone, not 
 	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
 
 	auth::session_data session;
-	REQUIRE(db.load_session(coach_id, session));
+	REQUIRE(sign_in_for_test(db, coach_id, session));
 
 	REQUIRE(db.remove_user(coach_id, admin_id) == auth::admin_error::none);
 
@@ -2268,14 +2269,14 @@ TEST_CASE("a refresh replaces authority and nothing else")
 	// its business: the session's own username and display name are what the
 	// header and every audit row already read, and a refresh that rewrote
 	// them would make this call a second, silent identity path competing with
-	// load_session.
+	// sign_in_for_test.
 	auth::user_db db{":memory:"};
 
 	const auto admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
 	const auto coach_id = db.create_user("cass", "Cass Reyes", auth::role::coach, 0)->user_id;
 
 	auth::session_data session;
-	REQUIRE(db.load_session(coach_id, session));
+	REQUIRE(sign_in_for_test(db, coach_id, session));
 
 	// Deliberately made to disagree with the row, so "unchanged" is a real
 	// assertion rather than one the database would satisfy either way.
@@ -2300,7 +2301,7 @@ TEST_CASE("a refresh picks up display preferences saved from another tab")
 	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
 
 	auth::session_data session;
-	REQUIRE(db.load_session(id, session));
+	REQUIRE(sign_in_for_test(db, id, session));
 	REQUIRE(session.prefs.order == display::order_setting::browser);
 	REQUIRE_FALSE(session.prefs.clock_24h);
 
@@ -2456,16 +2457,16 @@ TEST_CASE("a granted account's session carries edit_attendance; a revoked one do
 	const auto    coach = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
 
 	auth::session_data before;
-	REQUIRE(db.load_session(coach, before));
+	REQUIRE(sign_in_for_test(db, coach, before));
 	CHECK_FALSE(auth::can(before.capabilities, auth::capability::edit_attendance));
 	CHECK(auth::can(before.capabilities, auth::capability::view_attendance));
 
 	REQUIRE(db.set_attendance_editor(admin, coach, true));
 
-	// Every path that builds a session: load_session (a restored cookie),
+	// Every path that builds a session: verify_session_token (a restored cookie),
 	// verify_session_token, and refresh_session on an already-open tab.
 	auth::session_data loaded;
-	REQUIRE(db.load_session(coach, loaded));
+	REQUIRE(sign_in_for_test(db, coach, loaded));
 	CHECK(auth::can(loaded.capabilities, auth::capability::edit_attendance));
 	// On top of the role, not instead of it.
 	CHECK((loaded.capabilities & auth::capabilities_for(auth::role::coach)) ==
@@ -2486,7 +2487,7 @@ TEST_CASE("a granted account's session carries edit_attendance; a revoked one do
 	CHECK(auth::can(before.capabilities, auth::capability::view_attendance));
 
 	auth::session_data reloaded;
-	REQUIRE(db.load_session(coach, reloaded));
+	REQUIRE(sign_in_for_test(db, coach, reloaded));
 	CHECK_FALSE(auth::can(reloaded.capabilities, auth::capability::edit_attendance));
 }
 
@@ -2542,7 +2543,7 @@ TEST_CASE("changing a granted coach to mentor clears the grant and runs the role
 	CHECK_FALSE(db.is_attendance_editor(coach));
 
 	auth::session_data session;
-	REQUIRE(db.load_session(coach, session));
+	REQUIRE(sign_in_for_test(db, coach, session));
 	CHECK_FALSE(auth::can(session.capabilities, auth::capability::edit_attendance));
 }
 
@@ -2693,7 +2694,7 @@ TEST_CASE("a stored grant on a role that may not hold one is ignored")
 
 	CHECK_FALSE(db.is_attendance_editor(mentor));
 	auth::session_data session;
-	REQUIRE(db.load_session(mentor, session));
+	REQUIRE(sign_in_for_test(db, mentor, session));
 	CHECK_FALSE(auth::can(session.capabilities, auth::capability::edit_attendance));
 }
 
@@ -2715,7 +2716,7 @@ TEST_CASE("a stray grant does not go live when its account is promoted to coach"
 	REQUIRE(db.change_role(mentor, auth::role::coach, admin) == auth::admin_error::none);
 	CHECK_FALSE(db.is_attendance_editor(mentor));
 	auth::session_data session;
-	REQUIRE(db.load_session(mentor, session));
+	REQUIRE(sign_in_for_test(db, mentor, session));
 	CHECK_FALSE(auth::can(session.capabilities, auth::capability::edit_attendance));
 }
 
@@ -2758,4 +2759,85 @@ TEST_CASE("display_prefs_of reads a member's saved setting, and the default for 
 
 	CHECK(db.display_prefs_of(id + 1000).order == display::order_setting::browser);
 	CHECK_FALSE(db.display_prefs_of(id + 1000).clock_24h);
+}
+
+TEST_CASE("refresh_session answers sign_in_ended once the session's token is deleted")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    id       = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+
+	auth::session_data s;
+	REQUIRE(sign_in_for_test(db, id, s));
+	REQUIRE(db.refresh_session(s) == auth::refresh_result::refreshed);
+
+	// Redeeming a claim link ends every sign-in the account has.
+	const auto link = db.mint_claim_token(id, admin_id);
+	REQUIRE(link.has_value());
+	REQUIRE(db.redeem_claim(*link, "a-fine-passphrase").error == auth::claim_error::none);
+
+	CHECK(db.refresh_session(s) == auth::refresh_result::sign_in_ended);
+}
+
+TEST_CASE("refresh_session answers sign_in_ended for a signed-in session with no token")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+
+	auth::session_data s;
+	s.logged_in = true;
+	s.user_id   = id;
+	CHECK(db.refresh_session(s) == auth::refresh_result::sign_in_ended);
+}
+
+TEST_CASE("refresh_session answers sign_in_ended for an expired token")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+
+	auth::session_data s;
+	s.user_id = id;
+	(void)db.create_session_token(s, -1);
+	s.logged_in = true;
+	CHECK(db.refresh_session(s) == auth::refresh_result::sign_in_ended);
+}
+
+TEST_CASE("refresh_session answers sign_in_ended for another account's token")
+{
+	auth::user_db db{":memory:"};
+	const auto    a = db.create_user("ann", "Ann", auth::role::student, 0)->user_id;
+	const auto    b = db.create_user("bob", "Bob", auth::role::student, 0)->user_id;
+
+	auth::session_data s;
+	REQUIRE(sign_in_for_test(db, b, s));
+	s.user_id = a;
+	CHECK(db.refresh_session(s) == auth::refresh_result::sign_in_ended);
+}
+
+TEST_CASE("an account that is gone is still account_gone, not sign_in_ended")
+{
+	auth::user_db db{":memory:"};
+	const auto    admin_id = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+	const auto    id       = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+
+	auth::session_data s;
+	REQUIRE(sign_in_for_test(db, id, s));
+	REQUIRE(db.remove_user(id, admin_id) == auth::admin_error::none);
+	CHECK(db.refresh_session(s) == auth::refresh_result::account_gone);
+}
+
+TEST_CASE("verify_session_token and create_session_token(session) fill token_hash")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+
+	auth::session_data minted;
+	minted.user_id   = id;
+	const auto raw   = db.create_session_token(minted);
+	CHECK_FALSE(minted.token_hash.empty());
+
+	auth::session_data verified;
+	REQUIRE(db.verify_session_token(raw, verified));
+	CHECK_FALSE(verified.token_hash.empty());
+	CHECK(verified.token_hash == minted.token_hash);
 }

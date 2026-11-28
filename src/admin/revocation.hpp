@@ -68,6 +68,7 @@ namespace admin
 				return actor_state::present;
 			}
 			case auth::refresh_result::account_gone:
+			case auth::refresh_result::sign_in_ended:
 			{
 				if(on_signed_out)
 				{

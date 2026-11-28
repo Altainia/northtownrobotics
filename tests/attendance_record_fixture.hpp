@@ -74,6 +74,8 @@ namespace
 			                                     .display_name = "Someone",
 			                                     .user_role    = role,
 			                                     .capabilities = auth::capabilities_for(role)};
+			// A signed-in session has a sign-in behind it; refresh_session checks.
+			(void)fixture.users.create_session_token(fixture.session);
 			if(fixture.users.is_attendance_editor(id))
 			{
 				fixture.session.capabilities |= auth::to_set(auth::capability::edit_attendance);
