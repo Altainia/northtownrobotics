@@ -998,9 +998,14 @@ TEST_CASE("a task digest whose watermark cannot be written is not queued, and is
 {
 	const auto db_path = unique_temp_db_path("ntr-test-mail-service-task-digest-atomic");
 	std::filesystem::remove(db_path);
+	// A watermark row that exists and is due, so the failed write is an
+	// UPDATE of a row the service's session has loaded: the case where
+	// Wt::Dbo keeps the refused value queued for the next flush (a failed
+	// INSERT of a new row is simply dropped).
+	const auto previous_watermark = Wt::WDateTime::currentDateTime().addDays(-2);
 	{
 		mail::queue seed{db_path.string()};
-		(void)seed.pending(1);
+		seed.set_digest_watermark("task:ada@example.org", previous_watermark);
 	}
 	refuse_watermark_writes(db_path);
 
@@ -1021,7 +1026,7 @@ TEST_CASE("a task digest whose watermark cannot be written is not queued, and is
 	CHECK(queued_for(db_path, "ada@example.org").empty());
 	{
 		mail::queue check{db_path.string()};
-		CHECK_FALSE(check.digest_watermark("task:ada@example.org").has_value());
+		CHECK(check.digest_watermark("task:ada@example.org") == previous_watermark);
 	}
 
 	// Once the write can succeed, the next ticks queue it exactly once.
@@ -1030,7 +1035,8 @@ TEST_CASE("a task digest whose watermark cannot be written is not queued, and is
 	service.tick_now();
 	CHECK(queued_for(db_path, "ada@example.org").size() == 1);
 	mail::queue check{db_path.string()};
-	CHECK(check.digest_watermark("task:ada@example.org").has_value());
+	REQUIRE(check.digest_watermark("task:ada@example.org").has_value());
+	CHECK(*check.digest_watermark("task:ada@example.org") > previous_watermark);
 
 	std::filesystem::remove(db_path);
 }
