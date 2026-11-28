@@ -422,6 +422,7 @@ catch_discover_tests(test_seed_loader)
 # test_schedule_section — heading levels in the two event views
 add_executable(test_schedule_section test_schedule_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_schedule_section PRIVATE ${CMAKE_SOURCE_DIR}/src)

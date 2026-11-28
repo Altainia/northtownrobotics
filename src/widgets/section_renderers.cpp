@@ -202,7 +202,7 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 	}
 	if(section.type == "schedule" || section.type == "upcoming")
 	{
-		return make_schedule_section(section, ctx.content);
+		return make_schedule_section(section, ctx.content, ctx.formats);
 	}
 	if(section.type == "alumni")
 	{
