@@ -14,6 +14,7 @@
 
 #include "attachment_guard.hpp"
 #include "db/immediate_sqlite3.hpp"
+#include "db/immediate_transaction.hpp"
 #include "mentions.hpp"
 #include "task.hpp"
 
@@ -779,6 +780,48 @@ namespace tasks
 		                         long long                    task_id,
 		                         bool                          watching,
 		                         std::optional<Wt::WDateTime> seed_at);
+
+		// The transaction of a check-then-insert (set_watching_seeded,
+		// mark_read, set_prefs): read a row by its key, then insert or update
+		// it. Under a deferred BEGIN the read takes a SHARED lock, and the
+		// write after it must promote that lock while another session may
+		// hold the write lock; SQLite then answers SQLITE_BUSY ("database is
+		// locked") at once instead of waiting, because waiting could
+		// deadlock. That exception escaped the event handler and Wt ended the
+		// session: "Create and open" with other sessions writing created the
+		// task, its auto-watch failed, and the browser came back to a fresh
+		// board. So the write lock is taken first (BEGIN IMMEDIATE), and the
+		// call waits out the busy timeout like any other writer. Built in
+		// place: an immediate_transaction cannot be moved.
+		struct check_then_write
+		{
+			check_then_write(db::immediate_sqlite3& connection, Wt::Dbo::Session& session):
+			  immediate{db::begin_immediate(connection, session)}
+			{
+				if(!immediate)
+				{
+					// Inside a caller's own transaction (no caller does this
+					// today): it rides that one, as a nested
+					// Wt::Dbo::Transaction always has.
+					nested.emplace(session);
+				}
+			}
+
+			void commit()
+			{
+				if(immediate)
+				{
+					immediate->commit();
+				}
+				else
+				{
+					nested->commit();
+				}
+			}
+
+			std::optional<db::immediate_transaction> immediate;
+			std::optional<Wt::Dbo::Transaction>      nested;
+		};
 	};
 
 	// Deletes every task_assignee row for this user, as raw SQL against

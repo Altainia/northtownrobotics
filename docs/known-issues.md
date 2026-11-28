@@ -1833,6 +1833,18 @@ test's next expectation times out. The server's stderr in the Playwright output 
   stores' write paths (`task_db`, `contact_db`, and the rest) were not audited for the same
   read-then-write shape. Read the server log for this line before calling a lost click a test
   race.
+- **"Create and open" was the same thing, on `task_db`.** `a11y-states.spec.ts`'s fixture once
+  saw "Create and open" create the task and leave a board with no popup and no editor. The task
+  was committed; then its auto-watch (`consider_auto_watch` → `set_watching_seeded`, after the
+  create's commit) read the watch row under a deferred BEGIN and hit `database is locked` on the
+  insert, Wt ended the session, and the browser came back to a fresh board at `/tasks` showing the
+  new card. Reproduced with four browser contexts at 4x CPU throttling doing Create and open in a
+  loop (4 of 32 failed, every one logging `insert into "task_watch" ... database is locked`).
+  After the fix the same loop ran 80 times with no failure and no lock error. `task_db`'s three check-then-insert writes — `set_watching_seeded`, `mark_read` and
+  `set_prefs` — now take the write lock first through `task_db::check_then_write`;
+  `test_task_concurrency.cpp` holds another session's write open across each and checks it waits
+  instead of throwing. `task_db`'s guarded writes (`update_task`, `move_task` and the rest) were
+  already IMMEDIATE. The other stores are still unaudited.
 
 **The attendance bell checks self-skip on 1 and 2 August.** The forgotten sign-out notice covers
 this season only (1 August onwards; see "The bell's Attendance notice is this season's only"), and

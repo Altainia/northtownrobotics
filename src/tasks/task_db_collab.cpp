@@ -641,7 +641,8 @@ namespace tasks
 	void task_db::set_watching_seeded(long long user_id, long long task_id, bool watching,
 	                                  std::optional<Wt::WDateTime> seed_at)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		// The write lock before the read: see check_then_write (task_db.hpp).
+		check_then_write t{*m_conn, m_dbo};
 		auto row = m_dbo.find<task_watch_record>()
 		             .where("user_id = ? and task_id = ?")
 		             .bind(user_id)
@@ -762,7 +763,8 @@ namespace tasks
 			minutes = (minutes / 15) * 15;
 		}
 
-		Wt::Dbo::Transaction t{m_dbo};
+		// The write lock before the read: see check_then_write (task_db.hpp).
+		check_then_write t{*m_conn, m_dbo};
 		auto row =
 		  m_dbo.find<task_user_prefs_record>().where("user_id = ?").bind(user_id).resultValue();
 		if(row)
@@ -947,7 +949,8 @@ namespace tasks
 
 	void task_db::mark_read(long long user_id, long long task_id)
 	{
-		Wt::Dbo::Transaction t{m_dbo};
+		// The write lock before the read: see check_then_write (task_db.hpp).
+		check_then_write t{*m_conn, m_dbo};
 		auto row = m_dbo.find<task_read_mark_record>()
 		             .where("user_id = ? and task_id = ?")
 		             .bind(user_id)

@@ -5,6 +5,7 @@
 #include <Wt/Dbo/backend/Sqlite3.h>
 
 #include <atomic>
+#include <functional>
 #include <chrono>
 #include <memory>
 #include <set>
@@ -1018,4 +1019,106 @@ TEST_CASE("unarchiving takes no note parameter at all")
 	REQUIRE(restored.has_value());
 	CHECK_FALSE(restored->is_archived);
 	CHECK(db.comments_for(id).empty());
+}
+
+// The three check-then-insert writes — a watch, a read mark, a member's
+// preferences — read a row and then insert or update it. Under a deferred
+// BEGIN that read holds a SHARED lock, and the write that follows must
+// promote it while another session's write may hold RESERVED: SQLite then
+// answers SQLITE_BUSY ("database is locked") at once rather than wait, since
+// waiting could deadlock. In the app that exception escaped the event handler
+// and Wt killed the session: "Create and open" created the task, its
+// auto-watch (consider_auto_watch, after the create's commit) hit the lock
+// with three other sessions writing, and the browser came back to a fresh
+// board with no popup and no editor (e2e a11y-states' fixture, once in a full
+// run). BEGIN IMMEDIATE takes the write lock before the read, so the call
+// waits for the other writer instead of failing.
+TEST_CASE("a watch, a read mark and preferences written while another session holds the write lock wait for it")
+{
+	struct write_case
+	{
+		const char*                                                 name;
+		std::function<void(tasks::task_db&, long long task_id)>     write;
+		std::function<bool(tasks::task_db&, long long task_id, const std::string& path)> landed;
+	};
+	const std::vector<write_case> cases{
+	  {"set_watching", [](tasks::task_db& db, long long id) { db.set_watching(7, id, true); },
+	   [](tasks::task_db& db, long long id, const std::string&) { return db.watch_for(7, id).watching(); }},
+	  {"mark_read", [](tasks::task_db& db, long long id) { db.mark_read(7, id); },
+	   [](tasks::task_db&, long long id, const std::string& path) {
+		   // No accessor for a read mark: the row itself.
+		   Wt::Dbo::Session look;
+		   look.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		   look.mapClass<tasks::task_read_mark_record>("task_read_mark");
+		   Wt::Dbo::Transaction t{look};
+		   const auto count = look.query<int>("select count(1) from task_read_mark")
+		                        .where("user_id = ? and task_id = ?")
+		                        .bind(7)
+		                        .bind(id)
+		                        .resultValue();
+		   return count == 1;
+	   }},
+	  {"set_prefs",
+	   [](tasks::task_db& db, long long) {
+		   tasks::user_prefs_entry prefs;
+		   prefs.watch_on_create = false;
+		   db.set_prefs(7, prefs);
+	   },
+	   [](tasks::task_db& db, long long, const std::string&) { return !db.prefs_for(7).watch_on_create; }},
+	};
+
+	for(const auto& c: cases)
+	{
+		INFO(c.name);
+		const auto db_path = unique_temp_db_path("ntr-test-task-concurrency-check-then-insert");
+		std::filesystem::remove(db_path);
+
+		long long id = 0;
+		{
+			tasks::task_db seed{db_path.string()};
+			id = seed.create_task(minimal_task("Watched"), 1);
+		}
+
+		// Another session mid-write: the write lock held, not yet committed.
+		Wt::Dbo::Session other;
+		other.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(db_path.string()));
+		other.mapClass<tasks::task_record>("task");
+		Wt::Dbo::Transaction t_other{other};
+		auto                 row = other.find<tasks::task_record>().where("id = ?").bind(id).resultValue();
+		REQUIRE(row);
+		row.modify()->title = "Renamed elsewhere";
+		other.flush();
+
+		tasks::task_db    db{db_path.string()};
+		std::atomic<bool> started{false};
+		bool              threw = false;
+		std::string       what;
+		std::thread       writer{[&] {
+			started.store(true, std::memory_order_release);
+			try
+			{
+				c.write(db, id);
+			}
+			catch(const std::exception& e)
+			{
+				threw = true;
+				what  = e.what();
+			}
+		}};
+		while(!started.load(std::memory_order_acquire))
+		{
+			std::this_thread::yield();
+		}
+		// Long enough for a deferred read to have taken SHARED under the
+		// held write, well inside the 1 s busy timeout.
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		t_other.commit();
+		writer.join();
+
+		INFO("threw=" << threw << " what=\"" << what << "\"");
+		CHECK_FALSE(threw);
+		CHECK(db.last_transaction_was_immediate());
+		CHECK(c.landed(db, id, db_path.string()));
+		std::filesystem::remove(db_path);
+	}
 }
