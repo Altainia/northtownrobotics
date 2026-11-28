@@ -805,6 +805,89 @@ namespace auth
 		return claim_result{claim_error::none, password_problem::none, user_id};
 	}
 
+	change_password_result user_db::change_password(long long          user_id,
+	                                                const std::string& keep_token_hash,
+	                                                const std::string& current,
+	                                                const std::string& replacement)
+	{
+		std::string old_hash;
+		{
+			Wt::Dbo::Transaction read{m_dbo};
+			const auto           user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+			if(!user)
+			{
+				return change_password_result{change_password_error::wrong_current, password_problem::none};
+			}
+			// Before the current password is checked: a reply that depends on
+			// the guess would tell a wrong guesser nothing and a right one
+			// "too short".
+			if(const auto problem = check_password(replacement, user->username); problem != password_problem::none)
+			{
+				return change_password_result{change_password_error::rejected_new, problem};
+			}
+
+			const Wt::Auth::BCryptHashFunction bcrypt{12};
+			if(!has_usable_credential_locked(user_id))
+			{
+				// Same cost as a real verify, as authenticate() does.
+				(void)bcrypt.verify(current, "", dummy_password_hash());
+				return change_password_result{change_password_error::no_password, password_problem::none};
+			}
+			bool matches = false;
+			try
+			{
+				matches = bcrypt.verify(current, "", user->password_hash);
+			}
+			catch(const Wt::WException&)
+			{
+				// A corrupted stored hash: nothing can match it.
+			}
+			if(!matches)
+			{
+				return change_password_result{change_password_error::wrong_current, password_problem::none};
+			}
+			old_hash = user->password_hash;
+		}
+		const auto new_hash = hash_password(replacement);
+
+		auto guard = db::begin_immediate(*m_conn, m_dbo);
+		if(!guard)
+		{
+			return change_password_result{change_password_error::busy, password_problem::none};
+		}
+
+		auto user = m_dbo.find<user_record>().where("id = ?").bind(user_id).resultValue();
+		if(!user)
+		{
+			return change_password_result{change_password_error::busy, password_problem::none};
+		}
+		user.reread();
+		if(user->password_hash != old_hash)
+		{
+			// Changed since it was verified (another browser, a reset).
+			return change_password_result{change_password_error::busy, password_problem::none};
+		}
+		user.modify()->password_hash = new_hash;
+
+		for(auto row: m_dbo.find<session_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			if(row->token_hash != keep_token_hash)
+			{
+				row.remove();
+			}
+		}
+		// A pending reset or claim link must not outlive a password change.
+		for(auto row: m_dbo.find<claim_token_record>().where("user_id = ?").bind(user_id).resultList())
+		{
+			row.remove();
+		}
+
+		record_event_locked(user_id, user_id, "password_changed");
+
+		guard->commit();
+		return change_password_result{};
+	}
+
 	std::optional<user_db::reset_request> user_db::begin_password_reset(const std::string& username)
 	{
 		if(username.empty())

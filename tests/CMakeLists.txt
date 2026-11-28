@@ -1766,6 +1766,14 @@ target_include_directories(test_reset_mail PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_reset_mail PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_reset_mail)
 
+# test_password_changed_mail — the notice after a password change: when, what
+# to do if it was not them, and no secret in it.
+add_executable(test_password_changed_mail test_password_changed_mail.cpp
+  ${CMAKE_SOURCE_DIR}/src/mail/password_changed_mail.cpp)
+target_include_directories(test_password_changed_mail PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_password_changed_mail PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_password_changed_mail)
+
 # test_qr_galois — GF(256) arithmetic and Reed-Solomon error-correction
 # codewords, the bottom layer of the claim-link QR encoder. Field structure
 # (commutativity, invertibility) plus a known-answer vector from the QR

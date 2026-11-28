@@ -2894,3 +2894,134 @@ TEST_CASE("cause_of_sign_out tells an ended sign-in from an account that is gone
 	CHECK(ended.user_id == ended_id);
 	CHECK_FALSE(ended.token_hash.empty());
 }
+
+namespace
+{
+	std::size_t count_events(auth::user_db& db, long long id, const std::string& type)
+	{
+		std::size_t n = 0;
+		for(const auto& e: db.events_for(id))
+		{
+			if(e.event_type == type)
+			{
+				++n;
+			}
+		}
+		return n;
+	}
+} // namespace
+
+TEST_CASE("change_password with a rejected new password changes nothing, even with the right current password")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	auth::session_data s;
+	REQUIRE(sign_in_for_test(db, id, s));
+	const auto tokens = db.session_token_count();
+
+	const auto r = db.change_password(id, s.token_hash, "a-fine-passphrase", "short");
+	CHECK(r.error == auth::change_password_error::rejected_new);
+	CHECK(r.problem == auth::password_problem::too_short);
+
+	auth::session_data again;
+	CHECK(db.authenticate("alice", "a-fine-passphrase", again));
+	CHECK(db.session_token_count() == tokens);
+	CHECK(count_events(db, id, "password_changed") == 0);
+}
+
+TEST_CASE("change_password with a wrong current password changes nothing")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	auth::session_data s;
+	REQUIRE(sign_in_for_test(db, id, s));
+	const auto tokens = db.session_token_count();
+
+	const auto r = db.change_password(id, s.token_hash, "not-the-password", "another-fine-passphrase");
+	CHECK(r.error == auth::change_password_error::wrong_current);
+
+	auth::session_data again;
+	CHECK(db.authenticate("alice", "a-fine-passphrase", again));
+	CHECK_FALSE(db.authenticate("alice", "another-fine-passphrase", again));
+	CHECK(db.session_token_count() == tokens);
+	CHECK(count_events(db, id, "password_changed") == 0);
+}
+
+TEST_CASE("a bad replacement is reported before the current password is checked")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	const auto r = db.change_password(id, "", "not-the-password", "short");
+	CHECK(r.error == auth::change_password_error::rejected_new);
+	CHECK(r.problem == auth::password_problem::too_short);
+}
+
+TEST_CASE("change_password keeps exactly the given token and deletes the account's others")
+{
+	auth::user_db db{":memory:"};
+	const auto    id    = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	const auto    other = make_signed_up_user(db, "bob", "Bob", auth::role::student, "a-fine-passphrase");
+
+	auth::session_data keep;
+	auth::session_data a2;
+	auth::session_data a3;
+	auth::session_data b;
+	REQUIRE(sign_in_for_test(db, id, keep));
+	REQUIRE(sign_in_for_test(db, id, a2));
+	REQUIRE(sign_in_for_test(db, id, a3));
+	REQUIRE(sign_in_for_test(db, other, b));
+	REQUIRE(db.session_token_count() == 4);
+
+	const auto r = db.change_password(id, keep.token_hash, "a-fine-passphrase", "another-fine-passphrase");
+	REQUIRE(r.error == auth::change_password_error::none);
+
+	CHECK(db.session_token_count() == 2);
+	auth::session_data check;
+	CHECK(db.authenticate("alice", "another-fine-passphrase", check));
+	CHECK_FALSE(db.authenticate("alice", "a-fine-passphrase", check));
+	CHECK(db.refresh_session(keep) == auth::refresh_result::refreshed);
+	CHECK(db.refresh_session(a2) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(a3) == auth::refresh_result::sign_in_ended);
+	CHECK(db.refresh_session(b) == auth::refresh_result::refreshed);
+}
+
+TEST_CASE("change_password deletes an outstanding claim link")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+	const auto    raw = db.mint_claim_token(id, 0);
+	REQUIRE(raw.has_value());
+	REQUIRE(db.claim_token_user(*raw).has_value());
+
+	REQUIRE(db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+	        auth::change_password_error::none);
+	CHECK_FALSE(db.claim_token_user(*raw).has_value());
+}
+
+TEST_CASE("change_password records a password_changed event")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	REQUIRE(db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+	        auth::change_password_error::none);
+	CHECK(count_events(db, id, "password_changed") == 1);
+}
+
+TEST_CASE("change_password refuses inside an open transaction")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	{
+		auth::user_db::transaction_scope outer{db};
+		REQUIRE(db.in_transaction());
+		CHECK(db.change_password(id, "", "a-fine-passphrase", "another-fine-passphrase").error ==
+		      auth::change_password_error::busy);
+	}
+
+	auth::session_data s;
+	CHECK(db.authenticate("alice", "a-fine-passphrase", s));
+	CHECK(count_events(db, id, "password_changed") == 0);
+}

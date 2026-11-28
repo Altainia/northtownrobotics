@@ -98,6 +98,24 @@ namespace auth
 		long long        user_id{0};
 	};
 
+	// What change_password refused for. `problem` is meaningful only for
+	// rejected_new. `busy` is a transaction already open, or the account
+	// changing underneath the check.
+	enum class change_password_error
+	{
+		none,
+		wrong_current,
+		rejected_new,
+		no_password,
+		busy,
+	};
+
+	struct change_password_result
+	{
+		change_password_error error{change_password_error::none};
+		password_problem      problem{password_problem::none};
+	};
+
 	struct user_entry
 	{
 		long long   id{0};
@@ -264,6 +282,19 @@ namespace auth
 		// Establish a password and consume the token. The token is consumed only
 		// on success — a rejected password leaves the link usable.
 		claim_result redeem_claim(const std::string& raw_token, const std::string& password);
+
+		// A signed-in member changes their own password. Order: the new password
+		// against the policy FIRST (so no reply depends on whether the current
+		// password was guessed right), then the current one at authenticate()'s
+		// cost, then the hash outside the write, then one immediate transaction
+		// that stores it, deletes every session token of the account except the
+		// one hashing to `keep_token_hash`, deletes any outstanding claim link,
+		// and records "password_changed". A replacement equal to the current
+		// password is accepted.
+		change_password_result change_password(long long          user_id,
+		                                       const std::string& keep_token_hash,
+		                                       const std::string& current,
+		                                       const std::string& replacement);
 
 		// What a reset needs in order to be sent: where it goes, and the link.
 		struct reset_request
