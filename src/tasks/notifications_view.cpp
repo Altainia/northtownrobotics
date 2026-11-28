@@ -11,6 +11,8 @@
 #include <optional>
 #include <utility>
 
+#include "attendance/team_clock.hpp"
+#include "widgets/date_text.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
@@ -105,10 +107,11 @@ namespace tasks
 	}
 
 	notifications_view::notifications_view(task_db& db, long long viewer_id, auth::user_db& users,
-	                                       std::function<void()> on_read):
+	                                       const display::date_format& formats, std::function<void()> on_read):
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
+	  m_formats{formats},
 	  m_on_read{std::move(on_read)}
 	{
 		setHtmlTagName("section");
@@ -217,7 +220,8 @@ namespace tasks
 				ui::set_plain_text(detail,
 				                   std::format("{} {}",
 				                               sentence_for(entry),
-				                               entry.occurred_at.toString("d MMM yyyy, HH:mm").toUTF8()));
+				                               ui::short_when(entry.occurred_at, m_formats,
+				                                              attendance::team_zone().value_or(nullptr))));
 			}
 
 			// Beside the group on a wide screen (_tasks.scss). The visible

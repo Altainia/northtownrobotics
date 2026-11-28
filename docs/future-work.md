@@ -32,16 +32,6 @@ refilled per card), opened from the card with JavaScript while the title stays a
 to `/tasks/<id>` so a new tab, a bookmark and a visit without scripts still reach the page; and a
 decision on whether anything in it is editable or it is read-only with "Open the task".
 
-## Dates and times on the rest of the site
-
-**From:** the attendance display work (`docs/superpowers/specs/2026-11-26-attendance-display-design.md`),
-2026-11-26. `src/display/` (the reader's date order and clock, per the "Dates and times" setting)
-is used by attendance, and since the layout overhaul by the task board's cards (due and finished
-dates), the task page (its header dates and the Activity feed), board settings' change log, My
-account (the digest times), `/admin/accounts` (the "link created" dates) and the admin overview's
-Recent changes. The mail digests, the public schedule, the timeline, notifications and the
-remaining admin screens (History, the inbox, attachment review) still print their own formats.
-
 ## Layout findings not in the approved mockups
 
 **From:** the page-by-page review of 2026-11-26 (the "Site layout mockups" canvas covers the rest).

@@ -12,7 +12,8 @@ namespace mail
 	std::optional<message> compose_task_digest(const std::vector<digest_item>& items,
 	                                            const std::string&              to,
 	                                            const std::string&              site_url,
-	                                            const std::string&              display_zone)
+	                                            const std::string&              display_zone,
+	                                            const display::date_format&     formats)
 	{
 		if(items.empty())
 		{
@@ -37,7 +38,7 @@ namespace mail
 			const auto  local = to_local(d.occurred_at, display_zone);
 			std::format_to(std::back_inserter(body),
 			               "{}  {} {} on \"{}\"\n    {}/tasks/{}\n\n",
-			               local.time().toString("HH:mm").toUTF8(),
+			               display::clock(std::chrono::seconds{local.time().hour() * 3600 + local.time().minute() * 60}, formats),
 			               d.actor_name,
 			               d.kind,
 			               d.task_title,

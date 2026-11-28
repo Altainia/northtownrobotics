@@ -159,3 +159,9 @@ TEST_CASE("short_date_time: a short date and the clock, the year only when it is
 	CHECK(display::current_year(nullptr) ==
 	      year_month_day{floor<days>(system_clock::now())}.year());
 }
+
+TEST_CASE("short_weekday_name is three letters")
+{
+	CHECK(display::short_weekday_name(std::chrono::Monday) == "Mon");
+	CHECK(display::short_weekday_name(std::chrono::Sunday) == "Sun");
+}

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "attendance/team_clock.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/key_chooser.hpp"
 #include "admin/media_editor.hpp"
@@ -242,7 +243,7 @@ namespace admin
 				auto* const facts = add_facts(content);
 				add_fact(facts, "File", m_file.relative_path, "review-path");
 				add_fact(facts, "Size", text::human_size(m_file.size));
-				add_fact(facts, "Last changed", format_modified(m_file.modified));
+				add_fact(facts, "Last changed", format_modified(m_file.modified, m_ctx.formats, attendance::team_zone().value_or(nullptr)));
 				ui::add_paragraph(content,
 				                  media::is_pending_path(m_file.relative_path)
 				                    ? "Left over from an upload that did not finish. Nothing serves it, but it is "

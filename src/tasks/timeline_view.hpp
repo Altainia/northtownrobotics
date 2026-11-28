@@ -4,6 +4,7 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WDate.h>
 
+#include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
 
 namespace tasks
@@ -26,12 +27,16 @@ namespace tasks
 	class timeline_view: public Wt::WContainerWidget
 	{
 	public:
-		timeline_view(task_db& db, Wt::WDate window_start, int window_days);
+		// `formats` is the reader's Dates and times (render_context::formats),
+		// kept by value: the view lives on one page, and a change of setting
+		// is made on another.
+		timeline_view(task_db& db, Wt::WDate window_start, int window_days, display::date_format formats);
 
 	private:
 		task_db&       m_db;
 		Wt::WDate      m_window_start;
 		int            m_window_days;
+		display::date_format m_formats;
 		Wt::WComboBox* m_window_size{nullptr};
 
 		// Everything below the range controls: rebuilt wholesale on every

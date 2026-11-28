@@ -1,5 +1,8 @@
 #pragma once
 
+#include <chrono>
+
+#include "display/date_format.hpp"
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -157,8 +160,10 @@ namespace admin
 	// kept, because the resource splits on it again after decoding.
 	std::string unlisted_preview_url(const std::string& relative_path);
 
-	// When an unlisted file was last written, to the minute, in UTC, or
-	// "date unknown" for the default-constructed time find_unlisted_files
-	// records when the file's time could not be read.
-	std::string format_modified(std::filesystem::file_time_type modified);
+	// When an unlisted file was last written, in the reader's format and
+	// `zone` (UTC when null) — display::short_date_time — or "date unknown"
+	// for the default-constructed time find_unlisted_files records when the
+	// file's time could not be read.
+	std::string format_modified(std::filesystem::file_time_type modified, const display::date_format& formats,
+	                            const std::chrono::time_zone* zone);
 } // namespace admin

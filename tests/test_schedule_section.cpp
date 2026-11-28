@@ -7,9 +7,11 @@
 #include <Wt/WTime.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "display/date_format.hpp"
 #include "widgets/schedule_section.hpp"
 
 namespace
@@ -42,7 +44,7 @@ namespace
 		section.type    = type;
 		section.heading = "Heading";
 
-		const auto               widget = make_schedule_section(section, db);
+		const auto               widget = make_schedule_section(section, db, display::date_format{});
 		std::vector<std::string> out;
 		collect_headings(widget.get(), out);
 		return out;
@@ -111,4 +113,44 @@ TEST_CASE("both views render their empty state with the section heading intact")
 
 	REQUIRE(headings_for("upcoming", db) == std::vector<std::string>{"h2=Heading"});
 	REQUIRE(headings_for("schedule", db) == std::vector<std::string>{"h2=Heading"});
+}
+
+TEST_CASE("an event's date is in the reader's order, as the editor entered it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	content_db db{":memory:"};
+	const auto add = [&db](const char* title, int hour, int minute) {
+		event_entry e;
+		e.title     = title;
+		// A wall time as the event editor stores it: late in the evening must
+		// not move to the next day.
+		e.starts_at = Wt::WDateTime{Wt::WDate{2099, 12, 5}, Wt::WTime{hour, minute}};
+		e.ends_at   = e.starts_at.addSecs(3600);
+		e.season    = 2099;
+		e.kind      = "competition";
+		db.add_event(e);
+	};
+	add("Evening scrimmage", 18, 0);
+	add("Late scrimmage", 23, 30);
+
+	section_entry section;
+	section.type    = "upcoming";
+	section.heading = "Heading";
+
+	std::stringstream out;
+	make_schedule_section(section, db, display::date_format{display::date_order::day_first, false})->htmlText(out);
+	const auto html = out.str();
+
+	std::size_t count = 0;
+	for(auto at = html.find(">Saturday 5 December 2099<"); at != std::string::npos;
+	    at = html.find(">Saturday 5 December 2099<", at + 1))
+	{
+		++count;
+	}
+	CHECK(count == 2);
+	CHECK(html.find("datetime=\"2099-12-05\"") != std::string::npos);
+	CHECK(html.find("December 6") == std::string::npos);
+	CHECK(html.find("6 December") == std::string::npos);
 }

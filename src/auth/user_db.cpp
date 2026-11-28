@@ -1653,6 +1653,12 @@ namespace auth
 		return entry.has_value() && entry->attendance_editor;
 	}
 
+	display_prefs user_db::display_prefs_of(long long user_id)
+	{
+		Wt::Dbo::Transaction t{m_dbo};
+		return display_prefs_locked(m_dbo, user_id);
+	}
+
 	bool user_db::set_display_prefs(long long user_id, const display_prefs& prefs)
 	{
 		// The write lock before the read, as every account write here takes it.

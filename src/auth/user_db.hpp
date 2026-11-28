@@ -520,6 +520,11 @@ namespace auth
 		// into any session.
 		bool set_display_prefs(long long user_id, const display_prefs& prefs);
 
+		// The account's saved Dates and times setting, read outside any
+		// session (the task digest, whose reader has no browser). The
+		// defaults, display_prefs{}, for an unknown account.
+		display_prefs display_prefs_of(long long user_id);
+
 		// Whether a backend transaction is currently open on this
 		// connection.
 		bool in_transaction() const;

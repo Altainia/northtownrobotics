@@ -144,6 +144,7 @@ set(NTR_QR_SRC
 # attendance sources they test.
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/worklist_pages.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
@@ -421,6 +422,7 @@ catch_discover_tests(test_seed_loader)
 # test_schedule_section — heading levels in the two event views
 add_executable(test_schedule_section test_schedule_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_schedule_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1411,6 +1413,7 @@ catch_discover_tests(test_settings_view)
 # controls, and the executable will not link without it.
 add_executable(test_timeline_view test_timeline_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
@@ -1431,6 +1434,8 @@ catch_discover_tests(test_timeline_view)
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -1453,6 +1458,8 @@ catch_discover_tests(test_notifications_view)
 # "a removed member" fallback are exercised through a REAL user_db.
 add_executable(test_notification_badge test_notification_badge.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notification_badge.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}
@@ -1494,6 +1501,7 @@ add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   # Task 10: the fourth screen, /tasks/notifications.
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
   # The fifth screen, /tasks/archive.
   ${CMAKE_SOURCE_DIR}/src/tasks/archive_view.cpp
   ${NTR_TASK_DB_SRC}
@@ -1649,6 +1657,7 @@ catch_discover_tests(test_mail_scheduler)
 # A stored submission is person-identifying data the team chose to keep in
 # one place, and mail spreads it to every inbox that address forwards to.
 add_executable(test_contact_digest test_contact_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/contact_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp)
 target_include_directories(test_contact_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1659,6 +1668,7 @@ catch_discover_tests(test_contact_digest)
 # does not: a title, an actor's name, what happened and a link, never a
 # comment's thread content, which stays behind the members gate.
 add_executable(test_task_digest test_task_digest.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/task_digest.cpp
   ${CMAKE_SOURCE_DIR}/src/mail/scheduler.cpp)
 target_include_directories(test_task_digest PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1681,6 +1691,7 @@ catch_discover_tests(test_smtp_transport)
 # path: no thread, no error, nothing to guard. That is the state today's
 # deployment and every dev machine are in, so it has to be uneventful.
 add_executable(test_mail_service test_mail_service.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp
   ${NTR_MAIL_SRC}
   ${CMAKE_SOURCE_DIR}/src/contact/contact_db.cpp
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
@@ -1866,6 +1877,14 @@ foreach(ntr_target IN LISTS ntr_test_targets)
     target_link_libraries(${ntr_target} PRIVATE ${CRYPT_LIBRARY})
   endif()
 endforeach()
+
+# test_date_text — a stored UTC WDateTime as the reader reads it, in a zone
+add_executable(test_date_text test_date_text.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/date_text.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
+target_include_directories(test_date_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_date_text PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_date_text)
 
 # test_date_format — the one formatter for dates and times, in the reader's order
 add_executable(test_date_format test_date_format.cpp

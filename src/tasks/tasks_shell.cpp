@@ -230,7 +230,7 @@ namespace tasks
 			// implementation. week_start() is the same function the Today
 			// button uses, so the initial render and a later "Today" click
 			// can never disagree about what today's week is.
-			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14);
+			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14, ctx.formats);
 			return shell;
 		}
 
@@ -245,7 +245,7 @@ namespace tasks
 			// requires_manage says the same: every board user has notifications).
 			// refresh_notifications: a mark here updates the bell's count and
 			// list in place, as the inbox's read marks do.
-			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users,
+			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users, ctx.formats,
 			                                          ctx.refresh_notifications);
 			return shell;
 		}

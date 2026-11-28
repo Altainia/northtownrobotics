@@ -2743,3 +2743,19 @@ TEST_CASE("role-only capability lookups refuse edit_attendance rather than answe
 	// Every other capability is answered as before.
 	CHECK(db.list_users_with_capability(admin, auth::capability::view_attendance).size() == 1);
 }
+
+TEST_CASE("display_prefs_of reads a member's saved setting, and the default for no one")
+{
+	auth::user_db db{":memory:"};
+	const auto    id = make_signed_up_user(db, "alice", "Alice", auth::role::student, "a-fine-passphrase");
+
+	CHECK(db.display_prefs_of(id).order == display::order_setting::browser);
+	CHECK_FALSE(db.display_prefs_of(id).clock_24h);
+
+	REQUIRE(db.set_display_prefs(id, auth::display_prefs{.order = display::order_setting::year_first, .clock_24h = true}));
+	CHECK(db.display_prefs_of(id).order == display::order_setting::year_first);
+	CHECK(db.display_prefs_of(id).clock_24h);
+
+	CHECK(db.display_prefs_of(id + 1000).order == display::order_setting::browser);
+	CHECK_FALSE(db.display_prefs_of(id + 1000).clock_24h);
+}

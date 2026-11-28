@@ -295,7 +295,7 @@ namespace mail
 							continue;
 						}
 
-						const auto composed = compose_task_digest(r.items, r.address, m_site_url, zone);
+						const auto composed = compose_task_digest(r.items, r.address, m_site_url, zone, r.formats);
 						if(!composed.has_value())
 						{
 							// Nothing unread. The watermark is deliberately

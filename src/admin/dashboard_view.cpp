@@ -39,6 +39,7 @@
 #include "media/media_store.hpp"
 #include "paths.hpp"
 #include "text.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -71,16 +72,10 @@ namespace admin
 
 		// "Nov 24, 7:12 pm" in the reader's order and clock, in the team's
 		// time zone (UTC when none is configured); the year too when it is
-		// not this one. The one rule is display::short_date_time.
+		// not this one. The one rule is ui::short_when.
 		std::string change_time(const Wt::WDateTime& at, const display::date_format& formats)
 		{
-			if(!at.isValid())
-			{
-				return {};
-			}
-			const auto* const zone = attendance::team_zone().value_or(nullptr);
-			return display::short_date_time(std::chrono::sys_seconds{std::chrono::seconds{at.toTime_t()}}, formats,
-			                                zone, display::current_year(zone));
+			return ui::short_when(at, formats, attendance::team_zone().value_or(nullptr));
 		}
 
 		// The row a popup step's buttons sit in (_dialog.scss), as the review
@@ -671,7 +666,7 @@ namespace admin
 			// Plain text: a filename read off disk is not this code's own
 			// string.
 			add_text(details, file.relative_path, "worklist-key");
-			add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified), "worklist-meta");
+			add_text(details, text::human_size(file.size) + " · " + format_modified(file.modified, m_ctx.formats, attendance::team_zone().value_or(nullptr)), "worklist-meta");
 
 			add_review_slot(m_unlisted, row, file.relative_path,
 			                "Reviewing " + file.relative_path +

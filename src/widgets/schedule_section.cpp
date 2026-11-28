@@ -4,6 +4,8 @@
 #include <Wt/WDateTime.h>
 #include <Wt/WText.h>
 
+#include <chrono>
+
 namespace
 {
 	// title_tag varies by caller because heading levels must not skip and must
@@ -12,7 +14,8 @@ namespace
 	// under a season h3, so they are h4.
 	void add_event_list(Wt::WContainerWidget*           parent,
 	                    const std::vector<event_entry>& events,
-	                    const char*                     title_tag)
+	                    const char*                     title_tag,
+	                    const display::date_format&     formats)
 	{
 		auto* const list = parent->addNew<Wt::WContainerWidget>();
 		list->setHtmlTagName("ul");
@@ -26,7 +29,10 @@ namespace
 
 			// <time> with a machine-readable datetime, so the date is available
 			// to assistive technology and to anything parsing the page.
-			auto* const when = item->addNew<Wt::WText>(event.starts_at.toString("dddd, MMMM d, yyyy"));
+			// The wall time the editor typed: its own date, no zone.
+			const auto  date = event.starts_at.date();
+			auto* const when = item->addNew<Wt::WText>(Wt::WString::fromUTF8(
+			  display::long_date(std::chrono::year{date.year()} / date.month() / date.day(), formats)));
 			when->setInline(true);
 			when->setHtmlTagName("time");
 			when->setAttributeValue("datetime", event.starts_at.toString("yyyy-MM-dd").toUTF8());
@@ -59,7 +65,8 @@ namespace
 	}
 } // namespace
 
-std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section, content_db& content)
+std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section, content_db& content,
+                                                   const display::date_format& formats)
 {
 	auto container = std::make_unique<Wt::WContainerWidget>();
 	container->setHtmlTagName("section");
@@ -82,7 +89,7 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 		else
 		{
 			// Section heading is h2, so event titles are h3.
-			add_event_list(container.get(), events, "h3");
+			add_event_list(container.get(), events, "h3", formats);
 		}
 		return container;
 	}
@@ -101,7 +108,7 @@ std::unique_ptr<Wt::WWidget> make_schedule_section(const section_entry& section,
 		season_heading->setHtmlTagName("h3");
 
 		// Season heading is h3, so event titles nested under it are h4.
-		add_event_list(container.get(), events, "h4");
+		add_event_list(container.get(), events, "h4", formats);
 	}
 	return container;
 }

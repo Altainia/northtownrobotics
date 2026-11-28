@@ -32,6 +32,8 @@ namespace display
 
 	// "Monday": a weekday on its own (a table of weekdays), in English.
 	std::string weekday_name(std::chrono::weekday day);
+	// "Mon": a weekday in a narrow column (the timeline's day headers).
+	std::string short_weekday_name(std::chrono::weekday day);
 	// "November" / "Nov": a month on its own (a chart's or calendar's month
 	// labels), in English. No order to it, so no format.
 	std::string month_name(std::chrono::month m);

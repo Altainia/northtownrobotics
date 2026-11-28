@@ -534,7 +534,7 @@ void northtown_app::populate_member_area()
 			                                m_formats);
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
-		  *m_tasks, m_session.user_id, *m_users, std::move(contacts), std::move(attendance));
+		  *m_tasks, m_session.user_id, *m_users, m_formats, std::move(contacts), std::move(attendance));
 		m_notification_badge_owner_id = m_session.user_id;
 	}
 

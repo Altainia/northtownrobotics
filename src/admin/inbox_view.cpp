@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 
+#include "widgets/date_text.hpp"
+#include "attendance/team_clock.hpp"
+#include "display/date_format.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
@@ -58,6 +61,9 @@ namespace admin
 			// ever drive the viewer's own markers — no screen says who else
 			// has read a message.
 			long long             m_viewer_id{0};
+			// The reader's Dates and times: render_context::formats refers to
+			// northtown_app's live value, which outlives this screen.
+			const display::date_format& m_formats;
 			bool                  m_show_handled{false};
 			Wt::WContainerWidget* m_rows_host{nullptr};
 		};
@@ -66,6 +72,7 @@ namespace admin
 		  admin_shell{screen::inbox, "Contact submissions"},
 		  m_store{ctx.contact_store},
 		  m_viewer_id{ctx.session.user_id},
+		  m_formats{ctx.formats},
 		  m_show_handled{show_handled}
 		{
 			m_rows_host = body()->addNew<Wt::WContainerWidget>();
@@ -118,7 +125,7 @@ namespace admin
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
 
-				add_cell(row, submission.received_at.toString("yyyy-MM-dd HH:mm").toUTF8());
+				add_cell(row, ui::short_when(submission.received_at, m_formats, attendance::team_zone().value_or(nullptr)));
 				// Every one of these is person-typed and hostile by assumption.
 				// add_cell routes through set_plain_text; nothing here may
 				// bypass it.
@@ -175,6 +182,9 @@ namespace admin
 			// before the press.
 			std::function<void()>    m_refresh_notifications;
 			auth::session_data&      m_session;
+			// The reader's Dates and times: render_context::formats refers to
+			// northtown_app's live value, which outlives this screen.
+			const display::date_format& m_formats;
 			contact_submission_entry m_entry;
 
 			Wt::WContainerWidget* m_host{nullptr};
@@ -187,6 +197,7 @@ namespace admin
 		  m_on_signed_out{ctx.on_signed_out},
 		  m_refresh_notifications{ctx.refresh_notifications},
 		  m_session{ctx.session},
+		  m_formats{ctx.formats},
 		  m_entry{std::move(entry)}
 		{
 			// Read on open, for the viewer only, BEFORE anything renders. The
@@ -227,7 +238,8 @@ namespace admin
 
 			add_fact("From", m_entry.name, "inbox-name");
 			add_fact("Email", m_entry.email, "inbox-email");
-			add_fact("Received", m_entry.received_at.toString("yyyy-MM-dd HH:mm").toUTF8(), "inbox-received");
+			add_fact("Received", ui::full_when(m_entry.received_at, m_formats, attendance::team_zone().value_or(nullptr)),
+			         "inbox-received");
 			add_fact("Status", status_word(m_entry.handled), "inbox-status");
 			// Recorded by the contact form's rate limiter and shown because it
 			// is the only thing that distinguishes a flood from fifteen people

@@ -154,6 +154,10 @@ namespace tasks
 				mail::task_digest_recipient r;
 				r.address           = *address;
 				r.digest_at_minutes = candidate.digest_at_minutes;
+				// The member's own Dates and times. No Accept-Language reaches
+				// a mail, so "the browser's" resolves to the site default.
+				const auto prefs    = users.display_prefs_of(candidate.user_id);
+				r.formats           = display::resolve(prefs.order, prefs.clock_24h, "");
 
 				// 0 means uncapped: the digest's own entry cap decides what is
 				// listed, and the count in its subject line must be the true

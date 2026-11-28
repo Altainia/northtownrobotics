@@ -17,6 +17,8 @@
 
 #include "admin/attachment_review.hpp"
 #include "admin_test_fixture.hpp"
+#include "widgets/date_text.hpp"
+#include "zone_scope.hpp"
 #include "auth/role.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/task_db.hpp"
@@ -935,4 +937,25 @@ TEST_CASE("a takedown whose unlink fails leaves an orphan the same screen then n
 	CHECK(text_of(*widget, "attachment-orphans-summary").find("does not match up") != std::string::npos);
 	CHECK(render(*widget).find(f.stored_file(id).string()) != std::string::npos);
 	CHECK(std::filesystem::exists(f.stored_file(id)));
+}
+
+TEST_CASE("an attachment's time is in the reader's format and the team's zone", "[attachment_review]")
+{
+	Wt::Test::WTestEnvironment environment;
+	Wt::WApplication           app{environment};
+	team_zone_in_scope         zone{"America/Chicago"};
+
+	review_fixture f;
+	f.fixture.formats = display::date_format{display::date_order::day_first, true};
+	f.attach("photo.jpg", "Ada testing the intake");
+	const auto all = f.fixture.tasks_store.all_attachments();
+	REQUIRE(all.size() == 1);
+
+	auto       widget = f.open();
+	const auto html   = render(*widget);
+
+	const auto expected =
+	  ui::short_when(all.front().created_at, f.fixture.formats, std::chrono::locate_zone("America/Chicago"));
+	REQUIRE(!expected.empty());
+	CHECK(html.find(" · " + expected + "<") != std::string::npos);
 }
