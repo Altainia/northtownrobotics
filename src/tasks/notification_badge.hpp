@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "display/date_format.hpp"
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/task_db.hpp"
@@ -77,6 +78,7 @@ namespace tasks
 		notification_badge(task_db&          db,
 		                   long long         viewer_id,
 		                   auth::user_db&    users,
+		                   const display::date_format& formats,
 		                   contact_source    contacts   = {},
 		                   attendance_source attendance = {});
 		~notification_badge() override;
@@ -137,6 +139,9 @@ namespace tasks
 		task_db&       m_db;
 		long long      m_viewer_id{0};
 		auth::user_db& m_users;
+		// northtown_app's m_formats, which it recomputes in place on a
+		// Dates and times save, so a refresh() shows the new choice.
+		const display::date_format& m_formats;
 		contact_source    m_contacts;
 		attendance_source m_attendance;
 

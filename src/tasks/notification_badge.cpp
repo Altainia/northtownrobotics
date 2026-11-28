@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <utility>
 
+#include "attendance/team_clock.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/ui_text.hpp"
 
@@ -52,11 +54,13 @@ namespace tasks
 	notification_badge::notification_badge(task_db&          db,
 	                                       long long         viewer_id,
 	                                       auth::user_db&    users,
+	                                       const display::date_format& formats,
 	                                       contact_source    contacts,
 	                                       attendance_source attendance):
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
+	  m_formats{formats},
 	  m_contacts{std::move(contacts)},
 	  m_attendance{std::move(attendance)}
 	{
@@ -259,7 +263,8 @@ namespace tasks
 			ui::set_plain_text(link, notice.subject.empty() ? std::string{"(no subject)"} : notice.subject);
 
 			auto* const when = ui::add_text(item,
-			                                notice.received_at.toString("yyyy-MM-dd HH:mm").toUTF8(),
+			                                ui::short_when(notice.received_at, m_formats,
+			                                               attendance::team_zone().value_or(nullptr)),
 			                                "notification-contact-time");
 			when->setHtmlTagName("time");
 			// received_at is UTC, so the machine-readable form says so.

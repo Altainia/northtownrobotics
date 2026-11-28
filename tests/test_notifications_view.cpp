@@ -15,8 +15,16 @@
 
 #include "auth/role.hpp"
 #include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "tasks/notifications_view.hpp"
+#include "widgets/date_text.hpp"
+#include "zone_scope.hpp"
 #include "tasks_test_fixture.hpp"
+
+namespace
+{
+	const display::date_format default_formats{};
+}
 
 namespace
 {
@@ -88,7 +96,7 @@ TEST_CASE("nothing unread renders a real sentence, not an empty list", "[notific
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 
 	CHECK(render(view).find("You have no unread notifications.") != std::string::npos);
 	// No Mark-all-read button, and no <ul>, when there is nothing to clear.
@@ -118,7 +126,7 @@ TEST_CASE("unread notifications render newest first", "[notifications_view]")
 	cross_a_second();
 	REQUIRE(db.post_comment(second, actor->user_id, "started on the intake", {}) != 0);
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	const auto                html = render(view);
 
 	const auto chassis_pos = html.find("Chassis mount");
@@ -148,7 +156,7 @@ TEST_CASE("Mark all as read empties the list", "[notifications_view]")
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 	REQUIRE(db.unread_count(99) == 1);
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	REQUIRE(render(view).find("Chassis mount") != std::string::npos);
 
 	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
@@ -217,7 +225,7 @@ TEST_CASE("one Mark read per task, named for its task, clears only that task and
 	REQUIRE(db.unread_count(99) == 3);
 
 	int refreshed = 0;
-	tasks::notifications_view view{db, 99, users, [&refreshed] { ++refreshed; }};
+	tasks::notifications_view view{db, 99, users, default_formats, [&refreshed] { ++refreshed; }};
 
 	// One button per task, not per row: three rows, two buttons.
 	std::vector<Wt::WPushButton*> buttons;
@@ -285,7 +293,7 @@ TEST_CASE("a group's heading is its task's page link", "[notifications_view]")
 	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	auto* const group = find_by_id(&view, "notification-group-" + std::to_string(id));
 	REQUIRE(group != nullptr);
 	const auto html = render(*group);
@@ -317,7 +325,7 @@ TEST_CASE("each row links to /tasks/<id> as a real anchor", "[notifications_view
 	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 
 	// A real <a href>, not a click-handler <div> — it works with JS off and
 	// it is middle-clickable, the same rule board_view's cards follow
@@ -358,7 +366,7 @@ TEST_CASE("an actor id with no account renders 'a removed member'", "[notificati
 
 	REQUIRE(users.remove_user(author->user_id, admin->user_id) == auth::admin_error::none);
 
-	tasks::notifications_view view{db, admin->user_id, users};
+	tasks::notifications_view view{db, admin->user_id, users, default_formats};
 
 	CHECK(render(view).find("a removed member") != std::string::npos);
 	// Not the admin/history_view.cpp fallback wording — the tasks module's
@@ -383,7 +391,7 @@ TEST_CASE("rows are <li> in a <ul> inside a <section> with an <h2>", "[notificat
 	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	const auto                html = render(view);
 
 	CHECK(html.find("<section") != std::string::npos);
@@ -414,7 +422,7 @@ TEST_CASE("each notification kind renders as a readable sentence, not its raw to
 	fields.title = "Chassis mount v2";
 	REQUIRE(db.update_task(id, fields, loaded->version, actor->user_id).has_value());
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	const auto                html = render(view);
 
 	// The sentence, not the raw "edited" token on its own.
@@ -446,7 +454,7 @@ TEST_CASE("an archive and a restore render as sentences, not raw kind tokens", "
 	cross_a_second();
 	REQUIRE(db.unarchive_task(id, archived->version, actor->user_id).has_value());
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	const auto                html = render(view);
 
 	CHECK(html.find("archived this task") != std::string::npos);
@@ -484,7 +492,7 @@ TEST_CASE("after a Mark read focus moves to the next group's, the previous one's
 	cross_a_second();
 	REQUIRE(db.post_comment(third, actor->user_id, "three", {}) != 0);
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	const auto button = [&](long long id) {
 		return dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notification-mark-read-" + std::to_string(id)));
 	};
@@ -532,7 +540,7 @@ TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notif
 	cross_a_second();
 	REQUIRE(db.post_comment(id, actor->user_id, "one", {}) != 0);
 
-	tasks::notifications_view view{db, 99, users};
+	tasks::notifications_view view{db, 99, users, default_formats};
 	auto* const mark_all = dynamic_cast<Wt::WPushButton*>(find_by_id(&view, "notifications-mark-all"));
 	REQUIRE(mark_all != nullptr);
 	mark_all->clicked().emit(Wt::WMouseEvent{});
@@ -540,4 +548,33 @@ TEST_CASE("Mark all read focuses the heading and says All marked read.", "[notif
 	auto* const region = find_by_id(&view, "notifications-live");
 	REQUIRE(region != nullptr);
 	CHECK(render(*region).find("All marked read.") != std::string::npos);
+}
+
+TEST_CASE("a notification's time is in the reader's format and the team's zone", "[notifications_view]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	team_zone_in_scope         zone{"America/Chicago"};
+
+	temp_db        file{"notifications-format"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto actor = users.create_user("coach", "Coach Rivera", auth::role::coach, 0);
+	REQUIRE(actor.has_value());
+	const auto id = db.create_task(minimal_task("Chassis mount"), actor->user_id);
+	db.set_watching(99, id, true);
+	cross_a_second();
+	REQUIRE(db.post_comment(id, actor->user_id, "started on this", {}) != 0);
+	const auto unread = db.unread_for(99, 0);
+	REQUIRE(unread.size() == 1);
+
+	const display::date_format formats{display::date_order::day_first, true};
+	tasks::notifications_view  view{db, 99, users, formats};
+	const auto                 html = render(view);
+
+	const auto expected =
+	  ui::short_when(unread.front().occurred_at, formats, std::chrono::locate_zone("America/Chicago"));
+	REQUIRE(!expected.empty());
+	CHECK(html.find(" " + expected + "<") != std::string::npos);
 }

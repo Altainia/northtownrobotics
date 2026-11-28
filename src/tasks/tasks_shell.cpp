@@ -245,7 +245,7 @@ namespace tasks
 			// requires_manage says the same: every board user has notifications).
 			// refresh_notifications: a mark here updates the bell's count and
 			// list in place, as the inbox's read marks do.
-			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users,
+			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users, ctx.formats,
 			                                          ctx.refresh_notifications);
 			return shell;
 		}
