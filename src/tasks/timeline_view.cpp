@@ -10,9 +10,10 @@
 #include <map>
 #include <string>
 
+#include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
-#include "widgets/ui_text.hpp"
 #include "widgets/scroll_region.hpp"
+#include "widgets/ui_text.hpp"
 
 namespace tasks
 {
@@ -49,14 +50,6 @@ namespace tasks
 			return 1;
 		}
 	} // namespace
-
-	namespace
-	{
-		std::chrono::year_month_day calendar_day(const Wt::WDate& d)
-		{
-			return std::chrono::year{d.year()} / d.month() / d.day();
-		}
-	}
 
 	Wt::WDate week_start(const Wt::WDate& today) { return today.addDays(-(today.dayOfWeek() - 1)); }
 
@@ -156,15 +149,15 @@ namespace tasks
 		// laptop at thirty days. It scrolls inside its own region, never the
 		// page (a <table>'s own overflow-x does nothing).
 		auto* const           tbody      = ui::add_scrolling_table(m_region,
-                                                "Timeline, " + display::date_range(calendar_day(m_window_start),
-                                                                                   calendar_day(window_end), m_formats),
+                                                "Timeline, " + display::date_range(ui::calendar_day(m_window_start),
+                                                                                   ui::calendar_day(window_end), m_formats),
                                                 &header_row,
                                                 "timeline-table");
 
 		ui::add_header_cell(header_row, "Task");
 		for(int day = 0; day < m_window_days; ++day)
 		{
-			const auto date = calendar_day(m_window_start.addDays(day));
+			const auto date = ui::calendar_day(m_window_start.addDays(day));
 			// "Mon 30": the day of the month carries no order, so this is the
 			// same in every setting.
 			ui::add_header_cell(header_row,

@@ -59,7 +59,7 @@ namespace mail
 		m.subject = std::format("{} new contact submission{}", count, count == 1 ? "" : "s");
 
 		auto body = std::format("The contact form received {} new message{}.\n\n", count, count == 1 ? "" : "s");
-		const auto this_year = std::chrono::year{to_local(Wt::WDateTime::currentDateTime(), display_zone).date().year()};
+		const auto this_year = std::chrono::year{local_now(display_zone).date().year()};
 		for(const auto& submission: since)
 		{
 			// The name and when it arrived, in the site's zone rather than

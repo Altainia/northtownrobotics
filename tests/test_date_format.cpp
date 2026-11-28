@@ -165,3 +165,11 @@ TEST_CASE("short_weekday_name is three letters")
 	CHECK(display::short_weekday_name(std::chrono::Monday) == "Mon");
 	CHECK(display::short_weekday_name(std::chrono::Sunday) == "Sun");
 }
+
+TEST_CASE("date_time of an instant converts to the zone")
+{
+	// 01:30 UTC on the 20th is 7:30 pm on the 19th in Chicago.
+	const auto at = std::chrono::sys_days{std::chrono::year{2026} / 11 / 20} + 1h + 30min;
+	CHECK(display::date_time(at, {}, std::chrono::locate_zone("America/Chicago")) == "November 19, 2026, 7:30 pm");
+	CHECK(display::date_time(at, {display::date_order::day_first, true}, nullptr) == "20 November 2026, 01:30");
+}

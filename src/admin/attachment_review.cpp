@@ -13,19 +13,19 @@
 #include <optional>
 #include <string>
 
-#include "widgets/date_text.hpp"
-#include "attendance/team_clock.hpp"
-#include "display/date_format.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/revocation.hpp"
+#include "attendance/team_clock.hpp"
 #include "auth/session_data.hpp"
 #include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "paths.hpp"
 #include "tasks/attachment_orphans.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/task.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 
 namespace admin
@@ -64,6 +64,8 @@ namespace admin
 			// The reader's Dates and times: render_context::formats refers to
 			// northtown_app's live value, which outlives this screen.
 			const display::date_format& m_formats;
+			// The team's zone, read at the start of each build().
+			const std::chrono::time_zone* m_zone{nullptr};
 			auth::user_db&        m_users;
 			std::filesystem::path m_media_dir;
 			// render_context's own sign-out callback, copied by value the way
@@ -148,6 +150,8 @@ namespace admin
 
 		void attachment_review_screen::build()
 		{
+			// Once per build, not per row: team_zone() locks and looks the zone up.
+			m_zone = attendance::team_zone().value_or(nullptr);
 			m_host->clear();
 			m_reason = nullptr;
 
@@ -423,7 +427,7 @@ namespace admin
 			                           entry.display_name,
 			                           text::human_size(static_cast<std::uintmax_t>(entry.byte_size)),
 			                           uploader_name(entry.uploader_id),
-			                           ui::short_when(entry.created_at, m_formats, attendance::team_zone().value_or(nullptr))));
+			                           ui::short_when(entry.created_at, m_formats, m_zone)));
 
 			// The alt text in full, on its own line, because it is one of the
 			// two person-identifying fields a reviewer is reading this screen

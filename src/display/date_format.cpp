@@ -207,6 +207,14 @@ namespace display
 		return short_date(day, f, day.year() != this_year) + ", " + clock(since_midnight, f);
 	}
 
+	std::string date_time(std::chrono::sys_seconds at, const date_format& f, const std::chrono::time_zone* zone)
+	{
+		const auto local_time = in_zone(at, zone);
+		const auto day_start  = std::chrono::floor<std::chrono::days>(local_time);
+		return date_time(std::chrono::year_month_day{day_start},
+		                 std::chrono::duration_cast<std::chrono::seconds>(local_time - day_start), f);
+	}
+
 	std::chrono::year current_year(const std::chrono::time_zone* zone)
 	{
 		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());

@@ -19,6 +19,7 @@
 #include "tasks/permissions.hpp"
 #include "tasks/task_editor.hpp"
 #include "tasks/tasks_routes.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/modal_dialog.hpp"
 #include "widgets/page_link.hpp"
@@ -37,28 +38,21 @@ namespace tasks
 			return box;
 		}
 
-		std::chrono::year_month_day ymd(const Wt::WDate& d)
-		{
-			return std::chrono::year_month_day{std::chrono::year{d.year()},
-			                                   std::chrono::month{static_cast<unsigned>(d.month())},
-			                                   std::chrono::day{static_cast<unsigned>(d.day())}};
-		}
-
 		// The dates in words, in the reader's order: "November 9 to December
 		// 18, 2026"; one end alone says which it is.
 		std::string date_words(const Wt::WDate& start, const Wt::WDate& end, const display::date_format& f)
 		{
 			if(start.isValid() && end.isValid())
 			{
-				return display::date_range(ymd(start), ymd(end), f);
+				return display::date_range(ui::calendar_day(start), ui::calendar_day(end), f);
 			}
 			if(start.isValid())
 			{
-				return "Starts " + display::plain_date(ymd(start), f);
+				return "Starts " + display::plain_date(ui::calendar_day(start), f);
 			}
 			if(end.isValid())
 			{
-				return "Ends " + display::plain_date(ymd(end), f);
+				return "Ends " + display::plain_date(ui::calendar_day(end), f);
 			}
 			return {};
 		}

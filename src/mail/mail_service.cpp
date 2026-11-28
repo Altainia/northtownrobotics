@@ -187,7 +187,10 @@ namespace mail
 						contact_db submissions{m_db_path};
 						const auto since = submissions_since(submissions.list_submissions(false), watermark);
 						const auto composed =
-						  compose_contact_digest(since, m_config.contact_notify_to, m_site_url, m_config.digest_timezone);
+						  // The site's default format, always: the address is
+						  // the team's, not one account with a setting.
+						  compose_contact_digest(since, m_config.contact_notify_to, m_site_url, m_config.digest_timezone,
+						                         display::date_format{});
 
 						// The digest and its watermark in one write
 						// (enqueue_digest): queued without the watermark

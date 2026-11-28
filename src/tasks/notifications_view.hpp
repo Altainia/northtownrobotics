@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "display/date_format.hpp"
 #include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/status_region.hpp"
 

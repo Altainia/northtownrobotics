@@ -6,6 +6,8 @@
 
 #include <chrono>
 
+#include "widgets/date_text.hpp"
+
 namespace
 {
 	// title_tag varies by caller because heading levels must not skip and must
@@ -30,9 +32,8 @@ namespace
 			// <time> with a machine-readable datetime, so the date is available
 			// to assistive technology and to anything parsing the page.
 			// The wall time the editor typed: its own date, no zone.
-			const auto  date = event.starts_at.date();
-			auto* const when = item->addNew<Wt::WText>(Wt::WString::fromUTF8(
-			  display::long_date(std::chrono::year{date.year()} / date.month() / date.day(), formats)));
+			auto* const when = item->addNew<Wt::WText>(
+			  Wt::WString::fromUTF8(display::long_date(ui::calendar_day(event.starts_at.date()), formats)));
 			when->setInline(true);
 			when->setHtmlTagName("time");
 			when->setAttributeValue("datetime", event.starts_at.toString("yyyy-MM-dd").toUTF8());

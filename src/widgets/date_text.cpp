@@ -27,10 +27,6 @@ namespace ui
 		{
 			return {};
 		}
-		const auto at    = instant(at_utc);
-		const auto local = zone == nullptr ? std::chrono::local_seconds{at.time_since_epoch()} : zone->to_local(at);
-		const auto day   = std::chrono::floor<std::chrono::days>(local);
-		return display::date_time(std::chrono::year_month_day{day},
-		                          std::chrono::duration_cast<std::chrono::seconds>(local - day), f);
+		return display::date_time(instant(at_utc), f, zone);
 	}
 }

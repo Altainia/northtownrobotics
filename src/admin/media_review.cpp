@@ -10,12 +10,12 @@
 #include <utility>
 #include <vector>
 
-#include "attendance/team_clock.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/key_chooser.hpp"
 #include "admin/media_editor.hpp"
 #include "admin/media_worklist.hpp"
 #include "admin/revocation.hpp"
+#include "attendance/team_clock.hpp"
 #include "paths.hpp"
 #include "text.hpp"
 #include "widgets/form_field.hpp"

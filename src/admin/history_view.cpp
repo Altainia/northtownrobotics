@@ -8,13 +8,13 @@
 #include <string>
 #include <vector>
 
-#include "widgets/date_text.hpp"
-#include "attendance/team_clock.hpp"
-#include "display/date_format.hpp"
 #include "admin/admin_shell.hpp"
 #include "admin/editor_widgets.hpp"
 #include "admin/entity_snapshot.hpp"
+#include "attendance/team_clock.hpp"
+#include "display/date_format.hpp"
 #include "paths.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/scroll_region.hpp"
 
@@ -343,12 +343,14 @@ namespace admin
 			// a transaction every call.
 			std::map<long long, std::string> actor_names;
 
+			// Once per build, not per row: team_zone() locks and looks the zone up.
+			const auto* const zone = attendance::team_zone().value_or(nullptr);
 			for(const auto& revision: revisions)
 			{
 				auto* const row = rows->addNew<Wt::WContainerWidget>();
 				row->setHtmlTagName("tr");
 
-				add_cell(row, ui::short_when(revision.created_at, m_formats, attendance::team_zone().value_or(nullptr)),
+				add_cell(row, ui::short_when(revision.created_at, m_formats, zone),
 				         "revision-when");
 				add_cell(row, kind_word(revision.kind), "revision-kind");
 

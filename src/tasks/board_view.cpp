@@ -21,6 +21,7 @@
 #include "auth/display_name.hpp"
 #include "auth/user_db.hpp"
 #include "tasks/new_task_form.hpp"
+#include "widgets/date_text.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/icons.hpp"
 #include "widgets/initials.hpp"
@@ -73,12 +74,6 @@ namespace tasks
 			return box;
 		}
 
-		std::chrono::year_month_day ymd(const Wt::WDate& d)
-		{
-			return std::chrono::year{d.year()} / std::chrono::month{static_cast<unsigned>(d.month())} /
-			       std::chrono::day{static_cast<unsigned>(d.day())};
-		}
-
 		std::string assigned_sentence(const std::vector<std::string>& names)
 		{
 			if(names.empty())
@@ -113,7 +108,7 @@ namespace tasks
 		}
 		else if(task.end_date.isValid())
 		{
-			const auto end = ymd(task.end_date);
+			const auto end = ui::calendar_day(task.end_date);
 			if(std::chrono::sys_days{end} < std::chrono::sys_days{today})
 			{
 				meta.due     = "Overdue · " + short_day(end);

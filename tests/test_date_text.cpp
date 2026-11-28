@@ -59,3 +59,9 @@ TEST_CASE("full_when names the whole date")
 	CHECK(ui::full_when(evening_utc, display::date_format{display::date_order::day_first, true}, chicago()) ==
 	      "19 November 2026, 19:30");
 }
+
+TEST_CASE("calendar_day is the same date as a chrono day")
+{
+	CHECK(ui::calendar_day(Wt::WDate{2026, 11, 30}) == std::chrono::year{2026} / 11 / 30);
+	CHECK(ui::calendar_day(Wt::WDate{2027, 1, 1}) == std::chrono::year{2027} / 1 / 1);
+}

@@ -6,8 +6,8 @@
 #include <string>
 #include <vector>
 
-#include "display/date_format.hpp"
 #include "contact/contact.hpp"
+#include "display/date_format.hpp"
 #include "mail/message.hpp"
 
 namespace mail
@@ -37,5 +37,5 @@ namespace mail
 	                                              const std::string&                          to,
 	                                              const std::string&                          site_url,
 	                                              const std::string&                          display_zone,
-	                                              const display::date_format&                 formats = {});
+	                                              const display::date_format&                 formats);
 } // namespace mail
