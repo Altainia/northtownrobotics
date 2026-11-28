@@ -102,6 +102,11 @@ namespace display
 		return std::format("{:%A}", day);
 	}
 
+	std::string short_weekday_name(std::chrono::weekday day)
+	{
+		return std::format("{:%a}", day);
+	}
+
 	std::string month_name(std::chrono::month m)
 	{
 		return std::format("{:%B}", m);

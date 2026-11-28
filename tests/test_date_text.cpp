@@ -1,0 +1,61 @@
+#include <Wt/WDate.h>
+#include <Wt/WDateTime.h>
+#include <Wt/WTime.h>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <string>
+
+#include "widgets/date_text.hpp"
+
+namespace
+{
+	// 01:30 UTC on the 20th is 7:30 pm on the 19th in Chicago (CST, UTC-6).
+	const Wt::WDateTime evening_utc{Wt::WDate{2026, 11, 20}, Wt::WTime{1, 30}};
+
+	const std::chrono::time_zone* chicago()
+	{
+		return std::chrono::locate_zone("America/Chicago");
+	}
+
+	bool has(const std::string& text, const std::string& part)
+	{
+		return text.find(part) != std::string::npos;
+	}
+} // namespace
+
+TEST_CASE("short_when converts to the zone")
+{
+	const auto text = ui::short_when(evening_utc, display::date_format{}, chicago());
+	CHECK(has(text, "Nov 19"));
+	CHECK(has(text, "7:30 pm"));
+}
+
+TEST_CASE("short_when day first, 24 hour")
+{
+	const auto text =
+	  ui::short_when(evening_utc, display::date_format{display::date_order::day_first, true}, chicago());
+	CHECK(has(text, "19 Nov"));
+	CHECK(has(text, "19:30"));
+}
+
+TEST_CASE("short_when with no zone is UTC")
+{
+	const auto text = ui::short_when(evening_utc, display::date_format{}, nullptr);
+	CHECK(has(text, "Nov 20"));
+	CHECK(has(text, "1:30 am"));
+}
+
+TEST_CASE("an invalid time is empty")
+{
+	CHECK(ui::short_when(Wt::WDateTime{}, display::date_format{}, chicago()).empty());
+	CHECK(ui::full_when(Wt::WDateTime{}, display::date_format{}, chicago()).empty());
+}
+
+TEST_CASE("full_when names the whole date")
+{
+	CHECK(ui::full_when(evening_utc, display::date_format{}, chicago()) == "November 19, 2026, 7:30 pm");
+	CHECK(ui::full_when(evening_utc, display::date_format{display::date_order::day_first, true}, chicago()) ==
+	      "19 November 2026, 19:30");
+}

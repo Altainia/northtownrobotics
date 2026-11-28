@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <ranges>
 #include <array>
+#include <chrono>
 #include <map>
 #include <string>
 
@@ -49,12 +50,22 @@ namespace tasks
 		}
 	} // namespace
 
+	namespace
+	{
+		std::chrono::year_month_day calendar_day(const Wt::WDate& d)
+		{
+			return std::chrono::year{d.year()} / d.month() / d.day();
+		}
+	}
+
 	Wt::WDate week_start(const Wt::WDate& today) { return today.addDays(-(today.dayOfWeek() - 1)); }
 
-	timeline_view::timeline_view(task_db& db, Wt::WDate window_start, int window_days):
+	timeline_view::timeline_view(task_db& db, Wt::WDate window_start, int window_days,
+	                             display::date_format formats):
 	  m_db{db},
 	  m_window_start{std::move(window_start)},
-	  m_window_days{window_days}
+	  m_window_days{window_days},
+	  m_formats{formats}
 	{
 		setStyleClass("timeline-view");
 
@@ -145,15 +156,20 @@ namespace tasks
 		// laptop at thirty days. It scrolls inside its own region, never the
 		// page (a <table>'s own overflow-x does nothing).
 		auto* const           tbody      = ui::add_scrolling_table(m_region,
-                                                "Timeline, " + m_window_start.toString("d MMMM yyyy").toUTF8() +
-                                                  " to " + window_end.toString("d MMMM yyyy").toUTF8(),
+                                                "Timeline, " + display::date_range(calendar_day(m_window_start),
+                                                                                   calendar_day(window_end), m_formats),
                                                 &header_row,
                                                 "timeline-table");
 
 		ui::add_header_cell(header_row, "Task");
 		for(int day = 0; day < m_window_days; ++day)
 		{
-			ui::add_header_cell(header_row, m_window_start.addDays(day).toString("ddd d").toUTF8());
+			const auto date = calendar_day(m_window_start.addDays(day));
+			// "Mon 30": the day of the month carries no order, so this is the
+			// same in every setting.
+			ui::add_header_cell(header_row,
+			                    display::short_weekday_name(std::chrono::weekday{std::chrono::sys_days{date}}) + " " +
+			                      std::to_string(static_cast<unsigned>(date.day())));
 		}
 
 		std::map<long long, task_type_entry> types;

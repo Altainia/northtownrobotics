@@ -230,7 +230,7 @@ namespace tasks
 			// implementation. week_start() is the same function the Today
 			// button uses, so the initial render and a later "Today" click
 			// can never disagree about what today's week is.
-			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14);
+			shell->body()->addNew<timeline_view>(ctx.tasks_store, week_start(Wt::WDate::currentDate()), 14, ctx.formats);
 			return shell;
 		}
 
