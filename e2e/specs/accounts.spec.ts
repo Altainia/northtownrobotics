@@ -477,6 +477,28 @@ test.describe('accounts', () => {
     }
   });
 
+  // Without JavaScript the footer's theme switch is a link through
+  // /theme/<choice>?return=<this page>; its redirect used to write the path
+  // back raw, so on a search for "O?Brien" it landed on a search for "O",
+  // and a '\\' or a space sent the visitor home.
+  test('without JavaScript, the theme switch comes back to the same search', async ({ browser }) => {
+    const { context, page } = await adminContext(browser, false);
+    try {
+      for (const query of ['O?Brien', 'a\\b', 'Ann Lee']) {
+        await gotoSettled(page, `/admin/accounts/find/${encodeURIComponent(query)}`);
+        await expect(page.locator('#accounts-search')).toHaveValue(query);
+        await page.locator('.theme-switch [data-theme-choice="dark"]').click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        expect(decodeURIComponent(new URL(page.url()).pathname), query).toBe(`/admin/accounts/find/${query}`);
+        expect(new URL(page.url()).search, query).toBe('');
+        await expect(page.locator('#accounts-search')).toHaveValue(query);
+        await page.locator('.theme-switch [data-theme-choice="auto"]').click();
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
   test('Manage changes a role in the popup, and Delete account… confirms, removes the row and returns focus', async ({
     browser,
   }) => {
