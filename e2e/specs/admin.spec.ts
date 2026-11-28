@@ -2784,7 +2784,7 @@ test.describe('the editing cycle', () => {
       await expect(select).toBeFocused();
 
       // Open the native list with the select's own key. Both browsers then
-      // report it :open, and the test is only meaningful if they do.
+      // report it :open; without that the Escape below would test nothing.
       const listOpen = () =>
         select.evaluate((el) => {
           try {
@@ -2799,9 +2799,12 @@ test.describe('the editing cycle', () => {
       await expect(select).toBeFocused();
       await page.keyboard.press('Escape');
       // The first Escape was the select's own: the popup is still there and
-      // is not asking. In Firefox this keydown reaches the page with the list
-      // still :open, and an unhandled one closes a <dialog> outright, so this
-      // is the half that can fail there.
+      // is not asking. Only Firefox exercises dialog.js here: its keydown
+      // reaches the page with the list still :open, dialog.js's :open check
+      // (escapeBelongsToControl) is what keeps the popup, and an unhandled
+      // one closes a <dialog> outright. Chromium's open list consumes the
+      // Escape itself and the page never sees a keydown, so in Chromium this
+      // checks only that the browser does that, not dialog.js's :open branch.
       await expect(dialog).toBeVisible();
       await expect(page.locator('#review-dialog-confirm')).toBeHidden();
 
