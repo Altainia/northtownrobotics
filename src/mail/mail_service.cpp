@@ -189,15 +189,21 @@ namespace mail
 						const auto composed =
 						  compose_contact_digest(since, m_config.contact_notify_to, m_site_url, m_config.digest_timezone);
 
+						// The digest and its watermark in one write
+						// (enqueue_digest): queued without the watermark
+						// moving, the next tick would queue it again.
 						if(composed.has_value())
 						{
-							q.enqueue(*composed);
+							q.enqueue_digest(*composed, m_config.contact_notify_to, now_utc);
 						}
-
-						// Advanced even when nothing was composed. Otherwise a
-						// quiet week leaves the recipient permanently "due", and
-						// every tick rebuilds an empty digest for nothing.
-						q.set_digest_watermark(m_config.contact_notify_to, now_utc);
+						else
+						{
+							// Advanced even when nothing was composed.
+							// Otherwise a quiet week leaves the recipient
+							// permanently "due", and every tick rebuilds an
+							// empty digest for nothing.
+							q.set_digest_watermark(m_config.contact_notify_to, now_utc);
+						}
 					}
 				}
 			}
@@ -306,8 +312,8 @@ namespace mail
 							continue;
 						}
 
-						q.enqueue(*composed);
-						q.set_digest_watermark(key, now_utc);
+						// One write: see the contact half above.
+						q.enqueue_digest(*composed, key, now_utc);
 					}
 					catch(const std::exception& e)
 					{

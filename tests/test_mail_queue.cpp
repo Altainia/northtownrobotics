@@ -190,3 +190,69 @@ TEST_CASE("the outbox's find-then-writes wait for another connection's write")
 		std::filesystem::remove(path);
 	}
 }
+
+namespace
+{
+	std::string fresh_db(const std::string& stem)
+	{
+		const auto path =
+		  (std::filesystem::temp_directory_path() / (stem + "-" + std::to_string(::getpid()) + ".sqlite3")).string();
+		std::filesystem::remove(path);
+		return path;
+	}
+
+	// An injected failure on the watermark half: every update of a watermark
+	// row aborts, as a lock wait past busy_timeout would.
+	void set_watermark_updates_refused(const std::string& path, bool refused)
+	{
+		Wt::Dbo::Session session;
+		session.setConnection(std::make_unique<Wt::Dbo::backend::Sqlite3>(path));
+		Wt::Dbo::Transaction t{session};
+		session.execute(refused ? "create trigger refuse_watermark before update on email_digest_watermark "
+		                          "begin select raise(abort, 'injected watermark failure'); end"
+		                        : "drop trigger refuse_watermark");
+		t.commit();
+	}
+} // namespace
+
+TEST_CASE("enqueue_digest queues the message and moves the watermark together")
+{
+	const auto  path = fresh_db("ntr-test-mail-digest-both");
+	mail::queue q{path};
+	const auto  when = Wt::WDateTime{Wt::WDate{2026, 11, 28}, Wt::WTime{7, 0}};
+
+	const auto outcome = run_under_held_write(path, [&] { q.enqueue_digest(make_message("a@example.org", "Digest"), "task:a@example.org", when); });
+	INFO(outcome.what);
+	CHECK_FALSE(outcome.threw);
+
+	mail::queue check{path};
+	REQUIRE(check.pending(10).size() == 1);
+	CHECK(check.pending(10).front().msg.subject == "Digest");
+	CHECK(check.digest_watermark("task:a@example.org") == when);
+	std::filesystem::remove(path);
+}
+
+TEST_CASE("an enqueue_digest whose watermark fails leaves neither half, now or at the next write")
+{
+	const auto  path   = fresh_db("ntr-test-mail-digest-neither");
+	mail::queue q{path};
+	const auto  before = Wt::WDateTime{Wt::WDate{2026, 11, 27}, Wt::WTime{7, 0}};
+	const auto  after  = Wt::WDateTime{Wt::WDate{2026, 11, 28}, Wt::WTime{7, 0}};
+	q.set_digest_watermark("team@example.org", before);
+	(void)q.digest_watermark("team@example.org"); // the row is now in q's session
+
+	set_watermark_updates_refused(path, true);
+	CHECK_THROWS(q.enqueue_digest(make_message("team@example.org", "Digest"), "team@example.org", after));
+	set_watermark_updates_refused(path, false);
+
+	// The same session's next transaction must not write the refused value
+	// back on its own: Wt::Dbo keeps a rolled-back modification queued.
+	CHECK(q.pending(10).empty());
+	q.enqueue(make_message("someone@example.org", "Unrelated"));
+
+	mail::queue check{path};
+	CHECK(check.pending(10).size() == 1);
+	CHECK(check.digest_watermark("team@example.org") == before);
+	CHECK(q.digest_watermark("team@example.org") == before);
+	std::filesystem::remove(path);
+}
