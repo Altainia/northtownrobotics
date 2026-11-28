@@ -2114,17 +2114,25 @@ test.describe('the board, signed in as a coach', () => {
   test('adding and removing an assignee by click leaves a scrolled task page where it was', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 420 });
     await freshTask(page, 'Task page assignee scroll fixture');
-    // A control at the top had focus first (the title, edited), so Wt's
-    // own focus history holds something far from the picker.
-    await page.locator('#task-editor-title').focus();
     const search = page.locator('#task-editor-assignees-search');
+    // The field a third of the way down, clear of the save bar pinned at the
+    // bottom (so the press needs no scrolling of Playwright's own), and the
+    // page left there. Placed again until it stays: Firefox scrolls a
+    // control it has just focused into view a frame later, over a scroll
+    // made in between. Then the watch starts, from where the page really is.
     const place = async () => {
-      const y = await search.evaluate((el) => {
-        window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - window.innerHeight / 2);
-        return window.scrollY;
-      });
+      let y = 0;
+      for (let attempt = 0; attempt < 4; ++attempt) {
+        const target = await search.evaluate((el) => {
+          const to = Math.round(window.scrollY + el.getBoundingClientRect().top - window.innerHeight / 3);
+          window.scrollTo(0, to);
+          return to;
+        });
+        await letScrollSettle(page);
+        y = await page.evaluate(() => window.scrollY);
+        if (Math.abs(y - target) <= 1) break;
+      }
       expect(y, 'the page does not scroll far enough to test keeping its place').toBeGreaterThan(40);
-      await letScrollSettle(page);
       await watchScroll(page);
       return y;
     };
@@ -2135,12 +2143,19 @@ test.describe('the board, signed in as a coach', () => {
       await expect(search).toBeFocused();
     };
 
-    let y = await place();
+    // A control at the top had focus first (the title, edited), so Wt's own
+    // focus history holds something far from the picker; then the name is
+    // typed, and the match pressed from a scrolled page.
+    await page.locator('#task-editor-title').focus();
+    await search.focus();
     await search.pressSequentially(studentCredentials.username);
     const match = page.locator('#task-editor-assignees-matches').getByRole('button', {
       name: `Add ${studentCredentials.username}`,
       exact: true,
     });
+    await expect(match).toBeVisible();
+    await waitForDomQuiet(page);
+    let y = await place();
     await clickSettled(page, match);
     await expect(page.locator('#task-editor-assignees-chips')).toContainText(studentCredentials.username);
     await kept(y, 'an add');
