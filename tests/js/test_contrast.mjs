@@ -68,6 +68,9 @@ const LIGHT_PAIRS = [
   // ...and against the raised fill (fields, the Menu button, the move menu,
   // the notification panel, .archive-reason).
   'ui-border-raised',
+  // ...and against the header's own fill: the Menu button's border and the
+  // member area's leading edge.
+  'ui-border-header',
   // The brand outline of .button-secondary and .card-move on their raised fill.
   'ui-brand-raised',
   // The student record's calendar squares against the page: steps 2 to 4 by

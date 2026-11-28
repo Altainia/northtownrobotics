@@ -82,6 +82,9 @@ $holding-up-tint: #dcecf4; // on this pale blue. Never hue alone: the badge is d
 //   warning-tint    #fbe8c8    #3a2b12
 //   warning-text    #8a5300    #f0c27c    on warning-tint (dark-warning)   8.29:1
 //   border          #161616    #8e8a9b    on page-bg   (dark-ui-border)   5.36:1
+//                                         on header-bg (dark-ui-border-header,
+//                                         the Menu button, the member area's
+//                                         edge)                          3.59:1
 //                                         on raised    (measured)        4.32:1
 //                                         on surface   (dark-ui-border-surface,
 //                                         a plain .button)              4.85:1
@@ -273,6 +276,9 @@ $pair-focus-header:    contrast.ensure-contrast($size-large, false, $ink, $brand
 // The header's bottom rule against the page under it. In light it is the
 // header's own fill, so this is simply the header's edge.
 $pair-ui-header-edge:  contrast.ensure-contrast($size-large, false, $brand-purple, $white);
+// The borders drawn on the header itself: the Menu button's, and the member
+// area's leading edge. Both are role(border), on header-bg.
+$pair-ui-border-header: contrast.ensure-contrast($size-large, false, $ink, $brand-purple);
 // The page's footer (site-footer-bg): its text, and the theme switch's ring.
 $pair-site-footer:       contrast.ensure-contrast($size-body, false, $purple-pale, $ink);
 $pair-focus-site-footer: contrast.ensure-contrast($size-large, false, $purple-pale, $ink);
@@ -334,6 +340,7 @@ $pair-dark-focus-member:    contrast.ensure-contrast($size-large, false, $dark-f
 $pair-dark-header:          contrast.ensure-contrast($size-body, false, $dark-header-text, $dark-header);
 $pair-dark-focus-header:    contrast.ensure-contrast($size-large, false, $dark-header-text, $dark-header);
 $pair-dark-ui-header-edge:  contrast.ensure-contrast($size-large, false, $dark-header-edge, $dark-page);
+$pair-dark-ui-border-header: contrast.ensure-contrast($size-large, false, $dark-border, $dark-header);
 $pair-dark-site-footer:       contrast.ensure-contrast($size-body, false, $dark-footer-text, $dark-site-footer);
 $pair-dark-focus-site-footer: contrast.ensure-contrast($size-large, false, $dark-footer-text, $dark-site-footer);
 $pair-dark-ui-footer-edge:    contrast.ensure-contrast($size-large, false, $dark-footer-edge, $dark-site-footer);
@@ -370,7 +377,7 @@ $text-member-area:  list.nth($pair-member-area, 1);
 $bg-member-area:    list.nth($pair-member-area, 2);
 $text-warning:      list.nth($pair-warning, 1);
 $bg-warning:        list.nth($pair-warning, 2);
-$color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface, $pair-ui-border-raised);
+$color-ui-border:   shared-fg('border', $pair-ui-border, $pair-ui-border-surface, $pair-ui-border-raised, $pair-ui-border-header);
 
 // ── Roles ─────────────────────────────────────────────────────────────────
 // Components never name a palette colour: they ask for a role, and a role is
@@ -445,7 +452,7 @@ $roles-dark: (
   'surface':      list.nth($pair-dark-body-surface, 2),
   'surface-text': list.nth($pair-dark-body-surface, 1),
   'raised':       list.nth($pair-dark-body-raised, 2),
-  'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface, $pair-dark-ui-border-raised),
+  'border':       shared-fg('dark border', $pair-dark-ui-border, $pair-dark-ui-border-surface, $pair-dark-ui-border-raised, $pair-dark-ui-border-header),
   'divider':      $dark-divider,
   'brand':        shared-fg('dark brand', $pair-dark-large-purple, $pair-dark-ui-brand-raised),
   'on-purple':    list.nth($pair-dark-on-purple, 1),
@@ -566,6 +573,7 @@ $contrast-pairs: (
   'header':            $pair-header,
   'focus-header':      $pair-focus-header,
   'ui-header-edge':    $pair-ui-header-edge,
+  'ui-border-header':  $pair-ui-border-header,
   'site-footer':       $pair-site-footer,
   'focus-site-footer': $pair-focus-site-footer,
   'ui-footer-edge':    $pair-ui-footer-edge,
@@ -610,6 +618,7 @@ $contrast-pairs: (
   'dark-header':       $pair-dark-header,
   'dark-focus-header': $pair-dark-focus-header,
   'dark-ui-header-edge': $pair-dark-ui-header-edge,
+  'dark-ui-border-header': $pair-dark-ui-border-header,
   'dark-site-footer':  $pair-dark-site-footer,
   'dark-focus-site-footer': $pair-dark-focus-site-footer,
   'dark-ui-footer-edge': $pair-dark-ui-footer-edge,
