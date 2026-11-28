@@ -751,6 +751,13 @@ namespace admin
 
 		void dashboard_screen::open_review(worklist_state& state, worklist_state::row& row)
 		{
+			// The sign-in first, as every press that sends server data:
+			// signed out, the tab is already on /members and nothing below
+			// may run.
+			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			auto done = [this, &state, &row](bool resolved, const std::string& announcement)
 			{
 				if(resolved)

@@ -616,9 +616,18 @@ namespace admin
 			render_album_photos(list, trim(album_field->valueText().toUTF8()));
 			// The album the field names NOW, so a typed name shows what that
 			// album already holds before anything is added to it.
+			// It reads the image list on the server: the sign-in first, and
+			// nothing after a sign-out.
 			album_field->changed().connect(list,
 			                               [this, list, album_field]
-			                               { render_album_photos(list, trim(album_field->valueText().toUTF8())); });
+			                               {
+				                               if(refresh_actor(m_users, m_session, m_on_signed_out) ==
+				                                  actor_state::signed_out)
+				                               {
+					                               return;
+				                               }
+				                               render_album_photos(list, trim(album_field->valueText().toUTF8()));
+			                               });
 
 			auto* const actions = album->addNew<Wt::WContainerWidget>();
 			actions->setStyleClass("admin-actions");
@@ -733,6 +742,13 @@ namespace admin
 
 		void page_editor_screen::open_album_picker(Wt::WFormWidget* const album_field, Wt::WContainerWidget* const list)
 		{
+			// The sign-in first, as every press that sends server data:
+			// signed out, the tab is already on /members and nothing below
+			// may run.
+			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
+			{
+				return;
+			}
 			const auto album = trim(album_field->valueText().toUTF8());
 			if(album.empty())
 			{

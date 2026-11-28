@@ -555,3 +555,19 @@ TEST_CASE("a stale close report for an earlier open does not empty the popup now
 	CHECK(dialog->is_open());
 	CHECK(find_by_id<Wt::WWidget>(*screen, "new-claim-link-" + std::to_string(f.ben_id)) != nullptr);
 }
+
+TEST_CASE("Manage after the sign-in ended builds nothing and opens nothing")
+{
+	accounts_fixture f;
+	const auto screen = f.screen();
+	// The sign-in this tab holds has ended elsewhere: its token is no longer
+	// one the database knows.
+	f.fixture.session.token_hash = "ended-elsewhere";
+
+	click(*screen, "manage-" + std::to_string(f.ava_id));
+
+	CHECK(f.fixture.signed_out);
+	CHECK_FALSE(f.fixture.session.logged_in);
+	CHECK_FALSE(dialog_of(*screen)->is_open());
+	CHECK(find_by_id<Wt::WComboBox>(*screen, "role-select-" + std::to_string(f.ava_id)) == nullptr);
+}

@@ -192,6 +192,8 @@ TEST_CASE("the search filters by key and by alt text", "[picker]")
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: opening the picker re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	auto        ctx = fixture.context();
 	bare_picker host;
@@ -227,6 +229,8 @@ TEST_CASE("a search with no matches, and an empty image list, each say so in a s
 	SECTION("no matches")
 	{
 		editor_fixture fixture;
+		// Signed in: opening the picker re-checks the sign-in.
+		fixture.sign_in_as(auth::role::admin);
 		REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 		auto        ctx = fixture.context();
 		bare_picker host;
@@ -241,6 +245,8 @@ TEST_CASE("a search with no matches, and an empty image list, each say so in a s
 	SECTION("an empty image list")
 	{
 		editor_fixture fixture;
+		// Signed in: opening the picker re-checks the sign-in.
+		fixture.sign_in_as(auth::role::admin);
 		REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 		auto        ctx = fixture.context();
 		bare_picker host;
@@ -332,6 +338,8 @@ TEST_CASE("the picker's tabs are a tablist, and each tab selects its panel", "[p
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: opening the picker re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	auto        ctx = fixture.context();
 	bare_picker host;
@@ -361,6 +369,8 @@ TEST_CASE("an unfinished upload's tile says so instead of drawing a broken image
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: opening the picker re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	std::filesystem::create_directories(fixture.media_root / "pending");
 	fixture.write_media_file("pending/half.png");
 	media::manifest_document document;
@@ -1244,6 +1254,8 @@ TEST_CASE("with review and finish_step both set, Use reviews first", "[picker][f
 	Wt::WApplication           app{env};
 
 	editor_fixture fixture;
+	// Signed in: opening the picker re-checks the sign-in.
+	fixture.sign_in_as(auth::role::admin);
 	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
 	auto          ctx = fixture.context();
 	bare_picker   host;
@@ -2140,4 +2152,24 @@ TEST_CASE("a page section's image-key field previews", "[picker][key-preview]")
 	const auto id = "section-" + std::to_string(hero) + "-asset-key";
 	set_key_and_leave(*editor, id, "robot.tim.hero");
 	CHECK(preview_html(*editor, id).find("Tim lifting a cone") != std::string::npos);
+}
+
+TEST_CASE("opening the picker after the sign-in ended builds nothing and loads nothing", "[picker]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::admin);
+	REQUIRE(fixture.seed_manifest(two_images(fixture)).ok);
+	// The sign-in this tab holds has ended elsewhere.
+	fixture.session.token_hash = "ended-elsewhere";
+	auto        ctx = fixture.context();
+	bare_picker host;
+	admin::open_image_picker(*host.dialog, ctx, {.title = "Pick"}, [](const std::string&) {});
+
+	CHECK(fixture.signed_out);
+	CHECK_FALSE(host.dialog->is_open());
+	CHECK(host.dialog->content()->count() == 0);
+	CHECK(find_by_id<Wt::WWidget>(host.root, "picker-tile-0") == nullptr);
 }
