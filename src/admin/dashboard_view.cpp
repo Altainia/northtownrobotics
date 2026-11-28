@@ -1007,6 +1007,13 @@ namespace admin
 				  {
 					  return;
 				  }
+				  // Still signed in is not still permitted: a demotion since the render
+				  // leaves the account present and the write refused.
+				  if(const auto refusal = content_write_refusal(m_ctx.session, "changed"); !refusal.empty())
+				  {
+				  	step.report(refusal);
+				  	return;
+				  }
 				  auto outcome = repoint_references(m_ctx, shown, chosen_key, m_ctx.session.user_id);
 				  if(outcome.changed.empty() && !outcome.error.empty())
 				  {
@@ -1415,6 +1422,13 @@ namespace admin
 			// already on /members and nothing below may run.
 			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
 			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_ctx.session, "exported"); !refusal.empty())
+			{
+				report(refusal);
 				return;
 			}
 			const auto destination = export_destination();

@@ -144,6 +144,29 @@ namespace admin
 		return auth::can(session.capabilities, auth::capability::administer_site);
 	}
 
+	// The capability half of that guard, for a write whose sign-in re-check
+	// has already run: a save, a create, a publish toggle, a revert, an
+	// export. refresh_actor answering `present` only says there is still an
+	// account behind the tab; a coach demoted to student while the editor
+	// was open is still `present`, and without this the write went ahead on
+	// the authority the screen was rendered with. EMPTY means go ahead, for
+	// the same one-`if` reason content_delete_refusal gives.
+	//
+	//     if(refresh_actor(...) == actor_state::signed_out) { return; }
+	//     if(const auto refusal = content_write_refusal(session, "saved"); !refusal.empty())
+	//     {
+	//         report(refusal);
+	//         return;
+	//     }
+	inline std::string content_write_refusal(const auth::session_data& session, const std::string& what_did_not_happen)
+	{
+		if(may_edit_content(session))
+		{
+			return {};
+		}
+		return access_changed_message(what_did_not_happen, "edit this site's content");
+	}
+
 	// The whole guard for a content deletion, in the shape all five delete
 	// handlers need: re-read the actor, test administer_site against what the
 	// re-read wrote, and hand back the sentence to report if the answer is

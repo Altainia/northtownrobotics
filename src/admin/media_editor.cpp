@@ -412,6 +412,13 @@ namespace admin
 			{
 				return;
 			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_ctx.session, "uploaded"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			std::vector<std::string> notes;
 			const auto error = submit_upload(m_ctx, form, received_bytes(*form.file), existing_key::replace, &notes);
 			if(!error.empty())
@@ -554,6 +561,13 @@ namespace admin
 			{
 				return;
 			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_ctx.session, "saved"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto alt_it    = m_alt_fields.find(key);
 			const auto credit_it = m_credit_fields.find(key);
 			if(alt_it == m_alt_fields.end() || credit_it == m_credit_fields.end())
@@ -608,6 +622,13 @@ namespace admin
 			{
 				return;
 			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_ctx.session, "deleted"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto outcome = delete_asset_entry(m_ctx, key);
 			if(!outcome.saved)
 			{
@@ -650,6 +671,13 @@ namespace admin
 			// already on /members and nothing below may run.
 			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
 			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_ctx.session, "saved"); !refusal.empty())
+			{
+				report(refusal);
 				return;
 			}
 			const auto caption_it = m_caption_fields.find({asset_key, original_album});
@@ -713,6 +741,13 @@ namespace admin
 			// already on /members and nothing below may run.
 			if(refresh_actor(m_ctx.users, m_ctx.session, m_ctx.on_signed_out) == actor_state::signed_out)
 			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_ctx.session, "removed"); !refusal.empty())
+			{
+				report(refusal);
 				return;
 			}
 			apply(

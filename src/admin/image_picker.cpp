@@ -683,6 +683,13 @@ namespace admin
 		{
 			return;
 		}
+		// Still signed in is not still permitted: a demotion since the render
+		// leaves the account present and the write refused.
+		if(const auto refusal = content_write_refusal(m_ctx.session, "added"); !refusal.empty())
+		{
+			m_status.report(refusal);
+			return;
+		}
 		// Add adds: a key already in the image list is refused, never
 		// replaced, because that image may be another robot's or sponsor's.
 		std::vector<std::string> notes;

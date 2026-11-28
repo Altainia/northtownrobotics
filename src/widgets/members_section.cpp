@@ -721,6 +721,16 @@ void members_section::build_header_card(Wt::WContainerWidget* panel)
 	auto* const sign_out = actions->addNew<Wt::WPushButton>("Sign out");
 	sign_out->setStyleClass("button account-sign-out");
 	sign_out->clicked().connect([this] {
+		// The re-check first, as every press: a tab whose sign-in another
+		// browser (or a password change in a sibling tab) already ended must
+		// not remove the cookie, which may by now hold a newer sign-in from
+		// another tab of this browser. A nullopt here means end_sign_in has
+		// run: it kept the cookie, said why on /members, and retired this
+		// section, so nothing below may run.
+		if(!m_check())
+		{
+			return;
+		}
 		m_on_sign_out();
 		m_session = auth::session_data{};
 		rebuild();

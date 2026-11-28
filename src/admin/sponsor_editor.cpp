@@ -99,6 +99,13 @@ namespace admin
 			{
 				return;
 			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "created"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			int highest_order = 0;
 			for(const auto& sponsor: m_content.load_sponsors_all())
 			{
@@ -354,6 +361,13 @@ namespace admin
 			// already on /members and nothing below may run.
 			if(refresh_actor(m_users, m_session, m_on_signed_out) == actor_state::signed_out)
 			{
+				return;
+			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "saved"); !refusal.empty())
+			{
+				report(refusal);
 				return;
 			}
 			clear_field_error(m_name);

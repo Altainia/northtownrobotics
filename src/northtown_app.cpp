@@ -323,6 +323,16 @@ void northtown_app::navigate_in_session(const std::string& path, const std::stri
 	// not answer with Wt.scrollHistory(), so the page keeps its place.
 	setInternalPath(path, true);
 
+	// handle_path re-checks the sign-in; when it found it ended, end_sign_in
+	// has already moved this tab to /members with its notice, and focusing
+	// the pressed control's successor would pull focus away from that page
+	// to an id the sign-in page may happen to share. The path no longer
+	// being the one asked for is how that shows here.
+	if(internalPath() != path)
+	{
+		return;
+	}
+
 	// The rebuild replaced the pressed control: focus its successor (the same
 	// id), or the fallback when there is none, without scrolling to it.
 	ui::focus_in_place({plain_id(focus_id) ? std::string_view{focus_id} : std::string_view{},

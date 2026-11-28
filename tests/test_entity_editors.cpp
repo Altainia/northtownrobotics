@@ -1124,3 +1124,52 @@ TEST_CASE("a sponsor save after the sign-in ended writes nothing and signs the t
 	CHECK(fx.content.find_sponsor_by_id(s.id)->name == "Acme Robotics");
 	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, s.id).empty());
 }
+
+TEST_CASE("a demotion between the render and the press saves no sponsor")
+{
+	// Still signed in is not still permitted: refresh_actor answers `present`
+	// for a demoted account, and the save used to go ahead on the authority
+	// the editor was rendered with.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+
+	sponsor_entry sp;
+	sp.name = "Acme Robotics";
+	sp.tier = "Business";
+	sp.id   = fx.content.add_sponsor(sp);
+
+	auto ctx = fx.context();
+	auto ed  = admin::make_sponsor_editor(sp.id, ctx);
+	REQUIRE(ed != nullptr);
+	type_into(*ed, "sponsor-name", "Renamed Robotics");
+
+	fx.demote(editor_id, auth::role::student);
+	click(*ed, "save-sponsor");
+
+	CHECK(fx.content.find_sponsor_by_id(sp.id)->name == "Acme Robotics");
+	CHECK(fx.revisions.history_for(admin::entity_kind::sponsor, sp.id).empty());
+	CHECK(text_of(*ed, "sponsor-editor-summary").starts_with("Nothing was saved: you are no longer permitted"));
+	CHECK_FALSE(fx.signed_out);
+}
+
+TEST_CASE("a demotion between the render and the press creates no sponsor")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fx;
+	const auto     editor_id = fx.sign_in_as(auth::role::admin);
+
+	auto ctx  = fx.context();
+	auto list = admin::make_sponsor_list(ctx);
+	REQUIRE(list != nullptr);
+
+	fx.demote(editor_id, auth::role::student);
+	click(*list, "new-sponsor");
+
+	CHECK(fx.content.load_sponsors_all().empty());
+	CHECK(text_of(*list, "sponsor-list-summary").starts_with("Nothing was created: you are no longer permitted"));
+}

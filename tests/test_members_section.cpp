@@ -3653,6 +3653,51 @@ TEST_CASE("a Dates and times save after the sign-in ended writes nothing and tou
 	CHECK(render(*widget).find("Saved.") == std::string::npos);
 }
 
+TEST_CASE("Sign out after the sign-in ended elsewhere leaves the cookie, and is the ended sign-in's path")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	int        sign_out_calls   = 0;
+	int        signed_out_calls = 0;
+	const auto widget           = make_members_section(
+	  members_gate_section(), f.db, f.session, f.ip_limiter, f.username_limiter, f.email_limiter,
+	  f.reset_limiter, "203.0.113.10", [](const std::string&) {}, [&] { ++sign_out_calls; }, f.tasks_store,
+	  f.mail_service, "https://northtownrobotics.com", {}, {}, [&] { ++signed_out_calls; });
+
+	// A password change in a sibling tab (or another browser's claim) ended
+	// this sign-in; the cookie may now hold a newer one, which the stale
+	// tab's Sign out must not remove.
+	f.db.delete_session_token(f.raw_token);
+	click(widget.get(), "account-sign-out");
+
+	CHECK(signed_out_calls == 1);
+	CHECK(sign_out_calls == 0);
+	CHECK_FALSE(f.session.logged_in);
+}
+
+TEST_CASE("Sign out on a live sign-in is the ordinary Sign out")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	board_member_fixture       f{digest_mail_state::unconfigured};
+
+	int        sign_out_calls   = 0;
+	int        signed_out_calls = 0;
+	const auto widget           = make_members_section(
+	  members_gate_section(), f.db, f.session, f.ip_limiter, f.username_limiter, f.email_limiter,
+	  f.reset_limiter, "203.0.113.10", [](const std::string&) {}, [&] { ++sign_out_calls; }, f.tasks_store,
+	  f.mail_service, "https://northtownrobotics.com", {}, {}, [&] { ++signed_out_calls; });
+
+	click(widget.get(), "account-sign-out");
+
+	CHECK(sign_out_calls == 1);
+	CHECK(signed_out_calls == 0);
+	CHECK_FALSE(f.session.logged_in);
+	CHECK(find_by_id(widget.get(), "signin-username") != nullptr);
+}
+
 TEST_CASE("the Signing in card offers Change password, as a link to its own page without JavaScript")
 {
 	Wt::Test::WTestEnvironment env;

@@ -431,6 +431,13 @@ namespace admin
 			{
 				return;
 			}
+			// Still signed in is not still permitted: a demotion since the render
+			// leaves the account present and the write refused.
+			if(const auto refusal = content_write_refusal(m_session, "reverted"); !refusal.empty())
+			{
+				report(refusal);
+				return;
+			}
 			const auto revision = m_revisions.find_revision(revision_id);
 
 			revert_error reason = revert_error::none;

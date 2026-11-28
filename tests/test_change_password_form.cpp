@@ -387,3 +387,30 @@ TEST_CASE("the page's Cancel is a link back to My account")
 	auto* const back = form.findById("change-password-back");
 	REQUIRE(back != nullptr);
 }
+
+TEST_CASE("make_actor_check answers a live sign-in's capabilities, and nullopt once its token is gone")
+{
+	// The production check every screen is handed, over a real user_db: not
+	// actor_check_fixture's stand-ins.
+	auth::user_db db{":memory:"};
+	const auto    coach = db.create_user("coach", "The Coach", auth::role::coach, 0);
+	REQUIRE(coach.has_value());
+	const auto         raw = db.create_session_token(coach->user_id);
+	auth::session_data session;
+	REQUIRE(db.verify_session_token(raw, session));
+
+	int        signed_out_calls = 0;
+	const auto check            = ui::make_actor_check(db, session, [&] { ++signed_out_calls; });
+
+	const auto held = check();
+	REQUIRE(held.has_value());
+	CHECK(*held == auth::capabilities_for(auth::role::coach));
+	CHECK(signed_out_calls == 0);
+	CHECK(session.logged_in);
+
+	db.delete_session_token(raw);
+
+	CHECK_FALSE(check().has_value());
+	CHECK(signed_out_calls == 1);
+	CHECK_FALSE(session.logged_in);
+}
