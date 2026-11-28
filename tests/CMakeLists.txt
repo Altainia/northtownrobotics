@@ -179,6 +179,7 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_IMAGE_GUARD_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
@@ -405,7 +406,8 @@ catch_discover_tests(test_asset_image)
 
 # test_media_resource — path traversal containment
 add_executable(test_media_resource test_media_resource.cpp
-  ${CMAKE_SOURCE_DIR}/src/media/media_resource.cpp)
+  ${CMAKE_SOURCE_DIR}/src/media/media_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp)
 target_include_directories(test_media_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_media_resource PRIVATE Catch2::Catch2WithMain Wt::Wt)
 catch_discover_tests(test_media_resource)
@@ -1124,6 +1126,7 @@ catch_discover_tests(test_task_db)
 add_executable(test_attachment_orphans test_attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_orphans.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_TASK_DB_SRC}
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
@@ -1556,6 +1559,7 @@ catch_discover_tests(test_attachment_guard)
 # src/db/immediate_sqlite3.cpp (header-only, does not exist).
 add_executable(test_attachment_resource test_attachment_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_resource.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_attachment_resource PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1569,12 +1573,14 @@ catch_discover_tests(test_attachment_resource)
 # admin::unlisted_preview_url's encoding. The auth chain is there for the
 # reason test_attachment_resource's stanza gives (handleRequest opens a
 # user_db per request); media_worklist.cpp is where the URL builder lives, and
-# content_db.cpp is what it calls. media_store.cpp holds the containment rule
+# content_db.cpp is what it calls. resolve_within.cpp holds the containment rule
 # (media::resolve_within) the resource shares with the dashboard's delete and
-# adopt, and it reaches manifest_writer.cpp and the media store in turn.
+# adopt; media_store.cpp (entry_naming) reaches manifest_writer.cpp and the
+# media store in turn.
 add_executable(test_unlisted_resource test_unlisted_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/media/unlisted_resource.cpp
   ${CMAKE_SOURCE_DIR}/src/media/media_store.cpp
+  ${CMAKE_SOURCE_DIR}/src/media/resolve_within.cpp
   ${CMAKE_SOURCE_DIR}/src/media/manifest_writer.cpp
   ${NTR_MEDIA_SRC}
   ${NTR_IMAGE_GUARD_SRC}

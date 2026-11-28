@@ -3377,10 +3377,9 @@ so, and leaves the list when the popup closes. What these do **not** do:
   `media::filename_for` from what `sniff` found. **The proper fix, not yet done:** refuse an
   adoption whose extension disagrees with `sniff` between SVG and raster, with a sentence saying
   to rename the file on the server (or delete it and upload it instead).
-- **Containment is `media::resolve_within`** (`media_store.hpp`), the rule `/unlisted/` uses too:
-  a symlink in `img/` leading anywhere outside `img/` is refused, and a delete removes the link
-  itself, never what it points at. `media_resource` and `attachment_resource` still carry their
-  own copies of the same check.
+- **Containment is `media::resolve_within`** (`resolve_within.hpp`), the rule `/unlisted/`,
+  `media_resource` and `attachment_resource` use too: a symlink in `img/` leading anywhere outside
+  `img/` is refused, and a delete removes the link itself, never what it points at.
 - **Upload and adoption temporaries** (`pending/*.uploading`, `pending/*.publishing`,
   `pending/*.adopting`) can only be deleted, never adopted — an adopted `.adopting` file would
   publish as `img/<file>.adopting`. One may belong to an upload or adoption in progress at that

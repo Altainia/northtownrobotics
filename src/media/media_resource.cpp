@@ -6,6 +6,7 @@
 #include <fstream>
 #include <utility>
 
+#include "resolve_within.hpp"
 #include "text.hpp"
 
 std::string media_resource::mime_for(const std::filesystem::path& path)
@@ -54,62 +55,34 @@ media_resource::~media_resource()
 std::optional<std::filesystem::path> media_resource::safe_resolve(const std::filesystem::path& root,
                                                                   const std::string&           request_path)
 {
-	if(request_path.empty())
-	{
-		return std::nullopt;
-	}
-
-	std::error_code ec;
-	const auto      canonical_root = std::filesystem::weakly_canonical(root, ec);
-	if(ec)
-	{
-		return std::nullopt;
-	}
-
-	// The served boundary is <root>/img, not <root> itself. A request path is
-	// still resolved against the media root (asset paths recorded in the
-	// manifest, and therefore the URLs built from them, already carry their
-	// own "img/" segment — see asset_entry::path), but containment below is
-	// checked against served_root, so nothing outside <root>/img — most
-	// importantly manifest.json — can ever satisfy it.
-	const auto served_root = std::filesystem::weakly_canonical(canonical_root / "img", ec);
-	if(ec)
-	{
-		return std::nullopt;
-	}
-
 	// An absolute request path would make operator/ discard the root entirely.
-	std::string relative = request_path;
+	std::string_view relative{request_path};
 	while(!relative.empty() && relative.front() == '/')
 	{
-		relative.erase(relative.begin());
+		relative.remove_prefix(1);
 	}
 	if(relative.empty())
 	{
 		return std::nullopt;
 	}
 
-	const auto candidate = std::filesystem::weakly_canonical(canonical_root / relative, ec);
-	if(ec)
+	// Resolved against the media root (asset paths recorded in the manifest,
+	// and so the URLs built from them, carry their own "img/" segment — see
+	// asset_entry::path), but contained in <root>/img, so nothing outside it
+	// — manifest.json above all, which "img/../manifest.json" cancels back
+	// out to — can satisfy it. media::resolve_within is the one copy of that
+	// rule.
+	const auto candidate = media::resolve_within(root, "img", std::string{relative});
+	if(!candidate.has_value())
 	{
 		return std::nullopt;
 	}
 
-	// Containment check after canonicalisation, so "img/../../x" is caught,
-	// and against served_root (not canonical_root) so "img/../manifest.json"
-	// — which cancels back out to the media root — is caught too.
-	const auto root_str      = served_root.string();
-	const auto candidate_str = candidate.string();
-	if(candidate_str.size() <= root_str.size() || candidate_str.compare(0, root_str.size(), root_str) != 0 || candidate_str[root_str.size()] != std::filesystem::path::preferred_separator)
+	std::error_code ec;
+	if(!std::filesystem::is_regular_file(*candidate, ec) || ec)
 	{
 		return std::nullopt;
 	}
-
-	if(!std::filesystem::is_regular_file(candidate, ec) || ec)
-	{
-		return std::nullopt;
-	}
-
 	return candidate;
 }
 

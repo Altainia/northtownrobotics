@@ -368,7 +368,7 @@ namespace tasks
 
 		auto* const delete_btn = actions->addNew<Wt::WPushButton>("Delete");
 		delete_btn->setId("comment-delete-" + std::to_string(c.id));
-		delete_btn->setStyleClass("button button-danger activity-action activity-delete");
+		delete_btn->setStyleClass("button button-destructive activity-action activity-delete");
 		delete_btn->clicked().connect([this, comment_id] {
 			m_confirming_delete_id = comment_id;
 			rebuild_focusing("comment-delete-cancel-" + std::to_string(comment_id), false);
@@ -402,7 +402,7 @@ namespace tasks
 
 		auto* const destroy = confirm->addNew<Wt::WPushButton>("Delete comment");
 		destroy->setId("comment-delete-confirm-" + std::to_string(c.id));
-		destroy->setStyleClass("button button-danger activity-action activity-delete");
+		destroy->setStyleClass("button button-destructive activity-action activity-delete");
 		destroy->clicked().connect([this, comment_id] { perform_delete(comment_id); });
 	}
 

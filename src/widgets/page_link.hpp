@@ -18,8 +18,7 @@ namespace ui
 	// A link to one of the site's own paths that works as a page load: in a
 	// new tab, without JavaScript, or bookmarked. bookmarkUrl, never an
 	// InternalPath link or url(): in a session without cookies those carry
-	// this tab's ?wtd= session id, which another tab is refused (403). The
-	// rule attendance_view.cpp's sort links follow.
+	// this tab's ?wtd= session id, which another tab is refused (403).
 	//
 	// bookmarkUrl encodes every character of the path a URL gives a meaning
 	// to but '#' (Wt keeps it for fragment-style internal paths, which this

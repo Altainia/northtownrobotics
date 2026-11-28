@@ -9,6 +9,7 @@
 
 #include "manifest_document.hpp"
 #include "manifest_writer.hpp"
+#include "resolve_within.hpp"
 
 namespace media
 {
@@ -54,19 +55,7 @@ namespace media
 	                                  const std::filesystem::path& media_dir,
 	                                  const std::string&           key);
 
-	// The canonical file `relative` (relative to media_dir, forward slashes)
-	// names, when it lies STRICTLY inside media_dir/<subdir> after every
-	// symlink and ".." is resolved — or nullopt. The directory itself is not
-	// inside it, and a sibling sharing its prefix ("img-private" for "img")
-	// is not either. Existence is not checked: a caller asks that itself.
-	//
-	// The one containment rule for anything that serves, rewrites or deletes
-	// a file a manifest entry does NOT name (unlisted_resource, and the
-	// dashboard's delete and adopt): for a named file, store_file's lexical
-	// rule is enough because validate_manifest already holds. Never throws.
-	std::optional<std::filesystem::path> resolve_within(const std::filesystem::path& media_dir,
-	                                                    std::string_view             subdir,
-	                                                    const std::string&           relative);
+	// resolve_within, the containment rule, is in resolve_within.hpp.
 
 	// The key of the image-list entry that names `relative`, compared by
 	// spelling and as the canonical file each resolves to — so neither a

@@ -22,13 +22,10 @@
 // must refuse a request that carries no valid session holding
 // use_task_board, not merely one that names a bad path. See `authorized`.
 //
-// Containment (safe_resolve) is the same rule media_resource::safe_resolve
-// enforces: canonicalise, then require the resolved path to fall under a
-// specific subdirectory, not merely under the root. It is reimplemented
-// here rather than called, because media_resource::safe_resolve hard-codes
-// "<root>/img" and cannot be repurposed for "<root>/tasks" without editing
-// a file this task is not scoped to touch -- see the attachment_resource.cpp
-// comment above safe_resolve for the full note.
+// Containment (safe_resolve) is media::resolve_within against "<root>/tasks",
+// the same rule media_resource::safe_resolve applies to "<root>/img":
+// canonicalise, then require the resolved path to fall under that
+// subdirectory, not merely under the root.
 //
 // Content-Type is derived from `kind` (attachment_guard::accepted_attachment
 // / task_attachment_record's field: "jpeg" | "png" | an allow-listed

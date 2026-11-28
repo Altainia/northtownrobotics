@@ -399,7 +399,7 @@ namespace admin
 
 			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete page");
 			delete_button->setId("delete-page");
-			delete_button->setStyleClass("button button-danger");
+			delete_button->setStyleClass("button button-destructive");
 			delete_button->clicked().connect([this] { remove_page(); });
 		}
 
@@ -569,7 +569,7 @@ namespace admin
 
 				auto* const remove = block->addNew<Wt::WPushButton>("Delete section");
 				remove->setId(prefix + "-delete");
-				remove->setStyleClass("button button-danger");
+				remove->setStyleClass("button button-destructive");
 				// Every section's button would otherwise share one accessible
 				// name, and a screen-reader user tabbing the page hears nothing
 				// that says which section they are about to delete.

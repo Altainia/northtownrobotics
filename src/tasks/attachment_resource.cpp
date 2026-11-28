@@ -12,6 +12,7 @@
 #include "auth/capability.hpp"
 #include "auth/session_cookie.hpp"
 #include "auth/user_db.hpp"
+#include "media/resolve_within.hpp"
 
 attachment_resource::attachment_resource(std::filesystem::path media_dir, std::string db_path):
   m_media_dir{std::move(media_dir)}, m_db_path{std::move(db_path)}
@@ -78,73 +79,34 @@ std::optional<std::string> attachment_resource::parse_attachment_kind(const std:
 	return kind;
 }
 
-// media_resource::safe_resolve is the model for this containment rule, and
-// this is a deliberate reimplementation of its technique rather than a
-// call to it: that function hard-codes its served boundary as "<root>/img"
-// (canonical_root / "img", literally, in media_resource.cpp), so it cannot
-// be pointed at "<root>/tasks" without editing media_resource itself --
-// which this task's brief does not include in its file list. Reported
-// rather than silently duplicated: the containment *rule* (canonicalise
-// both sides, then require a path-separator-bounded prefix match against a
-// specific subdirectory of root, not root itself) is copied exactly; only
-// the fixed subdirectory name differs.
 std::optional<std::filesystem::path> attachment_resource::safe_resolve(const std::filesystem::path& root,
                                                                        const std::string&           request_path)
 {
-	if(request_path.empty())
-	{
-		return std::nullopt;
-	}
-
-	std::error_code ec;
-	const auto      canonical_root = std::filesystem::weakly_canonical(root, ec);
-	if(ec)
-	{
-		return std::nullopt;
-	}
-
-	// The served boundary is <root>/tasks, not <root> itself -- see the
-	// comment above.
-	const auto served_root = std::filesystem::weakly_canonical(canonical_root / "tasks", ec);
-	if(ec)
-	{
-		return std::nullopt;
-	}
-
 	// An absolute request path would make operator/ discard the root entirely.
-	std::string relative = request_path;
+	std::string_view relative{request_path};
 	while(!relative.empty() && relative.front() == '/')
 	{
-		relative.erase(relative.begin());
+		relative.remove_prefix(1);
 	}
 	if(relative.empty())
 	{
 		return std::nullopt;
 	}
 
-	const auto candidate = std::filesystem::weakly_canonical(canonical_root / "tasks" / relative, ec);
-	if(ec)
+	// Contained in <root>/tasks, not merely <root>, so "../x" and a sibling
+	// sharing its prefix ("tasks-private") are both refused.
+	// media::resolve_within is the one copy of that rule.
+	const auto candidate = media::resolve_within(root, "tasks", "tasks/" + std::string{relative});
+	if(!candidate.has_value())
 	{
 		return std::nullopt;
 	}
 
-	// Containment check after canonicalisation, so "tasks/../../x" is
-	// caught, with a path-separator boundary so a sibling directory that
-	// merely starts with the same characters (e.g. "tasks-private") cannot
-	// satisfy a naive prefix test.
-	const auto root_str      = served_root.string();
-	const auto candidate_str = candidate.string();
-	if(candidate_str.size() <= root_str.size() || candidate_str.compare(0, root_str.size(), root_str) != 0 ||
-	   candidate_str[root_str.size()] != std::filesystem::path::preferred_separator)
+	std::error_code ec;
+	if(!std::filesystem::is_regular_file(*candidate, ec) || ec)
 	{
 		return std::nullopt;
 	}
-
-	if(!std::filesystem::is_regular_file(candidate, ec) || ec)
-	{
-		return std::nullopt;
-	}
-
 	return candidate;
 }
 

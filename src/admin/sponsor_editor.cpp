@@ -330,7 +330,7 @@ namespace admin
 
 			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete sponsor");
 			delete_button->setId("delete-sponsor");
-			delete_button->setStyleClass("button button-danger");
+			delete_button->setStyleClass("button button-destructive");
 			delete_button->clicked().connect([this] { remove_sponsor(); });
 		}
 

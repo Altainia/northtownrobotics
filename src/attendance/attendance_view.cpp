@@ -208,14 +208,10 @@ namespace attendance
 
 			// Where a sort link goes: the table's path for that order, landing
 			// on the table (table_id) when it is followed as a page load,
-			// without JavaScript or into a new tab. bookmarkUrl, never url(): url()
-			// adds this tab's ?wtd= session id, which another tab is refused (403).
+			// without JavaScript or into a new tab (ui::bookmark_url: no ?wtd=).
 			std::string sort_href(sort_order order) const
 			{
-				auto* const app  = Wt::WApplication::instance();
-				const auto  path = table_path(m_carried, order);
-				const auto  base = app->bookmarkUrl(path);
-				return base + "#" + std::string{table_id};
+				return ui::bookmark_url(table_path(m_carried, order)) + "#" + std::string{table_id};
 			}
 
 			// The column headers, built again after a sort in place: each one
@@ -404,9 +400,7 @@ namespace attendance
 				ui::add_heading(section, "h3", "Students each day")->setId("by-day-chart-heading");
 				section->setAttributeValue("aria-labelledby", "by-day-chart-heading");
 
-				auto* const app      = Wt::WApplication::instance();
-				const auto  path     = by_day_days_path(range.carried);
-				const auto  days_url = app->bookmarkUrl(path);
+				const auto days_url = ui::bookmark_url(by_day_days_path(range.carried));
 				add_day_chart(section, "by-day-chart-heading", chart,
 				              [&days_url](const chart_bar& bar) { return days_url + "#" + bar.anchor; });
 				ui::add_paragraph(section,
@@ -415,7 +409,7 @@ namespace attendance
 				                  "by-day-chart-hint");
 				// With JavaScript, a bar opens the table where it is instead of
 				// loading the page again (the record's calendar does the same).
-				app->require("/js/calendar.js?v=" BUILD_VERSION);
+				Wt::WApplication::instance()->require("/js/calendar.js?v=" BUILD_VERSION);
 			}
 
 			attendance_db&              m_store;

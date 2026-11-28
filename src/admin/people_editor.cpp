@@ -590,7 +590,7 @@ namespace admin
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("staff-delete-" + index_text);
-				delete_button->setStyleClass("button button-danger");
+				delete_button->setStyleClass("button button-destructive");
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
 				delete_button->clicked().connect(
 				  [this, index = i, identity_name, identity_role, photo_box, offered_key]
@@ -685,7 +685,7 @@ namespace admin
 
 				auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete");
 				delete_button->setId("alumni-delete-" + index_text);
-				delete_button->setStyleClass("button button-danger");
+				delete_button->setStyleClass("button button-destructive");
 				const auto offered_key = photo_box != nullptr ? person.asset_key : std::string{};
 				delete_button->clicked().connect(
 				  [this, index = i, identity_name, identity_grad_year, photo_box, offered_key]

@@ -240,7 +240,7 @@ namespace admin
 					auto* const confirm = action->addNew<Wt::WPushButton>();
 					set_plain_text(confirm, "Revoke " + terminal.name + " now");
 					confirm->setId("terminal-revoke-confirm");
-					confirm->setStyleClass("button button-danger");
+					confirm->setStyleClass("button button-destructive");
 					confirm->clicked().connect(
 					  [this, id = terminal.id, name = terminal.name] { revoke_now(id, name); });
 					auto* const cancel = action->addNew<Wt::WPushButton>("Cancel");

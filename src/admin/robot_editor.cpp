@@ -325,7 +325,7 @@ namespace admin
 
 			auto* const delete_button = actions->addNew<Wt::WPushButton>("Delete robot");
 			delete_button->setId("delete-robot");
-			delete_button->setStyleClass("button button-danger");
+			delete_button->setStyleClass("button button-destructive");
 			delete_button->clicked().connect([this] { remove_robot(); });
 		}
 

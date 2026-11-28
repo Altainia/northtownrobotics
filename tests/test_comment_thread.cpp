@@ -1919,9 +1919,9 @@ TEST_CASE("Edit and Delete are small, below the comment, and Delete is the dange
 	REQUIRE(del != nullptr);
 	CHECK(edit->hasStyleClass("activity-action"));
 	CHECK_FALSE(edit->hasStyleClass("button-primary"));
-	CHECK_FALSE(edit->hasStyleClass("button-danger"));
+	CHECK_FALSE(edit->hasStyleClass("button-destructive"));
 	CHECK(del->hasStyleClass("activity-action"));
-	CHECK(del->hasStyleClass("button-danger"));
+	CHECK(del->hasStyleClass("button-destructive"));
 	CHECK(del->hasStyleClass("activity-delete"));
 	CHECK_FALSE(del->hasStyleClass("button-primary"));
 	// After the comment's text, in a row of their own.
@@ -1952,8 +1952,8 @@ TEST_CASE("Delete asks first, naming what goes, and Keep comment leaves it", "[c
 	REQUIRE(keep != nullptr);
 	REQUIRE(sure != nullptr);
 	CHECK(sure->text().toUTF8() == "Delete comment");
-	CHECK(sure->hasStyleClass("button-danger"));
-	CHECK_FALSE(keep->hasStyleClass("button-danger"));
+	CHECK(sure->hasStyleClass("button-destructive"));
+	CHECK_FALSE(keep->hasStyleClass("button-destructive"));
 
 	keep->clicked().emit(Wt::WMouseEvent{});
 	CHECK_FALSE(f.db.comments_for(f.task_id).front().is_deleted);
