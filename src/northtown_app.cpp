@@ -28,6 +28,7 @@
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
 #include "tasks/notification_badge.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
@@ -222,14 +223,15 @@ void northtown_app::notify(const Wt::WEvent& event)
 	Wt::WApplication::notify(event);
 }
 
-void northtown_app::retire_content()
+void northtown_app::retire_children(Wt::WContainerWidget& area)
 {
-	auto* const content = m_shell->content();
-	while(content->count() > 0)
+	while(area.count() > 0)
 	{
-		m_retired.push_back(content->removeWidget(content->widget(content->count() - 1)));
+		m_retired.push_back(area.removeWidget(area.widget(area.count() - 1)));
 	}
 }
+
+void northtown_app::retire_content() { retire_children(*m_shell->content()); }
 
 void northtown_app::end_sign_in()
 {
@@ -564,7 +566,7 @@ void northtown_app::refresh_badge()
 
 void northtown_app::populate_member_area()
 {
-	// Drop the pointer first: clear() below destroys the widget it points at,
+	// Drop the pointer first: the badge it points at leaves the page below,
 	// and handle_path dereferences it on every navigation.
 	m_notification_badge          = nullptr;
 	m_notification_badge_owner_id = 0;
@@ -572,7 +574,10 @@ void northtown_app::populate_member_area()
 	m_member_area_capabilities    = m_session.capabilities;
 
 	auto* const area = m_shell->member_area();
-	area->clear();
+	// Retired, not destroyed: opening the bell re-checks the sign-in, and a
+	// sign-in found ended rebuilds this area from inside the bell's own
+	// click handler (end_sign_in, forget_session, here).
+	retire_children(*area);
 
 	// Each link names exactly the capability its route checks, so a link is
 	// never shown to someone that route would 404: use_task_board is
@@ -635,7 +640,9 @@ void northtown_app::populate_member_area()
 			                                m_formats);
 		};
 		m_notification_badge = area->addNew<tasks::notification_badge>(
-		  *m_tasks, m_session.user_id, *m_users, m_formats, std::move(contacts), std::move(attendance));
+		  *m_tasks, m_session.user_id, *m_users, m_formats,
+		  ui::make_actor_check(*m_users, m_session, [this] { end_sign_in(); }), std::move(contacts),
+		  std::move(attendance));
 		m_notification_badge_owner_id = m_session.user_id;
 	}
 

@@ -16,6 +16,7 @@
 #include "display/date_format.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/form_field.hpp"
 
 namespace tasks
@@ -57,7 +58,7 @@ namespace tasks
 	{
 	public:
 		comment_thread(task_db& db, long long task_id,
-		              auth::capability_set viewer_capabilities, long long viewer_id,
+		              auth::capability_set viewer_capabilities, ui::actor_check check, long long viewer_id,
 		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {},
 		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
 
@@ -101,7 +102,13 @@ namespace tasks
 	private:
 		task_db&             m_db;
 		long long             m_task_id{0};
+		// What the thread is drawn for, adopted from m_check at every press
+		// that writes, so the redraw after it (and may_moderate) answers for
+		// the account as it now stands.
 		auth::capability_set  m_viewer_capabilities{0};
+		// The sign-in re-check: first in post, perform_edit, perform_delete
+		// and the attachment upload (ui::actor_check's call-site rule).
+		ui::actor_check       m_check;
 		long long             m_viewer_id{0};
 		// The long-lived object, never render_context — see the class
 		// comment above.
@@ -224,7 +231,7 @@ namespace tasks
 
 		void post();
 		// Re-fetches the comment fresh from the database and re-derives
-		// authority from m_viewer_capabilities/m_viewer_id at the moment of
+		// authority from m_check's answer and m_viewer_id at the moment of
 		// the click — never from whatever decided to show the button at
 		// render time. Mirrors task_editor::save()'s "fresh" permissions
 		// re-derivation. expected_version is the OPPOSITE: it is NOT

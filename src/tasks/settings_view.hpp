@@ -17,6 +17,7 @@
 #include "auth/display_name.hpp"
 #include "display/date_format.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/form_field.hpp"
 #include "widgets/status_region.hpp"
 
@@ -155,7 +156,10 @@ namespace tasks
 		// (never a stored name: a removed account reads
 		// auth::removed_member_name). `formats` and `zone` are the reader's
 		// date format and the team's time zone (UTC when null).
-		settings_view(task_db& db, auth::capability_set viewer_capabilities, long long actor_id,
+		// `check` is the sign-in re-check every press that writes or opens a
+		// popup runs first; what it reads decides manage_settings there
+		// (ui::actor_check's call-site rule).
+		settings_view(task_db& db, ui::actor_check check, long long actor_id,
 		              actor_lookup resolve_actor = {}, display::date_format formats = {},
 		              const std::chrono::time_zone* zone = nullptr);
 
@@ -178,7 +182,7 @@ namespace tasks
 
 	private:
 		task_db&                      m_db;
-		auth::capability_set          m_viewer_capabilities{0};
+		ui::actor_check               m_check;
 		long long                     m_actor_id{0};
 		actor_lookup                  m_resolve_actor;
 		display::date_format          m_formats;
@@ -205,7 +209,6 @@ namespace tasks
 		void rebuild_log();
 
 		void save();
-		bool may_manage();
 		void open_type_form(std::optional<long long> id);
 		void perform_save_type();
 		void open_delete(long long id);
@@ -225,7 +228,7 @@ namespace tasks
 	class type_page: public Wt::WContainerWidget
 	{
 	public:
-		type_page(task_db& db, auth::capability_set viewer_capabilities, std::optional<long long> id);
+		type_page(task_db& db, ui::actor_check check, std::optional<long long> id);
 
 		type_form*  form_for_test() const { return m_form; }
 		std::string summary_for_test() const;
@@ -234,7 +237,7 @@ namespace tasks
 		void save();
 
 		task_db&                 m_db;
-		auth::capability_set     m_capabilities{0};
+		ui::actor_check          m_check;
 		std::optional<long long> m_id;
 		status_region            m_status;
 		type_form*               m_form{nullptr};
@@ -244,7 +247,7 @@ namespace tasks
 	class delete_type_page: public Wt::WContainerWidget
 	{
 	public:
-		delete_type_page(task_db& db, auth::capability_set viewer_capabilities, long long id);
+		delete_type_page(task_db& db, ui::actor_check check, long long id);
 
 		void        confirm_for_test() { confirm(); }
 		std::string summary_for_test() const;
@@ -253,7 +256,7 @@ namespace tasks
 		void confirm();
 
 		task_db&             m_db;
-		auth::capability_set m_capabilities{0};
+		ui::actor_check      m_check;
 		long long            m_id{0};
 		status_region        m_status;
 	};

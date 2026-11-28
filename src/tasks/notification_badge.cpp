@@ -55,12 +55,14 @@ namespace tasks
 	                                       long long         viewer_id,
 	                                       auth::user_db&    users,
 	                                       const display::date_format& formats,
+	                                       ui::actor_check   check,
 	                                       contact_source    contacts,
 	                                       attendance_source attendance):
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_formats{formats},
+	  m_check{std::move(check)},
 	  m_contacts{std::move(contacts)},
 	  m_attendance{std::move(attendance)}
 	{
@@ -89,6 +91,16 @@ namespace tasks
 			const bool opening = m_panel->isHidden();
 			if(opening)
 			{
+				// Opening sends the list from the server (a hidden panel's
+				// content is sent when it is shown), so the sign-in first
+				// (ui::actor_check's call-site rule). Signed out, the tab is
+				// already on /members, and this badge was retired with the
+				// member area it sat in: nothing after the return.
+				const auto held = m_check();
+				if(!held)
+				{
+					return;
+				}
 				m_panel->show();
 				m_toggle->setAttributeValue("aria-expanded", "true");
 				m_outside.arm(*this);

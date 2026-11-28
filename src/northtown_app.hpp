@@ -188,7 +188,9 @@ private:
 	// the browser's address bar following it with JavaScript or without.
 	void navigate_now(const std::string& path);
 
-	// Moves every widget out of the content area into m_retired.
+	// Moves every widget out of `area` (the content area, or the header's
+	// member area) into m_retired.
+	void retire_children(Wt::WContainerWidget& area);
 	void retire_content();
 
 	// Clears the header's member area and rebuilds it for the CURRENT
@@ -239,8 +241,9 @@ private:
 	bool try_tasks_path(const std::string& path);
 	bool try_attendance_path(const std::string& path);
 
-	// The screens handle_path replaced during the current event, kept alive
-	// until the next one (notify). A press handler that signs the tab out
+	// The screens handle_path replaced during the current event, and the
+	// member area populate_member_area replaced (the bell, whose own open
+	// can end the sign-in), kept alive until the next one (notify). A press handler that signs the tab out
 	// (end_sign_in), or members_section calling rebuild() after on_signed_in
 	// navigated, may still touch its own widgets after the navigation: a
 	// retired widget absorbs that harmlessly, since Wt sends no update for a

@@ -81,13 +81,14 @@ namespace tasks
 	} // namespace
 
 	task_editor::task_editor(task_db& db, long long task_id, permissions viewer_permissions,
-	                         auth::capability_set viewer_capabilities, long long viewer_id,
-	                         auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
+	                         auth::capability_set viewer_capabilities, ui::actor_check check,
+	                         long long viewer_id, auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
 	                         display::date_format formats, const std::chrono::time_zone* zone):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{std::move(viewer_permissions)},
 	  m_viewer_capabilities{viewer_capabilities},
+	  m_check{std::move(check)},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_media_dir{std::move(media_dir)},
@@ -248,8 +249,8 @@ namespace tasks
 
 		// Every argument passed straight through from this widget's own
 		// members, never re-derived.
-		m_feed = m_activity_host->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users,
-		                                                 m_media_dir, m_site_url, m_formats, m_zone);
+		m_feed = m_activity_host->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_check, m_viewer_id,
+		                                                 m_users, m_media_dir, m_site_url, m_formats, m_zone);
 	}
 
 	void task_editor::refresh_activity()
@@ -739,6 +740,15 @@ namespace tasks
 
 	void task_editor::save()
 	{
+		// The sign-in first (ui::actor_check): signed out, the tab is already
+		// on /members and nothing below may run.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
+
 		clear_field_error(m_title);
 		clear_field_error(m_start_date);
 		clear_field_error(m_end_date);
@@ -787,11 +797,12 @@ namespace tasks
 			return;
 		}
 
-		// Re-derive authority at WRITE time, from the capabilities this
-		// widget was built with and the database's CURRENT settings, never
+		// Re-derive authority at WRITE time, from the capabilities the
+		// re-check just read and the database's CURRENT settings, never
 		// m_permissions: a form rendered before a coach tightened the
-		// toggles must not save under the old rules.
-		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+		// toggles, or before the coach was made a student, must not save
+		// under the old rules.
+		const auto fresh = permissions_for(*held, m_db.settings());
 
 		// Adopted, so any section rebuilt after this point renders against
 		// what is true now. This is the whole of what this path does about

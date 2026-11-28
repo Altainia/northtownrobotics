@@ -239,6 +239,13 @@ namespace tasks
 		{
 			return;
 		}
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 		const bool currently_watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
 		// The EXPLICIT path: set_watching stores `false` rather than deleting
 		// the row, which is what makes an opt-out survive the next auto-watch
@@ -338,6 +345,14 @@ namespace tasks
 		{
 			return;
 		}
+		// ui::actor_check's call-site rule: nothing after a sign-out, the
+		// popup included (the tab is already on /members).
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
+		m_viewer_capabilities = *held;
 		const bool in_popup = m_dialog != nullptr && m_dialog->is_open() && m_archive_form != nullptr;
 		const auto report   = [this, in_popup](const std::string& message) {
 			m_status.report(message);
@@ -356,9 +371,10 @@ namespace tasks
 		// empty or repopulates it below.
 		m_conflict_detail->clear();
 
-		// Re-derived from the capability set and the CURRENT settings, never
-		// m_permissions: a rendered control is not a held permission.
-		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
+		// Re-derived from the capabilities the re-check read and the CURRENT
+		// settings, never m_permissions: a rendered control is not a held
+		// permission.
+		const auto fresh = permissions_for(*held, m_db.settings());
 		if(!fresh.archive_tasks)
 		{
 			m_permissions = fresh;

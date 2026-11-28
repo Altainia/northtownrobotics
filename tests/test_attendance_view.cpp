@@ -68,6 +68,8 @@ namespace
 			// student: still listed, by their current name.
 			mona = fixture.users.create_user("mona", "Mona Mentor", auth::role::mentor, root)->user_id;
 			fixture.session = signed_in(coach, auth::role::coach);
+			// A real sign-in behind it: the in-place sort re-checks it.
+			fixture.users.create_session_token(fixture.session);
 		}
 
 		void press(long long who, sys_seconds at)

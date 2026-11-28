@@ -107,11 +107,13 @@ namespace tasks
 	}
 
 	notifications_view::notifications_view(task_db& db, long long viewer_id, auth::user_db& users,
-	                                       const display::date_format& formats, std::function<void()> on_read):
+	                                       const display::date_format& formats, ui::actor_check check,
+	                                       std::function<void()> on_read):
 	  m_db{db},
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_formats{formats},
+	  m_check{std::move(check)},
 	  m_on_read{std::move(on_read)}
 	{
 		setHtmlTagName("section");
@@ -245,6 +247,12 @@ namespace tasks
 
 	void notifications_view::mark_all_read()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_db.mark_all_read(m_viewer_id);
 		rebuild();
 		// The button went with the list: the heading, and say what happened.
@@ -258,6 +266,12 @@ namespace tasks
 
 	void notifications_view::mark_task_read(long long task_id, std::string title)
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		// The group after this one on screen, or the one before when it was
 		// last: where focus goes once this group has gone.
 		std::optional<long long> next;

@@ -24,6 +24,7 @@
 #include "tasks/activity_feed.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/comment_thread.hpp"
+#include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 
 namespace
@@ -198,7 +199,7 @@ TEST_CASE("a comment renders its author's display name as plain text", "[comment
 	REQUIRE(db.post_comment(task_id, author->user_id, "hello team", {}) != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	auto* const byline = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "activity-who"));
 	REQUIRE(byline != nullptr);
@@ -220,7 +221,7 @@ TEST_CASE("a markdown link in a body renders as an anchor", "[comment_thread]")
 	REQUIRE(db.post_comment(task_id, author->user_id, "See [the model](https://grabcad.com/model).", {}) != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	const auto html = render(thread);
 	CHECK(html.find("href=\"https://grabcad.com/model\"") != std::string::npos);
@@ -241,7 +242,7 @@ TEST_CASE("raw HTML in a body does not render as markup", "[comment_thread]")
 	REQUIRE(db.post_comment(task_id, author->user_id, "<script>alert(1)</script>", {}) != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	const auto html = render(thread);
 	CHECK(html.find("<script>") == std::string::npos);
@@ -267,7 +268,7 @@ TEST_CASE("the Mentioned line lists resolved names", "[comment_thread]")
 	REQUIRE(db.post_comment(task_id, author->user_id, "@Ben Okoro can you check this?", roster) != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	auto* const mentions_text = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "comment-mentions"));
 	REQUIRE(mentions_text != nullptr);
@@ -291,7 +292,7 @@ TEST_CASE("the Mentioned line is absent when nothing resolved", "[comment_thread
 	REQUIRE(db.post_comment(task_id, author->user_id, "@Nobody Here, thoughts?", {}) != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	CHECK(find_by_style_class(&thread, "comment-mentions") == nullptr);
 }
@@ -319,7 +320,7 @@ TEST_CASE("a mention of a removed account renders as 'a removed member'", "[comm
 	REQUIRE(users.remove_user(mentioned->user_id, admin->user_id) == auth::admin_error::none);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::coach), admin->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), admin->user_id, users, std::filesystem::path{}};
 
 	auto* const mentions_text = dynamic_cast<Wt::WText*>(find_by_style_class(&thread, "comment-mentions"));
 	REQUIRE(mentions_text != nullptr);
@@ -343,7 +344,7 @@ TEST_CASE("a deleted comment keeps its place and loses its controls", "[comment_
 	REQUIRE(db.delete_comment(comment_id, author->user_id));
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	// The row is still in the list...
 	REQUIRE(find_by_id(&thread, "comment-" + std::to_string(comment_id)) != nullptr);
@@ -378,7 +379,7 @@ TEST_CASE("a member sees Edit only on their own comment", "[comment_thread]")
 	REQUIRE(bob_comment != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), alice->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), alice->user_id, users, std::filesystem::path{}};
 
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(alice_comment)) != nullptr);
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(bob_comment)) == nullptr);
@@ -407,7 +408,7 @@ TEST_CASE("a manage_tasks holder sees Edit on every comment", "[comment_thread]"
 	REQUIRE(bob_comment != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::coach), coach->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), coach->user_id, users, std::filesystem::path{}};
 
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(alice_comment)) != nullptr);
 	CHECK(find_by_id(&thread, "comment-edit-" + std::to_string(bob_comment)) != nullptr);
@@ -427,7 +428,7 @@ TEST_CASE("posting refreshes the thread and clears the form", "[comment_thread]"
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	REQUIRE(db.comments_for(task_id).empty());
 
@@ -471,7 +472,7 @@ TEST_CASE("submitting a blank comment shows an error and posts nothing", "[comme
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	// The textarea starts empty; pressing Post with nothing typed is the
 	// blank-submission case.
@@ -502,7 +503,7 @@ TEST_CASE("clicking Save writes the edited body for an authorised actor", "[comm
 	REQUIRE(comment_id != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	auto* const edit_button =
 	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)));
@@ -553,7 +554,7 @@ TEST_CASE("a stale Save keeps the edit form open with what was typed, and says w
 	REQUIRE(comment_id != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	auto* const edit_button =
 	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)));
@@ -610,7 +611,7 @@ TEST_CASE("saving a blank comment edit keeps the form open with what was typed",
 	REQUIRE(comment_id != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	auto* const edit_button =
 	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)));
@@ -659,7 +660,7 @@ TEST_CASE("clicking Delete soft-deletes the comment for an authorised actor", "[
 	REQUIRE(comment_id != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, std::filesystem::path{}};
 
 	auto* const delete_button =
 	  dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)));
@@ -706,7 +707,7 @@ TEST_CASE("the write-time guard, not just the render-time one, refuses an unauth
 	REQUIRE(comment_id != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), bob->user_id, users, std::filesystem::path{}};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), bob->user_id, users, std::filesystem::path{}};
 
 	REQUIRE(find_by_id(&thread, "comment-edit-" + std::to_string(comment_id)) == nullptr);
 	REQUIRE(find_by_id(&thread, "comment-delete-" + std::to_string(comment_id)) == nullptr);
@@ -1461,7 +1462,7 @@ TEST_CASE("an image with no alt text renders alt=\"\", never a missing attribute
 	REQUIRE(db.add_attachment(task_id, author->user_id, accepted, "") != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users,
 	                             std::filesystem::path{}};
 
 	const auto html = render(thread);
@@ -1485,7 +1486,7 @@ TEST_CASE("an image with alt text renders it", "[comment_thread][attachment][a11
 	REQUIRE(db.add_attachment(task_id, author->user_id, accepted, "A hand-drawn map of the competition field") != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users,
 	                             std::filesystem::path{}};
 
 	const auto html = render(thread);
@@ -1511,7 +1512,7 @@ TEST_CASE("every attachment renders a figcaption naming the file", "[comment_thr
 	REQUIRE(db.add_attachment(task_id, author->user_id, doc_accepted, "") != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users,
 	                             std::filesystem::path{}};
 
 	const auto html = render(thread);
@@ -1541,7 +1542,7 @@ TEST_CASE("a non-image renders as a download link, not an img", "[comment_thread
 	REQUIRE(attachment_id != 0);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users,
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users,
 	                             std::filesystem::path{}};
 
 	const auto html = render(thread);
@@ -1567,7 +1568,7 @@ TEST_CASE("the upload form does not require alt text to submit", "[comment_threa
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, media.path()};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
 
 	const auto error = thread.upload_attachment_for_test("assembly-notes.txt", "Torque to 4 in-lb.", "");
 	CHECK(error.empty());
@@ -1609,7 +1610,7 @@ TEST_CASE("whitespace-only alt text is treated as absent, and renders alt=\"\"",
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, media.path()};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
 
 	const auto error = thread.upload_attachment_for_test("chassis-bracket-v3.png", valid_png(), "   \t  ");
 	CHECK(error.empty());
@@ -1641,7 +1642,7 @@ TEST_CASE("a refused upload explains which rule it broke", "[comment_thread][att
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 
 	tasks::comment_thread thread{db, task_id,
-	                             auth::capabilities_for(auth::role::student), author->user_id, users, media.path()};
+	                             auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), author->user_id, users, media.path()};
 
 	const auto before = db.attachments_for(task_id).size();
 
@@ -1672,7 +1673,7 @@ TEST_CASE("an archived task's thread offers no post form and no attachment form"
 	REQUIRE(db.post_comment(task_id, author->user_id, "said before archiving", {}) != 0);
 	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
-	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                             author->user_id, users, std::filesystem::path{}};
 
 	CHECK(find_by_id(&thread, "comment-body") == nullptr);
@@ -1699,7 +1700,7 @@ TEST_CASE("an archived task's comments lose their edit and delete controls", "[c
 	REQUIRE(comment_id != 0);
 	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
-	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                             author->user_id, users, std::filesystem::path{}};
 
 	// A coach, on their own comment: every moderation gate this widget has
@@ -1727,7 +1728,7 @@ TEST_CASE("an edit driven past the missing control is still refused on an archiv
 	REQUIRE(comment_id != 0);
 	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
-	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                             author->user_id, users, std::filesystem::path{}};
 
 	thread.perform_edit_for_test(comment_id, "rewritten after archiving");
@@ -1753,7 +1754,7 @@ TEST_CASE("an attachment upload driven past the missing form is refused on an ar
 	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
 	REQUIRE(db.archive_task(task_id, db.find_task(task_id).value().version, author->user_id).has_value());
 
-	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach),
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                             author->user_id, users, media.path()};
 
 	const auto refusal = thread.upload_attachment_for_test("drawing.png", valid_png(), "a drawing");
@@ -1788,8 +1789,15 @@ namespace
 
 		tasks::comment_thread thread(display::date_format formats = {})
 		{
-			return tasks::comment_thread{db, task_id, auth::capabilities_for(auth::role::student), author_id, users,
-			                             std::filesystem::path{}, {}, formats};
+			return tasks::comment_thread{db,
+			                             task_id,
+			                             auth::capabilities_for(auth::role::student),
+			                             fixed_actor(auth::capabilities_for(auth::role::student)),
+			                             author_id,
+			                             users,
+			                             std::filesystem::path{},
+			                             {},
+			                             formats};
 		}
 	};
 
@@ -1897,7 +1905,7 @@ TEST_CASE("a task with no activity says so", "[comment_thread][activity]")
 
 	// Every task has its "created" event; a task with nothing at all is one
 	// whose rows are not there.
-	tasks::comment_thread thread{db, 999, auth::capabilities_for(auth::role::student), 1, users,
+	tasks::comment_thread thread{db, 999, auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 1, users,
 	                             std::filesystem::path{}};
 	CHECK(render(thread).find("No activity yet.") != std::string::npos);
 }
@@ -2003,7 +2011,7 @@ TEST_CASE("a removed account reads as a removed member, in comments and in event
 	REQUIRE(db.post_comment(task_id, gone->user_id, "Started on it", {}) != 0);
 	REQUIRE(users.remove_user(gone->user_id, admin->user_id) == auth::admin_error::none);
 
-	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::admin), admin->user_id, users,
+	tasks::comment_thread thread{db, task_id, auth::capabilities_for(auth::role::admin), fixed_actor(auth::capabilities_for(auth::role::admin)), admin->user_id, users,
 	                             std::filesystem::path{}};
 	const auto html = render(thread);
 	CHECK(html.find("Riley Chen") == std::string::npos);
@@ -2065,4 +2073,38 @@ TEST_CASE("opening, cancelling and deleting a comment keep a comment typed in th
 
 	CHECK(f.db.comments_for(f.task_id).front().is_deleted);
 	CHECK(dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-body"))->text().toUTF8() == "A draft");
+}
+
+TEST_CASE("posting a comment after the sign-in ended writes nothing and touches no widget", "[comment_thread]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"comment-thread-signed-out"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto author = users.create_user("alice", "Alice Nguyen", auth::role::student, 0);
+	REQUIRE(author.has_value());
+	const auto task_id = db.create_task(minimal_task("Order parts"), author->user_id);
+
+	tasks::comment_thread thread{db,
+	                             task_id,
+	                             auth::capabilities_for(auth::role::student),
+	                             signed_out_actor(),
+	                             author->user_id,
+	                             users,
+	                             std::filesystem::path{}};
+
+	auto* const input = dynamic_cast<Wt::WTextArea*>(find_by_id(&thread, "comment-body"));
+	REQUIRE(input != nullptr);
+	input->setText("Never posted");
+	auto* const post_button = dynamic_cast<Wt::WPushButton*>(find_by_id(&thread, "comment-post"));
+	REQUIRE(post_button != nullptr);
+	post_button->clicked().emit(Wt::WMouseEvent{});
+
+	CHECK(db.comments_for(task_id).empty());
+	// The same box, still holding the text: nothing was rebuilt.
+	CHECK(find_by_id(&thread, "comment-body") == input);
+	CHECK(input->text().toUTF8() == "Never posted");
 }

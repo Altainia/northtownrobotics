@@ -85,11 +85,6 @@ namespace admin
 		return actor_state::signed_out;
 	}
 
-	// What a screen says when the re-read finds the account gone. One
-	// sentence for every screen: a coach who meets this on a page and again
-	// on the media screen should read the same thing, and "you have been
-	// signed out" is the part that explains why the controls have all just
-	// disappeared.
 	// Why refresh_actor signed `session` out, for its on_signed_out callback,
 	// which runs while `session` still holds the account: asked again of
 	// refresh_session, on a copy, so `session` is untouched and the answer is
@@ -111,6 +106,11 @@ namespace admin
 		                                                                          : sign_out_cause::account_gone;
 	}
 
+	// What a screen says when the re-read finds the account gone. One
+	// sentence for every screen: a coach who meets this on a page and again
+	// on the media screen should read the same thing, and "you have been
+	// signed out" is the part that explains why the controls have all just
+	// disappeared.
 	inline std::string signed_out_message(const std::string& what_did_not_happen)
 	{
 		return "Nothing was " + what_did_not_happen

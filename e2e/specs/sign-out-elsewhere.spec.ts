@@ -60,14 +60,14 @@ async function newContext(browser: Browser, javaScriptEnabled = true): Promise<B
 // Every account freshMember made, deleted once the file is done (afterAll).
 const created: string[] = [];
 
-// A student (who holds use_task_board) created and claimed for this test
-// alone, by a context that is then closed.
-async function freshMember(browser: Browser, name: string) {
+// A student (who holds use_task_board), or an account of `role`, created and
+// claimed for this test alone, by a context that is then closed.
+async function freshMember(browser: Browser, name: string, role = 'Student') {
   const username = `${PREFIX}${name}-${Date.now().toString(36)}`;
   created.push(username);
   const admin = await adminPage(browser);
   try {
-    const claim = await createAccount(admin.page, username, `Member ${name}`, 'Student');
+    const claim = await createAccount(admin.page, username, `Member ${name}`, role);
     const claimer = await newContext(browser);
     try {
       await claimAccount(await claimer.newPage(), claim, FIRST_PASSWORD);
@@ -393,6 +393,108 @@ test.describe('sign out elsewhere', () => {
       await expect(page).toHaveURL(/\/members$/);
       await expect(page.locator('[role="status"][aria-live="polite"]', { hasText: GONE_NOTICE })).toBeVisible();
       await expect(page.locator('[role="status"]', { hasText: NOTICE })).toHaveCount(0);
+    } finally {
+      await a.close();
+    }
+  });
+
+  // A press that writes or loads from the server re-checks the sign-in too
+  // (the spec's goal 4), not only a navigation: the tab never leaves the page
+  // it is on before the press, and the press does nothing.
+  test('an in-place press signs the tab out: a task Save', async ({ browser }) => {
+    const member = await freshMember(browser, 'save');
+    const title = `Sign-out save fixture ${Date.now().toString(36)}`;
+    const admin = await adminPage(browser);
+    let taskPath = '';
+    try {
+      await gotoSettled(admin.page, '/tasks/new');
+      await submitForm(admin.page, [['#task-title', title]], '#task-create-open');
+      await expect(admin.page).toHaveURL(/\/tasks\/\d+$/);
+      taskPath = new URL(admin.page.url()).pathname;
+    } finally {
+      await admin.context.close();
+    }
+
+    const a = await newContext(browser);
+    try {
+      const page = await a.newPage();
+      const scriptErrors: string[] = [];
+      page.on('pageerror', (error) => scriptErrors.push(error.message));
+      await signIn(page, member);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, taskPath);
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#task-editor-title').fill(`${title}, renamed`);
+
+      await claimElsewhere(browser, member.username, SECOND_PASSWORD);
+
+      await clickSettled(page, '#save-task');
+      await expectSignedOutNotice(page);
+
+      await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
+      await expect(page).toHaveURL(new RegExp(`${taskPath}$`));
+      // The Save did nothing.
+      await expect(page.locator('h1')).toHaveText(title);
+      await expect(page.locator('#task-editor-title')).toHaveValue(title);
+      expect(scriptErrors).toEqual([]);
+    } finally {
+      await a.close();
+    }
+  });
+
+  test('an in-place press signs the tab out: opening the bell', async ({ browser }) => {
+    const member = await freshMember(browser, 'bell');
+    const a = await newContext(browser);
+    try {
+      const page = await a.newPage();
+      const scriptErrors: string[] = [];
+      page.on('pageerror', (error) => scriptErrors.push(error.message));
+      await signIn(page, member);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/tasks');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await expect(page.locator('#notification-toggle')).toBeVisible();
+
+      await claimElsewhere(browser, member.username, SECOND_PASSWORD);
+
+      await clickSettled(page, '#notification-toggle');
+      await expectSignedOutNotice(page);
+      // The bell went with the sign-in, its panel never opened.
+      await expect(page.locator('#notification-toggle')).toHaveCount(0);
+      await expect(page.locator('#notification-panel')).toHaveCount(0);
+
+      await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
+      await expect(page).toHaveURL(/\/tasks$/);
+      // A working bell again, for the new sign-in.
+      await clickSettled(page, '#notification-toggle');
+      await expect(page.locator('#notification-panel')).toBeVisible();
+      expect(scriptErrors).toEqual([]);
+    } finally {
+      await a.close();
+    }
+  });
+
+  test("an in-place press signs the tab out: an admin screen's Register", async ({ browser }) => {
+    const member = await freshMember(browser, 'admin', 'Admin');
+    const terminal = `${PREFIX}terminal-${Date.now().toString(36)}`;
+    const a = await newContext(browser);
+    try {
+      const page = await a.newPage();
+      await signIn(page, member);
+      await expect(page.locator('.account-panel')).toBeVisible();
+      await gotoSettled(page, '/attendance/terminals');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#terminal-name').fill(terminal);
+
+      await claimElsewhere(browser, member.username, SECOND_PASSWORD);
+
+      await clickSettled(page, '#terminal-register');
+      await expectSignedOutNotice(page);
+
+      await signInHere(page, { username: member.username, password: SECOND_PASSWORD });
+      await expect(page).toHaveURL(/\/attendance\/terminals$/);
+      // Nothing was registered.
+      await expect(page.locator('main')).not.toContainText(terminal);
     } finally {
       await a.close();
     }

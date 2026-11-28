@@ -174,7 +174,8 @@ members_section::members_section(const section_entry&                    section
                                  mail::service&                          mail_service,
                                  std::string                             site_url,
                                  std::function<void()>                   on_display_prefs_saved,
-                                 std::string                             sign_in_notice):
+                                 std::string                             sign_in_notice,
+                                 std::function<void()>                   on_signed_out):
   m_heading{section.heading},
   m_users{users},
   m_session{session},
@@ -189,7 +190,8 @@ members_section::members_section(const section_entry&                    section
   m_mail{mail_service},
   m_site_url{std::move(site_url)},
   m_on_display_prefs_saved{std::move(on_display_prefs_saved)},
-  m_sign_in_notice{std::move(sign_in_notice)}
+  m_sign_in_notice{std::move(sign_in_notice)},
+  m_check{ui::make_actor_check(users, session, std::move(on_signed_out))}
 {
 	setHtmlTagName("section");
 	setStyleClass("section section-members");
@@ -868,6 +870,11 @@ void members_section::build_task_preferences(Wt::WContainerWidget* panel)
 	// default is not "unchanged" -- it is silently reset. One handler for the
 	// scripted saves (each control's changed()) and the no-JavaScript Save.
 	const auto save = [this, assign_box, create_box, stored_digest_at = prefs.digest_at_minutes] {
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		if(!m_check())
+		{
+			return;
+		}
 		tasks::user_prefs_entry next;
 		next.watch_on_assign = assign_box->isChecked();
 		next.watch_on_create = create_box->isChecked();
@@ -980,6 +987,11 @@ void members_section::build_display_preferences(Wt::WContainerWidget* panel)
 	order->setCurrentIndex(current == orders.end() ? 0 : static_cast<int>(std::ranges::distance(orders.begin(), current)));
 
 	const auto save = [this, clock, order] {
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		if(!m_check())
+		{
+			return;
+		}
 		// An index outside the list -- a posted "-5" survives
 		// WComboBox::setFormData, as the digest select's comment says -- reads
 		// as the default rather than indexing out of range.
@@ -1099,6 +1111,11 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 	save->setId("email-save");
 	save->setStyleClass("button button-primary");
 	save->clicked().connect([this, summary, field] {
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		if(!m_check())
+		{
+			return;
+		}
 		clear_field_error(field);
 		summary->hide();
 
@@ -1194,6 +1211,11 @@ void members_section::build_email_panel(Wt::WContainerWidget* panel)
 		remove->setId("email-remove");
 		remove->setStyleClass("button");
 		remove->clicked().connect([this] {
+			// ui::actor_check's call-site rule: nothing after a sign-out.
+			if(!m_check())
+			{
+				return;
+			}
 			m_users.remove_email(m_session.user_id, m_session.user_id);
 			rebuild();
 		});
@@ -1214,7 +1236,8 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
                                                   std::function<void()>                   on_display_prefs_saved,
-                                                  std::string                             sign_in_notice)
+                                                  std::string                             sign_in_notice,
+                                                  std::function<void()>                   on_signed_out)
 {
 	return std::make_unique<members_section>(section,
 	                                         users,
@@ -1230,5 +1253,6 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
 	                                         mail_service,
 	                                         std::move(site_url),
 	                                         std::move(on_display_prefs_saved),
-	                                         std::move(sign_in_notice));
+	                                         std::move(sign_in_notice),
+	                                         std::move(on_signed_out));
 }

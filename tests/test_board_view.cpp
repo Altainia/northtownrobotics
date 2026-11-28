@@ -22,6 +22,7 @@
 #include "tasks/board_view.hpp"
 #include "tasks/new_task_form.hpp"
 #include "widgets/status_region.hpp"
+#include "actor_check_fixture.hpp"
 #include "tasks_test_fixture.hpp"
 
 namespace
@@ -173,7 +174,7 @@ TEST_CASE("every column renders with a heading and its count")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        /*viewer_id=*/1};
 
 	const auto h2s = headings(board);
@@ -196,7 +197,7 @@ TEST_CASE("a card title is a real link to its editor")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	std::vector<Wt::WAnchor*> anchors;
@@ -229,7 +230,7 @@ TEST_CASE("a card title containing markup renders as literal text, not markup")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	// WAnchor's default TextFormat is XHTML: a title built without setting
@@ -261,7 +262,7 @@ TEST_CASE("the type name renders as text, not only as a colour")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	// Colour alone is a WCAG 1.4.1 failure that axe cannot detect, because
@@ -285,7 +286,7 @@ TEST_CASE("a member who may not move sees no move control")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                        auth::capabilities_for(auth::role::student),
+	                        auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)),
 	                        /*viewer_id=*/9};
 
 	std::vector<Wt::WPushButton*> buttons;
@@ -308,7 +309,7 @@ TEST_CASE("moving a card announces the destination and restores focus")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	board.move_for_test(id, tasks::status::in_progress);
@@ -340,7 +341,7 @@ TEST_CASE("an identical second move is announced again")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	board.move_for_test(first, tasks::status::in_progress);
@@ -367,7 +368,7 @@ TEST_CASE("a stale move is refused and announces where the card actually is")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	// Someone else moves it behind this board's back.
@@ -394,7 +395,7 @@ TEST_CASE("a stale refusal from an EDIT, not a move, does not claim a column cha
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	// Someone else EDITS the task — not a move — behind this board's back.
@@ -430,7 +431,7 @@ TEST_CASE("a toggle tightened after render is honoured at move time, not the ren
 	// Built while a member may still move cards.
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::student), db.settings()),
-	                        auth::capabilities_for(auth::role::student),
+	                        auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)),
 	                        /*viewer_id=*/9};
 
 	// A coach tightens the toggle after this board was rendered, through a
@@ -619,7 +620,7 @@ TEST_CASE("the board no longer starts with a form; '+ New task' and each column'
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	CHECK(widget_with_id(&board, "task-title") == nullptr); // the dialog is empty until opened
 	const auto texts = button_texts(board);
@@ -641,7 +642,7 @@ TEST_CASE("without JavaScript, '+ New task' and '+ Add' are links to /tasks/new"
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	REQUIRE(anchor_to(board, "/tasks/new") != nullptr);
 	CHECK(anchor_to(board, "/tasks/new")->text().toUTF8() == "+ New task");
@@ -659,7 +660,7 @@ TEST_CASE("a member who may not create tasks sees no create controls")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db, users, student_permissions(db), auth::capabilities_for(auth::role::student), 9};
+	tasks::board_view board{db, users, student_permissions(db), auth::capabilities_for(auth::role::student), fixed_actor(auth::capabilities_for(auth::role::student)), 9};
 
 	for(const auto& t: button_texts(board))
 	{
@@ -695,7 +696,7 @@ TEST_CASE("a card carries its type chip, due text, marks and initials, and says 
 
 	tasks::board_options options;
 	options.today = nov(25);
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1,
 	                        options};
 
 	auto* const card = find_card_for(&board, id);
@@ -728,7 +729,7 @@ TEST_CASE("a Done card says when it finished")
 	REQUIRE(db.move_task(id, tasks::status::done, 0, db.find_task(id)->version, 1).has_value());
 	const auto when = db.finished_at().at(id).date();
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	const auto expected =
 	  "Finished " + display::short_date(std::chrono::year{when.year()} / when.month() / when.day(),
@@ -746,7 +747,7 @@ TEST_CASE("Move is an icon button named for its card")
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	auto* const move = button_with_id(board, board.move_button_id_for(id));
 	REQUIRE(move != nullptr);
@@ -769,7 +770,7 @@ TEST_CASE("a press outside the open move menu closes it, and opening another car
 	const auto     first  = db.create_task(minimal_task("Chassis mount"), 1);
 	const auto     second = db.create_task(minimal_task("Intake"), 1);
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	auto* const move_first  = button_with_id(board, board.move_button_id_for(first));
 	auto* const move_second = button_with_id(board, board.move_button_id_for(second));
 	REQUIRE(move_first != nullptr);
@@ -816,7 +817,7 @@ TEST_CASE("without JavaScript, a card offers Move… as a link to its task page,
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	std::vector<Wt::WPushButton*> buttons;
 	collect<Wt::WPushButton>(&board, buttons);
@@ -858,7 +859,7 @@ TEST_CASE("with JavaScript, a card has the move button and no Move… link")
 	auth::user_db  users{file.path()};
 	const auto     id = db.create_task(minimal_task("Chassis mount"), 1);
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	CHECK(button_with_id(board, board.move_button_id_for(id)) != nullptr);
 	CHECK(find_descendant_with_class(&board, "card-move-link") == nullptr);
 }
@@ -872,7 +873,7 @@ TEST_CASE("Create closes the popup, adds the card in the chosen column and annou
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	board.open_new_task_for_test(tasks::status::review);
 	REQUIRE(board.dialog_open_for_test());
@@ -902,7 +903,7 @@ TEST_CASE("Create and open opens the new task")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	board.open_new_task_for_test(std::nullopt);
 	auto* const form = board.new_task_form_for_test();
@@ -925,7 +926,7 @@ TEST_CASE("a blank title is refused with the existing message, and the popup sta
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 
 	board.open_new_task_for_test(std::nullopt);
 	auto* const form = board.new_task_form_for_test();
@@ -951,7 +952,7 @@ TEST_CASE("the new-task form saves type, dates and assignees")
 	REQUIRE(ava.has_value());
 	REQUIRE(type_id.has_value());
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	board.open_new_task_for_test(tasks::status::in_progress);
 	auto* const form = board.new_task_form_for_test();
 	REQUIRE(form != nullptr);
@@ -979,7 +980,7 @@ TEST_CASE("an unreadable date is refused, never dropped")
 	tasks::task_db db{file.path()};
 	auth::user_db  users{file.path()};
 
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	board.open_new_task_for_test(std::nullopt);
 	auto* const form = board.new_task_form_for_test();
 	REQUIRE(form != nullptr);
@@ -1005,7 +1006,7 @@ TEST_CASE("the page form: Create stays on the page, empties the title and says C
 	status_region        status;
 	status.attach(&host, "new-task-summary");
 	auto* const form = host.addNew<tasks::new_task_form>(
-	  tasks::new_task_context{.db = db, .users = users, .capabilities = auth::capabilities_for(auth::role::coach),
+	  tasks::new_task_context{.db = db, .users = users, .capabilities = auth::capabilities_for(auth::role::coach), .check = fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                          .viewer_id = 1},
 	  tasks::status::done, tasks::new_task_mode::page, status, tasks::new_task_form::created_fn{});
 
@@ -1038,7 +1039,7 @@ TEST_CASE("the form refuses once its viewer may no longer create tasks")
 	// Built for a student: the route never builds this, but a session's
 	// role can drop between render and press.
 	auto* const form = host.addNew<tasks::new_task_form>(
-	  tasks::new_task_context{.db = db, .users = users, .capabilities = auth::capabilities_for(auth::role::student),
+	  tasks::new_task_context{.db = db, .users = users, .capabilities = auth::capabilities_for(auth::role::student), .check = fixed_actor(auth::capabilities_for(auth::role::student)),
 	                          .viewer_id = 9},
 	  std::nullopt, tasks::new_task_mode::page, status, tasks::new_task_form::created_fn{});
 	form->set_title_for_test("Sneaky");
@@ -1076,7 +1077,7 @@ TEST_CASE("filters: Mine, Unassigned and a type each narrow every column")
 		tasks::board_options options;
 		options.filter = filter;
 		return std::make_unique<tasks::board_view>(db, users, coach_permissions(db),
-		                                           auth::capabilities_for(auth::role::coach), me->user_id, options);
+		                                           auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), me->user_id, options);
 	};
 
 	const auto all  = board_for({});
@@ -1120,7 +1121,7 @@ TEST_CASE("a filter with no matches says so, with a link back to All")
 
 	tasks::board_options options;
 	options.filter = {tasks::board_filter::mine, std::nullopt};
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1,
 	                        options};
 
 	CHECK(render(board).find("No tasks match these filters.") != std::string::npos);
@@ -1129,7 +1130,7 @@ TEST_CASE("a filter with no matches says so, with a link back to All")
 
 	// An unfiltered empty board is not "no match": nothing is filtered.
 	tasks::task_db       empty_db{file.path() + "-empty"};
-	tasks::board_view    plain{empty_db, users, coach_permissions(empty_db), auth::capabilities_for(auth::role::coach), 1};
+	tasks::board_view    plain{empty_db, users, coach_permissions(empty_db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1};
 	CHECK(render(plain).find("No tasks match these filters.") == std::string::npos);
 	std::filesystem::remove(file.path() + "-empty");
 }
@@ -1148,7 +1149,7 @@ TEST_CASE("a blocked card carries the is-blocked class and the count")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	const auto card = find_card_for(&board, blocked);
@@ -1177,7 +1178,7 @@ TEST_CASE("two blockers say two")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	const auto card  = find_card_for(&board, blocked);
@@ -1209,7 +1210,7 @@ TEST_CASE("a card with no live blocker carries neither")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	const auto card = find_card_for(&board, blocked);
@@ -1232,7 +1233,7 @@ TEST_CASE("a card holding another up says so, in its own class")
 
 	tasks::board_view board{db, users,
 	                        tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
-	                        auth::capabilities_for(auth::role::coach),
+	                        auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)),
 	                        1};
 
 	const auto card = find_card_for(&board, blocker);
@@ -1261,7 +1262,7 @@ TEST_CASE("the board's own links are page links, never this tab's session")
 
 	tasks::board_options options;
 	options.filter = {tasks::board_filter::mine, std::nullopt};
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1,
 	                        options};
 
 	for(const std::string& path: std::vector<std::string>{"/tasks", "/tasks/mine", "/tasks/unassigned", "/tasks/new",
@@ -1288,7 +1289,7 @@ TEST_CASE("choosing a type does not redraw the board; Apply goes to the filter")
 
 	tasks::board_options options;
 	options.filter = {tasks::board_filter::unassigned, std::nullopt};
-	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), 1,
+	tasks::board_view board{db, users, coach_permissions(db), auth::capabilities_for(auth::role::coach), fixed_actor(auth::capabilities_for(auth::role::coach)), 1,
 	                        options};
 	app.setInternalPath("/tasks/unassigned");
 
@@ -1302,4 +1303,33 @@ TEST_CASE("choosing a type does not redraw the board; Apply goes to the filter")
 	REQUIRE(apply != nullptr);
 	apply->clicked().emit(Wt::WMouseEvent{});
 	CHECK(app.internalPath() == "/tasks/unassigned/type/" + std::to_string(*type_id));
+}
+
+TEST_CASE("creating a task after the sign-in ended writes nothing and touches no widget")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"new-task-signed-out"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	Wt::WContainerWidget host;
+	status_region        status;
+	status.attach(&host, "new-task-summary");
+	auto* const form = host.addNew<tasks::new_task_form>(
+	  tasks::new_task_context{.db           = db,
+	                          .users        = users,
+	                          .capabilities = auth::capabilities_for(auth::role::coach),
+	                          .check        = signed_out_actor(),
+	                          .viewer_id    = 1},
+	  std::nullopt, tasks::new_task_mode::page, status, tasks::new_task_form::created_fn{});
+	form->set_title_for_test("Bag the bumpers");
+	form->create_for_test(false);
+
+	CHECK(db.list_tasks(false).empty());
+	// Neither emptied nor told anything.
+	CHECK(form->title_for_test() == "Bag the bumpers");
+	CHECK(status.live()->text().empty());
+	CHECK(status.summary()->text().empty());
 }

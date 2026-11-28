@@ -54,11 +54,12 @@ namespace tasks
 	Wt::WDate week_start(const Wt::WDate& today) { return today.addDays(-(today.dayOfWeek() - 1)); }
 
 	timeline_view::timeline_view(task_db& db, Wt::WDate window_start, int window_days,
-	                             display::date_format formats):
+	                             display::date_format formats, ui::actor_check check):
 	  m_db{db},
 	  m_window_start{std::move(window_start)},
 	  m_window_days{window_days},
-	  m_formats{formats}
+	  m_formats{formats},
+	  m_check{std::move(check)}
 	{
 		setStyleClass("timeline-view");
 
@@ -105,24 +106,48 @@ namespace tasks
 
 	void timeline_view::go_previous()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_window_start = m_window_start.addDays(-m_window_days);
 		rebuild();
 	}
 
 	void timeline_view::go_next()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_window_start = m_window_start.addDays(m_window_days);
 		rebuild();
 	}
 
 	void timeline_view::go_today()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		m_window_start = week_start(Wt::WDate::currentDate());
 		rebuild();
 	}
 
 	void timeline_view::apply_window_size()
 	{
+		// ui::actor_check's call-site rule: nothing after a sign-out.
+		const auto held = m_check();
+		if(!held)
+		{
+			return;
+		}
 		const auto index = m_window_size->currentIndex();
 		if(index >= 0 && static_cast<std::size_t>(index) < window_size_choices.size())
 		{

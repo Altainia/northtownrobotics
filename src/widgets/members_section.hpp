@@ -17,6 +17,7 @@
 #include "content/page.hpp"
 #include "mail/mail_service.hpp"
 #include "tasks/task_db.hpp"
+#include "widgets/actor_check.hpp"
 #include "widgets/status_region.hpp"
 
 // The /members gate. Renders the sign-in form when signed out, and "My
@@ -55,7 +56,8 @@ public:
 	                mail::service&                            mail_service,
 	                std::string                               site_url,
 	                std::function<void()>                     on_display_prefs_saved = {},
-	                std::string                               sign_in_notice = {});
+	                std::string                               sign_in_notice = {},
+	                std::function<void()>                     on_signed_out = {});
 
 	// The page's own <h1> (content_page's), which reads "My account" while
 	// signed in and `signed_out_title` -- the CMS title -- otherwise, and
@@ -156,6 +158,11 @@ private:
 	// Shown above the sign-in form while non-empty (render_context's
 	// sign_in_notice). Cleared here once a sign-in succeeds.
 	std::string                             m_sign_in_notice;
+	// The sign-in re-check every card save runs first (ui::actor_check's
+	// call-site rule), built from m_users, m_session and render_context's
+	// on_signed_out. Sign in, Email me a link and Sign out do not run it:
+	// a signed-out visitor has no sign-in to check.
+	ui::actor_check                         m_check;
 	status_region                           m_display_status;
 	status_region                           m_task_status;
 	Wt::WContainerWidget*                   m_body{nullptr};
@@ -182,4 +189,5 @@ std::unique_ptr<Wt::WWidget> make_members_section(const section_entry&          
                                                   mail::service&                          mail_service,
                                                   std::string                             site_url,
                                                   std::function<void()>                   on_display_prefs_saved = {},
-                                                  std::string                             sign_in_notice = {});
+                                                  std::string                             sign_in_notice = {},
+                                                  std::function<void()>                   on_signed_out = {});

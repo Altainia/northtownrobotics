@@ -238,7 +238,8 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		                            ctx.mail,
 		                            ctx.site_url,
 		                            ctx.on_display_prefs_saved,
-		                            ctx.sign_in_notice);
+		                            ctx.sign_in_notice,
+		                            ctx.on_signed_out);
 	}
 
 	// Unreachable: the registry check above already rejected anything with
