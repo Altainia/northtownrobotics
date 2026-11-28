@@ -81,7 +81,7 @@ changes. That is a supported way to run, not a degraded one.
 
 `NORTHTOWN_SITE_URL` is how the site names itself in anything that has to work away from
 this browser tab: the links inside outbound mail, and — since sub-project 6 — the absolute
-claim URL and its QR code on the Members page. It defaults to
+claim URL and its QR code in an account's Manage on `/admin/accounts`. It defaults to
 `https://northtownrobotics.com`, so a deployment on any other host must set it or hand people
 links to production. **It is the one name in this list that is read from the environment only**
 (`std::getenv` in `main.cpp`, not the two-source lookup below); the `NORTHTOWN_SMTP_*`,
@@ -249,8 +249,8 @@ reproducible from `content/*.json`.
 ## Accounts
 
 There is no public registration. The first administrator is created from the
-command line, and everyone else is created by a coach or admin from the
-Members page. Nobody's password ever passes through someone else's hands:
+command line, and everyone else is created by a coach or admin on
+`/admin/accounts` (**+ Create account**). Nobody's password ever passes through someone else's hands:
 account creation mints a single-use claim link, and the member chooses their
 own password when they open it.
 
@@ -261,8 +261,8 @@ own password when they open it.
 This prints a `/claim/<token>` path and exits. Open it on the running site to
 choose a password, then sign in at `/members`. The link works **once** and
 expires after 7 days; if it lapses, create a new one — an existing username is
-refused, so re-run with a different name or press **New claim link** on that
-account's row on the Members page.
+refused, so re-run with a different name or press **New claim link (with QR
+code)** in that account's **Manage** on `/admin/accounts`.
 
 That button is also the password reset for a member with no confirmed
 address, or when mail is unconfigured: a coach or admin hands them a fresh
@@ -271,7 +271,7 @@ link themselves — see below. Either way, a new link invalidates any earlier
 one, and — like every claim link — it is displayed exactly once, because only
 its hash is stored: mint it, hand it over, and if it is lost, mint another.
 
-**A minted link comes with a QR code.** Pressing **New claim link** (or
+**A minted link comes with a QR code.** Pressing **New claim link (with QR code)** (or
 creating an account) shows the link and, beside it, a QR code encoding the
 same URL — so a coach can turn the laptop around and the member can scan it
 with the phone they will use the site on. It carries no second secret and
@@ -378,19 +378,30 @@ It is gated on the `administer_site` capability, which `coach` and `admin` hold 
 they get the site's ordinary 404, the same answer the claim page gives an unknown token, so
 the surface does not announce itself.
 
-The sub-nav has eight screens (`admin::admin_screens` in `src/admin/admin_routes.hpp` is the
-single table routing and navigation both read):
+The tab bar has eleven tabs, one row that scrolls sideways on a phone (`admin::admin_screens` in
+`src/admin/admin_routes.hpp` is the single table routing and navigation both read):
 
-| Screen | Path | What it does |
+| Tab | Path | What it does |
 |---|---|---|
-| Overview | `/admin` | Counts, the most recent revisions, and the **Export content** button |
+| Overview | `/admin` | "Needs attention" tiles, each a count linking to its own page (below), the last five changes, and **Export the text** |
 | Pages | `/admin/pages` | Page metadata, publish state, and the section editor |
 | Robots | `/admin/robots` | Robot entries |
 | Sponsors | `/admin/sponsors` | Sponsor entries and tier |
 | Events | `/admin/events` | Event entries |
+| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/tasks` for every file attached to a task |
+| People | `/admin/media/people` | Staff and alumni, and a coach's photo |
+| Accounts | `/admin/accounts` | Every account: search, role filters, **+ Create account**, and **Manage** for the role, attendance number and editing grant, a new claim link and its QR, and deleting the account. `manage_users` only (coaches and admins) |
+| Terminals | `/attendance/terminals` | The door terminals and their refused entries. Admins by role only |
 | History | `/admin/history` | Every recorded change, with Revert — or Restore, if the content was deleted |
-| Media | `/admin/media` | Assets, media items and image upload; links to `/admin/media/people` for staff and alumni, and to `/admin/media/tasks` for every file attached to a task |
-| Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete |
+| Inbox | `/admin/inbox` | Contact form submissions: list, view, mark handled, delete. The tab shows a count badge of unhandled messages |
+
+The overview's tiles appear only when there is something to do: unhandled messages, missing
+images, unlisted files, unused images, NEEDS-INPUT markers, problems with the image list, and
+refused terminal entries in the last 7 days. Each list is a page of its own,
+`/admin/worklists/missing`, `unlisted`, `unused`, `needs-input` and `problems`, with its review
+popups; "Needs input" lists each marker with a link to its editor. With none, the overview says
+"Nothing needs attention right now." Without JavaScript, Accounts' popups are pages:
+`/admin/accounts/new`, `/admin/accounts/<id>` and `/admin/accounts/<id>/delete`.
 
 **Media and Inbox edit tier-2 data — real people's names, emails and photographs — so unlike
 the tier-1 screens above, neither one gets a revision history.** There is nothing to revert to:
@@ -522,15 +533,15 @@ the sub-nav both read):
 
 | Screen | Path | What it does | Who reaches it |
 |---|---|---|---|
-| Board | `/tasks` | Four columns (To do, In progress, Review, Done); create a task, move a card | Everyone with `use_task_board` |
+| Board | `/tasks` | Four columns (To do, In progress, Review, Done); **+ New task** and each column's **+ Add**, in a popup (or `/tasks/new[/<status>]` without JavaScript); filters All / Mine / Unassigned and Type (`/tasks/mine`, `/tasks/unassigned`, `/tasks/type/<id>`, combined as `/tasks/mine/type/<id>`); move a card with its **⋯** | Everyone with `use_task_board`; creating needs `manage_tasks` |
 | Timeline | `/tasks/timeline` | Dated tasks as a Gantt-style table, one row per task | Everyone with `use_task_board` |
 | Notifications | `/tasks/notifications` | Everything unread on a task you watch, with per-task and mark-all-read | Everyone with `use_task_board` |
 | Archive | `/tasks/archive` | The archived tasks, each linking to its own editor | Everyone with `use_task_board` |
-| Task | `/tasks/<id>` | Title, description (CommonMark), type, dates, assignees, per-field history | Everyone with `use_task_board` |
-| Settings | `/tasks/settings` | What members may do (five toggles), task types, and the settings change log | `manage_tasks` only — coaches and admins |
+| Task | `/tasks/<id>` | Title, description (CommonMark) and the Activity feed (comments, history and attachments in time order) beside a panel of Status, type, dates, assignees, blockers and watchers; one **Save changes** bar; **Archive this task…** in the **⋯** menu (or `/tasks/<id>/archive`) | Everyone with `use_task_board` |
+| Settings | `/tasks/settings` | What members may do (five toggles), task types (add, rename, recolor, delete — in a popup, or `/tasks/settings/types/new`, `/tasks/settings/types/<id>` and `/tasks/settings/types/<id>/delete` without JavaScript), and the settings change log | `manage_tasks` only — coaches and admins |
 
-**Archiving puts a task away and freezes it.** A coach archives from the task's own editor (the
-Archive button, `manage_tasks` only), which removes it from the board and the timeline and lists
+**Archiving puts a task away and freezes it.** A coach archives from the task's own page
+(**Archive this task…** in its **⋯** menu, `manage_tasks` only), which removes it from the board and the timeline and lists
 it on `/tasks/archive` — where every member can find it, because watching a card vanish with
 nowhere to look is worse than the write being restricted. Archiving takes an optional reason,
 posted as an ordinary comment by the archiver immediately before the task closes.
@@ -560,24 +571,25 @@ task first, the board or the editor says so and re-reads the current state rathe
 silently overwriting it — see `docs/known-issues.md` for the detail on what that message says
 in each case.
 
-**A task can be marked as blocked by another task.** On `/tasks/<id>`, a "Blocked by" fieldset
-below the assignees lists every task blocking this one and its status, choose a task from **Add
-a blocker** and press **Add blocker**, and **Remove** beside a listed blocker clears that link.
+**A task can be marked as blocked by another task.** On `/tasks/<id>`, the side panel's "Blocked
+by" lists every task blocking this one and its status (a finished one struck through); choose a
+task from **Add a blocker** and press **Add blocker**, and **Remove** beside a listed blocker clears that link.
 Both controls need `edit_details` on this task, and vanish entirely without it; if the task is
 archived they stay visible but disabled, the same freeze that greys out the rest of the editor
 (the assignee checkboxes included) rather than hiding it. **Blocking is advisory, not
 enforcement**: a blocked
 task can still be moved, edited, assigned and archived like any other — nothing on the board
-refuses a move because a card is blocked. A blocked card shows a "Blocked by N" badge and a
-warning-coloured border; **the badge clears on its own** once every blocker on it reaches Done or
+refuses a move because a card is blocked. A blocked card shows an "N blockers" badge and a
+warning-coloured border, and a card holding others up shows "Holding up N tasks"; **the badge clears on its own** once every blocker on it reaches Done or
 is archived, with no action needed on the blocked task itself, and it reappears if a blocker is
 reopened. Whoever is watching a task is told, through the ordinary notification path, both when
 it becomes blocked and when it becomes unblocked.
 
 ## Comments, watching, notifications and attachments
 
-Opening a task (`/tasks/<id>`) shows its comment thread and its attachments below the editor
-fields — the same widget renders both. Anyone with `use_task_board` can post a comment or
+Opening a task (`/tasks/<id>`) shows its **Activity**: comments, the task's history in words,
+and each attachment at its upload time, in one feed below the title and description, with the
+comment box (and **Attach a file** inside it) at the end — the same widget renders all of it. Anyone with `use_task_board` can post a comment or
 attach a file; editing or deleting a comment is restricted to its author or a coach the same way
 the rest of the editor's permission toggles work.
 
@@ -588,13 +600,13 @@ can already open any task. A member watches a task when:
 - they post a comment on it themselves;
 - someone `@mentions` them in a comment on it, **even if they had explicitly stopped watching.**
 
-That last point is deliberate: an explicit "Unwatch this task" is sticky against ordinary
+That last point is deliberate: an explicit unwatch is sticky against ordinary
 activity — it survives being auto-watched again by a later assignment — but a mention is a
 direct address to that person specifically, and a mention that could not reach an unwatched
 member would be a control that silently does nothing. Explicitly watching or unwatching is a
-button on the task itself ("Watch this task" / "Unwatch this task"); the two auto-watch
+toggle at the top of the task's page ("Watch" / "Watching ✓"); the two auto-watch
 triggers — task creation and being assigned — are each governed by their own toggle on the
-member's own **Task board notifications** panel on the `/members` page, on by default for both
+member's own **Task board notifications** card on My account (`/members`), on by default for both
 and independent of each other, so a member can be notified about tasks they create without
 being notified about every one they're added to, or the reverse.
 
@@ -642,9 +654,10 @@ number at the time it was typed, and works out visits from the raw entries every
 them. Nothing about a visit is stored, so a late entry or a correction simply changes the next
 view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-zone)).
 
-- **Numbers** are assigned on `/members`, beside each student account, by a coach or admin
-  holding the per-person **attendance editing** grant (an admin gives it, on `/members`, to a
-  coach or admin — admins do not hold it implicitly). Digits only, one to eight of them; a number
+- **Numbers** are assigned in each student account's **Manage** on `/admin/accounts`, by a coach
+  or admin holding the per-person **attendance editing** grant (an admin gives it, in the same
+  Manage, to a coach or admin — admins do not hold it implicitly). The Accounts table shows each
+  student's number, and for each coach and admin whether they "Can correct" or are "View only". Digits only, one to eight of them; a number
   already taken is refused, naming who holds it. Only student accounts get one.
 - **Coaches and admins** see the **Attendance** member link: a table of every student with
   entries in a date range (the current school year, 1 August to 31 July, by default) with total
@@ -660,7 +673,7 @@ view. It needs `NORTHTOWN_TIMEZONE` (see [The team's time zone](#the-teams-time-
 - **A student's record** leads with their totals and a calendar of the school year, one square
   per day shaded by hours, with the day-by-day text collapsed below it; **Team by day** leads with
   a bar chart the same way. Every date and time follows the member's **Dates and times** setting
-  on `/members` (12- or 24-hour; month, day or year first, or matching the browser).
+  on My account (`/members`; 12- or 24-hour; month, day or year first, or matching the browser).
 - **Corrections**, for a holder of the grant, are on each student's record: **Correct this day**
   opens a popup (a page of its own without JavaScript) to add a missing sign-in or sign-out, or set
   one aside with a reason, showing what the day becomes first; "Add a missing day" does the same
@@ -681,9 +694,22 @@ cd e2e && npm ci && npm test
 redemption, sign-in, and role changes (`tests/test_user_db.cpp` and friends) —
 plus the CSS contrast gate (`tests/js/test_contrast.mjs`). The e2e suite
 (`npm test`, Playwright) drives every route, checks the 11 legacy robot-URL
-redirects, exercises the claim and sign-in flows and the admin account panel
-(`e2e/specs/members.spec.ts`), and runs axe-core accessibility scans — with no
-rule-tag filter — across the whole site, signed-in states included.
+redirects, exercises the claim and sign-in flows and My account (`e2e/specs/members.spec.ts`)
+and the account table and its Manage popup (`e2e/specs/accounts.spec.ts`), and runs axe-core
+accessibility scans — with no rule-tag filter — across the whole site, signed-in states
+included.
+
+**The suite's accounts.** A claim link works exactly once and spec files run in separate workers
+against one shared server, so each spec file that needs an administrator bootstraps its own with
+`--create-admin` in `playwright.config.ts`'s `webServer` command (`e2e-admin`, `e2e-cms-admin`,
+`e2e-tasks-admin`, `e2e-a11y-admin`, `e2e-attendance-admin`, `e2e-attendance-views-admin`, and
+`e2e-accounts-admin` for `accounts.spec.ts`, the only one that needs an admin by role for the
+attendance grant; `glance-empty.spec.ts` starts a server of its own, with `e2e-glance-admin`).
+The coaches, students and mentors the specs sign in as are created through
+`/admin/accounts` by those admins, with the helpers in `e2e/accounts.ts` (create, find, open
+Manage, delete — through the no-JavaScript pages, so there is no popup to wait for).
+`tasks.spec.ts` also creates `e2e-task-mentioned`, never claimed, as the one person its mention
+tests name, so no other test's bell counts those mentions.
 
 ## Accessibility is enforced, not reviewed
 
@@ -757,8 +783,8 @@ To get changes made in the CMS back into `content/` as reviewable JSON:
 
 This runs and exits without starting a server. It writes the four fixture files in a
 deterministic order, so re-running it on an unchanged database produces byte-identical
-output and `git diff` shows only what actually changed. The `/admin` dashboard has an
-**Export content** button that does the same thing, writing to `<approot>/content`. Nothing
+output and `git diff` shows only what actually changed. The `/admin` overview's **Export the
+text** button does the same thing, writing to `<approot>/content`. Nothing
 else is exported: accounts, contact submissions and the tier-2 media store are not part of
 a fixture, by design.
 
@@ -843,6 +869,11 @@ attached to the board, archived tasks included, so a coach can find and permanen
 when somebody asks. Until it existed there was no way to honour a takedown request through the
 site at all. See [Administering the site](#administering-the-site).
 
+**The layout overhaul is complete**: the board's New task popup and filters, the task page in two
+columns with its Activity feed, board settings as cards, My account in place of the signed-in
+`/members`, `/admin/accounts`, the admin overview's tiles and worklist pages, and the public pages'
+centered column and even coach cards. See the spec below and `CLAUDE.md`.
+
 Deployment and cutover happen when the team is ready to take the domain, not as a numbered
 stage. **What stands between this and the live domain is content, not code** — see [Content owed
 by the team](docs/known-issues.md#content-owed-by-the-team): 35 `NEEDS-INPUT` markers, seven
@@ -857,3 +888,4 @@ pages with no meta description, and an empty `content/events.json`.
 - [`specs/2026-08-26-task-attachment-review-design.md`](docs/superpowers/specs/2026-08-26-task-attachment-review-design.md) — sub-project 7, and why the uploader is not the subject
 - [`specs/2026-11-25-attendance-design.md`](
   docs/superpowers/specs/2026-11-25-attendance-design.md) — sub-project 13, attendance
+- [`specs/2026-11-27-layout-overhaul-design.md`](docs/superpowers/specs/2026-11-27-layout-overhaul-design.md) — the layout overhaul, one approved mockup per screen

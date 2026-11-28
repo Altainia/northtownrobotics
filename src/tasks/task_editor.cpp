@@ -1,29 +1,28 @@
 #include "task_editor.hpp"
 
-#include <Wt/WAnchor.h>
-#include <Wt/WCheckBox.h>
+#include <Wt/WApplication.h>
 #include <Wt/WComboBox.h>
+#include <Wt/WEnvironment.h>
 #include <Wt/WLabel.h>
 #include <Wt/WLineEdit.h>
-#include <Wt/WLink.h>
 #include <Wt/WPushButton.h>
 #include <Wt/WTextArea.h>
 
 #include <algorithm>
-#include <ranges>
-#include <charconv>
+#include <limits>
 #include <map>
 #include <optional>
-#include <set>
+#include <ranges>
 #include <string>
 
-#include "widgets/external_links.hpp"
+#include "tasks/archive_form.hpp"
+#include "tasks/assignee_picker.hpp"
 #include "tasks/comment_thread.hpp"
-
 #include "text.hpp"
-
+#include "widgets/external_links.hpp"
+#include "widgets/modal_dialog.hpp"
+#include "widgets/scripted_slot.hpp"
 #include "widgets/ui_text.hpp"
-#include "widgets/form_checkbox.hpp"
 
 namespace tasks
 {
@@ -35,21 +34,6 @@ namespace tasks
 		std::string date_text(const Wt::WDate& d)
 		{
 			return d.isValid() ? d.toString("yyyy-MM-dd").toUTF8() : std::string{};
-		}
-
-		// Deliberately no exceptions: task_field_change.old_value/new_value
-		// are free text as far as the schema knows, even though update_task
-		// only ever writes digits into a type_id change. A row that somehow
-		// carries something else must not crash the history panel over it.
-		std::optional<long long> parse_id(const std::string& text)
-		{
-			long long  value  = 0;
-			const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-			if(result.ec != std::errc{} || result.ptr != text.data() + text.size())
-			{
-				return std::nullopt;
-			}
-			return value;
 		}
 
 		// The display layer's job, per Task 4's review carry-over: update_task
@@ -65,44 +49,6 @@ namespace tasks
 			}
 			const auto it = names.find(id);
 			return it == names.end() ? "a deleted type" : it->second;
-		}
-
-		std::string type_name_for(const std::string& id_text, const std::map<long long, std::string>& names)
-		{
-			const auto id = parse_id(id_text);
-			// An id that fails to parse is shown verbatim rather than
-			// invented — this branch of the schema is otherwise always
-			// digits, so a failure here means something unexpected wrote
-			// the row, and hiding that behind "a deleted type" would look
-			// identical to the ordinary case.
-			return id ? type_name_for(*id, names) : id_text;
-		}
-
-		// The comma-joined id text task_db's audit rows store for
-		// "assignees" ("3,5"), parsed back into ids. Deliberately no
-		// exceptions, for the same reason parse_id has none: a row this
-		// schema did not itself write must not crash the history panel over
-		// it. An empty string parses to an empty vector, matching
-		// ids_text("") == "" on the write side.
-		std::vector<long long> parse_ids_csv(const std::string& text)
-		{
-			std::vector<long long> ids;
-			std::size_t            start = 0;
-			while(start <= text.size())
-			{
-				const auto comma = text.find(',', start);
-				const auto piece = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-				if(const auto id = parse_id(piece); id.has_value())
-				{
-					ids.push_back(*id);
-				}
-				if(comma == std::string::npos)
-				{
-					break;
-				}
-				start = comma + 1;
-			}
-			return ids;
 		}
 
 		// Resolves every assignee id to a display name, at render time,
@@ -123,65 +69,6 @@ namespace tasks
 			                       [&users](long long id) { return auth::display_name_for(users, id); });
 		}
 
-		std::string status_display(const std::string& text)
-		{
-			if(const auto s = status_from_string(text); s)
-			{
-				return std::string{status_label(*s)};
-			}
-			return text;
-		}
-
-		std::string field_label(const std::string& field_name)
-		{
-			if(field_name == "title") return "Title";
-			if(field_name == "description") return "Description";
-			if(field_name == "type_id") return "Type";
-			if(field_name == "start_date") return "Start date";
-			if(field_name == "end_date") return "End date";
-			if(field_name == "assignees") return "Assignees";
-			if(field_name == "status") return "Status";
-			// remove_attachment's two: the display_name of the file that
-			// was taken down, and why. Both fall through to field_name
-			// without these, which reads as "attachment" rather than
-			// "Attachment" beside every other row's proper label.
-			if(field_name == "attachment") return "Attachment";
-			if(field_name == "reason") return "Reason";
-			// The blocking events' one field: the blocker's title, in
-			// new_value for blocker_added/blocked and old_value for
-			// blocker_removed/unblocked.
-			if(field_name == "blocker") return "Blocker";
-			return field_name;
-		}
-
-		// The same treatment field_label gives a field name, for the event
-		// type beside it. task_db writes these tokens itself and they are
-		// never person-typed, but "attachment_removed (actor 3)" is a database
-		// value on a screen a coach reads, not a sentence — and a takedown is
-		// the one event here somebody may have asked for and will be shown.
-		//
-		// Unlike notifications_view::verb_phrase, an unrecognised token falls
-		// through to ITSELF rather than to a generic "updated this task".
-		// This panel is the task's whole history, and a raw token is at least
-		// the truth about what happened; a generic label would quietly erase
-		// a distinction the history exists to preserve. Same fallback, and
-		// same reasoning, as field_label directly above.
-		std::string event_type_label(const std::string& event_type)
-		{
-			if(event_type == "created") return "Created";
-			if(event_type == "edited") return "Edited";
-			if(event_type == "moved") return "Moved";
-			if(event_type == "archived") return "Archived";
-			if(event_type == "unarchived") return "Restored from the archive";
-			if(event_type == "assignee_purged") return "Departed member removed from the assignees";
-			if(event_type == "attachment_removed") return "Attachment removed";
-			if(event_type == "blocker_added") return "Blocker added";
-			if(event_type == "blocker_removed") return "Blocker removed";
-			if(event_type == "blocked") return "Blocked";
-			if(event_type == "unblocked") return "Unblocked";
-			return event_type;
-		}
-
 		std::map<long long, std::string> current_type_names(task_db& db)
 		{
 			std::map<long long, std::string> names;
@@ -195,7 +82,8 @@ namespace tasks
 
 	task_editor::task_editor(task_db& db, long long task_id, permissions viewer_permissions,
 	                         auth::capability_set viewer_capabilities, long long viewer_id,
-	                         auth::user_db& users, std::filesystem::path media_dir, std::string site_url):
+	                         auth::user_db& users, std::filesystem::path media_dir, std::string site_url,
+	                         display::date_format formats, const std::chrono::time_zone* zone):
 	  m_db{db},
 	  m_task_id{task_id},
 	  m_permissions{std::move(viewer_permissions)},
@@ -203,54 +91,83 @@ namespace tasks
 	  m_viewer_id{viewer_id},
 	  m_users{users},
 	  m_media_dir{std::move(media_dir)},
-	  m_site_url{std::move(site_url)}
+	  m_site_url{std::move(site_url)},
+	  m_formats{formats},
+	  m_zone{zone}
 	{
+		setStyleClass("task-editor");
 		rebuild();
+		// The archive popup, built once with the page and never again (see
+		// the header): only its content is refilled, and that is plain divs.
+		if(m_permissions.archive_tasks)
+		{
+			m_dialog = addNew<ui::modal_dialog>("archive-dialog", "Archive this task?");
+		}
 	}
 
 	void task_editor::rebuild()
 	{
-		// Every child goes, and every pointer into them with it. Resetting
-		// them explicitly first is not decoration: the "this task no longer
-		// exists" branch below returns EARLY, and a stale m_save or m_archive
-		// left pointing into freed memory would outlive this call — the
-		// has_save_control()/has_archive_control() seams read them, and so
-		// does every guard in save() and toggle_archive().
-		clear();
-		m_heading         = nullptr;
-		m_watch           = nullptr;
-		m_archive         = nullptr;
-		m_archive_reason  = nullptr;
-		m_preview         = nullptr;
-		m_conflict_detail = nullptr;
-		m_history         = nullptr;
-		m_save            = nullptr;
-		m_title           = {};
-		m_description_field = {};
-		m_description     = nullptr;
-		m_type            = {};
-		m_start_date      = {};
-		m_end_date        = {};
+		// Every pointer into the old body goes with it. Reset explicitly
+		// first: the "no longer exists" branch returns early, and a stale
+		// pointer left behind would outlive this call into the seams and the
+		// guards in save() and toggle_archive().
+		m_crumb_title      = nullptr;
+		m_heading          = nullptr;
+		m_meta             = nullptr;
+		m_block_marks      = nullptr;
+		m_watch            = nullptr;
+		m_more             = nullptr;
+		m_more_menu        = nullptr;
+		m_archive          = nullptr;
+		m_details_toggle   = nullptr;
+		m_details_body     = nullptr;
+		m_status_select    = nullptr;
+		m_status_text      = nullptr;
+		m_type             = {};
 		m_type_ids.clear();
-		m_assignee_boxes.clear();
+		m_start_date       = {};
+		m_end_date         = {};
+		m_assignees        = nullptr;
+		m_watchers         = nullptr;
 		m_blockers_section = nullptr;
+		m_blocker_field    = {};
 		m_blocker_picker   = nullptr;
 		m_blocker_candidates.clear();
+		m_title             = {};
+		m_description_field = {};
+		m_description       = nullptr;
+		m_write_tab         = nullptr;
+		m_preview_tab       = nullptr;
+		m_write_panel       = nullptr;
+		m_preview_panel     = nullptr;
+		m_preview           = nullptr;
+		m_activity_host     = nullptr;
+		m_feed              = nullptr;
+		m_conflict_detail   = nullptr;
+		m_save_bar          = nullptr;
+		m_save              = nullptr;
+		m_unsaved           = nullptr;
+		m_discard           = nullptr;
+		m_discard_confirm   = nullptr;
+		m_discard_question  = nullptr;
 
-		setStyleClass("task-editor");
+		// A NEW div each time, not the old one cleared: a subtree added under
+		// a new element is written as HTML in an Ajax update, rather than
+		// created element by element (see widgets/disclosure.hpp).
+		if(m_body != nullptr)
+		{
+			removeWidget(m_body);
+		}
+		m_body = insertWidget(0, std::make_unique<Wt::WContainerWidget>());
+		m_body->setStyleClass("task-page");
 
-		// render_tasks_screen already calls find_task() before constructing
-		// this widget and returns nullptr (the site's 404) when it fails, and
-		// task_db has no delete_task — only set_archived — so a task once
-		// created cannot vanish out from under a live editor. This guard is
-		// defensive only, for a constructor called directly (as every test
-		// above does).
+		// render_tasks_screen already 404s a task that does not exist, and
+		// task_db has no delete_task, so this is for a constructor called
+		// directly, as the tests do.
 		const auto loaded = m_db.find_task(m_task_id);
 		if(!loaded)
 		{
-			auto* const missing = addNew<Wt::WText>();
-			missing->setInline(false);
-			ui::set_plain_text(missing, "This task no longer exists.");
+			ui::add_block(m_body, "This task no longer exists.");
 			return;
 		}
 
@@ -261,575 +178,345 @@ namespace tasks
 		m_loaded_start_date   = loaded->start_date;
 		m_loaded_end_date     = loaded->end_date;
 		m_loaded_assignee_ids = loaded->assignee_ids;
+		m_loaded_status       = loaded->task_status;
 		m_loaded_archived     = loaded->is_archived;
 
-		m_heading = addNew<Wt::WText>();
-		m_heading->setInline(false);
-		m_heading->setHtmlTagName("h2");
-		// Plain BEFORE setText, always: a task title is person-typed.
-		ui::set_plain_text(m_heading, loaded->title);
+		build_header(m_body);
 
-		m_watch = addNew<Wt::WPushButton>();
-		m_watch->setId("watch-toggle");
-		m_watch->setStyleClass("button");
-		m_watch->clicked().connect(this, &task_editor::toggle_watch);
-		update_watch_button();
-
-		// Rendered only for a viewer whose BUILT permissions carry
-		// archive_tasks — a control that write-time re-derivation would only
-		// refuse is worse than no control, the same rule m_save follows.
-		// toggle_archive() re-derives anyway; see its own comment.
-		if(m_permissions.archive_tasks)
-		{
-			m_archive = addNew<Wt::WPushButton>();
-			m_archive->setId("archive-toggle");
-			m_archive->setStyleClass("button");
-			m_archive->clicked().connect(this, &task_editor::toggle_archive);
-			update_archive_button();
-
-			// Only when there is something to explain. On an already-archived
-			// task the button says Unarchive, and "why are you restoring
-			// this" is not a question this field is asking.
-			if(!m_loaded_archived)
-			{
-				m_archive_reason = addNew<Wt::WTextArea>();
-				m_archive_reason->setId("archive-reason");
-				m_archive_reason->setStyleClass("archive-reason");
-				auto* const reason_label = addNew<Wt::WText>();
-				reason_label->setInline(false);
-				reason_label->setStyleClass("field-help");
-				ui::set_plain_text(reason_label, "Reason for archiving (optional) — posted as a comment.");
-				reason_label->setId("archive-reason-help");
-				m_archive_reason->setAttributeValue("aria-describedby", "archive-reason-help");
-				m_archive_reason->setAttributeValue("aria-label", "Reason for archiving");
-			}
-		}
-
-		// Said once, at the top, before any of the controls it explains the
-		// absence of. A person who cannot find the Save button needs to be
-		// told why before they go looking for it.
+		// Said once, under the heading, before any of the controls it
+		// explains the absence of.
 		if(m_loaded_archived)
 		{
-			auto* const frozen = addNew<Wt::WText>();
-			frozen->setInline(false);
-			frozen->setId("task-archived-notice");
-			frozen->setStyleClass("task-archived-notice");
-			frozen->setTextFormat(Wt::TextFormat::Plain);
-			frozen->setText("This task is archived. Its details, comments and attachments are "
-			                "read-only until it is restored.");
+			ui::add_block(m_body,
+			              "This task is archived. Its details, comments and attachments are read-only until it is "
+			              "restored.",
+			              "task-archived-notice")
+			  ->setId("task-archived-notice");
 		}
 
-		// Re-attached on every rebuild(): clear() above destroyed the previous
-		// pair along with the rest of the widget's children.
-		m_status.attach(this, "task-editor-summary");
+		m_status.attach(m_body, "task-editor-summary");
 
-		auto* const form = addNew<Wt::WContainerWidget>();
-		form->setStyleClass("task-fields");
-
-		// The freeze outranks every permission: an archived task's details are
-		// read-only even for a coach who holds edit_details. The data layer
-		// refuses the write regardless (task_error::archived) — this is the
-		// form not offering an action that would only be refused.
+		// The freeze outranks every permission: an archived task's details
+		// are read-only even for a coach. The data layer refuses the write
+		// regardless (task_error::archived); this is the form not offering it.
 		const bool editable = m_permissions.edit_details && !m_loaded_archived;
 
-		m_title = add_form_field(form, "task-editor-title", "Title", std::make_unique<Wt::WLineEdit>(), true);
-		m_title.control->setValueText(Wt::WString::fromUTF8(loaded->title));
+		auto* const columns = m_body->addNew<Wt::WContainerWidget>();
+		columns->setStyleClass("task-page-columns");
+		// The side panel first: on a phone the details come before the
+		// description and the activity, collapsed under "Details".
+		build_details(columns, *loaded, editable);
+		build_main(columns, *loaded, editable);
 
-		m_description_field =
-		  add_form_field(form, "task-editor-description", "Description", std::make_unique<Wt::WTextArea>(), false);
-		m_description = dynamic_cast<Wt::WTextArea*>(m_description_field.control);
-		m_description->setText(Wt::WString::fromUTF8(loaded->description));
-		m_description->changed().connect(this, &task_editor::update_preview);
+		// Just above the save bar: what a stale save is about.
+		m_conflict_detail = m_body->addNew<Wt::WContainerWidget>();
+		m_conflict_detail->setId("task-conflict");
+		m_conflict_detail->setStyleClass("conflict-detail");
 
-		ui::add_block(form, "Preview (CommonMark: **bold**, _italic_, [links](https://...)):", "field-help");
+		build_save_bar(m_body);
 
-		m_preview = form->addNew<Wt::WText>();
+		update_preview();
+		refresh_unsaved();
+	}
+
+	void task_editor::build_main(Wt::WContainerWidget* parent, const task_entry& loaded, bool editable)
+	{
+		auto* const main = parent->addNew<Wt::WContainerWidget>();
+		main->setStyleClass("task-main");
+
+		if(!editable && !m_loaded_archived)
+		{
+			ui::add_block(main, "You do not have permission to edit this task's details.", "field-help");
+		}
+
+		m_title = add_form_field(main, "task-editor-title", "Title", std::make_unique<Wt::WLineEdit>(), true);
+		m_title.control->setValueText(Wt::WString::fromUTF8(loaded.title));
+		m_title.control->changed().connect(this, &task_editor::refresh_unsaved);
+		m_title.control->setEnabled(editable);
+
+		build_description(main, loaded, editable);
+
+		// Activity: the task's events in words, its comments and its
+		// attachments in one list, then the comment box.
+		auto* const activity = main->addNew<Wt::WContainerWidget>();
+		activity->setHtmlTagName("section");
+		activity->setStyleClass("task-activity");
+		activity->setAttributeValue("aria-labelledby", "task-activity-heading");
+		ui::add_heading(activity, "h2", "Activity")->setId("task-activity-heading");
+		m_activity_host = activity->addNew<Wt::WContainerWidget>();
+		m_activity_host->setStyleClass("task-activity-feed");
+
+		// Every argument passed straight through from this widget's own
+		// members, never re-derived.
+		m_feed = m_activity_host->addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users,
+		                                                 m_media_dir, m_site_url, m_formats, m_zone);
+	}
+
+	void task_editor::refresh_activity()
+	{
+		if(m_feed != nullptr)
+		{
+			m_feed->refresh();
+		}
+	}
+
+	void task_editor::build_description(Wt::WContainerWidget* parent, const task_entry& loaded, bool editable)
+	{
+		auto* const section = parent->addNew<Wt::WContainerWidget>();
+		section->setStyleClass("task-description field");
+
+		auto* const label = section->addNew<Wt::WLabel>();
+		ui::set_plain_text(label, "Description");
+
+		// Write / Preview: the WAI-ARIA tab pattern, its arrow keys from
+		// dialog.js (delegated from the document, for any tablist). Each
+		// press is a server round trip, so it works the same without
+		// JavaScript (a form post).
+		auto* const tabs = section->addNew<Wt::WContainerWidget>();
+		tabs->setStyleClass("task-description-tabs");
+		tabs->setAttributeValue("role", "tablist");
+		tabs->setAttributeValue("aria-label", "Description");
+		const auto add_tab = [tabs](const std::string& id, const std::string& panel, const std::string& text) {
+			auto* const tab = tabs->addNew<Wt::WPushButton>();
+			ui::set_plain_text(tab, text);
+			tab->setId(id);
+			tab->setStyleClass("task-description-tab");
+			tab->setAttributeValue("role", "tab");
+			tab->setAttributeValue("aria-controls", panel);
+			return tab;
+		};
+		m_write_tab   = add_tab("task-description-write-tab", "task-description-write", "Write");
+		m_preview_tab = add_tab("task-description-preview-tab", "task-description-preview-panel", "Preview");
+		m_write_tab->clicked().connect(this, [this] { show_preview(false); });
+		m_preview_tab->clicked().connect(this, [this] { show_preview(true); });
+
+		m_write_panel = section->addNew<Wt::WContainerWidget>();
+		m_write_panel->setId("task-description-write");
+		m_write_panel->setStyleClass("task-description-panel");
+		m_write_panel->setAttributeValue("role", "tabpanel");
+		m_write_panel->setAttributeValue("aria-labelledby", "task-description-write-tab");
+
+		m_description = m_write_panel->addNew<Wt::WTextArea>();
+		m_description->setId("task-editor-description");
+		m_description->setRows(5);
+		m_description->setText(Wt::WString::fromUTF8(loaded.description));
+		m_description->setEnabled(editable);
+		m_description->setAttributeValue("aria-describedby", "task-editor-description-help");
+		m_description->changed().connect(this, [this] {
+			update_preview();
+			refresh_unsaved();
+		});
+		label->setBuddy(m_description);
+		m_description_field.control = m_description;
+		ui::add_block(m_write_panel, "CommonMark: **bold**, _italic_, [links](https://...).", "field-help")
+		  ->setId("task-editor-description-help");
+
+		m_preview_panel = section->addNew<Wt::WContainerWidget>();
+		m_preview_panel->setId("task-description-preview-panel");
+		m_preview_panel->setStyleClass("task-description-panel");
+		m_preview_panel->setAttributeValue("role", "tabpanel");
+		m_preview_panel->setAttributeValue("aria-labelledby", "task-description-preview-tab");
+		m_preview = m_preview_panel->addNew<Wt::WText>();
 		m_preview->setInline(false);
 		m_preview->setStyleClass("task-description-preview");
-		// Format is set inside update_preview(), immediately before every
-		// setText() there — never here, where it would be stale by the time
-		// real content lands.
 
-		// Type: a combo box built from the CURRENT type list. Index 0 is
-		// always "No type" (id 0); m_type_ids maps every later index back to
-		// a type id so selected_type_id() can translate a choice into what
-		// update_task() stores.
-		auto              type_control = std::make_unique<Wt::WComboBox>();
-		m_type_ids.push_back(0);
-		type_control->addItem("No type");
-		int  selected_index = 0;
-		bool type_found     = loaded->type_id == 0;
-		for(const auto& t: m_db.list_types())
+		// Someone who cannot edit the description is shown it as it reads.
+		show_preview(!editable);
+	}
+
+	void task_editor::show_preview(bool preview)
+	{
+		if(m_write_tab == nullptr)
 		{
-			m_type_ids.push_back(t.id);
-			type_control->addItem(Wt::WString::fromUTF8(t.name));
-			if(t.id == loaded->type_id)
-			{
-				selected_index = static_cast<int>(m_type_ids.size()) - 1;
-				type_found      = true;
-			}
+			return;
 		}
-		if(!type_found)
+		// Only the selected tab is a Tab stop; the arrow keys reach the other.
+		m_write_tab->setAttributeValue("aria-selected", preview ? "false" : "true");
+		m_write_tab->setAttributeValue("tabindex", preview ? "-1" : "0");
+		m_preview_tab->setAttributeValue("aria-selected", preview ? "true" : "false");
+		m_preview_tab->setAttributeValue("tabindex", preview ? "0" : "-1");
+		m_write_tab->toggleStyleClass("is-selected", !preview);
+		m_preview_tab->toggleStyleClass("is-selected", preview);
+		m_write_panel->setHidden(preview);
+		m_preview_panel->setHidden(!preview);
+		if(preview)
 		{
-			// The only way loaded->type_id can miss the CURRENT list_types()
-			// at construction is a race with a concurrent delete_type() —
-			// which rewrites the task's own type_id back to 0 (task_db.cpp),
-			// and every write to a task row bumps its optimistic-lock
-			// version. So if this form is saved untouched in that race, the
-			// version this editor is still holding is already stale, and
-			// update_task() refuses it into the conflict path below rather
-			// than silently overwriting delete_type()'s 0 with whatever this
-			// dropdown would otherwise submit. That guarantee is what makes
-			// it safe to keep the deleted id showing here instead of
-			// quietly snapping the field to "No type": a synthetic entry
-			// keeps the actual id in the dropdown so pressing Save without
-			// touching this field cannot silently rewrite it — the
-			// version guard, not this entry, is what prevents corruption;
-			// this entry only prevents a SPURIOUS rewrite on the (far more
-			// common) case where nothing raced at all.
-			m_type_ids.push_back(loaded->type_id);
-			type_control->addItem("(a deleted type)");
-			selected_index = static_cast<int>(m_type_ids.size()) - 1;
+			update_preview();
 		}
-		m_type = add_form_field(form, "task-editor-type", "Type", std::move(type_control), false);
-		dynamic_cast<Wt::WComboBox*>(m_type.control)->setCurrentIndex(selected_index);
+	}
 
-		const std::string date_example = "2026-03-12";
-
-		m_start_date =
-		  add_form_field(form, "task-editor-start-date", "Start date", std::make_unique<Wt::WLineEdit>(), false);
-		m_start_date.control->setValueText(Wt::WString::fromUTF8(date_text(loaded->start_date)));
-		ui::add_block(form, "Use the form " + date_example + ", or leave it empty.", "field-help")
-		  ->setId("task-editor-start-date-help");
-		m_start_date.control->setAttributeValue("aria-describedby",
-		                                        "task-editor-start-date-help task-editor-start-date-error");
-
-		m_end_date =
-		  add_form_field(form, "task-editor-end-date", "End date", std::make_unique<Wt::WLineEdit>(), false);
-		m_end_date.control->setValueText(Wt::WString::fromUTF8(date_text(loaded->end_date)));
-		ui::add_block(form, "The same form, " + date_example + ", or leave it empty.", "field-help")
-		  ->setId("task-editor-end-date-help");
-		m_end_date.control->setAttributeValue("aria-describedby",
-		                                      "task-editor-end-date-help task-editor-end-date-error");
-
-		if(!editable)
-		{
-			// The fields above stay disabled and say why, independent of
-			// whether a Save button ends up existing below — a member can
-			// hold self_assign_unassigned with edit_details false, and
-			// still needs a working Save for that, just not for these
-			// fields.
-			ui::add_block(form, "You do not have permission to edit this task's details.", "field-help");
-
-			m_title.control->setEnabled(false);
-			m_description->setEnabled(false);
-			m_type.control->setEnabled(false);
-			m_start_date.control->setEnabled(false);
-			m_end_date.control->setEnabled(false);
-		}
-
-		build_assignees(form, *loaded);
-		build_blockers(form, *loaded);
-
-		// A Save button whenever there is ANYTHING it could do: edit_details
-		// governs the fields above, and the four assignment toggles govern
-		// the checkboxes build_assignees() just built — two independent
-		// gates a coach can set independently (settings_view's toggles),
-		// so neither alone decides whether this control exists.
+	void task_editor::build_save_bar(Wt::WContainerWidget* parent)
+	{
+		// A bar whenever there is ANYTHING a save could do: edit_details
+		// governs the fields, and the four assignment toggles the picker —
+		// two gates a coach sets independently, so neither alone decides.
+		const bool editable             = m_permissions.edit_details;
 		const bool can_change_assignees = m_permissions.self_assign_unassigned ||
 		                                  m_permissions.self_assign_assigned || m_permissions.abandon ||
 		                                  m_permissions.reassign;
-		if(!m_loaded_archived && (editable || can_change_assignees))
+		if(m_loaded_archived || !(editable || can_change_assignees))
 		{
-			m_save = form->addNew<Wt::WPushButton>("Save");
-			m_save->setId("save-task");
-			m_save->setStyleClass("button button-primary");
-			m_save->clicked().connect(this, &task_editor::save);
+			return;
 		}
 
-		m_conflict_detail = addNew<Wt::WContainerWidget>();
-		m_conflict_detail->setStyleClass("conflict-detail");
+		m_save_bar = parent->addNew<Wt::WContainerWidget>();
+		m_save_bar->setId("task-save-bar");
+		m_save_bar->setStyleClass("task-save-bar");
 
-		m_history = addNew<Wt::WContainerWidget>();
-		m_history->setStyleClass("task-history");
+		// What is unsaved, and Discard, need the server to hear each change
+		// as it happens: with JavaScript only. Without it the bar is Save.
+		m_save_bar->addNew<ui::scripted_slot>(
+		              [this](Wt::WContainerWidget* slot) {
+			              m_unsaved = ui::add_text(slot, "", "task-unsaved");
+			              m_unsaved->setId("task-unsaved");
 
+			              m_discard = slot->addNew<Wt::WPushButton>();
+			              ui::set_plain_text(m_discard, "Discard");
+			              m_discard->setId("task-discard");
+			              m_discard->setStyleClass("button button-secondary");
+			              m_discard->setAttributeValue("type", "button");
+			              m_discard->clicked().connect(this, &task_editor::ask_discard);
+
+			              // Discarding loses what was typed: it asks first, naming
+			              // the fields, and "Keep editing" is the safe default.
+			              m_discard_confirm = slot->addNew<Wt::WContainerWidget>();
+			              m_discard_confirm->setId("task-discard-confirm");
+			              m_discard_confirm->setStyleClass("task-discard-confirm");
+			              m_discard_confirm->setAttributeValue("role", "group");
+			              m_discard_confirm->setAttributeValue("aria-labelledby", "task-discard-question");
+			              m_discard_question = ui::add_text(m_discard_confirm, "", "task-discard-question");
+			              m_discard_question->setId("task-discard-question");
+			              auto* const keep = m_discard_confirm->addNew<Wt::WPushButton>();
+			              ui::set_plain_text(keep, "Keep editing");
+			              keep->setId("task-discard-keep");
+			              keep->setStyleClass("button button-secondary");
+			              keep->setAttributeValue("type", "button");
+			              keep->clicked().connect(this, [this] {
+				              m_discard_confirm->hide();
+				              refresh_unsaved();
+				              m_discard->setFocus(true);
+			              });
+			              auto* const yes = m_discard_confirm->addNew<Wt::WPushButton>();
+			              ui::set_plain_text(yes, "Discard changes");
+			              yes->setId("task-discard-yes");
+			              yes->setStyleClass("button");
+			              yes->setAttributeValue("type", "button");
+			              yes->clicked().connect(this, &task_editor::discard);
+			              m_discard_confirm->hide();
+			              refresh_unsaved();
+		              },
+		              [](Wt::WContainerWidget*) {})
+		  ->setStyleClass("task-save-bar-status");
+
+		m_save = m_save_bar->addNew<Wt::WPushButton>();
+		ui::set_plain_text(m_save, "Save changes");
+		m_save->setId("save-task");
+		m_save->setStyleClass("button button-primary");
+		m_save->clicked().connect(this, &task_editor::save);
+	}
+
+	std::vector<std::string> task_editor::unsaved_fields() const
+	{
+		std::vector<std::string> out;
+		if(m_title.control == nullptr)
+		{
+			return out;
+		}
+		if(m_title.control->valueText().toUTF8() != m_loaded_title)
+		{
+			out.emplace_back("Title");
+		}
+		if(m_description->text().toUTF8() != m_loaded_description)
+		{
+			out.emplace_back("Description");
+		}
+		if(selected_type_id() != m_loaded_type_id)
+		{
+			out.emplace_back("Type");
+		}
+		if(m_start_date.control->valueText().toUTF8() != date_text(m_loaded_start_date))
+		{
+			out.emplace_back("Start");
+		}
+		if(m_end_date.control->valueText().toUTF8() != date_text(m_loaded_end_date))
+		{
+			out.emplace_back("End");
+		}
+		auto loaded = m_loaded_assignee_ids;
+		std::ranges::sort(loaded);
+		if(selected_assignees() != loaded)
+		{
+			out.emplace_back("Assignees");
+		}
+		return out;
+	}
+
+	void task_editor::refresh_unsaved()
+	{
+		if(m_unsaved == nullptr)
+		{
+			return;
+		}
+		const auto fields = unsaved_fields();
+		if(fields.empty())
+		{
+			ui::set_plain_text(m_unsaved, "No unsaved changes.");
+			m_discard->hide();
+			m_discard_confirm->hide();
+			return;
+		}
+		ui::set_plain_text(m_unsaved, "Unsaved changes: " + text::join(fields, ", "));
+		m_discard->setHidden(!m_discard_confirm->isHidden());
+	}
+
+	void task_editor::ask_discard()
+	{
+		const auto fields = unsaved_fields();
+		if(fields.empty() || m_discard_confirm == nullptr)
+		{
+			refresh_unsaved();
+			return;
+		}
+		// "Title", "Title and End", "Title, Type and End".
+		std::string list = fields.front();
+		for(std::size_t i = 1; i < fields.size(); ++i)
+		{
+			list += (i + 1 == fields.size() ? " and " : ", ") + fields[i];
+		}
+		ui::set_plain_text(m_discard_question, "Discard your changes to " + list + "?");
+		m_discard->hide();
+		m_discard_confirm->show();
+		if(auto* const keep = dynamic_cast<Wt::WPushButton*>(m_discard_confirm->widget(1)))
+		{
+			keep->setFocus(true);
+		}
+	}
+
+	void task_editor::discard()
+	{
+		clear_field_error(m_title);
+		clear_field_error(m_start_date);
+		clear_field_error(m_end_date);
+		m_conflict_detail->clear();
+
+		m_title.control->setValueText(Wt::WString::fromUTF8(m_loaded_title));
+		m_description->setText(Wt::WString::fromUTF8(m_loaded_description));
+		if(const auto found = std::ranges::find(m_type_ids, m_loaded_type_id); found != m_type_ids.end())
+		{
+			dynamic_cast<Wt::WComboBox*>(m_type.control)->setCurrentIndex(static_cast<int>(found - m_type_ids.begin()));
+		}
+		m_start_date.control->setValueText(Wt::WString::fromUTF8(date_text(m_loaded_start_date)));
+		m_end_date.control->setValueText(Wt::WString::fromUTF8(date_text(m_loaded_end_date)));
+		m_assignees->set_selected(m_loaded_assignee_ids);
 		update_preview();
-		rebuild_history();
 
-		// The comment thread, mounted as this widget's own last child —
-		// see the class comment above for why tasks_shell.cpp does not
-		// mount it separately. Every argument passed straight through from
-		// this constructor's own parameters/members, never re-derived.
-		// media_dir is the one argument taken straight from this
-		// constructor's own PARAMETER, not a member — see task_editor.hpp's
-		// comment on why it is not held.
-		addNew<comment_thread>(m_db, m_task_id, m_viewer_capabilities, m_viewer_id, m_users,
-		                       m_media_dir, m_site_url);
-	}
-
-	void task_editor::build_assignees(Wt::WContainerWidget* parent, const task_entry& loaded)
-	{
-		auto* const fieldset = parent->addNew<Wt::WContainerWidget>();
-		fieldset->setHtmlTagName("fieldset");
-		fieldset->setStyleClass("task-editor-assignees");
-
-		auto* const legend = fieldset->addNew<Wt::WText>();
-		legend->setHtmlTagName("legend");
-		// Plain before setText, always: this branch has shipped the reverse
-		// order five times.
-		ui::set_plain_text(legend, "Assignees");
-
-		const bool nobody_assigned = loaded.assignee_ids.empty();
-
-		// One row per offered person. `name` covers both a real display name
-		// (person-typed) and the synthetic "a removed member" string below;
-		// both go through the identical setTextFormat/setText call so there
-		// is exactly one place to get that ordering right, not two.
-		const auto add_row = [this, fieldset](long long id, const std::string& name, bool checked, bool enabled) {
-			auto* const row = fieldset->addNew<Wt::WContainerWidget>();
-			row->setStyleClass("task-editor-assignee");
-
-			auto checkbox = std::make_unique<ui::form_checkbox>();
-			checkbox->setObjectName("task-editor-assignee-" + std::to_string(id));
-			checkbox->setChecked(checked);
-			checkbox->setEnabled(enabled);
-			auto* const box = row->addWidget(std::move(checkbox));
-			m_assignee_boxes.emplace_back(id, box);
-
-			auto* const label = row->addNew<Wt::WLabel>();
-			ui::set_plain_text(label, name);
-			label->setBuddy(box);
-			// The accessible name must identify the PERSON, not just
-			// "Assign": setBuddy() already ties the checkbox to this label,
-			// so its accessible name IS this text, not a generic one.
-		};
-
-		for(const auto& member: m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board))
+		if(m_discard_confirm != nullptr)
 		{
-			const bool is_self = member.id == m_viewer_id;
-			const bool currently_assigned =
-			  std::ranges::contains(loaded.assignee_ids, member.id);
-
-			// Per the brief's table: self_assign_unassigned/
-			// self_assign_assigned/abandon cover only the viewer's OWN id;
-			// reassign covers adding or removing anyone else. Which of the
-			// two self_assign toggles applies depends on whether anyone was
-			// assigned when the form loaded, not on who.
-			// The freeze outranks all four assignment toggles, exactly as it
-			// outranks edit_details above.
-			const bool enabled =
-			  !m_loaded_archived &&
-			  (is_self ? (currently_assigned ? m_permissions.abandon
-			                                 : (nobody_assigned ? m_permissions.self_assign_unassigned
-			                                                    : m_permissions.self_assign_assigned))
-			           : m_permissions.reassign);
-
-			add_row(member.id, member.display_name, currently_assigned, enabled);
+			m_discard_confirm->hide();
 		}
-
-		// A currently-assigned id that use_task_board no longer covers — a
-		// removed account, or one demoted below the capability since this
-		// task was last saved — still needs a control here, or Save could
-		// never carry a change through: selected_assignees() reads ONLY
-		// these checkboxes, so an id with none at all would silently drop
-		// out of the next save the moment ANY assignee changed, not because
-		// anyone asked to remove it. Never a stored name for one of these —
-		// it resolved to nothing above for the same reason it resolves to
-		// nothing in the picker: gone, or no longer eligible.
-		for(const auto id: loaded.assignee_ids)
-		{
-			const bool already_offered =
-			  std::ranges::find_if(m_assignee_boxes,
-			              [id](const auto& entry) { return entry.first == id; }) != m_assignee_boxes.end();
-			if(already_offered)
-			{
-				continue;
-			}
-			const bool is_self = id == m_viewer_id;
-			const bool enabled = !m_loaded_archived && (is_self ? m_permissions.abandon : m_permissions.reassign);
-			add_row(id, std::string{auth::removed_member_name}, true, enabled);
-		}
-	}
-
-	void task_editor::build_blockers(Wt::WContainerWidget* parent, const task_entry& /*loaded*/)
-	{
-		auto* const fieldset = parent->addNew<Wt::WContainerWidget>();
-		fieldset->setHtmlTagName("fieldset");
-		fieldset->setStyleClass("task-editor-blockers");
-		m_blockers_section = fieldset;
-
-		auto* const legend = fieldset->addNew<Wt::WText>();
-		legend->setHtmlTagName("legend");
-		// Plain before setText, always: this branch has shipped the reverse
-		// order five times.
-		ui::set_plain_text(legend, "Blocked by");
-
-		rebuild_blockers();
-	}
-
-	void task_editor::rebuild_blockers()
-	{
-		// Everything but the legend, which is the first child and must
-		// survive: a fieldset that loses its legend loses the accessible
-		// name for every control inside it.
-		while(m_blockers_section->count() > 1)
-		{
-			m_blockers_section->removeWidget(m_blockers_section->widget(1));
-		}
-		m_blocker_picker = nullptr;
-		m_blocker_field  = form_field{};
-		m_blocker_candidates.clear();
-
-		const auto listed = m_db.blockers_of(m_task_id);
-		if(listed.empty())
-		{
-			ui::add_block(m_blockers_section, "Nothing is blocking this task.");
-		}
-
-		for(const auto& blocker: listed)
-		{
-			auto* const row = m_blockers_section->addNew<Wt::WContainerWidget>();
-			row->setStyleClass(blocker.satisfied()
-			                     ? "task-editor-blocker task-editor-blocker-satisfied"
-			                     : "task-editor-blocker");
-
-			// A link, so a blocker can be opened. Plain before setText: a
-			// task title is person-typed, and WAnchor defaults to XHTML.
-			auto* const title = row->addNew<Wt::WAnchor>(
-			  Wt::WLink(Wt::LinkType::InternalPath, "/tasks/" + std::to_string(blocker.id)));
-			ui::set_plain_text(title, blocker.title);
-
-			// The state IN WORDS beside it. A satisfied blocker is shown
-			// marked rather than hidden, and "marked" cannot mean a class
-			// alone -- nothing announces a class.
-			auto* const state = row->addNew<Wt::WText>();
-			state->setTextFormat(Wt::TextFormat::Plain);
-			state->setText(blocker.is_archived ? "Archived"
-			                                   : std::string{status_label(blocker.task_status)});
-
-			// Permission, not the freeze, decides whether this control
-			// EXISTS: a viewer without edit_details gets no Remove button at
-			// all, the same "the list is information, only the controls are
-			// gated" rule the picker below follows. The freeze itself never
-			// removes a control that permission already offered -- it only
-			// disables it, exactly as build_assignees() disables a checkbox
-			// rather than omitting it, so an archived task still shows what
-			// a person COULD do once it is restored.
-			if(!m_permissions.edit_details)
-			{
-				continue;
-			}
-
-			auto* const remove = row->addNew<Wt::WPushButton>("Remove");
-			remove->setObjectName("task-editor-blocker-remove-" + std::to_string(blocker.id));
-			// WHICH blocker. "Remove" repeated down the list is a set of
-			// identical controls to anyone navigating by control -- the rule
-			// board_view's card-move button already follows.
-			remove->setAttributeValue("aria-label",
-			                          Wt::WString::fromUTF8("Remove blocker " + blocker.title));
-			remove->setEnabled(!m_loaded_archived);
-			const auto blocker_id = blocker.id;
-			remove->clicked().connect([this, blocker_id] { perform_remove_blocker(blocker_id); });
-		}
-
-		// No edit_details at all: nothing left to build. Unlike the freeze
-		// below, this is an absence, not a disablement -- a viewer who can
-		// never act here gets no control implying otherwise.
-		if(!m_permissions.edit_details)
-		{
-			return;
-		}
-
-		auto* const add_row = m_blockers_section->addNew<Wt::WContainerWidget>();
-		add_row->setStyleClass("task-editor-blocker-add");
-
-		// add_form_field rather than a bare WComboBox + trailing WLabel:
-		// this control used to build its own label AFTER the control
-		// (setBuddy does not care about order, but a sighted "which comes
-		// first" reading and a screen reader's forward-only one both do),
-		// and had no error element at all, so add_blocker's refusals had
-		// nowhere to land except the polite live region -- see
-		// perform_add_blocker's own comment for the rest of that fix.
-		m_blocker_field  = add_form_field(add_row, "blocker-add", "Add a blocker",
-		                                  std::make_unique<Wt::WComboBox>(), false);
-		m_blocker_picker = dynamic_cast<Wt::WComboBox*>(m_blocker_field.control);
-
-		std::set<long long> already;
-		for(const auto& blocker: listed)
-		{
-			already.insert(blocker.id);
-		}
-
-		for(const auto& candidate: m_db.list_tasks(/*include_archived=*/false))
-		{
-			// Never this task (blocker_self), never an existing link
-			// (blocker_exists), never one already out of the way
-			// (blocker_satisfied). Every refusal add_blocker can give for a
-			// reason visible from here is a candidate this picker does not
-			// offer -- what is left is the cycle, which needs the graph.
-			//
-			// blocker_is_satisfied, not an open-coded `== status::done`: this
-			// used to state only half the rule and lean on
-			// list_tasks(include_archived=false) above for the archived half,
-			// so the picker read as though "satisfied" meant Done alone. It
-			// selects the same candidates either way -- the argument really
-			// does exclude archived tasks -- but only one of those two spells
-			// out the rule it is applying, and only one of them keeps
-			// agreeing with task_db if that argument ever changes.
-			if(candidate.id == m_task_id || already.count(candidate.id) != 0 ||
-			   blocker_is_satisfied(candidate.is_archived, candidate.task_status))
-			{
-				continue;
-			}
-			m_blocker_candidates.push_back(candidate.id);
-			m_blocker_picker->addItem(Wt::WString::fromUTF8(candidate.title));
-		}
-
-		auto* const submit = add_row->addNew<Wt::WPushButton>("Add blocker");
-		submit->setId("blocker-add-submit");
-		submit->setStyleClass("button");
-		submit->clicked().connect(this, &task_editor::perform_add_blocker);
-
-		// Disabled, never omitted, for the freeze -- same rationale as the
-		// Remove buttons above. Also disabled with nothing to add: an empty
-		// picker offering a submit that could only fail is worse than one
-		// that plainly cannot be pressed.
-		if(m_loaded_archived || m_blocker_candidates.empty())
-		{
-			m_blocker_picker->setEnabled(false);
-			submit->setEnabled(false);
-		}
-	}
-
-	void task_editor::perform_add_blocker()
-	{
-		// Same convention as save()/toggle_archive(): the polite live
-		// region is for a CONFIRMATION, and every refusal in this widget
-		// goes to the summary instead -- role="alert", shown, and focused,
-		// so a screen-reader user actually hears it and lands on it, rather
-		// than a refusal being announced politely in what
-		// add_live_region's own class name calls the SUCCESS panel. This
-		// used to be the one refusal path in the widget that did not
-		// follow that rule.
-		//
-		// clear(), not merely hide(): a stale "Blocker added." left standing
-		// beside the refusal this call is about to render reads as though
-		// both happened. status_region::report() enforces the same thing.
-		m_status.clear();
-
-		const int index = m_blocker_picker->currentIndex();
-		if(index < 0 || static_cast<std::size_t>(index) >= m_blocker_candidates.size())
-		{
-			return;
-		}
-		const long long blocker_id = m_blocker_candidates[static_cast<std::size_t>(index)];
-
-		// Re-derive authority at WRITE time, from the capabilities this
-		// widget was built with and the database's CURRENT settings, never
-		// m_permissions -- the identical rule save() and toggle_archive()
-		// both state: a rendered control is not a held permission. A coach
-		// can flip allow_member_edit_details off in Settings at any time,
-		// and this widget does not re-render on a settings change, so the
-		// controls on screen can still be enabled after that toggle flips --
-		// only this fresh check, not the snapshot the form was built with,
-		// stands between that click and a write it should not be allowed to
-		// make.
-		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
-		if(!fresh.edit_details)
-		{
-			// No field error here: losing edit_details mid-session is not
-			// something the PICKER's own choice is at fault for, the same
-			// reason save()'s identical permission refusal never calls
-			// set_field_error on any of its fields either.
-			//
-			// Adopted BEFORE the rebuild, and that ordering is the whole
-			// point: rebuild_blockers() gates the picker and every Remove
-			// button on m_permissions, so rebuilding against the stale
-			// snapshot leaves the forbidden controls on screen and enabled,
-			// and the next click simply earns the same refusal. This section
-			// holds no typed text -- the picker's selection is transient and
-			// the rows come from the database -- so refreshing it costs
-			// nothing and the controls stop lying.
-			m_permissions = fresh;
-			rebuild_blockers();
-			m_status.report("You are no longer permitted to change this task's blockers.");
-			return;
-		}
-
-		const auto added = m_db.add_blocker(m_task_id, blocker_id, m_viewer_id);
-		if(!added.has_value())
-		{
-			// One sentence per refusal, naming the mistake. A cycle in
-			// particular has to be explained: "refused" alone leaves someone
-			// clicking the same option again.
-			std::string message;
-			switch(added.error())
-			{
-			case task_error::blocker_cycle:
-				message = "Adding this would make the two tasks block each other.";
-				break;
-			case task_error::blocker_exists:
-				message = "That task is already listed as a blocker.";
-				break;
-			case task_error::blocker_satisfied:
-				message = "That task is already finished, so it cannot block anything.";
-				break;
-			case task_error::archived:
-				message = "This task is archived, so its blockers cannot be changed.";
-				break;
-			default:
-				message = "That blocker could not be added.";
-				break;
-			}
-			// The rebuild FIRST, same reason toggle_archive() announces
-			// only after its own rebuild(): rebuild_blockers() tears down
-			// and recreates the picker's field row on every call, so
-			// m_blocker_field before this line is the PREVIOUS row -- a
-			// set_field_error() ahead of the rebuild would be discarded by
-			// it a moment later instead of ending up on screen.
-			rebuild_blockers();
-			set_field_error(m_blocker_field, message);
-			m_status.report("This blocker could not be added. Check the note below the picker.");
-			return;
-		}
-
-		rebuild_blockers();
-		m_status.announce("Blocker added.");
-	}
-
-	void task_editor::perform_remove_blocker(long long blocker_id)
-	{
-		// Same re-derivation, same reason -- see perform_add_blocker()'s own
-		// comment. Removing is arguably less dangerous than adding, but the
-		// rule save()/toggle_archive() set is "never m_permissions at write
-		// time", not "only when the write could do damage".
-		m_status.clear();
-
-		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
-		if(!fresh.edit_details)
-		{
-			// Adopted before the rebuild, for the reason perform_add_blocker()
-			// spells out: rebuilding against the stale snapshot puts the
-			// forbidden controls straight back on screen.
-			m_permissions = fresh;
-			rebuild_blockers();
-			m_status.report("You are no longer permitted to change this task's blockers.");
-			return;
-		}
-
-		const auto removed = m_db.remove_blocker(m_task_id, blocker_id, m_viewer_id);
-		rebuild_blockers();
-		if(removed.has_value())
-		{
-			m_status.announce("Blocker removed.");
-			return;
-		}
-
-		// Not a field error: the failing control was a specific row's
-		// Remove button, which rebuild_blockers() has just torn down --
-		// there is no field left to point one at, the same shape
-		// toggle_archive()'s own generic failure message is in.
-		m_status.report("That blocker could not be removed.");
+		refresh_unsaved();
+		m_status.announce("Your changes were discarded.");
+		m_title.control->setFocus(true);
 	}
 
 	std::string task_editor::title_value() const { return m_title.control->valueText().toUTF8(); }
@@ -839,16 +526,19 @@ namespace tasks
 	void task_editor::set_title_for_test(const std::string& title)
 	{
 		m_title.control->setValueText(Wt::WString::fromUTF8(title));
+		refresh_unsaved();
 	}
 
 	void task_editor::set_start_date_for_test(const std::string& text)
 	{
 		m_start_date.control->setValueText(Wt::WString::fromUTF8(text));
+		refresh_unsaved();
 	}
 
 	void task_editor::set_end_date_for_test(const std::string& text)
 	{
 		m_end_date.control->setValueText(Wt::WString::fromUTF8(text));
+		refresh_unsaved();
 	}
 
 	void task_editor::save_for_test() { save(); }
@@ -857,180 +547,29 @@ namespace tasks
 
 	bool task_editor::has_save_control() const { return m_save != nullptr; }
 
+	std::string task_editor::announcement_for_test() const
+	{
+		return m_status.live() == nullptr ? std::string{} : m_status.live()->text().toUTF8();
+	}
+
 	bool task_editor::has_conflict_detail() const { return m_conflict_detail->count() > 0; }
-
-	bool task_editor::assignee_checked_for_test(long long user_id) const
-	{
-		const auto it = std::ranges::find_if(m_assignee_boxes,
-		                             [user_id](const auto& entry) { return entry.first == user_id; });
-		return it != m_assignee_boxes.end() && it->second->isChecked();
-	}
-
-	void task_editor::set_assignee_checked_for_test(long long user_id, bool value)
-	{
-		const auto it = std::ranges::find_if(m_assignee_boxes,
-		                             [user_id](const auto& entry) { return entry.first == user_id; });
-		if(it != m_assignee_boxes.end())
-		{
-			it->second->setChecked(value);
-		}
-	}
-
-	bool task_editor::watching_for_test() const { return m_db.watch_for(m_viewer_id, m_task_id).watching(); }
-
-	void task_editor::press_watch_for_test() { toggle_watch(); }
-
-	bool task_editor::has_archive_control() const { return m_archive != nullptr; }
-
-	bool task_editor::archive_enabled_for_test() const
-	{
-		return m_archive != nullptr && m_archive->isEnabled();
-	}
-
-	bool task_editor::has_archive_reason_control() const { return m_archive_reason != nullptr; }
-
-	void task_editor::set_archive_reason_for_test(const std::string& reason)
-	{
-		if(m_archive_reason != nullptr)
-		{
-			m_archive_reason->setText(Wt::WString::fromUTF8(reason));
-		}
-	}
 
 	bool task_editor::title_enabled_for_test() const { return m_title.control->isEnabled(); }
 
-	std::string task_editor::archive_button_text() const
+	std::string task_editor::unsaved_text_for_test() const
 	{
-		return m_archive == nullptr ? std::string{} : m_archive->text().toUTF8();
+		return m_unsaved == nullptr ? std::string{} : m_unsaved->text().toUTF8();
 	}
 
-	void task_editor::press_archive_for_test() { toggle_archive(); }
+	void task_editor::press_discard_for_test() { ask_discard(); }
 
-	void task_editor::update_archive_button()
+	std::string task_editor::discard_question_for_test() const
 	{
-		if(m_archive == nullptr)
-		{
-			return;
-		}
-		// Follows m_loaded_archived — the row as this form last saw it — not
-		// a fresh read. The label has to describe what pressing the button
-		// will actually attempt, and what it attempts is a write against
-		// m_loaded_version; a label read from a row that has since moved on
-		// would promise an action this form is about to have refused.
-		m_archive->setText(m_loaded_archived ? "Unarchive this task" : "Archive this task");
+		return m_discard_question == nullptr || m_discard_confirm->isHidden() ? std::string{}
+		                                                                       : m_discard_question->text().toUTF8();
 	}
 
-	void task_editor::toggle_archive()
-	{
-		if(m_archive == nullptr)
-		{
-			return;
-		}
-
-		m_status.clear();
-		// Cleared for the reason save() clears it: the panel describes a
-		// CURRENT conflict, and this path either leaves it empty or
-		// repopulates it fresh below.
-		m_conflict_detail->clear();
-
-		// Re-derived from the capability set and the database's CURRENT
-		// settings, never m_permissions — the identical rule save() states.
-		// A rendered control is not a held permission.
-		const auto fresh = permissions_for(m_viewer_capabilities, m_db.settings());
-		if(!fresh.archive_tasks)
-		{
-			// Adopted, so any later section rebuild renders against what is
-			// true now rather than against the snapshot this form was built
-			// with.
-			m_permissions = fresh;
-			// And disabled, not merely refused. This button carries no typed
-			// text -- the reason box beside it does, and it is deliberately
-			// left alone -- so taking the control away costs the viewer
-			// nothing and stops it advertising an act it can no longer
-			// perform. Left enabled it invites the same click and the same
-			// refusal indefinitely.
-			//
-			// Not rebuild(): that would tear down and recreate the archive
-			// reason box along with everything else, discarding whatever the
-			// viewer had typed into it. See save()'s own refusal for the
-			// general form of that argument.
-			if(m_archive != nullptr)
-			{
-				m_archive->setEnabled(false);
-			}
-			m_status.report("You do not have permission to archive this task.");
-			return;
-		}
-
-		const bool next = !m_loaded_archived;
-
-		// The note travels WITH the archive, in one call: task_db writes it
-		// inside the same transaction, so a refused archive leaves no
-		// explanation standing for something that never happened. This used
-		// to be two calls — post_comment, then the archive — and the gap
-		// between them was a real hole this widget had to apologise for in
-		// its own refusal message.
-		//
-		// A blank or whitespace-only reason is simply no reason: task_db
-		// writes nothing for one and archives anyway, so there is nothing to
-		// pre-check here.
-		std::optional<archive_note> note;
-		if(next && m_archive_reason != nullptr)
-		{
-			std::vector<roster_entry> roster;
-			for(const auto& holder:
-			    m_users.list_users_with_capability(m_viewer_id, auth::capability::use_task_board))
-			{
-				roster.push_back(roster_entry{holder.id, holder.display_name});
-			}
-			note = archive_note{m_archive_reason->text().toUTF8(), std::move(roster)};
-		}
-
-		// The two-function split is what makes "unarchive with a note"
-		// unwritable — see task_db.hpp. The branch here is the price, and it
-		// is the honest one: the two actions genuinely differ now.
-		const auto result = next
-		                      ? m_db.archive_task(m_task_id, m_loaded_version, m_viewer_id, note)
-		                      : m_db.unarchive_task(m_task_id, m_loaded_version, m_viewer_id);
-		if(result.has_value())
-		{
-			adopt_current_state(*result);
-			// The WHOLE form, not just the button's label: the freeze decides
-			// the notice, the disabled fields, whether a Save button exists,
-			// and the comment thread's own forms. Relabelling alone left
-			// every one of those describing the task's previous state until
-			// the person reloaded.
-			rebuild();
-			// AFTER the rebuild, never before — rebuild() replaces the pair
-			// along with every other child, so an announcement set first
-			// would be thrown away with the widget that held it.
-			m_status.announce(next ? "Task archived." : "Task unarchived.");
-			return;
-		}
-
-		if(result.error() == task_error::stale)
-		{
-			// The same surface a refused Save raises, built from the same
-			// helper — a second, parallel conflict panel would be free to
-			// drift from this one.
-			const auto now = m_db.current_state(m_task_id);
-			if(now)
-			{
-				adopt_current_state(*now);
-			}
-			update_archive_button();
-
-			// No note-was-posted caveat any more: the note and the archive
-			// are one transaction, so a refusal wrote neither.
-			m_status.report("This task was not archived: someone else changed it while you had it open. "
-			                "Press the button again to act on their version, or reload the page.");
-
-			rebuild_conflict_detail(now);
-			return;
-		}
-
-		m_status.report("This task could not be archived.");
-	}
+	void task_editor::confirm_discard_for_test() { discard(); }
 
 	void task_editor::adopt_current_state(const task_entry& now)
 	{
@@ -1041,89 +580,88 @@ namespace tasks
 		m_loaded_start_date   = now.start_date;
 		m_loaded_end_date     = now.end_date;
 		m_loaded_assignee_ids = now.assignee_ids;
+		m_loaded_status       = now.task_status;
 		m_loaded_archived     = now.is_archived;
+		// Whatever this adopts was a write (ours, or the one that made ours
+		// stale), and the feed says what it was.
+		refresh_activity();
 	}
 
-	void task_editor::toggle_watch()
+	void task_editor::update_preview()
 	{
-		if(m_watch == nullptr)
-		{
-			// The "This task no longer exists." branch built no controls
-			// at all — see the constructor's early return.
-			return;
-		}
-		const bool currently_watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
-		// The EXPLICIT path: set_watching stores `false` rather than
-		// deleting the row when a watcher opts out, which is what makes the
-		// opt-out survive the next auto-watch trigger (a create or an
-		// assignment). engage_watch's re-engagement path is deliberately
-		// NOT used here — this is a person pressing a button, not a mention
-		// or their own comment.
-		m_db.set_watching(m_viewer_id, m_task_id, !currently_watching);
-		update_watch_button();
-	}
-
-	void task_editor::update_watch_button()
-	{
-		if(m_watch == nullptr)
+		if(m_preview == nullptr)
 		{
 			return;
 		}
-		const bool watching = m_db.watch_for(m_viewer_id, m_task_id).watching();
-		m_watch->setText(watching ? "Unwatch this task" : "Watch this task");
-		m_watch->setAttributeValue("aria-pressed", watching ? "true" : "false");
+		// XHTML is the deliberate exception to "Plain before text": the
+		// content comes from content::markdown_to_html, which runs cmark
+		// WITHOUT CMARK_OPT_UNSAFE (test_markdown.cpp pins it), so raw HTML
+		// and dangerous link schemes are stripped before this line runs.
+		m_preview->setTextFormat(Wt::TextFormat::XHTML);
+		m_preview->setText(ui::render_markdown(m_description->text().toUTF8(), m_site_url));
 	}
 
-	long long task_editor::selected_type_id() const
+	void task_editor::rebuild_conflict_detail(const std::optional<task_entry>& now)
 	{
-		const auto* const combo = dynamic_cast<Wt::WComboBox*>(m_type.control);
-		const auto         index = combo->currentIndex();
-		if(index < 0 || static_cast<std::size_t>(index) >= m_type_ids.size())
+		m_conflict_detail->clear();
+		if(!now)
 		{
-			return 0;
+			// The task itself is gone. Nothing more specific to show than
+			// the summary message already gives.
+			return;
 		}
-		return m_type_ids[static_cast<std::size_t>(index)];
-	}
 
-	// Empty text is the only input that means "no date" — an invalid WDate
-	// for anything else means the text did not parse, and save() is the one
-	// that must tell those two apart: it refuses the second with a field
-	// error rather than silently discarding what was typed, which is why
-	// this function itself does not distinguish them further.
-	Wt::WDate task_editor::parsed_start_date() const
-	{
-		const auto text = m_start_date.control->valueText().toUTF8();
-		return text.empty() ? Wt::WDate{} : Wt::WDate::fromString(Wt::WString::fromUTF8(text), "yyyy-MM-dd");
-	}
+		const auto names = current_type_names(m_db);
 
-	Wt::WDate task_editor::parsed_end_date() const
-	{
-		const auto text = m_end_date.control->valueText().toUTF8();
-		return text.empty() ? Wt::WDate{} : Wt::WDate::fromString(Wt::WString::fromUTF8(text), "yyyy-MM-dd");
-	}
+		ui::add_heading(m_conflict_detail, "h2", "What changed");
 
-	std::vector<long long> task_editor::selected_assignees() const
-	{
-		std::vector<long long> out;
-		for(const auto& entry: m_assignee_boxes)
+		auto* const list = m_conflict_detail->addNew<Wt::WContainerWidget>();
+		list->setHtmlTagName("dl");
+
+		// field — theirs — yours, using TextFormat::Plain on every value:
+		// every one of these strings can contain person-typed text (a title,
+		// a description) and none of it has been through markdown_to_html.
+		const auto add_row = [list](const std::string& field, const std::string& theirs,
+		                            const std::string& yours) {
+			ui::add_tagged(list, "dt", field);
+
+			ui::add_tagged(list, "dd", "Theirs: " + theirs);
+
+			ui::add_tagged(list, "dd", "Yours: " + yours);
+		};
+
+		const auto yours_title       = m_title.control->valueText().toUTF8();
+		const auto yours_description = m_description->text().toUTF8();
+		const auto yours_type        = selected_type_id();
+		const auto yours_start       = parsed_start_date();
+		const auto yours_end         = parsed_end_date();
+		const auto yours_assignees   = selected_assignees();
+
+		if(now->title != yours_title)
 		{
-			if(entry.second->isChecked())
-			{
-				out.push_back(entry.first);
-			}
+			add_row("Title", now->title, yours_title);
 		}
-		// Sorted, not insertion order: m_assignee_boxes is ordered by
-		// username (list_users_with_capability's own order), not by id, but
-		// task_db stores assignee_ids in exactly the order it is given and
-		// reads them back the same way (task_db.cpp's entry_from_locked has
-		// no ORDER BY on that query). Two saves that end up with the
-		// identical SET of assignees must produce identical stored text, or
-		// update_task's own audit comparison and this editor's
-		// conflict-panel diff would both see a "change" that never
-		// happened — a person merely re-opening the form and pressing Save
-		// unchanged.
-		std::ranges::sort(out);
-		return out;
+		if(now->description != yours_description)
+		{
+			add_row("Description", now->description, yours_description);
+		}
+		if(now->type_id != yours_type)
+		{
+			add_row("Type", type_name_for(now->type_id, names), type_name_for(yours_type, names));
+		}
+		if(date_text(now->start_date) != date_text(yours_start))
+		{
+			add_row("Start", date_text(now->start_date), date_text(yours_start));
+		}
+		if(date_text(now->end_date) != date_text(yours_end))
+		{
+			add_row("End", date_text(now->end_date), date_text(yours_end));
+		}
+		if(now->assignee_ids != yours_assignees)
+		{
+			add_row("Assignees", assignee_list_text(now->assignee_ids, m_users),
+			       assignee_list_text(yours_assignees, m_users));
+		}
 	}
 
 	bool task_editor::assignee_change_permitted(const permissions&             fresh,
@@ -1176,18 +714,27 @@ namespace tasks
 		return true;
 	}
 
-	void task_editor::update_preview()
+	long long task_editor::selected_type_id() const
 	{
-		// Format before text, always — the ordering this branch has shipped
-		// wrong five times now, most recently inside WAnchor's two-argument
-		// constructor. XHTML here is the deliberate exception: the content
-		// comes from content::markdown_to_html, which runs cmark WITHOUT
-		// CMARK_OPT_UNSAFE — the property test_markdown.cpp's new cases pin —
-		// so raw HTML and dangerous link schemes are already stripped before
-		// this line ever runs. This is the one place person-typed text is
-		// intentionally handed to Wt as markup.
-		m_preview->setTextFormat(Wt::TextFormat::XHTML);
-		m_preview->setText(ui::render_markdown(m_description->text().toUTF8(), m_site_url));
+		const auto* const combo = dynamic_cast<Wt::WComboBox*>(m_type.control);
+		const auto         index = combo->currentIndex();
+		if(index < 0 || static_cast<std::size_t>(index) >= m_type_ids.size())
+		{
+			return 0;
+		}
+		return m_type_ids[static_cast<std::size_t>(index)];
+	}
+
+	Wt::WDate task_editor::parsed_start_date() const
+	{
+		const auto text = m_start_date.control->valueText().toUTF8();
+		return text.empty() ? Wt::WDate{} : Wt::WDate::fromString(Wt::WString::fromUTF8(text), "yyyy-MM-dd");
+	}
+
+	Wt::WDate task_editor::parsed_end_date() const
+	{
+		const auto text = m_end_date.control->valueText().toUTF8();
+		return text.empty() ? Wt::WDate{} : Wt::WDate::fromString(Wt::WString::fromUTF8(text), "yyyy-MM-dd");
 	}
 
 	void task_editor::save()
@@ -1210,7 +757,7 @@ namespace tasks
 		if(typed_title.empty())
 		{
 			set_field_error(m_title, "A task needs a title.");
-			m_status.report("This task could not be saved. Check the fields marked below.");
+			m_status.report("This task could not be saved. Check the fields marked.");
 			return;
 		}
 
@@ -1236,7 +783,7 @@ namespace tasks
 		}
 		if(has_date_error)
 		{
-			m_status.report("This task could not be saved. Check the fields marked below.");
+			m_status.report("This task could not be saved. Check the fields marked.");
 			return;
 		}
 
@@ -1304,19 +851,57 @@ namespace tasks
 		fields.end_date     = typed_end;
 		fields.assignee_ids = typed_assignees;
 
+		// A Status chosen but not yet moved: without JavaScript the select's
+		// change reaches the server only with this press. With move_cards
+		// the task moves first (the end of that column, as Move puts it),
+		// then the fields are saved on the version the move left; without
+		// it, the fields are saved and the reply says the status was not.
+		// With JavaScript the select has already moved the task, so the two
+		// agree and nothing happens here.
+		std::optional<status> moved_to;
+		std::string           status_note;
+		if(const auto chosen = chosen_status(); chosen.has_value() && *chosen != m_loaded_status)
+		{
+			if(!fresh.move_cards)
+			{
+				status_note = " The status was not changed: you may no longer move tasks between columns.";
+			}
+			else if(const auto moved = m_db.move_task(m_task_id, *chosen, std::numeric_limits<int>::max(),
+			                                          m_loaded_version, m_viewer_id);
+			        moved.has_value())
+			{
+				m_loaded_version = moved->version;
+				m_loaded_status  = moved->task_status;
+				moved_to         = *chosen;
+			}
+			// A refused move (stale, archived) leaves the version as it was,
+			// so update_task below is refused for the same reason and says
+			// so; the select is put back with the row it adopts.
+		}
+
 		const auto result = m_db.update_task(m_task_id, fields, m_loaded_version, m_viewer_id);
 		if(result)
 		{
-			m_loaded_version      = result->version;
-			m_loaded_title        = result->title;
-			m_loaded_description  = result->description;
-			m_loaded_type_id      = result->type_id;
-			m_loaded_start_date   = result->start_date;
-			m_loaded_end_date     = result->end_date;
-			m_loaded_assignee_ids = result->assignee_ids;
-			m_status.announce("Saved.");
-			rebuild_history();
+			adopt_current_state(*result);
+			// The heading and the breadcrumb show the SAVED title; the line
+			// under the heading the saved type and dates.
+			ui::set_plain_text(m_heading, m_loaded_title);
+			ui::set_plain_text(m_crumb_title, m_loaded_title);
+			refresh_meta();
+			refresh_unsaved();
+			m_status.announce(
+			  (moved_to.has_value() ? "Saved, and moved to " + std::string{status_label(*moved_to)} + "."
+			                        : std::string{"Saved."}) +
+			  status_note);
 			return;
+		}
+
+		// Not saved, however it was refused: the select shows the status the
+		// task has (moved just now, or as loaded), never the one chosen.
+		reset_status_select();
+		if(moved_to.has_value())
+		{
+			refresh_meta();
 		}
 
 		if(result.error() == task_error::archived)
@@ -1357,16 +942,13 @@ namespace tasks
 			if(now)
 			{
 				adopt_current_state(*now);
-				// The Archive control's label follows m_loaded_archived,
-				// which adopt_current_state just moved: a concurrent
-				// archive must not leave this form offering "Archive"
-				// for a row that is already archived.
-				update_archive_button();
+				refresh_meta();
+				refresh_unsaved();
 			}
 
 			std::string message =
 			  "This task was not saved: someone else changed it while you had it open. "
-			  "Your text is still here. Press Save again to overwrite their version, or "
+			  "Your text is still here. Press Save changes again to overwrite their version, or "
 			  "reload the page to start from theirs.";
 			m_status.report(message);
 
@@ -1375,158 +957,5 @@ namespace tasks
 		}
 
 		m_status.report("This task could not be saved.");
-	}
-
-	void task_editor::rebuild_conflict_detail(const std::optional<task_entry>& now)
-	{
-		m_conflict_detail->clear();
-		if(!now)
-		{
-			// The task itself is gone. Nothing more specific to show than
-			// the summary message already gives.
-			return;
-		}
-
-		const auto names = current_type_names(m_db);
-
-		ui::add_heading(m_conflict_detail, "h3", "What changed");
-
-		auto* const list = m_conflict_detail->addNew<Wt::WContainerWidget>();
-		list->setHtmlTagName("dl");
-
-		// field — theirs — yours, using TextFormat::Plain on every value:
-		// every one of these strings can contain person-typed text (a title,
-		// a description) and none of it has been through markdown_to_html.
-		const auto add_row = [list](const std::string& field, const std::string& theirs,
-		                            const std::string& yours) {
-			ui::add_tagged(list, "dt", field);
-
-			ui::add_tagged(list, "dd", "Theirs: " + theirs);
-
-			ui::add_tagged(list, "dd", "Yours: " + yours);
-		};
-
-		const auto yours_title       = m_title.control->valueText().toUTF8();
-		const auto yours_description = m_description->text().toUTF8();
-		const auto yours_type        = selected_type_id();
-		const auto yours_start       = parsed_start_date();
-		const auto yours_end         = parsed_end_date();
-		const auto yours_assignees   = selected_assignees();
-
-		if(now->title != yours_title)
-		{
-			add_row("Title", now->title, yours_title);
-		}
-		if(now->description != yours_description)
-		{
-			add_row("Description", now->description, yours_description);
-		}
-		if(now->type_id != yours_type)
-		{
-			add_row("Type", type_name_for(now->type_id, names), type_name_for(yours_type, names));
-		}
-		if(date_text(now->start_date) != date_text(yours_start))
-		{
-			add_row("Start date", date_text(now->start_date), date_text(yours_start));
-		}
-		if(date_text(now->end_date) != date_text(yours_end))
-		{
-			add_row("End date", date_text(now->end_date), date_text(yours_end));
-		}
-		if(now->assignee_ids != yours_assignees)
-		{
-			add_row("Assignees", assignee_list_text(now->assignee_ids, m_users),
-			       assignee_list_text(yours_assignees, m_users));
-		}
-	}
-
-	void task_editor::rebuild_history()
-	{
-		m_history->clear();
-
-		ui::add_heading(m_history, "h3", "History");
-
-		const auto events = m_db.events_for(m_task_id);
-		if(events.empty())
-		{
-			auto* const empty = m_history->addNew<Wt::WText>();
-			empty->setInline(false);
-			ui::set_plain_text(empty, "No history yet.");
-			return;
-		}
-
-		// Resolved ONCE per render, not per change row: list_types() is one
-		// query, and every "type_id" change in this task's history shares
-		// the same current names.
-		const auto names = current_type_names(m_db);
-
-		auto* const list = m_history->addNew<Wt::WContainerWidget>();
-		list->setHtmlTagName("ul");
-
-		for(const auto& event: events)
-		{
-			auto* const item = list->addNew<Wt::WContainerWidget>();
-			item->setHtmlTagName("li");
-
-			auto* const summary = item->addNew<Wt::WText>();
-			summary->setInline(false);
-			summary->setTextFormat(Wt::TextFormat::Plain);
-			// event_type is one of a fixed set task_db writes itself — see
-			// event_type_label above for the current list, not restated
-			// here so this comment cannot fall out of step with that map
-			// the way it already had once — not person-typed, but a stored
-			// token all the same, so it goes through that map rather than
-			// being printed raw. actor_id names no one: matching auth_event
-			// and revision_record, history keeps ids, never a name, so a
-			// removed account still leaves a legible trail.
-			summary->setText(event_type_label(event.event_type) + " (actor " + std::to_string(event.actor_id) +
-			                 ") on " + event.occurred_at.toString("yyyy-MM-dd HH:mm").toUTF8());
-
-			if(event.changes.empty())
-			{
-				continue;
-			}
-
-			auto* const changes = item->addNew<Wt::WContainerWidget>();
-			changes->setHtmlTagName("ul");
-
-			for(const auto& c: event.changes)
-			{
-				std::string old_display = c.old_value;
-				std::string new_display = c.new_value;
-				if(c.field_name == "type_id")
-				{
-					old_display = type_name_for(c.old_value, names);
-					new_display = type_name_for(c.new_value, names);
-				}
-				else if(c.field_name == "status")
-				{
-					old_display = status_display(c.old_value);
-					new_display = status_display(c.new_value);
-				}
-				else if(c.field_name == "assignees")
-				{
-					// Same ids-not-names discipline as type_id above,
-					// resolved to a name at render time only, never by
-					// changing what task_db stored. "a removed member" for
-					// an id that no longer resolves — see
-					// assignee_list_text's own comment.
-					old_display = assignee_list_text(parse_ids_csv(c.old_value), m_users);
-					new_display = assignee_list_text(parse_ids_csv(c.new_value), m_users);
-				}
-
-				// A <ul> must only directly contain <li> — axe's "list" rule,
-				// found scanning this screen populated for the first time in
-				// Task 11. WContainerWidget + setHtmlTagName("li") is the
-				// established pattern this function already uses for the
-				// outer event list a few lines up; a bare WText with
-				// setInline(false) renders as a <div>, which is what was
-				// failing here.
-				auto* const change_item = changes->addNew<Wt::WContainerWidget>();
-				change_item->setHtmlTagName("li");
-
-				ui::add_text(change_item, field_label(c.field_name) + ": " + old_display + " -> " + new_display);
-			}
-		}
 	}
 } // namespace tasks

@@ -48,9 +48,23 @@ namespace display
 	                       const date_format& f);
 	// Wednesday, November 25 / Wednesday 25 November (year first reads as month first)
 	std::string bell_date(std::chrono::year_month_day day, const date_format& f);
+	// Dec 4 / 4 Dec (year first reads as month first), and with_year:
+	// Dec 4, 2026 / 4 Dec 2026 / 2026 Dec 4. A card's due date.
+	std::string short_date(std::chrono::year_month_day day, const date_format& f, bool with_year);
 	// 5:57 pm / 17:57
 	std::string clock(std::chrono::seconds since_midnight, const date_format& f);
 	// November 16, 2026, 9:00 pm
 	std::string date_time(std::chrono::year_month_day day, std::chrono::seconds since_midnight,
 	                      const date_format& f);
+
+	// An instant as a short date and the clock, in `zone` (UTC when null):
+	// "Nov 19, 12:20 pm" / "19 Nov, 12:20", with the year when it is not
+	// `this_year` ("Nov 19, 2025, 12:20 pm"). The task page's activity, the
+	// board settings' change log and the admin overview's Recent changes.
+	std::string short_date_time(std::chrono::sys_seconds at, const date_format& f,
+	                            const std::chrono::time_zone* zone, std::chrono::year this_year);
+
+	// The year it is now in `zone` (UTC when null): short_date_time's
+	// this_year.
+	std::chrono::year current_year(const std::chrono::time_zone* zone);
 }

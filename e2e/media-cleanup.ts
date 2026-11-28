@@ -14,7 +14,7 @@ import { clickSettled, gotoSettled } from './wt-helpers';
 // test got far enough to create it is exactly what a failure leaves uncertain.
 // Removing it removes its file too.
 export async function removeUnusedImage(page: Page, key: string): Promise<boolean> {
-  await gotoSettled(page, '/admin');
+  await gotoSettled(page, '/admin/worklists/unused');
   // The key exactly: e2e-picker-adopt is a prefix of e2e-picker-adopted.
   const exactly = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
   const unused = page.locator('#dashboard-unused > ul > li').filter({

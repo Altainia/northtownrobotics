@@ -1,0 +1,1090 @@
+// The Manage body and the create form behind /admin/accounts
+// (admin/account_manage.cpp): every rule the account list on /members
+// enforced, moved with it. Most of these cases came from
+// test_user_admin_widget.cpp and test_members_section.cpp, rewritten for one
+// account at a time.
+#include <Wt/Test/WTestEnvironment.h>
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WContainerWidget.h>
+#include <Wt/WEvent.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
+#include <Wt/WText.h>
+#include <Wt/WWidget.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <memory>
+#include <sstream>
+#include <string>
+
+#include "admin/account_manage.hpp"
+#include "attendance/attendance_db.hpp"
+#include "auth/user_db.hpp"
+#include "qr/qr.hpp"
+
+namespace
+{
+	// main.cpp's own fallback when NORTHTOWN_SITE_URL is unset. Named once so
+	// a claim-URL assertion and the widget it asserts against cannot be given
+	// different hosts by accident.
+	const std::string test_site_url = "https://northtownrobotics.com";
+
+	std::string render(Wt::WWidget& widget)
+	{
+		std::stringstream out;
+		widget.htmlText(out);
+		return out.str();
+	}
+
+	// Wt's own find() searches objectName, not id; these controls set ids
+	// because ids are what a <label for> and an e2e selector address.
+	template<class T>
+	T* find_by_id(Wt::WWidget& root, const std::string& id)
+	{
+		if(root.id() == id)
+		{
+			return dynamic_cast<T*>(&root);
+		}
+		for(auto* const child: root.children())
+		{
+			if(child == nullptr)
+			{
+				continue;
+			}
+			if(auto* const found = find_by_id<T>(*child, id); found != nullptr)
+			{
+				return found;
+			}
+		}
+		return nullptr;
+	}
+
+	std::string text_of(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const text = find_by_id<Wt::WText>(root, id);
+		return text == nullptr ? std::string{} : text->text().toUTF8();
+	}
+
+	// Every handler rebuilds, so a pointer found before a press dangles after
+	// it: look things up again, never cache them across a press.
+	void click(Wt::WWidget& root, const std::string& id)
+	{
+		auto* const button = find_by_id<Wt::WPushButton>(root, id);
+		REQUIRE(button != nullptr);
+		button->clicked().emit(Wt::WMouseEvent{});
+	}
+
+	int role_index(auth::role r)
+	{
+		for(std::size_t i = 0; i < auth::all_roles.size(); ++i)
+		{
+			if(auth::all_roles[i] == r)
+			{
+				return static_cast<int>(i);
+			}
+		}
+		return -1;
+	}
+
+	admin::account_deps deps_for(auth::user_db& db, auth::session_data& session,
+	                             attendance::attendance_db* attendance = nullptr)
+	{
+		return admin::account_deps{.users      = db,
+		                           .session    = session,
+		                           .site_url   = test_site_url,
+		                           .attendance = attendance,
+		                           .formats    = {},
+		                           .zone       = nullptr};
+	}
+
+	// The failure summary and the success line of a Manage or Create body.
+	std::string summary_of(Wt::WWidget& root, const std::string& summary_id)
+	{
+		auto* const summary = find_by_id<Wt::WText>(root, summary_id);
+		REQUIRE(summary != nullptr);
+		return summary->isHidden() ? std::string{} : summary->text().toUTF8();
+	}
+
+	std::string success_of(Wt::WWidget& root, const std::string& status_id)
+	{
+		auto* const holder = find_by_id<Wt::WContainerWidget>(root, status_id);
+		REQUIRE(holder != nullptr);
+		for(int i = 0; i < holder->count(); ++i)
+		{
+			if(auto* const text = dynamic_cast<Wt::WText*>(holder->widget(i));
+			   text != nullptr && text->hasStyleClass("form-success"))
+			{
+				return text->text().toUTF8();
+			}
+		}
+		return {};
+	}
+
+	std::string manage_failure(Wt::WWidget& w) { return summary_of(w, "account-manage-summary"); }
+	std::string manage_success(Wt::WWidget& w) { return success_of(w, "account-manage-status"); }
+	std::string create_failure(Wt::WWidget& w) { return summary_of(w, "account-create-summary"); }
+	std::string create_success(Wt::WWidget& w) { return success_of(w, "account-create-status"); }
+
+	// A coach, a member, and a Manage popup for the member, with the hooks
+	// counted.
+	struct manage_fixture
+	{
+		Wt::Test::WTestEnvironment env;
+		Wt::WApplication           app{env};
+		auth::user_db              db{":memory:"};
+		auth::session_data         session;
+		long long                  coach_id{0};
+		long long                  member_id{0};
+		int                        changed{0};
+		int                        gone{0};
+		std::string                deleted;
+		std::string                title;
+		std::unique_ptr<admin::account_manage> widget;
+
+		manage_fixture()
+		{
+			coach_id  = db.create_user("coach", "Coach", auth::role::coach, 0)->user_id;
+			member_id = db.create_user("ada", "Ada Quill", auth::role::student, 0)->user_id;
+			REQUIRE(db.load_session(coach_id, session));
+			open(member_id);
+		}
+
+		void open(long long target, admin::account_mode mode = admin::account_mode::popup,
+		          attendance::attendance_db* attendance = nullptr)
+		{
+			admin::account_manage::hooks on;
+			on.changed = [this] { ++changed; };
+			on.gone    = [this] { ++gone; };
+			on.deleted = [this](const std::string& message) { deleted = message; };
+			on.retitle = [this](const std::string& t) { title = t; };
+			widget     = std::make_unique<admin::account_manage>(deps_for(db, session, attendance), target, mode,
+                                                                 std::move(on));
+		}
+
+		void mint_a_claim_link() { click(*widget, "new-claim-link-" + std::to_string(member_id)); }
+		std::string claim_link_text() const { return text_of(*widget, "claim-link"); }
+
+		// The URL as a coach reads it off the screen, lifted out of the
+		// visible sentence rather than rebuilt from the token.
+		std::string claim_url_from_link_text() const
+		{
+			const auto text = claim_link_text();
+			const auto at   = text.find("https://");
+			return at == std::string::npos ? std::string{} : text.substr(at);
+		}
+
+		std::string qr_svg_markup() const { return text_of(*widget, "claim-qr-image"); }
+	};
+} // namespace
+
+// ── The body ───────────────────────────────────────────────────────────────
+
+TEST_CASE("the popup's heading is the person's name, and its sections are role, links and delete")
+{
+	manage_fixture f;
+	CHECK(f.title == "Ada Quill");
+
+	const auto html = render(*f.widget);
+	// A visible label tied to the role select: the popup is for one person,
+	// and its heading names them.
+	CHECK(html.find("for=\"role-select-" + std::to_string(f.member_id) + "\"") != std::string::npos);
+	REQUIRE(find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + std::to_string(f.member_id)) != nullptr);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "apply-role-" + std::to_string(f.member_id)) != nullptr);
+	auto* const reclaim = find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id));
+	REQUIRE(reclaim != nullptr);
+	CHECK(reclaim->text().toUTF8() == "New claim link (with QR code)");
+
+	// The popup carries the heading; the body adds none of its own.
+	CHECK(html.find("<h2") == std::string::npos);
+	CHECK(html.find("<h3") == std::string::npos);
+
+	// username · role · signed in · email, under the heading.
+	CHECK(text_of(*f.widget, "account-manage-meta").starts_with("ada · Student · Set up: Not yet"));
+
+	// Set apart at the bottom, the sentence word for word, then the button.
+	CHECK(text_of(*f.widget, "account-delete-sentence") ==
+	      "Removes the account, its sign-in, its task assignments and its attendance record.");
+	auto* const remove = find_by_id<Wt::WPushButton>(*f.widget, "delete-user-" + std::to_string(f.member_id));
+	REQUIRE(remove != nullptr);
+	CHECK(remove->text().toUTF8() == "Delete account…");
+	CHECK(remove->hasStyleClass("button-destructive"));
+	CHECK(html.find("id=\"account-delete-sentence\"") < html.find("id=\"delete-user-"));
+	CHECK(html.find("id=\"new-claim-link-") < html.find("id=\"account-manage-delete\""));
+}
+
+TEST_CASE("Manage shows whether an account can receive mail, and never the address")
+{
+	// So a coach can answer "why did X not get the reset link" without opening
+	// the database. Read-only: an address is the member's own to set, and a
+	// coach who could set one could point it at themselves.
+	manage_fixture f;
+
+	const auto unconfirmed = f.db.create_user("grace", "Grace", auth::role::student, 0)->user_id;
+	REQUIRE(f.db.set_email(unconfirmed, "grace@example.org", unconfirmed) == auth::email_error::none);
+
+	const auto confirmed = f.db.create_user("kath", "Katherine", auth::role::student, 0)->user_id;
+	REQUIRE(f.db.set_email(confirmed, "kath@example.org", confirmed) == auth::email_error::none);
+	const auto token = f.db.mint_verification_token(confirmed, confirmed, "kath@example.org");
+	REQUIRE(token.has_value());
+	REQUIRE(f.db.redeem_verification(*token));
+
+	CHECK(text_of(*f.widget, "account-manage-meta").ends_with(" · No email address"));
+
+	f.open(unconfirmed);
+	CHECK(text_of(*f.widget, "account-manage-meta").ends_with(" · Not confirmed"));
+	CHECK(render(*f.widget).find("grace@example.org") == std::string::npos);
+
+	f.open(confirmed);
+	CHECK(text_of(*f.widget, "account-manage-meta").ends_with(" · Confirmed"));
+	CHECK(render(*f.widget).find("kath@example.org") == std::string::npos);
+}
+
+TEST_CASE("set up reads Yes once claimed, and Not yet with the link's date before")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	auth::user_db              db{":memory:"};
+
+	const auto created = db.create_user("ada", "Ada", auth::role::student, 0);
+	REQUIRE(created.has_value());
+	auto user = db.find_user_by_id(created->user_id);
+	REQUIRE(user.has_value());
+
+	// Today, in the reader's order: no year for this year.
+	const auto now = std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now());
+	const std::chrono::year_month_day today{now};
+	const auto expected = "Not yet: link created " + display::short_date(today, {}, false);
+	CHECK(admin::set_up_text(db, *user, {}, nullptr) == expected);
+
+	// Day first for a reader who chose it.
+	const display::date_format day_first{display::date_order::day_first, true};
+	CHECK(admin::set_up_text(db, *user, day_first, nullptr) ==
+	      "Not yet: link created " + display::short_date(today, day_first, false));
+
+	REQUIRE(db.redeem_claim(created->claim_token, "a-perfectly-fine-passphrase").error == auth::claim_error::none);
+	user = db.find_user_by_id(created->user_id);
+	CHECK(admin::set_up_text(db, *user, {}, nullptr) == "Yes");
+}
+
+TEST_CASE("an account with no recorded link reads Not yet")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	auth::user_db              db{":memory:"};
+
+	auth::user_entry ghost;
+	ghost.id       = 999;
+	ghost.username = "ghost";
+	CHECK(admin::set_up_text(db, ghost, {}, nullptr) == "Not yet");
+}
+
+TEST_CASE("the page form draws its own heading and a way back, and links its delete to a page")
+{
+	manage_fixture f;
+	f.open(f.member_id, admin::account_mode::page);
+
+	CHECK(text_of(*f.widget, "account-manage-heading") == "Ada Quill");
+	const auto html = render(*f.widget);
+	CHECK(html.find("<h2") == html.rfind("<h2"));
+	REQUIRE(find_by_id<Wt::WAnchor>(*f.widget, "account-manage-back") != nullptr);
+
+	auto* const remove = find_by_id<Wt::WAnchor>(*f.widget, "delete-user-" + std::to_string(f.member_id));
+	REQUIRE(remove != nullptr);
+	CHECK(remove->link().url().ends_with("admin/accounts/" + std::to_string(f.member_id) + "/delete"));
+}
+
+// ── Role ───────────────────────────────────────────────────────────────────
+
+TEST_CASE("a role change through Manage takes effect")
+{
+	manage_fixture f;
+	auto* const picker = find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + std::to_string(f.member_id));
+	REQUIRE(picker != nullptr);
+	// Preselected to the current role.
+	CHECK(picker->currentIndex() == role_index(auth::role::student));
+	picker->setCurrentIndex(role_index(auth::role::mentor));
+	click(*f.widget, "apply-role-" + std::to_string(f.member_id));
+
+	CHECK(f.db.find_user("ada")->user_role == auth::role::mentor);
+	CHECK(manage_success(*f.widget) == "Changed the role for 'ada' to Mentor.");
+	CHECK(f.changed == 1);
+}
+
+TEST_CASE("the last manage_users holder cannot be demoted through Manage")
+{
+	// change_role does not refuse self-targeting, so the coach's own Manage
+	// still has a role control: this is the last-manager guard catching the
+	// specific choice, not the UI hiding the control.
+	manage_fixture f;
+	f.open(f.coach_id);
+	auto* const picker = find_by_id<Wt::WComboBox>(*f.widget, "role-select-" + std::to_string(f.coach_id));
+	REQUIRE(picker != nullptr);
+	picker->setCurrentIndex(role_index(auth::role::student));
+	click(*f.widget, "apply-role-" + std::to_string(f.coach_id));
+
+	CHECK(f.db.find_user("coach")->user_role == auth::role::coach);
+	CHECK(manage_failure(*f.widget) ==
+	      "That is the last account that can manage users. Give someone else the coach or admin role first "
+	      "before changing this one.");
+}
+
+TEST_CASE("a role change attempted by an actor demoted mid-session is refused and changes nothing")
+{
+	// user_db re-derives the actor's authority from their row, never from the
+	// session the screen holds — which still says manage_users here.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	auth::user_db              db{":memory:"};
+	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	const auto alice_id  = db.create_user("alice", "Alice", auth::role::student, 0)->user_id;
+	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
+	auth::session_data session;
+	REQUIRE(db.load_session(mallory, session));
+
+	admin::account_manage widget{deps_for(db, session), alice_id, admin::account_mode::popup};
+	auto* const picker = find_by_id<Wt::WComboBox>(widget, "role-select-" + std::to_string(alice_id));
+	REQUIRE(picker != nullptr);
+	picker->setCurrentIndex(role_index(auth::role::mentor));
+
+	REQUIRE(db.change_role(mallory, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	REQUIRE(auth::can(session.capabilities, auth::capability::manage_users));
+
+	click(widget, "apply-role-" + std::to_string(alice_id));
+	CHECK(db.find_user("alice")->user_role == auth::role::student);
+	CHECK(manage_failure(widget) == "You cannot make that change.");
+}
+
+// ── Claim link and QR ──────────────────────────────────────────────────────
+
+TEST_CASE("every account offers a new claim link, the viewer's own included")
+{
+	// An admin who forgets their password needs this exactly as much as a
+	// member does, and mint_claim_token grants nothing the account lacks.
+	manage_fixture f;
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.member_id)) != nullptr);
+	f.open(f.coach_id);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "new-claim-link-" + std::to_string(f.coach_id)) != nullptr);
+}
+
+TEST_CASE("minting a new claim link surfaces a working link and invalidates the old one")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	auth::user_db              db{":memory:"};
+	const auto coach   = db.create_user("coach", "Coach", auth::role::coach, 0)->user_id;
+	const auto created = db.create_user("alice", "Alice", auth::role::student, 0);
+	REQUIRE(created.has_value());
+	auth::session_data session;
+	REQUIRE(db.load_session(coach, session));
+
+	admin::account_manage widget{deps_for(db, session), created->user_id, admin::account_mode::popup};
+	REQUIRE(find_by_id<Wt::WText>(widget, "claim-link") == nullptr);
+
+	click(widget, "new-claim-link-" + std::to_string(created->user_id));
+	const auto shown = text_of(widget, "claim-link");
+	const auto slash = shown.rfind('/');
+	REQUIRE(slash != std::string::npos);
+	const auto token = shown.substr(slash + 1);
+	CHECK(token.size() == 64);
+	CHECK(db.claim_token_user(token) == created->user_id);
+	CHECK_FALSE(db.claim_token_user(created->claim_token).has_value());
+	CHECK(manage_success(widget) ==
+	      "New claim link for 'alice'. Copy it below — it is shown once, and it replaces any earlier link.");
+}
+
+TEST_CASE("minting a new claim link is refused for an actor demoted mid-session")
+{
+	// A fresh claim link is a complete takeover of the account it names.
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+	auth::user_db              db{":memory:"};
+	const auto keeper_id = db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	const auto mallory   = db.create_user("mallory", "Mallory", auth::role::admin, 0)->user_id;
+	auth::session_data session;
+	REQUIRE(db.load_session(mallory, session));
+
+	admin::account_manage widget{deps_for(db, session), keeper_id, admin::account_mode::popup};
+	REQUIRE(db.change_role(mallory, auth::role::mentor, keeper_id) == auth::admin_error::none);
+	const auto before = db.claim_token_count();
+
+	click(widget, "new-claim-link-" + std::to_string(keeper_id));
+	CHECK(db.claim_token_count() == before);
+	CHECK(find_by_id<Wt::WText>(widget, "claim-link") == nullptr);
+	CHECK(manage_failure(widget) == "You no longer have permission to manage users.");
+}
+
+TEST_CASE("the claim link is shown as an absolute URL")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+	CHECK(f.claim_link_text().find("https://northtownrobotics.com/claim/") != std::string::npos);
+	CHECK(f.claim_url_from_link_text().size() == test_site_url.size() + std::string{"/claim/"}.size() + 64);
+}
+
+TEST_CASE("a QR code is rendered beside the claim link, inline and nowhere else")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+	const auto html = render(*f.widget);
+	CHECK(html.find("<svg") != std::string::npos);
+	CHECK(html.find("&lt;svg") == std::string::npos);
+	// No data: URI and no download: the token reaches the page as inline SVG
+	// and in no other form.
+	CHECK(html.find("data:") == std::string::npos);
+	CHECK(html.find("download") == std::string::npos);
+}
+
+TEST_CASE("the QR encodes exactly the URL the link text shows")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+
+	const auto shown = f.claim_url_from_link_text();
+	REQUIRE(shown.find("https://northtownrobotics.com/claim/") == 0);
+	const auto expected_svg = qr::svg_for(shown, "QR code for this claim link");
+	REQUIRE(expected_svg.has_value());
+
+	// Compared after the same XHTML filtering the widget's WText applies.
+	Wt::WText filtered_expectation;
+	filtered_expectation.setTextFormat(Wt::TextFormat::XHTML);
+	filtered_expectation.setText(Wt::WString::fromUTF8(*expected_svg));
+	CHECK(f.qr_svg_markup() == filtered_expectation.text().toUTF8());
+}
+
+TEST_CASE("no QR is shown until a mint, and a fresh Manage starts without one")
+{
+	manage_fixture f;
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+
+	f.mint_a_claim_link();
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+
+	// "Shown once" is a promise about the next opening too: the raw token
+	// only ever existed in the response that minted it.
+	f.open(f.member_id);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
+}
+
+TEST_CASE("the QR disappears exactly when the link text does")
+{
+	manage_fixture f;
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	f.mint_a_claim_link();
+
+	// An unrelated rebuild keeps both.
+	click(*f.widget, "apply-role-" + std::to_string(f.member_id));
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+
+	// A re-mint that fails clears both, together.
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, keeper) == auth::admin_error::none);
+	f.mint_a_claim_link();
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
+}
+
+TEST_CASE("the link text comes before the QR in the DOM")
+{
+	manage_fixture f;
+	f.mint_a_claim_link();
+	const auto html    = render(*f.widget);
+	const auto link_at = html.find("id=\"claim-link\"");
+	const auto qr_at   = html.find("id=\"claim-qr\"");
+	REQUIRE(link_at != std::string::npos);
+	REQUIRE(qr_at != std::string::npos);
+	CHECK(link_at < qr_at);
+}
+
+// ── Delete ─────────────────────────────────────────────────────────────────
+
+TEST_CASE("Delete account… confirms, naming whom and what, and only the confirmation deletes")
+{
+	manage_fixture f;
+	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
+	CHECK(f.db.find_user("ada").has_value());
+	CHECK(f.title == "Delete this account?");
+	CHECK(text_of(*f.widget, "account-delete-confirm-text") ==
+	      "Delete Ada Quill (ada)? Removes the account, its sign-in, its task assignments and its attendance "
+	      "record. This cannot be undone.");
+
+	// The way back first, the destructive button second.
+	const auto html = render(*f.widget);
+	CHECK(html.find("id=\"account-delete-cancel\"") < html.find("id=\"account-delete-confirm\""));
+
+	click(*f.widget, "account-delete-cancel");
+	CHECK(f.db.find_user("ada").has_value());
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "delete-user-" + std::to_string(f.member_id)) != nullptr);
+	CHECK(f.title == "Ada Quill");
+
+	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
+	click(*f.widget, "account-delete-confirm");
+	CHECK_FALSE(f.db.find_user("ada").has_value());
+	CHECK(f.deleted == "Deleted the account 'ada'.");
+}
+
+TEST_CASE("no delete control for the viewer's own account, saying why")
+{
+	// remove_user refuses self-removal, so a button offering it would be a
+	// control that always fails.
+	manage_fixture f;
+	f.open(f.coach_id);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-user-" + std::to_string(f.coach_id)) == nullptr);
+	CHECK(render(*f.widget).find("You cannot delete your own account. Ask another coach or admin.") !=
+	      std::string::npos);
+}
+
+TEST_CASE("no delete control for the last manage_users holder, saying why")
+{
+	manage_fixture f;
+	const auto other = f.db.create_user("other", "Other", auth::role::coach, 0)->user_id;
+	REQUIRE(f.db.manager_count() == 2);
+	f.open(other);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-user-" + std::to_string(other)) != nullptr);
+
+	// The viewer demoted, so the other coach is the last manager.
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, keeper) == auth::admin_error::none);
+	REQUIRE(f.db.remove_user(keeper, other) == auth::admin_error::none);
+	REQUIRE(f.db.manager_count() == 1);
+	f.open(other);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "delete-user-" + std::to_string(other)) == nullptr);
+	CHECK(render(*f.widget).find("That is the last account that can manage users. Give someone else the coach "
+	                             "or admin role first.") != std::string::npos);
+}
+
+TEST_CASE("a deletion by an actor demoted mid-session is refused and changes nothing")
+{
+	manage_fixture f;
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	click(*f.widget, "delete-user-" + std::to_string(f.member_id));
+	REQUIRE(f.db.change_role(f.coach_id, auth::role::mentor, keeper) == auth::admin_error::none);
+
+	click(*f.widget, "account-delete-confirm");
+	CHECK(f.db.find_user("ada").has_value());
+	CHECK(manage_failure(*f.widget) == "You no longer have permission to manage users.");
+	CHECK(f.deleted.empty());
+}
+
+TEST_CASE("a page deletion says so in place, with a way back")
+{
+	manage_fixture f;
+	f.open(f.member_id, admin::account_mode::page);
+	f.widget->show_delete_confirm();
+	CHECK(text_of(*f.widget, "account-manage-heading") == "Delete this account?");
+	auto* const cancel = find_by_id<Wt::WAnchor>(*f.widget, "account-delete-cancel");
+	REQUIRE(cancel != nullptr);
+	CHECK(cancel->link().url().ends_with("admin/accounts/" + std::to_string(f.member_id)));
+
+	click(*f.widget, "account-delete-confirm");
+	CHECK_FALSE(f.db.find_user("ada").has_value());
+	CHECK(manage_success(*f.widget) == "Deleted the account 'ada'.");
+	CHECK(find_by_id<Wt::WAnchor>(*f.widget, "account-manage-back") != nullptr);
+}
+
+// ── Deleted meanwhile ──────────────────────────────────────────────────────
+
+TEST_CASE("acting on an account someone else deleted hands it to the screen")
+{
+	const std::string target_id = "?";
+	for(const auto* const action: {"role", "mint", "delete"})
+	{
+		INFO(action);
+		manage_fixture f;
+		if(std::string{action} == "delete")
+		{
+			click(*f.widget, "delete-user-" + std::to_string(f.member_id));
+		}
+		REQUIRE(f.db.remove_user(f.member_id, 0) == auth::admin_error::none);
+
+		if(std::string{action} == "role")
+		{
+			click(*f.widget, "apply-role-" + std::to_string(f.member_id));
+		}
+		else if(std::string{action} == "mint")
+		{
+			click(*f.widget, "new-claim-link-" + std::to_string(f.member_id));
+		}
+		else
+		{
+			click(*f.widget, "account-delete-confirm");
+		}
+		CHECK(f.gone == 1);
+		CHECK(f.deleted.empty());
+	}
+}
+
+TEST_CASE("a page for an account deleted meanwhile says That account no longer exists.")
+{
+	manage_fixture f;
+	f.open(f.member_id, admin::account_mode::page);
+	REQUIRE(f.db.remove_user(f.member_id, 0) == auth::admin_error::none);
+	click(*f.widget, "apply-role-" + std::to_string(f.member_id));
+	CHECK(manage_failure(*f.widget) == "That account no longer exists.");
+	CHECK(find_by_id<Wt::WAnchor>(*f.widget, "account-manage-back") != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "apply-role-" + std::to_string(f.member_id)) == nullptr);
+
+	// And a page opened for it afterwards.
+	f.open(f.member_id, admin::account_mode::page);
+	CHECK_FALSE(f.widget->found());
+	CHECK(manage_failure(*f.widget) == "That account no longer exists.");
+}
+
+// ── The attendance-editing grant ───────────────────────────────────────────
+
+namespace
+{
+	struct grant_fixture
+	{
+		Wt::Test::WTestEnvironment             env;
+		Wt::WApplication                       app{env};
+		auth::user_db                          db{":memory:"};
+		auth::session_data                     session;
+		long long                              admin_id{0};
+		long long                              coach_id{0};
+		long long                              mentor_id{0};
+		long long                              student_id{0};
+		long long                              parent_id{0};
+		std::unique_ptr<admin::account_manage> widget;
+
+		grant_fixture()
+		{
+			admin_id   = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+			coach_id   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+			mentor_id  = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+			student_id = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+			parent_id  = db.create_user("pat", "Pat", auth::role::parent, 0)->user_id;
+		}
+
+		void view(long long viewer, long long target)
+		{
+			session = auth::session_data{};
+			REQUIRE(db.load_session(viewer, session));
+			widget =
+			  std::make_unique<admin::account_manage>(deps_for(db, session), target, admin::account_mode::popup);
+		}
+
+		Wt::WPushButton* control_for(long long id) const
+		{
+			return find_by_id<Wt::WPushButton>(*widget, "attendance-editor-" + std::to_string(id));
+		}
+	};
+} // namespace
+
+TEST_CASE("an admin sees the attendance-editing control for coaches and admins only")
+{
+	grant_fixture f;
+	for(const auto id: {f.coach_id, f.admin_id})
+	{
+		f.view(f.admin_id, id);
+		REQUIRE(f.control_for(id) != nullptr);
+		CHECK(f.control_for(id)->text().toUTF8() == "Allow attendance editing");
+		CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(id)) == "Does not edit attendance");
+	}
+	for(const auto id: {f.mentor_id, f.student_id, f.parent_id})
+	{
+		INFO("account " << id);
+		f.view(f.admin_id, id);
+		CHECK(f.control_for(id) == nullptr);
+	}
+}
+
+TEST_CASE("a coach sees no attendance-editing control at all")
+{
+	grant_fixture f;
+	REQUIRE(f.db.set_attendance_editor(f.admin_id, f.coach_id, true));
+	for(const auto id: {f.admin_id, f.coach_id, f.mentor_id, f.student_id, f.parent_id})
+	{
+		INFO("account " << id);
+		f.view(f.coach_id, id);
+		CHECK(f.control_for(id) == nullptr);
+		CHECK(render(*f.widget).find("attendance editing") == std::string::npos);
+	}
+}
+
+TEST_CASE("an admin grants and removes attendance editing from Manage")
+{
+	grant_fixture f;
+	f.view(f.admin_id, f.coach_id);
+
+	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
+	CHECK(f.db.is_attendance_editor(f.coach_id));
+	CHECK(text_of(*f.widget, "attendance-editor-state-" + std::to_string(f.coach_id)) == "Edits attendance");
+	REQUIRE(f.control_for(f.coach_id) != nullptr);
+	CHECK(f.control_for(f.coach_id)->text().toUTF8() == "Remove attendance editing");
+	CHECK(manage_success(*f.widget) == "'cass' can now edit attendance.");
+
+	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
+	CHECK_FALSE(f.db.is_attendance_editor(f.coach_id));
+	CHECK(f.control_for(f.coach_id)->text().toUTF8() == "Allow attendance editing");
+	CHECK(manage_success(*f.widget) == "'cass' can no longer edit attendance.");
+
+	// Granting themselves: the screen's own session picks it up at once.
+	f.view(f.admin_id, f.admin_id);
+	click(*f.widget, "attendance-editor-" + std::to_string(f.admin_id));
+	CHECK(f.db.is_attendance_editor(f.admin_id));
+	CHECK(auth::can(f.session.capabilities, auth::capability::edit_attendance));
+}
+
+TEST_CASE("a demoted admin's stale Manage cannot grant attendance editing")
+{
+	grant_fixture f;
+	f.view(f.admin_id, f.coach_id);
+	const auto other = f.db.create_user("other", "Other", auth::role::admin, 0)->user_id;
+	REQUIRE(f.db.change_role(f.admin_id, auth::role::coach, other) == auth::admin_error::none);
+
+	click(*f.widget, "attendance-editor-" + std::to_string(f.coach_id));
+	CHECK_FALSE(f.db.is_attendance_editor(f.coach_id));
+	CHECK(manage_failure(*f.widget) == "You cannot change attendance editing for 'cass'.");
+}
+
+// ── The attendance number ──────────────────────────────────────────────────
+
+namespace
+{
+	struct number_fixture
+	{
+		Wt::Test::WTestEnvironment             env;
+		Wt::WApplication                       app{env};
+		auth::user_db                          db{":memory:"};
+		attendance::attendance_db              store{":memory:", attendance::people_from(db)};
+		auth::session_data                     session;
+		long long                              admin_id{0};
+		long long                              editor_id{0};
+		long long                              coach_id{0};
+		long long                              student_id{0};
+		long long                              other_student_id{0};
+		long long                              mentor_id{0};
+		std::unique_ptr<admin::account_manage> widget;
+
+		number_fixture()
+		{
+			admin_id         = db.create_user("root", "Root", auth::role::admin, 0)->user_id;
+			editor_id        = db.create_user("eddie", "Eddie", auth::role::coach, 0)->user_id;
+			coach_id         = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+			student_id       = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+			other_student_id = db.create_user("ria", "Ria", auth::role::student, 0)->user_id;
+			mentor_id        = db.create_user("mona", "Mona", auth::role::mentor, 0)->user_id;
+			REQUIRE(db.set_attendance_editor(admin_id, editor_id, true));
+			store.set_editors(attendance::editors_from(db));
+		}
+
+		void view(long long viewer, long long target, attendance::attendance_db* attendance)
+		{
+			session = auth::session_data{};
+			REQUIRE(db.load_session(viewer, session));
+			widget = std::make_unique<admin::account_manage>(deps_for(db, session, attendance), target,
+			                                                 admin::account_mode::popup);
+		}
+
+		Wt::WLineEdit* field_for(long long id) const
+		{
+			return find_by_id<Wt::WLineEdit>(*widget, "attendance-number-" + std::to_string(id));
+		}
+
+		// Types into the field and presses Save number, on Manage for `id`.
+		void save(long long id, const std::string& number)
+		{
+			if(widget == nullptr || widget->user_id() != id)
+			{
+				view(session.user_id, id, &store);
+			}
+			auto* const field = field_for(id);
+			REQUIRE(field != nullptr);
+			field->setText(Wt::WString::fromUTF8(number));
+			click(*widget, "attendance-number-save-" + std::to_string(id));
+		}
+
+		// Whichever of the two the last press said.
+		std::string said() const
+		{
+			const auto failure = manage_failure(*widget);
+			return failure.empty() ? manage_success(*widget) : failure;
+		}
+	};
+} // namespace
+
+TEST_CASE("an attendance editor sees a number field for students only")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	REQUIRE(f.field_for(f.student_id) != nullptr);
+	CHECK(render(*f.widget).find("for=\"attendance-number-" + std::to_string(f.student_id) + "\"") !=
+	      std::string::npos);
+	CHECK(find_by_id<Wt::WPushButton>(*f.widget, "attendance-number-save-" + std::to_string(f.student_id))
+	        ->text()
+	        .toUTF8() == "Save number");
+
+	for(const auto id: {f.admin_id, f.editor_id, f.coach_id, f.mentor_id})
+	{
+		INFO("account " << id);
+		f.view(f.editor_id, id, &f.store);
+		CHECK(f.field_for(id) == nullptr);
+	}
+}
+
+TEST_CASE("a viewer without edit_attendance sees no number field")
+{
+	number_fixture f;
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "1234").has_value());
+	for(const auto viewer: {f.coach_id, f.admin_id})
+	{
+		INFO("viewer " << viewer);
+		f.view(viewer, f.student_id, &f.store);
+		CHECK(f.field_for(f.student_id) == nullptr);
+		const auto html = render(*f.widget);
+		CHECK(html.find("attendance-number") == std::string::npos);
+		CHECK(html.find("1234") == std::string::npos);
+	}
+}
+
+TEST_CASE("no attendance store, no number field")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, nullptr);
+	CHECK(f.field_for(f.student_id) == nullptr);
+}
+
+TEST_CASE("an attendance editor assigns, changes and removes a number from Manage")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+
+	f.save(f.student_id, "1234");
+	CHECK(f.store.number_of(f.student_id) == "1234");
+	CHECK(f.said() == "'sam' now has attendance number 1234.");
+	REQUIRE(f.field_for(f.student_id) != nullptr);
+	CHECK(f.field_for(f.student_id)->text().toUTF8() == "1234");
+
+	f.save(f.student_id, " 5678 ");
+	CHECK(f.store.number_of(f.student_id) == "5678");
+
+	f.save(f.student_id, "");
+	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
+	CHECK(f.said() == "Removed the attendance number from 'sam'.");
+	CHECK(f.field_for(f.student_id)->text().toUTF8().empty());
+
+	f.save(f.student_id, "");
+	CHECK(f.said() == "'sam' has no attendance number.");
+}
+
+TEST_CASE("a refused number is reported, and nothing is assigned")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	f.save(f.student_id, "1234");
+
+	f.save(f.other_student_id, "1234");
+	CHECK(f.said() == "That number already belongs to Sam.");
+	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
+
+	f.save(f.other_student_id, "12-34");
+	CHECK(f.said() == "An attendance number is 1 to 8 digits, with nothing else in it.");
+	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
+}
+
+TEST_CASE("a Manage left open after the grant is removed cannot change a number")
+{
+	number_fixture f;
+	f.view(f.editor_id, f.student_id, &f.store);
+	REQUIRE(f.db.set_attendance_editor(f.admin_id, f.editor_id, false));
+
+	f.save(f.student_id, "1234");
+	CHECK_FALSE(f.store.number_of(f.student_id).has_value());
+	CHECK(f.said() == "You cannot change attendance numbers.");
+}
+
+TEST_CASE("a grant removed between the widget's check and the write writes nothing")
+{
+	number_fixture f;
+	REQUIRE_FALSE(f.store.assign_number(f.student_id, "1234").has_value());
+	f.view(f.editor_id, f.other_student_id, &f.store);
+
+	// The widget's own read still says yes; the store's read, under the write
+	// lock, is the one that sees the removal.
+	bool removed = false;
+	f.store.set_editors([&](long long actor) {
+		removed = true;
+		return actor != f.editor_id && f.db.is_attendance_editor(actor);
+	});
+
+	f.save(f.other_student_id, "5678");
+	CHECK(removed);
+	CHECK_FALSE(f.store.number_of(f.other_student_id).has_value());
+	CHECK(f.said() == "You cannot change attendance numbers.");
+
+	f.save(f.student_id, "");
+	CHECK(f.store.number_of(f.student_id) == "1234");
+	CHECK(f.said() == "You cannot change attendance numbers.");
+}
+
+TEST_CASE("a coach sees a link to a student's attendance record, and none for anyone else")
+{
+	number_fixture f;
+	f.view(f.coach_id, f.student_id, &f.store);
+	auto* const link = find_by_id<Wt::WAnchor>(*f.widget, "attendance-record-" + std::to_string(f.student_id));
+	REQUIRE(link != nullptr);
+	// With JavaScript an internal-path link, whose href is the bookmark URL.
+	CHECK(link->link().type() == Wt::LinkType::InternalPath);
+	CHECK(link->link().internalPath() == "/attendance/student/" + std::to_string(f.student_id));
+	for(const auto id: {f.admin_id, f.editor_id, f.coach_id, f.mentor_id})
+	{
+		INFO("account " << id);
+		f.view(f.coach_id, id, &f.store);
+		CHECK(find_by_id<Wt::WAnchor>(*f.widget, "attendance-record-" + std::to_string(id)) == nullptr);
+	}
+}
+
+// ── Create ─────────────────────────────────────────────────────────────────
+
+namespace
+{
+	struct create_fixture
+	{
+		Wt::Test::WTestEnvironment             env;
+		Wt::WApplication                       app{env};
+		auth::user_db                          db{":memory:"};
+		auth::session_data                     session;
+		int                                    created{0};
+		std::unique_ptr<admin::account_create> widget;
+
+		explicit create_fixture(auth::role viewer_role = auth::role::coach)
+		{
+			const auto viewer = db.create_user("coach", "Coach", viewer_role, 0)->user_id;
+			REQUIRE(db.load_session(viewer, session));
+			open();
+		}
+
+		void open(admin::account_mode mode = admin::account_mode::popup)
+		{
+			widget = std::make_unique<admin::account_create>(deps_for(db, session), mode, [this] { ++created; });
+		}
+
+		void submit(const std::string& username, const std::string& display = {},
+		            auth::role r = auth::role::student)
+		{
+			find_by_id<Wt::WLineEdit>(*widget, "new-user-username")->setValueText(Wt::WString::fromUTF8(username));
+			find_by_id<Wt::WLineEdit>(*widget, "new-user-display-name")->setValueText(Wt::WString::fromUTF8(display));
+			find_by_id<Wt::WComboBox>(*widget, "new-user-role")->setCurrentIndex(role_index(r));
+			click(*widget, "new-user-submit");
+		}
+	};
+} // namespace
+
+TEST_CASE("the create form offers every role")
+{
+	create_fixture f;
+	auto* const picker = find_by_id<Wt::WComboBox>(*f.widget, "new-user-role");
+	REQUIRE(picker != nullptr);
+	CHECK(picker->count() == static_cast<int>(auth::all_roles.size()));
+}
+
+TEST_CASE("creating an account shows its claim link and QR once, and tells the screen")
+{
+	create_fixture f;
+	f.submit("alice", "Alice");
+	REQUIRE(f.db.find_user("alice").has_value());
+	CHECK(f.created == 1);
+	CHECK(create_success(*f.widget) == "Account created for 'alice'. Copy the claim link below — it is shown once.");
+	CHECK(text_of(*f.widget, "claim-link").find("https://northtownrobotics.com/claim/") != std::string::npos);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") != nullptr);
+
+	// The next opening of the form has neither.
+	f.open();
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+}
+
+TEST_CASE("a rejected username reports the reason and creates nothing")
+{
+	create_fixture f;
+	f.submit("Alice Smith");
+	CHECK(f.db.user_count() == 1);
+	CHECK(create_failure(*f.widget) ==
+	      "A username may contain lowercase letters, digits, and the characters . - _ only, and must be at most 64 "
+	      "characters.");
+	CHECK(render(*f.widget).find("Use lowercase letters, digits, and . - _ only.") != std::string::npos);
+	CHECK(f.created == 0);
+}
+
+TEST_CASE("a duplicate username is reported rather than silently ignored")
+{
+	create_fixture f;
+	REQUIRE(f.db.create_user("alice", "Alice", auth::role::student, 0).has_value());
+	f.submit("alice");
+	CHECK(f.db.user_count() == 2);
+	CHECK(create_failure(*f.widget) == "That username is already taken. Please choose another.");
+	CHECK(render(*f.widget).find("That username is already taken.") != std::string::npos);
+}
+
+TEST_CASE("a failed creation after a successful one removes the earlier link, not only hides it")
+{
+	create_fixture f;
+	f.submit("alice", "Alice");
+	REQUIRE(find_by_id<Wt::WWidget>(*f.widget, "claim-link") != nullptr);
+
+	f.submit("alice");
+	CHECK(create_failure(*f.widget) == "That username is already taken. Please choose another.");
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-qr") == nullptr);
+	CHECK(render(*f.widget).find("/claim/") == std::string::npos);
+}
+
+TEST_CASE("an account creation attempted by an actor demoted mid-session is refused and leaves no link")
+{
+	create_fixture f{auth::role::admin};
+	const auto keeper = f.db.create_user("keeper", "Keeper", auth::role::admin, 0)->user_id;
+	REQUIRE(f.db.change_role(f.session.user_id, auth::role::mentor, keeper) == auth::admin_error::none);
+	REQUIRE(auth::can(f.session.capabilities, auth::capability::manage_users));
+
+	f.submit("newbie", "", auth::role::admin);
+	CHECK_FALSE(f.db.find_user("newbie").has_value());
+	CHECK(find_by_id<Wt::WWidget>(*f.widget, "claim-link") == nullptr);
+	CHECK(create_failure(*f.widget) == "You cannot create that account.");
+}
+
+TEST_CASE("a failed creation followed by a successful one replaces the stale summary")
+{
+	create_fixture f;
+	f.submit("Alice Smith");
+	CHECK_FALSE(create_failure(*f.widget).empty());
+
+	f.submit("alice");
+	REQUIRE(f.db.find_user("alice").has_value());
+	CHECK(create_failure(*f.widget).empty());
+	CHECK(create_success(*f.widget).find("created") != std::string::npos);
+}
+
+TEST_CASE("the create page has its own heading and a way back")
+{
+	create_fixture f;
+	f.open(admin::account_mode::page);
+	const auto html = render(*f.widget);
+	CHECK(html.find(">Create account</h2>") != std::string::npos);
+	CHECK(find_by_id<Wt::WAnchor>(*f.widget, "account-create-back") != nullptr);
+}
+
+TEST_CASE("without JavaScript the attendance record link is a page link")
+{
+	Wt::Test::WTestEnvironment env;
+	env.setAjax(false);
+	Wt::WApplication   app{env};
+	auth::user_db      db{":memory:"};
+	const auto         coach   = db.create_user("cass", "Cass", auth::role::coach, 0)->user_id;
+	const auto         student = db.create_user("sam", "Sam", auth::role::student, 0)->user_id;
+	auth::session_data session;
+	REQUIRE(db.load_session(coach, session));
+
+	admin::account_manage widget{deps_for(db, session), student, admin::account_mode::page};
+	auto* const link = find_by_id<Wt::WAnchor>(widget, "attendance-record-" + std::to_string(student));
+	REQUIRE(link != nullptr);
+	// bookmarkUrl, never one carrying this tab's session: it may be opened in
+	// a new tab.
+	CHECK(link->link().type() == Wt::LinkType::Url);
+	CHECK(link->link().url().ends_with("attendance/student/" + std::to_string(student)));
+	CHECK(link->link().url().find("wtd") == std::string::npos);
+}

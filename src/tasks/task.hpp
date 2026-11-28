@@ -538,6 +538,18 @@ namespace tasks
 		return is_archived || task_status == status::done;
 	}
 
+	// The two marks a task carries for blocking, one per direction, worded
+	// here once so the board card and the task page cannot drift apart.
+	inline std::string blocker_mark(int n)
+	{
+		return n == 1 ? std::string{"1 blocker"} : std::to_string(n) + " blockers";
+	}
+
+	inline std::string holding_up_mark(int n)
+	{
+		return n == 1 ? std::string{"Holding up 1 task"} : "Holding up " + std::to_string(n) + " tasks";
+	}
+
 	// One link, as the editor renders it. Carries the blocker's own state so
 	// a satisfied blocker can be shown MARKED rather than hidden: hiding it
 	// would make a row vanish from the screen while the link is still in the

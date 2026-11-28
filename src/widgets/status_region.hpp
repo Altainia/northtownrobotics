@@ -66,12 +66,28 @@ public:
 
 	// A success. Politely announced, and the mirror image of report(): it
 	// hides the summary for the same reason report() clears the live region.
+	//
+	// THE SAME WORDS TWICE ARE STILL A CHANGE. A card that saves on change
+	// says "Saved." for every change, and that announcement is its only
+	// confirmation; but text set to what it already holds sends the browser
+	// nothing, so a screen reader would hear the first "Saved." and never
+	// another. A repeat therefore alternates a trailing no-break space,
+	// which nobody reads or sees (and Playwright's toHaveText trims), but
+	// which is a new text node to the live region.
 	void announce(std::string_view message)
 	{
 		m_summary->hide();
 		if(m_live != nullptr)
 		{
-			ui::set_plain_text(m_live, message);
+			const auto current = m_live->text().toUTF8();
+			if(current == message)
+			{
+				ui::set_plain_text(m_live, std::string{message} + std::string{repeat_mark});
+			}
+			else
+			{
+				ui::set_plain_text(m_live, message);
+			}
 		}
 	}
 
@@ -91,6 +107,9 @@ public:
 	Wt::WText* live() const { return m_live; }
 
 private:
+	// U+00A0, appended to a repeated announcement (see announce()).
+	static constexpr std::string_view repeat_mark{"\u00a0"};
+
 	Wt::WText* m_summary{nullptr};
 	Wt::WText* m_live{nullptr};
 };

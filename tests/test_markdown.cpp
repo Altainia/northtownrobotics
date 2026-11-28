@@ -64,3 +64,35 @@ TEST_CASE("dangerous link schemes stay suppressed")
 	const auto ok = content::markdown_to_html("[GrabCAD](https://grabcad.com/model)");
 	CHECK(ok.find("https://grabcad.com/model") != std::string::npos);
 }
+
+TEST_CASE("count_images counts the images a body draws, and nothing else")
+{
+	CHECK(content::count_images("") == 0);
+	CHECK(content::count_images("Plain text with a [link](/frc).") == 0);
+	CHECK(content::count_images("![A robot](/asset/img/robot.png)") == 1);
+	CHECK(content::count_images("Text\n\n- ![one](/a.png)\n- ![two](/b.png)\n") == 2);
+	// Inside a link, still drawn.
+	CHECK(content::count_images("[![logo](/l.png)](https://example.org)") == 1);
+	// Raw HTML is suppressed when rendered, so an <img> tag draws nothing.
+	CHECK(content::count_images("<img src=/x.png>") == 0);
+}
+
+TEST_CASE("is_link_list is true only for a list of lone links")
+{
+	// The FRC page's "Our Robots", as seeded.
+	CHECK(content::is_link_list("- [Unnamed Robot (2025)](/robots/unnamed-robot-2025)\n"
+	                            "- [Louis The XVI.V (2024)](/robots/louis-the-xvi-v-2024)\n"));
+	CHECK(content::is_link_list("* [One](/a)\n* [Two](https://example.org/)\n"));
+
+	CHECK_FALSE(content::is_link_list(""));
+	CHECK_FALSE(content::is_link_list("[One](/a)"));
+	// The Resources page's cards: a bold title and a link in each item.
+	CHECK_FALSE(content::is_link_list("- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n"));
+	CHECK_FALSE(content::is_link_list("- [One](/a) and more\n- [Two](/b)\n"));
+	CHECK_FALSE(content::is_link_list("- [One](/a)\n- Two\n"));
+	CHECK_FALSE(content::is_link_list("- [One](/a)\n\nAfter the list.\n"));
+	CHECK_FALSE(content::is_link_list("Before.\n\n- [One](/a)\n"));
+	CHECK_FALSE(content::is_link_list("1. [One](/a)\n2. [Two](/b)\n"));
+	CHECK_FALSE(content::is_link_list("- [One](/a)\n  - [Nested](/b)\n"));
+	CHECK_FALSE(content::is_link_list("- [![logo](/l.png)](/a)\n"));
+}

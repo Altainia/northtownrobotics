@@ -1835,7 +1835,15 @@ TEST_CASE("a shared saved photo shows no previous-photo box, and a change keeps 
 		CHECK(saved_key(reloaded, row) == "spare.photo");
 		CHECK(has_asset(reloaded, row.key));
 		CHECK(std::filesystem::exists(fixture.media_root / "img" / row.filename));
-		CHECK(text_of(*widget, "people-editor-live") == "Saved.");
+		// The second row's "Saved." repeats the first's, so status_region
+		// alternates a trailing no-break space to make it a change a screen
+		// reader hears; what a person reads is the same.
+		auto live = text_of(*widget, "people-editor-live");
+		if(live.ends_with("\u00a0"))
+		{
+			live.erase(live.size() - std::string{"\u00a0"}.size());
+		}
+		CHECK(live == "Saved.");
 	}
 }
 

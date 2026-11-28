@@ -16,8 +16,19 @@ import { claimAccount } from '../claim-flow';
 import { ALUMNUS_WITH_SHARED_PHOTO, STAFF_WITH_PHOTO } from '../global-setup';
 import { removeUnusedImage } from '../media-cleanup';
 import { openSeededRobotEditor } from '../robot-editor';
+import { addAssignee, openNewTaskPopup, openTaskMenu } from '../task-board';
 import { deleteContactMessages, submitContactMessage } from '../contact-fixtures';
-import { clickSettled, gotoSettled, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import {
+  ACCOUNT_DIALOG,
+  accountId,
+  accountRow,
+  allowAttendanceEditing,
+  createAccount,
+  deleteAccountIfPresent,
+  openManagePopup,
+  setAttendanceNumber,
+} from '../accounts';
 
 // THE STATE SWEEP — the companion to a11y.spec.ts's route sweep, and the
 // answer to a gap that shipped five times.
@@ -130,6 +141,14 @@ interface PageState {
    * other state does.
    */
   palette?: Scheme;
+  /**
+   * false for a state only a browser WITHOUT JavaScript can reach: openFor
+   * builds its context with scripting off (and marks it so, for the waits in
+   * wt-helpers.ts), and runState scans a script-free snapshot of what it
+   * reached (scanUnscripted: axe cannot run in a page with scripting off).
+   * Omitted, the context runs scripts, as every other state's does.
+   */
+  scripted?: boolean;
 }
 
 // The stray files the orphan state below plants under <mediaDir>/tasks/, and
@@ -177,7 +196,7 @@ function removeReviewFile(state: string, scheme: Scheme) {
 
 // Opens the review popup on the planted file's row.
 async function openUnlistedReview(page: Page, file: string) {
-  await gotoSettled(page, '/admin');
+  await gotoSettled(page, '/admin/worklists/unlisted');
   const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
   await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
   await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -245,6 +264,24 @@ function chicagoDay(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(at);
 }
 
+// "HH:MM" on a 24-hour clock, in the team's time zone.
+function chicagoClock(at: Date): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Chicago',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(at);
+}
+
+// Inside 23:50 to 00:05 in the team's time zone, where "a minute ago" and
+// "a few seconds from now" may not both be today.
+function nearChicagoMidnight(at: Date): boolean {
+  const [hour, minute] = chicagoClock(at).split(':').map(Number);
+  const minutes = hour * 60 + minute;
+  return minutes >= 23 * 60 + 50 || minutes < 5;
+}
+
 function daysBefore(day: string, days: number): string {
   const [y, m, d] = day.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
@@ -271,22 +308,8 @@ function seasonOf(day: string): number {
 }
 
 async function plantAttendanceRecord(page: Page, username: string): Promise<PlantedRecord> {
-  await gotoSettled(page, '/members');
-  await submitForm(
-    page,
-    [
-      ['#new-user-username', username],
-      ['#new-user-display-name', username],
-      ['#new-user-role', { option: 'Student' }],
-    ],
-    '.create-user-submit',
-  );
-  await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
-  const claim = ((await page.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-  const linkId =
-    (await page.locator('.user-row', { hasText: username }).locator('a.attendance-record-link').getAttribute('id')) ??
-    '';
-  const id = linkId.replace('attendance-record-', '');
+  const claim = await createAccount(page, username, username, 'Student');
+  const id = (await accountId(page, username)) ?? '';
   expect(id).toMatch(/^\d+$/);
 
   const today = chicagoDay(new Date());
@@ -323,19 +346,8 @@ async function openCorrection(page: Page, planted: PlantedRecord, day: string) {
 
 const CORRECT_DIALOG = 'dialog#correct-dialog[open][aria-labelledby="correct-dialog-title"]';
 
-// Types a number into a student's field on /members and presses its Save.
-async function saveNumber(page: Page, username: string, number: string) {
-  const field = `.user-row input.attendance-number[aria-label="Attendance number for ${username}"]`;
-  await setForm(page, [[field, number]]);
-  await clickSettled(page, page.getByRole('button', { name: `Save attendance number for ${username}`, exact: true }));
-}
-
 async function deleteAttendanceStudent(page: Page, username: string) {
-  await gotoSettled(page, '/members');
-  const row = page.locator('.user-row', { hasText: username });
-  if ((await row.count()) === 0) return;
-  await clickSettled(page, row.getByRole('button', { name: `Delete ${username}` }));
-  await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${username}'`);
+  await deleteAccountIfPresent(page, username);
 }
 
 // For the coach's states: the admin plants, in a context of its own, what the
@@ -351,68 +363,121 @@ async function asAdmin<T>(page: Page, work: (admin: Page) => Promise<T>): Promis
 
 const states: PageState[] = [
   {
-    // The attendance number field on a student's row (attendance spec §1-2),
-    // drawn only for a viewer holding edit_attendance: the fixture's admin
-    // grants it to themselves and creates the student. Not saved: the field
-    // and its button are the state.
-    name: 'members list with an attendance number field',
+    // The attendance number field in a student's Manage popup (attendance
+    // spec §1-2), drawn only for a viewer holding edit_attendance: the
+    // fixture's admin grants it to themselves and creates the student. Not
+    // saved: the field and its button are the state.
+    name: '/admin/accounts, the Manage popup with an attendance number field',
     session: 'admin',
-    reach: async (page) => {
-      await gotoSettled(page, '/members');
-      await expect(page.locator('.user-admin')).toBeVisible();
-    },
+    reach: async (page) => openManagePopup(page, A11Y_STUDENT),
     present: [
-      `.user-row input.attendance-number[aria-label="Attendance number for ${A11Y_STUDENT}"]`,
-      `.user-row button.attendance-number-save[aria-label="Save attendance number for ${A11Y_STUDENT}"]`,
-      '.user-row label.attendance-number-label',
+      `${ACCOUNT_DIALOG} input.attendance-number`,
+      `${ACCOUNT_DIALOG} button.attendance-number-save`,
+      `${ACCOUNT_DIALOG} label.attendance-number-label`,
+      `${ACCOUNT_DIALOG} #account-delete-sentence`,
     ],
   },
   {
-    // A number refused on /members because another student holds it: the
+    // A number refused in the popup because another student holds it: the
     // summary's alert exists only after the Save. The holder is made and
     // numbered here; the fixture student's number is never changed.
-    name: 'members list with a number refused as already held',
+    name: '/admin/accounts, the Manage popup with a number refused as already held',
     session: 'admin',
     reach: async (page, scheme) => {
       const holder = attendanceStudent('number-holder', scheme);
       const number = scheme === 'light' ? '91001' : '91002';
-      await gotoSettled(page, '/members');
-      await submitForm(
-        page,
-        [
-          ['#new-user-username', holder],
-          ['#new-user-display-name', holder],
-          ['#new-user-role', { option: 'Student' }],
-        ],
-        '.create-user-submit',
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${holder}'`);
-      await saveNumber(page, holder, number);
-      await expect(page.locator('#user-admin-summary')).toContainText(`'${holder}' now has attendance number ${number}.`);
-      await saveNumber(page, A11Y_STUDENT, number);
-      await expect(page.locator('#user-admin-summary')).toContainText(`That number already belongs to ${holder}.`);
+      await createAccount(page, holder, holder, 'Student');
+      await setAttendanceNumber(page, holder, number);
+      await openManagePopup(page, A11Y_STUDENT);
+      await setForm(page, [[`${ACCOUNT_DIALOG} input.attendance-number`, number]]);
+      await clickSettled(page, `${ACCOUNT_DIALOG} button.attendance-number-save`);
+      await expect(page.locator('#account-manage-summary')).toContainText(`That number already belongs to ${holder}.`);
     },
-    present: [
-      '#user-admin-summary',
-      `.user-row input.attendance-number[aria-label="Attendance number for ${A11Y_STUDENT}"]`,
-    ],
+    present: ['#account-manage-summary', `${ACCOUNT_DIALOG} input.attendance-number`],
     undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('number-holder', scheme)),
   },
   {
     // The edit_attendance grant control (attendance spec §1). Admin-only, and
-    // only on coach and admin rows, so the coach session every other /members
+    // only for coaches and admins, so the coach session every other accounts
     // state uses never renders it. Not pressed: granting would change what
     // the shared coach fixture may do for every later state.
-    name: 'members list with the attendance-editor control',
+    name: '/admin/accounts, the Manage popup with the attendance-editor control',
     session: 'admin',
+    reach: async (page) => openManagePopup(page, a11yCoachCredentials.username),
+    present: [`${ACCOUNT_DIALOG} button.attendance-editor`, `${ACCOUNT_DIALOG} .account-manage-grant-state`],
+  },
+  {
+    // Delete account… pressed: the confirmation in place of the sections.
+    // Never confirmed.
+    name: '/admin/accounts, the Manage popup asking to confirm a deletion',
+    session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/members');
-      await expect(page.locator('.user-admin')).toBeVisible();
+      await openManagePopup(page, A11Y_STUDENT);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .button-destructive`);
+      await expect(page.locator('#account-delete-confirm')).toBeVisible();
+    },
+    present: [`${ACCOUNT_DIALOG} #account-delete-confirm-text`, '#account-delete-cancel', '#account-delete-confirm'],
+  },
+  {
+    // + Create account, submitted: the claim link and its QR in the popup.
+    name: '/admin/accounts, the create popup with its claim link and QR',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const username = attendanceStudent('created', scheme);
+      await gotoSettled(page, '/admin/accounts');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await clickSettled(page, '#accounts-create');
+      await expect(page.locator(ACCOUNT_DIALOG)).toBeVisible();
+      await submitForm(
+        page,
+        [
+          ['#new-user-username', username],
+          ['#new-user-display-name', username],
+        ],
+        '#new-user-submit',
+      );
+      await expect(page.locator(`${ACCOUNT_DIALOG} .claim-link`)).toBeVisible();
     },
     present: [
-      `.user-row button.attendance-editor[aria-label="Allow attendance editing for ${a11yCoachCredentials.username}"]`,
-      '.user-row .user-row-attendance',
+      `${ACCOUNT_DIALOG} .claim-link`,
+      `${ACCOUNT_DIALOG} #claim-qr svg[role="img"]`,
+      `${ACCOUNT_DIALOG} #claim-qr svg[aria-label="QR code for this claim link"]`,
     ],
+    undo: async (page, scheme) => deleteAttendanceStudent(page, attendanceStudent('created', scheme)),
+  },
+  {
+    // The table narrowed by a role chip (its own address) and by typing.
+    name: '/admin/accounts filtered to students and searched',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/accounts/role/student');
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await page.locator('#accounts-search').pressSequentially(A11Y_STUDENT.slice(0, 8));
+      await expect(accountRow(page, A11Y_STUDENT)).toBeVisible();
+    },
+    present: ['#accounts-chip-student.is-current', 'table.accounts-table', '#accounts-search'],
+  },
+  {
+    // The Set up header focused: its tooltip on screen, which exists only
+    // after a hover or a keyboard focus.
+    name: '/admin/accounts, the Set up header with its tooltip showing',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/accounts');
+      await page.locator('table.accounts-table thead .tooltip-text').focus();
+      await expect(page.locator('table.accounts-table thead .tooltip-text .icon-tooltip')).toBeVisible();
+    },
+    present: ['table.accounts-table thead .tooltip-text[aria-describedby] .icon-tooltip'],
+  },
+  {
+    // A search nobody matches: the table goes and says so.
+    name: '/admin/accounts with a search that matches nobody',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/accounts/find/nobody-by-this-name');
+      await expect(page.locator('#accounts-matches')).toHaveText('No accounts match.');
+    },
+    present: ['#accounts-matches', '#accounts-chip-all'],
   },
   {
     // /attendance/terminals right after Register terminal: the one-time key
@@ -580,27 +645,21 @@ const states: PageState[] = [
     // student and adds an arrival a minute ago; the coach looks.
     name: 'the record of a student with a forgotten sign-out and an open visit today',
     session: 'coach',
+    //
+    // The arrival is "a minute ago, today" as the server reckons it, so it
+    // is read off the clock AFTER the planting (an account and two
+    // corrections, tens of seconds under load), never before it: computed
+    // first, a midnight passing during the planting made it "yesterday
+    // 11:58 pm", which the server calls "never signed out". And the whole
+    // state is skipped near midnight in Chicago (23:50 to 00:05), so the
+    // seconds left after the arrival is read cannot cross it either.
     reach: async (page, scheme) => {
-      const today = chicagoDay(new Date());
-      const [hour, minute] = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'America/Chicago',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      })
-        .format(new Date(Date.now() - 60_000))
-        .split(':')
-        .map(Number);
-      // In the first minute after midnight, a minute ago was yesterday.
-      test.skip(chicagoDay(new Date(Date.now() - 60_000)) !== today, 'a minute ago was yesterday');
+      test.skip(nearChicagoMidnight(new Date()), 'too close to midnight in Chicago');
       const planted = await asAdmin(page, async (admin) => {
         const record = await plantAttendanceRecord(admin, attendanceStudent('here-now', scheme));
-        await addOnDayPage(
-          admin,
-          record.id,
-          today,
-          `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-        );
+        const now = new Date();
+        test.skip(nearChicagoMidnight(now), 'reached the midnight window while planting');
+        await addOnDayPage(admin, record.id, chicagoDay(now), chicagoClock(new Date(now.getTime() - 60_000)));
         await expect(admin.locator('#correct-now')).toContainText('still signed in');
         return record;
       });
@@ -1027,11 +1086,11 @@ const states: PageState[] = [
     reach: async (page) => {
       await gotoSettled(page, '/members');
       await expect(page.locator('.display-preferences')).toBeVisible();
+      // With JavaScript a select saves as it changes; there is no Save.
       await setForm(page, [
         ['#prefs-clock', { option: '12-hour (5:57 pm)' }],
         ['#prefs-date-order', { option: 'Match my browser' }],
       ]);
-      await clickSettled(page, '#prefs-save');
       await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
     },
     present: [
@@ -1040,33 +1099,89 @@ const states: PageState[] = [
       'label[for="prefs-clock"]',
       '#prefs-date-order',
       'label[for="prefs-date-order"]',
-      '#prefs-save',
+      '.display-preferences .card-saved-note',
       '.display-preferences [role="status"]',
     ],
   },
+  {
+    // A Task board notifications checkbox, changed: its card's "Saved." is
+    // empty until then. Put back afterwards, so the coach's preference is
+    // what every other state expects.
+    name: '/members, a Task board notifications checkbox after it saved',
+    session: 'coach',
+    // The card saves on change, and only once Wt has upgraded the page: a
+    // click in the plain-HTML window flips the native box with no listener
+    // wired, so nothing is sent and "Saved." never comes. "Saved as you
+    // change it." is built by scripted_slot ON the upgrade, in the same
+    // update that wires the box, so it is the marker to wait for.
+    reach: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.task-preferences .card-saved-note')).toBeVisible();
+      const box = page.locator('#task-pref-watch-on-create');
+      const before = await box.isChecked();
+      await clickSettled(page, box);
+      await expect(box).toBeChecked({ checked: !before });
+      await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+    },
+    undo: async (page) => {
+      await gotoSettled(page, '/members');
+      await expect(page.locator('.task-preferences .card-saved-note')).toBeVisible();
+      const box = page.locator('#task-pref-watch-on-create');
+      if (!(await box.isChecked())) {
+        await clickSettled(page, box);
+        await expect(box).toBeChecked();
+        await expect(page.locator('.task-preferences [role="status"]')).toHaveText('Saved.');
+      }
+    },
+    present: [
+      '.task-preferences h2',
+      'label[for="task-pref-watch-on-create"]',
+      '.task-preferences .card-saved-note',
+      '.task-preferences [role="status"]',
+    ],
+  },
+  // My account as a coach sees it (layout overhaul spec §5): the header card
+  // with its initials, Site admin and Sign out, and the three cards, on
+  // a phone and on a desktop. At 390 the cards are one column.
+  ...([390, 1280] as const).map(
+    (width): PageState => ({
+      name: `/members signed in, My account at ${width}px`,
+      session: 'coach',
+      reach: async (page) => {
+        await page.setViewportSize({ width, height: 900 });
+        await gotoSettled(page, '/members');
+        await expect(page.locator('h1')).toHaveText('My account');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      },
+      present: [
+        '.account-header .account-initials[aria-hidden="true"]',
+        '.account-header h2.account-identity',
+        '.account-header .account-summary',
+        '.account-header a.account-site-admin',
+        '.account-header .account-sign-out',
+        '#signin-card h2',
+        '#display-preferences h2',
+        '#task-preferences h2',
+      ],
+    }),
+  ),
   {
     // BLIND SPOT 3 of the five, and the first hidden by state rather than by
     // configuration: the claim link and its QR exist only after somebody
     // presses "New claim link". Every scan of the accounts panel ran with
     // m_last_claim_path empty.
     //
-    // Minted on the coach's OWN row, named explicitly rather than taken with
+    // Minted on the coach's OWN account, named explicitly rather than taken with
     // .first(): re-issuing replaces any live link for the account it names,
     // spec files run in parallel workers against one shared server, and other
     // files hold single-use links of their own. This row's link was spent by
     // this file's own fixture, so re-minting it costs nothing anyone else is
     // holding.
-    name: '/members signed in as a coach, with a claim link minted and its QR on screen',
+    name: '/admin/accounts signed in as a coach, with a claim link minted and its QR on screen',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/members');
-      await expect(page.locator('.account-panel')).toBeVisible();
-      await clickSettled(
-        page,
-        page
-          .locator('.user-row', { hasText: a11yCoachCredentials.username })
-          .locator('.new-claim-link'),
-      );
+      await openManagePopup(page, a11yCoachCredentials.username);
+      await clickSettled(page, `${ACCOUNT_DIALOG} .new-claim-link`);
       await expect(page.locator('.claim-link')).toBeVisible();
     },
     present: [
@@ -1101,28 +1216,391 @@ const states: PageState[] = [
     },
     present: [
       '.task-editor',
-      '#save-task',
-      '#watch-toggle',
-      '#archive-toggle',
-      '#archive-reason[aria-label="Reason for archiving"]',
-      '#archive-reason[aria-describedby="archive-reason-help"]',
-      '#archive-reason-help',
+      'nav[aria-label="Breadcrumb"]',
+      'h1.task-page-heading',
+      '.task-meta .task-status-pill',
+      '#watch-toggle[aria-pressed]',
+      '#task-more[aria-expanded="false"]',
+      'aside[aria-label="Details"]',
+      'label[for="task-status"]',
+      '#task-status',
       'label[for="task-editor-start-date"]',
-      '#task-editor-start-date[aria-describedby="task-editor-start-date-help task-editor-start-date-error"]',
+      '#task-editor-start-date[type="date"]',
+      '#task-editor-assignees-search[aria-label="Add a person"]',
+      '[role="tablist"] #task-description-write-tab[aria-selected="true"]',
+      '#task-save-bar',
+      '#task-unsaved',
+      '#save-task',
     ],
   },
   {
-    // A comment thread with its EDIT form open.
-    //
-    // Worth stating plainly, because the brief for this work asked for the
-    // thread's "delete-confirm step": comment_thread.cpp HAS NO CONFIRM STEP.
-    // Delete is wired straight to perform_delete() — there is no warning box,
-    // no reason field and no second button to scan. The confirm-box shape that
-    // does exist is the attachment takedown on /admin/media/tasks, which
-    // admin.spec.ts already scans in both its states (blind spot 5 of the
-    // five). What the thread does have that no scan had ever reached is the
-    // edit form: a textarea, its own <label for>, and two more buttons, none
-    // of which exist until somebody presses Edit.
+    // The task page's "⋯" pressed: its menu, holding "Archive this task…".
+    name: 'the task page with its ⋯ menu open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await openTaskMenu(page);
+    },
+    present: ['#task-more[aria-expanded="true"]', '#task-more-menu', '#archive-toggle'],
+  },
+  {
+    // "Archive this task…" pressed: the popup, asking for the optional
+    // reason. Nothing is archived; the popup is closed by the sweep's reload.
+    name: 'the task page with the archive popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await openTaskMenu(page);
+      await clickSettled(page, '#archive-toggle');
+      await expect(page.locator('#archive-dialog')).toBeVisible();
+    },
+    present: [
+      '#archive-dialog[aria-labelledby="archive-dialog-title"]',
+      'label[for="archive-reason"]',
+      '#archive-reason[aria-describedby="archive-reason-help archive-reason-error"]',
+      '#archive-reason-help',
+      '#archive-confirm',
+      '#archive-cancel',
+    ],
+  },
+  {
+    // /tasks/<id>/archive: the same body as a page, for a browser without
+    // JavaScript (reachable with it too, by its URL).
+    name: 'the archive page for a task',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, `${await fixtureTaskPath(page)}/archive`);
+      await expect(page.locator('.archive-task-page')).toBeVisible();
+    },
+    present: ['.archive-task-page', 'label[for="archive-reason"]', '#archive-confirm', '#archive-back'],
+  },
+  {
+    // The description's Preview tab chosen: the rendered panel in place of
+    // the field.
+    name: 'the task page with the description on Preview',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await clickSettled(page, '#task-description-preview-tab');
+      await expect(page.locator('#task-description-preview-panel')).toBeVisible();
+    },
+    present: [
+      '#task-description-preview-tab[aria-selected="true"]',
+      '#task-description-preview-panel[role="tabpanel"]',
+      '.task-description-preview',
+    ],
+  },
+  {
+    // Something typed into "Add a person…": the matching people, each a
+    // button, and the count.
+    name: 'the task page with Add a person… listing matches',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.locator('#task-editor-assignees-search').fill('e2e');
+      await expect(page.locator('#task-editor-assignees-matches button').first()).toBeVisible();
+    },
+    present: [
+      '#task-editor-assignees-matches button[aria-label^="Add "]',
+      '#task-editor-assignees-match-count:not(:empty)',
+    ],
+  },
+  {
+    // Without JavaScript a card's "⋯" (a button that would post nothing) is
+    // "Move…", a link to the task page whose Status select moves it.
+    name: 'the board without JavaScript, with each card offering Move…',
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await expect(page.locator('button.card-move')).toHaveCount(0);
+    },
+    present: ['.board-card a.card-title', '.board-card a.card-move-link[aria-label^="Move… "]'],
+  },
+  {
+    // Without JavaScript the assignees are a <details> of checkboxes, one
+    // per person, saved with the task (assignee_picker.cpp's unscripted
+    // side). Closed, its checkboxes are hidden and unscanned; this opens it.
+    name: "the task page's assignee list without JavaScript, opened",
+    session: 'coach',
+    scripted: false,
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await expect(page.locator('.assignee-picker-group')).toHaveCount(0);
+      await page.locator('details.assignee-picker-list > summary').click();
+      await expect(page.locator('details.assignee-picker-list')).toHaveAttribute('open', /.*/);
+    },
+    present: [
+      '.assignee-picker-list[open] input[type=checkbox]',
+      '.assignee-picker-list label',
+    ],
+  },
+  {
+    // A field changed and Discard pressed: the bar names what is unsaved and
+    // asks before discarding it. Nothing is saved.
+    name: 'the task page asking before it discards unsaved changes',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await page.locator('#task-editor-end-date').fill('2026-12-18');
+      await page.locator('#task-editor-end-date').blur();
+      await expect(page.locator('#task-unsaved')).toHaveText('Unsaved changes: End');
+      await clickSettled(page, '#task-discard');
+      await expect(page.locator('#task-discard-confirm')).toBeVisible();
+    },
+    present: [
+      '#task-discard-confirm[role="group"][aria-labelledby="task-discard-question"]',
+      '#task-discard-question',
+      '#task-discard-keep',
+      '#task-discard-yes',
+    ],
+  },
+  {
+    // A stale save: someone else saved the task in another tab first, so the
+    // "What changed / Theirs / Yours" panel shows above the save bar. A task
+    // of its own per scheme, so the fixture task's text is never touched.
+    name: 'the task page with a save conflict',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const path = await createTask(page, `A11y-states conflict, ${scheme}`);
+      await gotoSettled(page, path);
+      const other = await page.context().newPage();
+      try {
+        await gotoSettled(other, path);
+        await other.locator('#task-editor-description').fill('Theirs.');
+        await clickSettled(other, '#save-task');
+        await expect(other.locator('.task-page [role="status"]')).toHaveText('Saved.');
+      } finally {
+        await other.close();
+      }
+      await page.locator('#task-editor-description').fill('Mine.');
+      await clickSettled(page, '#save-task');
+      await expect(page.locator('#task-conflict')).toContainText('What changed');
+    },
+    present: ['#task-editor-summary', '#task-conflict h2', '#task-conflict dl', '#task-save-bar'],
+  },
+  {
+    // A phone: the side panel collapsed under "Details", then opened.
+    name: 'the task page on a phone with Details open',
+    session: 'coach',
+    reach: async (page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await clickSettled(page, '#task-details-toggle');
+      await expect(page.locator('#task-details-toggle')).toHaveAttribute('aria-expanded', 'true');
+    },
+    present: ['#task-details-toggle[aria-expanded="true"][aria-controls="task-details-body"]', '#task-status'],
+  },
+  {
+    // The board's "+ New task", pressed: the popup, with "Add a person…"
+    // typed into so its matches are on screen too. None of this exists until
+    // the button is pressed.
+    name: 'the task board with the New task popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page);
+      await page.locator('#task-assignees-search').fill('e2e');
+      await expect(page.locator('#task-assignees-matches button').first()).toBeVisible();
+    },
+    present: [
+      '#new-task-dialog[aria-labelledby="new-task-dialog-title"]',
+      'label[for="task-title"]',
+      '#task-title',
+      'label[for="task-column"]',
+      '#task-start[type="date"]',
+      '#task-end[type="date"]',
+      '#task-assignees-search[aria-label="Add a person"]',
+      '#task-assignees-matches button[aria-label^="Add "]',
+      '#task-create',
+      '#task-create-open',
+    ],
+  },
+  {
+    // The popup refusing a blank title: the field's error, aria-invalid, and
+    // the popup's own alert.
+    name: 'the New task popup refusing a blank title',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page, '#board-add-review');
+      await clickSettled(page, '#task-create');
+      await expect(page.locator('#task-title-error')).toHaveText('Title is required.');
+    },
+    present: [
+      '#new-task-dialog-summary',
+      '#task-title[aria-invalid="true"]',
+      '#task-title-error:not(:empty)',
+    ],
+  },
+  {
+    // /tasks/new: the same form as a page, for a browser without JavaScript.
+    name: 'the New task page',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/new/review');
+      await expect(page.locator('.new-task-page')).toBeVisible();
+    },
+    present: ['.new-task-page', '.new-task-back', 'label[for="task-title"]', '#task-create', '#task-create-open'],
+  },
+  {
+    // Board settings: "+ Add a type" pressed — Name, the color picker, the
+    // hex code and the chip previewing them, in the screen's one popup.
+    name: '/tasks/settings with the Add a type popup open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/settings');
+      await clickSettled(page, '#tasks-settings-add-type');
+      await expect(page.locator('#type-dialog')).toBeVisible();
+    },
+    present: [
+      '#type-dialog[aria-labelledby="type-dialog-title"]',
+      'label[for="type-form-name"]',
+      'label[for="type-form-color"]',
+      '#type-form-color[type="color"]',
+      '#type-form-hex[aria-describedby="type-form-hex-help type-form-hex-error"]',
+      '#type-form-hex-help',
+      '.type-form-preview .settings-type-chip',
+      '#type-form-save',
+      '#type-form-cancel',
+    ],
+  },
+  {
+    // The Edit popup refusing a blank name: the field's error and the
+    // popup's own alert.
+    name: '/tasks/settings with the Edit type popup refusing a blank name',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await clickSettled(page, `#tasks-settings-edit-${id}`);
+      await expect(page.locator('#type-dialog')).toBeVisible();
+      await submitForm(page, [['#type-form-name', '']], '#type-form-save');
+      await expect(page.locator('#type-form-name-error')).toHaveText('Enter a name.');
+    },
+    present: ['#type-dialog-summary', '#type-form-name[aria-invalid="true"]', '#type-form-name-error:not(:empty)'],
+  },
+  {
+    // "Delete…" pressed: the popup asks first, naming how many tasks use
+    // the type.
+    name: '/tasks/settings with the Delete type confirmation open',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await clickSettled(page, `#tasks-settings-delete-${id}`);
+      await expect(page.locator('#type-dialog')).toBeVisible();
+    },
+    present: ['#type-dialog #type-delete-sentence', '#type-delete-cancel', '#type-delete-confirm'],
+  },
+  {
+    // The change log opened, with at least one change in it.
+    name: '/tasks/settings with the change log open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/settings');
+      // Two saves that cancel out: the log has rows, the settings do not change.
+      const box = '#tasks-settings-allow_abandon';
+      const before = await page.locator(box).isChecked();
+      const summary = page.locator('#tasks-settings-log summary');
+      const count = Number(/\((\d+)\)/.exec(await summary.innerText())![1]);
+      let n = count;
+      for (const checked of [!before, before]) {
+        await submitForm(page, [[box, { checked }]], '#tasks-settings-save');
+        n += 1;
+        await expect(summary).toHaveText(`Change log (${n})`);
+      }
+      await clickSettled(page, '#tasks-settings-log summary');
+      await expect(page.locator('#tasks-settings-log details')).toHaveAttribute('open', /.*/);
+    },
+    present: ['#tasks-settings-log details[open] table caption', '#tasks-settings-log tbody tr'],
+  },
+  {
+    // The Add and Edit popup as a page, for a browser without JavaScript.
+    name: 'the Edit type page',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await gotoSettled(page, `/tasks/settings/types/${id}`);
+      await expect(page.locator('.type-page')).toBeVisible();
+    },
+    present: ['.type-page', 'label[for="type-form-name"]', '#type-form-color[type="color"]', '#type-form-save', '#type-form-back'],
+  },
+  {
+    // The Delete confirmation as a page.
+    name: 'the Delete type page',
+    session: 'coach',
+    reach: async (page) => {
+      const id = await settingsTypeId(page);
+      await gotoSettled(page, `/tasks/settings/types/${id}/delete`);
+      await expect(page.locator('.type-page')).toBeVisible();
+    },
+    present: ['#type-delete-sentence', '#type-delete-back', '#type-delete-confirm'],
+  },
+  {
+    // A filtered board: Unassigned, its chip the current page, the type
+    // select beside it.
+    name: 'the task board filtered to Unassigned',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/unassigned');
+      await expect(page.locator('.board-card').first()).toBeVisible();
+    },
+    present: [
+      '.board-filters[role="group"][aria-labelledby="board-filters-label"]',
+      '.board-filter-chip[aria-current="page"]',
+      'label[for="board-type-filter"]',
+      '.board-card',
+      '.board-add',
+    ],
+  },
+  {
+    // A card's initials hovered: the tooltip naming its people
+    // (ui::add_tooltip_group). A task of this state's own, assigned to the
+    // coach, so a card with initials is on the board whatever else is.
+    name: "the task board with a card's initials hovered, showing their names",
+    session: 'coach',
+    reach: async (page, scheme) => {
+      const title = `A11y-states initials card, ${scheme}`;
+      await gotoSettled(page, '/tasks');
+      await openNewTaskPopup(page);
+      await page.locator('#task-title').fill(title);
+      await addAssignee(page, a11yCoachCredentials.username, '#task-assignees');
+      await clickSettled(page, '#task-create');
+      await expect(page.locator('#new-task-dialog')).toBeHidden();
+      await gotoSettled(page, '/tasks');
+      const people = page.locator('.board-card', { hasText: title }).locator('.card-people');
+      await people.hover();
+      await expect(people.locator('.icon-tooltip')).toBeVisible();
+    },
+    // :hover, so `present` names the hovered card's tooltip, not another
+    // card's hidden one (the other scheme's run leaves its card behind).
+    present: ['.card-people.tooltip-group[tabindex="0"][role="img"][aria-labelledby]:hover', '.card-people:hover .icon-tooltip', '.card-initial'],
+  },
+  {
+    // A card's "⋯" pressed: the move menu open, in its new place on the card.
+    name: 'the task board with a card\'s move menu open',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks');
+      await clickSettled(page, page.locator('.board-card').first().locator('.card-move'));
+      await expect(page.locator('.card-move-menu li').first()).toBeVisible();
+    },
+    present: ['.card-move[aria-expanded="true"]', '.card-move-menu li', '.card-move-choice'],
+  },
+  {
+    // A filter nothing matches: its sentence and the link back to All. A type
+    // id that names no type, so nothing else in this file can make it match.
+    name: 'the task board with a filter nothing matches',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/tasks/mine/type/999999');
+      await expect(page.locator('.board-no-match-text')).toBeVisible();
+    },
+    present: ['.board-no-match-text', '.board-no-match-link', '.board-filter-chip[aria-current="page"]'],
+  },
+  {
+    // A comment in the task page's Activity with its EDIT form open: a
+    // textarea, its own <label for>, and two more buttons, none of which
+    // exist until somebody presses Edit.
     name: 'a comment thread with its edit form open',
     session: 'coach',
     reach: async (page) => {
@@ -1141,6 +1619,24 @@ const states: PageState[] = [
       'label[for^="comment-edit-input-"]',
       'button[id^="comment-save-"]',
       'button[id^="comment-cancel-"]',
+    ],
+  },
+  {
+    // The same Activity with a comment's Delete pressed: the in-place
+    // confirmation (a question naming what goes, Keep comment and Delete
+    // comment), which exists only after the press. Nothing is deleted.
+    name: 'a comment asking to confirm its deletion',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, await fixtureTaskPath(page));
+      await expect(page.locator('.comment-actions .activity-delete')).not.toHaveCount(0);
+      await clickSettled(page, page.locator('.comment-actions .activity-delete').first());
+      await expect(page.locator('button[id^="comment-delete-confirm-"]')).toBeVisible();
+    },
+    present: [
+      '[id^="comment-delete-question-"]',
+      'button[id^="comment-delete-cancel-"]',
+      'button[id^="comment-delete-confirm-"]',
     ],
   },
   {
@@ -1186,12 +1682,12 @@ const states: PageState[] = [
     },
   },
   {
-    // The dashboard's three image worklists, every one of them POPULATED. The
-    // /admin route scan in admin.spec.ts sees whatever the run happens to have
-    // left, and the unlisted list in particular is usually its empty-state
-    // sentence there — so its rows, and the thumbnails and View links of the
-    // other two, would otherwise go unscanned in exactly the way this file's
-    // header describes.
+    // The overview's three image worklists, each on its own page and every
+    // one of them POPULATED. The route scans in admin.spec.ts see whatever
+    // the run happens to have left, and the unlisted list in particular is
+    // usually its empty-state sentence there — so its rows, and the
+    // thumbnails and View links of the other two, would otherwise go
+    // unscanned in exactly the way this file's header describes.
     //
     // Missing and unused are populated by global-setup.ts for the whole run (an
     // unpublished alumni entry whose photo key nothing provides, and
@@ -1199,34 +1695,101 @@ const states: PageState[] = [
     // planted: an image-list entry planted by hand would mean editing the
     // manifest under a running server, whose writer refuses its next save as
     // "changed on disk" — a failure in another worker's upload test, not here.
-    name: '/admin with all three image lists populated',
+    name: '/admin/worklists/missing with its rows',
     session: 'coach',
     reach: async (page) => {
-      mkdirSync(path.join(mediaDir, 'img'), { recursive: true });
-      writeFileSync(unlistedImagePath(), 'not-really-a-png');
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
     },
     present: [
       '#dashboard-missing > ul > li',
       // A use's View link, with the label after "View" in its name.
       '#dashboard-missing > ul > li a[href$="admin/media/people"]',
+      // Its own tile, marked as the page open below the tiles.
+      '#tile-missing[aria-current="page"]',
+    ],
+  },
+  {
+    name: '/admin/worklists/unlisted with its rows',
+    session: 'coach',
+    reach: async (page) => {
+      mkdirSync(path.join(mediaDir, 'img'), { recursive: true });
+      writeFileSync(unlistedImagePath(), 'not-really-a-png');
+      await gotoSettled(page, '/admin/worklists/unlisted');
+    },
+    present: [
       `#dashboard-unlisted > ul > li:has-text("img/${UNLISTED_IMAGE}")`,
       // The planted file's bytes are no image, so its row carries the text
       // badge; global-setup.ts's unlisted PNG carries a preview thumbnail.
       `#dashboard-unlisted > ul > li:has-text("img/${UNLISTED_IMAGE}") .worklist-badge`,
       '#dashboard-unlisted > ul > li img.worklist-thumb[alt=""]',
-      // The decorative thumbnail: alt="" with the key and alt text beside it.
-      '#dashboard-unused > ul > li img.worklist-thumb[alt=""]',
+      '#tile-unlisted[aria-current="page"]',
     ],
     cleanup: () => {
       rmSync(unlistedImagePath(), { force: true });
     },
   },
   {
+    name: '/admin/worklists/unused with its rows',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/worklists/unused');
+    },
+    present: [
+      // The decorative thumbnail: alt="" with the key and alt text beside it.
+      '#dashboard-unused > ul > li img.worklist-thumb[alt=""]',
+      '#tile-unused[aria-current="page"]',
+    ],
+  },
+  {
+    // The new list (layout overhaul spec §7): each place a NEEDS-INPUT
+    // marker is, with an Edit link whose name tells it from the others.
+    // The seeded content carries thirty-odd markers.
+    name: '/admin/worklists/needs-input with its rows',
+    session: 'coach',
+    reach: async (page) => {
+      await gotoSettled(page, '/admin/worklists/needs-input');
+    },
+    present: [
+      '#dashboard-needs-input > ul > li',
+      '#dashboard-needs-input > ul > li a.button',
+      '#tile-needs-input[aria-current="page"]',
+    ],
+  },
+  {
+    // The tab bar at a phone's width: one row that scrolls sideways, the
+    // page itself not, scrolled to its far end so the Inbox tab is on screen.
+    // With an unhandled message, so the Inbox tab carries its badge and the
+    // visually-hidden " unhandled" — absolutely positioned spans that, with
+    // the row unpositioned, escaped its clipping and widened the whole
+    // document (825px for an admin at 390px). The whole document is
+    // measured, never a part of it.
+    name: 'the admin tab bar at 390px with an unhandled message, scrolled to its end',
+    session: 'coach',
+    reach: async (page, scheme) => {
+      await submitContactMessage(page, {
+        name: inboxFixtureName('tab bar', scheme),
+        email: 'a11y-tab-bar@example.invalid',
+        body: 'Unhandled, so the Inbox tab has its count.',
+      });
+      await page.setViewportSize({ width: 390, height: 800 });
+      await gotoSettled(page, '/admin');
+      await expect(page.locator('.admin-nav-inbox .admin-nav-count')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await page.locator('.admin-nav-inbox a').scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    },
+    present: [
+      'nav[aria-label="Admin sections"] ul',
+      '.admin-nav-inbox a .admin-nav-count',
+      '.admin-tiles .admin-tile',
+    ],
+    undo: async (page, scheme) => deleteContactMessages(page, inboxFixtureName('tab bar', scheme)),
+  },
+  {
     // The review popup for an unlisted image file, open (admin/media_review.cpp).
     // A native <dialog> shown modally by dialog.js, so no route scan has ever
     // seen it: it is display:none until a Review button is pressed.
-    name: '/admin with the review popup open on an unlisted image',
+    name: '/admin/worklists/unlisted with the review popup open on an unlisted image',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('open', scheme);
@@ -1246,7 +1809,7 @@ const states: PageState[] = [
   {
     // The same popup on a file the upload rules refuse: Delete only, and the
     // sentence saying why. global-setup.ts's .DS_Store is that file.
-    name: '/admin with the review popup open on a file that can only be deleted',
+    name: 'a worklist page with the review popup open on a file that can only be deleted',
     session: 'coach',
     reach: async (page) => {
       await openUnlistedReview(page, 'img/.DS_Store');
@@ -1254,7 +1817,7 @@ const states: PageState[] = [
     present: [REVIEW_DIALOG, '#review-only-delete', '#review-delete'],
   },
   {
-    name: '/admin with the review popup asking to confirm a delete',
+    name: 'a worklist page with the review popup asking to confirm a delete',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('delete', scheme);
@@ -1271,7 +1834,7 @@ const states: PageState[] = [
     cleanup: (scheme) => removeReviewFile('delete', scheme),
   },
   {
-    name: '/admin with the review popup showing the Add to image list form',
+    name: 'a worklist page with the review popup showing the Add to image list form',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('form', scheme);
@@ -1291,7 +1854,7 @@ const states: PageState[] = [
   {
     // "Another key…" chosen: the text field the chooser reveals
     // (admin/key_chooser.cpp) exists only after that choice.
-    name: '/admin with the review popup showing the key chooser with Another key revealed',
+    name: 'a worklist page with the review popup showing the key chooser with Another key revealed',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('chooser', scheme);
@@ -1311,7 +1874,7 @@ const states: PageState[] = [
     // The adopt confirmation, then confirmed under a key the image list
     // already has (global-setup.ts's fixture.svg): refused BEFORE anything is
     // written, so the refusal is reached without changing the manifest.
-    name: '/admin with the review popup asking to confirm an adoption',
+    name: 'a worklist page with the review popup asking to confirm an adoption',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('adopt', scheme);
@@ -1331,7 +1894,7 @@ const states: PageState[] = [
     cleanup: (scheme) => removeReviewFile('adopt', scheme),
   },
   {
-    name: '/admin with a refusal inside the review popup',
+    name: 'a worklist page with a refusal inside the review popup',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('refusal', scheme);
@@ -1356,12 +1919,12 @@ const states: PageState[] = [
     // The review popup opened on a file deleted after the dashboard drew its
     // row: it opens onto the refusal with no actions at all, which is a
     // state no click inside the popup reaches.
-    name: '/admin with the review popup opened on a file that is already gone',
+    name: 'a worklist page with the review popup opened on a file that is already gone',
     session: 'coach',
     reach: async (page, scheme) => {
       plantReviewFile('gone', scheme);
       const file = reviewFile('gone', scheme);
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unlisted');
       const row = page.locator('#dashboard-unlisted > ul > li').filter({ hasText: file });
       await expect(row).toBeVisible();
       removeReviewFile('gone', scheme);
@@ -1374,10 +1937,10 @@ const states: PageState[] = [
   {
     // The unused-image popup and its Remove confirmation, on fixture.svg,
     // which nothing uses. Never confirmed: the scan is of the question.
-    name: '/admin with the unused-image review asking to confirm a removal',
+    name: 'a worklist page with the unused-image review asking to confirm a removal',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/unused');
       const row = page.locator('#dashboard-unused > ul > li').filter({ hasText: 'fixture.svg' });
       await clickSettled(page, row.getByRole('button', { name: /^Review/ }));
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -1388,7 +1951,7 @@ const states: PageState[] = [
   {
     // Below 48rem the dialog IS the screen (_dialog.scss): a layout no other
     // state draws, with the heading and Close button squeezed to 320px.
-    name: '/admin with the review popup open at 320px, filling the viewport',
+    name: 'a worklist page with the review popup open at 320px, filling the viewport',
     session: 'coach',
     reach: async (page, scheme) => {
       await page.setViewportSize({ width: 320, height: 640 });
@@ -1656,10 +2219,10 @@ const states: PageState[] = [
     // tabs at all, opened on Add with the missing key already in its field.
     // global-setup.ts's unpublished alumni photo is that row; it is never
     // uploaded here, so the row stays for every other state.
-    name: '/admin with Add image open on a missing key',
+    name: 'a worklist page with Add image open on a missing key',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
       await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -1679,7 +2242,7 @@ const states: PageState[] = [
     name: 'popup discard confirmation',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
       await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
       await expect(page.locator('dialog#review-dialog[open]')).toBeVisible();
@@ -1701,10 +2264,10 @@ const states: PageState[] = [
     // The same row's Choose tab, an image picked and Use pressed: the
     // summary a re-point is confirmed from (dashboard_view.cpp), drawn in
     // place of the tabs. Never confirmed here, so the row stays.
-    name: '/admin with the re-point summary for a missing key',
+    name: 'a worklist page with the re-point summary for a missing key',
     session: 'coach',
     reach: async (page) => {
-      await gotoSettled(page, '/admin');
+      await gotoSettled(page, '/admin/worklists/missing');
       const row = page.locator('#dashboard-missing > ul > li').filter({ hasText: 'fixture.alumni.missing-photo' });
       await clickSettled(page, row.getByRole('button', { name: /^Add image/ }));
       const dialog = page.locator('dialog#review-dialog[open]');
@@ -1760,10 +2323,10 @@ const states: PageState[] = [
     present: [PICKER_DIALOG, '#picker-tab-choose', '#picker-tab-add', '.picker-tile'],
   },
   {
-    // The envelope tooltip (icons.hpp). It is display:none until the link is
-    // hovered or keyboard-focused, so the route sweep of /frc scans the page
-    // with every tooltip hidden and never sees its colours or its box.
-    name: '/frc with a staff email\'s tooltip showing',
+    // A coach card's "Email <name>" link keyboard-focused: its ring is drawn
+    // on the card's surface, which the route sweep of /frc, scanning with
+    // nothing focused, never shows axe.
+    name: '/frc with a staff email link focused',
     session: 'signed out',
     reach: async (page) => {
       await gotoSettled(page, '/frc');
@@ -1771,7 +2334,7 @@ const states: PageState[] = [
       // focus() from script is not always :focus-visible; a key press makes it so.
       await page.keyboard.press('Shift');
     },
-    present: ['.staff-email:focus-visible .icon-tooltip'],
+    present: ['.staff-email:focus-visible'],
   },
   {
     // A person row whose photo nothing else uses: "Also delete their photo",
@@ -1924,7 +2487,7 @@ const states: PageState[] = [
     // spec's locator could ever match them.
     //
     // The badge is a flex row of an aria-hidden <svg> and its own text
-    // ("Blocked by N"), which is a shape nothing else on the board has —
+    // ("N blockers"), which is a shape nothing else on the board has —
     // and the aria-hidden is itself worth pinning: board_view.cpp's own
     // comment is that the badge's TEXT is the accessible signal, so the
     // icon must not be announced a second time.
@@ -1970,6 +2533,8 @@ const states: PageState[] = [
       '.board-card.is-blocked',
       '.board-card.is-blocked .card-blocked',
       '.card-blocked svg[aria-hidden="true"]',
+      '.card-holding-up',
+      '.card-holding-up svg[aria-hidden="true"]',
     ],
   },
   {
@@ -2230,15 +2795,33 @@ async function fixtureTaskPath(page: Page): Promise<string> {
   return new URL(href!, page.url()).pathname;
 }
 
-// Creates a task through the board's own "Add task" control and returns its
+// The id of this file's own task type on /tasks/settings, adding it through
+// the Add a type popup the first time. Left on the settings screen.
+const A11Y_TYPE = 'A11y state type';
+async function settingsTypeId(page: Page): Promise<string> {
+  await gotoSettled(page, '/tasks/settings');
+  const row = page.locator('#tasks-settings-types tbody tr', { hasText: A11Y_TYPE }).first();
+  if ((await row.count()) === 0) {
+    await clickSettled(page, '#tasks-settings-add-type');
+    await expect(page.locator('#type-dialog')).toBeVisible();
+    await submitForm(page, [['#type-form-name', A11Y_TYPE], ['#type-form-hex', '#2e9e6b']], '#type-form-save');
+    await expect(row).toBeVisible();
+  }
+  const id = (await row.getAttribute('id'))!.replace('tasks-settings-type-', '');
+  expect(id).toMatch(/^\d+$/);
+  return id;
+}
+
+// Creates a task through the board's own New task popup and returns its
 // editor's own path (not its id — every caller below only ever navigates
 // back to it). Used only by the three blocking states: each needs tasks
 // nothing else in this file touches, per those states' own comments on why
 // FIXTURE_TASK is not the right target for a blocker link.
 async function createTask(page: Page, title: string): Promise<string> {
   await gotoSettled(page, '/tasks');
-  await submitForm(page, [['#task-title', title]], '.board-new-task .button-primary');
-  // perform_create() sets the internal path straight to the new task's own
+  await openNewTaskPopup(page);
+  await submitForm(page, [['#task-title', title]], '#task-create-open');
+  // "Create and open" sets the internal path straight to the new task's own
   // editor — a client-side path change Wt applies over the existing
   // session, not a full navigation — so this waits for THAT to land rather
   // than trusting the click alone. Identical reasoning to tasks.spec.ts's
@@ -2262,119 +2845,154 @@ async function createTask(page: Page, title: string): Promise<string> {
 test.describe('a11y state fixtures', () => {
   test.describe.configure({ mode: 'serial', retries: 0 });
 
-  test('provisions a coach, a task, and an unread notification', async ({ page, context }) => {
+  test('provisions a coach, a task, and an unread notification', async ({ page, context }, testInfo) => {
     // A claim, an account create, a second claim, two sign-ins, a task and two
     // comments. The suite's 30s default was budgeted for "load a page, assert
     // an h1".
     test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    const recordErrors = (who: string, p: Page) => {
+      p.on('pageerror', (error) => pageErrors.push(`${who} pageerror: ${error.message}`));
+      p.on('console', (message) => {
+        if (message.type() === 'error') pageErrors.push(`${who} console: ${message.text()}`);
+      });
+    };
+    // When this fixture fails every state below fails with it, so its own
+    // failure must name its cause: a trace of each context, kept only on a
+    // failure, and every page error from both. (Started by hand: a
+    // test.use({ trace }) inside a describe would force a new worker.)
+    recordErrors('admin', page);
+    await context.tracing.start({ screenshots: true, snapshots: true });
+    let adminDone = false;
+    try {
+      // spentAfterPendingIsClaimed: this fixture is the suite's worst exposure
+      // to the claim race — two single-use claims, two contexts and a dozen Wt
+      // round trips, against one server shared with two other workers — and when
+      // it loses, all six accessibility sweeps below go down with it. It is
+      // provisioning, not a test of the claim screen. See ../claim-flow.ts.
+      await claimAccount(page, readBootstrapClaimPath(), a11yAdminCredentials.password, {
+        spentAfterPendingIsClaimed: true,
+      });
+      await signIn(page, a11yAdminCredentials);
+      const coachClaimPath = await createAccount(page, a11yCoachCredentials.username, a11yCoachCredentials.username, 'Coach');
 
-    // spentAfterPendingIsClaimed: this fixture is the suite's worst exposure
-    // to the claim race — two single-use claims, two contexts and a dozen Wt
-    // round trips, against one server shared with two other workers — and when
-    // it loses, all six accessibility sweeps below go down with it. It is
-    // provisioning, not a test of the claim screen. See ../claim-flow.ts.
-    await claimAccount(page, readBootstrapClaimPath(), a11yAdminCredentials.password, {
-      spentAfterPendingIsClaimed: true,
-    });
-    await signIn(page, a11yAdminCredentials);
-    await expect(page.locator('.user-admin')).toBeVisible();
+      // Claimed in its own context, signed out, exactly as a real member would.
+      const coachContext = await context.browser()!.newContext();
+      await coachContext.tracing.start({ screenshots: true, snapshots: true });
+      const coachPage = await coachContext.newPage();
+      recordErrors('coach', coachPage);
+      let coachDone = false;
+      let taskPath = '';
+      try {
+        await claimAccount(coachPage, coachClaimPath, a11yCoachCredentials.password, {
+          spentAfterPendingIsClaimed: true,
+        });
+        await signIn(coachPage, a11yCoachCredentials);
+        await expect(coachPage.getByRole('link', { name: 'Site admin' })).toBeVisible();
 
-    await submitForm(
-      page,
-      [
-        ['#new-user-username', a11yCoachCredentials.username],
-        ['#new-user-display-name', a11yCoachCredentials.username],
-        ['#new-user-role', { option: 'Coach' }],
-      ],
-      '.create-user-submit',
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `Account created for '${a11yCoachCredentials.username}'`,
-    );
+        // The task, created BY THE COACH — which is what makes the coach a
+        // watcher of it (task_db::create's consider_auto_watch on create;
+        // watch_on_create defaults true), and therefore what makes the admin's
+        // comment below land in the coach's notification panel.
+        await gotoSettled(coachPage, '/tasks');
+        await openNewTaskPopup(coachPage);
+        await submitForm(coachPage, [['#task-title', FIXTURE_TASK]], '#task-create-open');
+        // "Create and open" sets the internal path straight to the new task's own
+        // editor — a client-side path change applied over the existing session,
+        // not a navigation — so this waits for THAT rather than trusting the click.
+        await waitForDomQuiet(coachPage);
+        await expect(coachPage.locator('.task-editor')).toBeVisible();
+        taskPath = new URL(coachPage.url()).pathname;
 
-    const link = page.locator('.claim-link');
-    await expect(link).toBeVisible();
-    const coachClaimPath = ((await link.textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-    expect(coachClaimPath, 'no claim link shown for the coach').toMatch(CLAIM_LINK);
+        // The coach's own comment, so the thread is non-empty and carries an Edit
+        // button the state sweep can press.
+        //
+        // The assertion names the comment's OWN TEXT rather than checking the
+        // thread is non-empty, and that is a fix rather than a flourish: submitForm
+        // resolves when the click is dispatched, not when the server has answered
+        // it, and this hook goes on to close the context — which cancels whatever
+        // is still in flight. The first run of this fixture lost the admin's
+        // comment below exactly that way, and a "the thread has at least one row"
+        // assertion passed anyway, because the coach's comment was already in it.
+        //
+        // The post is sent only once the page can take it (readyToComment), and
+        // its acknowledgement is the server's own: post() rebuilds an EMPTY
+        // comment box only when the comment was stored.
+        await readyToComment(coachPage);
+        await submitForm(coachPage, [['#comment-body', COACH_COMMENT]], '#comment-post');
+        await expect(coachPage.locator('#comment-body')).toHaveValue('');
+        await expect(coachPage.getByText(COACH_COMMENT)).toBeVisible();
 
-    // Claimed in its own context, signed out, exactly as a real member would.
-    const coachContext = await context.browser()!.newContext();
-    const coachPage = await coachContext.newPage();
-    await claimAccount(coachPage, coachClaimPath, a11yCoachCredentials.password, {
-      spentAfterPendingIsClaimed: true,
-    });
-    await signIn(coachPage, a11yCoachCredentials);
-    await expect(coachPage.locator('.user-admin')).toBeVisible();
+        // Saved AFTER the fixture work, so nothing below re-signs this account in
+        // — the per-username sign-in limiter caps attempts at ten, process-wide
+        // and outliving a session, and this file's sweep has six states to run.
+        await coachContext.storageState({ path: a11yCoachStateFile });
+        coachDone = true;
+      } finally {
+        if (coachDone) {
+          await coachContext.tracing.stop();
+        } else {
+          const tracePath = testInfo.outputPath('coach-trace.zip');
+          await coachContext.tracing.stop({ path: tracePath });
+          await testInfo.attach('coach-trace', { path: tracePath, contentType: 'application/zip' });
+        }
+        await coachContext.close();
+      }
 
-    // The task, created BY THE COACH — which is what makes the coach a
-    // watcher of it (task_db::create's consider_auto_watch on create;
-    // watch_on_create defaults true), and therefore what makes the admin's
-    // comment below land in the coach's notification panel.
-    await gotoSettled(coachPage, '/tasks');
-    await submitForm(coachPage, [['#task-title', FIXTURE_TASK]], '.board-new-task .button-primary');
-    // perform_create() sets the internal path straight to the new task's own
-    // editor — a client-side path change applied over the existing session,
-    // not a navigation — so this waits for THAT rather than trusting the click.
-    await waitForDomQuiet(coachPage);
-    await expect(coachPage.locator('.task-editor')).toBeVisible();
-    const taskPath = new URL(coachPage.url()).pathname;
+      // The admin comments on the coach's task: a DIFFERENT actor on a task the
+      // coach watches, which is the only way an unread notification exists for
+      // the coach at all (unread_for excludes a viewer's own actions).
+      await gotoSettled(page, taskPath);
+      await readyToComment(page);
+      await submitForm(page, [['#comment-body', ADMIN_COMMENT]], '#comment-post');
+      await expect(page.locator('#comment-body')).toHaveValue('');
+      // By its own text — see the coach's comment above for what a weaker
+      // assertion here cost.
+      await expect(page.getByText(ADMIN_COMMENT)).toBeVisible();
 
-    // The coach's own comment, so the thread is non-empty and carries an Edit
-    // button the state sweep can press.
-    //
-    // The assertion names the comment's OWN TEXT rather than checking the
-    // thread is non-empty, and that is a fix rather than a flourish: submitForm
-    // resolves when the click is dispatched, not when the server has answered
-    // it, and this hook goes on to close the context — which cancels whatever
-    // is still in flight. The first run of this fixture lost the admin's
-    // comment below exactly that way, and a "the thread has at least one row"
-    // assertion passed anyway, because the coach's comment was already in it.
-    await submitForm(coachPage, [['#comment-body', COACH_COMMENT]], '#comment-post');
-    await expect(coachPage.getByText(COACH_COMMENT)).toBeVisible();
+      // For "members list with an attendance number field": a student row, and
+      // this admin holding edit_attendance — granted to themselves, the way an
+      // admin grants it to anyone — so the field renders. The coach the other
+      // states sign in as is left without it.
+      await createAccount(page, A11Y_STUDENT, A11Y_STUDENT, 'Student');
+      await allowAttendanceEditing(page, a11yAdminCredentials.username);
 
-    // Saved AFTER the fixture work, so nothing below re-signs this account in
-    // — the per-username sign-in limiter caps attempts at ten, process-wide
-    // and outliving a session, and this file's sweep has six states to run.
-    await coachContext.storageState({ path: a11yCoachStateFile });
-    await coachContext.close();
-
-    // The admin comments on the coach's task: a DIFFERENT actor on a task the
-    // coach watches, which is the only way an unread notification exists for
-    // the coach at all (unread_for excludes a viewer's own actions).
-    await gotoSettled(page, taskPath);
-    await submitForm(page, [['#comment-body', ADMIN_COMMENT]], '#comment-post');
-    // By its own text — see the coach's comment above for what a weaker
-    // assertion here cost.
-    await expect(page.getByText(ADMIN_COMMENT)).toBeVisible();
-
-    // For "members list with an attendance number field": a student row, and
-    // this admin holding edit_attendance — granted to themselves, the way an
-    // admin grants it to anyone — so the field renders. The coach the other
-    // states sign in as is left without it.
-    await gotoSettled(page, '/members');
-    await submitForm(
-      page,
-      [
-        ['#new-user-username', A11Y_STUDENT],
-        ['#new-user-display-name', A11Y_STUDENT],
-        ['#new-user-role', { option: 'Student' }],
-      ],
-      '.create-user-submit',
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${A11Y_STUDENT}'`);
-    await clickSettled(
-      page,
-      page.getByRole('button', { name: `Allow attendance editing for ${a11yAdminCredentials.username}`, exact: true }),
-    );
-    await expect(page.locator('#user-admin-summary')).toContainText(
-      `'${a11yAdminCredentials.username}' can now edit attendance.`,
-    );
-
-    // Last, for the same reason the coach's is: nothing after this signs the
-    // admin in again.
-    await context.storageState({ path: a11yAdminStateFile });
+      // Last, for the same reason the coach's is: nothing after this signs the
+      // admin in again.
+      await context.storageState({ path: a11yAdminStateFile });
+      adminDone = true;
+    } finally {
+      if (adminDone) {
+        await context.tracing.stop();
+      } else {
+        const tracePath = testInfo.outputPath('admin-trace.zip');
+        await context.tracing.stop({ path: tracePath });
+        await testInfo.attach('admin-trace', { path: tracePath, contentType: 'application/zip' });
+      }
+      if (pageErrors.length > 0) {
+        await testInfo.attach('page errors', { body: pageErrors.join('\n'), contentType: 'text/plain' });
+      }
+    }
   });
 });
+
+// A task page that will take a comment: upgraded, with no popup still
+// closing over it, and holding still.
+//
+// A full load (the admin's gotoSettled) renders plain HTML first, and a post
+// clicked before Wt's upgrade has bound the button reaches nothing. The save
+// bar's Discard is built by ui::scripted_slot ON that upgrade, so its being
+// in the document says the page's handlers are bound. "Create and open" (the
+// coach's) closes the New task popup and changes the path in one response,
+// and the browser's report of that close is a second round trip after it:
+// so no dialog may still be open, and the document must have stopped moving.
+async function readyToComment(page: Page) {
+  await expect(page.locator('.task-editor')).toBeVisible();
+  await expect(page.locator('#task-discard')).toBeAttached();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('#comment-post')).toBeEnabled();
+  await waitForDomQuiet(page);
+}
 
 // ── The sweep ────────────────────────────────────────────────────────────
 
@@ -2398,7 +3016,7 @@ test.describe('accessibility, by page state', () => {
 
       for (const state of states) {
         test(`${state.name} has no accessibility violations (${scheme})`, async ({ browser }) => {
-          const { context, page } = await openFor(browser, state.session, scheme);
+          const { context, page } = await openFor(browser, state.session, scheme, state.scripted ?? true);
 
           try {
             await runState(state, page, scheme);
@@ -2441,11 +3059,47 @@ async function runState(state: PageState, page: Page, scheme: Scheme) {
     ).toBeVisible();
   }
 
+  if (state.scripted === false) {
+    await scanUnscripted(page, state, scheme);
+    return;
+  }
   await expectScheme(page, state.palette ?? scheme);
   await scanPage(page, `${state.name} (${scheme})`);
 }
 
-async function openFor(browser: Browser, session: Session, scheme: Scheme = 'light') {
+// Axe runs IN the page, asynchronously, and a context with JavaScript off
+// never settles its promise ("Resulting promise was garbage collected"), so a
+// page that only an unscripted browser sees is scanned as a snapshot: the
+// document exactly as that browser holds it (a <details> it opened included),
+// with every <script> removed, loaded into a scripted page of the same size
+// and scheme under a <base> of the real address so its stylesheets and fonts
+// load. No script of the site's runs there, so nothing upgrades it and
+// html[data-scripted] is never set: what axe reads is what the visitor got.
+async function scanUnscripted(page: Page, state: PageState, scheme: Scheme) {
+  const html = (await page.content())
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<head([^>]*)>/i, `<head$1><base href="${page.url()}">`);
+  const viewer = await page.context().browser()!.newContext({
+    colorScheme: scheme,
+    viewport: page.viewportSize() ?? undefined,
+  });
+  try {
+    const snapshot = await viewer.newPage();
+    await snapshot.setContent(html, { waitUntil: 'load' });
+    for (const selector of state.present) {
+      await expect(
+        snapshot.locator(selector).first(),
+        `${state.name}: ${selector} is not visible in the snapshot, so scanning it proves nothing`,
+      ).toBeVisible();
+    }
+    await expectScheme(snapshot, state.palette ?? scheme);
+    await scanPage(snapshot, `${state.name} (${scheme})`);
+  } finally {
+    await viewer.close();
+  }
+}
+
+async function openFor(browser: Browser, session: Session, scheme: Scheme = 'light', scripted = true) {
   // The state file is written by the fixture test above, at the END of its
   // work. When that test fails, all six coach states fail here instead — and
   // they used to fail with an ENOENT raised from inside browser.newContext(),
@@ -2468,19 +3122,24 @@ async function openFor(browser: Browser, session: Session, scheme: Scheme = 'lig
 
   const context = await browser.newContext({
     colorScheme: scheme,
+    javaScriptEnabled: scripted,
     ...(session === 'coach' ? { storageState: a11yCoachStateFile } : {}),
     ...(session === 'admin' ? { storageState: a11yAdminStateFile } : {}),
   });
+  if (!scripted) markUnscripted(context);
   return { context, page: await context.newPage() };
 }
 
-// Review Focus 3: a long address in the envelope's tooltip must wrap inside a
-// 320px viewport, not run off it. The bounding box is what matters — a
-// max-width rule can be satisfied by a box that is still positioned off-screen.
-test('a staff email tooltip stays inside a 320px viewport', async ({ page }) => {
+// Review Focus 3: a tooltip must stay inside a 320px viewport, not run off
+// it. The bounding box is what matters — a max-width rule can be satisfied by
+// a box that is still positioned off-screen. (This was the staff envelope's,
+// until the coach cards' email became a visible text link with no tooltip.)
+const TOOLTIP_LINK = 'a.external-link[href="https://www.firstinspires.org/"]';
+
+test('an external link tooltip stays inside a 320px viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await gotoSettled(page, '/frc');
-  const link = page.locator('.staff-email').first();
+  await gotoSettled(page, '/resources');
+  const link = page.locator(TOOLTIP_LINK).first();
   await link.focus();
   await page.keyboard.press('Shift');
   const tip = link.locator('.icon-tooltip');
@@ -2541,9 +3200,9 @@ async function expectForcedColoursSafe(page: Page, control: string) {
   expect(paint.stroke, JSON.stringify(paint)).not.toBe(paint.bg);
 }
 
-test('under forced colours the staff email tooltip has a border and its icon contrasts with Canvas', async ({ page }) => {
-  await gotoSettled(page, '/frc');
-  await expectForcedColoursSafe(page, '.staff-email');
+test('under forced colours an external link tooltip has a border and its icon contrasts with Canvas', async ({ page }) => {
+  await gotoSettled(page, '/resources');
+  await expectForcedColoursSafe(page, TOOLTIP_LINK);
 });
 
 test('under forced colours the bell tooltip has a border and its icon contrasts with Canvas', async ({ browser }) => {
@@ -2563,8 +3222,8 @@ test('under forced colours the bell tooltip has a border and its icon contrasts 
 // Not a `states` entry: a dismissed tooltip is an absence, and axe has
 // nothing to say about an element that is not shown.
 test('Escape dismisses a keyboard-focused tooltip until focus leaves the control', async ({ page }) => {
-  await gotoSettled(page, '/frc');
-  const link = page.locator('.staff-email').first();
+  await gotoSettled(page, '/resources');
+  const link = page.locator(TOOLTIP_LINK).first();
   const tip = link.locator('.icon-tooltip');
   await link.focus();
   await page.keyboard.press('Shift');
@@ -2592,11 +3251,11 @@ test('Escape dismisses a keyboard-focused tooltip until focus leaves the control
 
 // The reviewer's repro. A mouse click focuses the bell WITHOUT :focus-visible,
 // so the bell's tooltip is hidden once the pointer moves off it, while the
-// hovered envelope's is the one on screen. Escape must hide the envelope's.
+// hovered external link's is the one on screen. Escape must hide that one.
 test('Escape dismisses the hovered tooltip, not the hidden one of the focused control', async ({ browser }) => {
   const { context, page } = await openFor(browser, 'coach');
   try {
-    await gotoSettled(page, '/frc');
+    await gotoSettled(page, '/resources');
     const bell = page.locator('#notification-toggle');
     const panel = page.locator('#notification-panel');
     await clickSettled(page, bell);
@@ -2605,7 +3264,7 @@ test('Escape dismisses the hovered tooltip, not the hidden one of the focused co
     await expect(panel).toBeHidden();
     await expect(bell).toBeFocused();
 
-    const link = page.locator('.staff-email').first();
+    const link = page.locator(TOOLTIP_LINK).first();
     const tip = link.locator('.icon-tooltip');
     await link.hover();
     await expect(tip).toBeVisible();
@@ -2615,7 +3274,7 @@ test('Escape dismisses the hovered tooltip, not the hidden one of the focused co
     await expect(tip).toBeHidden();
     await expect(bell).toBeFocused();
 
-    // Pointer off and back on: a new visit for the envelope.
+    // Pointer off and back on: a new visit for the link.
     await page.mouse.move(0, 0);
     await link.hover();
     await expect(tip).toBeVisible();
@@ -2625,11 +3284,11 @@ test('Escape dismisses the hovered tooltip, not the hidden one of the focused co
 });
 
 // The contrast gate checks DECLARED pairs, not what an element is painted
-// with: an envelope drawn in $text-link (the pair computed for white) on the
+// with: an email link drawn in $text-link (the pair computed for white) on the
 // staff card's $surface passes the gate and is still the wrong pair. Pin the
 // painted colours to $pair-link-surface's, resolved through the same custom
 // properties the gate reads.
-test('the staff envelope is painted with the link pair computed for its card', async ({ page }) => {
+test('the staff email link is painted with the link pair computed for its card', async ({ page }) => {
   await gotoSettled(page, '/frc');
   const paint = await page.locator('.staff-email').first().evaluate((el) => {
     const resolve = (prop: 'color' | 'backgroundColor', value: string) => {

@@ -5,6 +5,13 @@ import { readFileSync } from 'node:fs';
 import { attendanceAdminClaimLinkFile, attendanceAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, setForm, submitForm } from '../wt-helpers';
+import {
+  allowAttendanceEditing,
+  createAccount,
+  deleteAccountIfPresent,
+  removeAttendanceEditing,
+  setAttendanceNumber,
+} from '../accounts';
 
 // The door terminal's endpoint, driven EXACTLY as docs/attendance-terminal-
 // protocol.md tells the terminal's builders to drive it: register through the
@@ -70,7 +77,6 @@ async function signIn(page: Page) {
   await expect(page.locator('.account-panel')).toBeVisible();
 }
 
-const row = (page: Page, who: string) => page.locator('.user-row', { hasText: who });
 const terminalRow = (page: Page) => page.locator('#terminals-table .terminal-row', { hasText: TERMINAL });
 
 test.describe('the door terminal endpoint', () => {
@@ -98,39 +104,22 @@ test.describe('the door terminal endpoint', () => {
       // A student with a number: the admin grants themselves attendance
       // editing (the number field is drawn only for a holder), creates the
       // student, and gives them a number.
-      await gotoSettled(page, '/members');
-      await clickSettled(
-        page,
-        page.getByRole('button', {
-          name: `Allow attendance editing for ${attendanceAdminCredentials.username}`,
-          exact: true,
-        }),
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(
-        `'${attendanceAdminCredentials.username}' can now edit attendance.`,
-      );
+      await allowAttendanceEditing(page, attendanceAdminCredentials.username);
       granted = true;
 
-      await submitForm(
-        page,
-        [
-          ['#new-user-username', STUDENT],
-          ['#new-user-display-name', STUDENT_NAME],
-          ['#new-user-role', { option: 'Student' }],
-        ],
-        '.create-user-submit',
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${STUDENT}'`);
+      await createAccount(page, STUDENT, STUDENT_NAME, 'Student');
       studentCreated = true;
-      const fieldId = await row(page, STUDENT).locator('input.attendance-number').getAttribute('id');
-      await setForm(page, [[`#${fieldId}`, NUMBER]]);
-      await clickSettled(page, row(page, STUDENT).getByRole('button', { name: `Save attendance number for ${STUDENT}` }));
-      await expect(page.locator('#user-admin-summary')).toContainText(`now has attendance number ${NUMBER}.`);
+      await setAttendanceNumber(page, STUDENT, NUMBER);
 
       // §2: registration, from the admin area.
+      // The admin tab bar's Terminals tab, offered to an admin, which marks
+      // itself current on the screen it opens.
       await gotoSettled(page, '/admin');
-      await clickSettled(page, page.getByRole('link', { name: 'Manage attendance terminals' }));
+      const terminalsTab = page.locator('nav[aria-label="Admin sections"] a', { hasText: 'Terminals' });
+      await clickSettled(page, terminalsTab);
       await expect(page.getByRole('heading', { level: 1, name: 'Attendance terminals' })).toBeVisible();
+      await expect(terminalsTab).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('nav[aria-label="Admin sections"] a[aria-current="page"]')).toHaveCount(1);
       await submitForm(page, [['#terminal-name', TERMINAL]], '#terminal-register');
       await expect(page.locator('#terminals-live')).toContainText(`Registered ${TERMINAL}.`);
       key = ((await page.locator('#terminal-key').textContent()) ?? '').trim();
@@ -206,6 +195,16 @@ test.describe('the door terminal endpoint', () => {
       // The key is shown once and only once.
       await expect(page.locator('#terminal-key')).toHaveCount(0);
 
+      // The overview counts it among the last 7 days' refusals, a tile that
+      // leads back here.
+      await gotoSettled(page, '/admin');
+      const refusedTile = page.locator('#tile-refused');
+      await expect(refusedTile).toContainText('Refused terminal entries');
+      await expect(refusedTile).toContainText('In the last 7 days');
+      expect(Number(await page.locator('#count-refused').innerText())).toBeGreaterThan(0);
+      await expect(refusedTile).toHaveAttribute('href', /\/attendance\/terminals$/);
+      await gotoSettled(page, '/attendance/terminals');
+
       // §14: revoking stops the key at once.
       await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL}`, exact: true }));
       await clickSettled(page, page.getByRole('button', { name: `Revoke ${TERMINAL} now`, exact: true }));
@@ -223,23 +222,12 @@ test.describe('the door terminal endpoint', () => {
           await expect(page.locator('#terminals-live')).toContainText(`Revoked ${TERMINAL}.`);
         }
       }
-      await gotoSettled(page, '/members');
       // The student's number, entries and roster rows go with the account.
-      if (studentCreated && (await row(page, STUDENT).count()) > 0) {
-        await clickSettled(page, row(page, STUDENT).getByRole('button', { name: `Delete ${STUDENT}` }));
-        await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${STUDENT}'`);
+      if (studentCreated) {
+        await deleteAccountIfPresent(page, STUDENT);
       }
       if (granted) {
-        await clickSettled(
-          page,
-          page.getByRole('button', {
-            name: `Remove attendance editing for ${attendanceAdminCredentials.username}`,
-            exact: true,
-          }),
-        );
-        await expect(page.locator('#user-admin-summary')).toContainText(
-          `'${attendanceAdminCredentials.username}' can no longer edit attendance.`,
-        );
+        await removeAttendanceEditing(page, attendanceAdminCredentials.username);
       }
     }
   });

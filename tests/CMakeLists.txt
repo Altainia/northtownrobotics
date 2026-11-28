@@ -72,6 +72,18 @@ set(NTR_TASK_DB_SRC
   ${CMAKE_SOURCE_DIR}/src/tasks/task_db_collab.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/mentions.cpp)
 
+# The task page: task_editor is one class split across three files (the
+# header, the side panel, and the rest), and it builds the shared assignee
+# picker and the archive popup's body on a modal_dialog — so all of them or
+# none.
+set(NTR_TASK_PAGE_SRC
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_header.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/task_details_panel.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/archive_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp)
+
 # The tier-2 media store: the manifest, its scanner, and the database it
 # writes into. 15 targets. manifest_writer.cpp is deliberately NOT here — it
 # is the CMS write path and only the admin targets link it.
@@ -125,12 +137,16 @@ set(NTR_QR_SRC
 # manifest_writer.cpp and media_store.cpp; dashboard_view.cpp reads the inbox count through
 # contact_db.cpp; render_context holds a tasks::task_db&.
 #
-# 10 targets. Exactly one of them, test_revision_db, links this and nothing
-# else. Eight more link ${NTR_ADMIN_SCREEN_SRC} below, and test_admin_shell
-# links that plus the public-site widgets its preview test renders.
+# 23 targets. Exactly one of them, test_revision_db, links this and nothing
+# else. The other 22 link ${NTR_ADMIN_SCREEN_SRC} below: sixteen with only
+# their own test file beside it, test_admin_shell with the public-site widgets
+# its preview test renders, and the five attendance-screen targets with the
+# attendance sources they test.
 set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/dashboard_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/worklist_pages.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_worklist.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_repoint.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/media_review.cpp
@@ -151,6 +167,12 @@ set(NTR_ADMIN_CORE_SRC
   ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
   ${CMAKE_SOURCE_DIR}/src/admin/terminals_view.cpp
+  # /admin/accounts: the table and its Manage and Create bodies, the record
+  # link (attendance::record_path) and the claim link's QR.
+  ${CMAKE_SOURCE_DIR}/src/admin/accounts_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
+  ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -168,11 +190,14 @@ set(NTR_ADMIN_CORE_SRC
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 
-# The admin core as the eight screen-level targets actually link it: plus the
+# The admin core as the screen-level targets actually link it: plus the
 # mail module (render_context holds a mail::service&) and contact_guard.cpp
-# (the inbox's rate limiter). test_attachment_review, test_entity_editors,
-# test_history_view, test_inbox_view, test_media_editor, test_media_store,
-# test_page_editor and test_people_editor have identical source lists, and this is that list.
+# (the inbox's rate limiter). Sixteen targets link exactly this and their own
+# test file (test_accounts_view, test_admin_routes, test_attachment_review,
+# test_dashboard_view, test_disclosure, test_entity_editors, test_history_view,
+# test_image_picker, test_inbox_view, test_key_chooser, test_media_editor,
+# test_media_store, test_media_worklist, test_page_editor, test_people_editor,
+# test_terminals_view); six more add sources of their own.
 # test_revision_db links ${NTR_ADMIN_CORE_SRC} without these; it stands up no
 # render_context.
 set(NTR_ADMIN_SCREEN_SRC
@@ -196,6 +221,13 @@ add_executable(test_text test_text.cpp)
 target_include_directories(test_text PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_text PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_text)
+
+# test_initials — ui::initials_of (src/widgets/initials.hpp), the letters in a
+# person's badge on the board and on My account. Header-only and Wt-free.
+add_executable(test_initials test_initials.cpp)
+target_include_directories(test_initials PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_initials PRIVATE Catch2::Catch2WithMain)
+catch_discover_tests(test_initials)
 
 # test_theme — the theme choice and the return-path guard in src/theme.hpp;
 # header-only, no Wt
@@ -315,6 +347,14 @@ add_executable(test_form_checkbox test_form_checkbox.cpp)
 target_include_directories(test_form_checkbox PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_form_checkbox PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_form_checkbox)
+
+# test_page_link — ui::in_session / in_place mark page links, and
+# is_in_session_path refuses anything but one of the site's own paths.
+# Header-only.
+add_executable(test_page_link test_page_link.cpp)
+target_include_directories(test_page_link PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_page_link PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_page_link)
 
 # test_icons — the icon catalogue survives Wt's XHTML filter, and the three
 # helpers build named, tooltipped, title-free controls. icons.hpp is
@@ -510,6 +550,14 @@ target_include_directories(test_form_field PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_form_field PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
 catch_discover_tests(test_form_field)
 
+# test_status_region — report()/announce() clear each other, and a repeated
+# announcement is still a DOM change. Header-only over form_field.cpp.
+add_executable(test_status_region test_status_region.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp)
+target_include_directories(test_status_region PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_status_region PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_status_region)
+
 # test_contact_form_section — widget-level accessibility properties
 add_executable(test_contact_form_section test_contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
@@ -560,10 +608,7 @@ catch_discover_tests(test_user_db)
 # rather than left to the e2e suite.
 add_executable(test_members_section test_members_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
-  # The record link is attendance::record_path.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
-  # The /members number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -586,17 +631,15 @@ target_include_directories(test_members_section PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_members_section PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
 catch_discover_tests(test_members_section)
 
-# test_user_admin_widget — attribute-presence facts (per-row aria-label) that
-# axe found only by rendering a real logged-in roster. Deliberately NOT
-# test_members_section's list: this widget has no rate-limiter dependency of
-# its own and holds no mail::service&, so contact_guard.cpp, ${NTR_MAIL_SRC}
-# and reset_mail.cpp are all absent. The two groups it does use it uses whole;
-# what it does not fit, it does not take.
-add_executable(test_user_admin_widget test_user_admin_widget.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
+# test_account_manage — /admin/accounts' Manage and Create bodies: every rule
+# the account list enforced, moved with it. No render_context, so none of the
+# admin screens: the auth and attendance stores, the QR encoder, and the
+# date formatter (in ${NTR_AUTH_SRC}) for "link created <date>".
+add_executable(test_account_manage test_account_manage.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/account_manage.cpp
   # The record link is attendance::record_path.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
-  # The /members number field writes through attendance_db.
+  # The number field writes through attendance_db.
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_db.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/visits.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
@@ -604,9 +647,18 @@ add_executable(test_user_admin_widget test_user_admin_widget.cpp
   ${NTR_QR_SRC}
   ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
-target_include_directories(test_user_admin_widget PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_user_admin_widget PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
-catch_discover_tests(test_user_admin_widget)
+target_include_directories(test_account_manage PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_account_manage PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto)
+catch_discover_tests(test_account_manage)
+
+# test_accounts_view — /admin/accounts itself: the table, search, role chips,
+# the popup, and the pages that stand in for it without JavaScript. A real
+# render_context, so the admin screen list.
+add_executable(test_accounts_view test_accounts_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_accounts_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_accounts_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto LibXml2::LibXml2)
+catch_discover_tests(test_accounts_view)
 
 # test_claim_page — the page's three states, each of which must carry exactly
 # one <h1>. The e2e axe sweep can only reach a live token, so the states that
@@ -789,13 +841,9 @@ add_executable(test_admin_shell test_admin_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/asset_image.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/contact_form_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/members_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/widgets/user_admin_widget.cpp
-  # The record link is attendance::record_path.
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
-  # The /members number field writes through attendance_db, which
-  # ${NTR_ADMIN_SCREEN_SRC} already links for /attendance/terminals.
+  # account_manage.cpp, attendance_routes.cpp and the QR encoder come with
+  # ${NTR_ADMIN_SCREEN_SRC}, for /admin/accounts.
   ${CMAKE_SOURCE_DIR}/src/widgets/schedule_section.cpp
-  ${NTR_QR_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/sponsors_section.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/staff_section.cpp
   ${CMAKE_SOURCE_DIR}/src/content/markdown.cpp
@@ -898,6 +946,37 @@ target_include_directories(test_attachment_review PRIVATE ${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_attachment_review PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
 catch_discover_tests(test_attachment_review)
 
+# test_admin_routes — the admin tab bar's order and labels, which tab each
+# screen marks current (/attendance/terminals and /admin/accounts/* included),
+# the tabs a coach is not offered, and the worklist pages' routes.
+add_executable(test_admin_routes test_admin_routes.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_admin_routes PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_admin_routes PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_admin_routes)
+
+# test_dashboard_view — the /admin overview's tiles (Unhandled messages, Needs
+# input, Refused terminal entries in the last 7 days), Recent changes and
+# Export, and the Needs input and Image list problems pages. The image lists'
+# pages and their review popups are test_admin_shell's.
+add_executable(test_dashboard_view test_dashboard_view.cpp
+  ${NTR_ADMIN_SCREEN_SRC})
+target_include_directories(test_dashboard_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_dashboard_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
+catch_discover_tests(test_dashboard_view)
+
+# test_needs_input — where each NEEDS-INPUT marker is, and that the places add
+# up to the markers an export holds.
+add_executable(test_needs_input test_needs_input.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/needs_input.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/content_export.cpp
+  ${CMAKE_SOURCE_DIR}/src/admin/entity_snapshot.cpp
+  ${CMAKE_SOURCE_DIR}/src/content/content_db.cpp
+  ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
+target_include_directories(test_needs_input PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_needs_input PRIVATE Catch2::Catch2WithMain Wt::Wt wtdbo wtdbosqlite3)
+catch_discover_tests(test_needs_input)
+
 # test_terminals_view — /attendance/terminals: register (the key shown once),
 # revoke behind a confirmation, refusals listed, and every press refused once
 # the viewer is no longer an admin.
@@ -915,7 +994,6 @@ add_executable(test_attendance_view test_attendance_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_attendance_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_attendance_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -929,7 +1007,6 @@ add_executable(test_student_record_view test_student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_student_record_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_student_record_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -944,7 +1021,6 @@ add_executable(test_correct_day test_correct_day.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/student_record_view.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_correct_day PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_correct_day PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -955,7 +1031,6 @@ catch_discover_tests(test_correct_day)
 add_executable(test_day_chart test_day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/day_chart.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_day_chart PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_day_chart PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -974,7 +1049,6 @@ catch_discover_tests(test_disclosure)
 add_executable(test_year_calendar test_year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/year_calendar.cpp
   ${CMAKE_SOURCE_DIR}/src/attendance/attendance_frame.cpp
-  ${CMAKE_SOURCE_DIR}/src/attendance/attendance_routes.cpp
   ${NTR_ADMIN_SCREEN_SRC})
 target_include_directories(test_year_calendar PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_year_calendar PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3 OpenSSL::Crypto Threads::Threads LibXml2::LibXml2)
@@ -1181,15 +1255,33 @@ catch_discover_tests(test_task_people)
 # test_board_view — column semantics, the move menu, the live region, and
 # focus restoration after the board re-renders. The focus assertion covers the
 # one failure axe cannot see.
+#
+# The layout overhaul's board: the New task popup (new_task_form.cpp, with
+# modal_dialog.cpp), the cards' names (a real auth::user_db, so
+# ${NTR_AUTH_SRC} and OpenSSL::Crypto; it carries date_format.cpp too).
 add_executable(test_board_view test_board_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
+  ${NTR_AUTH_SRC}
   ${CMAKE_SOURCE_DIR}/src/db/migrator.cpp)
 target_include_directories(test_board_view PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3)
+target_link_libraries(test_board_view PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test wtdbo wtdbosqlite3
+  OpenSSL::Crypto)
 catch_discover_tests(test_board_view)
+
+# test_assignee_picker — the task page's and the New task form's one
+# assignee picker: chips and "Add a person…" with JavaScript, a checkbox list
+# in a closed disclosure without.
+add_executable(test_assignee_picker test_assignee_picker.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/assignee_picker.cpp)
+target_include_directories(test_assignee_picker PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_assignee_picker PRIVATE Catch2::Catch2WithMain Wt::Wt Wt::Test)
+catch_discover_tests(test_assignee_picker)
 
 # test_task_editor — form wiring, markdown descriptions, the conflict
 # recovery that must keep what the person typed, the assignee picker (Task
@@ -1202,10 +1294,11 @@ catch_discover_tests(test_board_view)
 # through nothing at all rather than exercising list_users_with_capability
 # and find_user_by_id the way tasks_shell.cpp wires them in production.
 add_executable(test_task_editor test_task_editor.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   # Task 15: comment_thread.cpp now calls tasks::accept_attachment for its
@@ -1233,9 +1326,10 @@ catch_discover_tests(test_task_editor)
 # as its last child, so every source and every library reason test_task_editor
 # gives applies unchanged here.
 add_executable(test_blockers_section test_blockers_section.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/attachment_guard.cpp
@@ -1257,6 +1351,7 @@ catch_discover_tests(test_blockers_section)
 # exercised rather than resolving through nothing.
 add_executable(test_comment_thread test_comment_thread.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
@@ -1292,6 +1387,8 @@ catch_discover_tests(test_comment_thread)
 # display name" in test_settings_view.cpp.
 add_executable(test_settings_view test_settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/modal_dialog.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
@@ -1334,6 +1431,7 @@ catch_discover_tests(test_timeline_view)
 # without a REAL user_db behind it that branch is never actually exercised.
 add_executable(test_notifications_view test_notifications_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/notifications_view.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/form_field.cpp
   ${NTR_TASK_DB_SRC}
   ${CMAKE_SOURCE_DIR}/src/tasks/permissions.cpp
   ${NTR_AUTH_SRC}
@@ -1379,13 +1477,19 @@ catch_discover_tests(test_notification_badge)
 # actually exercised.
 add_executable(test_tasks_shell test_tasks_shell.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/tasks_shell.cpp
+  # The board's New task popup and the /tasks/new page (its picker and
+  # popup come with ${NTR_TASK_PAGE_SRC} below); the board reads the team's
+  # zone for "today" and a finish date.
+  ${CMAKE_SOURCE_DIR}/src/tasks/new_task_form.cpp
+  ${CMAKE_SOURCE_DIR}/src/attendance/team_clock.cpp
   # tasks_shell.cpp routes into all five screens; linking one without the
   # others is an undefined reference, not a missing screen.
   ${CMAKE_SOURCE_DIR}/src/tasks/board_view.cpp
-  ${CMAKE_SOURCE_DIR}/src/tasks/task_editor.cpp
+  ${NTR_TASK_PAGE_SRC}
   ${CMAKE_SOURCE_DIR}/src/widgets/external_links.cpp
   # Task 9: task_editor now mounts comment_thread as its own last child.
   ${CMAKE_SOURCE_DIR}/src/tasks/comment_thread.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/settings_view.cpp
   ${CMAKE_SOURCE_DIR}/src/tasks/timeline_view.cpp
   # Task 10: the fourth screen, /tasks/notifications.
@@ -1769,3 +1873,12 @@ add_executable(test_date_format test_date_format.cpp
 target_include_directories(test_date_format PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_date_format PRIVATE Catch2::Catch2WithMain)
 catch_discover_tests(test_date_format)
+
+# test_activity_feed — the task page's Activity: the merge of events,
+# comments and attachments into one time order, and each event in words.
+add_executable(test_activity_feed test_activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/tasks/activity_feed.cpp
+  ${CMAKE_SOURCE_DIR}/src/display/date_format.cpp)
+target_include_directories(test_activity_feed PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_activity_feed PRIVATE Catch2::Catch2WithMain Wt::Wt)
+catch_discover_tests(test_activity_feed)

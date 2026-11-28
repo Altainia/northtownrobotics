@@ -137,7 +137,8 @@ validity — that is what the axe sweep is for, and it now reaches this code too
 per-row role picker, and the claim page render real, populated markup under axe because the
 accounts that drive them (a claimed member, a coach) are test fixtures created for the suite,
 not tier-2 data. `e2e/specs/members.spec.ts` signs in and scans those signed-in states
-directly.
+directly (and `e2e/specs/accounts.spec.ts` the account table and its Manage popup, which the
+layout overhaul moved from `/members` to `/admin/accounts`).
 
 **Nor did it, until now, extend to the admin CMS.** `/admin/media`, `/admin/media/people` and
 `/admin/inbox` are all now in `e2e/specs/admin.spec.ts`'s axe sweep too, scanned populated by
@@ -157,7 +158,11 @@ heading and the `aria-label`. Each heading assertion checks that an `<h2>` is pr
 that no `<h3>` appears anywhere in the render, not merely that some `<h2>` exists somewhere
 else on the page. This entry stayed open until every half was pinned, deliberately — retiring
 it after only one of the two headings was covered would have converted a known gap into an
-unknown one.
+unknown one. (The layout overhaul removed `user_admin_widget` and its test. The account list is
+`/admin/accounts` now, whose one `h1` is "Accounts" and whose table has a caption; each Manage
+popup holds one account's role select, labelled "Role", so the per-row `aria-label` went with the
+rows. `tests/test_accounts_view.cpp` and `tests/test_account_manage.cpp` cover them, and the
+signed-in sign-in heading is My account's "Signing in" card.)
 
 **The skip link's `href` goes stale on internal navigation, and the residual is narrower than
 that sounds.** `site_shell` builds it once per `WApplication`, as
@@ -1068,13 +1073,16 @@ now, and the third is a boundary rather than a gap:
 - **The ordering is now covered, by one e2e test**: `e2e/specs/admin.spec.ts`, group *the
   authorization boundary, revoked mid-session*, test *a coach demoted mid-session gets the 404 on
   the next internal navigation*. Two live browser contexts against the real binary. `e2e-coach`
-  mints `e2e-revoked-coach` with role Coach through the accounts panel on `/members`; that account
-  claims its link, signs in, and loads `/admin` for real (the dashboard is asserted positively, so
-  the 404 below cannot be measuring a screen that was never reached); `e2e-coach` then demotes it
-  to Mentor through the row's `role-select-<user_id>` / `apply-role-<user_id>` pair; and the
-  demoted session **clicks the admin sub-nav's `/admin/pages` link** and gets the site's ordinary
-  404 — no admin sub-nav, no link into the surface, and still signed in, because what was revoked
-  is the capability and not the session.
+  mints `e2e-revoked-coach` with role Coach on `/admin/accounts/new` (`e2e/accounts.ts`); that
+  account claims its link, signs in, and loads `/admin/pages` for real (the admin surface is
+  asserted positively, so the 404 below cannot be measuring a screen that was never reached);
+  `e2e-coach` then demotes it to Mentor on the account's Manage page, `/admin/accounts/<id>`,
+  through its `role-select-<user_id>` / `apply-role-<user_id>` pair; and the demoted session
+  **clicks the member area's Admin link** and gets the site's ordinary 404 — no admin tabs, no link
+  into the surface, and still signed in, because what was revoked is the capability and not the
+  session. (It clicked the sub-nav's `/admin/pages` link until the layout overhaul made every admin
+  tab a page link, a document load, which is the navigation this test must not use; the member
+  area's Admin link is still an internal-path link.)
 - **That the navigation is INTERNAL is itself asserted, and it is the load-bearing part.** A
   reload builds a fresh `WApplication` and re-reads the session in the constructor, so a test that
   reloaded would 404 with the refresh deleted and would prove nothing at all — that is
@@ -1579,7 +1587,8 @@ the thing a reviewer reads a source list for. The file says this in its own head
 is that a group is a set of files that travel together, never a convenient bundle.
 
 The two halves are not exclusive, and an earlier version of this entry got that wrong by
-naming `test_user_admin_widget` as an example of a literal target. It is not one: it uses
+naming `test_user_admin_widget` (since removed, with the widget, by the layout overhaul) as an
+example of a literal target. It is not one: it uses
 `${NTR_QR_SRC}` and `${NTR_AUTH_SRC}`, both whole, and writes out only what it does *not*
 share with `test_members_section` (no `contact_guard.cpp`, no mail module). That is the
 ordinary case — take the groups you fit entirely, write the rest by hand — and it is a
@@ -2009,7 +2018,8 @@ Small, none urgent, roughly in order of how likely they are to matter.
   from the render; `members_section.cpp`'s account-identity display name is real, person-typed
   data, so this was a live defect, not a latent one. All instances found by grepping every
   `setText`/`setTextFormat` pair in `src/` (`members_section.cpp`, `claim_page.cpp`,
-  `user_admin_widget.cpp` ×3) are now in the correct order, and
+  `user_admin_widget.cpp` ×3, whose code is `account_manage.cpp`'s since the layout overhaul) are
+  now in the correct order, and
   `tests/test_members_section.cpp` pins it with a display name containing an actual
   `<script>` tag, verified to fail if the ordering regresses. If this shows up a fifth time,
   that grep is the fastest way to find every instance at once rather than fixing one at a
@@ -2544,7 +2554,8 @@ still scans, into a broken link, and the person holding the phone cannot tell) o
 into versions no test in this project covers.
 
 **What "refuses" actually looks like on screen is nothing at all, and that is the part to know.**
-`user_admin_widget` renders the QR only when `qr::svg_for` succeeded, and there is no `else`: on a
+`account_manage.cpp`'s `add_claim_link` (in `user_admin_widget` before the layout overhaul)
+renders the QR only when `qr::svg_for` succeeded, and there is no `else`: on a
 refusal the coach sees the claim link exactly as before, with no QR beside it and no message
 saying why. That is deliberate — an error about an image they may never have noticed is noise on
 the one screen where they most need to read carefully, and the link still works — but it means the
@@ -2660,12 +2671,15 @@ asserted that "`/admin` is in the e2e suite's axe sweep with zero exclusions, so
 Two things were wrong with that at once: the panel does not render under `/admin` at all — it is
 appended to the signed-in account panel on **`/members`**, from `members_section.cpp`, and
 `admin.spec.ts`'s ten route scans cannot reach it — and even the `/members` scans that could
-see it were scanning the empty state. The spec has been corrected in place rather than left to
+see it were scanning the empty state. (Since the layout overhaul the panel is under `/admin` after
+all: the claim link and QR are in `/admin/accounts`' Manage popup and page, and `/members` has no
+account list. The lesson is unchanged: a route scan sees only the state the route opens in.) The spec has been corrected in place rather than left to
 mislead the next reader; believing the panel lives under `/admin` is precisely what let the gap go
 unnoticed while the feature was designed.
 
 **Closed, and closed differently from the other two.** `e2e/specs/members.spec.ts`'s signed-in axe
-test now mints a link on the admin's own row and scans again with the link and the QR on screen,
+test (`e2e/specs/accounts.spec.ts`'s, and the state registry's minted-link entry on
+`/admin/accounts`, since the layout overhaul) now mints a link on the admin's own row and scans again with the link and the QR on screen,
 and it asserts `#claim-qr svg`'s `role` and `aria-label` directly — because axe reports no
 violations for an element that is not on the page, so a passing scan alone would be just as happy
 over a QR that failed to render. Unlike the reset form and the digest control, this one needs no
@@ -2706,9 +2720,10 @@ state, and a `present[]` list of selectors that must exist before the scan is al
 anything. Adding a state is adding one entry to one array — which is the whole design goal, because
 the alternative that failed five times was "remember to think about it".
 
-It registers six states today: `/members` signed out with the reset form; `/members` signed in with
-the digest select and email panel; `/members` as a coach with a claim link minted and its QR on
-screen; a task editor open on a populated task; a comment thread with its edit form open; and the
+It registered six states at first (it holds well over a hundred now, and the account states
+moved to `/admin/accounts` with the layout overhaul): `/members` signed out with the reset form;
+`/members` signed in with the digest select and email panel; `/members` as a coach with a claim
+link minted and its QR on screen; a task editor open on a populated task; a comment thread with its edit form open; and the
 notification badge's dropdown, open and populated. The last of those was **a sixth instance of the
 same shape, found while building the registry** — the panel is built hidden in
 `notification_badge`'s constructor and shown by a click, so every axe scan in this suite had run
@@ -2794,7 +2809,14 @@ groups in one HTML form, and does each submit carry `formnovalidate`?
 ### A minted claim link — and now its QR — stays on screen until somebody navigates away
 
 The design table says "shown once, gone on the next `build()`", and that is not what the code
-does. `user_admin_widget::build()` clears `m_body` and rebuilds it, but it does **not** clear
+does. (Written of `user_admin_widget`. Since the layout overhaul the link is in
+`account_manage`, which behaves the same way within one Manage body: its own rebuild keeps
+`m_last_claim_path`. Closing the Manage popup takes it off the screen, but not out of the page:
+`accounts_view` clears the popup's body only on a delete, a vanished account, or the next Manage
+or Create, so the token stays in the closed `<dialog>`'s markup, readable in the browser's
+developer tools, until one of those or a navigation. The page form, `/admin/accounts/<id>`, keeps
+it on screen until navigation, as below.)
+`user_admin_widget::build()` clears `m_body` and rebuilds it, but it does **not** clear
 `m_last_claim_path`; the link block is inside `if(!m_last_claim_path.empty())`, so every rebuild
 of the panel re-renders the link and the QR. What actually ends the display is leaving the page —
 `northtown_app.cpp:188` clears the content on internal navigation — or a re-mint that fails, which
@@ -2881,7 +2903,8 @@ the same reading of the specification that the encoder was written from. **If th
 them pass anyway.** This project has shipped tests that passed against broken code before, and
 that is the failure mode they would reproduce.
 
-The one check that does not share the premise is in `e2e/specs/members.spec.ts`: a coach mints a
+The one check that does not share the premise is in `e2e/specs/accounts.spec.ts` (in
+`members.spec.ts` until the layout overhaul moved the account list): a coach mints a
 link, Chrome rasterises the inline `<svg>` (a Playwright element screenshot), and **jsQR** — a
 third-party pure-JS decoder, an `e2e/` devDependency that never ships to the site — reads the
 pixels back and is asserted to return the exact URL the link text on screen shows. Nothing in that
@@ -2948,9 +2971,10 @@ There are four QR test binaries — `test_qr_galois`, `test_qr_encoder`, `test_q
 under its Catch2 **test-case name**, never under its target, and those names are English sentences
 ("the real claim URL picks version 6", "penalty rule 3 scores the finder-like pattern") with no
 shared substring. So `ctest -R qr` answers `No tests were found!!!`, which reads like a broken
-build rather than a filter that missed. `-R QR` is worse than useless: it matches six tests, and
-five of them are `test_user_admin_widget`'s checks on the admin panel — the sixth is one galois
-known-answer vector out of the module's 44 cases.
+build rather than a filter that missed. `-R QR` is worse than useless: it matched six tests, and
+five of them were `test_user_admin_widget`'s checks on the admin panel (`test_account_manage`'s
+since the layout overhaul) — the sixth is one galois known-answer vector out of the module's 44
+cases.
 
 The ways that actually work are the binaries directly:
 
@@ -3014,26 +3038,27 @@ guarantee the rest of the feed already leans on.
 
 **Tooltip containment near a screen edge is per context, not a property of the tooltip.**
 `.icon-tooltip`'s `max-width` bounds its *size* at 320px, never its *position*: a tooltip
-centred on a control near the edge still leaves the viewport. Three contexts each carry their
-own rule — `.staff-card` makes the card the containing block (`_icons.scss`),
-`.notification-badge` does the same with the member area (`_tasks.scss`), and
+centred on a control near the edge still leaves the viewport. Two contexts each carry their
+own rule — `.notification-badge` makes the member area the containing block (`_tasks.scss`), and
 `.password-toggle` right-aligns to the control (`_forms.scss`) — and each has its own 320px
-bounding-box test (`a11y-states.spec.ts`, and two in `members.spec.ts`). A new icon control
-that can sit at a screen edge needs a fourth rule and a fourth such test; the existing ones say
-nothing about it, and neither does axe, which does not measure position.
+bounding-box test in `members.spec.ts`. (A third, `.staff-card`'s, went with the coach card's
+envelope tooltip in the layout overhaul; its 320px test in `a11y-states.spec.ts` now measures an
+external link's tooltip on `/resources`, which has no containment rule of its own and passes on
+`tooltip.js`'s viewport clamp and its geometry.) A new icon control that can sit at a screen edge
+needs a rule of its own and a test of its own; the existing ones say nothing about it, and neither
+does axe, which does not measure position.
 
-**A touch-only visitor cannot see a coach's address without long-pressing the envelope.** The
-address is the envelope's tooltip, and a tooltip needs hover or keyboard focus; a tap follows
-the `mailto:` link instead. The long-press menu every major mobile browser offers on a link
-("Copy email address") is the route, and the design accepts it: the partner chose the icon over
-a wrapped visible address, which was the overflow this replaced.
+**A coach's address is never shown as text, to anyone.** A coach card's email is a visible
+"Email <name>" link with the envelope beside it (the layout overhaul's coach cards); the address
+is only the `mailto:` target, so a visitor with no mail program set up has to long-press or
+right-click the link ("Copy email address") to get it. It was the envelope's tooltip before, and
+a wrapped visible address before that, which ran past a card on a narrow screen.
 
 **The tooltip is not hoverable, against WCAG 1.4.13's "hoverable" clause.** `.icon-tooltip` has
 `pointer-events: none`, so moving the pointer from the control onto its tooltip hides the
 tooltip. Deliberate: the tooltip sits below its control, often over the next control or the open
 notifications panel, and a hoverable one would swallow the click meant for whatever is beneath
-it. Every tooltip here repeats the control's accessible name (or, for the envelope, an address
-also reachable from the link), so nothing is *only* readable in the tooltip; the 1.4.13
+it. Every tooltip here repeats the control's accessible name, so nothing is *only* readable in the tooltip; the 1.4.13
 "dismissible" and "persistent" clauses do hold (Escape, via `tooltip.js`, tested in
 `a11y-states.spec.ts`). Not done: a hover-bridge delay, which is the usual way to make a
 tooltip hoverable without making it a click trap.
@@ -3539,8 +3564,8 @@ with the terminal's builders. What it deliberately does, and does not do:
   with a sentence; one they passed twice takes the earlier instant. Each day's form refuses a date
   changed to another day ("outside the day"); "Add an entry on another day" is the form for a day
   not listed, such as a student who never signed in at all. A time that has not happened yet is
-  refused. `/members` links each student's row to their record, because the coach table lists only
-  people with entries in the range.
+  refused. `/admin/accounts`' Manage (on `/members` before the layout overhaul) links each student
+  to their record, because the coach table lists only people with entries in the range.
 - **Team by day averages over the days the team met.** A weekday nobody came on says "No days"
   rather than averaging to nothing, and a day whose entries were all set aside is not a day met.
 - **Nothing caches.** Each screen derives every day it shows from the raw entries on each render
@@ -3617,6 +3642,37 @@ with the terminal's builders. What it deliberately does, and does not do:
   `add()`ing a mapped object. **A future hook author should do the same**, or flush their own rows
   before doing anything that can throw, so the rescue flush has nothing to do.
 
+## The layout overhaul
+
+Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it changed is in
+`CLAUDE.md`; these are the behaviours to know.
+
+- **Every `manage_users` holder now sees who may correct attendance.** The Accounts table's
+  Attendance column reads "Can correct" or "View only" for each coach and admin, to anyone who can
+  open `/admin/accounts`, coaches included. Before, the grant's state was shown beside its control,
+  and only an admin saw either. The spec asks for the column, and the grant itself is unchanged:
+  only an admin by role can give or remove it, in Manage. It is a small widening of who knows the
+  grant state, not of who holds it.
+- **An absolutely positioned `.visually-hidden` span inside a scrolling box with no positioned
+  ancestor widens the whole document.** `.visually-hidden` is `position: absolute`. Its containing
+  block is the nearest positioned ancestor; when that lies outside the `overflow-x: auto` box, the
+  span is not clipped by the box at all and is laid out where it would sit in the box's unscrolled
+  content, so a span near the end of a long row (the Inbox tab's " unhandled") extends the
+  document's own scroll width. At 390px `/admin` scrolled sideways to 729px for that reason, while
+  the tab bar itself scrolled correctly; `contain: inline-size` on the bar did not help. **The fix
+  is `position: relative` on the scrolling box** (`.admin-nav ul`, and the Accounts table's scroll
+  region), which makes it the containing block. A new sideways-scrolling row or table holding
+  hidden text needs the same, and the 390px checks measure `document.documentElement.scrollWidth`,
+  never only the box, because the box looked fine.
+- **My account's navigation label depends on the members page's slug.**
+  `northtown_app::populate_member_area` relabels the main navigation's link whose slug is
+  `paths::members_path` without its slash ("members") to "My account" while someone is signed in.
+  The page is a CMS page, and its slug can be edited on `/admin/pages`. Rename it and the link
+  keeps its admin-edited label signed in as well as out, with no error, and `/members` (which
+  bookmarks, the claim page's "Go to the Members page" link and the task digest's "Change when
+  this arrives" line name) is the ordinary 404. Do not rename the members page; if it must move,
+  change `paths::members_path` with it.
+
 ## Note for the `altinf` project
 
 `altinf/wt_config.template.xml` contains:
@@ -3692,3 +3748,21 @@ been going through it.
 
 **The helper takes the caption as a required parameter**, which is what makes building one of
 these tables without answering the question impossible rather than merely discouraged.
+
+---
+
+## A sort on `/attendance/` jumped to the top when the page was reached by a link — FIXED
+
+Reached by the member area's Attendance link (or any link at the top of the page), a sort header
+press moved the page to the top and back. The sort rebuilds the header, removing the focused
+anchor; **Wt.js then focuses the last element in its own focus history still on the page**
+(`focusFallbackElement`, on a timeout), which was the link pressed to get there, and the
+server's `setFocus` on the new header only arrived after that and scrolled back. A page reached
+by a load has nothing else in that history, and a tab round trip put the tab (beside the table)
+there, which is why both hid it. `ui::focus_in_place` (`src/widgets/page_link.hpp`) focuses the
+rebuilt control inside the update itself, so the removed one is no longer Wt's last focus when
+its observer looks. **Refocus a rebuilt control through it, never `setFocus`.**
+
+Tests that measure a jump read the position on `scroll` events alone missed this: a jump put back
+within a frame fires one. `e2e/scroll-watch.ts` also samples after every `focus()` call and every
+frame, and a document load reads as `Infinity`.

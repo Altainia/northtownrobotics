@@ -1,0 +1,187 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+#include <Wt/WText.h>
+
+#include <chrono>
+#include <functional>
+#include <string>
+#include <string_view>
+
+#include "auth/session_data.hpp"
+#include "auth/user_db.hpp"
+#include "display/date_format.hpp"
+#include "widgets/status_region.hpp"
+
+namespace attendance
+{
+	class attendance_db;
+}
+
+namespace admin
+{
+	// What every account screen says when the account it is acting on has
+	// gone (someone else deleted it while this one was open).
+	inline constexpr std::string_view account_gone = "That account no longer exists.";
+
+	// What "Delete account…" does, word for word true to remove_user and its
+	// hooks: the user row, its sign-in (sessions, claim and verification
+	// tokens), its task assignments (tasks::purge_assignments_on) and its
+	// attendance record (attendance_db::purge_user). Nothing is kept.
+	inline constexpr std::string_view delete_account_sentence =
+	  "Removes the account, its sign-in, its task assignments and its attendance record.";
+
+	// What the Manage and Create bodies need: the stores and the viewer.
+	// Held by value; the references inside outlive every session (main.cpp
+	// and northtown_app own them).
+	struct account_deps
+	{
+		auth::user_db&                users;
+		auth::session_data&           session;
+		// The site's own absolute base, so a claim link is readable off the
+		// screen and scannable off a phone (see add_claim_link).
+		std::string                   site_url;
+		// The store the number field writes to. Null shows no number field,
+		// as does a viewer without edit_attendance.
+		attendance::attendance_db*    attendance{nullptr};
+		display::date_format          formats{};
+		// For "link created <date>": the team's zone, UTC when null.
+		const std::chrono::time_zone* zone{nullptr};
+	};
+
+	// Popup: inside /admin/accounts' one dialog, which carries the heading.
+	// Page: /admin/accounts/<id> and /admin/accounts/new without JavaScript,
+	// which draws its own <h2> and a way back.
+	enum class account_mode
+	{
+		popup,
+		page,
+	};
+
+	// The Set up column: "Yes" once the account can sign in; otherwise "Not yet: link created
+	// <date>", the date of its latest claim link (created or re-issued) in
+	// the reader's format, or "Not yet" when no link was ever recorded.
+	std::string set_up_text(auth::user_db& users, const auth::user_entry& user,
+	                        const display::date_format& formats, const std::chrono::time_zone* zone);
+
+	// The name a person is shown by: the display name, or the username when
+	// the display name is blank.
+	std::string account_name(const auth::user_entry& user);
+
+	// The Manage body for one account, shared by the popup and
+	// /admin/accounts/<id>: role, attendance number, the attendance-editing
+	// grant, the attendance record link, a new claim link with its QR, and
+	// Delete account… set apart at the bottom.
+	//
+	// Every rule here is the one the account list on /members enforced
+	// (moved, not rewritten), and user_db enforces each again on every
+	// press: a control this hides is a courtesy, not a boundary.
+	class account_manage: public Wt::WContainerWidget
+	{
+	public:
+		struct hooks
+		{
+			// After any action that may have changed the account: the
+			// screen refreshes its table and marks its popup clean.
+			std::function<void()>                   changed;
+			// Popup only: the account no longer exists. The screen closes
+			// the popup and says so. A page says so itself.
+			std::function<void()>                   gone;
+			// Popup only: the account was deleted, with the sentence to
+			// announce. A page says so itself.
+			std::function<void(const std::string&)> deleted;
+			// Popup only: the dialog's heading for what the body now shows.
+			std::function<void(const std::string&)> retitle;
+		};
+
+		account_manage(account_deps deps, long long user_id, account_mode mode, hooks on = {});
+
+		// False when the account did not exist at construction.
+		bool found() const { return m_found; }
+
+		// The confirmation, in place of the sections: popup or page alike.
+		void show_delete_confirm();
+
+		long long user_id() const { return m_user_id; }
+
+		status_region& status() { return m_status; }
+
+		// Test seam: run once by the constructor straight after it reads the
+		// account, standing in for another admin deleting it at that moment.
+		static inline std::function<void()> after_read_for_test;
+
+	private:
+		// False when the account has gone, after account_vanished (which may
+		// have destroyed this widget: the caller returns at once).
+		bool build();
+		// The sections for an entry already read; never reads it again, so
+		// it never finds the account gone.
+		void build_from(const auth::user_entry& entry);
+		void build_header(const auth::user_entry& user);
+		void build_role(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		void build_number(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		void build_grant(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		void build_links(Wt::WContainerWidget* parent, const auth::user_entry& user);
+		void build_delete(Wt::WContainerWidget* parent, const auth::user_entry& user);
+
+		void change_role(int index);
+		void save_number(const std::string& typed);
+		void toggle_grant(bool granted);
+		void mint_link();
+		void perform_delete();
+
+		// Rebuilds the sections from the database after an action, puts
+		// focus on `focus_id` when given (a success; a failure has already
+		// focused its summary), and tells the screen.
+		void refresh(const std::string& focus_id = {});
+		// The account is gone: the popup hands it to the screen (which
+		// clears the popup, destroying this widget, so a caller touches no
+		// member after it), a page says so in place.
+		void account_vanished();
+
+		account_deps   m_deps;
+		long long      m_user_id{0};
+		account_mode   m_mode;
+		hooks          m_on;
+		bool           m_found{false};
+		std::string    m_label; // the username, for the messages
+		status_region  m_status;
+		Wt::WText*     m_heading{nullptr}; // page mode only
+		Wt::WContainerWidget* m_body{nullptr};
+		// The one place a raw claim token is visible, and the one source of
+		// both the link text and the QR beside it. Read on every build, so a
+		// rebuild by another control keeps the link on screen; cleared by a
+		// re-mint that failed, so a dead link never sits under a failure.
+		// A fresh Manage (a new popup or page) starts without one.
+		std::string    m_last_claim_path;
+	};
+
+	// The create form, shared by the popup and /admin/accounts/new. The
+	// claim link and QR it produces show beneath it, in the same popup or
+	// page.
+	class account_create: public Wt::WContainerWidget
+	{
+	public:
+		account_create(account_deps deps, account_mode mode, std::function<void()> created = {});
+
+		status_region& status() { return m_status; }
+
+	private:
+		void build();
+		void submit();
+
+		account_deps          m_deps;
+		account_mode          m_mode;
+		std::function<void()> m_created;
+		status_region         m_status;
+		Wt::WContainerWidget* m_body{nullptr};
+		form_field            m_username;
+		form_field            m_display_name;
+		form_field            m_role;
+		std::string           m_last_claim_path;
+	};
+
+	// The claim link as text a coach reads aloud, and the QR a phone scans,
+	// both from one URL. Text first: it is the accessible path.
+	void add_claim_link(Wt::WContainerWidget* parent, const std::string& claim_url);
+} // namespace admin

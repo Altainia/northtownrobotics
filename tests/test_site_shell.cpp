@@ -154,3 +154,29 @@ TEST_CASE("the asset cache-busting stamp is a real value")
 		CHECK(is_lower_hex);
 	}
 }
+
+// The members page's nav link reads "My account" while signed in, whatever
+// its admin-edited label, and its own label again signed out: relabelled in
+// place, so a sign-in on the page needs no reload.
+TEST_CASE("set_nav_label relabels one nav link in place, and restores the page's own label", "[site_shell]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	site_shell shell{std::vector<nav_item>{{"home", "Home"}, {"members", "Team <b>login</b>"}}, theme::choice::auto_};
+
+	shell.set_nav_label("members", std::string{"My account"});
+	auto html = render(shell);
+	CHECK(html.find(">My account<") != std::string::npos);
+	CHECK(html.find("login") == std::string::npos);
+	CHECK(html.find(">Home<") != std::string::npos);
+
+	shell.set_nav_label("members", std::nullopt);
+	html = render(shell);
+	CHECK(html.find("My account") == std::string::npos);
+	// Plain text: the label an editor typed is never markup.
+	CHECK(html.find("Team &lt;b&gt;login&lt;/b&gt;") != std::string::npos);
+
+	// No such link, no change, no throw.
+	CHECK_NOTHROW(shell.set_nav_label("nowhere", std::string{"X"}));
+}

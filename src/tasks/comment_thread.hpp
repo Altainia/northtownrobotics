@@ -4,23 +4,30 @@
 #include <Wt/WFileUpload.h>
 #include <Wt/WTextArea.h>
 
+#include <chrono>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "auth/capability.hpp"
 #include "auth/user_db.hpp"
+#include "display/date_format.hpp"
 #include "tasks/attachment_guard.hpp"
 #include "tasks/task_db.hpp"
 #include "widgets/form_field.hpp"
 
 namespace tasks
 {
-	// The comment thread mounted below task_editor at /tasks/<id>: every
-	// comment on this task, oldest first, its "Mentioned:" line, Edit/Delete
-	// for the author or a manage_tasks holder, the form that posts a new
-	// one, and (Task 15) the task's attachments and the form that adds one.
+	// The task page's Activity (task_editor's activity_host()): one list, in
+	// time order, of what happened to the task (its events, in words, with
+	// people's names), every comment with its "Mentioned:" line and, for the
+	// author or a manage_tasks holder, Edit and Delete (Delete confirms in
+	// place, so it works the same without JavaScript), and every attachment
+	// as its own item at its upload time. activity_feed.hpp does the merge
+	// and the wording. Below the list, the comment box, with "Attach a file"
+	// inside it. An attachment is the task's, never tied to a comment.
 	//
 	// Five parameters, matching task_editor's own constructor almost
 	// exactly (task_editor also takes a `permissions`; this widget does
@@ -51,7 +58,14 @@ namespace tasks
 	public:
 		comment_thread(task_db& db, long long task_id,
 		              auth::capability_set viewer_capabilities, long long viewer_id,
-		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {});
+		              auth::user_db& users, std::filesystem::path media_dir, std::string site_url = {},
+		              display::date_format formats = {}, const std::chrono::time_zone* zone = nullptr);
+
+		// Redraws the list from the database, leaving the comment box and an
+		// open comment edit as they are typed: task_editor calls this after a
+		// write of its own (a status move, a save, a blocker), so the item it
+		// recorded appears without a reload.
+		void refresh();
 
 		// ── Test seams ────────────────────────────────────────────────────
 		// perform_edit/perform_delete are only ever reachable through a
@@ -95,6 +109,10 @@ namespace tasks
 		// A plain value, copied at construction — see the class comment.
 		std::filesystem::path m_media_dir;
 		std::string           m_site_url; // for ui::render_markdown: which host is "ours"
+		// The reader's date order and clock, and the team's zone (UTC when
+		// null), for every time the list shows.
+		display::date_format  m_formats;
+		const std::chrono::time_zone* m_zone{nullptr};
 
 		// Whether the task this thread hangs off is archived, and so frozen.
 		// Re-read from the database on every rebuild(), never cached from
@@ -123,7 +141,15 @@ namespace tasks
 		// paired with m_pending_edit_body above and consumed the same way.
 		std::optional<std::string> m_pending_edit_error;
 
-		Wt::WContainerWidget* m_list{nullptr};
+		// The comment whose Delete was pressed and is asking to be confirmed.
+		// Cleared by either answer and by any other action on the list.
+		std::optional<long long> m_confirming_delete_id;
+		// The open edit form's field, so refresh() can carry what is typed in
+		// it across a redraw.
+		Wt::WTextArea*        m_edit_input{nullptr};
+
+		// The list (or "No activity yet."), replaced whole on every redraw.
+		Wt::WContainerWidget* m_feed{nullptr};
 		// The post form's own field, kept whole (not just its control) so a
 		// blank submission has somewhere to put an error: post() checks
 		// post_comment's return and calls set_field_error(m_body_field, …)
@@ -133,11 +159,9 @@ namespace tasks
 		form_field      m_body_field;
 		Wt::WTextArea*  m_body_input{nullptr};
 
-		// The attachment list and its own add-one form. A separate section
-		// from the comments above: task_attachment_record carries a task_id,
-		// never a comment_id, so an attachment belongs to the task as a
-		// whole, not to any one comment.
-		Wt::WContainerWidget* m_attachment_list{nullptr};
+		// The attachment form, inside the comment box. task_attachment_record
+		// carries a task_id, never a comment_id, so an attachment belongs to
+		// the task as a whole, and is its own item in the list.
 		// The refusal message, naming which rule the upload broke — never
 		// silent, matching m_body_field's own error discipline for a blank
 		// comment.
@@ -147,12 +171,14 @@ namespace tasks
 		form_field            m_attachment_alt_field;
 		Wt::WFileUpload*      m_attachment_upload{nullptr};
 
-		// Tears down every child and repopulates: the heading, the comment
-		// list, the post form, the attachment list and its own form, all
-		// together — so the widget renders identically on a fresh request
-		// and after any action, exactly as task_editor.cpp's
-		// rebuild_history() does for its own container.
+		// Tears down every child and repopulates: the list and the comment
+		// box together, so the widget renders identically on a fresh request
+		// and after a post or an upload (which must clear what was typed).
 		void rebuild();
+		// The list alone, as a new container: an action on one comment (Edit,
+		// Cancel, Save, Delete and its confirmation) never discards a comment
+		// half-typed in the box below.
+		void rebuild_feed();
 		// rebuild(), then focus the widget with this id. Every rebuild
 		// destroys whatever control had focus, and with nothing focused
 		// afterward the browser falls back to <body>: a keyboard or
@@ -161,15 +187,23 @@ namespace tasks
 		// is not a form control (a comment's <li>) is made focusable by
 		// script only (tabindex -1), never added to the Tab order. A target
 		// the rebuild did not produce (the comment vanished meanwhile)
-		// falls back to the "Comments" heading, never to nothing.
-		void rebuild_focusing(const std::string& widget_id);
+		// falls back to the list itself, never to nothing. `whole` false
+		// redraws the list only (rebuild_feed).
+		void rebuild_focusing(const std::string& widget_id, bool whole = true);
 
+		// "<who> <what> · <when>", the line every item starts with.
+		void build_byline(Wt::WContainerWidget* item, long long actor_id, const std::string& what,
+		                  const Wt::WDateTime& at);
+		void build_event_row(Wt::WContainerWidget* item, const task_event_entry& e,
+		                     const std::map<long long, std::string>& type_names);
 		void build_comment_row(Wt::WContainerWidget* item, const comment_entry& c);
+		void build_delete_confirm(Wt::WContainerWidget* item, const comment_entry& c);
 		void build_edit_form(Wt::WContainerWidget* item, const comment_entry& c);
+		// The comment box: the comment field, "Attach a file", Post comment.
 		void build_post_form();
 
 		void build_attachment_row(Wt::WContainerWidget* item, const attachment_entry& a);
-		void build_attachment_form();
+		void build_attachment_form(Wt::WContainerWidget* parent);
 		// Fires when WFileUpload finishes spooling the file, exactly as
 		// media_editor_screen::handle_uploaded documents for its own
 		// identical signal. Reads the spooled bytes and the alt text field,
@@ -210,6 +244,6 @@ namespace tasks
 		// history_view's own fallback and task_editor's assignee_list_text.
 		std::string                   resolve_name(long long user_id) const;
 		std::string                   mentioned_names(const std::vector<long long>& ids) const;
-		std::string                   byline_text(const comment_entry& c) const;
+		std::string                   time_text(const Wt::WDateTime& at) const;
 	};
 } // namespace tasks

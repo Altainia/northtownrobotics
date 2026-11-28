@@ -1,6 +1,7 @@
 #include "attendance/attendance_view.hpp"
 
 #include <Wt/WAnchor.h>
+#include <Wt/WEvent.h>
 #include <Wt/WApplication.h>
 #include <Wt/WEnvironment.h>
 #include <Wt/WLink.h>
@@ -20,6 +21,7 @@
 #include "build_version.hpp"
 #include "text.hpp"
 #include "widgets/disclosure.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace attendance
@@ -254,11 +256,20 @@ namespace attendance
 					}
 					if(scripted)
 					{
-						// No page load: a load (or Wt's own internal-path
-						// change, which rebuilds the screen) puts the reader
-						// back at the top of the page.
-						link->clicked().preventDefaultAction();
-						link->clicked().connect([this, next] { sort_in_place(next); });
+						// No page load on a plain click: a load (or Wt's own
+						// internal-path change, which rebuilds the screen)
+						// puts the reader back at the top of the page.
+						// in_session.js prevents the plain click's default
+						// only, so a Ctrl- or Cmd-click still opens the
+						// sorted table in a new tab, and this answers only
+						// the plain one.
+						ui::in_place(link);
+						link->clicked().connect([this, next](const Wt::WMouseEvent& event) {
+							if(event.modifiers().empty())
+							{
+								sort_in_place(next);
+							}
+						});
 					}
 				}
 			}
@@ -296,15 +307,15 @@ namespace attendance
 				build_rows();
 				if(m_season != nullptr)
 				{
-					m_season->setLink(Wt::WLink{Wt::LinkType::InternalPath, table_path(std::nullopt, m_sort)});
+					const auto season_path = table_path(std::nullopt, m_sort);
+					m_season->setLink(ui::page_link(season_path));
+					ui::in_session(m_season, season_path, "attendance-range-label");
 				}
 				Wt::WApplication::instance()->setInternalPath(table_path(m_carried, m_sort), false);
 				// The header was built again: keep the reader on the column
-				// they pressed.
-				if(auto* const pressed = findById(column_id(order.column)); pressed != nullptr)
-				{
-					pressed->setFocus(true);
-				}
+				// they pressed, in this update (never setFocus: see
+				// focus_in_place for the jump to the top it let through).
+				ui::focus_in_place({column_id(order.column)});
 			}
 
 			void build_by_day(const std::map<long long, std::vector<day_record>>& days, const resolved_range& range)

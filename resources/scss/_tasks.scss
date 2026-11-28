@@ -2,7 +2,7 @@
 
 // The task board (sub-project 4 Part A): tasks_shell.cpp's shell, board_view.cpp's
 // board, task_editor.cpp's editor, timeline_view.cpp's Gantt-style table, and
-// settings_view.cpp's toggles/types/audit screen.
+// settings_view.cpp's permission and type cards and change log.
 //
 // Every colour here is a Sass variable from _variables.scss, same discipline as
 // _admin.scss: gates 1 and 2 cannot see a raw hex written directly into a
@@ -71,17 +71,101 @@
 
 // ── The board (board_view.cpp) ──────────────────────────────────────────────
 
-.board-new-task {
+// The heading with "+ New task" opposite it (tasks_shell.cpp's row), wrapping
+// under the heading on a phone.
+.tasks-heading-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: v.$space-md;
-  margin-bottom: v.$space-lg;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
 }
 
-.board-new-task .field {
-  margin-bottom: 0;
-  flex: 1 1 16rem;
+.tasks-heading-row h1 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tasks-heading-actions:empty {
+  display: none;
+}
+
+// "Show: All · Mine · Unassigned   Type [select]". Links, so each filter is a
+// URL; aria-current is the signal, the inverted fill its sighted echo.
+.board-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
+}
+
+.board-filters-label {
+  color: v.role(text-muted);
+}
+
+.board-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+  background: v.role(raised);
+  color: v.role(link);
+  text-decoration: none;
+}
+
+.board-filter-chip:hover {
+  text-decoration: underline;
+}
+
+.board-filter-chip.is-current {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  font-weight: 700;
+}
+
+.board-type-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+// The same box as a .field select (_forms.scss), which this one is not inside:
+// its padding, border and height, so it matches the chips and Apply beside it.
+.board-type-filter select {
+  max-width: 100%;
+  height: calc(1lh + 2 * #{v.$space-sm} + 4px);
+  padding: 0 v.$space-sm;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+.board-no-match {
+  margin-bottom: v.$space-md;
+}
+
+.board-no-match:empty {
+  display: none;
+}
+
+.board-no-match-text {
+  margin: 0 0 v.$space-xs;
 }
 
 // A 4-up grid, one column per status — collapsing to one column under
@@ -91,19 +175,25 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: v.$space-md;
+  align-items: start;
 }
 
 .board-column {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
   min-width: 0;
+  padding: v.$space-sm;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-radius: 8px;
 }
 
 .board-column h2 {
   font-size: v.$size-body;
-  padding: v.$space-sm v.$space-md;
-  margin: 0 0 v.$space-sm;
-  background: v.role(surface);
+  padding: v.$space-xs v.$space-sm;
+  margin: 0;
   color: v.role(surface-text);
-  border-radius: 4px;
 }
 
 .board-cards {
@@ -113,28 +203,72 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  min-height: 2rem;
+}
+
+// "+ Add to <column>", at the column's foot: quiet, a link's colour on the
+// column's surface.
+.board-add {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 0 v.$space-sm;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  background: transparent;
+  color: v.role(link-surface);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.board-add:hover {
+  text-decoration: underline;
 }
 
 // position: relative so .card-move-menu, absolutely positioned below, sits
 // against THIS card and never against the column or the page.
 .board-card {
   position: relative;
-  padding: v.$space-sm v.$space-md;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  padding: v.$space-sm v.$space-sm v.$space-sm v.$space-md;
   background: v.role(raised);
+  color: v.role(text);
   border: 1px solid v.role(divider);
-  border-radius: 4px;
+  border-radius: 6px;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: v.$space-xs;
 }
 
 .card-title {
-  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: v.$space-xs;
   font-weight: 600;
+  line-height: 1.3;
   color: v.role(link);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .card-title:hover {
   text-decoration: underline;
+}
+
+// Type, marks, due date, then the initials pushed to the end of the row.
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  font-size: 0.875rem;
 }
 
 // The type NAME is the accessible signal (board_view.cpp's own comment: "The
@@ -142,29 +276,65 @@
 // never the text's own background, so an admin-chosen colour can never fail
 // WCAG 1.4.3 against the label it sits next to.
 .card-type {
-  display: block;
-  margin-top: v.$space-xs;
-  padding-left: v.$space-sm;
+  padding: 0 v.$space-sm;
   border-left: 3px solid var(--card-type-color, v.role(brand));
   color: v.role(text-muted);
-  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 // The WORDS are the accessible signal; the icon is aria-hidden and this
-// colour reinforces text that already says "Blocked by N" — the same
+// colour reinforces text that already says "N blockers" — the same
 // division .card-type states above, where the type NAME carries the meaning
-// and --card-type-color only echoes it.
-//
-// $pair-warning, not a new pair: _variables.scss already describes
-// $warning-ink/$warning-tint as reinforcement-only (the draft banner), which
-// is exactly this role, and reusing it keeps the contrast gate's inventory
-// unchanged.
+// and --card-type-color only echoes it. $pair-warning, the draft banner's.
 .card-blocked {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: v.$space-xs;
-  margin-top: v.$space-xs;
-  padding: v.$space-xs v.$space-sm;
+  padding: 0 v.$space-sm;
+  border-radius: 4px;
+  background: v.role(warning-tint);
+  color: v.role(warning-text);
+  font-weight: 600;
+}
+
+.card-blocked-icon,
+.card-holding-up-icon {
+  flex: none;
+}
+
+// The other direction: this task is holding others up. Distinct from
+// .card-blocked by more than hue — a dashed border, an up-arrow icon and
+// different words — so it reads without colour. Its own pair, holding-up.
+.card-holding-up {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+  padding: 0 v.$space-sm;
+  border: 2px dashed v.role(holding-up);
+  border-radius: 4px;
+  background: v.role(holding-up-tint);
+  color: v.role(holding-up);
+  font-weight: 600;
+}
+
+.task-holding-up {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+  padding: 0 v.$space-sm;
+  border: 2px dashed v.role(holding-up);
+  border-radius: 4px;
+  background: v.role(holding-up-tint);
+  color: v.role(holding-up);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.task-blocked-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+  padding: 0 v.$space-sm;
   border-radius: 4px;
   background: v.role(warning-tint);
   color: v.role(warning-text);
@@ -172,8 +342,44 @@
   font-weight: 600;
 }
 
-.card-blocked-icon {
-  flex: none;
+// Its own line on every card, whatever the type and badges beside it take.
+.card-due {
+  flex-basis: 100%;
+  color: v.role(text-muted);
+}
+
+// Red, and the word "Overdue" says it too: never the colour alone.
+.card-due.is-overdue {
+  color: v.role(danger);
+  font-weight: 600;
+}
+
+.card-people {
+  margin-left: auto;
+}
+
+.card-initials {
+  display: inline-flex;
+}
+
+.card-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 v.$space-xs;
+  margin-left: -0.375rem;
+  border: 2px solid v.role(raised);
+  border-radius: 999px;
+  background: v.role(pale);
+  color: v.role(member-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.card-initial:first-child {
+  margin-left: 0;
 }
 
 // A thicker, warning-toned border in place of the 1px pale purple. Never the
@@ -184,34 +390,46 @@
   border: 2px solid v.role(warning-ink);
 }
 
-.card-move {
-  font: inherit;
-  margin-top: v.$space-sm;
-  padding: v.$space-xs v.$space-sm;
-  background: v.role(raised);
-  color: v.role(link);
-  border: 2px solid v.role(brand);
-  border-radius: 4px;
-  cursor: pointer;
+// Holds the "⋯" with JavaScript, or "Move…" without it (ui::scripted_slot).
+// Not positioned: .card-move-menu inside it sits against .board-card.
+.card-move-slot {
+  flex: none;
 }
 
-// aria-expanded is the accessible signal; the thicker border is only the
-// sighted echo of it, the same way .field .has-error reinforces with a
-// border rather than a second colour pair.
+// Without JavaScript: a link to the task page, whose Status select moves it.
+.card-move-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 v.$space-xs;
+  color: v.role(link);
+}
+
+// "⋯": an icon button (_icons.scss gives the 44px target and the tooltip).
+.card-move {
+  flex: none;
+  color: v.role(text-muted);
+}
+
+.card-move:hover,
 .card-move[aria-expanded='true'] {
-  border-width: 3px;
+  border-color: v.role(border);
 }
 
 // Absolutely positioned against .board-card, not the column: the menu must
 // track the card that opened it regardless of where that card sits in a
 // column that may itself scroll or reflow under $bp-mobile.
+//
+// Beside the "⋯", to its left, rather than under it: dropped below, it sat
+// over the next card's "⋯", so a press there chose a destination instead.
+// The "⋯" column stays clear; a press anywhere outside closes the menu.
 .card-move-menu {
   position: absolute;
   z-index: 20;
-  top: 100%;
-  left: 0;
+  top: v.$space-sm;
+  right: calc(#{v.$space-sm} + 44px + #{v.$space-xs});
   min-width: 10rem;
-  margin: v.$space-xs 0 0;
+  margin: 0;
   padding: v.$space-xs 0;
   list-style: none;
   background: v.role(raised);
@@ -220,13 +438,16 @@
   box-shadow: 0 2px 8px v.role(shadow);
 }
 
-.card-move-menu li {
+.card-move-menu li,
+.task-more-menu li {
   margin: 0;
 }
 
-.card-move-choice {
+.card-move-choice,
+.task-more-choice {
   display: block;
   width: 100%;
+  min-height: 44px;
   font: inherit;
   text-align: left;
   padding: v.$space-xs v.$space-md;
@@ -237,7 +458,9 @@
 }
 
 .card-move-choice:hover,
-.card-move-choice:focus-visible {
+.card-move-choice:focus-visible,
+.task-more-choice:hover,
+.task-more-choice:focus-visible {
   background: v.role(surface);
 }
 
@@ -247,77 +470,632 @@
   }
 }
 
-// ── The task editor (task_editor.cpp) ───────────────────────────────────────
+// ── The New task form (new_task_form.cpp): the popup and /tasks/new ─────────
 
-.task-editor {
-  max-width: 44rem;
+.new-task-form {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
 }
 
-.task-fields {
-  margin-bottom: v.$space-lg;
+.new-task-form .field input {
+  max-width: 100%;
 }
 
-// The rendered CommonMark preview — a task description can contain a link
-// (task_editor.cpp's own placeholder text gives the example), so this needs
-// real link styling, not just body text.
-.task-description-preview {
-  padding: v.$space-md;
+// Type and Column, Start and End: two by two, one column on a phone.
+.new-task-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 v.$space-md;
+}
+
+.new-task-grid .field select,
+.new-task-grid .field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.assignee-picker-people {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  margin: v.$space-sm 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.assignee-picker-person {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.new-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: v.$space-sm;
+  padding-top: v.$space-sm;
+}
+
+.new-task-page {
+  max-width: 36rem;
+}
+
+.new-task-back {
+  display: inline-block;
   margin-bottom: v.$space-md;
+}
+
+@media (max-width: v.$bp-mobile) {
+  .new-task-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+// ── The task page (task_editor.cpp, task_header.cpp, task_details_panel.cpp) ─
+
+.task-page {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-md;
+}
+
+.task-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: v.$space-xs;
+  font-size: 0.875rem;
+}
+
+.task-breadcrumb-sep {
+  color: v.role(text-muted);
+}
+
+.task-breadcrumb-current {
+  overflow-wrap: anywhere;
+}
+
+// The title and its line on the left, Watch and "⋯" opposite; they wrap
+// under the title on a phone.
+.task-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: v.$space-sm v.$space-md;
+}
+
+.task-page-titles {
+  flex: 1 1 20rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.task-page-heading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-xs v.$space-sm;
+  font-size: 0.875rem;
+}
+
+// Outlined rather than filled: the outline and the words are the signal,
+// and an ink fill would be a pair nobody measured.
+.task-status-pill {
+  padding: 0 0.625rem;
+  border: 2px solid v.role(border);
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.task-meta-dates {
+  color: v.role(text-muted);
+}
+
+.task-block-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+}
+
+.task-block-marks:empty {
+  display: none;
+}
+
+.task-page-actions {
+  display: flex;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+.task-watch {
+  min-height: 44px;
+}
+
+.task-more {
+  position: relative;
+}
+
+.task-more-button {
+  border-color: v.role(border);
+}
+
+.task-more-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + #{v.$space-xs});
+  right: 0;
+  min-width: 13rem;
+  margin: 0;
+  padding: v.$space-xs 0;
+  list-style: none;
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px v.role(shadow);
+}
+
+// A link without JavaScript, a button with: the same look.
+a.task-more-choice {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+// One column, the side panel first; two from 64rem, the panel on the right.
+.task-page-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: v.$space-lg;
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .task-page-columns {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+
+  .task-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .task-side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+.task-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.task-main > .field {
+  margin-bottom: 0;
+}
+
+// Write / Preview.
+.task-description-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.task-description-tab {
+  min-height: 44px;
+  padding: v.$space-xs v.$space-md;
+  font: inherit;
+  color: v.role(text-muted);
+  background: transparent;
+  border: 2px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  cursor: pointer;
+}
+
+.task-description-tab.is-selected {
+  color: v.role(text);
+  background: v.role(raised);
+  border-color: v.role(border);
+  font-weight: 600;
+}
+
+// The rendered CommonMark preview: a description can carry a link, so this
+// needs real link styling, not just body text.
+.task-description-preview {
+  min-height: 4rem;
+  padding: v.$space-md;
   background: v.role(surface);
   color: v.role(surface-text);
   border-radius: 4px;
+  overflow-wrap: anywhere;
 }
 
 .task-description-preview a {
   color: v.role(link-surface);
 }
 
-.task-editor-assignees {
-  margin: 0 0 v.$space-lg;
+.task-activity {
+  margin-top: v.$space-md;
+}
+
+.task-activity > h2 {
+  margin-top: 0;
+}
+
+.task-side {
+  min-width: 0;
   padding: v.$space-md;
-  border: 2px solid v.role(divider);
-  border-radius: 4px;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-radius: 8px;
 }
 
-.task-editor-assignees legend {
-  font-weight: 700;
-  padding: 0 v.$space-xs;
+.task-side a {
+  color: v.role(link-surface);
 }
 
-.task-editor-assignee {
+// "Details": only on a phone, where the panel starts collapsed.
+.task-details-toggle {
+  display: none;
+}
+
+@media (max-width: v.$bp-mobile) {
+  .task-details-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+  }
+
+  // A chevron drawn with borders in the text color, turned when open.
+  .task-details-toggle::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-right: v.$space-xs;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .task-details-toggle[aria-expanded='true']::after {
+    transform: rotate(-135deg);
+  }
+
+  .task-side:not(.is-open) .task-side-body {
+    display: none;
+  }
+
+  .task-side.is-open .task-side-body {
+    margin-top: v.$space-sm;
+  }
+}
+
+.task-side-body {
   display: flex;
-  align-items: center;
-  gap: v.$space-sm;
-  padding: v.$space-xs 0;
+  flex-direction: column;
+  gap: v.$space-md;
+}
+
+.task-side-body > .field {
+  margin-bottom: 0;
+}
+
+.task-side-field {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+}
+
+.task-side-label {
+  font-weight: 700;
+}
+
+.task-side-value {
+  color: v.role(text-muted);
+  overflow-wrap: anywhere;
+}
+
+// Start and End side by side only when each has room for a whole date
+// beside the calendar button the browser draws inside the field: Firefox's
+// covered the year's last digit in the narrow side column. One above the
+// other otherwise. The room: Firefox's "12 / 31 / 2026" (12ch is generous),
+// the button (2.5em), the field's padding and its 2px border.
+.task-side-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(12ch + 2.5em + 2 * #{v.$space-sm} + 4px)), 1fr));
+  gap: 0 v.$space-sm;
+}
+
+.task-side-dates .field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.task-status-apply-slot:empty {
+  display: none;
 }
 
 .task-editor-blockers {
-  margin-top: v.$space-md;
-  padding: v.$space-sm v.$space-md;
-  border: 1px solid v.role(divider);
-  border-radius: 4px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+}
+
+.task-editor-blockers legend {
+  padding: 0;
+  margin-bottom: v.$space-xs;
+  font-weight: 700;
 }
 
 .task-editor-blocker {
   display: flex;
-  align-items: baseline;
-  gap: v.$space-sm;
-  margin-top: v.$space-xs;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-xs v.$space-sm;
+  padding: v.$space-xs v.$space-sm;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 1px solid v.role(divider);
+  border-radius: 6px;
 }
 
-// Struck through AND labelled: the row already carries its state as text
-// beside the title, because a line through a title is invisible to a screen
-// reader and to anyone who cannot see the line.
-.task-editor-blocker-satisfied a {
-  text-decoration: line-through;
+.task-side .task-editor-blocker a {
+  color: v.role(link);
+  overflow-wrap: anywhere;
+}
+
+.task-editor-blocker-state {
   color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+// Struck through (the <s>) AND labelled beside it: a line through a title
+// says nothing to a screen reader.
+.task-side .task-editor-blocker-satisfied a {
+  color: v.role(text-muted);
+}
+
+.task-editor-blocker-remove {
+  margin-left: auto;
+  font: inherit;
+  font-size: 0.875rem;
 }
 
 .task-editor-blocker-add {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm;
+}
+
+.task-editor-blocker-add .field {
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+// ── The assignee picker (assignee_picker.cpp): the task page and New task ──
+
+.assignee-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+}
+
+.assignee-picker-label {
+  font-weight: 700;
+}
+
+.assignee-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignee-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding-left: v.$space-sm;
+  background: v.role(raised);
+  color: v.role(text);
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+}
+
+.assignee-chip:not(:has(.assignee-chip-remove)) {
+  padding: v.$space-xs v.$space-sm;
+}
+
+.assignee-chip-name {
+  overflow-wrap: anywhere;
+}
+
+.assignee-chip-none {
+  color: v.role(text-muted);
+}
+
+.assignee-picker-search {
+  width: 100%;
+  padding: v.$space-sm;
+  font: inherit;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+// One line, always: the count coming and going, or wrapping, must not change
+// the picker's height (the New task popup would resize as a name is typed).
+// Every message fits a phone-width popup except "Nobody else matches" with a
+// long name typed, which is cut with an ellipsis: the name is in the field
+// above it, and a screen reader hears the whole live region.
+.assignee-picker-count {
+  display: block;
+  height: 1.4em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: v.role(text-muted);
+}
+
+// The field and its matches: the matches are a dropdown under the field, out
+// of the flow, so they never change the size of what the picker sits in.
+// Absolute against this box without JavaScript's help; assignee_picker.js
+// lifts the list to position: fixed at the same place, because the popup's
+// <dialog> scrolls (overflow: auto) and would clip an absolute one.
+.assignee-picker-field {
+  position: relative;
+}
+
+.assignee-matches {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 15rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+  background: v.role(raised);
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px v.role(shadow);
+}
+
+.assignee-matches:empty {
+  display: none;
+}
+
+.assignee-match {
+  width: 100%;
+  min-height: 44px;
+  padding: v.$space-xs v.$space-sm;
+  font: inherit;
+  text-align: left;
+  color: v.role(text);
+  background: v.role(raised);
+  border: 1px solid v.role(divider);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.assignee-match:hover,
+.assignee-match:focus-visible {
+  background: v.role(surface);
+}
+
+// ── The save bar ───────────────────────────────────────────────────────────
+
+// Room under anything scrolled into view (a focused field, a jump to a
+// control) for the bar pinned over the bottom of the window, so focus is
+// never hidden behind it (WCAG 2.4.11).
+html:has(.task-save-bar) {
+  scroll-padding-bottom: 6rem;
+}
+
+.task-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: v.$space-sm v.$space-md;
+  padding: v.$space-sm 0;
+  background: v.role(page-bg);
+  border-top: 1px solid v.role(divider);
+}
+
+.task-save-bar-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: v.$space-sm;
+}
+
+.task-save-bar-status:empty {
+  display: none;
+}
+
+.task-unsaved {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.task-discard-confirm {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: v.$space-sm;
-  margin-top: v.$space-sm;
+}
+
+.task-discard-question {
+  font-weight: 600;
+}
+
+// ── The archive popup and /tasks/<id>/archive (archive_form.cpp) ───────────
+
+.archive-form {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-sm;
+}
+
+.archive-form .field {
+  margin-bottom: 0;
+}
+
+.archive-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+}
+
+.archive-task-page {
+  max-width: 36rem;
 }
 
 // "What changed / Theirs / Yours" after a stale save — the same amber
@@ -429,103 +1207,329 @@
   white-space: normal;
 }
 
-// ── Settings (settings_view.cpp) ────────────────────────────────────────────
+// ── Settings (settings_view.cpp): two cards and the change log ─────────────
 
 .tasks-settings {
   max-width: 48rem;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-md;
 }
 
-.tasks-settings-toggles {
-  margin: 0 0 v.$space-lg;
+.settings-card {
+  border: 1px solid v.role(divider);
+  border-radius: 8px;
+  // The footer's fill follows the rounded corners.
+  overflow: hidden;
+}
+
+.settings-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: v.$space-sm v.$space-md;
   padding: v.$space-md;
-  border: 2px solid v.role(divider);
-  border-radius: 4px;
+  border-bottom: 1px solid v.role(divider);
 }
 
-.tasks-settings-toggles legend {
-  font-weight: 700;
-  padding: 0 v.$space-xs;
+.settings-card-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+// Under the heading, the whole row's width.
+.settings-card-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.settings-card-body {
+  padding: v.$space-xs v.$space-md;
+}
+
+.settings-card-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: v.$space-sm v.$space-md;
+  background: v.role(surface);
 }
 
 .tasks-settings-toggle {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: v.$space-sm;
-  padding: v.$space-xs 0;
-}
-
-.tasks-settings-types {
-  margin-bottom: v.$space-lg;
-}
-
-.tasks-settings-type-list {
-  list-style: none;
-  margin: 0 0 v.$space-md;
-  padding: 0;
-}
-
-.tasks-settings-type-list li {
-  display: flex;
-  align-items: center;
-  gap: v.$space-sm;
-  padding: v.$space-xs 0;
+  padding: v.$space-sm 0;
   border-bottom: 1px solid v.role(divider);
 }
 
-// A colour preview, not text — WCAG 1.4.3 governs text, and this box IS the
-// colour, the same way an <input type="color"> swatch is exempt. Definition
-// against a light page comes from the fixed border below, not from contrast
-// against whatever an admin typed.
-.tasks-settings-type-swatch {
-  width: 1.5rem;
-  height: 1.5rem;
-  flex: none;
-  border: 2px solid v.role(border);
-  border-radius: 4px;
+.tasks-settings-toggle:last-child {
+  border-bottom: 0;
 }
 
-.tasks-settings-add-type {
+.tasks-settings-toggle input[type='checkbox'] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+}
+
+.tasks-settings-toggle-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tasks-settings-toggle-label {
+  font-weight: 600;
+}
+
+.tasks-settings-toggle-help {
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+// A narrow table scrolls inside its card, never the page.
+.tasks-settings-table-wrap {
+  overflow-x: auto;
+}
+
+.tasks-settings-table,
+.tasks-settings-log-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tasks-settings-table caption,
+.tasks-settings-log-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tasks-settings-table th,
+.tasks-settings-log-table th {
+  padding: v.$space-sm;
+  text-align: left;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.tasks-settings-table td,
+.tasks-settings-log-table td {
+  padding: v.$space-sm;
+  border-top: 1px solid v.role(divider);
+  vertical-align: middle;
+}
+
+.tasks-settings-table th:first-child,
+.tasks-settings-table td:first-child {
+  padding-left: 0;
+}
+
+.tasks-settings-usage {
+  color: v.role(text-muted);
+}
+
+.tasks-settings-type-actions {
+  text-align: right;
+}
+
+.tasks-settings-action-slot {
+  display: inline-block;
+  margin-left: v.$space-sm;
+}
+
+.tasks-settings-edit {
+  padding: 2px v.$space-md;
+  font-size: 0.875rem;
+}
+
+// Delete… is quieter than Edit beside it: underlined words in the danger
+// role, no box. The word says Delete; the color only reinforces it.
+.tasks-settings-delete {
+  padding: 2px v.$space-xs;
+  border: 0;
+  background: none;
+  color: v.role(danger);
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+// The type's own chip (board_view.cpp's .card-type), set a little heavier.
+// The name is the signal; the coach's color is the left border only.
+.settings-type-chip {
+  display: inline-block;
+  border-left-width: 5px;
+  font-weight: 600;
+  color: v.role(text);
+}
+
+.tasks-settings-log {
+  border: 1px solid v.role(divider);
+  border-radius: 8px;
+  padding: 0 v.$space-md;
+}
+
+.tasks-settings-log-summary {
+  padding: v.$space-sm 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tasks-settings-log[open] {
+  padding-bottom: v.$space-md;
+}
+
+// ── A task type's form: the popup and /tasks/settings/types/… ─────────────
+
+.type-form-colors {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: v.$space-md;
+  gap: 0 v.$space-md;
 }
 
-.tasks-settings-add-type .field {
-  margin-bottom: 0;
+.type-form input[type='color'] {
+  width: 4rem;
+  height: 2.5rem;
+  padding: 2px;
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+  background: v.role(raised);
+  cursor: pointer;
 }
 
-// ── The comment thread and attachments (comment_thread.cpp) ────────────────
-
-.comment-thread {
-  margin-top: v.$space-xl;
-  max-width: 44rem;
+#type-form-hex {
+  width: 9rem;
+  max-width: 100%;
 }
 
-// Both the comment list and .attachment-list are direct <ul> children of
-// .comment-thread — see comment_thread.cpp's rebuild(): only the attachment
-// list gets its own style class, so the reset here is a descendant selector
-// wide enough to reach both, and the item border below is the one visual
-// language they share.
-.comment-thread ul {
+.type-form-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-bottom: v.$space-md;
+}
+
+.type-form-preview-label {
+  font-weight: 600;
+}
+
+.type-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+}
+
+.type-page {
+  max-width: 36rem;
+}
+
+// ── Activity: events, comments and attachments in one list, and the comment
+// box (comment_thread.cpp) ─────────────────────────────────────────────────
+
+.activity-list {
   list-style: none;
   margin: 0 0 v.$space-lg;
   padding: 0;
 }
 
-.comment-thread li {
-  padding: v.$space-md 0;
-  border-bottom: 1px solid v.role(divider);
-}
-
-.comment-thread li:last-child {
-  border-bottom: none;
-}
-
-.comment-byline {
-  font-weight: 600;
+.activity-empty {
   color: v.role(text-muted);
+}
+
+// An event is one quiet line; a comment or an attachment is an item of its
+// own, set off by a rule.
+.activity-event {
+  padding: v.$space-xs 0;
+  color: v.role(text-muted);
+  font-size: 0.875rem;
+}
+
+.activity-event .activity-who {
+  color: v.role(text);
+  font-weight: 600;
+}
+
+.activity-comment,
+.activity-attachment {
+  padding: v.$space-md 0;
+  border-top: 1px solid v.role(divider);
+}
+
+.activity-comment + .activity-event,
+.activity-attachment + .activity-event {
+  border-top: 1px solid v.role(divider);
+  padding-top: v.$space-sm;
+}
+
+.activity-byline {
   margin: 0 0 v.$space-xs;
+  overflow-wrap: anywhere;
+}
+
+.activity-comment .activity-byline,
+.activity-attachment .activity-byline {
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.activity-comment .activity-who,
+.activity-attachment .activity-who {
+  color: v.role(text);
+}
+
+// Edit and Delete: smaller than the comment they act on, in a row below it.
+// Delete keeps the danger style and stands apart from Edit.
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-top: v.$space-xs;
+}
+
+.activity-action {
+  padding: 2px v.$space-sm;
+  font-size: 0.875rem;
+}
+
+.activity-action.button-danger {
+  border-width: 2px;
+}
+
+.comment-actions .activity-delete {
+  margin-inline-start: v.$space-lg;
+}
+
+.comment-delete-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm;
+  margin-top: v.$space-sm;
+  padding: v.$space-sm v.$space-md;
+  border: 2px solid v.role(border);
+  border-radius: 4px;
+}
+
+.comment-delete-question {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.comment-delete-confirm .activity-delete {
+  margin-inline-start: auto;
 }
 
 .comment-body {
@@ -575,15 +1579,34 @@
   font-size: 0.875rem;
 }
 
-.attachment-form {
-  margin-bottom: v.$space-lg;
+// The comment box, with "Attach a file" inside it.
+.comment-box {
+  margin-top: v.$space-md;
   padding: v.$space-md;
-  border: 2px solid v.role(divider);
+  border: 2px solid v.role(border);
+  border-radius: 6px;
+}
+
+.comment-attach {
+  min-width: 0;
+  margin: 0 0 v.$space-md;
+  padding: v.$space-sm v.$space-md;
+  border: 1px dashed v.role(border);
   border-radius: 4px;
 }
 
-.comment-form {
-  margin-top: v.$space-lg;
+.comment-attach legend {
+  padding: 0 v.$space-xs;
+  font-weight: 600;
+}
+
+.comment-attach input[type="file"] {
+  max-width: 100%;
+}
+
+.comment-box-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 // ── The notification badge (notification_badge.cpp), in site_shell's
@@ -594,9 +1617,9 @@
 // (_layout.scss's .member-area is position: relative) rather than the bell.
 // The bell is the last thing in the header, at its right edge, and a tooltip
 // centred on it ran off the right of a 320px screen. Spanning the member
-// area instead — left and right both 0, the shape .staff-card's tooltips use
-// — it can never be wider or further out than the area itself, which is
-// inside the viewport wherever the header's wrapping happens to put it.
+// area instead — left and right both 0 — it can never be wider or further
+// out than the area itself, which is inside the viewport wherever the
+// header's wrapping happens to put it.
 .notification-badge,
 .notification-badge .icon-button {
   position: static;
@@ -734,13 +1757,40 @@
   padding: 0;
 }
 
-.notifications-view li {
+// One group per task: its title, its notifications, and its Mark read beside
+// them — to the side from 40rem, under them below, where a phone has no room.
+.notification-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: v.$space-xs v.$space-md;
   padding: v.$space-sm 0;
   border-bottom: 1px solid v.role(divider);
 }
 
-.notifications-view li:last-child {
+.notification-group:last-child {
   border-bottom: none;
+}
+
+@media (min-width: 40rem) {
+  .notification-group {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+}
+
+.notification-group-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.notification-task-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.notification-rows li + li {
+  margin-top: v.$space-xs;
 }
 
 .notification-task-link {
@@ -753,7 +1803,7 @@
 }
 
 .notification-mark-read {
-  margin-top: v.$space-xs;
+  flex: 0 0 auto;
 }
 
 // ── The archive screen (archive_view.cpp) ─────────────────────────────────

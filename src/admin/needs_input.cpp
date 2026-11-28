@@ -1,0 +1,86 @@
+#include "admin/needs_input.hpp"
+
+#include <format>
+#include <numeric>
+
+#include "admin/admin_routes.hpp"
+#include "admin/entity_snapshot.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		std::string editor_path(screen list, const std::string& tail)
+		{
+			return std::format("{}/{}", path_for(list), tail);
+		}
+
+		void add_hit(std::vector<needs_input_hit>& hits, std::string where, std::string path, const std::string& json)
+		{
+			if(const auto found = count_needs_input(json); found > 0)
+			{
+				hits.push_back({.where = std::move(where), .editor_path = std::move(path), .count = found});
+			}
+		}
+	} // namespace
+
+	int count_needs_input(std::string_view text)
+	{
+		int         found = 0;
+		std::size_t at    = text.find(needs_input_marker);
+		while(at != std::string_view::npos)
+		{
+			++found;
+			at = text.find(needs_input_marker, at + needs_input_marker.size());
+		}
+		return found;
+	}
+
+	std::vector<needs_input_hit> find_needs_input(content_db& content)
+	{
+		std::vector<needs_input_hit> hits;
+
+		for(const auto& page: content.load_pages(false))
+		{
+			const auto name = page.title.empty() ? page.slug : page.title;
+			const auto path = editor_path(screen::pages, page.slug);
+
+			// The page's own fields: to_json with no sections is exactly them.
+			add_hit(hits, "Page: " + name, path, to_json(page_snapshot{.page = page, .sections = {}}));
+
+			// Each section alone: an empty page beside it contributes nothing,
+			// so this is the section's own share of the page's export.
+			for(const auto& section: content.load_sections(page.id))
+			{
+				add_hit(hits, std::format("Page: {}, section {}", name, section.ordinal), path,
+				        to_json(page_snapshot{.page = page_entry{}, .sections = {section}}));
+			}
+		}
+
+		for(const auto& robot: content.load_robots())
+		{
+			add_hit(hits, std::format("Robot: {} ({})", robot.name, robot.year),
+			        editor_path(screen::robots, std::to_string(robot.id)), to_json(robot));
+		}
+
+		for(const auto& sponsor: content.load_sponsors_all())
+		{
+			add_hit(hits, "Sponsor: " + sponsor.name, editor_path(screen::sponsors, std::to_string(sponsor.id)),
+			        to_json(sponsor));
+		}
+
+		for(const auto& event: content.load_events_all())
+		{
+			add_hit(hits, "Event: " + event.title, editor_path(screen::events, std::to_string(event.id)),
+			        to_json(event));
+		}
+
+		return hits;
+	}
+
+	int needs_input_total(const std::vector<needs_input_hit>& hits)
+	{
+		return std::accumulate(hits.begin(), hits.end(), 0,
+		                       [](int total, const needs_input_hit& hit) { return total + hit.count; });
+	}
+} // namespace admin

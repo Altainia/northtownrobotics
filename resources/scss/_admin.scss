@@ -28,21 +28,37 @@
   margin-bottom: v.$space-lg;
 }
 
+// One row that scrolls sideways on a phone rather than wrapping into a
+// block of tabs (layout overhaul spec §7). The row scrolls, never the page:
+// every tab is a link, so the scrolled region is reachable from the keyboard.
 .admin-nav ul {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: v.$space-md;
   margin: 0 0 v.$space-lg;
   padding: v.$space-sm v.$space-md;
   list-style: none;
   background: v.role(surface);
   border-radius: 4px;
+  overflow-x: auto;
+  white-space: nowrap;
+  // The containing block of every absolutely positioned thing inside a tab —
+  // the Inbox tab's visually-hidden " unhandled" above all. A scroll
+  // container clips only what it contains: without this, those spans' box
+  // is the page's, they sit at the tab's unscrolled position (x = 825 for an
+  // admin at 390px), and the whole document scrolls sideways to reach them.
+  position: relative;
 }
 
-// A column of two boxes: the label, and the hidden ::after below it.
+.admin-nav li {
+  flex: none;
+}
+
+// The label, and the Inbox tab's count beside it, in one row.
 .admin-nav a {
   display: inline-flex;
-  flex-direction: column;
+  align-items: center;
+  gap: v.$space-xs;
   color: v.role(link-surface);
   text-decoration: none;
   padding: v.$space-xs 0;
@@ -58,17 +74,38 @@
   font-weight: 700;
 }
 
-// A bold, invisible, zero-height copy of the label (data-label is set to the
-// link text server-side), so every tab is always as wide as its bold self and
-// bolding one on hover moves nothing beside it. visibility: hidden keeps the
-// copy out of the accessibility tree, so the name is not read twice.
-.admin-nav a::after {
+// A column of two boxes: the label, and the hidden ::after below it — a
+// bold, invisible, zero-height copy of the label (data-label is set to the
+// label text server-side), so every tab is always as wide as its bold self
+// and bolding one on hover moves nothing beside it. visibility: hidden keeps
+// the copy out of the accessibility tree, so the name is not read twice.
+.admin-tab-label {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.admin-tab-label::after {
   content: attr(data-label);
   font-weight: 700;
   display: block;
   height: 0;
   visibility: hidden;
   overflow: hidden;
+}
+
+// The Inbox tab's unhandled count. Already bold, so a hover changes nothing
+// about its width; its words ("unhandled") are for a screen reader only.
+.admin-nav-count {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 0.4em;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.6;
+  text-align: center;
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
 }
 
 // The Inbox stands apart from the site-maintenance tabs, at the far end of
@@ -254,4 +291,334 @@
 
 .terminal-register {
   margin-bottom: v.$space-lg;
+}
+
+// A screen's heading with its primary action opposite it
+// (admin_shell::heading_actions). Wraps under the heading on a phone.
+.admin-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-lg;
+}
+
+.admin-heading .admin-title {
+  margin-bottom: 0;
+}
+
+// ── /admin/accounts (accounts_view.cpp, account_manage.cpp) ──────────────
+//
+// Every colour below is an existing pair: link on raised and footer-text on
+// footer-bg (the chips, as the task board's), text on pale and on surface
+// and footer-text on footer-bg (the role badges), text-muted on page-bg and
+// on raised (the username and the notes, in the table and in the popup).
+
+.accounts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-bottom: v.$space-md;
+}
+
+.accounts-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+.accounts-search input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.accounts-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accounts-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: v.$space-xs;
+  min-height: 44px;
+  padding: 0 v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 999px;
+  background: v.role(raised);
+  color: v.role(link);
+  text-decoration: none;
+}
+
+.accounts-chip:hover {
+  text-decoration: underline;
+}
+
+.accounts-chip.is-current {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+  font-weight: 700;
+}
+
+.accounts-chip-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts-matches:empty {
+  display: none;
+}
+
+// The table scrolls sideways inside this box on a phone; the page never
+// does. Focusable (tabindex in the markup), so a keyboard can scroll it.
+// Positioned, so the visually hidden "Actions" header and caption (absolute)
+// are clipped with the table rather than placed against the page, where the
+// last column's hidden header alone made a 390px page scroll sideways.
+.accounts-table-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.accounts-table {
+  min-width: 40rem;
+}
+
+.accounts-table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.accounts-table .account-name {
+  font-weight: 600;
+}
+
+.accounts-table .account-username {
+  font-weight: 400;
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.accounts-table .account-number {
+  font-variant-numeric: tabular-nums;
+}
+
+.accounts-table .account-actions {
+  text-align: right;
+}
+
+// The role, in words; the fill only reinforces it.
+.role-badge {
+  display: inline-block;
+  padding: 0 v.$space-sm;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: v.role(surface);
+  color: v.role(text);
+}
+
+.role-badge-coach {
+  background: v.role(pale);
+  color: v.role(text);
+}
+
+.role-badge-admin {
+  background: v.role(footer-bg);
+  color: v.role(footer-text);
+}
+
+.account-manage-meta {
+  margin-top: 0;
+  color: v.role(text-muted);
+}
+
+.account-manage-controls {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-md;
+  margin-bottom: v.$space-md;
+}
+
+// A field with its own button at the end of the row, wrapping on a phone.
+.account-manage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: v.$space-sm v.$space-md;
+}
+
+.account-manage-field {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  flex: 1 1 12rem;
+}
+
+.account-manage-field label {
+  font-weight: 600;
+}
+
+.account-manage-field .attendance-number {
+  max-width: 10ch;
+}
+
+.account-manage-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  padding-top: v.$space-md;
+  border-top: 1px solid v.role(divider);
+}
+
+// Set apart at the bottom, its sentence first: never the loudest thing here.
+.account-manage-delete {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: v.$space-sm v.$space-md;
+  margin-top: v.$space-lg;
+  padding-top: v.$space-md;
+  border-top: 1px solid v.role(divider);
+}
+
+.account-manage-delete-note {
+  margin: 0;
+  flex: 1 1 16rem;
+  color: v.role(text-muted);
+}
+
+.account-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+.accounts-back {
+  display: inline-block;
+  margin-top: v.$space-lg;
+}
+
+// ── The overview and its worklist pages (dashboard_view.cpp) ─────────────
+//
+// Existing pairs only: text, text-muted and link on page-bg. The borders are
+// decorative: each tile is a link, named by its words.
+
+.admin-glance {
+  margin-bottom: v.$space-lg;
+}
+
+.admin-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr));
+  gap: v.$space-md;
+  margin: v.$space-md 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-tile {
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-xs;
+  height: 100%;
+  box-sizing: border-box;
+  padding: v.$space-md;
+  border: 1px solid v.role(border);
+  border-radius: 8px;
+  color: v.role(text);
+  background: v.role(page-bg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.admin-tile:hover .admin-tile-action {
+  text-decoration: underline;
+}
+
+// The page this tile leads to is the one below it: a heavier edge, and
+// aria-current="page" for a screen reader.
+.admin-tile.is-current {
+  border: 2px solid v.role(brand);
+}
+
+.admin-tile-count {
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.admin-tile-label {
+  font-weight: 600;
+}
+
+.admin-tile-help {
+  font-size: 0.875rem;
+  color: v.role(text-muted);
+}
+
+.admin-tile-action {
+  margin-top: v.$space-xs;
+  color: v.role(link);
+}
+
+.admin-tile-arrow {
+  color: v.role(link);
+}
+
+// Recent changes and Export, side by side where there is room for both.
+.admin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+  gap: v.$space-lg;
+  align-items: start;
+}
+
+.admin-card {
+  padding: v.$space-md v.$space-lg;
+  border: 1px solid v.role(border);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.admin-card h2 {
+  margin-top: 0;
+}
+
+.admin-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: v.$space-sm;
+}
+
+.admin-recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-recent li {
+  padding: v.$space-sm 0;
+  border-top: 1px solid v.role(divider);
+  overflow-wrap: anywhere;
+}
+
+.admin-recent .revision-when {
+  color: v.role(text-muted);
 }

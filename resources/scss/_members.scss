@@ -10,18 +10,95 @@
   margin-bottom: v.$space-lg;
 }
 
+// My account (members_section.cpp's build_account_panel): a header card on
+// the quiet surface, then the cards in a grid that is one column on a phone.
 .account-panel {
-  max-width: 36rem;
+  display: flex;
+  flex-direction: column;
+  gap: v.$space-md;
+}
+
+.account-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: v.$space-md;
+  padding: v.$space-md;
+  background: v.role(surface);
+  color: v.role(surface-text);
+  border-radius: 10px;
+}
+
+.account-who {
+  display: flex;
+  align-items: center;
+  gap: v.$space-md;
+  min-width: 0;
+}
+
+// The letters are for the eye (aria-hidden); the name beside them is the
+// heading. Ink on pale purple, the board's initials pair.
+.account-initials {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 50%;
+  background: v.role(pale);
+  color: v.role(member-text);
+  font-weight: 700;
+  font-size: 1.25rem;
+
+  .icon svg {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+}
+
+.account-words {
+  min-width: 0;
 }
 
 .account-identity {
-  font-weight: 600;
-  font-size: v.$size-large;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.account-role {
+.account-summary {
+  margin: v.$space-xs 0 0;
   color: v.role(text-muted);
-  margin-bottom: v.$space-md;
+  overflow-wrap: anywhere;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: v.$space-sm;
+}
+
+.account-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: v.$space-md;
+  align-items: start;
+}
+
+.account-card {
+  min-width: 0;
+  padding: v.$space-md;
+  border: 1px solid v.role(divider);
+  border-radius: 8px;
+
+  h2 {
+    margin-top: 0;
+  }
+}
+
+.card-saved-note {
+  margin: v.$space-sm 0 0;
 }
 
 .signin-methods {
@@ -53,43 +130,6 @@
   font-weight: 700;
 }
 
-.user-admin {
-  margin-top: v.$space-lg;
-  padding-top: v.$space-md;
-  border-top: 2px solid v.role(divider);
-}
-
-.user-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.user-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: v.$space-sm;
-  align-items: baseline;
-  padding: v.$space-sm 0;
-  border-bottom: 1px solid v.role(divider);
-}
-
-.user-row-name {
-  font-weight: 600;
-}
-
-.user-row-role,
-.user-row-pending {
-  color: v.role(text-muted);
-}
-
-// At most eight digits (attendance_db's rule), so the field is sized for that
-// rather than stretching across the row.
-.user-row .attendance-number {
-  width: 10ch;
-  max-width: 100%;
-}
-
 // The one string on the page that cannot be recovered if it is missed, so it
 // is given weight and allowed to wrap rather than being truncated.
 .claim-link {
@@ -103,7 +143,7 @@
 }
 
 // The QR beside the claim link, rendered only where the raw token already is
-// (user_admin_widget's mint result). Sized deliberately rather than left to
+// (account_manage.cpp's add_claim_link). Sized deliberately rather than left to
 // the browser: an inline <svg> carrying only a viewBox has no intrinsic size,
 // so it falls back to the 300x150 default replaced-element box and letterboxes
 // the square code down to 150px — roughly three CSS pixels per module on a
@@ -138,12 +178,6 @@
 // build_task_preferences), shown only to an account holding use_task_board —
 // the same "signed-in member" section this file's other rules already live
 // in.
-.task-preferences {
-  margin-top: v.$space-lg;
-  padding-top: v.$space-md;
-  border-top: 2px solid v.role(divider);
-}
-
 .task-preference-row {
   display: flex;
   align-items: center;
@@ -161,6 +195,13 @@
   min-width: 0;
 }
 
+// Its row wraps, like the Dates and times rows: in the page's font (_base.scss)
+// "Don't email me" no longer fits beside its label in a card's width, and a
+// select shrunk to fit cut its own words off.
+.task-preference-row:has(#task-pref-digest-at) {
+  flex-wrap: wrap;
+}
+
 .task-preferences-save {
   margin-top: v.$space-sm;
 }
@@ -169,12 +210,6 @@
 // signed-in member. Laid out like the task preferences above it, except that a
 // row wraps: "Month first (November 19, 2026)" is wider than a 320px viewport
 // once its label sits beside it, so on a phone the select drops below the label.
-.display-preferences {
-  margin-top: v.$space-lg;
-  padding-top: v.$space-md;
-  border-top: 2px solid v.role(divider);
-}
-
 .display-preference-row {
   display: flex;
   flex-wrap: wrap;

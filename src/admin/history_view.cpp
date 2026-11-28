@@ -22,64 +22,6 @@ namespace admin
 		// rows, and two copies of that mapping would let one screen call
 		// something a "Page" while the other called it a "page".
 
-		struct entity_ref
-		{
-			std::string label;
-			// False once the entity has been deleted. The row still renders —
-			// history is append-only — and now so does its button: revert_to
-			// restores a deleted entity rather than refusing it, so this flag
-			// chooses the button's LABEL (Restore rather than Revert) instead
-			// of suppressing it.
-			bool        exists{false};
-		};
-
-		// What the entity is called NOW, read live rather than out of the
-		// snapshot: a coach scanning the list is looking for the page they can
-		// see in the pages screen, and a row labelled with a title that was
-		// renamed three edits ago is a row they will not recognise.
-		//
-		// An entity that no longer exists says so, and says it in the row
-		// rather than only in a refusal after the fact.
-		entity_ref entity_label(content_db& content, entity_kind kind, long long entity_id)
-		{
-			switch(kind)
-			{
-				case entity_kind::page:
-				{
-					if(const auto found = content.find_page_by_id(entity_id); found.has_value())
-					{
-						return entity_ref{found->slug, true};
-					}
-					break;
-				}
-				case entity_kind::robot:
-				{
-					if(const auto found = content.find_robot_by_id(entity_id); found.has_value())
-					{
-						return entity_ref{found->name, true};
-					}
-					break;
-				}
-				case entity_kind::sponsor:
-				{
-					if(const auto found = content.find_sponsor_by_id(entity_id); found.has_value())
-					{
-						return entity_ref{found->name, true};
-					}
-					break;
-				}
-				case entity_kind::event:
-				{
-					if(const auto found = content.find_event_by_id(entity_id); found.has_value())
-					{
-						return entity_ref{found->title, true};
-					}
-					break;
-				}
-			}
-			return entity_ref{"#" + std::to_string(entity_id) + " (deleted)", false};
-		}
-
 		// The summary the revision recorded before a revert carries.
 		//
 		// Worded as STATE, not as an action, and that is the whole point. The
@@ -503,6 +445,53 @@ namespace admin
 			build();
 		}
 	} // namespace
+
+	// What the entity is called NOW, read live rather than out of the
+	// snapshot: a coach scanning the list is looking for the page they can
+	// see in the pages screen, and a row labelled with a title that was
+	// renamed three edits ago is a row they will not recognise.
+	//
+	// An entity that no longer exists says so, and says it in the row
+	// rather than only in a refusal after the fact.
+	entity_ref entity_label(content_db& content, entity_kind kind, long long entity_id)
+	{
+		switch(kind)
+		{
+			case entity_kind::page:
+			{
+				if(const auto found = content.find_page_by_id(entity_id); found.has_value())
+				{
+					return entity_ref{found->slug, true};
+				}
+				break;
+			}
+			case entity_kind::robot:
+			{
+				if(const auto found = content.find_robot_by_id(entity_id); found.has_value())
+				{
+					return entity_ref{found->name, true};
+				}
+				break;
+			}
+			case entity_kind::sponsor:
+			{
+				if(const auto found = content.find_sponsor_by_id(entity_id); found.has_value())
+				{
+					return entity_ref{found->name, true};
+				}
+				break;
+			}
+			case entity_kind::event:
+			{
+				if(const auto found = content.find_event_by_id(entity_id); found.has_value())
+				{
+					return entity_ref{found->title, true};
+				}
+				break;
+			}
+		}
+		return entity_ref{"#" + std::to_string(entity_id) + " (deleted)", false};
+	}
 
 	std::string_view describe(revert_error reason)
 	{

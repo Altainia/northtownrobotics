@@ -141,6 +141,18 @@ namespace tasks
 		// alternative it replaces is one query per card.
 		std::map<long long, std::vector<long long>> live_blockers();
 
+		// The same rule inverted: for each task currently standing in
+		// something's way, how many dependents it holds up. A link counts
+		// while its blocker is not satisfied (not Done, not archived) and
+		// its dependent is not archived. A task holding nothing up has no key.
+		std::map<long long, int> holding_up();
+		// Task id -> when it last moved INTO Done, from its event history:
+		// the "Finished <date>" on a Done card. One query for the whole
+		// board. A task never moved there (created in Done, or never
+		// finished) has no entry, and its card says nothing rather than
+		// guess; a task moved out of Done and back keeps the later time.
+		std::map<long long, Wt::WDateTime> finished_at();
+
 		// The single settings row's current values — the all-permissive
 		// defaults if the row does not exist yet. Deliberately never writes:
 		// see update_settings() for why a find-or-create belongs only there.

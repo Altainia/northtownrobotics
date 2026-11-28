@@ -82,6 +82,25 @@ TEST_CASE("update_type refuses the same way create_type does, and is not fooled 
 	const auto injected = db.update_type(*first, "Mechanical", "#000;}body{display:none");
 	REQUIRE_FALSE(injected.has_value());
 	CHECK(injected.error() == tasks::task_type_error::invalid_color);
+
+	// A blank or all-whitespace name, as create_type refuses it.
+	for(const auto* const blank: {"", "   "})
+	{
+		const auto refused = db.update_type(*first, blank, "#000080");
+		REQUIRE_FALSE(refused.has_value());
+		CHECK(refused.error() == tasks::task_type_error::invalid_name);
+	}
+
+	// A type that is not there.
+	const auto missing = db.update_type(*second + 1000, "Electrical", "#000080");
+	REQUIRE_FALSE(missing.has_value());
+	CHECK(missing.error() == tasks::task_type_error::not_found);
+
+	// None of the refusals wrote anything.
+	const auto types = db.list_types();
+	REQUIRE(types.size() == 2);
+	CHECK(types.front().name == "Mechanical");
+	CHECK(types.front().color == "#000080");
 }
 
 TEST_CASE("deleting a type leaves its tasks readable, untyped")

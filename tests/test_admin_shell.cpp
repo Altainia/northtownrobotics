@@ -21,7 +21,9 @@ TEST_CASE("every admin screen has a distinct path under the admin prefix")
 	{
 		INFO("screen: " << screen.label);
 		CHECK_FALSE(screen.label.empty());
-		CHECK(screen.path.starts_with(paths::admin_path));
+		// Terminals is the one tab outside /admin: /attendance/terminals,
+		// routed by northtown_app's attendance branch.
+		CHECK((screen.path.starts_with(paths::admin_path) || screen.id == admin::screen::terminals));
 		CHECK(paths.insert(std::string{screen.path}).second);
 	}
 }
@@ -175,6 +177,31 @@ TEST_CASE("the people screen answers on its exact path and nowhere else")
 	CHECK(admin::render_admin_screen("/admin/media/tasks/anything", ctx) == nullptr);
 }
 
+TEST_CASE("/admin/accounts is the account table, in the admin frame, and render_admin_screen does not answer it")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	fixture.sign_in_as(auth::role::coach, "coach", "Coach");
+	auto ctx = fixture.context();
+
+	const auto screen = admin::render_accounts_screen(std::string{paths::accounts_path}, ctx);
+	REQUIRE(screen != nullptr);
+	const auto html = render(*screen);
+	CHECK(html.find("accounts-table") != std::string::npos);
+	CHECK(html.find("accounts-create") != std::string::npos);
+	// One h1, the frame's, and no h2 repeating it.
+	CHECK(html.find("<h1") == html.rfind("<h1"));
+	CHECK(html.find(">Accounts</h1>") != std::string::npos);
+	CHECK(html.find(">Accounts</h2>") == std::string::npos);
+
+	// Routing gates it on manage_users before render_admin_screen, which
+	// never answers it (so administer_site alone cannot reach it).
+	CHECK(admin::render_admin_screen(std::string{paths::accounts_path}, ctx) == nullptr);
+	CHECK(admin::render_accounts_screen("/admin/accounts/nope", ctx) == nullptr);
+}
+
 TEST_CASE("the inbox answers on its own paths and nowhere else")
 {
 	Wt::Test::WTestEnvironment env;
@@ -260,10 +287,160 @@ TEST_CASE("an unpublished page previewed by an administrator says so")
 	CHECK(html.substr(tag_start, 2) == "<p");
 }
 
+namespace
+{
+	// The class attribute of the first <section> whose class list holds
+	// `type_class` ("section-text"), or "" when there is none.
+	std::string section_classes(const std::string& html, const std::string& type_class)
+	{
+		for(auto at = html.find("<section"); at != std::string::npos; at = html.find("<section", at + 1))
+		{
+			const auto open_end = html.find('>', at);
+			const auto tag      = html.substr(at, open_end - at);
+			const auto cls      = tag.find("class=\"");
+			if(cls == std::string::npos)
+			{
+				continue;
+			}
+			const auto value = tag.substr(cls + 7, tag.find('"', cls + 7) - (cls + 7));
+			if((" " + value + " ").find(" " + type_class + " ") != std::string::npos)
+			{
+				return value;
+			}
+		}
+		return {};
+	}
+
+	bool has_class(const std::string& classes, const std::string& name)
+	{
+		return (" " + classes + " ").find(" " + name + " ") != std::string::npos;
+	}
+
+	// One page holding one section, rendered.
+	std::string render_one_section(editor_fixture& fixture, const section_entry& section)
+	{
+		page_entry page;
+		page.slug      = "layout-" + std::to_string(fixture.content.load_pages(false).size());
+		page.title     = "Layout";
+		page.published = true;
+		page.id        = fixture.content.add_page(page);
+
+		auto placed    = section;
+		placed.page_id = page.id;
+		placed.ordinal = 1;
+		fixture.content.add_section(placed);
+
+		auto         ctx = fixture.context();
+		content_page view{page, ctx, false};
+		return render(view);
+	}
+} // namespace
+
+TEST_CASE("a content page's title sits in the page's centered column", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+	section_entry  text;
+	text.type = "text";
+	text.body = "Some words.";
+	const auto html = render_one_section(fixture, text);
+
+	// The page itself carries the class the stylesheet centers its title by.
+	CHECK(html.find("content-page") != std::string::npos);
+	CHECK(html.find("page-title") != std::string::npos);
+}
+
+TEST_CASE("a section with body text and exactly one image is laid out side by side", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+
+	section_entry split;
+	split.type      = "text";
+	split.heading   = "Sting-R";
+	split.body      = "Our team builds robots.";
+	split.asset_key = "frc.about.photo";
+	const auto with_image = section_classes(render_one_section(fixture, split), "section-text");
+	INFO(with_image);
+	CHECK(has_class(with_image, "section-split"));
+
+	// No image: one column.
+	auto text_only      = split;
+	text_only.asset_key = "";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, text_only), "section-text"), "section-split"));
+
+	// An image and no body text: nothing to set beside it.
+	auto image_only = split;
+	image_only.body = "";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, image_only), "section-text"), "section-split"));
+
+	// A second image, in the body: not exactly one.
+	auto two_images = split;
+	two_images.body = "Our team.\n\n![A robot](/asset/img/robot.png)";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, two_images), "section-text"), "section-split"));
+
+	// The hero follows the same rule.
+	auto hero = split;
+	hero.type = "hero";
+	CHECK(has_class(section_classes(render_one_section(fixture, hero), "section-hero"), "section-split"));
+
+	// A gallery never does, whatever its album holds.
+	section_entry gallery;
+	gallery.type      = "gallery";
+	gallery.heading   = "2025";
+	gallery.body      = "A season in photos.";
+	gallery.asset_key = "2025";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, gallery), "section-gallery"), "section-split"));
+
+	// Nor do cards with an image.
+	section_entry cards;
+	cards.type      = "cards";
+	cards.body      = "- **One**\n\n  Words.\n";
+	cards.asset_key = "resources.hero";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, cards), "section-cards"), "section-split"));
+}
+
+TEST_CASE("a cards section that is only a list of links is a compact link list", "[content_page]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	editor_fixture fixture;
+
+	section_entry robots;
+	robots.type    = "cards";
+	robots.heading = "Our Robots";
+	robots.body    = "- [Unnamed Robot (2025)](/robots/unnamed-robot-2025)\n- [Tim V2 (2019)](/robots/tim-v2-2019)\n";
+	const auto html = render_one_section(fixture, robots);
+	CHECK(has_class(section_classes(html, "section-cards"), "section-links"));
+	// Still links, each with its name and year.
+	CHECK(html.find(R"(href="/robots/unnamed-robot-2025")") != std::string::npos);
+	CHECK(html.find("Unnamed Robot (2025)") != std::string::npos);
+
+	section_entry resources;
+	resources.type = "cards";
+	resources.body = "- **FIRST Robotics**\n\n  [https://www.firstinspires.org/](https://www.firstinspires.org/)\n";
+	CHECK_FALSE(has_class(section_classes(render_one_section(fixture, resources), "section-cards"), "section-links"));
+}
+
 // ── The dashboard ────────────────────────────────────────────────────────────
 
 namespace
 {
+	// The worklist pages (admin_routes.hpp): each image list on its own page,
+	// the overview's tiles across the top.
+	std::string page_of(admin::worklist list)
+	{
+		return std::string{admin::worklist_path(list)};
+	}
+	const std::string missing_page  = page_of(admin::worklist::missing);
+	const std::string unlisted_page = page_of(admin::worklist::unlisted);
+	const std::string unused_page   = page_of(admin::worklist::unused);
+
 	// The rendered markup of the element with this id, or "" when there is
 	// none: the worklists are containers of rows, not a single WText.
 	std::string section_html(Wt::WWidget& root, const std::string& id)
@@ -326,7 +503,11 @@ TEST_CASE("the dashboard counts what the site holds and what it is still missing
 	// missing. Assets are absent at build time by design, which is exactly why
 	// this is invisible everywhere except startup's stderr.
 	CHECK(text_of(*screen, "count-unresolved") == "1");
-	CHECK(section_html(*screen, "dashboard-missing").find("robot.tim-2020.hero") != std::string::npos);
+	// The list itself is on its own page, under the same tiles.
+	const auto page = admin::render_admin_screen(missing_page, ctx);
+	REQUIRE(page != nullptr);
+	CHECK(text_of(*page, "count-unresolved") == "1");
+	CHECK(section_html(*page, "dashboard-missing").find("robot.tim-2020.hero") != std::string::npos);
 }
 
 // The dashboard's own wiring of media::find_unlisted_files — the report's caller,
@@ -351,7 +532,7 @@ TEST_CASE("the dashboard reports image files that no manifest entry names")
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	CHECK(text_of(*screen, "count-orphans") == "1");
@@ -403,7 +584,7 @@ TEST_CASE("the dashboard lists each missing key as a list item with a View link"
 	gallery.asset_key = "2025";
 	fixture.content.add_section(gallery);
 
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(missing_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	CHECK(text_of(*screen, "count-unresolved") == "2");
@@ -420,12 +601,18 @@ TEST_CASE("the dashboard lists each missing key as a list item with a View link"
 	CHECK(missing.find("Robot: Unnamed Robot (2025)") != std::string::npos);
 	CHECK(missing.find("2025<") == std::string::npos);
 
-	// The comma paragraph is gone, and the empty lists say so in a sentence.
+	// The comma paragraph is gone, and the empty lists say so in a sentence,
+	// each on its own page.
 	const auto html = render(*screen);
 	CHECK(html.find("dashboard-unresolved") == std::string::npos);
 	CHECK(html.find("id=\"dashboard-missing-empty\"") == std::string::npos);
-	CHECK(html.find("id=\"dashboard-unlisted-empty\"") != std::string::npos);
-	CHECK(html.find("id=\"dashboard-unused-empty\"") != std::string::npos);
+	// One list per page: the others are not drawn here.
+	CHECK(html.find("id=\"dashboard-unlisted\"") == std::string::npos);
+	CHECK(html.find("id=\"dashboard-unused\"") == std::string::npos);
+	CHECK(render(*admin::render_admin_screen(unlisted_page, ctx)).find("id=\"dashboard-unlisted-empty\"") !=
+	      std::string::npos);
+	CHECK(render(*admin::render_admin_screen(unused_page, ctx)).find("id=\"dashboard-unused-empty\"") !=
+	      std::string::npos);
 }
 
 // The other two lists' rows: an unused image's thumbnail is decorative (its
@@ -451,7 +638,7 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unused_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	CHECK(text_of(*screen, "count-unused") == "1");
@@ -462,16 +649,19 @@ TEST_CASE("the dashboard lists unused images with a thumbnail and unlisted files
 	CHECK(unused.find("src=\"/asset/img/unused.png\"") != std::string::npos);
 	CHECK(unused.find("alt=\"\"") != std::string::npos);
 
-	CHECK(text_of(*screen, "count-orphans") == "1");
-	const auto unlisted = section_html(*screen, "dashboard-unlisted");
+	const auto unlisted_screen = admin::render_admin_screen(unlisted_page, ctx);
+	REQUIRE(unlisted_screen != nullptr);
+	CHECK(text_of(*unlisted_screen, "count-orphans") == "1");
+	const auto unlisted = section_html(*unlisted_screen, "dashboard-unlisted");
 	CHECK(count_of(unlisted, "<li") == 1);
 	CHECK(unlisted.find("pending/leftover.png") != std::string::npos);
 	// write_media_file writes "a real file": eleven bytes.
 	CHECK(unlisted.find("11 bytes") != std::string::npos);
 	CHECK(unlisted.find("reachable by anyone who knows") != std::string::npos);
 
-	const auto html = render(*screen);
-	CHECK(html.find("id=\"dashboard-missing-empty\"") != std::string::npos);
+	const auto missing_screen = admin::render_admin_screen(missing_page, ctx);
+	REQUIRE(missing_screen != nullptr);
+	CHECK(render(*missing_screen).find("id=\"dashboard-missing-empty\"") != std::string::npos);
 }
 
 // An unlisted image's thumbnail comes from the admin-only preview, never from
@@ -498,7 +688,7 @@ TEST_CASE("the dashboard's unlisted rows show a preview thumbnail, or say a file
 	REQUIRE(fixture.seed_manifest(media::manifest_document{}).ok);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	const auto unlisted = section_html(*screen, "dashboard-unlisted");
@@ -534,7 +724,7 @@ TEST_CASE("the dashboard finishes an unfinished upload before listing")
 	REQUIRE(fixture.seed_manifest(document).ok);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unused_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	CHECK(std::filesystem::exists(fixture.media_root / "img/upload.png"));
@@ -559,7 +749,7 @@ TEST_CASE("the dashboard says so when the image list cannot be read, rather than
 	}
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	CHECK_FALSE(text_of(*screen, "dashboard-images-unreadable").empty());
@@ -612,7 +802,7 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 	fixture.content.add_robot(robot);
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(missing_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	CHECK(text_of(*screen, "dashboard-images-unreadable").empty());
@@ -621,7 +811,9 @@ TEST_CASE("the dashboard still lists images when the image list only fails valid
 
 	CHECK(text_of(*screen, "count-unresolved") == "1");
 	CHECK(section_html(*screen, "dashboard-missing").find("never.uploaded") != std::string::npos);
-	CHECK(section_html(*screen, "dashboard-unused").find("present.unused") != std::string::npos);
+	const auto unused_screen = admin::render_admin_screen(unused_page, ctx);
+	REQUIRE(unused_screen != nullptr);
+	CHECK(section_html(*unused_screen, "dashboard-unused").find("present.unused") != std::string::npos);
 	CHECK(text_of(*screen, "count-orphans").empty());
 
 	CHECK(text_of(*screen, "dashboard-summary").find("unfinished") == std::string::npos);
@@ -654,7 +846,9 @@ TEST_CASE("an image list that only fails validation has its own glance row, neve
 	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
 	REQUIRE(screen != nullptr);
 
-	REQUIRE_FALSE(text_of(*screen, "dashboard-images-invalid").empty());
+	const auto page = admin::render_admin_screen(missing_page, ctx);
+	REQUIRE(page != nullptr);
+	REQUIRE_FALSE(text_of(*page, "dashboard-images-invalid").empty());
 	CHECK(text_of(*screen, "count-unresolved").empty());
 	CHECK(text_of(*screen, "count-unused").empty());
 	CHECK(text_of(*screen, "count-orphans").empty());
@@ -662,15 +856,15 @@ TEST_CASE("an image list that only fails validation has its own glance row, neve
 	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-glance-empty") == nullptr);
 	CHECK(find_by_id<Wt::WWidget>(*screen, "glance-images-unreadable") == nullptr);
 	const auto glance = section_html(*screen, "dashboard-glance");
-	CHECK(glance.find("What needs attention") != std::string::npos);
+	CHECK(glance.find("Needs attention") != std::string::npos);
 	auto* const link = find_by_id<Wt::WAnchor>(*screen, "glance-images-invalid");
 	REQUIRE(link != nullptr);
-	CHECK(link->link().internalPath().toUTF8() == "/admin/media");
-	CHECK(link->text().toUTF8() == "The image list has errors");
-	CHECK(count_of(glance, "scope=\"row\"") == 1);
-	// One data cell in the whole table, the row's empty "How many": there
-	// is no count to give, and no count row beside it.
-	CHECK(count_of(glance, "<td") == 1);
+	CHECK(link->link().url().ends_with("admin/worklists/problems"));
+	const auto tile = render(*link);
+	CHECK(tile.find("Image list has problems") != std::string::npos);
+	CHECK(tile.find("The image list has errors") != std::string::npos);
+	// The one tile: nothing else has a count to give.
+	CHECK(count_of(glance, "class=\"admin-tile-count\"") == 1);
 }
 
 TEST_CASE("the dashboard's export button writes fixtures under the app root")
@@ -843,24 +1037,30 @@ TEST_CASE("the dashboard carries one h1, unskipped headings and a scope on every
 	};
 
 	CHECK(count_of(html, "<h1") == 1);
-	// At a glance, the three image worklists, Recent changes, Export content,
-	// and the review dialog's own heading (closed, but in the markup).
-	CHECK(count_of(html, "<h2") == 7);
+	// Needs attention, Recent changes and Export: the image lists are on
+	// pages of their own now, and so is the review dialog that serves them.
+	CHECK(count_of(html, "<h2") == 3);
+	CHECK(html.find("review-dialog") == std::string::npos);
 	// No <h3> anywhere, so no skip is possible; and no heading below <h2>
 	// jumping past one. The dashboard's sections are all peers.
 	CHECK(count_of(html, "<h4") == 0);
 
-	// Every <th> declares what it heads. The glance table uses row headers —
-	// "Unused images" heads its row, not a column — so this cannot be a col-only
-	// count the way test_entity_editors' equivalent is.
-	const auto header_cells = count_of(html, "<th ") + count_of(html, "<th>");
-	CHECK(header_cells == count_of(html, "scope=\"col\"") + count_of(html, "scope=\"row\""));
-	// Only the rows with something to do: here the one missing image.
-	CHECK(count_of(html, "scope=\"row\"") == 1);
+	// The tiles are a list of links, not a table, and Recent changes a list:
+	// no table is left on the overview to need a caption.
+	CHECK(count_of(html, "<table") == 0);
+	// Only the tiles with something to do: here the one missing image.
+	CHECK(count_of(html, "class=\"admin-tile-count\"") == 1);
 
-	// Both tables are announced by name. A table with no <caption> is read out
-	// only as "table with two columns".
-	CHECK(count_of(html, "<caption") == 2);
+	// A worklist page: still one h1 (the list's name), then Needs attention,
+	// the list, and the review dialog's own heading (closed, but in the
+	// markup).
+	const auto page = admin::render_admin_screen(missing_page, ctx);
+	REQUIRE(page != nullptr);
+	const auto page_html = render(*page);
+	CHECK(count_of(page_html, "<h1") == 1);
+	CHECK(page_html.find(">Missing images</h1>") != std::string::npos);
+	CHECK(count_of(page_html, "<h2") == 3);
+	CHECK(count_of(page_html, "<h4") == 0);
 }
 
 TEST_CASE("the dashboard renders rather than 500s when the database cannot be read")
@@ -962,7 +1162,7 @@ TEST_CASE("reviewing an unlisted file and deleting it removes its row and update
 	fixture.write_media_file("img/second.png");
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-orphans") == "2");
 
@@ -1018,7 +1218,7 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 	}
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-unused").empty());
 
@@ -1032,8 +1232,11 @@ TEST_CASE("adopting an unlisted file moves it to the unused list", "[review]")
 
 	CHECK(text_of(*screen, "review-summary").empty());
 	CHECK(text_of(*screen, "count-orphans").empty());
+	// The tile follows without a reload, and the unused page lists it.
 	CHECK(text_of(*screen, "count-unused") == "1");
-	CHECK(section_html(*screen, "dashboard-unused").find("found.photo") != std::string::npos);
+	const auto unused = admin::render_admin_screen(unused_page, ctx);
+	REQUIRE(unused != nullptr);
+	CHECK(section_html(*unused, "dashboard-unused").find("found.photo") != std::string::npos);
 }
 
 TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][svg]")
@@ -1051,7 +1254,7 @@ TEST_CASE("adopting an unlisted SVG says what the cleaner removed", "[review][sv
 	}
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	click(*screen, "dashboard-unlisted-review-1");
@@ -1077,7 +1280,7 @@ TEST_CASE("a refusal stays in the review popup", "[review]")
 	fixture.sign_in_as(auth::role::coach);
 	fixture.write_media_file("img/stray.png");
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	click(*screen, "dashboard-unlisted-review-1");
@@ -1109,7 +1312,7 @@ TEST_CASE("a review opened on a file that is already gone says so, and only so",
 	fixture.sign_in_as(auth::role::coach);
 	fixture.write_media_file("img/stray.png");
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-orphans") == "1");
 
@@ -1139,7 +1342,7 @@ TEST_CASE("without JavaScript a Review button is a sentence naming the file", "[
 	fixture.sign_in_as(auth::role::coach);
 	fixture.write_media_file("img/stray.png");
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	const auto unlisted = section_html(*screen, "dashboard-unlisted");
@@ -1171,7 +1374,7 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 	}
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-unresolved") == "1");
 
@@ -1189,7 +1392,9 @@ TEST_CASE("adopting a file under a missing key takes that row off the missing li
 
 	CHECK(text_of(*screen, "count-orphans").empty());
 	CHECK(text_of(*screen, "count-unresolved").empty());
-	CHECK(find_by_id<Wt::WWidget>(*screen, "dashboard-missing-empty") != nullptr);
+	const auto missing = admin::render_admin_screen(missing_page, ctx);
+	REQUIRE(missing != nullptr);
+	CHECK(find_by_id<Wt::WWidget>(*missing, "dashboard-missing-empty") != nullptr);
 	// Used now, so not unused either.
 	CHECK(text_of(*screen, "count-unused").empty());
 }
@@ -1208,7 +1413,7 @@ TEST_CASE("a refusal that resolves nothing keeps the row when the popup closes",
 	}
 	std::filesystem::create_symlink(fixture.media_root / "outside.png", fixture.media_root / "img" / "link.png");
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-orphans") == "1");
 
@@ -1244,7 +1449,7 @@ TEST_CASE("continuing without choosing a key refuses against the select", "[revi
 	}
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 
 	click(*screen, "dashboard-unlisted-review-1");
@@ -1300,20 +1505,23 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	REQUIRE(fixture.seed_manifest(document).ok);
 	const auto before = fixture.manifest.load().on_disk_text;
 
-	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
-	REQUIRE(screen != nullptr);
+	auto                         ctx = fixture.context();
+	std::unique_ptr<Wt::WWidget> screen;
 
 	std::string verb;
 	SECTION("deleting an unlisted file")
 	{
-		verb = "deleted";
+		verb   = "deleted";
+		screen = admin::render_admin_screen(unlisted_page, ctx);
+		REQUIRE(screen != nullptr);
 		click(*screen, first_review(*screen, "dashboard-unlisted-review-"));
 		click(*screen, "review-delete");
 	}
 	SECTION("adding an unlisted file to the image list")
 	{
-		verb = "added";
+		verb   = "added";
+		screen = admin::render_admin_screen(unlisted_page, ctx);
+		REQUIRE(screen != nullptr);
 		click(*screen, first_review(*screen, "dashboard-unlisted-review-"));
 		click(*screen, "review-adopt");
 		type_into(*screen, "review-adopt-key-select", "Another key…");
@@ -1323,7 +1531,9 @@ TEST_CASE("a review action by a session demoted since the popup opened is refuse
 	}
 	SECTION("removing an unused image")
 	{
-		verb = "removed";
+		verb   = "removed";
+		screen = admin::render_admin_screen(unused_page, ctx);
+		REQUIRE(screen != nullptr);
 		click(*screen, first_review(*screen, "dashboard-unused-review-"));
 		click(*screen, "review-remove");
 	}
@@ -1407,9 +1617,14 @@ TEST_CASE("the Inbox tab label counts unhandled messages", "[inbox]")
 		const auto html = render(*screen);
 		// On every admin screen, not only the inbox's own: the tab is the
 		// same nav everywhere.
-		CHECK(html.find(">Inbox (2 unhandled)<") != std::string::npos);
-		// The hover fix's reserved width is the link's own text.
-		CHECK(html.find("data-label=\"Inbox (2 unhandled)\"") != std::string::npos);
+		// "Inbox" and a badge with the count, and the word saying what it
+		// counts for a screen reader only: the tab is named "Inbox 2
+		// unhandled".
+		CHECK(html.find(">Inbox</span>") != std::string::npos);
+		CHECK(html.find("class=\"admin-nav-count\">2<") != std::string::npos);
+		CHECK(html.find("class=\"visually-hidden\"> unhandled<") != std::string::npos);
+		// The hover fix's reserved width is the label's own text.
+		CHECK(html.find("data-label=\"Inbox\"") != std::string::npos);
 		CHECK(html.find("data-label=\"Pages\"") != std::string::npos);
 	}
 
@@ -1420,8 +1635,9 @@ TEST_CASE("the Inbox tab label counts unhandled messages", "[inbox]")
 	const auto screen = admin::render_admin_screen("/admin/pages", ctx);
 	REQUIRE(screen != nullptr);
 	const auto html = render(*screen);
-	CHECK(html.find(">Inbox<") != std::string::npos);
-	CHECK(html.find("unhandled)") == std::string::npos);
+	CHECK(html.find(">Inbox</span>") != std::string::npos);
+	CHECK(html.find("admin-nav-count") == std::string::npos);
+	CHECK(html.find(" unhandled<") == std::string::npos);
 	CHECK(html.find("data-label=\"Inbox\"") != std::string::npos);
 }
 
@@ -1526,7 +1742,7 @@ TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as ha
 	auto* button = find_by_id<Wt::WPushButton>(*screen, "inbox-mark-handled");
 	REQUIRE(button != nullptr);
 	CHECK(button->text().toUTF8() == "Mark as handled");
-	CHECK(render(*screen).find(">Inbox (1 unhandled)<") != std::string::npos);
+	CHECK(render(*screen).find("class=\"admin-nav-count\">1<") != std::string::npos);
 
 	click(*screen, "inbox-mark-handled");
 	CHECK(fixture.contact_store.find(id).value().handled);
@@ -1536,13 +1752,14 @@ TEST_CASE("the detail page says Unhandled / Handled, and toggles with Mark as ha
 	CHECK(button->text().toUTF8() == "Mark as unhandled");
 	CHECK(render(*screen).find("Marked as handled.") != std::string::npos);
 	// The tab follows the press, not only the next navigation.
-	CHECK(render(*screen).find(">Inbox<") != std::string::npos);
+	CHECK(render(*screen).find(">Inbox</span>") != std::string::npos);
+	CHECK(render(*screen).find("admin-nav-count") == std::string::npos);
 
 	click(*screen, "inbox-mark-handled");
 	CHECK_FALSE(fixture.contact_store.find(id).value().handled);
 	CHECK(text_of(*screen, "inbox-status") == "Unhandled");
 	CHECK(render(*screen).find("Marked as unhandled.") != std::string::npos);
-	CHECK(render(*screen).find(">Inbox (1 unhandled)<") != std::string::npos);
+	CHECK(render(*screen).find("class=\"admin-nav-count\">1<") != std::string::npos);
 	CHECK(render(*screen).find("Needs a reply") == std::string::npos);
 }
 
@@ -1646,10 +1863,15 @@ TEST_CASE("At a glance has no Pages, Robots, Sponsors, Events or contact rows", 
 	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
 	REQUIRE(screen != nullptr);
 
-	for(const auto* id: {"count-pages", "count-robots", "count-sponsors", "count-events", "count-unhandled"})
+	for(const auto* id: {"count-pages", "count-robots", "count-sponsors", "count-events"})
 	{
 		CHECK_FALSE(has_id(*screen, id));
 	}
+	// The unhandled message IS work, and has its tile, leading to the inbox.
+	CHECK(text_of(*screen, "count-unhandled") == "1");
+	auto* const inbox = find_by_id<Wt::WAnchor>(*screen, "tile-unhandled");
+	REQUIRE(inbox != nullptr);
+	CHECK(inbox->link().url().ends_with("admin/inbox"));
 	const auto glance = section_html(*screen, "dashboard-glance");
 	REQUIRE_FALSE(glance.empty());
 	CHECK(glance.find(">Pages<") == std::string::npos);
@@ -1680,18 +1902,18 @@ TEST_CASE("a row appears only when its count is above zero, keeping its id", "[g
 
 	const auto glance = section_html(*screen, "dashboard-glance");
 	CHECK(text_of(*screen, "count-unresolved") == "1");
-	CHECK(glance.find("Images referenced but missing") != std::string::npos);
-	for(const auto* id: {"count-orphans", "count-unused", "count-needs-input"})
+	CHECK(glance.find("Missing images") != std::string::npos);
+	for(const auto* id: {"count-orphans", "count-unused", "count-needs-input", "count-unhandled", "count-problems"})
 	{
 		CHECK_FALSE(has_id(*screen, id));
 	}
 	CHECK(glance.find("Unused images") == std::string::npos);
-	CHECK(glance.find("NEEDS-INPUT markers") == std::string::npos);
-	CHECK(count_of(glance, "scope=\"row\"") == 1);
+	CHECK(glance.find("Needs input") == std::string::npos);
+	CHECK(count_of(glance, "class=\"admin-tile-count\"") == 1);
 	CHECK_FALSE(has_id(*screen, "dashboard-glance-empty"));
 }
 
-TEST_CASE("the glance table's caption is What needs attention", "[glance]")
+TEST_CASE("the tiles are links under Needs attention, each with its count, label, help and action", "[glance]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1704,12 +1926,30 @@ TEST_CASE("the glance table's caption is What needs attention", "[glance]")
 	REQUIRE(screen != nullptr);
 
 	const auto glance = section_html(*screen, "dashboard-glance");
-	CHECK(glance.find("What needs attention") != std::string::npos);
-	CHECK(render(*screen).find("Content at a glance") == std::string::npos);
+	CHECK(glance.find(">Needs attention</h2>") != std::string::npos);
+	CHECK(glance.find("<table") == std::string::npos);
 	CHECK(text_of(*screen, "count-orphans") == "1");
+	auto* const tile = find_by_id<Wt::WAnchor>(*screen, "tile-unlisted");
+	REQUIRE(tile != nullptr);
+	// A page link, so it carries no session id and opens in a new tab.
+	CHECK(tile->link().type() == Wt::LinkType::Url);
+	CHECK(tile->link().url().ends_with("admin/worklists/unlisted"));
+	const auto tile_html = render(*tile);
+	CHECK(tile_html.find(">Unlisted files<") != std::string::npos);
+	CHECK(tile_html.find(">On the server but named by nothing<") != std::string::npos);
+	CHECK(tile_html.find(">Review them<") != std::string::npos);
+	// The overview is not any tile's page.
+	CHECK(tile_html.find("aria-current") == std::string::npos);
+
+	// On the list's own page its tile is marked as the current one.
+	const auto page = admin::render_admin_screen(unlisted_page, ctx);
+	REQUIRE(page != nullptr);
+	auto* const current = find_by_id<Wt::WAnchor>(*page, "tile-unlisted");
+	REQUIRE(current != nullptr);
+	CHECK(current->attributeValue("aria-current") == "page");
 }
 
-TEST_CASE("all zero shows Nothing needs attention right now. and no table", "[glance]")
+TEST_CASE("all zero shows Nothing needs attention right now. and no tiles", "[glance]")
 {
 	Wt::Test::WTestEnvironment env;
 	Wt::WApplication           app{env};
@@ -1724,12 +1964,18 @@ TEST_CASE("all zero shows Nothing needs attention right now. and no table", "[gl
 
 	CHECK(text_of(*screen, "dashboard-glance-empty") == "Nothing needs attention right now.");
 	const auto glance = section_html(*screen, "dashboard-glance");
-	CHECK(glance.find("<table") == std::string::npos);
-	CHECK(glance.find("<caption") == std::string::npos);
-	// The worklists below still render, each saying it is empty.
-	CHECK(has_id(*screen, "dashboard-missing-empty"));
-	CHECK(has_id(*screen, "dashboard-unlisted-empty"));
-	CHECK(has_id(*screen, "dashboard-unused-empty"));
+	CHECK(glance.find("admin-tile") == std::string::npos);
+	// Each worklist page still renders, saying the same above its own empty
+	// list.
+	for(const auto& [page, empty]: {std::pair{missing_page, "dashboard-missing-empty"},
+	                                std::pair{unlisted_page, "dashboard-unlisted-empty"},
+	                                std::pair{unused_page, "dashboard-unused-empty"}})
+	{
+		const auto list = admin::render_admin_screen(page, ctx);
+		REQUIRE(list != nullptr);
+		CHECK(text_of(*list, "dashboard-glance-empty") == "Nothing needs attention right now.");
+		CHECK(has_id(*list, empty));
+	}
 }
 
 TEST_CASE("an unreadable image list shows The image list can't be read, never the empty sentence", "[glance]")
@@ -1749,12 +1995,11 @@ TEST_CASE("an unreadable image list shows The image list can't be read, never th
 
 	CHECK_FALSE(has_id(*screen, "dashboard-glance-empty"));
 	const auto glance = section_html(*screen, "dashboard-glance");
-	CHECK(glance.find("What needs attention") != std::string::npos);
 	auto* const link = find_by_id<Wt::WAnchor>(*screen, "glance-images-unreadable");
 	REQUIRE(link != nullptr);
-	CHECK(link->link().internalPath().toUTF8() == "/admin/media");
-	CHECK(link->text().toUTF8() == "The image list can't be read");
-	CHECK(count_of(glance, "scope=\"row\"") == 1);
+	CHECK(link->link().url().ends_with("admin/worklists/problems"));
+	CHECK(render(*link).find("The image list can't be read") != std::string::npos);
+	CHECK(count_of(glance, "class=\"admin-tile-count\"") == 1);
 }
 
 TEST_CASE("resolving the last item from a review removes its row, and the empty sentence appears",
@@ -1768,7 +2013,7 @@ TEST_CASE("resolving the last item from a review removes its row, and the empty 
 	fixture.write_media_file("img/stray.png");
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-orphans") == "1");
 	REQUIRE_FALSE(has_id(*screen, "dashboard-glance-empty"));
@@ -1779,7 +2024,7 @@ TEST_CASE("resolving the last item from a review removes its row, and the empty 
 
 	CHECK_FALSE(has_id(*screen, "count-orphans"));
 	CHECK(text_of(*screen, "dashboard-glance-empty") == "Nothing needs attention right now.");
-	CHECK(section_html(*screen, "dashboard-glance").find("<table") == std::string::npos);
+	CHECK(section_html(*screen, "dashboard-glance").find("admin-tile") == std::string::npos);
 	// Said politely after what the review did, never as an alert.
 	CHECK(text_of(*screen, "review-summary").empty());
 	const auto said = glance_live_text(*screen);
@@ -1798,7 +2043,7 @@ TEST_CASE("an adopt that creates the first unused image brings the table back wi
 	write_adoptable_png(fixture.media_root / "img" / "found.png");
 
 	auto       ctx    = fixture.context();
-	const auto screen = admin::render_admin_screen(std::string{paths::admin_path}, ctx);
+	const auto screen = admin::render_admin_screen(unlisted_page, ctx);
 	REQUIRE(screen != nullptr);
 	REQUIRE(text_of(*screen, "count-orphans") == "1");
 	REQUIRE_FALSE(has_id(*screen, "count-unused"));
@@ -1818,5 +2063,5 @@ TEST_CASE("an adopt that creates the first unused image brings the table back wi
 	CHECK_FALSE(has_id(*screen, "dashboard-glance-empty"));
 	const auto glance = section_html(*screen, "dashboard-glance");
 	CHECK(glance.find("Unused images") != std::string::npos);
-	CHECK(glance.find("What needs attention") != std::string::npos);
+	CHECK(glance.find("admin-tiles") != std::string::npos);
 }

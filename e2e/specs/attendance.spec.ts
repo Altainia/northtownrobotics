@@ -12,6 +12,15 @@ import { readFileSync } from 'node:fs';
 import { attendanceViewsAdminClaimLinkFile, attendanceViewsAdminCredentials } from '../playwright.config';
 import { claimAccount } from '../claim-flow';
 import { clickSettled, gotoSettled, markUnscripted, setForm, submitForm, waitForDomQuiet } from '../wt-helpers';
+import { furthestScroll, letScrollSettle, watchScroll } from '../scroll-watch';
+import {
+  accountId,
+  accountRow,
+  allowAttendanceEditing,
+  createAccount,
+  deleteAccountIfPresent,
+  setAttendanceNumber,
+} from '../accounts';
 
 // The attendance screens (attendance spec §5), end to end: entries posted
 // through the terminal endpoint show in the coach table and on the student's
@@ -83,15 +92,16 @@ function notice(day: string, order: 'month' | 'day' = 'month'): string {
   return `You didn't sign out on ${weekdayDayMonth(day, order)}. Ask a coach to add your departure time.`;
 }
 
-// Saves the Dates and times setting on /members.
+// Saves the Dates and times setting on /members: with JavaScript each select
+// saves as it changes, and there is no Save to press.
 async function saveDisplayPrefs(page: Page, clock: string, order: string) {
   await gotoSettled(page, '/members');
   await setForm(page, [
     ['#prefs-clock', { option: clock }],
     ['#prefs-date-order', { option: order }],
   ]);
-  await clickSettled(page, '#prefs-save');
   await expect(page.locator('.display-preferences [role="status"]')).toHaveText('Saved.');
+  await waitForDomQuiet(page);
 }
 
 // Opens the bell on `page` (from the home page) and returns its panel.
@@ -128,7 +138,6 @@ async function signIn(page: Page, who: { username: string; password: string }) {
   await expect(page.locator('.account-panel')).toBeVisible();
 }
 
-const row = (page: Page, who: string) => page.locator('.user-row', { hasText: who });
 
 const DIALOG = 'dialog#correct-dialog';
 
@@ -172,19 +181,7 @@ async function createAndClaim(
   password: string,
   contextOptions: BrowserContextOptions = {},
 ) {
-  await gotoSettled(admin, '/members');
-  await submitForm(
-    admin,
-    [
-      ['#new-user-username', username],
-      ['#new-user-display-name', displayName],
-      ['#new-user-role', { option: role }],
-    ],
-    '.create-user-submit',
-  );
-  await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${username}'`);
-  const claim = ((await admin.locator('.claim-link').textContent()) ?? '').match(CLAIM_LINK)?.[0] ?? '';
-  expect(claim, `no claim link shown for ${username}`).toMatch(CLAIM_LINK);
+  const claim = await createAccount(admin, username, displayName, role);
 
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
@@ -219,29 +216,15 @@ test.describe('the attendance screens', () => {
       // A coach who may correct attendance, granted by the admin.
       const coach = await createAndClaim(browser, page, COACH, COACH_NAME, 'Coach', COACH_PASSWORD);
       contexts.push(coach.context);
-      await gotoSettled(page, '/members');
-      await clickSettled(
-        page,
-        page.getByRole('button', { name: `Allow attendance editing for ${COACH}`, exact: true }),
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(`'${COACH}' can now edit attendance.`);
+      await allowAttendanceEditing(page, COACH);
 
       // A student, claimed and signed in, with a number the coach assigns.
       const student = await createAndClaim(browser, page, STUDENT, STUDENT_NAME, 'Student', STUDENT_PASSWORD);
       contexts.push(student.context);
-      await gotoSettled(page, '/members');
-      const recordLinkId = await row(page, STUDENT).locator('a.attendance-record-link').getAttribute('id');
-      const studentId = (recordLinkId ?? '').replace('attendance-record-', '');
+      const studentId = (await accountId(page, STUDENT)) ?? '';
       expect(studentId).toMatch(/^\d+$/);
 
-      await gotoSettled(coach.page, '/members');
-      const fieldId = await row(coach.page, STUDENT).locator('input.attendance-number').getAttribute('id');
-      await setForm(coach.page, [[`#${fieldId}`, NUMBER]]);
-      await clickSettled(
-        coach.page,
-        row(coach.page, STUDENT).getByRole('button', { name: `Save attendance number for ${STUDENT}` }),
-      );
-      await expect(coach.page.locator('#user-admin-summary')).toContainText(`now has attendance number ${NUMBER}.`);
+      await setAttendanceNumber(coach.page, STUDENT, NUMBER);
 
       // A terminal, and a visit through it: in now, out 90 seconds later.
       await gotoSettled(page, '/attendance/terminals');
@@ -548,12 +531,7 @@ test.describe('the attendance screens', () => {
       await expect(plainPage.locator(`#day-${yesterday}`)).toContainText('never signed out');
       await expect(plainPage.locator('#correction-log')).toContainText('Typed on the wrong day');
 
-      await gotoSettled(plainPage, '/members');
-      await plainPage.locator(`input.attendance-number[aria-label="Attendance number for ${STUDENT}"]`).fill(PLAIN_NUMBER);
-      await plainPage.getByRole('button', { name: `Save attendance number for ${STUDENT}`, exact: true }).click();
-      await expect(plainPage.locator('#user-admin-summary')).toContainText(
-        `'${STUDENT}' now has attendance number ${PLAIN_NUMBER}.`,
-      );
+      await setAttendanceNumber(plainPage, STUDENT, PLAIN_NUMBER);
 
       const plainAdmin = await browser.newContext({
         javaScriptEnabled: false,
@@ -593,11 +571,7 @@ test.describe('the attendance screens', () => {
       // The student's number, entries, corrections and roster rows go with
       // the account.
       for (const who of [STUDENT, COACH]) {
-        await gotoSettled(page, '/members');
-        if ((await row(page, who).count()) > 0) {
-          await clickSettled(page, row(page, who).getByRole('button', { name: `Delete ${who}` }));
-          await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
-        }
+        await deleteAccountIfPresent(page, who);
       }
     }
   });
@@ -626,22 +600,8 @@ test.describe('the attendance screens', () => {
     try {
       const coach = await createAndClaim(browser, admin, popupCoach, 'E2E Popup Coach', 'Coach', 'northtown-fixture-ten');
       contexts.push(coach.context);
-      await gotoSettled(admin, '/members');
-      await clickSettled(
-        admin,
-        admin.getByRole('button', { name: `Allow attendance editing for ${popupCoach}`, exact: true }),
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`'${popupCoach}' can now edit attendance.`);
-      await submitForm(
-        admin,
-        [
-          ['#new-user-username', popupStudent],
-          ['#new-user-display-name', 'E2E Popup Student'],
-          ['#new-user-role', { option: 'Student' }],
-        ],
-        '.create-user-submit',
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`Account created for '${popupStudent}'`);
+      await allowAttendanceEditing(admin, popupCoach);
+      await createAccount(admin, popupStudent, 'E2E Popup Student', 'Student');
 
       // Any script error (a tag Wt cannot create in an update throws, and
       // the rest of that update is silently lost) fails the test.
@@ -651,9 +611,11 @@ test.describe('the attendance screens', () => {
 
       // To the record from /members with JavaScript: an update, not a page
       // load, so the popup is built inside one.
-      await gotoSettled(page, '/members');
+      await gotoSettled(page, `/admin/accounts/find/${popupStudent}`);
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
-      await clickSettled(page, row(page, popupStudent).locator('a.attendance-record-link'));
+      await clickSettled(page, accountRow(page, popupStudent).locator('.account-manage-button'));
+      await expect(page.locator('dialog#account-dialog[open]')).toBeVisible();
+      await clickSettled(page, page.locator('dialog#account-dialog a.attendance-record-link'));
       await expect(page.getByRole('heading', { level: 2, name: 'E2E Popup Student' })).toBeVisible();
       const dialog = page.locator(DIALOG);
       const correct = page.locator(`#correct-${day}`);
@@ -786,11 +748,7 @@ test.describe('the attendance screens', () => {
     } finally {
       for (const context of contexts) await context.close();
       for (const who of [popupStudent, popupCoach]) {
-        await gotoSettled(admin, '/members');
-        if ((await row(admin, who).count()) > 0) {
-          await clickSettled(admin, row(admin, who).getByRole('button', { name: `Delete ${who}`, exact: true }));
-          await expect(admin.locator('#user-admin-summary')).toContainText(`Deleted the account '${who}'`);
-        }
+        await deleteAccountIfPresent(admin, who);
       }
     }
   });
@@ -821,21 +779,14 @@ test.describe('the attendance screens', () => {
     try {
       const coach = await createAndClaim(browser, admin, wideCoach, 'E2E Wide Coach', 'Coach', 'northtown-fixture-eleven');
       contexts.push(coach.context);
-      await gotoSettled(admin, '/members');
-      await clickSettled(
-        admin,
-        admin.getByRole('button', { name: `Allow attendance editing for ${wideCoach}`, exact: true }),
-      );
-      await expect(admin.locator('#user-admin-summary')).toContainText(`'${wideCoach}' can now edit attendance.`);
+      await allowAttendanceEditing(admin, wideCoach);
       // The student's own browser sends Accept-Language: en-GB, and they never
       // touch Dates and times: "Match my browser" is day first for them.
       const student = await createAndClaim(browser, admin, wideStudent, longName, 'Student', widePassword, {
         locale: 'en-GB',
       });
       contexts.push(student.context);
-      await gotoSettled(admin, '/members');
-      const recordLinkId = await row(admin, wideStudent).locator('a.attendance-record-link').getAttribute('id');
-      const studentId = (recordLinkId ?? '').replace('attendance-record-', '');
+      const studentId = (await accountId(admin, wideStudent)) ?? '';
       expect(studentId).toMatch(/^\d+$/);
 
       // The corrector, at 390 px: a forgotten sign-out added yesterday, then
@@ -919,7 +870,17 @@ test.describe('the attendance screens', () => {
     // plants on), of 1, 3 and 2 hours: by name A, B, C; most hours first
     // B, C, A. Made as corrections, which take any past date, by a coach
     // the admin grants edit_attendance (never the admin's own grant).
-    const day = daysBefore(chicagoDay(new Date()), 10);
+    //
+    // In this school year when it can be, so the table the member area's
+    // link opens (this school year's) has them in it: early in August, the
+    // latest day from ten days ago to four (no other test plants on those)
+    // that is still in it. On 1 to 4 August there is none, and the
+    // member-area arrival below is left out.
+    const today = chicagoDay(new Date());
+    const day =
+      [10, 9, 8, 7, 6, 5, 4].map((n) => daysBefore(today, n)).find((d) => seasonOf(d) === seasonOf(today)) ??
+      daysBefore(today, 10);
+    const inThisSchoolYear = seasonOf(day) === seasonOf(today);
     const sortCoach = 'e2e-att-sorting-coach';
     const students = [
       { username: 'e2e-att-sort-a', name: 'E2E Sort A', until: '16:00', hours: '1 h' },
@@ -931,26 +892,10 @@ test.describe('the attendance screens', () => {
     try {
       const coach = await createAndClaim(browser, page, sortCoach, 'E2E Sort Coach', 'Coach', 'northtown-fixture-nine');
       contexts.push(coach.context);
-      await gotoSettled(page, '/members');
-      await clickSettled(
-        page,
-        page.getByRole('button', { name: `Allow attendance editing for ${sortCoach}`, exact: true }),
-      );
-      await expect(page.locator('#user-admin-summary')).toContainText(`'${sortCoach}' can now edit attendance.`);
+      await allowAttendanceEditing(page, sortCoach);
       for (const student of students) {
-        await gotoSettled(page, '/members');
-        await submitForm(
-          page,
-          [
-            ['#new-user-username', student.username],
-            ['#new-user-display-name', student.name],
-            ['#new-user-role', { option: 'Student' }],
-          ],
-          '.create-user-submit',
-        );
-        await expect(page.locator('#user-admin-summary')).toContainText(`Account created for '${student.username}'`);
-        const linkId = (await row(page, student.username).locator('a.attendance-record-link').getAttribute('id')) ?? '';
-        ids[student.username] = linkId.replace('attendance-record-', '');
+        await createAccount(page, student.username, student.name, 'Student');
+        ids[student.username] = (await accountId(page, student.username)) ?? '';
         expect(ids[student.username]).toMatch(/^\d+$/);
         await gotoSettled(coach.page, `/attendance/student/${ids[student.username]}/day/${day}`);
         for (const time of ['15:00', student.until]) {
@@ -982,26 +927,50 @@ test.describe('the attendance screens', () => {
         return y;
       };
       const scrollY = (p: Page) => p.evaluate(() => window.scrollY);
-      // The furthest the page moved from `y` at any moment since: a jump to
-      // the top put back afterwards still loses the reader's place.
-      const watchScroll = (p: Page) =>
-        p.evaluate(() => {
-          const w = window as unknown as { furthest: number; from: number };
-          w.from = window.scrollY;
-          w.furthest = 0;
-          window.addEventListener('scroll', () => {
-            w.furthest = Math.max(w.furthest, Math.abs(window.scrollY - w.from));
-          });
-        });
-      const furthest = (p: Page) => p.evaluate(() => (window as unknown as { furthest: number }).furthest);
+      // The furthest the page moved from where it was at any moment since: a
+      // jump to the top put back afterwards still loses the reader's place.
+      const furthest = furthestScroll;
 
       await page.setViewportSize({ width: 1024, height: 360 });
+
+      // As the partner reached it: by the member area's Attendance link, so
+      // a link at the top of the page is in Wt's focus history, and a sort
+      // that removed the focused header let Wt focus that link (scrolling to
+      // the top) before the header was focused again. Scrolled, settled,
+      // then sorted, by mouse and from the keyboard.
+      if (inThisSchoolYear) {
+        await gotoSettled(page, '/');
+        await clickSettled(page, 'nav.member-area a[href="/attendance/"]');
+        await expect(page.locator('#students-table')).toBeVisible();
+        await expect(page).toHaveURL(/\/attendance\/$/);
+        for (const press of ['click', 'Enter'] as const) {
+          await waitForDomQuiet(page);
+          const y = await placeHeaderMidScreen(page);
+          await letScrollSettle(page);
+          await watchScroll(page);
+          const sorted = page.locator('#students-table th[aria-sort] #sort-days');
+          if (press === 'click') {
+            await clickSettled(page, '#sort-days');
+          } else {
+            await page.locator('#sort-days').focus();
+            await page.keyboard.press('Enter');
+          }
+          await expect(page).toHaveURL(/\/attendance\/sort\/days(-desc)?$/);
+          await expect(sorted).toBeVisible();
+          await waitForDomQuiet(page);
+          expect(Math.abs((await scrollY(page)) - y), `scroll after a sort by ${press}`).toBeLessThanOrEqual(2);
+          expect(await furthest(page), `furthest scroll during a sort by ${press}`).toBeLessThanOrEqual(2);
+          await expect(page.locator('#sort-days')).toBeFocused();
+        }
+      }
+
       await gotoSettled(page, table);
       for (const student of students) {
         await expect(page.locator(`#attendance-hours-${ids[student.username]}`)).toHaveText(student.hours);
       }
       await expect(firstRow(page)).toHaveId(`attendance-row-${a}`);
       const before = await placeHeaderMidScreen(page);
+      await letScrollSettle(page);
       await watchScroll(page);
 
       // With JavaScript: the rows reorder where they are, the URL follows,
@@ -1023,6 +992,7 @@ test.describe('the attendance screens', () => {
       // From the keyboard, the same: Enter on the header turns it round.
       await page.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
       const again = await placeHeaderMidScreen(page);
+      await letScrollSettle(page);
       await watchScroll(page);
       await page.locator('#sort-hours').focus();
       await page.keyboard.press('Enter');
@@ -1033,6 +1003,77 @@ test.describe('the attendance screens', () => {
       expect(Math.abs((await scrollY(page)) - again)).toBeLessThanOrEqual(2);
       expect(await furthest(page)).toBeLessThanOrEqual(2);
       await expect(page.locator('#sort-hours')).toBeFocused();
+
+      // A Ctrl-click on a header opens the sorted table in a new tab and
+      // leaves this one as it was (the plain click's default is the only one
+      // in_session.js stops).
+      const here = page.url();
+      const [opened] = await Promise.all([
+        page.context().waitForEvent('page'),
+        page.locator('#sort-days').click({ modifiers: ['Control'] }),
+      ]);
+      await opened.waitForLoadState();
+      expect(new URL(opened.url()).pathname).toBe(`${table}/sort/days-desc`);
+      await opened.close();
+      // Long enough for a server answer to have come back, had this tab
+      // sorted too.
+      await page.waitForTimeout(1000);
+      await waitForDomQuiet(page);
+      expect(page.url()).toBe(here);
+      await expect(firstRow(page)).toHaveId(`attendance-row-${a}`);
+      await expect(page.locator('#students-table th[aria-sort="ascending"] #sort-hours')).toBeVisible();
+
+      // The tabs and "Show this school year" change only what is below them:
+      // in this session, in place, keeping the scroll — after a page load,
+      // not only after an Ajax link. Each from a scrolled page.
+      const placeNearTop = async (p: Page, selector: string) => {
+        const y = await p.evaluate((sel) => {
+          const el = document.querySelector(sel)!;
+          window.scrollTo(0, window.scrollY + el.getBoundingClientRect().top - 24);
+          return window.scrollY;
+        }, selector);
+        expect(y, `the page does not scroll far enough to test keeping its place at ${selector}`).toBeGreaterThan(20);
+        await letScrollSettle(p);
+        return y;
+      };
+      // `done` waits for the screen the press asked for: the URL alone can
+      // change before the server has answered (an internal-path link pushes
+      // it at once), and a jump arrives with that answer.
+      const keepsPlace = async (p: Page, selector: string, path: RegExp, focused: string, done: () => Promise<void>) => {
+        const y = await placeNearTop(p, selector);
+        await watchScroll(p);
+        await clickSettled(p, selector);
+        await expect(p).toHaveURL(path);
+        await done();
+        await waitForDomQuiet(p);
+        expect(Math.abs((await scrollY(p)) - y), `scroll after ${selector}`).toBeLessThanOrEqual(4);
+        expect(await furthest(p), `furthest scroll after ${selector}`).toBeLessThanOrEqual(4);
+        await expect(p.locator(focused)).toBeFocused();
+      };
+      // As the admin (view_attendance, no editing grant), on a range nobody
+      // attended in and on the one above.
+      const viewer = admin;
+      await viewer.setViewportSize({ width: 1024, height: 360 });
+      const byDayCurrent = async () =>
+        expect(viewer.locator('#attendance-tab-by-day')).toHaveAttribute('aria-current', 'page');
+      const studentsCurrent = async () =>
+        expect(viewer.locator('#attendance-tab-students')).toHaveAttribute('aria-current', 'page');
+      const seasonShown = async () => {
+        await expect(viewer.locator('#range-season')).toHaveCount(0);
+        await expect(viewer.locator('#attendance-range-label')).toContainText('school year');
+      };
+      for (const start of ['/attendance/range/2025-08-01/2025-08-02', table]) {
+        await gotoSettled(viewer, start);
+        await viewer.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+        await keepsPlace(viewer, '#attendance-tab-by-day', new RegExp(`/attendance/by-day${start.slice('/attendance'.length)}$`),
+          '#attendance-tab-by-day', byDayCurrent);
+      }
+      await keepsPlace(viewer, '#range-season', /\/attendance\/by-day$/, '#attendance-range-label', seasonShown);
+      await keepsPlace(viewer, '#attendance-tab-students', /\/attendance\/$/, '#attendance-tab-students', studentsCurrent);
+      await expect(viewer.locator('#students-table')).toBeVisible();
+      await gotoSettled(viewer, table);
+      await viewer.waitForFunction(() => document.documentElement.hasAttribute('data-scripted'));
+      await keepsPlace(viewer, '#range-season', /\/attendance\/$/, '#attendance-range-label', seasonShown);
 
       // Without JavaScript a sort is a page load, which lands on the table.
       const plain = await browser.newContext({
@@ -1054,11 +1095,7 @@ test.describe('the attendance screens', () => {
       for (const context of contexts) await context.close();
       page = admin;
       for (const student of [...students, { username: sortCoach }]) {
-        await gotoSettled(page, '/members');
-        if ((await row(page, student.username).count()) > 0) {
-          await clickSettled(page, row(page, student.username).getByRole('button', { name: `Delete ${student.username}`, exact: true }));
-          await expect(page.locator('#user-admin-summary')).toContainText(`Deleted the account '${student.username}'`);
-        }
+        await deleteAccountIfPresent(page, student.username);
       }
     }
   });

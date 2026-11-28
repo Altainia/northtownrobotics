@@ -1,0 +1,902 @@
+#include "account_manage.hpp"
+
+#include <Wt/WAnchor.h>
+#include <Wt/WApplication.h>
+#include <Wt/WComboBox.h>
+#include <Wt/WEnvironment.h>
+#include <Wt/WLabel.h>
+#include <Wt/WLineEdit.h>
+#include <Wt/WPushButton.h>
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "admin/admin_routes.hpp"
+#include "attendance/attendance_db.hpp"
+#include "attendance/attendance_routes.hpp"
+#include "paths.hpp"
+#include "qr/qr.hpp"
+#include "text.hpp"
+#include "widgets/form_field.hpp"
+#include "widgets/page_link.hpp"
+#include "widgets/ui_text.hpp"
+
+namespace admin
+{
+	namespace
+	{
+		Wt::WContainerWidget* add_div(Wt::WContainerWidget* parent, const std::string& style)
+		{
+			auto* const div = parent->addNew<Wt::WContainerWidget>();
+			if(!style.empty())
+			{
+				div->setStyleClass(style);
+			}
+			return div;
+		}
+
+		Wt::WPushButton* add_button(Wt::WContainerWidget* parent, const std::string& label, const std::string& id,
+		                            const std::string& style)
+		{
+			auto* const button = parent->addNew<Wt::WPushButton>();
+			ui::set_plain_text(button, label);
+			button->setId(id);
+			button->setStyleClass(style);
+			return button;
+		}
+
+		std::string list_path()
+		{
+			return std::string{paths::accounts_path};
+		}
+
+		// The page's way back to the table.
+		void add_back_link(Wt::WContainerWidget* parent, const std::string& id)
+		{
+			auto* const back = parent->addNew<Wt::WAnchor>(ui::page_link(list_path()));
+			ui::set_plain_text(back, "Back to accounts");
+			back->setId(id);
+			back->setStyleClass("accounts-back");
+		}
+
+		int role_index(auth::role r)
+		{
+			const auto found = std::ranges::find(auth::all_roles, r);
+			return found == auth::all_roles.end() ? 0 : static_cast<int>(found - auth::all_roles.begin());
+		}
+
+		auth::role role_at(int index)
+		{
+			return auth::all_roles.at(static_cast<std::size_t>(index < 0 ? 0 : index));
+		}
+
+		std::string email_text(auth::user_db& users, long long id)
+		{
+			// Read-only, and never the address itself: this screen is on a
+			// laptop in a shop with other people in the room, and the address
+			// is the member's own tier-2 data. A coach needs to answer "why
+			// did X not get the reset link" — "No email address", "Not
+			// confirmed", or "Confirmed" answers that, and there is
+			// deliberately no control here that could set or change an
+			// address (a coach who could would be able to point it at their
+			// own inbox and then use password reset).
+			const auto email = users.email_for(id);
+			if(email.address.empty())
+			{
+				return "No email address";
+			}
+			return email.verified ? "Confirmed" : "Not confirmed";
+		}
+
+		std::chrono::local_seconds local(std::chrono::sys_seconds t, const std::chrono::time_zone* zone)
+		{
+			return zone != nullptr ? zone->to_local(t) : std::chrono::local_seconds{t.time_since_epoch()};
+		}
+	} // namespace
+
+	std::string account_name(const auth::user_entry& user)
+	{
+		return text::is_blank(user.display_name) ? user.username : user.display_name;
+	}
+
+	std::string set_up_text(auth::user_db& users, const auth::user_entry& user,
+	                        const display::date_format& formats, const std::chrono::time_zone* zone)
+	{
+		if(user.has_password)
+		{
+			return "Yes";
+		}
+		// The latest link: an account's creation mints its first, and every
+		// re-issue (here, or a self-service reset) records claim_reissued.
+		// Derived from the audit trail rather than stored, because nothing
+		// new may be stored for this and the trail already says it.
+		std::optional<Wt::WDateTime> sent;
+		for(const auto& event: users.events_for(user.id))
+		{
+			if((event.event_type == "created" || event.event_type == "claim_reissued") && event.occurred_at.isValid())
+			{
+				sent = event.occurred_at;
+			}
+		}
+		if(!sent.has_value())
+		{
+			return "Not yet";
+		}
+		const auto at  = std::chrono::sys_seconds{std::chrono::seconds{sent->toTime_t()}};
+		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		const std::chrono::year_month_day day{std::chrono::floor<std::chrono::days>(local(at, zone))};
+		const std::chrono::year_month_day today{std::chrono::floor<std::chrono::days>(local(now, zone))};
+		return "Not yet: link created " + display::short_date(day, formats, day.year() != today.year());
+	}
+
+	void add_claim_link(Wt::WContainerWidget* parent, const std::string& claim_url)
+	{
+		auto* const link = parent->addNew<Wt::WText>();
+		link->setId("claim-link");
+		link->setInline(false);
+		link->setStyleClass("claim-link");
+		// Neutral about which act produced the link: creation and re-issue
+		// both land here, and the status above says which happened and for
+		// whom.
+		ui::set_plain_text(link,
+		                   "Give this link to the member — it works once and expires in 7 days: " + claim_url);
+		// Announced, because it appears without a page change and is the one
+		// piece of text here that cannot be recovered if missed; focusable,
+		// so focus can be put on it once the control that made it is gone.
+		link->setAttributeValue("role", "status");
+		link->setAttributeValue("aria-live", "polite");
+		link->setAttributeValue("tabindex", "-1");
+
+		// The QR goes AFTER the link text, never before it: the text is the
+		// accessible path, and an image announced ahead of the content it
+		// duplicates makes a screen reader hear the copy before the original.
+		//
+		// Rendered here and nowhere else, with the link text, so the two have
+		// one lifetime: wherever the raw token is on screen the QR is too.
+		// No route, no image resource, no data: URI, no download — the token
+		// is a full account-takeover secret, and a route would put it
+		// somewhere the reverse proxy logs.
+		if(const auto svg = qr::svg_for(claim_url, "QR code for this claim link"); svg.has_value())
+		{
+			auto* const code = parent->addNew<Wt::WContainerWidget>();
+			code->setId("claim-qr");
+			code->setStyleClass("claim-qr");
+
+			auto* const image = code->addNew<Wt::WText>();
+			image->setId("claim-qr-image");
+			image->setInline(false);
+			// Plain XHTML, never UnsafeXHTML: Wt's filter keeps the <svg>,
+			// its children, viewBox, xmlns, role and aria-label intact
+			// (measured; it only expands <rect/> to <rect></rect>), so the
+			// unsafe format would buy nothing and cost the one screen that
+			// renders this token its guarantee that no markup reaches the DOM
+			// unfiltered. accounts.spec.ts' decoder round-trip is what catches
+			// a future Wt whose filter starts mangling it.
+			//
+			// Literal black on white, from svg_for's own fill attributes; no
+			// theme token may reach it, or a dark palette inverts the code.
+			image->setTextFormat(Wt::TextFormat::XHTML);
+			image->setText(Wt::WString::fromUTF8(*svg));
+
+			// Visible, not only an aria-label: a coach who has never seen
+			// this needs telling what the square is for.
+			auto* const caption =
+			  code->addNew<Wt::WText>("Scan this code to open the same link on the member's phone.");
+			caption->setInline(false);
+			caption->setStyleClass("claim-qr-caption");
+		}
+		// No else. A refused encode (a host long enough to push the URL past
+		// version 10) renders no QR and says nothing: the link above still
+		// works, and a message about a QR the coach may not want is noise on
+		// the one screen where they most need to read carefully.
+	}
+
+	// ── Manage ────────────────────────────────────────────────────────────
+
+	account_manage::account_manage(account_deps deps, long long user_id, account_mode mode, hooks on):
+	  m_deps{std::move(deps)},
+	  m_user_id{user_id},
+	  m_mode{mode},
+	  m_on{std::move(on)}
+	{
+		setStyleClass("account-manage");
+
+		const auto user = m_deps.users.find_user_by_id(m_user_id);
+		m_found         = user.has_value();
+		if(after_read_for_test)
+		{
+			after_read_for_test();
+		}
+
+		if(m_mode == account_mode::page)
+		{
+			m_heading = ui::add_heading(this, "h2", m_found ? account_name(*user) : std::string{"Account"});
+			m_heading->setId("account-manage-heading");
+		}
+
+		auto* const status = add_div(this, "account-manage-status");
+		status->setId("account-manage-status");
+		m_status.attach(status, "account-manage-summary");
+
+		m_body = add_div(this, "account-manage-body");
+
+		if(!m_found)
+		{
+			// A page for an id nobody holds (deleted meanwhile, or a stale
+			// bookmark). The popup never gets here: the screen checks first.
+			m_status.report(account_gone);
+			if(m_mode == account_mode::page)
+			{
+				add_back_link(m_body, "account-manage-back");
+			}
+			return;
+		}
+		// From the entry already read, never a second read: an account
+		// deleted between two reads would fire the popup's gone hook from
+		// inside this constructor, and that hook clears the dialog this
+		// widget is still being added to. The next press finds it gone.
+		build_from(*user);
+	}
+
+	bool account_manage::build()
+	{
+		const auto user = m_deps.users.find_user_by_id(m_user_id);
+		if(!user.has_value())
+		{
+			// May destroy this widget (a popup's body): nothing after it.
+			account_vanished();
+			return false;
+		}
+		build_from(*user);
+		return true;
+	}
+
+	void account_manage::build_from(const auth::user_entry& entry)
+	{
+		m_body->clear();
+		const auto* const user = &entry;
+		m_label                = user->username;
+
+		if(m_on.retitle)
+		{
+			m_on.retitle(account_name(*user));
+		}
+		if(m_heading != nullptr)
+		{
+			ui::set_plain_text(m_heading, account_name(*user));
+		}
+
+		build_header(*user);
+
+		auto* const controls = add_div(m_body, "account-manage-controls");
+		build_role(controls, *user);
+		build_number(controls, *user);
+		build_grant(controls, *user);
+
+		build_links(m_body, *user);
+		build_delete(m_body, *user);
+
+		if(m_mode == account_mode::page)
+		{
+			add_back_link(m_body, "account-manage-back");
+		}
+	}
+
+	void account_manage::build_header(const auth::user_entry& user)
+	{
+		const auto meta = user.username + " · " + std::string{auth::role_label(user.user_role)} +
+		                  " · Set up: " + set_up_text(m_deps.users, user, m_deps.formats, m_deps.zone) +
+		                  " · " + email_text(m_deps.users, user.id);
+		ui::add_paragraph(m_body, meta, "account-manage-meta")->setId("account-manage-meta");
+	}
+
+	void account_manage::build_role(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// Offered on every account, including the viewer's own and the last
+		// manage_users holder's. Unlike delete, there is no account for which
+		// every choice fails: the last-manager guard blocks one specific
+		// choice (demoting the last manager), the current role is always a
+		// safe no-op, and change_role does not refuse self-targeting. So
+		// hiding it anywhere would hide legitimate moves to prevent nothing.
+		const auto  id  = std::to_string(user.id);
+		auto* const row = add_div(parent, "account-manage-row");
+
+		auto* const field = add_div(row, "account-manage-field");
+		auto* const label = field->addNew<Wt::WLabel>();
+		ui::set_plain_text(label, "Role");
+		auto* const picker = field->addNew<Wt::WComboBox>();
+		picker->setId("role-select-" + id);
+		label->setBuddy(picker);
+		// Built off all_roles, so a sixth role cannot become un-assignable
+		// through the only UI that assigns roles.
+		for(const auto r: auth::all_roles)
+		{
+			picker->addItem(std::string{auth::role_label(r)});
+		}
+		picker->setCurrentIndex(role_index(user.user_role));
+
+		auto* const apply = add_button(row, "Change role", "apply-role-" + id, "button button-secondary apply-role");
+		apply->clicked().connect([this, picker] { change_role(picker->currentIndex()); });
+	}
+
+	void account_manage::change_role(int index)
+	{
+		const auto chosen = role_at(index);
+		switch(m_deps.users.change_role(m_user_id, chosen, m_deps.session.user_id))
+		{
+		case auth::admin_error::none:
+			m_status.announce("Changed the role for '" + m_label + "' to " + std::string{auth::role_label(chosen)} +
+			                  ".");
+			refresh("apply-role-" + std::to_string(m_user_id));
+			return;
+		case auth::admin_error::not_found:
+			account_vanished();
+			return;
+		case auth::admin_error::self_removal:
+			// change_role never returns this — only remove_user does. Kept
+			// so the switch stays exhaustive against the shared admin_error.
+			break;
+		case auth::admin_error::last_manager:
+			m_status.report("That is the last account that can manage users. Give someone else "
+			                "the coach or admin role first before changing this one.");
+			break;
+		case auth::admin_error::corrupt_role_data:
+			// It reads like a last-manager refusal from the outside, and
+			// without naming the real cause a coach spends the next hour
+			// looking for a manager who is not missing.
+			m_status.report("That change was refused because at least one account's stored role is "
+			                "not readable, so this site cannot tell how many people can still "
+			                "manage users. Ask whoever maintains the database to check the role "
+			                "column before changing this one.");
+			break;
+		case auth::admin_error::invalid_role:
+			// Unreachable: the picker is built from all_roles. Handled for the
+			// same reason nested_transaction is.
+			m_status.report("That role is not one this site recognizes.");
+			break;
+		case auth::admin_error::not_permitted:
+			// Two causes, one message, on purpose: the actor lacks
+			// manage_users, or is granting a capability they do not hold.
+			// user_db does not tell them apart, so a caller cannot probe.
+			m_status.report("You cannot make that change.");
+			break;
+		case auth::admin_error::nested_transaction:
+			m_status.report("That change could not be completed. Please try again.");
+			break;
+		}
+		refresh();
+	}
+
+	void account_manage::build_number(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// The number the door terminal knows this student by (attendance
+		// spec §1-2). Only for a student — only a student can hold one — and
+		// only for a viewer holding edit_attendance, a per-person grant the
+		// session carries; the handler re-reads it before writing.
+		if(m_deps.attendance == nullptr || user.user_role != auth::role::student ||
+		   !auth::can(m_deps.session.capabilities, auth::capability::edit_attendance))
+		{
+			return;
+		}
+
+		const auto  id  = std::to_string(user.id);
+		auto* const row = add_div(parent, "account-manage-row");
+
+		auto* const field = add_div(row, "account-manage-field");
+		auto* const label = field->addNew<Wt::WLabel>();
+		ui::set_plain_text(label, "Attendance number");
+		label->setStyleClass("attendance-number-label");
+		auto* const edit =
+		  field->addNew<Wt::WLineEdit>(Wt::WString::fromUTF8(m_deps.attendance->number_of(user.id).value_or("")));
+		edit->setId("attendance-number-" + id);
+		edit->setStyleClass("attendance-number");
+		label->setBuddy(edit);
+		edit->setAttributeValue("inputmode", "numeric");
+		edit->setAttributeValue("autocomplete", "off");
+		// No maxlength: a pasted nine-digit number cut to eight would be
+		// saved as somebody's real number. assign_number refuses it with a
+		// sentence instead.
+
+		auto* const save =
+		  add_button(row, "Save number", "attendance-number-save-" + id, "button button-secondary attendance-number-save");
+		save->clicked().connect([this, edit] { save_number(text::trim_copy(edit->valueText().toUTF8())); });
+	}
+
+	void account_manage::save_number(const std::string& typed)
+	{
+		// The grant re-read from the viewer's row, not the session's copy: a
+		// panel left open after an admin removed it must be refused, not
+		// obeyed. This read only picks the sentence; the store asks again
+		// inside the write's lock, which closes a removal landing between.
+		const auto actor = m_deps.session.user_id;
+		if(!m_deps.users.is_attendance_editor(actor))
+		{
+			m_status.report(std::string{attendance::numbers_refused});
+			refresh();
+			return;
+		}
+		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
+		{
+			account_vanished();
+			return;
+		}
+
+		const auto focus = "attendance-number-save-" + std::to_string(m_user_id);
+		if(typed.empty())
+		{
+			// An emptied field is how a number is taken away.
+			if(!m_deps.attendance->number_of(m_user_id).has_value())
+			{
+				m_status.report("'" + m_label + "' has no attendance number.");
+			}
+			else if(const auto refused = m_deps.attendance->remove_number_as(actor, m_user_id); refused.has_value())
+			{
+				m_status.report(*refused);
+			}
+			else
+			{
+				m_status.announce("Removed the attendance number from '" + m_label + "'.");
+				refresh(focus);
+				return;
+			}
+		}
+		else if(const auto refused = m_deps.attendance->assign_number_as(actor, m_user_id, typed); refused.has_value())
+		{
+			m_status.report(*refused);
+		}
+		else
+		{
+			m_status.announce("'" + m_label + "' now has attendance number " + typed + ".");
+			refresh(focus);
+			return;
+		}
+		refresh();
+	}
+
+	void account_manage::build_grant(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		// The edit_attendance grant (attendance spec §1). Admin-only, so the
+		// control is drawn only for a viewer whose role is admin, and only
+		// for an account that may hold it — a control that can only fail is
+		// worse than none. set_attendance_editor re-reads the actor's row,
+		// so a stale panel is refused, not obeyed.
+		//
+		// A button, not a checkbox: one press is one act, and a plain form
+		// post carries it without JavaScript.
+		if(m_deps.session.user_role != auth::role::admin || !auth::may_hold_attendance_grant(user.user_role))
+		{
+			return;
+		}
+
+		const auto  id  = std::to_string(user.id);
+		auto* const row = add_div(parent, "account-manage-row");
+
+		auto* const state = ui::add_text(row, user.attendance_editor ? "Edits attendance" : "Does not edit attendance",
+		                                 "account-manage-grant-state");
+		state->setId("attendance-editor-state-" + id);
+
+		const bool granted = !user.attendance_editor;
+		auto* const toggle =
+		  add_button(row, granted ? "Allow attendance editing" : "Remove attendance editing",
+		             "attendance-editor-" + id, "button button-secondary attendance-editor");
+		toggle->clicked().connect([this, granted] { toggle_grant(granted); });
+	}
+
+	void account_manage::toggle_grant(bool granted)
+	{
+		if(m_deps.users.set_attendance_editor(m_deps.session.user_id, m_user_id, granted))
+		{
+			// An admin granting themselves gets it on this screen now, not at
+			// the next navigation.
+			if(m_user_id == m_deps.session.user_id)
+			{
+				m_deps.users.refresh_session(m_deps.session);
+			}
+			m_status.announce(granted ? "'" + m_label + "' can now edit attendance."
+			                          : "'" + m_label + "' can no longer edit attendance.");
+			refresh("attendance-editor-" + std::to_string(m_user_id));
+			return;
+		}
+		if(!m_deps.users.find_user_by_id(m_user_id).has_value())
+		{
+			account_vanished();
+			return;
+		}
+		// One sentence for every other refusal: the viewer is no longer an
+		// admin, or the account is no longer a coach or admin. The rebuild
+		// shows which.
+		m_status.report("You cannot change attendance editing for '" + m_label + "'.");
+		refresh();
+	}
+
+	void account_manage::build_links(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		const auto  id    = std::to_string(user.id);
+		auto* const links = add_div(parent, "account-manage-links");
+
+		// The way to a student's attendance record (attendance spec §5),
+		// including one with nothing on it yet, which the coach table never
+		// lists. It may well be opened in a new tab, so its href never
+		// carries this tab's ?wtd=: with JavaScript an internal-path link,
+		// whose href Wt writes through bookmarkUrl and which navigates as an
+		// update; without, a page link.
+		if(user.user_role == auth::role::student &&
+		   auth::can(m_deps.session.capabilities, auth::capability::view_attendance))
+		{
+			const auto  path   = attendance::record_path(user.id);
+			const auto  link   = Wt::WApplication::instance()->environment().ajax()
+			                       ? Wt::WLink{Wt::LinkType::InternalPath, path}
+			                       : ui::page_link(path);
+			auto* const record = links->addNew<Wt::WAnchor>(link);
+			record->setId("attendance-record-" + id);
+			record->setStyleClass("attendance-record-link");
+			ui::set_plain_text(record, "Attendance record");
+		}
+
+		// The password-reset path, and the only one a coach has: nobody
+		// changes a password from inside the site, so a member who forgets
+		// theirs is re-issued a claim link. Offered on every account,
+		// including the viewer's own: mint_claim_token grants nothing the
+		// account does not already have, so there is none where it can only
+		// fail.
+		auto* const reclaim = add_button(links, "New claim link (with QR code)", "new-claim-link-" + id,
+		                                 "button button-secondary new-claim-link");
+		reclaim->clicked().connect([this] { mint_link(); });
+
+		if(!m_last_claim_path.empty())
+		{
+			// Built once and used for both the text and the QR: two
+			// constructions of "the site plus the path" can drift, and then a
+			// coach reads out one URL while the phone opens another.
+			add_claim_link(parent, m_deps.site_url + m_last_claim_path);
+		}
+	}
+
+	void account_manage::mint_link()
+	{
+		const auto minted = m_deps.users.mint_claim_token(m_user_id, m_deps.session.user_id);
+		if(minted.has_value())
+		{
+			// The raw token exists only in this response: this render is the
+			// only chance anyone has to read it.
+			m_last_claim_path = std::string{paths::claim_prefix} + *minted;
+			m_status.announce("New claim link for '" + m_label +
+			                  "'. Copy it below — it is shown once, and it replaces any earlier link.");
+			refresh("claim-link");
+			return;
+		}
+		// Nothing was minted, so nothing from an earlier success may stay on
+		// screen — a stale link beside a failure reads as though this worked.
+		m_last_claim_path.clear();
+		switch(minted.error())
+		{
+		case auth::admin_error::not_found:
+			account_vanished();
+			return;
+		case auth::admin_error::not_permitted:
+			m_status.report("You no longer have permission to manage users.");
+			break;
+		case auth::admin_error::none:
+		case auth::admin_error::self_removal:
+		case auth::admin_error::last_manager:
+		case auth::admin_error::nested_transaction:
+		case auth::admin_error::corrupt_role_data:
+		case auth::admin_error::invalid_role:
+			// mint_claim_token returns none of these.
+			break;
+		}
+		refresh();
+	}
+
+	void account_manage::build_delete(Wt::WContainerWidget* parent, const auth::user_entry& user)
+	{
+		auto* const zone = add_div(parent, "account-manage-delete");
+		zone->setId("account-manage-delete");
+
+		// remove_user refuses self-removal and the last manage_users holder,
+		// so no button is offered for either: a control that can only fail is
+		// worse than none. The sentence says why instead, in the words the
+		// refusal itself uses.
+		const bool is_self = user.id == m_deps.session.user_id;
+		const bool is_last_manager =
+		  auth::can(auth::capabilities_for(user.user_role), auth::capability::manage_users) &&
+		  m_deps.users.manager_count() <= 1;
+		if(is_self)
+		{
+			ui::add_paragraph(zone, "You cannot delete your own account. Ask another coach or admin.",
+			                  "account-manage-delete-note");
+			return;
+		}
+		if(is_last_manager)
+		{
+			ui::add_paragraph(zone,
+			                  "That is the last account that can manage users. Give someone else "
+			                  "the coach or admin role first.",
+			                  "account-manage-delete-note");
+			return;
+		}
+
+		ui::add_paragraph(zone, delete_account_sentence, "account-manage-delete-note")
+		  ->setId("account-delete-sentence");
+		const auto id = "delete-user-" + std::to_string(user.id);
+		if(m_mode == account_mode::page)
+		{
+			// Without a popup the confirmation is a page of its own.
+			auto* const link = zone->addNew<Wt::WAnchor>(
+			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(user.id) + "/delete"));
+			ui::set_plain_text(link, "Delete account…");
+			link->setId(id);
+			link->setStyleClass("button button-destructive");
+			return;
+		}
+		auto* const remove = add_button(zone, "Delete account…", id, "button button-destructive");
+		remove->clicked().connect([this] { show_delete_confirm(); });
+	}
+
+	void account_manage::show_delete_confirm()
+	{
+		const auto user = m_deps.users.find_user_by_id(m_user_id);
+		if(!user.has_value())
+		{
+			account_vanished();
+			return;
+		}
+		m_status.clear();
+		m_body->clear();
+
+		if(m_on.retitle)
+		{
+			m_on.retitle("Delete this account?");
+		}
+		if(m_heading != nullptr)
+		{
+			ui::set_plain_text(m_heading, "Delete this account?");
+		}
+
+		// Names who, and says exactly what goes — the same sentence the
+		// Manage body shows — so the confirmation is never a bare "Are you
+		// sure?".
+		ui::add_paragraph(m_body,
+		                  "Delete " + account_name(*user) + " (" + user->username + ")? " +
+		                    std::string{delete_account_sentence} + " This cannot be undone.",
+		                  "account-delete-confirm-text")
+		  ->setId("account-delete-confirm-text");
+
+		// The way back first, and "Delete account" second, so the
+		// destructive button is never the first or the heaviest thing here.
+		auto* const actions = add_div(m_body, "account-manage-actions");
+		if(m_mode == account_mode::popup)
+		{
+			auto* const cancel = add_button(actions, "Cancel", "account-delete-cancel", "button button-secondary");
+			cancel->clicked().connect([this] {
+				m_status.clear();
+				refresh("delete-user-" + std::to_string(m_user_id));
+			});
+		}
+		else
+		{
+			auto* const back = actions->addNew<Wt::WAnchor>(
+			  ui::page_link(std::string{paths::accounts_path} + "/" + std::to_string(m_user_id)));
+			ui::set_plain_text(back, "Cancel");
+			back->setId("account-delete-cancel");
+			back->setStyleClass("button button-secondary");
+		}
+		auto* const confirm = add_button(actions, "Delete account", "account-delete-confirm", "button button-destructive");
+		confirm->clicked().connect([this] { perform_delete(); });
+
+		if(m_mode == account_mode::popup)
+		{
+			if(auto* const cancel = dynamic_cast<Wt::WPushButton*>(actions->widget(0)))
+			{
+				cancel->setFocus();
+			}
+		}
+	}
+
+	void account_manage::perform_delete()
+	{
+		switch(m_deps.users.remove_user(m_user_id, m_deps.session.user_id))
+		{
+		case auth::admin_error::none:
+		{
+			const auto message = "Deleted the account '" + m_label + "'.";
+			if(m_mode == account_mode::popup && m_on.deleted)
+			{
+				// A copy, for the reason account_vanished gives.
+				const auto deleted = m_on.deleted;
+				deleted(message);
+				return;
+			}
+			m_body->clear();
+			if(m_heading != nullptr)
+			{
+				ui::set_plain_text(m_heading, "Account deleted");
+			}
+			m_status.announce(message);
+			add_back_link(m_body, "account-manage-back");
+			return;
+		}
+		case auth::admin_error::self_removal:
+			m_status.report("You cannot delete your own account. Ask another coach or admin.");
+			break;
+		case auth::admin_error::last_manager:
+			m_status.report("That is the last account that can manage users. Give someone else "
+			                "the coach or admin role first.");
+			break;
+		case auth::admin_error::not_found:
+			account_vanished();
+			return;
+		case auth::admin_error::not_permitted:
+			// Reachable only if this session's own authority changed
+			// underneath it (a concurrent admin demoted them).
+			m_status.report("You no longer have permission to manage users.");
+			break;
+		case auth::admin_error::nested_transaction:
+			m_status.report("That deletion could not be completed. Please try again.");
+			break;
+		case auth::admin_error::corrupt_role_data:
+		case auth::admin_error::invalid_role:
+			// remove_user returns neither.
+			break;
+		}
+		refresh();
+	}
+
+	void account_manage::refresh(const std::string& focus_id)
+	{
+		if(!build())
+		{
+			return;
+		}
+		if(m_on.changed)
+		{
+			m_on.changed();
+		}
+		if(!focus_id.empty())
+		{
+			if(auto* const target = m_body->findById(focus_id))
+			{
+				target->setFocus();
+			}
+		}
+	}
+
+	void account_manage::account_vanished()
+	{
+		m_found = false;
+		m_last_claim_path.clear();
+		if(m_mode == account_mode::popup && m_on.gone)
+		{
+			// A copy: the screen clears the popup, which destroys this
+			// widget and the hooks with it while the call is running.
+			const auto gone = m_on.gone;
+			gone();
+			return;
+		}
+		m_body->clear();
+		m_status.report(account_gone);
+		if(m_heading != nullptr)
+		{
+			ui::set_plain_text(m_heading, "Account");
+		}
+		add_back_link(m_body, "account-manage-back");
+	}
+
+	// ── Create ────────────────────────────────────────────────────────────
+
+	account_create::account_create(account_deps deps, account_mode mode, std::function<void()> created):
+	  m_deps{std::move(deps)},
+	  m_mode{mode},
+	  m_created{std::move(created)}
+	{
+		setStyleClass("account-create");
+		if(m_mode == account_mode::page)
+		{
+			ui::add_heading(this, "h2", "Create account");
+		}
+		auto* const status = add_div(this, "account-create-status");
+		status->setId("account-create-status");
+		m_status.attach(status, "account-create-summary");
+		m_body = add_div(this, "account-create-body");
+		build();
+	}
+
+	void account_create::build()
+	{
+		m_body->clear();
+		auto* const form = add_div(m_body, "members-form create-user-form");
+
+		m_username =
+		  add_form_field(form, "new-user-username", "Username", std::make_unique<Wt::WLineEdit>(), true);
+		m_display_name =
+		  add_form_field(form, "new-user-display-name", "Display name", std::make_unique<Wt::WLineEdit>(), false);
+
+		auto picker = std::make_unique<Wt::WComboBox>();
+		// Driven off all_roles, so a sixth role cannot become un-assignable
+		// through the only UI that assigns roles.
+		for(const auto r: auth::all_roles)
+		{
+			picker->addItem(std::string{auth::role_label(r)});
+		}
+		m_role = add_form_field(form, "new-user-role", "Role", std::move(picker), true);
+
+		auto* const submit = add_button(form, "Create account", "new-user-submit", "button button-primary create-user-submit");
+		submit->clicked().connect(this, &account_create::submit);
+
+		if(!m_last_claim_path.empty())
+		{
+			add_claim_link(m_body, m_deps.site_url + m_last_claim_path);
+		}
+
+		if(m_mode == account_mode::page)
+		{
+			add_back_link(m_body, "account-create-back");
+		}
+	}
+
+	void account_create::submit()
+	{
+		clear_field_error(m_username);
+
+		const auto typed  = m_username.control->valueText().toUTF8();
+		const auto index  = dynamic_cast<Wt::WComboBox*>(m_role.control)->currentIndex();
+		const auto chosen = role_at(index);
+
+		const auto created =
+		  m_deps.users.create_user(typed, m_display_name.control->valueText().toUTF8(), chosen, m_deps.session.user_id);
+
+		if(!created.has_value())
+		{
+			// A failure leaves no earlier link beside it — removed, not
+			// hidden: a hidden link is still the token, in the page's markup.
+			m_last_claim_path.clear();
+			for(const char* const id: {"claim-link", "claim-qr"})
+			{
+				if(auto* const old = m_body->findById(id))
+				{
+					m_body->removeWidget(old);
+				}
+			}
+			switch(created.error())
+			{
+			case auth::create_error::username_taken:
+				set_field_error(m_username, "That username is already taken.");
+				m_status.report("That username is already taken. Please choose another.");
+				break;
+			case auth::create_error::invalid_username:
+				set_field_error(m_username, "Use lowercase letters, digits, and . - _ only.");
+				m_status.report("A username may contain lowercase letters, digits, and the characters "
+				                ". - _ only, and must be at most 64 characters.");
+				break;
+			case auth::create_error::not_permitted:
+				// Two causes, one message, exactly as for change_role: the
+				// actor no longer holds manage_users, or the chosen role
+				// carries a capability they do not hold.
+				m_status.report("You cannot create that account.");
+				break;
+			case auth::create_error::none:
+				break;
+			}
+			return;
+		}
+
+		// The raw token exists only in this response: the database holds its
+		// hash. Showing it is not a convenience — it is the only chance
+		// anyone has to read it.
+		m_last_claim_path = std::string{paths::claim_prefix} + created->claim_token;
+		// announce() hides the summary, so a validation error from an earlier
+		// failed attempt never lingers beside a brand-new claim link.
+		m_status.announce("Account created for '" + typed + "'. Copy the claim link below — it is shown once.");
+		build();
+		if(auto* const link = m_body->findById("claim-link"))
+		{
+			link->setFocus();
+		}
+		if(m_created)
+		{
+			m_created();
+		}
+	}
+} // namespace admin

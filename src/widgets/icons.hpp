@@ -2,7 +2,7 @@
 
 // Icon drawings are Lucide's, lucide-static v0.460.0, copied verbatim from
 // https://unpkg.com/lucide-static@0.460.0/icons/<name>.svg (mail, eye,
-// eye-off, bell, external-link, x). Only the drawing elements are taken; the
+// eye-off, bell, external-link, x, ellipsis, user). Only the drawing elements are taken; the
 // <svg> wrapper is ours, because it carries the accessibility attributes
 // below.
 //
@@ -75,6 +75,8 @@ namespace ui
 		bell,
 		external_link,
 		close, // Lucide "x"
+		ellipsis, // "⋯": a card's Move menu
+		person, // Lucide "user": a person with no letters to draw (ui::initials_of)
 	};
 
 	// The full <svg>…</svg> for an icon. Constant markup — no input reaches
@@ -124,6 +126,17 @@ namespace ui
 			return NTR_ICON_SVG_OPEN
 			  R"(<path d="M18 6 6 18" />)"
 			  R"(<path d="m6 6 12 12" />)"
+			  "</svg>";
+		case icon::ellipsis:
+			return NTR_ICON_SVG_OPEN
+			  R"(<circle cx="12" cy="12" r="1" />)"
+			  R"(<circle cx="19" cy="12" r="1" />)"
+			  R"(<circle cx="5" cy="12" r="1" />)"
+			  "</svg>";
+		case icon::person:
+			return NTR_ICON_SVG_OPEN
+			  R"(<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />)"
+			  R"(<circle cx="12" cy="7" r="4" />)"
 			  "</svg>";
 		}
 #undef NTR_ICON_SVG_OPEN
@@ -206,20 +219,31 @@ namespace ui
 		detail::set_icon_markup(button, detail::icon_control_markup(i, label, label, count));
 	}
 
-	inline Wt::WPushButton* add_icon_button(Wt::WContainerWidget* parent, icon i, const std::string& label)
+	// `tooltip`, when given, is what a sighted user sees instead of the
+	// label: a card's "⋯" is named "Move Chassis mount" and shows "Move",
+	// because the card it sits on already says which.
+	inline Wt::WPushButton* add_icon_button(Wt::WContainerWidget* parent, icon i, const std::string& label,
+	                                        const std::string& tooltip = {})
 	{
 		auto* const button = parent->addNew<Wt::WPushButton>();
 		button->setStyleClass("icon-button");
 		// Explicit, so a button that lands inside a <form> never submits it.
 		button->setAttributeValue("type", "button");
-		set_icon_button(button, i, label);
+		if(tooltip.empty())
+		{
+			set_icon_button(button, i, label);
+		}
+		else
+		{
+			detail::set_icon_markup(button, detail::icon_control_markup(i, label, tooltip, {}));
+		}
 		detail::require_tooltip_script();
 		return button;
 	}
 
 	// An icon-only link. `label` is the accessible name; `tooltip` is what a
 	// sighted pointer or keyboard user sees, and may say something different
-	// — an envelope named "Email Ann" whose tooltip is the address itself.
+	// — a name that says which item, and a shorter tooltip beside it.
 	inline Wt::WAnchor* add_icon_link(Wt::WContainerWidget* parent,
 	                                  Wt::WLink             link,
 	                                  icon                  i,
@@ -244,5 +268,67 @@ namespace ui
 		detail::set_icon_markup(anchor, detail::name_and_tooltip_markup(label, label));
 		detail::require_tooltip_script();
 		return anchor;
+	}
+
+	// Words that explain themselves in a tooltip and are not a link or a
+	// control — a column header ("Set up"). The same rules as every other
+	// tooltip here: no title attribute; shown on hover and on keyboard focus
+	// (the span takes tabindex 0 so a keyboard can reach it) and dismissed
+	// with Escape. The tooltip is aria-hidden, so it is not part of the
+	// words' name, and is the span's description instead (aria-describedby),
+	// so a screen reader hears the explanation once. Built from widgets, not
+	// markup, because Wt's XHTML filter strips the id the description needs.
+	inline Wt::WContainerWidget* add_tooltip_text(Wt::WContainerWidget* parent, const std::string& text,
+	                                              const std::string& tooltip)
+	{
+		auto* const span = parent->addNew<Wt::WContainerWidget>();
+		span->setHtmlTagName("span");
+		span->setStyleClass("tooltip-text");
+		span->setAttributeValue("tabindex", "0");
+		auto* const words = span->addNew<Wt::WText>();
+		words->setTextFormat(Wt::TextFormat::Plain);
+		words->setText(Wt::WString::fromUTF8(text));
+		auto* const tip = span->addNew<Wt::WText>();
+		tip->setInline(true);
+		tip->setStyleClass("icon-tooltip");
+		tip->setAttributeValue("aria-hidden", "true");
+		tip->setTextFormat(Wt::TextFormat::Plain);
+		tip->setText(Wt::WString::fromUTF8(tooltip));
+		span->setAttributeValue("aria-describedby", tip->id());
+		detail::require_tooltip_script();
+		return span;
+	}
+
+	// Badges drawn for the eye — a task card's initials — named in words:
+	// `label` is the group's accessible name (role="img", labelled by a
+	// visually hidden copy of it, so focus announces it and browse mode reads
+	// it once, the badges inside being presentational) and its tooltip for
+	// everyone else. One keyboard stop for the whole group (tabindex 0),
+	// however many badges it holds; the tooltip is shown on hover and
+	// keyboard focus and dismissed with Escape, with no title attribute. The
+	// caller fills the returned span with the badges, which should be
+	// aria-hidden; the tooltip is positioned under it by the stylesheet
+	// (.tooltip-group).
+	inline Wt::WContainerWidget* add_tooltip_group(Wt::WContainerWidget* parent, const std::string& label)
+	{
+		auto* const span = parent->addNew<Wt::WContainerWidget>();
+		span->setHtmlTagName("span");
+		span->setStyleClass("tooltip-group");
+		span->setAttributeValue("tabindex", "0");
+		span->setAttributeValue("role", "img");
+		auto* const name = span->addNew<Wt::WText>();
+		name->setInline(true);
+		name->setStyleClass("visually-hidden");
+		name->setTextFormat(Wt::TextFormat::Plain);
+		name->setText(Wt::WString::fromUTF8(label));
+		span->setAttributeValue("aria-labelledby", name->id());
+		auto* const tip = span->addNew<Wt::WText>();
+		tip->setInline(true);
+		tip->setStyleClass("icon-tooltip");
+		tip->setAttributeValue("aria-hidden", "true");
+		tip->setTextFormat(Wt::TextFormat::Plain);
+		tip->setText(Wt::WString::fromUTF8(label));
+		detail::require_tooltip_script();
+		return span;
 	}
 } // namespace ui

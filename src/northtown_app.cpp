@@ -5,8 +5,10 @@
 #include <Wt/WAnchor.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
+#include <Wt/WWebWidget.h>
 
 #include <atomic>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -25,9 +27,11 @@
 #include "pages/robot_page.hpp"
 #include "paths.hpp"
 #include "tasks/notification_badge.hpp"
+#include "widgets/page_link.hpp"
 #include "tasks/tasks_routes.hpp"
 #include "tasks/tasks_shell.hpp"
 #include "widgets/contact_notice.hpp"
+#include "widgets/members_section.hpp"
 #include "widgets/nav_model.hpp"
 
 namespace
@@ -195,7 +199,55 @@ northtown_app::northtown_app(const Wt::WEnvironment& env, const std::string& db_
 	populate_member_area();
 
 	internalPathChanged().connect(this, [this] { handle_path(internalPath()); });
+	// Connected before anything renders, so Wt accepts the browser's emit.
+	m_in_session.connect(this, &northtown_app::navigate_in_session);
+	if(env.ajax())
+	{
+		define_in_session();
+	}
 	handle_path(internalPath());
+}
+
+void northtown_app::define_in_session()
+{
+	doJavaScript("window.ntrInSession=function(p,f,b){" + m_in_session.createCall({"p", "f", "b"}) + "};");
+}
+
+void northtown_app::enableAjax()
+{
+	Wt::WApplication::enableAjax();
+	define_in_session();
+}
+
+namespace
+{
+	// An element id the browser sent back, before it is written into script:
+	// the ids this site gives its controls, and nothing else.
+	bool plain_id(const std::string& id)
+	{
+		return !id.empty() && id.size() <= 128 &&
+		       id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") ==
+		         std::string::npos;
+	}
+} // namespace
+
+void northtown_app::navigate_in_session(const std::string& path, const std::string& focus_id,
+                                        const std::string& fallback_id)
+{
+	// The browser sent it: one of this site's own paths, or nothing.
+	if(!ui::is_in_session_path(path) || path == internalPath())
+	{
+		return;
+	}
+	// Emits internalPathChanged, so handle_path rebuilds the screen in this
+	// response; without the hash signal an internal-path link sends, Wt does
+	// not answer with Wt.scrollHistory(), so the page keeps its place.
+	setInternalPath(path, true);
+
+	// The rebuild replaced the pressed control: focus its successor (the same
+	// id), or the fallback when there is none, without scrolling to it.
+	ui::focus_in_place({plain_id(focus_id) ? std::string_view{focus_id} : std::string_view{},
+	                    plain_id(fallback_id) ? std::string_view{fallback_id} : std::string_view{}});
 }
 
 void northtown_app::handle_path(const std::string& path)
@@ -487,6 +539,14 @@ void northtown_app::populate_member_area()
 	}
 
 	m_shell->show_member_area(area->count() > 0);
+
+	// The main nav's link to the members page reads "My account" while
+	// signed in, whatever its admin-edited label, and its own label signed
+	// out. Here because this runs on every sign-in, sign-out and identity
+	// change, so the link follows a sign-in on /members without a reload.
+	m_shell->set_nav_label(std::string{paths::members_path.substr(1)},
+	                       m_session.logged_in ? std::optional<std::string>{members_section::signed_in_title}
+	                                           : std::nullopt);
 }
 
 void northtown_app::set_contact_max_per_hour(int max_per_hour)
@@ -648,6 +708,31 @@ bool northtown_app::try_admin_path(const std::string& path)
 	// Returning true rather than false matters: falling through would let a
 	// page slugged "admin" answer instead, and seed_loader.cpp reserves that
 	// slug precisely so no such page can exist.
+	// /admin/accounts and everything under it is gated on manage_users, the
+	// capability the account list has always been shown for, rather than on
+	// administer_site. The same 404 for anyone else, and for a path under it
+	// that no accounts screen answers.
+	if(path == paths::accounts_path || path.starts_with(std::string{paths::accounts_path} + "/"))
+	{
+		if(!auth::can(m_session.capabilities, auth::capability::manage_users))
+		{
+			show_not_found();
+			return true;
+		}
+		auto ctx    = make_render_context();
+		auto screen = admin::render_accounts_screen(path, ctx);
+		if(!screen)
+		{
+			show_not_found();
+			return true;
+		}
+		setTitle("Accounts | Northtown Robotics");
+		setInternalPathValid(true);
+		m_shell->content()->addWidget(std::move(screen));
+		m_shell->set_active("");
+		return true;
+	}
+
 	if(!auth::can(m_session.capabilities, auth::capability::administer_site))
 	{
 		show_not_found();

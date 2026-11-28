@@ -1,18 +1,25 @@
 #include "tasks_shell.hpp"
 
+#include <algorithm>
+
 #include <Wt/WAnchor.h>
 #include <Wt/WDate.h>
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include "attendance/team_clock.hpp"
+#include "tasks/archive_form.hpp"
 #include "tasks/archive_view.hpp"
 #include "tasks/board_view.hpp"
+#include "tasks/new_task_form.hpp"
 #include "tasks/notifications_view.hpp"
 #include "tasks/permissions.hpp"
 #include "tasks/settings_view.hpp"
 #include "tasks/task_editor.hpp"
 #include "tasks/timeline_view.hpp"
 
+#include "text.hpp"
+#include "widgets/page_link.hpp"
 #include "widgets/ui_text.hpp"
 
 namespace tasks
@@ -22,14 +29,22 @@ namespace tasks
 	{
 		setStyleClass("tasks-shell");
 
-		auto* const heading = addNew<Wt::WText>();
-		heading->setInline(false);
-		heading->setHtmlTagName("h1");
-		// Plain BEFORE setText: WText sanitises inside setText() against
-		// whatever format is current at that instant, so the reverse order
-		// escapes nothing. form_field.cpp records that this branch shipped
-		// the wrong order four times.
-		ui::set_plain_text(heading, title);
+		// An empty title is a screen that draws its own <h1>: the task page,
+		// whose heading is the task's title and follows a save.
+		if(!title.empty())
+		{
+			auto* const heading_row = addNew<Wt::WContainerWidget>();
+			heading_row->setStyleClass("tasks-heading-row");
+			auto* const heading = heading_row->addNew<Wt::WText>();
+			heading->setInline(false);
+			heading->setHtmlTagName("h1");
+			// Plain BEFORE setText: WText sanitises inside setText() against
+			// whatever format is current at that instant, so the reverse
+			// order escapes nothing.
+			ui::set_plain_text(heading, title);
+			m_heading_actions = heading_row->addNew<Wt::WContainerWidget>();
+			m_heading_actions->setStyleClass("tasks-heading-actions");
+		}
 
 		auto* const nav = addNew<Wt::WContainerWidget>();
 		nav->setHtmlTagName("nav");
@@ -58,8 +73,17 @@ namespace tasks
 				label += " (" + std::to_string(unread_notifications) + " unread)";
 			}
 
-			auto* const link =
-			  item->addNew<Wt::WAnchor>(Wt::WLink(Wt::LinkType::InternalPath, std::string{info.path}), label);
+			// A page link, never an InternalPath one: in a session without
+			// cookies that carries this tab's ?wtd=, and a tab opened from it
+			// is refused (403). The admin tab bar's rule.
+			auto* const link = item->addNew<Wt::WAnchor>(ui::page_link(std::string{info.path}), label);
+			// A plain click changes the screen in this session, in place,
+			// keeping the page's scroll and focus on this tab (its id is
+			// stable, so the rebuilt nav's copy is the one focused);
+			// a modified click and a visitor without JavaScript follow the
+			// href (ui::in_session).
+			link->setId("tasks-tab-" + text::to_lower(info.label));
+			ui::in_session(link, std::string{info.path});
 			// The same string as the link's text: _tasks.scss reserves the
 			// bold width with a hidden ::after copying it, so a tab bolding
 			// on hover does not push its neighbours along.
@@ -88,11 +112,40 @@ namespace tasks
 		// notifications screen itself.
 		const auto unread = ctx.tasks_store.unread_count(ctx.session.user_id);
 
-		if(info != nullptr && info->id == screen::board)
+		// The board, filtered or not: /tasks, /tasks/mine, /tasks/type/3 …
+		// (board_filter_from). Before the task-id branch; a filter segment is
+		// never numeric, so the two cannot collide.
+		if(const auto filter = board_filter_from(path); filter.has_value())
 		{
 			auto shell = std::make_unique<tasks_shell>(screen::board, "Task board", perms.manage_settings, unread);
-			shell->body()->addNew<board_view>(ctx.tasks_store, perms, ctx.session.capabilities,
-			                                  ctx.session.user_id);
+			board_options options;
+			options.filter         = *filter;
+			options.formats        = ctx.formats;
+			options.zone           = attendance::team_zone().value_or(nullptr);
+			options.header_actions = shell->heading_actions();
+			// ctx.users itself: the board keeps the reference to name the
+			// people on its cards, and ctx is the stack local that dies when
+			// this render returns.
+			shell->body()->addNew<board_view>(ctx.tasks_store, ctx.users, perms, ctx.session.capabilities,
+			                                  ctx.session.user_id, options);
+			return shell;
+		}
+
+		// The new-task form as a page, for a browser without JavaScript. The
+		// site's 404 for anyone who may not create tasks, as the settings
+		// screen is for anyone who may not manage them.
+		if(const auto route = new_task_route_from(path); route.has_value())
+		{
+			if(!perms.create_tasks)
+			{
+				return nullptr;
+			}
+			auto shell = std::make_unique<tasks_shell>(screen::board, "New task", perms.manage_settings, unread);
+			shell->body()->addNew<new_task_page>(new_task_context{.db           = ctx.tasks_store,
+			                                                      .users        = ctx.users,
+			                                                      .capabilities = ctx.session.capabilities,
+			                                                      .viewer_id    = ctx.session.user_id},
+			                                     route->column);
 			return shell;
 		}
 
@@ -129,10 +182,43 @@ namespace tasks
 			  [users = &ctx.users](long long actor_id) -> std::optional<std::string> {
 				  const auto user = users->find_user_by_id(actor_id);
 				  return user.has_value() ? std::optional<std::string>{user->display_name} : std::nullopt;
-			  });
+			  },
+			  ctx.formats, attendance::team_zone().value_or(nullptr));
 			// settings_view turns a nullopt from that lambda into
 			// auth::removed_member_name, the same words every other screen
 			// shows — see auth/display_name.hpp.
+			return shell;
+		}
+
+		// A task type's Add, Edit and Delete without JavaScript: the settings
+		// popup's bodies as pages. The settings screen's own gate, and the
+		// site's 404 for a type that does not exist.
+		if(const auto route = type_route_from(path); route.has_value())
+		{
+			if(!perms.manage_settings)
+			{
+				return nullptr;
+			}
+			if(route->action != type_route::add &&
+			   std::ranges::none_of(ctx.tasks_store.list_types(),
+			                        [id = route->id](const task_type_entry& t) { return t.id == id; }))
+			{
+				return nullptr;
+			}
+			const char* const title = route->action == type_route::add    ? "Add a type"
+			                          : route->action == type_route::edit ? "Edit type"
+			                                                              : "Delete this type?";
+			auto shell = std::make_unique<tasks_shell>(screen::settings, title, perms.manage_settings, unread);
+			if(route->action == type_route::remove)
+			{
+				shell->body()->addNew<delete_type_page>(ctx.tasks_store, ctx.session.capabilities, route->id);
+			}
+			else
+			{
+				shell->body()->addNew<type_page>(
+				  ctx.tasks_store, ctx.session.capabilities,
+				  route->action == type_route::add ? std::nullopt : std::optional<long long>{route->id});
+			}
 			return shell;
 		}
 
@@ -157,7 +243,10 @@ namespace tasks
 			// use_task_board check this function's own caller already applies
 			// is all the gating this screen needs (tasks_screens' comment on
 			// requires_manage says the same: every board user has notifications).
-			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users);
+			// refresh_notifications: a mark here updates the bell's count and
+			// list in place, as the inbox's read marks do.
+			shell->body()->addNew<notifications_view>(ctx.tasks_store, ctx.session.user_id, ctx.users,
+			                                          ctx.refresh_notifications);
 			return shell;
 		}
 
@@ -174,13 +263,30 @@ namespace tasks
 			return shell;
 		}
 
+		// "Archive this task…" without JavaScript: the popup's body as a
+		// page. The site's 404 for anyone who may not archive, as Settings is
+		// for anyone who may not manage the board.
+		if(const auto task_id = archive_task_id_from_path(path); task_id != 0)
+		{
+			if(!perms.archive_tasks || !ctx.tasks_store.find_task(task_id))
+			{
+				return nullptr;
+			}
+			auto shell =
+			  std::make_unique<tasks_shell>(screen::board, "Archive this task?", perms.manage_settings, unread);
+			shell->body()->addNew<archive_task_page>(ctx.tasks_store, ctx.users, task_id, ctx.session.capabilities,
+			                                         ctx.session.user_id);
+			return shell;
+		}
+
 		if(const auto task_id = task_id_from_path(path); task_id != 0)
 		{
 			if(!ctx.tasks_store.find_task(task_id))
 			{
 				return nullptr; // routing turns this into the site's 404
 			}
-			auto shell = std::make_unique<tasks_shell>(screen::board, "Task", perms.manage_settings, unread);
+			// No shell heading: the task page's <h1> is the task's title.
+			auto shell = std::make_unique<tasks_shell>(screen::board, "", perms.manage_settings, unread);
 			// ctx.users itself, not ctx: the editor now stores an
 			// auth::user_db& member (task_editor.hpp's class comment) to
 			// resolve assignee names, and ctx is the stack local that dies
@@ -190,7 +296,8 @@ namespace tasks
 			// class comment explains why, alongside the Watch toggle), so
 			// there is nothing more to add here.
 			shell->body()->addNew<task_editor>(ctx.tasks_store, task_id, perms, ctx.session.capabilities,
-			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url);
+			                                   ctx.session.user_id, ctx.users, ctx.media_dir, ctx.site_url,
+			                                   ctx.formats, attendance::team_zone().value_or(nullptr));
 			return shell;
 		}
 

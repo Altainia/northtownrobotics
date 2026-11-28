@@ -5,8 +5,11 @@
 #include <Wt/WLink.h>
 #include <Wt/WText.h>
 
+#include <algorithm>
+
 #include "asset_image.hpp"
 #include "widgets/icons.hpp"
+#include "widgets/ui_text.hpp"
 
 std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, media_db& media)
 {
@@ -31,42 +34,58 @@ std::unique_ptr<Wt::WWidget> make_staff_section(const section_entry& section, me
 		return container;
 	}
 
-	// Same grid and card classes the alumni section uses, so both card lists
-	// share one layout, photo sizing included, even though alumni has no
-	// email.
+	// Coaches' own grid: centered, each column 200 to 240px, so one coach or
+	// five sit in the middle of the page rather than at its left.
 	auto* const grid = container->addNew<Wt::WContainerWidget>();
-	grid->setStyleClass("alumni-grid");
+	grid->setStyleClass("staff-grid");
+
+	// An empty frame is only worth drawing beside a photo: with no photo in
+	// the section there is no row of names to line up, only blank blocks.
+	const bool any_photo =
+	  std::ranges::any_of(people, [](const staff_entry& person) { return !person.asset_key.empty(); });
 
 	for(const auto& person: people)
 	{
 		auto* const card = grid->addNew<Wt::WContainerWidget>();
-		card->setStyleClass("alumni-card staff-card");
+		card->setStyleClass("staff-card");
 
-		// Before the name, as on an alumni card. A key naming nothing listed
-		// renders the accessible placeholder; no key renders nothing.
+		// Before the name, in one 4:5 frame whatever shape was uploaded
+		// (.staff-photo: object-fit cover, cropped from the top, where faces
+		// are), so the names and roles of a row of cards line up. A key naming
+		// nothing listed renders the accessible placeholder, in that frame.
+		// No key renders an empty frame, hidden from assistive technology
+		// because it shows nothing, but only when another coach in the section
+		// has a photo: it is there only to keep the row level. With no photo
+		// anywhere, the card starts at the name, as it always did.
 		if(!person.asset_key.empty())
 		{
-			card->addWidget(make_asset_image(media, person.asset_key));
+			auto photo = make_asset_image(media, person.asset_key);
+			photo->addStyleClass("staff-photo");
+			card->addWidget(std::move(photo));
+		}
+		else if(any_photo)
+		{
+			auto* const frame = card->addNew<Wt::WContainerWidget>();
+			frame->setStyleClass("staff-photo staff-photo-none");
+			frame->setAttributeValue("aria-hidden", "true");
 		}
 
-		auto* const name = card->addNew<Wt::WText>(person.name);
-		name->setInline(false);
-		name->setHtmlTagName("h3");
+		ui::add_heading(card, "h3", person.name);
 
 		if(!person.role.empty())
 		{
-			auto* const role = card->addNew<Wt::WText>(person.role);
-			role->setInline(false);
-			role->setStyleClass("alumni-role");
+			ui::add_block(card, person.role, "staff-role");
 		}
 
 		if(!person.email.empty())
 		{
-			// An envelope, not the address as text: a long address in a card on
-			// a narrow screen ran past the card. The address is the tooltip.
-			auto* const link =
-			  ui::add_icon_link(card, Wt::WLink{"mailto:" + person.email}, ui::icon::envelope, "Email " + person.name, person.email);
-			link->addStyleClass("staff-email");
+			// Words a person can read and tap, with the envelope beside them;
+			// the address is the link's target and never its text, because a
+			// long address ran past a card on a narrow screen.
+			auto* const link = card->addNew<Wt::WAnchor>(Wt::WLink{"mailto:" + person.email});
+			link->setStyleClass("staff-email");
+			ui::add_icon(link, ui::icon::envelope);
+			ui::add_text(link, "Email " + person.name);
 		}
 	}
 

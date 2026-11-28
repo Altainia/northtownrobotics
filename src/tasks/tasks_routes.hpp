@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <optional>
+#include <string>
 #include <string_view>
 
 #include "paths.hpp"
+#include "tasks/task.hpp"
 
 namespace tasks
 {
@@ -56,6 +59,33 @@ namespace tasks
 		return found == tasks_screens.end() ? nullptr : &*found;
 	}
 
+	namespace detail
+	{
+		// A positive id written as digits and nothing else, or 0. The same
+		// strictness as task_id_from_path, for the same reason.
+		constexpr long long positive_id(std::string_view digits)
+		{
+			if(digits.empty())
+			{
+				return 0;
+			}
+			for(const char c: digits)
+			{
+				if(c < '0' || c > '9')
+				{
+					return 0;
+				}
+			}
+			long long  value  = 0;
+			const auto result = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+			if(result.ec != std::errc{} || result.ptr != digits.data() + digits.size())
+			{
+				return 0;
+			}
+			return value > 0 ? value : 0;
+		}
+	} // namespace detail
+
 	// The task id in "/tasks/<id>", or 0 for anything that is not exactly
 	// that. 0 is the rejection value and never a valid id.
 	//
@@ -68,25 +98,218 @@ namespace tasks
 		{
 			return 0;
 		}
-		const auto rest = path.substr(paths::tasks_prefix.size());
-		if(rest.empty() || rest.find('/') != std::string_view::npos)
-		{
-			return 0;
-		}
-		for(const char c: rest)
-		{
-			if(c < '0' || c > '9')
-			{
-				return 0;
-			}
-		}
+		return detail::positive_id(path.substr(paths::tasks_prefix.size()));
+	}
 
-		long long  value  = 0;
-		const auto result = std::from_chars(rest.data(), rest.data() + rest.size(), value);
-		if(result.ec != std::errc{} || result.ptr != rest.data() + rest.size())
+	// A task's page: "/tasks/<id>". Built here so every link to one is
+	// spelled once.
+	inline std::string task_path(long long id) { return std::string{paths::tasks_prefix} + std::to_string(id); }
+
+	// "Archive this task…" without JavaScript: "/tasks/<id>/archive", the
+	// task page's popup as a page of its own (archive_form.hpp).
+	inline constexpr std::string_view archive_suffix = "/archive";
+
+	inline std::string archive_task_path(long long id) { return task_path(id) + std::string{archive_suffix}; }
+
+	// The id in "/tasks/<id>/archive", or 0 for anything that is not exactly
+	// that — task_id_from_path's strictness, for its reason.
+	constexpr long long archive_task_id_from_path(std::string_view path)
+	{
+		if(!path.ends_with(archive_suffix))
 		{
 			return 0;
 		}
-		return value > 0 ? value : 0;
+		return task_id_from_path(path.substr(0, path.size() - archive_suffix.size()));
+	}
+
+	// What the board shows: whose tasks, and of which type. Filters are path
+	// segments, not query parameters or session state, so a filtered board
+	// is a URL — bookmarkable, shareable, and reachable without JavaScript
+	// (a link, not a script, changes it).
+	//
+	// The segments come in one order — who, then type — so each filter has
+	// exactly one spelling: /tasks, /tasks/mine, /tasks/unassigned,
+	// /tasks/type/3, /tasks/mine/type/3, /tasks/unassigned/type/3.
+	struct board_filter
+	{
+		enum who
+		{
+			all,
+			mine,
+			unassigned,
+		};
+
+		who                      who{all};
+		std::optional<long long> type_id;
+
+		friend bool operator==(const board_filter&, const board_filter&) = default;
+	};
+
+	inline std::string board_path(const board_filter& filter)
+	{
+		std::string path{paths::tasks_path};
+		if(filter.who == board_filter::mine)
+		{
+			path += "/mine";
+		}
+		else if(filter.who == board_filter::unassigned)
+		{
+			path += "/unassigned";
+		}
+		if(filter.type_id.has_value())
+		{
+			path += "/type/" + std::to_string(*filter.type_id);
+		}
+		return path;
+	}
+
+	// The filter a path spells, or nullopt for anything that is not exactly
+	// one of the spellings board_path produces — which routing turns into
+	// the site's 404. Optional rather than a bare board_filter (the plan's
+	// signature) because "/tasks/mine/extra" must be told apart from "/tasks".
+	constexpr std::optional<board_filter> board_filter_from(std::string_view path)
+	{
+		if(path == paths::tasks_path)
+		{
+			return board_filter{};
+		}
+		if(!path.starts_with(paths::tasks_prefix))
+		{
+			return std::nullopt;
+		}
+		auto         rest = path.substr(paths::tasks_prefix.size());
+		board_filter filter;
+		if(rest == "mine" || rest.starts_with("mine/"))
+		{
+			filter.who = board_filter::mine;
+			rest.remove_prefix(4);
+		}
+		else if(rest == "unassigned" || rest.starts_with("unassigned/"))
+		{
+			filter.who = board_filter::unassigned;
+			rest.remove_prefix(10);
+		}
+		else
+		{
+			// No who segment: the type must follow the prefix directly, so
+			// put back the slash the prefix consumed.
+			if(!rest.starts_with("type/"))
+			{
+				return std::nullopt;
+			}
+			rest = path.substr(paths::tasks_prefix.size() - 1);
+		}
+		if(rest.empty())
+		{
+			return filter;
+		}
+		constexpr std::string_view type_segment = "/type/";
+		if(!rest.starts_with(type_segment))
+		{
+			return std::nullopt;
+		}
+		const auto id = detail::positive_id(rest.substr(type_segment.size()));
+		if(id == 0)
+		{
+			return std::nullopt;
+		}
+		filter.type_id = id;
+		return filter;
+	}
+
+	// /tasks/new, optionally naming the column the new task starts in:
+	// /tasks/new/in_progress. The page a browser without JavaScript gets for
+	// the board's "+ New task" and "+ Add to <column>"; the same form the
+	// popup holds.
+	inline constexpr std::string_view new_task_root = "/tasks/new";
+
+	inline std::string new_task_path(std::optional<status> column)
+	{
+		std::string path{new_task_root};
+		if(column.has_value())
+		{
+			path += "/" + std::string{to_string(*column)};
+		}
+		return path;
+	}
+
+	struct new_task_route
+	{
+		std::optional<status> column;
+	};
+
+	constexpr std::optional<new_task_route> new_task_route_from(std::string_view path)
+	{
+		if(path == new_task_root)
+		{
+			return new_task_route{};
+		}
+		if(!path.starts_with(new_task_root) || path.substr(new_task_root.size()).size() < 2 ||
+		   path[new_task_root.size()] != '/')
+		{
+			return std::nullopt;
+		}
+		const auto column = status_from_string(path.substr(new_task_root.size() + 1));
+		if(!column.has_value())
+		{
+			return std::nullopt;
+		}
+		return new_task_route{column};
+	}
+
+	// A task type on the settings screen without JavaScript: the Add and
+	// Edit popups as pages, /tasks/settings/types/new and
+	// /tasks/settings/types/<id>, and the Delete confirmation as
+	// /tasks/settings/types/<id>/delete. The settings screen's own gate
+	// (manage_settings) refuses all three with the site's 404.
+	inline constexpr std::string_view type_settings_prefix = "/tasks/settings/types/";
+
+	inline std::string new_type_path() { return std::string{type_settings_prefix} + "new"; }
+
+	inline std::string edit_type_path(long long id) { return std::string{type_settings_prefix} + std::to_string(id); }
+
+	inline std::string delete_type_path(long long id) { return edit_type_path(id) + "/delete"; }
+
+	struct type_route
+	{
+		enum kind
+		{
+			add,
+			edit,
+			remove,
+		};
+
+		kind      action{add};
+		long long id{0}; // 0 for add
+
+		friend bool operator==(const type_route&, const type_route&) = default;
+	};
+
+	// Exactly one of the three spellings above, or nullopt (the site's 404).
+	// The id is task_id_from_path's strict positive integer.
+	constexpr std::optional<type_route> type_route_from(std::string_view path)
+	{
+		if(!path.starts_with(type_settings_prefix))
+		{
+			return std::nullopt;
+		}
+		auto rest = path.substr(type_settings_prefix.size());
+		if(rest == "new")
+		{
+			return type_route{};
+		}
+		constexpr std::string_view delete_suffix = "/delete";
+		auto                       action        = type_route::edit;
+		if(rest.ends_with(delete_suffix))
+		{
+			action = type_route::remove;
+			rest.remove_suffix(delete_suffix.size());
+		}
+		const auto id = detail::positive_id(rest);
+		if(id == 0)
+		{
+			return std::nullopt;
+		}
+		return type_route{action, id};
 	}
 } // namespace tasks

@@ -432,7 +432,7 @@ namespace admin
 				block_heading->setInline(false);
 				set_plain_text(block_heading,
 				               "Section " + std::to_string(section.ordinal) + " — " +
-				                 (info != nullptr ? std::string{info->label} : "type not recognised"));
+				                 (info != nullptr ? std::string{info->label} : "type not recognized"));
 
 				section_form fields;
 				fields.id = section.id;
@@ -457,7 +457,7 @@ namespace admin
 					// consults the registry, so a typo in content/*.json seeds
 					// an unknown type — and tier-1 content seeds only once, so
 					// correcting the JSON afterwards changes nothing.
-					picker->addItem("Keep unrecognised type (" + section.type + ")");
+					picker->addItem("Keep unrecognized type (" + section.type + ")");
 
 					auto* const notice = block->addNew<Wt::WText>();
 					notice->setHtmlTagName("p");

@@ -21,7 +21,7 @@ namespace admin
 			const auto kind = entity_kind_from_string(row->entity_kind_name);
 			if(!kind)
 			{
-				std::cerr << "revision_db: skipping revision " << row.id() << " with unrecognised entity_kind '"
+				std::cerr << "revision_db: skipping revision " << row.id() << " with unrecognized entity_kind '"
 				          << row->entity_kind_name << "'\n";
 				return std::nullopt;
 			}

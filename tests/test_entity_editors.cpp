@@ -522,7 +522,7 @@ TEST_CASE("a sponsor whose tier the site renders gets no sentinel and keeps its 
 	// because that is what the form would then say the sponsor is.
 	CHECK(html.find("<option value=\"1\" selected") != std::string::npos);
 	CHECK(html.find("not shown on the site") == std::string::npos);
-	CHECK(html.find("Keep unrecognised tier") == std::string::npos);
+	CHECK(html.find("Keep unrecognized tier") == std::string::npos);
 
 	// And a save touching nothing else leaves the tier where it was.
 	type_into(*ed, "sponsor-url", "https://example.org");

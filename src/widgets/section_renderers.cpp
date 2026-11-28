@@ -15,6 +15,7 @@
 #include "external_links.hpp"
 #include "sponsors_section.hpp"
 #include "staff_section.hpp"
+#include "text.hpp"
 
 namespace
 {
@@ -42,12 +43,45 @@ namespace
 		body->setStyleClass("prose");
 	}
 
+	// Body text and exactly one image: the section's own image (asset_key)
+	// and no image inside its body. Such a section is laid out side by side
+	// on a wide screen, text 7/12 and image 5/12, stacked below 64rem
+	// (_sections.scss, .section-split). Decided here rather than with :has()
+	// in the stylesheet, because only the server can count the images a
+	// Markdown body draws. A gallery or cards section never asks: an album is
+	// many images, and cards are a grid.
+	bool is_split(const section_entry& section)
+	{
+		return !section.asset_key.empty() && !text::is_blank(section.body) && content::count_images(section.body) == 0;
+	}
+
+	// The side-by-side layout: the heading and body in one column, the image
+	// in the other, in that order whatever order the type's single-column
+	// layout uses, so the text leads on a narrow screen too.
+	void add_split(Wt::WContainerWidget* container, const section_entry& section, media_db& media, const std::string& site_url)
+	{
+		container->addStyleClass("section-split");
+		auto* const words = container->addNew<Wt::WContainerWidget>();
+		words->setStyleClass("section-split-text");
+		add_heading(words, section.heading);
+		add_body(words, section.body, site_url);
+
+		auto* const picture = container->addNew<Wt::WContainerWidget>();
+		picture->setStyleClass("section-split-media");
+		picture->addWidget(make_asset_image(media, section.asset_key));
+	}
+
 	std::unique_ptr<Wt::WWidget> render_hero(const section_entry& section, media_db& media, const std::string& site_url)
 	{
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-hero");
 
+		if(is_split(section))
+		{
+			add_split(container.get(), section, media, site_url);
+			return container;
+		}
 		if(!section.asset_key.empty())
 		{
 			container->addWidget(make_asset_image(media, section.asset_key));
@@ -63,6 +97,11 @@ namespace
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-text");
 
+		if(is_split(section))
+		{
+			add_split(container.get(), section, media, site_url);
+			return container;
+		}
 		add_heading(container.get(), section.heading);
 		add_body(container.get(), section.body, site_url);
 		if(!section.asset_key.empty())
@@ -80,6 +119,13 @@ namespace
 		auto container = std::make_unique<Wt::WContainerWidget>();
 		container->setHtmlTagName("section");
 		container->setStyleClass("section section-cards");
+		// A body that is only a list of links ("Our robots": each item a
+		// robot's name and year) is a compact list of links, not a grid of
+		// tall cards. The same markup either way; the class is the layout.
+		if(content::is_link_list(section.body))
+		{
+			container->addStyleClass("section-links");
+		}
 
 		add_heading(container.get(), section.heading);
 
@@ -191,7 +237,6 @@ std::unique_ptr<Wt::WWidget> render_section(const section_entry& section, const 
 		                            ctx.tasks_store,
 		                            ctx.mail,
 		                            ctx.site_url,
-		                            ctx.attendance,
 		                            ctx.on_display_prefs_saved);
 	}
 

@@ -131,3 +131,31 @@ TEST_CASE("date_range says the year once when both days share it")
 	// One day.
 	CHECK(display::date_range(last, last, {display::date_order::month_first}) == "November 25, 2026");
 }
+
+TEST_CASE("short_date is the abbreviated month and the day, the year only when asked")
+{
+	const auto dec4 = std::chrono::year{2026} / 12 / 4;
+	CHECK(display::short_date(dec4, {display::date_order::month_first}, false) == "Dec 4");
+	CHECK(display::short_date(dec4, {display::date_order::day_first}, false) == "4 Dec");
+	CHECK(display::short_date(dec4, {display::date_order::year_first}, false) == "Dec 4");
+	CHECK(display::short_date(dec4, {display::date_order::month_first}, true) == "Dec 4, 2026");
+	CHECK(display::short_date(dec4, {display::date_order::day_first}, true) == "4 Dec 2026");
+	CHECK(display::short_date(dec4, {display::date_order::year_first}, true) == "2026 Dec 4");
+}
+
+TEST_CASE("short_date_time: a short date and the clock, the year only when it is another one")
+{
+	using namespace std::chrono;
+	const auto at = sys_days{2026y / November / 19} + 18h + 20min;
+	CHECK(display::short_date_time(at, {}, nullptr, 2026y) == "Nov 19, 6:20 pm");
+	CHECK(display::short_date_time(at, {.order = display::date_order::day_first, .clock_24h = true}, nullptr, 2026y) ==
+	      "19 Nov, 18:20");
+	CHECK(display::short_date_time(at, {}, nullptr, 2027y) == "Nov 19, 2026, 6:20 pm");
+	// In the zone given: 18:20 UTC is 12:20 in Chicago.
+	CHECK(display::short_date_time(at, {}, locate_zone("America/Chicago"), 2026y) == "Nov 19, 12:20 pm");
+	// The day itself moves with the zone: 03:00 UTC is the evening before.
+	CHECK(display::short_date_time(sys_days{2026y / November / 20} + 3h, {}, locate_zone("America/Chicago"), 2026y) ==
+	      "Nov 19, 9:00 pm");
+	CHECK(display::current_year(nullptr) ==
+	      year_month_day{floor<days>(system_clock::now())}.year());
+}

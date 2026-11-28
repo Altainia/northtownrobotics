@@ -8,6 +8,8 @@
 #include <Wt/WPushButton.h>
 #include <Wt/WText.h>
 
+#include "widgets/ui_text.hpp"
+
 namespace
 {
 	Wt::WContainerWidget* add_landmark(Wt::WContainerWidget* parent, const std::string& tag, const std::string& css)
@@ -104,6 +106,13 @@ site_shell::site_shell(std::vector<nav_item> items, theme::choice theme_choice):
 	// then be applied first and overwritten by the late one. Loading it with
 	// the page keeps every response synchronous.
 	app->require("/js/upload_preview.js?v=" BUILD_VERSION);
+	// The assignee picker's floating matches, for the same reason: the
+	// picker requires it too, but first required inside the response to a
+	// keystroke it would hold that response back.
+	app->require("/js/assignee_picker.js?v=" BUILD_VERSION);
+	// ui::in_session's click handler (page_link.hpp), with the page for the
+	// same reason.
+	app->require("/js/in_session.js?v=" BUILD_VERSION);
 }
 
 void site_shell::show_member_area(bool shown)
@@ -128,6 +137,18 @@ void site_shell::set_active(const std::string& slug)
 			// value space. axe-core's aria-valid-attr-value rule flags it.
 			link->setAttributeValue("aria-current", "false");
 			link->removeStyleClass("is-active");
+		}
+	}
+}
+
+void site_shell::set_nav_label(const std::string& slug, const std::optional<std::string>& label)
+{
+	for(std::size_t i = 0; i < m_links.size() && i < m_items.size(); ++i)
+	{
+		if(m_items[i].slug == slug)
+		{
+			// Plain: the page table's label is whatever an editor typed.
+			ui::set_plain_text(m_links[i], label.value_or(m_items[i].label));
 		}
 	}
 }

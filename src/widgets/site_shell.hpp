@@ -4,6 +4,7 @@
 #include <Wt/WContainerWidget.h>
 #include <Wt/WWidget.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,12 @@ public:
 
 	// Marks one nav link as the current page (aria-current="page").
 	void set_active(const std::string& slug);
+
+	// The text of the nav link for `slug`: `label`, or with none, the label
+	// the page table gave it. "My account" on the members page while signed
+	// in, whatever its admin-edited label. Changes in place, so a sign-in on
+	// the page relabels the link without a reload. No such link, no change.
+	void set_nav_label(const std::string& slug, const std::optional<std::string>& label);
 
 private:
 	std::vector<nav_item>     m_items;

@@ -12,7 +12,7 @@
 // via WApplication::require(), which loads a given URL once per session
 // however many controls ask for it.
 (function () {
-  var SELECTOR = '.icon-button, .icon-link, .external-link, .tooltip-link, .hover-tooltip';
+  var SELECTOR = '.icon-button, .icon-link, .external-link, .tooltip-link, .tooltip-text, .tooltip-group, .hover-tooltip';
 
   // Every control whose tooltip is on screen right now. Asking the stylesheet
   // rather than guessing from focus matters: a mouse click focuses a button

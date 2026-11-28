@@ -160,6 +160,38 @@ TEST_CASE("the fieldset lists every link, satisfied ones included", "[blockers_s
 	CHECK(html.find("Machine the plate") != std::string::npos);
 }
 
+TEST_CASE("each blocker shows its status in the side panel, and a finished one is struck through",
+          "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-struck"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked  = db.create_task(minimal_task("Vision pipeline tuning"), 1);
+	const auto finished = db.create_task(minimal_task("Mount the new camera"), 1);
+	auto       wiring   = minimal_task("Wire the hub");
+	wiring.status       = tasks::status::in_progress;
+	const auto pending  = db.create_task(wiring, 1);
+	REQUIRE(db.add_blocker(blocked, finished, 1).has_value());
+	REQUIRE(db.add_blocker(blocked, pending, 1).has_value());
+	REQUIRE(db.move_task(finished, tasks::status::done, 0, db.find_task(finished)->version, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const side = find_by_style_class(&editor, "task-side");
+	REQUIRE(side != nullptr);
+	const auto html = render(*side);
+	CHECK(html.find("Mount the new camera</s>") != std::string::npos);
+	CHECK(html.find("Done") != std::string::npos);
+	CHECK(html.find("Wire the hub</s>") == std::string::npos);
+	CHECK(html.find("In progress") != std::string::npos);
+}
+
 TEST_CASE("the picker offers neither this task nor an existing blocker", "[blockers_section]")
 {
 	Wt::Test::WTestEnvironment env;
@@ -492,4 +524,91 @@ TEST_CASE("removing a blocker is refused if edit_details is revoked after the fo
 	collect_by_style_class(&editor, "task-editor-blocker", rows);
 	CHECK(rows.size() == 1);
 	CHECK(editor.find("task-editor-blocker-remove-" + std::to_string(blocker)) == nullptr);
+}
+
+TEST_CASE("the header's blocker mark follows an add and a remove", "[blockers_section]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-header-mark"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked = db.create_task(minimal_task("This task"), 1);
+	const auto one     = db.create_task(minimal_task("First candidate"), 1);
+	const auto two     = db.create_task(minimal_task("Second candidate"), 1);
+	// A task this one holds up, so the other mark exists to be kept.
+	const auto later = db.create_task(minimal_task("Later task"), 1);
+	REQUIRE(db.add_blocker(later, blocked, 1).has_value());
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	std::vector<Wt::WWidget*> marks;
+	collect_by_style_class(&editor, "task-blocked-mark", marks);
+	CHECK(marks.empty());
+	CHECK(render(editor).find("Holding up 1 task") != std::string::npos);
+
+	const auto add_first_candidate = [&]
+	{
+		auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+		REQUIRE(picker != nullptr);
+		picker->setCurrentIndex(0);
+		auto* const submit = find_by_id<Wt::WPushButton>(editor, "blocker-add-submit");
+		REQUIRE(submit != nullptr);
+		submit->clicked().emit(Wt::WMouseEvent{});
+	};
+
+	add_first_candidate();
+	CHECK(render(editor).find("1 blocker") != std::string::npos);
+	add_first_candidate();
+	CHECK(render(editor).find("2 blockers") != std::string::npos);
+	CHECK(render(editor).find("Holding up 1 task") != std::string::npos);
+
+	auto* const remove = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(one)));
+	REQUIRE(remove != nullptr);
+	remove->clicked().emit(Wt::WMouseEvent{});
+	CHECK(render(editor).find("2 blockers") == std::string::npos);
+	CHECK(render(editor).find("1 blocker") != std::string::npos);
+
+	auto* const remove_two = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(two)));
+	REQUIRE(remove_two != nullptr);
+	remove_two->clicked().emit(Wt::WMouseEvent{});
+	collect_by_style_class(&editor, "task-blocked-mark", marks);
+	CHECK(marks.empty());
+}
+
+TEST_CASE("adding and removing a blocker show in the Activity without a reload", "[blockers][activity]")
+{
+	Wt::Test::WTestEnvironment env;
+	Wt::WApplication           app{env};
+
+	temp_db        file{"blockers-activity"};
+	tasks::task_db db{file.path()};
+	auth::user_db  users{file.path()};
+
+	const auto blocked   = db.create_task(minimal_task("This task"), 1);
+	const auto candidate = db.create_task(minimal_task("Order swerve module bearings"), 1);
+
+	tasks::task_editor editor{db, blocked,
+	                          tasks::permissions_for(auth::capabilities_for(auth::role::coach), db.settings()),
+	                          auth::capabilities_for(auth::role::coach), 1, users};
+
+	auto* const picker = find_by_id<Wt::WComboBox>(editor, "blocker-add");
+	REQUIRE(picker != nullptr);
+	picker->setCurrentIndex(0);
+	find_by_id<Wt::WPushButton>(editor, "blocker-add-submit")->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(db.blockers_of(blocked).size() == 1);
+	CHECK(render(*editor.activity_host()).find("added blocker Order swerve module bearings") != std::string::npos);
+
+	auto* const remove = dynamic_cast<Wt::WPushButton*>(
+	  editor.find("task-editor-blocker-remove-" + std::to_string(candidate)));
+	REQUIRE(remove != nullptr);
+	remove->clicked().emit(Wt::WMouseEvent{});
+	REQUIRE(db.blockers_of(blocked).empty());
+	CHECK(render(*editor.activity_host()).find("removed blocker Order swerve module bearings") != std::string::npos);
 }

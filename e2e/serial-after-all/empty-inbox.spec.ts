@@ -61,8 +61,14 @@ test('the empty inbox has no accessibility violations', async ({ page }) => {
   await expect(page.locator('#inbox-empty')).toHaveText('There are no unhandled messages.');
   await expect(page.locator('#inbox-view-toggle')).toHaveText('Show handled messages too');
   await expect(page.locator('table.admin-table')).toHaveCount(0);
-  // No count when there is nothing unhandled.
+  // No count when there is nothing unhandled: plain "Inbox", no badge, and
+  // no "unhandled" for a screen reader either.
   await expect(page.locator('.admin-nav-inbox a')).toHaveText('Inbox');
+  await expect(page.locator('.admin-nav-inbox .admin-nav-count')).toHaveCount(0);
+  // And the overview has no Unhandled messages tile.
+  await gotoSettled(page, '/admin');
+  await expect(page.locator('#tile-unhandled')).toHaveCount(0);
+  await gotoSettled(page, '/admin/inbox');
 
   await scanBothSchemes(page, 'the empty inbox has no accessibility violations');
 });

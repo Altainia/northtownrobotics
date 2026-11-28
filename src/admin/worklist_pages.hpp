@@ -1,0 +1,38 @@
+#pragma once
+
+#include <Wt/WContainerWidget.h>
+#include <Wt/WWidget.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "admin/admin_routes.hpp"
+#include "admin/needs_input.hpp"
+#include "widgets/render_context.hpp"
+
+namespace admin
+{
+	// One worklist the overview counts, on its own page
+	// (/admin/worklists/<name>, admin_routes.hpp's `worklists`): the
+	// overview's tiles across the top, kept current as the list below
+	// changes, then the list itself with its review popups and actions.
+	//
+	// The image lists (missing, unlisted, unused) are the overview's own
+	// screen class drawn with one list open — defined in dashboard_view.cpp,
+	// because a review on one list can change another's count (an adopted
+	// file stops being unlisted and starts being unused) and the tiles
+	// across the top must follow it without a reload. Callers must already
+	// have checked administer_site.
+	std::unique_ptr<Wt::WWidget> make_worklist_page(worklist page, const render_context& ctx);
+
+	// The Needs input page's list: one row per place that carries the
+	// NEEDS-INPUT marker, saying where and how many, with a link to the
+	// editor that changes it; a sentence instead when there are none.
+	void add_needs_input_list(Wt::WContainerWidget* parent, const std::vector<needs_input_hit>& hits);
+
+	// The Image list problems page's body: what is wrong with
+	// media/manifest.json (unreadable, or `errors` from validation) and a
+	// link to Media, which fixes it; a sentence instead when nothing is.
+	void add_image_list_problems(Wt::WContainerWidget* parent, bool unreadable, const std::vector<std::string>& errors);
+} // namespace admin
