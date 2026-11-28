@@ -492,7 +492,8 @@ weekday names stay English.
 words that are not a link or control (a column header, Accounts' "Set up") is `ui::add_tooltip_text`.
 
 **`src/widgets/page_link.hpp` — a link to one of the site's own paths.** `ui::page_link(path)` is
-`WLink(LinkType::Url, bookmarkUrl(path))`: a document load that works in a new tab, bookmarked and
+`WLink(LinkType::Url, ui::bookmark_url(path))`, which is `bookmarkUrl` with a `#` encoded too (Wt
+leaves it, and it would end the path): a document load that works in a new tab, bookmarked and
 without JavaScript, and never carries this tab's `?wtd=` (see the `bookmarkUrl` hazard above). An
 `InternalPath` link does carry it in a session without cookies, which is what the board's filter
 chips and "+ Add" links shipped with. The admin tabs, the board's links (card titles and the no-JavaScript

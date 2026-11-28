@@ -34,14 +34,11 @@ namespace admin
 		constexpr std::string_view role_segment = "/role/";
 		constexpr std::string_view find_segment = "/find/";
 
-		// Trimmed, and without '#': bookmarkUrl leaves '#' unencoded, so one in
-		// a path would end the path there and the rest would be a fragment.
-		std::string clean_query(std::string_view query)
-		{
-			std::string out{text::trim(query)};
-			std::erase(out, '#');
-			return std::string{text::trim(out)};
-		}
+		// Trimmed. Every other character is kept: ui::bookmark_url encodes a
+		// '#' that bookmarkUrl would leave as the start of a fragment, and
+		// resources/js/history_path.js the '?', '#' and '\\' Wt's history push
+		// would leave in the address bar.
+		std::string clean_query(std::string_view query) { return std::string{text::trim(query)}; }
 
 		bool contains_folded(std::string_view haystack, std::string_view needle)
 		{
@@ -98,7 +95,7 @@ namespace admin
 				return;
 			}
 			// Absolute: bookmarkUrl is relative to this page.
-			app->redirect(app->makeAbsoluteUrl(app->bookmarkUrl(path)));
+			app->redirect(app->makeAbsoluteUrl(ui::bookmark_url(path)));
 		}
 
 		// The roles with a chip: All, Students, Coaches, Admins always, and

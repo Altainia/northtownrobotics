@@ -3693,6 +3693,21 @@ Spec `docs/superpowers/specs/2026-11-27-layout-overhaul-design.md`. What it chan
   Review button (its slot could shrink under the button) and the terminals screen's opening
   paragraph (the endpoint's address may now break anywhere). Routes the sweep does not know are
   not checked: a new signed-in route goes in its list.
+- **A search holding `?`, `#` or `\` keeps its whole self in the address, through two fixes.**
+  Wt's history push (Wt.js `navigate` → `gentleURIEncode`) encodes only `%`, `+`, space and `&`
+  of an internal path, and the progressive bootstrap's upgrade pushes the page's internal path
+  about 30 ms after every load: a chip followed to `/admin/accounts/role/student/find/O%3FBrien`
+  had its address rewritten to `…/find/O?Brien` at once, so a reload or a copied link searched for
+  "O". `resources/js/history_path.js` (required first, with the page) wraps `history.pushState`
+  and re-encodes each segment of a pushed path that holds `?`, `#` or `\`; every other push is
+  untouched. And `bookmarkUrl` encodes `?` but leaves `#`, so the chips' hrefs ended at a `#` and
+  the search box dropped `#` altogether: `ui::bookmark_url` (`page_link.hpp`, under
+  `ui::page_link`) encodes it, and the search keeps it. A chip carrying one of the three is still
+  a page load rather than an in-place update (`ui::is_in_session_path` refuses them), so the page
+  goes to the top for it; `accounts.spec.ts` applies each of `? # % / \`, a space and non-ASCII by
+  a chip and by Enter, then reloads and opens a copied address. The wrapper depends on Wt passing
+  the raw path as the history state's `state` and on `gentleURIEncode`'s exact output; a Wt
+  upgrade that changes either leaves the push as Wt made it (the bug back), not a broken page.
 - **My account's navigation label depends on the members page's slug.**
   `northtown_app::populate_member_area` relabels the main navigation's link whose slug is
   `paths::members_path` without its slash ("members") to "My account" while someone is signed in.
