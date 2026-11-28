@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "db/immediate_sqlite3.hpp"
 #include "event.hpp"
 #include "page.hpp"
 #include "robot.hpp"
@@ -186,4 +187,8 @@ private:
 	// closes its own transaction within the call, so those must not read as
 	// nesting.
 	bool             m_scope_open{false};
+	// Non-owning: m_dbo owns it. Lets a transaction_scope take the write lock
+	// at its start (BEGIN IMMEDIATE) while every other call keeps the cheaper
+	// deferred BEGIN.
+	db::immediate_sqlite3* m_conn{nullptr};
 };

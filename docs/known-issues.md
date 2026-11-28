@@ -1844,7 +1844,13 @@ test's next expectation times out. The server's stderr in the Playwright output 
   `set_prefs` — now take the write lock first through `task_db::check_then_write`;
   `test_task_concurrency.cpp` holds another session's write open across each and checks it waits
   instead of throwing. `task_db`'s guarded writes (`update_task`, `move_task` and the rest) were
-  already IMMEDIATE. The other stores are still unaudited.
+  already IMMEDIATE.
+- **And on `content_db`.** A later full run lost a session on `delete from "section" ...
+  database is locked` under `admin.spec.ts`'s re-point test: a `content_db::transaction_scope`
+  (an editor's save, a re-point, a revert) reads and then writes. `content_db` now runs on a
+  `db::immediate_sqlite3` and every scope opens with BEGIN IMMEDIATE; its single-call writes keep
+  the deferred BEGIN. `test_content_writes.cpp` reproduces the lock error without the fix.
+  `contact_db`, `media`'s stores and `attendance_db`'s unguarded writes are still unaudited.
 
 **The attendance bell checks self-skip on 1 and 2 August.** The forgotten sign-out notice covers
 this season only (1 August onwards; see "The bell's Attendance notice is this season's only"), and
