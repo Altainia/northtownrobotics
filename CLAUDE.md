@@ -482,7 +482,8 @@ defers to Wt unchanged. `docs/known-issues.md` has what it does not cover.
 (`{order, clock_24h}`), which `northtown_app` builds per session from the member's saved choice
 (`auth::display_prefs`) or the browser's `Accept-Language` (`date_order_for`, our own partial table:
 no header is month first, an unrecognised one day first) and hands to widgets as
-`render_context::formats`. `weekday_name` is for a table of weekdays, and `month_name` /
+`render_context::formats`. `weekday_name` is for a table of weekdays, `short_weekday_name` ("Mon")
+for a narrow column (the timeline's day headers), and `month_name` /
 `short_month_name` for a month on its own (the chart's and the calendar's month labels). **Never
 `std::format` a `%A`, `%B` or `%b`, or a hand-written weekday or month name, in a screen**: a
 weekday or month in a sentence is the copy that ignores the member's setting, and a name on its own
@@ -490,10 +491,18 @@ belongs here too. `short_date` is a card's "Dec 4" (with the year when asked), a
 `short_date_time(at, format, zone, this_year)` an instant's "Nov 19, 12:20 pm" in `zone`, the year
 only when it is not `current_year(zone)`: the task page's Activity (`tasks::activity_time` is only
 its `WDateTime` adapter), the board settings' change log and the admin overview's Recent changes.
-Used by attendance, the task board's cards, the task page, board settings, My account's digest
-times, `/admin/accounts`' "link created" dates and the admin overview; the mail digests, the public
-schedule, the timeline, notifications and the other admin screens still print their own. Month and
-weekday names stay English.
+**A stored UTC `Wt::WDateTime` reaches it through `src/widgets/date_text.hpp`**: `ui::short_when(at,
+format, zone)` (short_date_time with this year) and `ui::full_when` (date_time, the inbox message's
+"Received"), empty for an invalid time; a screen passes `attendance::team_zone().value_or(nullptr)`,
+never the raw UTC value. Every date and time a person reads goes through it: attendance, the task
+board's cards, the task page, board settings, the timeline, notifications and the bell, My account,
+every admin screen, the public schedule (an event's `starts_at` is the wall time its editor typed:
+its date as is, no zone) and both mail digests. A mail has no browser: the task digest uses its
+recipient's saved setting (`user_db::display_prefs_of`, carried as `task_digest_recipient::formats`)
+and the contact digest, sent to a team address rather than one account, the default
+(`display::date_format{}`, month first, 12-hour). Machine-readable values stay ISO: `datetime`
+attributes, date `<input>` values, stored strings and file names. Month and weekday names stay
+English.
 
 **`src/widgets/disclosure.hpp` — a collapsible section.** `ui::add_disclosure` builds a
 `<details>` from template markup, because Wt 4.15 cannot create one in an Ajax update (see the
